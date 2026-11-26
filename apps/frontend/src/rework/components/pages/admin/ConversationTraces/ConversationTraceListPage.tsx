@@ -267,14 +267,16 @@ export default function ConversationTraceListPage() {
       cellRenderer: (row) => (
         <div className={styles.catalogMetadata}>
           <div className={styles.chips}>
-            {(row.outcomes?.length ? row.outcomes : [row.failure_category ?? row.outcome]).map((outcome) => {
-              if (outcome === "content_policy_blocked" && row.content_policy_http_statuses?.length) {
-                return row.content_policy_http_statuses.map((status) => (
-                  <TraceOutcomeBadge key={status ?? outcome} outcome={outcome} contentPolicyHttpStatus={status} />
-                ));
-              }
-              return <TraceOutcomeBadge key={outcome} outcome={outcome} />;
-            })}
+            {(row.outcomes?.length ? row.outcomes : [row.chat_stream_end ?? row.failure_category ?? row.outcome]).map(
+              (outcome) => {
+                if (outcome === "content_policy_blocked" && row.content_policy_http_statuses?.length) {
+                  return row.content_policy_http_statuses.map((status) => (
+                    <TraceOutcomeBadge key={status ?? outcome} outcome={outcome} contentPolicyHttpStatus={status} />
+                  ));
+                }
+                return <TraceOutcomeBadge key={outcome} outcome={outcome} />;
+              },
+            )}
           </div>
           {row.availability !== "captured" && <small>{t(`evidence.${row.availability}`)}</small>}
         </div>

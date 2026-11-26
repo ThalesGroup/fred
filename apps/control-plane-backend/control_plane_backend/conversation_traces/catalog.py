@@ -32,6 +32,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from control_plane_backend.conversation_traces.schemas import (
     TraceCatalogFilters,
     TraceCatalogSort,
+    TraceChatStreamEnd,
     TraceConsentFilter,
     TraceContentAccess,
     TraceTeamOption,
@@ -119,6 +120,7 @@ def _catalog_events(owners):
                 ),
                 else_=Turn.failure_category,
             ).label("failure_category"),
+            Turn.chat_stream_end,
             Turn.completed_at,
             Turn.http_availability,
             literal(False).label("history_only"),
@@ -170,6 +172,7 @@ def _catalog_events(owners):
                 ),
                 else_=func.coalesce(Incident.failure_category, Turn.failure_category),
             ),
+            literal(None),
             case(
                 (Turn.capture_id.is_(None), Grant.granted_at), else_=Turn.completed_at
             ),
@@ -221,6 +224,7 @@ def _catalog_events(owners):
             Grant.grant_id,
             Grant.first_rank,
             literal(TraceOutcome.UNKNOWN.value),
+            literal(None),
             literal(None),
             Grant.granted_at,
             literal(None),
@@ -313,7 +317,35 @@ def _matching_failure(events, filters: TraceCatalogFilters):
     kinds = [events.c.failure_category.in_(categories)]
     if TraceOutcome.FAILED in outcomes:
         kinds.append(events.c.failure_category.is_(None))
-    return and_(events.c.outcome == TraceOutcome.FAILED.value, or_(*kinds))
+    return or_(
+        and_(events.c.outcome == TraceOutcome.FAILED.value, or_(*kinds)),
+        and_(
+            events.c.chat_stream_end == TraceChatStreamEnd.DISCONNECTED,
+            literal(
+                TraceFailureCategory.STREAM_INTERRUPTED.value in categories
+                or TraceChatStreamEnd.DISCONNECTED in outcomes
+            ),
+        ),
+    )
+
+
+def _is_failure(events):
+    return or_(
+        events.c.outcome == TraceOutcome.FAILED.value,
+        events.c.chat_stream_end == TraceChatStreamEnd.DISCONNECTED,
+    )
+
+
+def _display_outcome(events, fallback):
+    return case(
+        (
+            events.c.chat_stream_end == TraceChatStreamEnd.DISCONNECTED,
+            TraceFailureCategory.STREAM_INTERRUPTED.value,
+        ),
+        else_=func.coalesce(
+            events.c.chat_stream_end, events.c.failure_category, fallback
+        ),
+    )
 
 
 def trace_user_match(postgres: bool):
@@ -361,18 +393,38 @@ async def catalog_rows(
     events = _catalog_events(owners)
     search = filters.query.strip().lower()
     query_outcomes = [
-        item.value if isinstance(item, (TraceOutcome, TraceFailureCategory)) else item
+        TraceFailureCategory.STREAM_INTERRUPTED.value
+        if item == TraceChatStreamEnd.DISCONNECTED
+        else item
         for item in filters.query_outcomes
     ]
     if filters.query_content_policy_blocked:
         query_outcomes.append(TraceFailureCategory.CONTENT_POLICY_BLOCKED.value)
+    stop_selected = TraceChatStreamEnd.STOP_REQUESTED in filters.outcomes
+    prefer_stop = stop_selected or (
+        not filters.outcomes
+        and not filters.failed_only
+        and bool(search)
+        and TraceChatStreamEnd.STOP_REQUESTED in filters.query_outcomes
+    )
     ranked_query = select(
         events,
         func.row_number()
         .over(
             partition_by=events.c.session_id,
             order_by=(
-                case((events.c.outcome == TraceOutcome.FAILED.value, 0), else_=1),
+                case(
+                    (
+                        and_(
+                            literal(prefer_stop),
+                            events.c.chat_stream_end
+                            == TraceChatStreamEnd.STOP_REQUESTED,
+                        ),
+                        -1,
+                    ),
+                    (_is_failure(events), 0),
+                    else_=1,
+                ),
                 events.c.history_rank.desc(),
                 events.c.report_rank.desc(),
                 events.c.entry_id.desc(),
@@ -388,7 +440,7 @@ async def catalog_rows(
         .label("matches_failure"),
     )
     if search:
-        event_outcome = func.coalesce(events.c.failure_category, events.c.outcome)
+        event_outcome = _display_outcome(events, events.c.outcome)
         outcome_matches = or_(
             func.lower(event_outcome).contains(search, autoescape=True),
             event_outcome.in_(query_outcomes),
@@ -398,7 +450,7 @@ async def catalog_rows(
                 case(
                     (
                         and_(
-                            events.c.outcome == TraceOutcome.FAILED.value,
+                            _is_failure(events),
                             outcome_matches,
                         ),
                         1,
@@ -447,7 +499,7 @@ async def catalog_rows(
         ),
         else_=ranked.c.outcome,
     ).label("catalog_outcome")
-    outcome = func.coalesce(ranked.c.failure_category, catalog_outcome)
+    outcome = _display_outcome(ranked, catalog_outcome)
     sort_key = {
         TraceCatalogSort.LATEST: ranked.c.latest_started_at,
         TraceCatalogSort.TITLE: func.lower(func.coalesce(title, "")),
@@ -505,10 +557,17 @@ async def catalog_rows(
             and state != TraceOutcome.FAILED
         ]
         filtered = filtered.where(
-            or_(catalog_outcome.in_(states), ranked.c.matches_failure == 1)
+            or_(
+                and_(catalog_outcome.in_(states), ranked.c.chat_stream_end.is_(None)),
+                ranked.c.matches_failure == 1,
+                and_(
+                    literal(stop_selected),
+                    ranked.c.chat_stream_end == TraceChatStreamEnd.STOP_REQUESTED,
+                ),
+            )
         )
     elif filters.failed_only:
-        filtered = filtered.where(ranked.c.outcome == TraceOutcome.FAILED.value)
+        filtered = filtered.where(_is_failure(ranked))
     if filters.since is not None:
         filtered = filtered.where(ranked.c.latest_started_at >= filters.since)
     if filters.until is not None:
@@ -591,9 +650,7 @@ async def catalog_rows(
     result = result.limit(limit + 1)
     page = result.cte("trace_page")
     # Aggregate distinct failures only for the bounded page, in the same snapshot.
-    failure = distinct(
-        func.coalesce(events.c.failure_category, TraceOutcome.FAILED.value)
-    )
+    failure = distinct(_display_outcome(events, events.c.outcome))
     aggregate = (
         func.string_agg(failure, ",") if postgres else func.group_concat(failure)
     )
@@ -627,7 +684,7 @@ async def catalog_rows(
             policy_turn,
             and_(policy_block, policy_turn.c.capture_id == events.c.policy_capture_id),
         )
-        .where(events.c.outcome == TraceOutcome.FAILED.value)
+        .where(_is_failure(events))
         .group_by(events.c.session_id)
         .subquery()
     )

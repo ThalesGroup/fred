@@ -74,24 +74,33 @@ vi.mock("../../../../../common/dynamicBaseQuery", () => ({
       const interrupted = url.includes("/interrupted");
       if (url === catalogPath) {
         catalogRequest(params);
+        const row = {
+          session_id: "session",
+          title: params?.cursor ? "Second page conversation" : "First page conversation",
+          user_display_name: "Support user",
+          team_name: "Team",
+          agent_display_name: "Deep",
+          outcome: "failed",
+          failure_category: "content_policy_blocked",
+          content_policy_http_statuses: params?.cursor ? undefined : [400, 422, null],
+          availability: "captured",
+          access: "local",
+          has_active_consent: !params?.cursor,
+          latest_started_at: new Date(2026, 10, 19, 21, 8, 30).toISOString(),
+        };
         return {
           data: {
-            conversations: [
-              {
-                session_id: "session",
-                title: params?.cursor ? "Second page conversation" : "First page conversation",
-                user_display_name: "Support user",
-                team_name: "Team",
-                agent_display_name: "Deep",
-                outcome: "failed",
-                failure_category: "content_policy_blocked",
-                content_policy_http_statuses: params?.cursor ? undefined : [400, 422, null],
-                availability: "captured",
-                access: "local",
-                has_active_consent: !params?.cursor,
-                latest_started_at: new Date(2026, 10, 19, 21, 8, 30).toISOString(),
-              },
-            ],
+            conversations:
+              params?.query === "stream results"
+                ? ["stop_requested", "disconnected"].map((chat_stream_end) => ({
+                    ...row,
+                    outcome: "unknown",
+                    session_id: chat_stream_end,
+                    failure_category: null,
+                    content_policy_http_statuses: undefined,
+                    chat_stream_end,
+                  }))
+                : [row],
             next_cursor: params?.cursor ? null : "session|first",
           },
         };
@@ -168,7 +177,8 @@ vi.mock("../../../../../common/dynamicBaseQuery", () => ({
         exchange_id: "exchange",
         turn_number: 1,
         started_at: "2025-11-19T12:00:00Z",
-        outcome: interrupted ? "failed" : "completed",
+        outcome: url.includes("/stop_requested") ? "unknown" : interrupted ? "failed" : "completed",
+        chat_stream_end: url.includes("/stop_requested") ? "stop_requested" : null,
         failure_category: interrupted ? "stream_interrupted" : null,
         availability: interrupted ? "partial" : "captured",
         access: focusTrace && focusFixture.shared ? "shared" : "masked",
@@ -214,6 +224,58 @@ function createStore() {
     middleware: (getDefault) => getDefault().concat(enhancedControlPlaneApi.middleware),
   });
 }
+
+it("shows deliberate Stop and unexpected disconnection as distinct trace results", async () => {
+  const store = createStore();
+  const router = createMemoryRouter(
+    [
+      { path: TRACE_LIST_PATH, element: <ConversationTraceListPage /> },
+      { path: TRACE_LIST_PATH + "/:sessionId", element: <ConversationTraceInspectorPage /> },
+    ],
+    { initialEntries: [TRACE_LIST_PATH + "?q=stream+results&status=all&consent=all"] },
+  );
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  const settle = () =>
+    act(async () => {
+      await Promise.all(store.dispatch(enhancedControlPlaneApi.util.getRunningQueriesThunk()));
+    });
+
+  try {
+    await act(async () =>
+      root.render(
+        <Provider store={store}>
+          <RouterProvider router={router} />
+        </Provider>,
+      ),
+    );
+    await settle();
+    const rowBadge = (sessionId: string) =>
+      host
+        .querySelector(`a[href="${TRACE_LIST_PATH}/${sessionId}"]`)
+        ?.closest('[class*="datatable-row"]')
+        ?.querySelector("[data-outcome]");
+    expect(rowBadge("stop_requested")?.textContent).toBe("outcome.stop_requested");
+    expect(rowBadge("disconnected")?.textContent).toBe("outcome.stream_interrupted");
+
+    await act(async () =>
+      router.navigate(TRACE_LIST_PATH + "?q=outcome.stop_requested&outcome=stop_requested&consent=all"),
+    );
+    await settle();
+    expect(catalogRequest).toHaveBeenLastCalledWith(
+      expect.objectContaining({ outcomes: ["stop_requested"], query_outcomes: ["stop_requested"] }),
+    );
+
+    await act(async () => router.navigate(TRACE_LIST_PATH + "/stop_requested"));
+    await settle();
+    expect(host.querySelector('[data-outcome="stop_requested"]')?.textContent).toBe("outcome.stop_requested");
+  } finally {
+    act(() => root.unmount());
+    router.dispose();
+    store.dispatch(enhancedControlPlaneApi.util.resetApiState());
+    host.remove();
+  }
+});
 
 it("refreshes a current calendar preset after five minutes and lets operators turn refresh off", async () => {
   vi.useFakeTimers();

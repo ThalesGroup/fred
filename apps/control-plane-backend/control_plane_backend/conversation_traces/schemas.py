@@ -128,7 +128,14 @@ class TraceCatalogSort(StrEnum):
     CONSENT = "consent"
 
 
-TraceOutcomeFilter = TraceOutcome | TraceFailureCategory | Literal["in_progress"]
+class TraceChatStreamEnd(StrEnum):
+    DISCONNECTED = "disconnected"
+    STOP_REQUESTED = "stop_requested"
+
+
+TraceOutcomeFilter = (
+    TraceOutcome | TraceFailureCategory | TraceChatStreamEnd | Literal["in_progress"]
+)
 TraceContentPolicyHttpStatus = Literal[400, 422]
 
 
@@ -170,6 +177,7 @@ class ConversationTraceSummary(BaseModel):
     has_active_consent: bool = False
     latest_started_at: datetime
     outcome: TraceOutcome
+    chat_stream_end: TraceChatStreamEnd | None = None
     failure_category: TraceFailureCategory | None = None
     outcomes: list[TraceOutcomeFilter] = Field(default_factory=list)
     content_policy_http_statuses: list[TraceContentPolicyHttpStatus | None] = Field(
@@ -199,6 +207,7 @@ class ConversationTraceTurn(BaseModel):
     started_at: datetime
     duration_ms: int | None
     outcome: TraceOutcome
+    chat_stream_end: TraceChatStreamEnd | None = None
     checkpoint_status: TraceCheckpointStatus = TraceCheckpointStatus.UNKNOWN
     failure_category: TraceFailureCategory | None = None
     content_policy_http_status: TraceContentPolicyHttpStatus | None = None
