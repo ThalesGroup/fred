@@ -65,8 +65,10 @@ if TYPE_CHECKING:
         OpenAIToolCallFunction,
     )
     from .prompt_utils import (
+        CONTEXT_DATA_SOURCE,
         PROMPT_SAFE_TOKENS,
         RESERVED_PROMPT_TAGS,
+        context_data_message,
         escape_reserved_prompt_tags,
         find_reserved_prompt_tag,
     )
@@ -115,8 +117,10 @@ _LAZY: dict[str, str] = {
     "OpenAIToolCall": "fred_sdk.contracts.openai_compat",
     "OpenAIToolCallFunction": "fred_sdk.contracts.openai_compat",
     # Prompt token registry and reserved tags
+    "CONTEXT_DATA_SOURCE": "fred_sdk.contracts.prompt_utils",
     "PROMPT_SAFE_TOKENS": "fred_sdk.contracts.prompt_utils",
     "RESERVED_PROMPT_TAGS": "fred_sdk.contracts.prompt_utils",
+    "context_data_message": "fred_sdk.contracts.prompt_utils",
     "escape_reserved_prompt_tags": "fred_sdk.contracts.prompt_utils",
     "find_reserved_prompt_tag": "fred_sdk.contracts.prompt_utils",
     # Runtime events
@@ -187,8 +191,10 @@ __all__ = [
     "OpenAIToolCall",
     "OpenAIToolCallFunction",
     # Prompt template token registry and reserved system-prompt tags
+    "CONTEXT_DATA_SOURCE",
     "PROMPT_SAFE_TOKENS",
     "RESERVED_PROMPT_TAGS",
+    "context_data_message",
     "escape_reserved_prompt_tags",
     "find_reserved_prompt_tag",
 ]

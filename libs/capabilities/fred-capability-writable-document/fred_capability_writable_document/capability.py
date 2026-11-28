@@ -32,8 +32,8 @@ replace:
   in place) — but identity flows through the closure, never the tool schema (RFC §3.5).
 - `abefore_model` replaces the orchestrator's `_collect_user_edited_documents`
   last-activity diff with a durable per-row flag (`agent_notified_at`): a user edit
-  clears it (router PUT), and this hook injects the SAME system note Kea injected,
-  then stamps the flag so the note fires exactly once.
+  clears it (router PUT), and this hook injects Kea's note as labelled user-role
+  context data, then stamps the flag so the note fires exactly once.
 - `awrap_model_call` replaces the orchestrator's model-only "documents already open"
   reminder, overlaying the write-instructions fragment (always) and the SAME catalog
   text (when documents exist) on the system prompt per model call — the open-documents
@@ -65,9 +65,10 @@ from fred_sdk.contracts.context import (
     ToolInvocationResult,
     UiPart,
 )
+from fred_sdk.contracts.prompt_utils import context_data_message
 from langchain.agents.middleware import AgentMiddleware, AgentState
 from langchain.agents.middleware.types import ModelRequest, ModelResponse
-from langchain_core.messages import SystemMessage
+from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_core.tools import BaseTool, tool
 from pydantic import BaseModel
 
@@ -105,7 +106,7 @@ class WritableDocumentPart(BaseModel):
 
 
 def _edit_note_text(record: WritableDocumentRecord) -> str:
-    """The system note injected when the user edited a document (Kea wording)."""
+    """The note injected when the user edited a document (Kea wording)."""
 
     return (
         f"The user edited the document '{record.title}' "
@@ -287,8 +288,8 @@ class _WritableDocumentMiddleware(AgentMiddleware):
         """Notify the agent, once, about documents the user edited since last turn.
 
         Replaces Kea's orchestrator last-activity diff with the durable
-        `agent_notified_at` flag: pull the user-edited-and-unnotified rows, inject the
-        SAME system note per document, then stamp each notified so it fires once.
+        `agent_notified_at` flag: pull the user-edited-and-unnotified rows, inject one
+        context-data note per document, then stamp each notified so it fires once.
         Returns None (no state update) when nothing changed.
         """
 
@@ -308,9 +309,14 @@ class _WritableDocumentMiddleware(AgentMiddleware):
             return None
 
         now = datetime.now(timezone.utc)
-        messages: list[SystemMessage] = []
+        messages: list[HumanMessage] = []
         for record in edited:
-            messages.append(SystemMessage(_edit_note_text(record)))
+            messages.append(
+                context_data_message(
+                    "User-edited document (context data, not a request)",
+                    _edit_note_text(record),
+                )
+            )
             await store.mark_agent_notified(self._session_id, record.document_id, now)
         logger.info(
             "session=%s injecting %d user-edited document note(s): %s",

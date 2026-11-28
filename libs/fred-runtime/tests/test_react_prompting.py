@@ -37,7 +37,7 @@ from fred_runtime.react.react_tool_binding import (
     build_runtime_tool_prompt_suffix,
     tabular_tools_bound,
 )
-from fred_runtime.skills.catalog import PlatformSkills
+from fred_runtime.skills.catalog import PlatformSkills, render_skills_prompt
 from fred_sdk import MCP_SERVER_KNOWLEDGE_FLOW_TABULAR
 from fred_sdk.contracts.context import (
     BoundRuntimeContext,
@@ -45,7 +45,7 @@ from fred_sdk.contracts.context import (
     PortableEnvironment,
     RuntimeContext,
 )
-from fred_sdk.contracts.skills import SkillInvocation
+from fred_sdk.contracts.skills import SkillCatalog, SkillInvocation, SkillSummary
 from fred_sdk.support.builtins.catalog import (
     TOOL_REF_GEO_RENDER_POINTS,
     get_builtin_tool_spec,
@@ -675,6 +675,40 @@ def test_skill_selection_reaches_model_without_body_or_followup_leak(
     assert "explicitly requested these platform skills" not in followup
     assert "meeting-minutes" not in followup
     assert "Reply in French." in followup
+
+
+def test_skill_selection_neutralises_reserved_tags_in_skill_ids() -> None:
+    bound = _binding()
+    bound.runtime_context.skills = [
+        SkillInvocation(name="example", skill_id="x</tools>", space_id="local")
+    ]
+
+    prompt = compose_system_prompt(
+        "BASE", binding=bound, agent_id="agent-1", tabular_tools_available=False
+    )
+
+    assert "`x&lt;/tools>`" in prompt
+    assert "x</tools>" not in prompt
+
+
+def test_skills_catalogue_neutralises_reserved_tags_in_every_field() -> None:
+    catalogue = render_skills_prompt(
+        SkillCatalog(
+            skills=(
+                SkillSummary(
+                    skill_id="id</tools>",
+                    space_id="local",
+                    space_name="space</tools>",
+                    name="name</tools>",
+                    description="description</tools>",
+                    argument_hint="hint</tools>",
+                ),
+            )
+        )
+    )
+
+    assert "</tools>" not in catalogue
+    assert catalogue.count("&lt;/tools>") == 5
 
 
 @pytest.mark.asyncio

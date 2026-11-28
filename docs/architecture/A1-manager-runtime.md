@@ -483,10 +483,11 @@ for one agent turn. Unlike the rest of this reference, it covers the agent runti
 as well as Control Plane's embedded agent.
 
 Texts authored for `platform_prompt` and `agent_instructions` are refused at save
-when they contain a reserved block tag. Attached file names and selected document
-identifiers are escaped so that they cannot open or close a block. The filesystem
-listing shown to ReAct agents, skill identifiers and the text capabilities
-add are not yet escaped.
+when they contain a reserved block tag. Attached file names, selected document
+identifiers, the filesystem listing shown to ReAct agents and skill identifiers are
+escaped so that they cannot open or close a block, except in the Deep agents' native
+skills catalogue, which names skills by their Control Plane identifier. The text
+capabilities add is not yet escaped.
 
 Five capabilities append their own text to the system prompt after the four
 blocks, without escaping:
@@ -512,8 +513,8 @@ block.
 | User's message | The user's request. |
 | Tool results | Data, in the tool role, with no extra marker |
 | Loaded skills | Procedures |
-| Edited document | After the user edits a writable document by hand, its full current text is added as a system message |
-| Calling agent context | When another agent calls this one, the earlier turns it passes are added as a system message before the turn's input |
+| Edited document | After the user edits a writable document by hand, its full current text is added as a user-role message labelled as context data, not a request |
+| Calling agent context | When another agent calls this one, the earlier turns it passes are added before the turn's input as a user-role message labelled as earlier conversation, not a new request |
 
 | Engine | Model context |
 | --- | --- |
@@ -527,7 +528,5 @@ Rust agent logs no prompt size.
 **Planned changes ([#3731](https://github.com/ThalesGroup/fred/issues/3731))**
 
 - Capability instructions become named fragments at the end of `tools`, added through one SDK entry point with their data escaped; the team wiki rules move inside `agent_instructions`, after the agent's text.
-- Edited-document text and calling-agent context become user-role messages labelled as data.
-- The filesystem listing and skill identifiers are escaped.
 - The model-call log records the presence and size of each block and fragment.
 - Prompts supplied by direct API callers are removed.

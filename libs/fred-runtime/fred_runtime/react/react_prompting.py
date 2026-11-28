@@ -438,9 +438,11 @@ def compose_system_prompt(
         render_prompt_block(tag, content)
         for tag, content in zip(_BLOCK_TAGS, contents, strict=True)
     ]
-    selected_skill_ids = ", ".join(
-        f"`{selection.skill_id}`"
-        for selection in binding.runtime_context.selected_skills
+    selected_skill_ids = escape_reserved_prompt_tags(
+        ", ".join(
+            f"`{selection.skill_id}`"
+            for selection in binding.runtime_context.selected_skills
+        )
     )
     skill_selection = (
         "\n\nFor this request, the user explicitly requested these platform skills: "

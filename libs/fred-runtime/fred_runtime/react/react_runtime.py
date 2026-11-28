@@ -53,6 +53,7 @@ from fred_sdk.contracts.context import (
     UiPart,
 )
 from fred_sdk.contracts.models import ReActAgentDefinition, ToolApprovalPolicy
+from fred_sdk.contracts.prompt_utils import context_data_message
 from fred_sdk.contracts.react_contract import (
     ReActInput,
     ReActMessage,
@@ -279,11 +280,9 @@ def _graph_input(
     Convert Fred ReAct input to the compiled-agent graph input shape.
 
     When ``config.invocation_turns`` is non-empty (the agent is being called
-    from a team leader), a system message carrying the prior conversation
-    context is injected as the first message in the thread so the model
-    understands the follow-up without requiring the user to repeat themselves.
-    The baked-in system prompt (applied by LangGraph's state_modifier) is
-    separate and unaffected.
+    from a team leader), the prior turns are added before the turn's input as a
+    labelled user-role context message, so the model understands the follow-up
+    without the user repeating themselves. The system prompt is unaffected.
     """
 
     base = _graph_input_adapter(
@@ -295,15 +294,13 @@ def _graph_input(
     if not config.invocation_turns or config.resume_payload is not None:
         return base
 
-    from langchain_core.messages import SystemMessage
-
-    context_block = (
-        "[Conversation context from calling agent]\n"
-        + _format_invocation_turns(config.invocation_turns)
+    context = context_data_message(
+        "Earlier conversation with the calling agent (context, not a new request)",
+        _format_invocation_turns(config.invocation_turns),
     )
     if isinstance(base, dict) and isinstance(base.get("messages"), list):
         existing: list[object] = base["messages"]  # type: ignore[assignment]
-        return {"messages": [SystemMessage(content=context_block), *existing]}
+        return {"messages": [context, *existing]}
     return base
 
 

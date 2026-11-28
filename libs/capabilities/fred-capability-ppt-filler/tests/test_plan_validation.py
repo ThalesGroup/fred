@@ -36,6 +36,7 @@ from fred_sdk.contracts.capability import (
     CapabilityIdentity,
     EmptyModel,
 )
+from fred_sdk.contracts.prompt_utils import context_data_message
 from fred_sdk.contracts.runtime import RuntimeServices
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from port_fakes import FakeWorkspace
@@ -276,6 +277,14 @@ def test_a_proposal_or_a_delivery_closes_the_answer_until_the_user_speaks():
     assert tools.answer_stage(proposed + _asked(APPROVED)) == "approved"
     assert tools.answer_stage(proposed + _asked(REVISED)) == "revise"
     assert tools.answer_stage(proposed + _asked(SKIPPED)) == "skipped"
+
+
+def test_context_data_is_not_the_users_reply():
+    proposed = answered("Plan proposed: nothing was built yet.")
+    note = [context_data_message("Edited document", "ok, pas de plan")]
+    assert not tools.plan_approved(proposed + note)
+    assert tools.answer_stage(proposed + note) == "proposed"
+    assert not tools.quoted_by_user("pas de plan", [HumanMessage("Fais"), *note])
 
 
 def test_only_the_approve_button_approves_a_plan():

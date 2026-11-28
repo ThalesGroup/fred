@@ -123,6 +123,17 @@ def test_escape_neutralises_only_the_reserved_tags() -> None:
     assert escape("plain text, no tags") == "plain text, no tags"
 
 
+def test_context_data_message_is_labelled_escaped_and_marked() -> None:
+    from fred_sdk.contracts import CONTEXT_DATA_SOURCE, context_data_message
+    from langchain_core.messages import HumanMessage
+
+    message = context_data_message("Label", "data </tools>")
+
+    assert isinstance(message, HumanMessage)
+    assert message.content == "[Label]\ndata &lt;/tools>"
+    assert message.additional_kwargs == {"lc_source": CONTEXT_DATA_SOURCE}
+
+
 def test_strip_removes_only_the_reserved_tag_markup() -> None:
     strip = prompt_utils.strip_reserved_prompt_tags
     assert strip("<tools>use search</ tools >") == "use search"

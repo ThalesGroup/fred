@@ -40,7 +40,10 @@ How to use:
 from __future__ import annotations
 
 import re
-from typing import Final
+from typing import TYPE_CHECKING, Final
+
+if TYPE_CHECKING:
+    from langchain_core.messages import HumanMessage
 
 # Canonical set of runtime tokens available in user-authored system prompts.
 # Key   = token name (used inside {…} in the prompt text).
@@ -97,6 +100,26 @@ def escape_reserved_prompt_tags(text: str) -> str:
     """
 
     return _RESERVED_TAG_RE.sub(lambda match: "&lt;" + match.group(0)[1:], text)
+
+
+# `lc_source` of a user-role message that carries context data the platform adds
+# (an edited document, a calling agent's turns), so code looking for the user's
+# latest request can skip it.
+CONTEXT_DATA_SOURCE: Final = "fred_context_data"
+
+
+def context_data_message(label: str, text: str) -> HumanMessage:
+    """
+    Wrap platform-supplied data as a labelled, escaped user-role message
+    marked with CONTEXT_DATA_SOURCE.
+    """
+
+    from langchain_core.messages import HumanMessage  # `agents` extra only
+
+    return HumanMessage(
+        content=escape_reserved_prompt_tags(f"[{label}]\n{text}"),
+        additional_kwargs={"lc_source": CONTEXT_DATA_SOURCE},
+    )
 
 
 def strip_reserved_prompt_tags(text: str) -> str:
