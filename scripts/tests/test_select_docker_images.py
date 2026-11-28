@@ -27,6 +27,11 @@ def built(*changed: str) -> set[str]:
 
 
 class SelectionTest(unittest.TestCase):
+    def test_agent_base_and_final_are_selected_together(self):
+        selected = built("apps/fred-agents/base/uv.lock")
+        self.assertIn("agent-pod-base", selected)
+        self.assertIn("fred-agents", selected)
+
     def test_documentation_builds_nothing(self):
         self.assertEqual(built("docs/swift/rfc/X.md", "CLAUDE.md"), set())
 

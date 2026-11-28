@@ -103,6 +103,10 @@ def main() -> int:
     if full_reason:
         selected = {image["name"]: ["*"] for image in candidates}
 
+    # The agent image job builds its base first, including base-only changes.
+    if selected.get("agent-pod-base") and not selected.get("fred-agents"):
+        selected["fred-agents"] = selected["agent-pod-base"]
+
     matrix = [
         {
             **{key: image[key] for key in ("name", "context", "dockerfile", "build_args")},
@@ -112,6 +116,10 @@ def main() -> int:
         if selected.get(image["name"])
     ]
     scan_matrix = [{"name": image["name"]} for image in matrix if image["scan"]]
+    if not publish and selected.get("fred-agents") and not any(
+        image["name"] == "agent-pod-base" for image in scan_matrix
+    ):
+        scan_matrix.append({"name": "agent-pod-base"})
     frontend_scan = any(image["name"] == "frontend" for image in scan_matrix)
     summary = report({image["name"]: selected[image["name"]] for image in candidates}, full_reason)
     print(summary)
@@ -120,7 +128,8 @@ def main() -> int:
             handle.write(summary)
     if "GITHUB_OUTPUT" in os.environ:
         with open(os.environ["GITHUB_OUTPUT"], "a") as handle:
-            handle.write(f"include={json.dumps(matrix, separators=(',', ':'))}\n")
+            build_matrix = [image for image in matrix if image["name"] != "agent-pod-base"]
+            handle.write(f"include={json.dumps(build_matrix, separators=(',', ':'))}\n")
             handle.write(f"scan_include={json.dumps(scan_matrix, separators=(',', ':'))}\n")
             handle.write(f"frontend_scan={str(frontend_scan).lower()}\n")
     return 0
