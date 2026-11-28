@@ -22,6 +22,9 @@ No deployment configuration changes.
 
 A `swift` push republishes only images whose build inputs changed since the last successful `swift` publication. Agent capability or application changes reuse `agent-pod-base:swift-dev`; shared base changes rebuild both the base and `fred-agents`. The same input selection applies to frontend and backend images. Documentation and Docker-excluded test changes need no image build. If CI cannot verify the previous successful publication, it rebuilds all images. Release tags still publish every image.
 
+Pull request image checks select known consumers from the same build-input manifest. A `fred-sdk` change builds the agent base, `fred-agents`, and `control-plane-backend`; it does not build the frontend or `ws-bench`. Unclassified paths still build every image for safety.
+Changes to the PDF smoke scripts rebuild the knowledge-flow variants for PR validation, but do not rebuild `ws-bench` or republish any image on `swift` because those scripts are absent from their image contents.
+
 ## Validation
 
 Read the Docker image selection summary in the workflow run. To refresh all `swift-dev` images for security updates without a source change, run "Build and Push Docker Images" manually on `swift`.

@@ -1,9 +1,9 @@
 """Pick Docker images for pull requests and swift branch pushes.
 
-Each changed path goes to the first `pr_selection` rule of .github/docker-images.json
-it matches. A path no rule claims builds every image, except an image whose
-`pr_inputs` it does not match. Swift pushes use each image's `swift_inputs`;
-release tags and manual runs build everything.
+Explicit PR rules select images; empty rules skip paths with no image consumer.
+Other known inputs select their consumers, and unknown paths build every image.
+Swift pushes use each image's `swift_inputs`; release tags and manual runs
+build everything.
 """
 
 from __future__ import annotations
@@ -36,14 +36,21 @@ def validate(manifest: dict) -> None:
 def select(manifest: dict, changed: list[str]) -> dict[str, list[str]]:
     """Map every image name to the changed paths that select it; empty means skipped."""
     selected: dict[str, list[str]] = {image["name"]: [] for image in manifest["images"]}
-    inputs = {image["name"]: image.get("pr_inputs") for image in manifest["images"]}
+    inputs = {image["name"]: image.get("pr_inputs", image.get("swift_inputs")) for image in manifest["images"]}
     rules = manifest["pr_selection"]["rules"]
     for path in changed:
+        if "tests" in path.split("/"):
+            continue
         rule = next((r for r in rules if any(matches(path, p) for p in r["paths"])), None)
-        if rule is not None:
+        consumers = [name for name, own in inputs.items() if own and any(matches(path, p) for p in own)]
+        if rule is not None and rule["images"]:
             targets = rule["images"]
+        elif consumers:
+            targets = consumers
+        elif rule is not None:
+            targets = []
         else:
-            targets = [name for name, own in inputs.items() if own is None or any(matches(path, p) for p in own)]
+            targets = inputs
         for name in targets:
             selected[name].append(path)
     return selected
@@ -52,7 +59,7 @@ def select(manifest: dict, changed: list[str]) -> dict[str, list[str]]:
 def select_swift(manifest: dict, changed: list[str]) -> dict[str, list[str]]:
     """Select published images from their build inputs, conservatively on unknown paths."""
     selected = {image["name"]: [] for image in manifest["images"]}
-    known = [pattern for image in manifest["images"] for pattern in image.get("swift_inputs", [])]
+    known = [pattern for image in manifest["images"] for pattern in image.get("swift_inputs", image.get("pr_inputs", []))]
     ignored = [
         pattern
         for rule in manifest["pr_selection"]["rules"]

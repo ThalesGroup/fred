@@ -43,9 +43,8 @@ class SelectionTest(unittest.TestCase):
 
     def test_agent_only_changes_do_not_scan_unchanged_base(self):
         path = "apps/fred-agents/uv.lock"
-        self.assertIn("fred-agents", built(path))
-        self.assertNotIn("agent-pod-base", built(path))
-        self.assertNotIn("agent-pod-base", built("libs/capabilities/fred-capability-documents/a.py"))
+        self.assertEqual(built(path), {"fred-agents"})
+        self.assertEqual(built("libs/capabilities/fred-capability-documents/a.py"), {"fred-agents"})
         with tempfile.TemporaryDirectory() as tmp:
             output = Path(tmp) / "github-output"
             with (
@@ -66,7 +65,7 @@ class SelectionTest(unittest.TestCase):
 
     def test_markdown_under_apps_is_code(self):
         # The fred-agents pyproject builds with its README, so it is not documentation.
-        self.assertEqual(built("apps/fred-agents/README.md"), ALL - {KF, "knowledge-flow-backend-pymupdf", "agent-pod-base"})
+        self.assertEqual(built("apps/fred-agents/README.md"), {"fred-agents"})
 
     def test_frontend_application_builds_only_frontend(self):
         self.assertEqual(built("apps/frontend/src/App.tsx", "apps/frontend/package-lock.json"), {"frontend"})
@@ -77,32 +76,35 @@ class SelectionTest(unittest.TestCase):
     def test_npm_package_producer_builds_nothing(self):
         self.assertEqual(built("libs/frontend/ui/src/index.tsx"), set())
 
-    def test_library_outside_knowledge_flow_skips_it(self):
-        for path in ("libs/fred-sdk/fred_sdk/x.py", "libs/fred-runtime/pyproject.toml"):
-            self.assertEqual(built(path), ALL - {KF, "knowledge-flow-backend-pymupdf"}, path)
-        for path in (
-            "libs/capabilities/fred-capability-documents/a.py",
-            "apps/control-plane-backend/control_plane_backend/a.py",
-            "apps/fred-agents/dockerfiles/Dockerfile-prod",
-        ):
-            self.assertEqual(built(path), ALL - {KF, "knowledge-flow-backend-pymupdf", "agent-pod-base"}, path)
+    def test_known_inputs_build_their_consumers(self):
+        cases = {
+            "libs/fred-sdk/fred_sdk/x.py": {"agent-pod-base", "fred-agents", "control-plane-backend"},
+            "libs/fred-runtime/pyproject.toml": {"agent-pod-base", "fred-agents"},
+            "libs/capabilities/fred-capability-documents/a.py": {"fred-agents"},
+            "apps/control-plane-backend/control_plane_backend/a.py": {"control-plane-backend"},
+            "apps/fred-agents/dockerfiles/Dockerfile-prod": {"fred-agents"},
+            "developer_tools/benchmarks/ws_bench.go": {"ws-bench"},
+            "developer_tools/benchmarks/Dockerfile": {"ws-bench"},
+            "developer_tools/benchmarks/.dockerignore": {"ws-bench"},
+        }
+        for path, expected in cases.items():
+            self.assertEqual(built(path), expected, path)
 
-    def test_knowledge_flow_inputs_build_everything(self):
+    def test_shared_inputs_build_their_consumers(self):
+        shared = {"agent-pod-base", "fred-agents", KF, "knowledge-flow-backend-pymupdf", "control-plane-backend"}
         for path in (
             "libs/fred-core/fred_core/a.py",
             "libs/fred-pod/pyproject.toml",
             "alembic.ini",
-            ".dockerignore",
-            ".github/docker-images.json",
         ):
-            self.assertEqual(built(path), ALL, path)
-        for path in (
-            "apps/knowledge-flow-backend/app/main.py",
-            "scripts/download_models.py",
-            "developer_tools/benchmarks/pdf_ingestion.py",
-            "developer_tools/benchmarks/pdf_image_smoke.py",
-        ):
-            self.assertEqual(built(path), ALL - {"agent-pod-base"}, path)
+            self.assertEqual(built(path), shared, path)
+        self.assertEqual(built(".dockerignore"), shared | {"frontend"})
+        self.assertEqual(built(".github/docker-images.json"), ALL)
+        self.assertEqual(built("apps/knowledge-flow-backend/app/main.py"), {KF, "knowledge-flow-backend-pymupdf"})
+        self.assertEqual(built("scripts/download_models.py"), {KF, "knowledge-flow-backend-pymupdf", "frontend"})
+        self.assertEqual(built("developer_tools/benchmarks/pdf_ingestion.py"), {KF, "knowledge-flow-backend-pymupdf"})
+        self.assertEqual(built("developer_tools/benchmarks/pdf_image_smoke.py"), {KF, "knowledge-flow-backend-pymupdf"})
+        self.assertEqual(built("developer_tools/benchmarks/monitor_fds.sh"), set())
 
     def test_missing_copy_regression_still_rebuilds(self):
         # Declaring a new local dependency edits a pyproject already in the inputs,
@@ -111,11 +113,14 @@ class SelectionTest(unittest.TestCase):
         self.assertIn(KF, built("libs/fred-core/pyproject.toml"))
 
     def test_unknown_path_falls_back_to_general(self):
-        self.assertEqual(built("new-top-level/thing.py"), ALL - {KF, "knowledge-flow-backend-pymupdf", "agent-pod-base"})
+        self.assertEqual(built("new-top-level/thing.py"), ALL)
+
+    def test_docker_excluded_tests_build_nothing(self):
+        self.assertEqual(built("apps/control-plane-backend/tests/test_api.py"), set())
 
     def test_selection_is_a_union(self):
         self.assertEqual(built("docs/a.md", "apps/frontend/src/a.ts"), {"frontend"})
-        self.assertEqual(built("apps/frontend/src/a.ts", "libs/fred-core/a.py"), ALL)
+        self.assertEqual(built("apps/frontend/src/a.ts", "libs/fred-core/a.py"), ALL - {"ws-bench"})
 
     def test_rule_naming_an_unknown_image_is_rejected(self):
         broken = json.loads(json.dumps(MANIFEST))
@@ -138,11 +143,18 @@ class SwiftSelectionTest(unittest.TestCase):
     def test_base_changes_rebuild_agent(self):
         self.assertEqual(published("apps/fred-agents/base/uv.lock"), {"agent-pod-base", "fred-agents"})
         self.assertEqual(published("libs/fred-runtime/fred_runtime/app.py"), {"agent-pod-base", "fred-agents"})
+        self.assertEqual(
+            published("libs/fred-sdk/fred_sdk/contracts/context.py"),
+            {"agent-pod-base", "fred-agents", "control-plane-backend"},
+        )
 
     def test_frontend_and_backend_changes_are_local(self):
         self.assertEqual(published("apps/frontend/src/App.tsx"), {"frontend"})
         self.assertEqual(published("apps/control-plane-backend/control_plane_backend/main.py"), {"control-plane-backend"})
         self.assertEqual(published("apps/knowledge-flow-backend/app/main.py"), {KF, "knowledge-flow-backend-pymupdf"})
+        self.assertEqual(published("developer_tools/benchmarks/pdf_ingestion.py"), set())
+        self.assertEqual(published("developer_tools/benchmarks/pdf_image_smoke.py"), set())
+        self.assertEqual(published("developer_tools/benchmarks/ws_bench.go"), set())
 
     def test_shared_input_and_unknown_path_are_conservative(self):
         self.assertEqual(published("libs/fred-core/fred_core/foo.py"), ALL - {"ws-bench", "frontend"})
