@@ -90,6 +90,19 @@ class SelectionTest(unittest.TestCase):
         for path, expected in cases.items():
             self.assertEqual(built(path), expected, path)
 
+    def test_ws_bench_uses_the_standard_pr_scan(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / "github-output"
+            with (
+                patch.object(s, "changed_paths", return_value=["developer_tools/benchmarks/ws_bench.go"]),
+                patch.object(sys, "argv", [str(SCRIPT), "--publish", "false", "--base", "a", "--head", "b"]),
+                patch.dict(os.environ, {"GITHUB_OUTPUT": str(output)}),
+                redirect_stdout(io.StringIO()),
+            ):
+                self.assertEqual(s.main(), 0)
+            scan_line = next(line for line in output.read_text().splitlines() if line.startswith("scan_include="))
+            self.assertEqual(json.loads(scan_line.split("=", 1)[1]), [{"name": "ws-bench"}])
+
     def test_shared_inputs_build_their_consumers(self):
         shared = {"agent-pod-base", "fred-agents", KF, "knowledge-flow-backend-pymupdf", "control-plane-backend"}
         for path in (
@@ -102,8 +115,8 @@ class SelectionTest(unittest.TestCase):
         self.assertEqual(built(".github/docker-images.json"), ALL)
         self.assertEqual(built("apps/knowledge-flow-backend/app/main.py"), {KF, "knowledge-flow-backend-pymupdf"})
         self.assertEqual(built("scripts/download_models.py"), {KF, "knowledge-flow-backend-pymupdf", "frontend"})
-        self.assertEqual(built("developer_tools/benchmarks/pdf_ingestion.py"), {KF, "knowledge-flow-backend-pymupdf"})
-        self.assertEqual(built("developer_tools/benchmarks/pdf_image_smoke.py"), {KF, "knowledge-flow-backend-pymupdf"})
+        self.assertEqual(built("developer_tools/benchmarks/pdf_ingestion.py"), set())
+        self.assertEqual(built("developer_tools/benchmarks/pdf_image_smoke.py"), set())
         self.assertEqual(built("developer_tools/benchmarks/monitor_fds.sh"), set())
 
     def test_missing_copy_regression_still_rebuilds(self):
@@ -116,7 +129,15 @@ class SelectionTest(unittest.TestCase):
         self.assertEqual(built("new-top-level/thing.py"), ALL)
 
     def test_docker_excluded_tests_build_nothing(self):
-        self.assertEqual(built("apps/control-plane-backend/tests/test_api.py"), set())
+        for path in (
+            "apps/control-plane-backend/tests/test_api.py",
+            "libs/fred-core/test_outbound_identity_provider.py",
+            "apps/frontend/src/app/userPreferences.test.ts",
+            "apps/frontend/scripts/theme-overlay.test.mjs",
+            "developer_tools/benchmarks/sse_managed_test.go",
+            "scripts/check_pdf_dependencies.py",
+        ):
+            self.assertEqual(built(path), set(), path)
 
     def test_selection_is_a_union(self):
         self.assertEqual(built("docs/a.md", "apps/frontend/src/a.ts"), {"frontend"})
@@ -154,15 +175,29 @@ class SwiftSelectionTest(unittest.TestCase):
         self.assertEqual(published("apps/knowledge-flow-backend/app/main.py"), {KF, "knowledge-flow-backend-pymupdf"})
         self.assertEqual(published("developer_tools/benchmarks/pdf_ingestion.py"), set())
         self.assertEqual(published("developer_tools/benchmarks/pdf_image_smoke.py"), set())
-        self.assertEqual(published("developer_tools/benchmarks/ws_bench.go"), set())
+
+    def test_ws_bench_sources_publish_only_ws_bench(self):
+        for path in (
+            "developer_tools/benchmarks/ws_bench.go",
+            "developer_tools/benchmarks/go.mod",
+            "developer_tools/benchmarks/go.sum",
+            "developer_tools/benchmarks/Dockerfile",
+            "developer_tools/benchmarks/.dockerignore",
+        ):
+            self.assertEqual(published(path), {"ws-bench"}, path)
+        self.assertEqual(published("developer_tools/benchmarks/monitor_fds.sh"), set())
+        self.assertEqual(published("developer_tools/benchmarks/sse_managed_test.go"), set())
 
     def test_shared_input_and_unknown_path_are_conservative(self):
         self.assertEqual(published("libs/fred-core/fred_core/foo.py"), ALL - {"ws-bench", "frontend"})
-        self.assertEqual(published("new-top-level/build.cfg"), ALL - {"ws-bench"})
+        self.assertEqual(published("new-top-level/build.cfg"), ALL)
         self.assertEqual(published("docs/swift/foo.md"), set())
         self.assertEqual(published("libs/frontend/ui/src/index.tsx"), set())
         self.assertEqual(published("scripts/tests/test_select_docker_images.py"), set())
         self.assertEqual(published("apps/control-plane-backend/tests/test_api.py"), set())
+        self.assertEqual(published("libs/fred-core/test_outbound_identity_provider.py"), set())
+        self.assertEqual(published("apps/frontend/src/app/userPreferences.test.ts"), set())
+        self.assertEqual(published("scripts/check_pdf_dependencies.py"), set())
 
 
 class KnowledgeFlowInputsTest(unittest.TestCase):

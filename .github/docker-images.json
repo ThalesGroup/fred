@@ -36,14 +36,12 @@
       "build_args": "PRODUCTION_FASTAPI_DOCS_ENABLED=false",
       "publish": true,
       "swift_inputs": ["apps/knowledge-flow-backend/**", "libs/fred-core/**", "libs/fred-pod/**", "scripts/**", "alembic.ini", ".dockerignore", ".github/docker-images.json", ".github/workflows/Docker-images.yml"],
-      "pr_inputs_reason": "The image consumes its app, fred-core, fred-pod, scripts, alembic.ini, and build context rules. PR smoke validation also consumes the PDF benchmark scripts.",
+      "pr_inputs_reason": "The image consumes its app, fred-core, fred-pod, scripts, alembic.ini, and build context rules.",
       "pr_inputs": [
         "apps/knowledge-flow-backend/**",
         "libs/fred-core/**",
         "libs/fred-pod/**",
         "scripts/**",
-        "developer_tools/benchmarks/pdf_ingestion.py",
-        "developer_tools/benchmarks/pdf_image_smoke.py",
         "alembic.ini",
         ".dockerignore",
         ".github/docker-images.json",
@@ -58,14 +56,12 @@
       "build_args": "PRODUCTION_FASTAPI_DOCS_ENABLED=false\nINSTALL_PYMUPDF=true",
       "publish": true,
       "swift_inputs": ["apps/knowledge-flow-backend/**", "libs/fred-core/**", "libs/fred-pod/**", "scripts/**", "alembic.ini", ".dockerignore", ".github/docker-images.json", ".github/workflows/Docker-images.yml"],
-      "pr_inputs_reason": "The image consumes its app, fred-core, fred-pod, scripts, alembic.ini, and build context rules. PR smoke validation also consumes the PDF benchmark scripts.",
+      "pr_inputs_reason": "The image consumes its app, fred-core, fred-pod, scripts, alembic.ini, and build context rules.",
       "pr_inputs": [
         "apps/knowledge-flow-backend/**",
         "libs/fred-core/**",
         "libs/fred-pod/**",
         "scripts/**",
-        "developer_tools/benchmarks/pdf_ingestion.py",
-        "developer_tools/benchmarks/pdf_image_smoke.py",
         "alembic.ini",
         ".dockerignore",
         ".github/docker-images.json",
@@ -94,8 +90,8 @@
       "context": "developer_tools/benchmarks",
       "dockerfile": "developer_tools/benchmarks/Dockerfile",
       "build_args": "",
-      "publish": false,
-      "scan": false,
+      "publish": true,
+      "swift_inputs": ["developer_tools/benchmarks/*.go", "developer_tools/benchmarks/go.mod", "developer_tools/benchmarks/go.sum", "developer_tools/benchmarks/Dockerfile", "developer_tools/benchmarks/.dockerignore", ".github/docker-images.json", ".github/workflows/Docker-images.yml"],
       "pr_inputs": ["developer_tools/benchmarks/*.go", "developer_tools/benchmarks/go.mod", "developer_tools/benchmarks/go.sum", "developer_tools/benchmarks/Dockerfile", "developer_tools/benchmarks/.dockerignore", ".github/docker-images.json", ".github/workflows/Docker-images.yml"]
     }
   ],
@@ -124,7 +120,7 @@
       {
         "paths": ["developer_tools/benchmarks/**"],
         "images": [],
-        "reason": "Benchmark support files are outside the ws-bench Docker context; PDF smoke scripts select knowledge-flow through its PR inputs."
+        "reason": "Benchmark support and PDF smoke scripts are outside the image build contexts."
       }
     ]
   },

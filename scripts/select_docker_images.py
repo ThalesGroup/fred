@@ -25,6 +25,19 @@ def matches(path: str, pattern: str) -> bool:
     return path.count("/") == pattern.count("/") and fnmatch.fnmatchcase(path, pattern)
 
 
+def is_test_path(path: str) -> bool:
+    parts = path.split("/")
+    name = parts[-1]
+    return (
+        any(part in {"tests", "__tests__"} for part in parts)
+        or path == "scripts/check_pdf_dependencies.py"
+        or ".test." in name
+        or ".spec." in name
+        or (name.startswith("test_") and name.endswith(".py"))
+        or name.endswith(("_test.py", "_test.go"))
+    )
+
+
 def validate(manifest: dict) -> None:
     names = {image["name"] for image in manifest["images"]}
     for rule in manifest["pr_selection"]["rules"]:
@@ -39,7 +52,7 @@ def select(manifest: dict, changed: list[str]) -> dict[str, list[str]]:
     inputs = {image["name"]: image.get("pr_inputs", image.get("swift_inputs")) for image in manifest["images"]}
     rules = manifest["pr_selection"]["rules"]
     for path in changed:
-        if "tests" in path.split("/"):
+        if is_test_path(path):
             continue
         rule = next((r for r in rules if any(matches(path, p) for p in r["paths"])), None)
         consumers = [name for name, own in inputs.items() if own and any(matches(path, p) for p in own)]
@@ -67,8 +80,14 @@ def select_swift(manifest: dict, changed: list[str]) -> dict[str, list[str]]:
         for pattern in rule["paths"]
     ]
     for path in changed:
-        # Every published image uses the root context, which excludes tests.
-        if "tests" in path.split("/") or any(matches(path, pattern) for pattern in ignored):
+        if is_test_path(path):
+            continue
+        consumers = [
+            image["name"]
+            for image in manifest["images"]
+            if image["publish"] and any(matches(path, pattern) for pattern in image.get("swift_inputs", []))
+        ]
+        if not consumers and any(matches(path, pattern) for pattern in ignored):
             continue
         unknown = not any(matches(path, pattern) for pattern in known)
         for image in manifest["images"]:

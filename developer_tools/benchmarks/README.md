@@ -270,20 +270,22 @@ Useful RAG/load flags:
 
 ### 4) Container + Helm (run inside Kubernetes)
 
-Build and push the benchmark image:
+The image is published as `ghcr.io/thalesgroup/fred-agent/ws-bench:swift-dev` when
+its Go sources, module files, or Docker recipe change on `swift`. To test
+unmerged changes, build and push a separate tag:
 
 ```bash
 cd developer_tools/benchmarks
-docker build -t <registry>/agentic-bench:latest .
-docker push <registry>/agentic-bench:latest
+docker build -t <registry>/ws-bench:<test-tag> .
+docker push <registry>/ws-bench:<test-tag>
 ```
 
 Deploy as a one-off Job with the provided chart:
 
 ```bash
 helm upgrade --install agentic-bench deploy/charts/agentic-bench \
-  --set image.repository=<registry>/agentic-bench \
-  --set image.tag=latest \
+  --set image.repository=ghcr.io/thalesgroup/fred-agent/ws-bench \
+  --set image.tag=swift-dev \
   --set bench.url=ws://agentic-backend:8000/agentic/v1/chatbot/query/ws \
   --set tokenSecret.name=agentic-bench-token \
   --set tokenSecret.key=token
@@ -360,8 +362,8 @@ Examples:
 ```bash
 helm upgrade --install agentic-bench deploy/charts/agentic-bench \
   -n <namespace> \
-  --set image.repository=<registry>/agentic-bench \
-  --set image.tag=latest \
+  --set image.repository=ghcr.io/thalesgroup/fred-agent/ws-bench \
+  --set image.tag=swift-dev \
   --set tokenSecret.name=agentic-bench-token \
   --set bench.mode=rag
 ```
@@ -369,8 +371,8 @@ helm upgrade --install agentic-bench deploy/charts/agentic-bench \
 ```bash
 helm upgrade --install agentic-bench deploy/charts/agentic-bench \
   -n <namespace> \
-  --set image.repository=<registry>/agentic-bench \
-  --set image.tag=latest \
+  --set image.repository=ghcr.io/thalesgroup/fred-agent/ws-bench \
+  --set image.tag=swift-dev \
   --set tokenSecret.name=agentic-bench-token \
   --set bench.mode=normal
 ```
@@ -378,8 +380,8 @@ helm upgrade --install agentic-bench deploy/charts/agentic-bench \
 ```bash
 helm upgrade --install agentic-bench deploy/charts/agentic-bench \
   -n <namespace> \
-  --set image.repository=<registry>/agentic-bench \
-  --set image.tag=latest \
+  --set image.repository=ghcr.io/thalesgroup/fred-agent/ws-bench \
+  --set image.tag=swift-dev \
   --set tokenSecret.name=agentic-bench-token \
   --set bench.mode=existing \
   --set bench.common.agentUUID=2f2e7e9f-6df4-4df1-8b5f-4d9af1e8c111

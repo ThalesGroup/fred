@@ -68,6 +68,12 @@ libs/*/alembic.ini
 **/.venv/
 
 # Tests and coverage reports
+**/*.test.*
+**/*.spec.*
+**/test_*.py
+**/*_test.py
+**/*_test.go
+scripts/check_pdf_dependencies.py
 **/.coverage
 **/*.cover
 **/.coverage.*
@@ -79,6 +85,7 @@ libs/*/alembic.ini
 **/.tox/
 **/.nox/
 **/tests
+**/__tests__
 
 # Jupyter Notebook checkpoints
 **/.ipynb_checkpoints/
