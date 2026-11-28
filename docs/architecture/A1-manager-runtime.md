@@ -522,10 +522,11 @@ overriding the blocks; it is not a fifth block.
 | Control Plane embedded Rust agent | Blocks 1 to 3 only, with its single document-search tool: no agent instructions, no capabilities. |
 
 Each model call of the Python runtime records on its trace the sizes, in characters,
-of the system prompt, the messages and the tool definitions. The embedded
+of the system prompt, the messages and the tool definitions. Its trace and its start
+log also record the size of each of the four blocks and of the turn context, never
+their content; capability fragments are counted within their block. The embedded
 Rust agent logs no prompt size.
 
 **Planned changes ([#3731](https://github.com/ThalesGroup/fred/issues/3731))**
 
-- The model-call log records the presence and size of each block and fragment.
 - Prompts supplied by direct API callers are removed.
