@@ -60,7 +60,8 @@ def select_swift(manifest: dict, changed: list[str]) -> dict[str, list[str]]:
         for pattern in rule["paths"]
     ]
     for path in changed:
-        if any(matches(path, pattern) for pattern in ignored):
+        # Every published image uses the root context, which excludes tests.
+        if "tests" in path.split("/") or any(matches(path, pattern) for pattern in ignored):
             continue
         unknown = not any(matches(path, pattern) for pattern in known)
         for image in manifest["images"]:
@@ -123,7 +124,7 @@ def main() -> int:
             except subprocess.CalledProcessError as error:
                 full_reason = f"could not diff {args.base}...{args.head} ({error.stderr.strip()})"
     elif publish:
-        full_reason = "tag or manual publish"
+        full_reason = "no verified previous swift publication" if args.head else "tag or manual publish"
     elif not (args.base and args.head):
         full_reason = "not a pull request (manual or base-branch run)"
     else:

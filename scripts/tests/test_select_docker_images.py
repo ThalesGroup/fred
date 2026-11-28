@@ -149,6 +149,8 @@ class SwiftSelectionTest(unittest.TestCase):
         self.assertEqual(published("new-top-level/build.cfg"), ALL - {"ws-bench"})
         self.assertEqual(published("docs/swift/foo.md"), set())
         self.assertEqual(published("libs/frontend/ui/src/index.tsx"), set())
+        self.assertEqual(published("scripts/tests/test_select_docker_images.py"), set())
+        self.assertEqual(published("apps/control-plane-backend/tests/test_api.py"), set())
 
 
 class KnowledgeFlowInputsTest(unittest.TestCase):
@@ -185,6 +187,38 @@ class KnowledgeFlowInputsTest(unittest.TestCase):
 
 
 class ChangedPathsTest(unittest.TestCase):
+    def test_diff_from_last_success_includes_a_skipped_push(self):
+        with tempfile.TemporaryDirectory() as tmp:
+
+            def git(*args):
+                return subprocess.run(
+                    ["git", "-C", tmp, *args], check=True, capture_output=True, text=True
+                ).stdout.strip()
+
+            git("init", "-q", "-b", "main")
+            git("config", "user.email", "t@example.com")
+            git("config", "user.name", "t")
+            (Path(tmp) / "README.md").write_text("base")
+            git("add", ".")
+            git("commit", "-q", "-m", "last successful publish")
+            published_sha = git("rev-parse", "HEAD")
+
+            backend = Path(tmp) / "apps/control-plane-backend/app.py"
+            backend.parent.mkdir(parents=True)
+            backend.write_text("changed")
+            git("add", ".")
+            git("commit", "-q", "-m", "unpublished push")
+
+            docs = Path(tmp) / "docs/note.md"
+            docs.parent.mkdir(parents=True)
+            docs.write_text("docs only")
+            git("add", ".")
+            git("commit", "-q", "-m", "latest push")
+
+            changed = s.changed_paths(published_sha, git("rev-parse", "HEAD"), repo=tmp)
+
+        self.assertEqual(published(*changed), {"control-plane-backend"})
+
     def test_renames_and_deletions_report_both_sides(self):
         with tempfile.TemporaryDirectory() as tmp:
 

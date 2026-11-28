@@ -114,6 +114,11 @@
         "paths": ["libs/frontend/**"],
         "images": [],
         "reason": "The npm package producer reads apps/frontend sources but no image copies it; Check pending request validates the packages."
+      },
+      {
+        "paths": ["scripts/tests/**"],
+        "images": [],
+        "reason": "Docker build contexts exclude tests; the image selector tests run in the workflow before selecting images."
       }
     ]
   },

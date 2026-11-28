@@ -34,7 +34,7 @@ jobs:
             exit 1
           fi
 
-      # PR and swift selection diff against the merge base.
+      # PR selection uses the merge base; swift uses the last successful publish.
       - name: Check out the repo
         uses: actions/checkout@v5
         with:
@@ -85,12 +85,34 @@ jobs:
       - name: Check agent base lock alignment
         run: python3 -m unittest discover -s scripts/tests -p 'test_agent_base_lock.py' -v
 
+      # Pending swift runs can be replaced by newer pushes. Compare with the
+      # last successful publish so every unpublished change is still included.
+      - name: Find last successful swift publication
+        id: published
+        if: ${{ inputs.publish && github.event_name == 'push' && github.ref == 'refs/heads/swift' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          baseline=""
+          if baseline=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/Build-and-push-docker.yml/runs" \
+            -f branch=swift -f status=success -f per_page=100 \
+            --jq '.workflow_runs | map(select(.head_branch == "swift" and (.event == "push" or .event == "workflow_dispatch"))) | max_by(.updated_at).head_sha // ""'); then
+            if [[ -n "$baseline" ]] && git merge-base --is-ancestor "$baseline" "$GITHUB_SHA"; then
+              echo "base=$baseline" >> "$GITHUB_OUTPUT"
+            else
+              echo '::warning::No ancestor with a successful swift publication; building every image.'
+            fi
+          else
+            echo '::warning::Could not read successful swift publications; building every image.'
+          fi
+
       # A pull request builds only the images its changes reach; the step
       # summary lists each image with the paths that selected or skipped it.
       - name: Select images
         id: matrix
         env:
-          BASE_SHA: ${{ github.event_name == 'push' && github.ref == 'refs/heads/swift' && github.event.before || github.event.pull_request.base.sha }}
+          BASE_SHA: ${{ github.event_name == 'push' && github.ref == 'refs/heads/swift' && steps.published.outputs.base || github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event_name == 'push' && github.ref == 'refs/heads/swift' && github.sha || github.event.pull_request.head.sha }}
         run: python3 scripts/select_docker_images.py --publish ${{ inputs.publish }} --base "$BASE_SHA" --head "$HEAD_SHA"
 
