@@ -23,6 +23,7 @@ No deployment configuration changes.
 A `swift` push republishes only images whose build inputs changed since the last successful `swift` publication. Agent capability or application changes reuse `agent-pod-base:swift-dev`; shared base changes rebuild both the base and `fred-agents`. The same input selection applies to frontend and backend images. Documentation and Docker-excluded test changes need no image build. If CI cannot verify the previous successful publication, it rebuilds all images. Release tags still publish every image.
 
 Changes to the Go sources, module files, or Docker recipe of `ws-bench` publish `ghcr.io/thalesgroup/fred-agent/ws-bench:swift-dev`. Go test changes do not republish it. Release tags also include `ws-bench`.
+This corrects the earlier `pr-image-trivy-scan.md` note: selected `ws-bench` PR builds now receive the standard Trivy scan.
 
 Pull request image checks select known consumers from the same build-input manifest. A `fred-sdk` change builds the agent base, `fred-agents`, and `control-plane-backend`; it does not build the frontend or `ws-bench`. Unclassified paths still build every image for safety.
 Changes to the PDF smoke scripts do not rebuild images in PRs or on `swift` because those scripts are absent from the images. Their smoke tests still run when a knowledge-flow image is selected. Docker-excluded backend and frontend tests do not rebuild images.
