@@ -26,7 +26,7 @@ Every `code/v*` tag publishes both images with the same version.
 
 ## Validation
 
-Confirm the `fred-agents` pod starts, exposes `/fred/agents/v2`, and can render a document and presentation preview. Check the build job's image size summary and Trivy artifacts for both agent images. Trivy remains advisory; investigate critical findings before using a new digest in production.
+Confirm the `fred-agents` pod starts, exposes `/fred/agents/v2`, and can render a document and presentation preview. Check the Trivy reports for both agent images when the base changes. Trivy remains advisory; investigate critical findings before using a new digest in production.
 
 ## Rollback
 

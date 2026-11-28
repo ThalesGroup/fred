@@ -111,15 +111,12 @@ def main() -> int:
         {
             **{key: image[key] for key in ("name", "context", "dockerfile", "build_args")},
             "scan": image.get("scan", True),
+            "base_changed": bool(selected.get("agent-pod-base")) if image["name"] == "fred-agents" else False,
         }
         for image in candidates
         if selected.get(image["name"])
     ]
     scan_matrix = [{"name": image["name"]} for image in matrix if image["scan"]]
-    if not publish and selected.get("fred-agents") and not any(
-        image["name"] == "agent-pod-base" for image in scan_matrix
-    ):
-        scan_matrix.append({"name": "agent-pod-base"})
     frontend_scan = any(image["name"] == "frontend" for image in scan_matrix)
     summary = report({image["name"]: selected[image["name"]] for image in candidates}, full_reason)
     print(summary)
