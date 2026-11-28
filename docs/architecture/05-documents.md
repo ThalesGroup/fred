@@ -118,8 +118,16 @@ flowchart TB
 ```
 
 The Wiki holds the pages and files a space's members share. Only editors accept
-or refuse proposals; their own proposals are accepted at once. A file proposal
+or refuse proposals; their own proposals are accepted at once. The Wiki's
+Proposals view lists the member's pending contributions, or all pending
+contributions for an editor, for inspection before publication or refusal.
+Members can withdraw their own pending contributions. A file proposal
 is a frozen copy counted in the space quota; refusal or withdrawal deletes it.
 Accepted content retains author and agent provenance without opening the source
 conversation. Wiki files are never indexed. Publication records a sharing decision,
 not verification of the content; a review deadline expresses freshness separately.
+
+To retain a fact for the team, an assistant reads the relevant page completely
+and proposes an addition, or a short new page when none fits.
+Other authorized agents retrieve published contributions through Wiki search,
+without systematic injection into every turn.

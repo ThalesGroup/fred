@@ -207,7 +207,17 @@ def test_deep_approval_survives_history_and_is_single_use(
         ]
         assert len(responses) == 1
         assert responses[0]["choice_id"] == choice
-        assert len(prompts) == 2
+        assert len(prompts) == (2 if choice == "proceed" else 1)
+        if choice == "cancel":
+            final = next(r.json() for r in results if r.json().get("kind") == "final")
+            assert (
+                final["content"]
+                == "Request rejected. Pending actions were not executed."
+            )
+            texts = [
+                p["text"] for m in restored for p in m["parts"] if p["type"] == "text"
+            ]
+            assert texts.count(final["content"]) == 1
         assert all("DEFAULT BEFORE PAUSE" in prompt for prompt in prompts)
         assert all(common_text not in prompt for prompt in prompts)
         following = client.post("/pod/v1/agents/execute", json=payload)

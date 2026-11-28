@@ -627,9 +627,6 @@ async def test_hitl_when_predicate_sees_typed_context_and_real_args() -> None:
     assert len(seen) == 1
     assert seen[0].context.config.workspace_root == "/workspace"
     assert seen[0].tool is not None and seen[0].tool.name == "demo_gadget"
-    # The gate hands the predicate the raw history the call came from, so a
-    # condition can depend on what the turn already read (#3698).
-    assert [m.type for m in seen[0].messages] == ["human", "ai"]
 
 
 @pytest.mark.asyncio
@@ -716,11 +713,10 @@ async def test_capability_require_gates_even_when_operator_approval_disabled() -
 
 
 @pytest.mark.asyncio
-async def test_hitl_cancel_still_replans_for_capability_tools() -> None:
+async def test_hitl_cancel_ends_turn_for_capability_tools() -> None:
     registry = _gadget_registry(require=True)
-    agent = _build_capability_agent(
-        ScriptedModel(script=_gadget_script()), registry, {"demo_gadget": {}}
-    )
+    model = ScriptedModel(script=_gadget_script())
+    agent = _build_capability_agent(model, registry, {"demo_gadget": {}})
     cfg = _cfg("t-hitl-cancel")
 
     res = await in_turn(
@@ -730,4 +726,8 @@ async def test_hitl_cancel_still_replans_for_capability_tools() -> None:
     res = await in_turn(_binding(), agent.ainvoke(Command(resume="cancel"), cfg))
 
     assert GADGET_RUNS == []
-    assert str(res["messages"][-1].content) == "gadget done"
+    assert (
+        str(res["messages"][-1].content)
+        == "Request rejected. Pending actions were not executed."
+    )
+    assert len(model.script) == 1

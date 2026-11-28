@@ -1,53 +1,45 @@
 ---
 schema: 1
-title: "Agent memory capability"
+title: "Contribute collective knowledge through Wiki proposals"
 impact: minor
 configuration: none
-configuration_reason: "The memory capability ships in the fred-agents image and is offered through the existing capability catalogue; no environment variable, secret or chart value is added or changed."
+configuration_reason: "The existing team_wiki capability and read_write mode cover collective knowledge; no environment variable, secret or chart value is added."
 ---
 ## Applicability
 
-Weaver deployments upgrading Control Plane, fred-agents and frontend.
+Fresh Weaver installations with matching Control Plane, fred-agents and frontend.
 
 ## Prerequisites
 
-Use the normal backup and schema-owner procedure.
+The Wiki capability is authorized for the space and selected in read_write mode
+for the contributing ReAct agent.
 
 ## Configuration
 
-No configuration changes are required.
+Use existing Wiki capability governance. The separate memory capability and its
+agent-settings tab are retired.
 
 ## Upgrade
 
-Run `control-plane init-schema` with the normal schema-owner identity to apply
-SQLx migration `0061_agent_memory.sql`, then deploy matching Control Plane,
-fred-agents and frontend versions.
-
-The new `memory` capability (UI name "Memory") is opt-in: an organization
-administrator offers it like any other capability, then an agent editor turns
-it on for a ReAct agent. Each agent instance then keeps up to 50 short notes
-(500 characters each), shared by every member of its space. The agent writes
-notes itself and the chat shows each one with an Undo action; a note written
-right after the agent read external content asks the person for approval first,
-unless the agent editor turned that confirmation off. Agent editors list, add
-edit and remove notes, and see removed notes, in the agent form's Memory tab.
-An edited note keeps its place in the list and its previous version moves to
-the history.
+Only fresh initialization is supported. The immutable migration chain includes
+0061 and 0062; the latter removes the unused agent_memory_note table. No note
+import or upgrade from an earlier Weaver installation is supported.
 
 ## Validation
 
-Offer the memory capability and enable it on an agent. In a chat, ask the agent
-to remember a preference: a "Remembered" card appears; click Undo and verify it
-reads "Removed from memory". Open the agent's settings: the Memory tab lists the
-active notes and the removed one under History.
+Functional reception remains to be performed. Ask an agent to retain a team
+fact. Verify that it proposes an addition to a relevant existing page, or a short
+page when none fits. The compact card must show the space and content before
+confirmation and retain full diff inspection. Confirm as a member: it must await
+an editor. Confirm as an editor: it must publish. Another authorized agent of the
+same space must find the published fact through Wiki search. Refusal publishes
+nothing. Check that no separate Memory capability or management tab remains.
 
 ## Rollback
 
-Roll back Control Plane, fred-agents and frontend together. An older Control
-Plane binary rejects the newer SQLx migration history; restore a matching
-pre-upgrade database backup with the prior binaries. Do not remove migration
-receipts manually.
+Deploy matching binaries and schema together. Do not edit migration receipts.
 
 ## Limitations
 
-Memory is available to ReAct agents only.
+Personal memory and dedicated note-editing/deletion workflows are deferred.
+Published knowledge is retrieved through the Wiki, not injected into every turn.

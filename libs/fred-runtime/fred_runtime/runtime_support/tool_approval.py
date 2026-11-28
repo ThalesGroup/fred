@@ -68,8 +68,8 @@ _APPROVAL = {
         "proceed_one": "Run this tool now.",
         "proceed_many": "Run these tools now.",
         "cancel": "Reject",
-        "cancel_one": "Do not run this tool; let the agent replan.",
-        "cancel_many": "Do not run these tools; let the agent replan.",
+        "cancel_one": "Do not run this tool and end the turn.",
+        "cancel_many": "Do not run these tools and end the turn.",
     },
     "fr": {
         "question_one": "L'agent souhaite exécuter « {names} ». "
@@ -84,10 +84,20 @@ _APPROVAL = {
         "proceed_one": "Exécuter cet outil maintenant.",
         "proceed_many": "Exécuter ces outils maintenant.",
         "cancel": "Refuser",
-        "cancel_one": "Ne pas exécuter cet outil et laisser l'agent se replanifier.",
-        "cancel_many": "Ne pas exécuter ces outils et laisser l'agent se replanifier.",
+        "cancel_one": "Ne pas exécuter cet outil et terminer le tour.",
+        "cancel_many": "Ne pas exécuter ces outils et terminer le tour.",
     },
 }
+
+
+def tool_approval_refusal_message(language: str | None) -> str:
+    return localize(
+        {
+            "en": "Request rejected. Pending actions were not executed.",
+            "fr": "Demande refusée. Les actions en attente n'ont pas été exécutées.",
+        },
+        language,
+    )
 
 
 @dataclass(frozen=True)
@@ -197,8 +207,6 @@ class ToolApproval:
         self,
         tool_name: str,
         tool_call: Mapping[str, Any],
-        *,
-        messages: Sequence[Any] = (),
     ) -> tuple[bool, str | None]:
         bound = self.capability_hitl.get(tool_name)
         if bound is None:
@@ -210,7 +218,6 @@ class ToolApproval:
                 tool_call=tool_call,
                 tool=bound.tool,
                 context=bound.context,
-                messages=messages,
             )
             try:
                 needs = bool(bound.spec.when(request))

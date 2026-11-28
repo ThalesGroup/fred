@@ -155,7 +155,7 @@ export const ConversationThread = memo(function ConversationThread({
           const frozenEvent: RuntimeAwaitingHumanEvent = {
             session_id: "",
             exchange_id: msg.id,
-            payload: { question: msg.text, choices: msg.hitlChoices, title: msg.hitlTitle },
+            payload: msg.hitlRequest ?? { question: msg.text },
           };
           return (
             <HitlPrompt
@@ -163,6 +163,7 @@ export const ConversationThread = memo(function ConversationThread({
               event={frozenEvent}
               onAnswer={() => {}}
               readonly
+              decision={msg.hitlDecision}
               resumeStatus={msg.hitlResumeStatus}
               onRetryAvailability={onRetryHitlAvailability}
             />

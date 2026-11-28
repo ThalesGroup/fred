@@ -1562,6 +1562,16 @@ def test_search_and_direct_confirmation_guidance() -> None:
         assert "wiki_list_pages browses all pages and files" in block
         if can_write:
             assert "without a prior prose confirmation question" in block
+            assert "existing page first, read it completely" in block
+            assert "no relevant page exists" in block
+            assert "Pending means awaiting an editor" in block
+            # Pin the guidance given to the model, not a claim of deterministic compliance.
+            assert "Do not invent an owner, responsible team, effective date" in block
+            assert "no empty template sections or speculative details" in block
+            assert "Preserve legitimate existing content" in block
+            assert "this proposal was not submitted or published" in block
+            assert "Do not recreate it, resubmit it or ask again" in block
+            assert "unless the user makes a new explicit request" in block
     tools = _tools(port, "read_write")
     for name in (
         "wiki_propose_page",
@@ -1572,6 +1582,10 @@ def test_search_and_direct_confirmation_guidance() -> None:
         assert "without a prior prose confirmation" in " ".join(
             tools[name].description.split()
         )
+    submit_description = " ".join(tools["wiki_submit_proposal"].description.split())
+    assert "BEFORE this tool body can run" in submit_description
+    assert "only reads the outcome; it does not publish" in submit_description
+    assert "their refusal, not a failure to display the card" in submit_description
     for name in ("wiki_propose_page", "wiki_propose_page_text"):
         assert "tags: [onboarding, support]" in tools[name].description
     prepared = _call(

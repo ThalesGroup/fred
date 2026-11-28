@@ -5,6 +5,37 @@ developers and coding assistants. It retains admission, provisioning, directory
 and folder contracts, persisted effects and links to implementation. These
 contracts describe behavior; they are not a record of a manually validated run.
 
+## Wiki proposal decisions
+
+The [sharing boundary](05-documents.md#sharing-a-page-or-file-in-the-wiki) is enforced by
+[Wiki handlers and storage](../../apps/control-plane/src/wiki/http.rs) and
+[proposal visibility](../../apps/control-plane/src/wiki/store.rs).
+[TeamWikiPage](../../apps/frontend/src/rework/components/pages/TeamWikiPage/TeamWikiPage.tsx)
+opens [pending proposals](../../apps/frontend/src/rework/components/pages/TeamWikiPage/WikiProposals.tsx)
+without leaving an open page draft. The generated client uses the person's token;
+server filtering supplies the author's queue or the editor's queue. Full source
+inspection reuses [the chat diff](../../apps/frontend/src/rework/features/teamWiki/WikiProposalDiff.tsx);
+file downloads use the visible revision's authenticated content route.
+[Interaction checks](../../apps/frontend/src/rework/components/pages/TeamWikiPage/WikiProposals.test.tsx)
+exercise the generated requests, decisions, pagination and conflicts. These checks
+establish frontend integration, not deployed acceptance.
+
+## Tool approval refusal
+
+The [conversation rule](02.3-agent-administration.md#3-work-in-a-conversation)
+uses the shared [approval contract](../../libs/fred-runtime/fred_runtime/runtime_support/tool_approval.py).
+[ReAct and Deep middleware](../../libs/fred-runtime/fred_runtime/react/middleware/hitl.py)
+ends the graph while preserving paired tool-call history; the whole pending batch,
+including ungated calls, is skipped. [Graph execution](../../libs/fred-runtime/fred_runtime/graph/graph_executor.py)
+stops the authored node before further tools, model calls or completion hooks.
+Both use the existing final-message transport and history. Delegated Deep tasks
+cannot open a human wait; their unavailable-tool result remains distinct.
+
+The [managed history tests](../../libs/fred-runtime/tests/test_managed_deep_hitl.py)
+and [Graph checkpoint tests](../../libs/fred-runtime/tests/test_graph_capability_hitl.py)
+cover refusal, normal approval and continuation in a new turn without a live model.
+They do not establish deployed acceptance.
+
 ## Skill format boundary
 
 Companion to [prompts and skills](06-resources.md#prompts-and-skills-two-forms-of-instructions). The existing

@@ -84,6 +84,7 @@ from fred_runtime.graph.node_context import (
     NodeContext,
     _graph_phase_timer,
     _start_runtime_span,
+    _ToolApprovalRejected,
 )
 from fred_runtime.react.react_stream_adapter import (
     extract_interrupt_request,
@@ -377,6 +378,12 @@ class GraphExecutor(Executor[BaseModel, BaseModel]):
                     )
                     if span is not None:
                         span.set_attribute("status", "ok")
+                except _ToolApprovalRejected as refusal:
+                    recorder.absorb(context)
+                    if span is not None:
+                        span.set_attribute("status", "ok")
+                    writer(FinalRuntimeEvent(content=str(refusal)))
+                    return Command(goto=END)
                 except GraphBubbleUp:
                     kpi_dims["status"] = "awaiting_human"
                     if span is not None:
@@ -486,6 +493,7 @@ class GraphExecutor(Executor[BaseModel, BaseModel]):
             return
         recorder = _TurnRecorder()
         completed: BaseModel | None = None
+        terminal: FinalRuntimeEvent | None = None
         tool_ui_parts: list[UiPart] = []
         run_config = cast(
             RunnableConfig,
@@ -518,7 +526,10 @@ class GraphExecutor(Executor[BaseModel, BaseModel]):
                     if mode == "custom" and isinstance(payload, RuntimeEventBase):
                         if isinstance(payload, ToolResultRuntimeEvent):
                             tool_ui_parts.extend(payload.ui_parts)
-                        yield cast(RuntimeEvent, payload)
+                        if isinstance(payload, FinalRuntimeEvent):
+                            terminal = payload
+                        else:
+                            yield cast(RuntimeEvent, payload)
                     elif mode == "updates":
                         request = extract_interrupt_request(payload)
                         if request is not None:
@@ -544,6 +555,19 @@ class GraphExecutor(Executor[BaseModel, BaseModel]):
             # Resume identity is LangGraph's own `interrupt_id`, as for ReAct.
             yield AwaitingHumanRuntimeEvent(
                 request=outcome.awaiting, ui_parts=tuple(tool_ui_parts)
+            )
+            return
+
+        if terminal is not None:
+            # Emit only after the terminal checkpoint is durable. Authored
+            # completion/output hooks must not run after the person's refusal.
+            outcome.output = GraphExecutionOutput(content=terminal.content)
+            yield terminal.model_copy(
+                update={
+                    "model_name": recorder.model_name,
+                    "token_usage": recorder.token_usage,
+                    "ui_parts": tuple(tool_ui_parts),
+                }
             )
             return
 

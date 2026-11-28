@@ -24,6 +24,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import Button from "@shared/atoms/Button/Button";
+import Icon from "@shared/atoms/Icon/Icon";
 import { Dialog } from "@shared/molecules/Dialog/Dialog";
 import { Spinner } from "@shared/atoms/Spinner/Spinner";
 import { useParams } from "react-router-dom";
@@ -35,6 +36,7 @@ import {
   useWithdrawWikiProposalMutation,
 } from "../../../../slices/controlPlane/controlPlaneApiEnhancements";
 import { errorText } from "@rework/features/teamWiki/wikiErrors";
+import { WikiProposalDiff } from "@rework/features/teamWiki/WikiProposalDiff";
 import { diffStat, lineDiff } from "@rework/features/teamWiki/lineDiff";
 import type { CapabilityHitlRendererProps } from "../types";
 import styles from "./WikiProposalReview.module.css";
@@ -50,15 +52,33 @@ function proposalIdFrom(preview: string | undefined): string | null {
   return match ? match[1] : null;
 }
 
+/** Split the server-validated native envelope for display only. YAML stays opaque;
+ * these are the exact line delimiters accepted by fred-wiki's Page::parse. */
+function displayParts(source: string) {
+  const lines = source.split(/\r?\n/);
+  if (lines[0] === "---") {
+    const end = lines.indexOf("---", 1);
+    if (end !== -1) return { header: lines.slice(0, end + 1).join("\n"), body: lines.slice(end + 1).join("\n") };
+  }
+  return { header: "", body: source };
+}
+
+function previewExcerpt(text: string, limit: number) {
+  if (text.length <= limit) return text;
+  const half = Math.floor((limit - 1) / 2);
+  return `${text.slice(0, half)}…${text.slice(-half)}`;
+}
+
 export function WikiProposalReview({ call, onDecide }: CapabilityHitlRendererProps) {
   const { t } = useTranslation();
   const { teamId } = useParams<{ teamId: string }>();
   const memberships = useMySpacesQuery();
-  const spaceId = resolveAgentSpace(memberships.currentData, teamId)?.id;
+  const space = resolveAgentSpace(memberships.currentData, teamId);
+  const spaceId = space?.id;
   const [open, setOpen] = useState(false);
   const proposalId = proposalIdFrom(call.args_preview);
 
-  const { data: proposal, isFetching } = useWikiProposalQuery(
+  const { currentData: proposal, isFetching } = useWikiProposalQuery(
     { spaceId: spaceId ?? "", proposalId: proposalId ?? "" },
     { skip: !spaceId || !proposalId, refetchOnMountOrArgChange: true },
   );
@@ -68,9 +88,13 @@ export function WikiProposalReview({ call, onDecide }: CapabilityHitlRendererPro
   const status = proposal?.status;
 
   useEffect(() => {
-    if (!onDecide || !spaceId || !proposalId) return;
+    if (!onDecide) return;
     onDecide(async (choiceId) => {
       setFailure(null);
+      if (!spaceId || !proposalId || (choiceId === "proceed" && !proposal)) {
+        setFailure(t("rework.wiki.proposal.unavailable"));
+        return false;
+      }
       try {
         // Already submitted when an earlier resume never reached the run.
         if (choiceId === "proceed" && status !== "pending" && status !== "published")
@@ -86,7 +110,7 @@ export function WikiProposalReview({ call, onDecide }: CapabilityHitlRendererPro
       }
     });
     return () => onDecide(undefined);
-  }, [onDecide, spaceId, proposalId, status, submit, withdraw, t]);
+  }, [onDecide, spaceId, proposalId, proposal, status, submit, withdraw, t]);
 
   // One pass, on render rather than on open: the summary line needs the
   // added/removed counts before anyone opens anything. What keeps that
@@ -97,44 +121,78 @@ export function WikiProposalReview({ call, onDecide }: CapabilityHitlRendererPro
   );
   const stat = useMemo(() => diffStat(lines), [lines]);
 
-  // No id in the preview, or the proposal is gone: the accept/reject buttons
-  // still work, so say nothing rather than blocking the decision on a detail.
-  if (!proposalId) return null;
+  const { preview, metadataChanged } = useMemo(() => {
+    const before = displayParts(proposal?.current_content_md ?? "");
+    const after = displayParts(proposal?.content_md ?? "");
+    const changes = lineDiff(before.body, after.body);
+    // Each side gets its own budget, including its end: a long removal must
+    // not hide the addition, especially a fact appended to a long paragraph.
+    const preview =
+      proposal?.kind === "page"
+        ? previewExcerpt(after.body, 500)
+        : (["removed", "added"] as const)
+            .map((op) =>
+              previewExcerpt(
+                changes
+                  .filter((line) => line.op === op)
+                  .map((line) => `${op === "added" ? "+ " : "- "}${line.text}`)
+                  .join("\n"),
+                250,
+              ),
+            )
+            .filter(Boolean)
+            .join("\n");
+    return {
+      preview,
+      metadataChanged: before.header !== after.header,
+    };
+  }, [proposal]);
 
   return (
     <div className={styles.review}>
-      <span className={styles.summary}>
-        {isFetching && !proposal ? (
-          <Spinner size={16} />
-        ) : proposal ? (
-          t(
-            `rework.wiki.proposal.${proposal.kind === "page" ? "newPage" : proposal.kind === "file" ? "file" : "edit"}`,
-            {
-              title: proposal.title,
-              added: stat.added,
-              removed: stat.removed,
-            },
-          )
-        ) : (
-          t("rework.wiki.proposal.unavailable")
-        )}
+      <span className={styles.icon} aria-hidden>
+        <Icon category="outlined" type="book_2" />
       </span>
-      {(status === "pending" || status === "published") && (
-        <span className={styles.summary} role="status">
-          {t(status === "published" ? "rework.wiki.proposal.published" : "rework.wiki.proposal.submitted")}
+      <div className={styles.content}>
+        {space && <span className={styles.summary}>{t("rework.wiki.proposal.audience", { space: space.name })}</span>}
+        <span className={styles.summary}>
+          {isFetching && !proposal ? (
+            <Spinner size={16} />
+          ) : proposal ? (
+            t(
+              `rework.wiki.proposal.${proposal.kind === "page" ? "newPage" : proposal.kind === "file" ? "file" : "edit"}`,
+              {
+                title: proposal.title,
+                added: stat.added,
+                removed: stat.removed,
+              },
+            )
+          ) : (
+            t("rework.wiki.proposal.unavailable")
+          )}
         </span>
-      )}
-      {failure && (
-        <span className={styles.summary} role="alert">
-          {failure}
-        </span>
-      )}
-      {proposal && proposal.kind !== "file" && (
-        <Button color="primary" variant="text" size="small" onClick={() => setOpen(true)}>
-          {t("rework.wiki.proposal.seeChanges")}
-        </Button>
-      )}
-
+        {proposal && proposal.kind !== "file" && preview && <pre className={styles.preview}>{preview}</pre>}
+        {proposal && proposal.kind !== "file" && metadataChanged && (
+          <span className={styles.summary}>{t("rework.wiki.proposal.metadataChanged")}</span>
+        )}
+        {(status === "draft" || status === "pending" || status === "published") && (
+          <span className={styles.summary} role="status">
+            {t(
+              `rework.wiki.proposal.${status === "draft" ? "draft" : status === "published" ? "published" : "submitted"}`,
+            )}
+          </span>
+        )}
+        {failure && (
+          <span className={styles.summary} role="alert">
+            {failure}
+          </span>
+        )}
+        {proposal && proposal.kind !== "file" && (
+          <Button color="primary" variant="text" size="small" onClick={() => setOpen(true)}>
+            {t("rework.wiki.proposal.seeChanges")}
+          </Button>
+        )}
+      </div>
       <Dialog
         open={open}
         title={t("rework.wiki.proposal.dialogTitle", { title: proposal?.title ?? "" })}
@@ -147,15 +205,7 @@ export function WikiProposalReview({ call, onDecide }: CapabilityHitlRendererPro
         {/* Read-only on purpose: approving is one decision on the whole change
             (RFC §8.2). Amending in the modal needs an editor and a call on who
             is then the author — deferred, not forgotten. */}
-        <pre className={styles.diff}>
-          {lines.map((line, index) => (
-            <span key={index} className={styles[line.op]}>
-              {line.op === "added" ? "+ " : line.op === "removed" ? "- " : "  "}
-              {line.text || " "}
-              {"\n"}
-            </span>
-          ))}
-        </pre>
+        <WikiProposalDiff before={proposal?.current_content_md ?? ""} after={proposal?.content_md ?? ""} />
       </Dialog>
     </div>
   );

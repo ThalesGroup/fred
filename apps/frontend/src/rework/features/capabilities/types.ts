@@ -243,7 +243,16 @@ export interface CapabilityHitlRendererProps {
  * renderer is judged on each call, so it is never approved for the whole
  * conversation.
  */
-export type CapabilityHitlRenderer = ComponentType<CapabilityHitlRendererProps>;
+export interface CapabilityHitlRendererSpec {
+  Component: ComponentType<CapabilityHitlRendererProps>;
+  /** Copy for a single declared call. Batches and unknown choices keep the
+   * platform copy; labels replace generic descriptions without changing IDs. */
+  presentation?: {
+    titleKey: string;
+    questionKey: string;
+    choiceLabelKeys: Record<string, string>;
+  };
+}
 
 export interface CapabilityPlatformPanelProps {
   /** This capability's row of the admin catalogue. */
@@ -327,7 +336,7 @@ export interface CapabilityUiPlugin {
    * turn assembly — so one flat map resolves them, the same shape as the
    * side-panel and config-widget registries.
    */
-  hitlRenderers?: Record<string, CapabilityHitlRenderer>;
+  hitlRenderers?: Record<string, CapabilityHitlRendererSpec>;
   /** See `CapabilityChatAttachmentHandler`. */
   onChatAttachment?: CapabilityChatAttachmentHandler;
   /** Platform-wide settings panel, opened from Admin > Features. */

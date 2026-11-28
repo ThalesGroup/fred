@@ -24,5 +24,17 @@ import { WikiProposalReview } from "./WikiProposalReview";
 export const teamWikiCapability: CapabilityUiPlugin = {
   id: "team_wiki",
   // Keyed by the gated tool's name — the one call a human signs off on.
-  hitlRenderers: { wiki_submit_proposal: WikiProposalReview },
+  hitlRenderers: {
+    wiki_submit_proposal: {
+      Component: WikiProposalReview,
+      presentation: {
+        titleKey: "rework.wiki.proposal.approval.title",
+        questionKey: "rework.wiki.proposal.approval.question",
+        choiceLabelKeys: {
+          proceed: "rework.wiki.proposal.approval.confirm",
+          cancel: "rework.wiki.proposal.approval.decline",
+        },
+      },
+    },
+  },
 };

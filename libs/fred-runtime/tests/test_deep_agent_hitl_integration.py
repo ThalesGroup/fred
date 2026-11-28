@@ -301,8 +301,7 @@ async def test_deep_hitl_when_true_pauses_and_resumes_on_proceed() -> None:
 
 @pytest.mark.asyncio
 async def test_deep_hitl_when_true_cancel_skips_the_tool() -> None:
-    """A `cancel` resume must skip the gated call entirely and let the model
-    replan, same as ReActRuntime's batch-cancel semantics."""
+    """A refusal ends the turn without executing tools or calling the model."""
 
     model = _RecordingModel(
         script=[
@@ -345,10 +344,9 @@ async def test_deep_hitl_when_true_cancel_skips_the_tool() -> None:
     ]
     assert len(tool_messages) == 1
     assert tool_messages[0].status == "error"
-    refusals = [m for m in model.calls[-1] if isinstance(m, ToolMessage)]
-    assert len(refusals) == 1
-    assert refusals[0].tool_call_id == "c-1"
-    assert "user rejected" in str(refusals[0].content)
+    assert len(model.calls) == 1
+    assert tool_messages[0].tool_call_id == "c-1"
+    assert "user rejected" in str(tool_messages[0].content)
 
 
 @pytest.mark.asyncio
@@ -497,10 +495,9 @@ async def test_deep_hitl_operator_policy_cancel_skips_the_tool() -> None:
     ]
     assert len(tool_messages) == 1
     assert tool_messages[0].status == "error"
-    refusals = [m for m in model.calls[-1] if isinstance(m, ToolMessage)]
-    assert len(refusals) == 1
-    assert refusals[0].tool_call_id == "c-1"
-    assert "user rejected" in str(refusals[0].content)
+    assert len(model.calls) == 1
+    assert tool_messages[0].tool_call_id == "c-1"
+    assert "user rejected" in str(tool_messages[0].content)
 
 
 @pytest.mark.asyncio
@@ -677,10 +674,8 @@ async def test_deep_hitl_transport_level_cancel_executes_the_tool_zero_times() -
     assert len(tool_results) == 0
     finals = [e for e in resumed_events if type(e).__name__ == "FinalRuntimeEvent"]
     assert len(finals) == 1
-    assert finals[0].content == "cancelled, not sending"
-    refusals = [m for m in model.calls[-1] if isinstance(m, ToolMessage)]
-    assert len(refusals) == 1
-    assert "user rejected" in str(refusals[0].content)
+    assert finals[0].content == "Request rejected. Pending actions were not executed."
+    assert len(model.calls) == 1
 
 
 class _NativeModel(ToolFriendlyFakeChatModel):

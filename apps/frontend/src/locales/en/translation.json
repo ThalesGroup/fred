@@ -816,54 +816,6 @@
         "patternsPdf": "Slides PDF",
         "pdfError": "The slides PDF could not be downloaded."
       }
-    },
-    "memory": {
-      "name": "Memory",
-      "description": "Lets the agent keep short notes from one conversation to the next: the choices, preferences and facts you confirm to it. Its memory is shared by every member of the space.",
-      "fields": {
-        "confirm_after_external_content": {
-          "title": "Ask for confirmation after reading content",
-          "description": "When the agent wants to keep a note right after consulting a document or another source, the person chatting with it must accept it first."
-        }
-      },
-      "card": {
-        "remembered": "Remembered: “{{content}}”",
-        "forgotten": "Removed from memory: “{{content}}”",
-        "removed": "Removed from memory",
-        "undo": "Undo",
-        "undoFailed": "Could not remove this note from memory.",
-        "edited": "Memory updated: “{{content}}”",
-        "editUndone": "Change undone",
-        "editUndoFailed": "Could not undo this change."
-      },
-      "approval": {
-        "note": "Note to keep: “{{content}}”",
-        "forget": "Note to remove: “{{content}}”"
-      },
-      "manage": {
-        "empty": "The memory is empty. The agent will note here the choices and preferences members confirm to it in conversation.",
-        "listAria": "Notes in memory",
-        "addedBy": "Added by {{user}}",
-        "editedBy": "Edited by {{user}}",
-        "removedBy": "Removed by {{user}}",
-        "replacedBy": "Replaced by {{user}}",
-        "remove": "Remove from memory",
-        "newNote": "New note",
-        "add": "Add",
-        "full": "The memory is full (50 notes). Remove a note to add another.",
-        "addFailed": "Could not add the note.",
-        "removeFailed": "Could not remove the note.",
-        "loadFailed": "Could not load the memory.",
-        "retry": "Retry",
-        "history": "History",
-        "historyAria": "Previous notes",
-        "edit": "Edit note",
-        "noteLabel": "Note",
-        "cancel": "Cancel",
-        "save": "Save",
-        "editFailed": "Could not edit the note.",
-        "loading": "Loading the memory…"
-      }
     }
   },
   "chatbot": {
@@ -3754,7 +3706,8 @@
         "httpStatus": "HTTP status {{status}}",
         "reference": "Reference:",
         "copyReference": "Copy the reference",
-        "referenceCopied": "Reference copied"
+        "referenceCopied": "Reference copied",
+        "declined": "You declined this action. It was not executed."
       }
     },
     "collapse": "Collapse",
@@ -5061,9 +5014,6 @@
             "presentationBuilder": {
               "title": "Generate a presentation",
               "description": "Ability to build a PowerPoint deck from a request, on an optional corporate template."
-            },
-            "memory": {
-              "description": "Lets the agent keep your choices and preferences from one conversation to the next, for the whole space."
             }
           }
         },
@@ -5157,7 +5107,6 @@
           "general": "General",
           "prompts": "Prompts",
           "tools": "Capabilities",
-          "memory": "Memory",
           "commitments": "Commitments"
         },
         "selectPlaceholder": "Select an option",
@@ -5582,9 +5531,18 @@
         "close": "Close",
         "unavailable": "This proposal is no longer available.",
         "file": "This agent proposes the file “{{title}}”.",
-        "submitted": "Submitted to the space editors.",
+        "submitted": "Awaiting an editor — not published yet",
         "published": "Published in the Wiki.",
-        "outdated": "The Wiki changed since this proposal, so it can no longer be accepted. Decline it and ask the agent for a new one."
+        "outdated": "The Wiki changed since this proposal, so it can no longer be accepted. Decline it and ask the agent for a new one.",
+        "audience": "Destination: Wiki · {{space}} (space members)",
+        "draft": "Awaiting your confirmation",
+        "metadataChanged": "Page metadata also changed — see full changes",
+        "approval": {
+          "title": "Share in the Wiki",
+          "question": "Review the content and destination space. Your confirmation publishes the proposal if you are an editor; otherwise, it sends it to an editor for approval.",
+          "confirm": "Confirm sharing",
+          "decline": "Decline sharing"
+        }
       },
       "newPageDialog": {
         "title": "New wiki page",
@@ -5610,6 +5568,28 @@
         "delete": "Could not delete the page",
         "duplicateTitle": "A page with this title already exists at the same level. Pick another one.",
         "restore": "Could not restore this version"
+      },
+      "proposals": {
+        "title": "Proposals",
+        "publish": "Publish",
+        "refuse": "Refuse",
+        "withdraw": "Withdraw",
+        "back": "Back to proposals",
+        "loadError": "Unable to load proposals. The proposal may have been withdrawn or refused.",
+        "destination": "Destination: {{destination}}",
+        "noLongerPending": "This proposal no longer awaits a decision.",
+        "editorHint": "Review the contributions submitted by members before publishing them.",
+        "memberHint": "Your contributions awaiting an editor’s decision.",
+        "empty": "No pending proposals.",
+        "previous": "Previous",
+        "next": "Next",
+        "kind": {
+          "page": "New page",
+          "edit": "Page change",
+          "file": "File"
+        },
+        "refused": "Proposal refused",
+        "withdrawn": "Proposal withdrawn"
       }
     },
     "promptEditor": {
