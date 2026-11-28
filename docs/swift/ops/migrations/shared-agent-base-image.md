@@ -22,7 +22,7 @@ No deployment values change. External pods may build `FROM ghcr.io/thalesgroup/f
 
 Deploy the new `fred-agents` image normally. Its base supplies Ubuntu 24.04, Python 3.12, LibreOffice Writer and Impress, fonts, `fred-pod`, `fred-core`, `fred-sdk`, `fred-runtime`, and shared third-party Python packages. The final image installs Fred's default capabilities and application.
 
-Every `code/v*` tag publishes both images with the same version. A `swift` push publishes only images whose inputs changed since the last successful `swift` publication; the existing `swift-dev` base remains in use when only capabilities or the agent application change. This input-based selection also applies to the frontend and backend `swift-dev` images. If that publication cannot be verified, CI rebuilds every image.
+Every `code/v*` tag publishes both images with the same version.
 
 ## Validation
 
