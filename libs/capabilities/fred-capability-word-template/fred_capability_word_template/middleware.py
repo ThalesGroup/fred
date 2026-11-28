@@ -30,14 +30,14 @@ from fred_sdk.contracts.capability import (
     CapabilityContext,
     EmptyModel,
 )
-from fred_sdk.contracts.prompt_utils import CONTEXT_DATA_SOURCE
+from fred_sdk.contracts.prompt_utils import CONTEXT_DATA_SOURCE, add_prompt_fragment
 from langchain.agents.middleware import AgentMiddleware
 from langchain.agents.middleware.types import (
     ModelRequest,
     ModelResponse,
     ToolCallRequest,
 )
-from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langgraph.types import Command
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -251,13 +251,13 @@ class WordTemplateMiddleware(AgentMiddleware):
         reaches the approval gate, and a final answer is asked again when
         it repeats a tool message or follows an edit that was not applied."""
         overlay = "\n\n".join(await self._fragments(getattr(request, "model", None)))
-        base = request.system_prompt or ""
-        merged = f"{base}\n\n{overlay}" if base else overlay
 
         async def ask(*notes: str) -> ModelResponse:
-            prompt = "\n\n".join((merged, *notes))
+            text = "\n\n".join((overlay, *notes))
             return await handler(
-                request.override(system_message=SystemMessage(content=prompt))
+                add_prompt_fragment(
+                    request, block="tools", title="Word template", text=text
+                )
             )
 
         history = _messages_of(getattr(request, "state", None)) or (

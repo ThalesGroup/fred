@@ -67,9 +67,9 @@ from fred_sdk.contracts.capability import (
     UploadedFile,
 )
 from fred_sdk.contracts.models import FieldSpec, UIHints
+from fred_sdk.contracts.prompt_utils import add_prompt_fragment
 from langchain.agents.middleware import AgentMiddleware
 from langchain.agents.middleware.types import ModelRequest, ModelResponse
-from langchain_core.messages import SystemMessage
 from pydantic import BaseModel
 
 from fred_capability_ppt_filler.concurrency import (
@@ -294,11 +294,9 @@ class _PptFillerMiddleware(AgentMiddleware):
         request: ModelRequest,
         handler: Callable[[ModelRequest], Awaitable[ModelResponse]],
     ) -> ModelResponse:
-        if not self._fragment:
-            return await handler(request)
-        base = request.system_prompt or ""
-        merged = f"{base}\n\n{self._fragment}" if base else self._fragment
-        request = request.override(system_message=SystemMessage(content=merged))
+        request = add_prompt_fragment(
+            request, block="tools", title="PowerPoint filling", text=self._fragment
+        )
         return await handler(request)
 
 

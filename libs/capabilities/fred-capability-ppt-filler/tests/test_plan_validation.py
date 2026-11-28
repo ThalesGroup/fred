@@ -352,7 +352,8 @@ class _Request:
         self.seen = seen
 
     def override(self, **update):
-        self.seen.append(update)
+        if set(update) != {"system_message"}:  # the fragment, checked elsewhere
+            self.seen.append(update)
         return self
 
 

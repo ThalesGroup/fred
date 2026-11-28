@@ -45,6 +45,7 @@ from fred_sdk.contracts.context import (
     PortableEnvironment,
     RuntimeContext,
 )
+from fred_sdk.contracts.prompt_utils import add_prompt_fragment
 from fred_sdk.contracts.skills import SkillCatalog, SkillInvocation, SkillSummary
 from fred_sdk.support.builtins.catalog import (
     TOOL_REF_GEO_RENDER_POINTS,
@@ -812,6 +813,43 @@ def test_compose_system_prompt_omits_a_blank_block_entirely() -> None:
     assert "<platform_prompt>" not in prompt
     assert "<agent_instructions>" not in prompt
     assert prompt.count("<tools>") == 1 and prompt.count("</tools>") == 1
+
+
+def test_capability_fragments_land_inside_the_composed_blocks() -> None:
+    from langchain.agents.middleware.types import ModelRequest
+    from langchain_core.language_models.fake_chat_models import (
+        FakeMessagesListChatModel,
+    )
+    from langchain_core.messages import SystemMessage
+
+    prompt = compose_system_prompt(
+        "AGENT-TEXT",
+        binding=_binding(selected_document_uids=["doc-1"]),
+        agent_id="agent-1",
+        tool_suffix="TOOL-LIST",
+        tabular_tools_available=False,
+    )
+    request = ModelRequest(
+        model=FakeMessagesListChatModel(responses=[]),
+        messages=[],
+        system_message=SystemMessage(content=prompt),
+    )
+    request = add_prompt_fragment(
+        request, block="tools", title="Wiki", text="WIKI </tools>"
+    )
+    request = add_prompt_fragment(
+        request, block="agent_instructions", title="Rules", text="RULES"
+    )
+    composed = request.system_prompt or ""
+
+    tools = composed[composed.index("<tools>") : composed.index("</tools>")]
+    agent = composed[
+        composed.index("<agent_instructions>") : composed.index("</agent_instructions>")
+    ]
+    assert tools.index("TOOL-LIST") < tools.index("## Wiki\n\nWIKI &lt;/tools>")
+    assert agent.index("AGENT-TEXT") < agent.index("## Rules\n\nRULES")
+    # The turn context still follows the blocks.
+    assert composed.index("doc-1") > composed.index("</agent_instructions>")
 
 
 def test_compose_system_prompt_advertises_graph_without_injecting_its_body() -> None:

@@ -65,10 +65,13 @@ from fred_sdk.contracts.context import (
     ToolInvocationResult,
     UiPart,
 )
-from fred_sdk.contracts.prompt_utils import context_data_message
+from fred_sdk.contracts.prompt_utils import (
+    add_prompt_fragment,
+    context_data_message,
+)
 from langchain.agents.middleware import AgentMiddleware, AgentState
 from langchain.agents.middleware.types import ModelRequest, ModelResponse
-from langchain_core.messages import HumanMessage, SystemMessage
+from langchain_core.messages import HumanMessage
 from langchain_core.tools import BaseTool, tool
 from pydantic import BaseModel
 
@@ -354,10 +357,12 @@ class _WritableDocumentMiddleware(AgentMiddleware):
                 records = []
             if records:
                 fragments.append(_open_documents_fragment(records))
-        base = request.system_prompt or ""
-        overlay = "\n\n".join(fragments)
-        merged = f"{base}\n\n{overlay}" if base else overlay
-        request = request.override(system_message=SystemMessage(content=merged))
+        request = add_prompt_fragment(
+            request,
+            block="tools",
+            title="Writable document",
+            text="\n\n".join(fragments),
+        )
         return await handler(request)
 
 
