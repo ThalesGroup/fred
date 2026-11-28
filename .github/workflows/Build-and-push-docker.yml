@@ -4,6 +4,11 @@ on:
   push:
     branches: ["swift"]
     tags: ["code/v*"]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
 
 env:
   REGISTRY: ghcr.io
@@ -32,7 +37,7 @@ jobs:
   create-release:
     needs: build-and-push
     runs-on: ubuntu-latest
-    if: startsWith(github.ref, 'refs/tags/code/v')
+    if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/code/v') }}
     permissions:
       contents: write
     steps:

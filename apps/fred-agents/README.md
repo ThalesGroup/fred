@@ -58,9 +58,12 @@ make docker-run
 ```
 
 `make docker-build` builds the base first. In CI, a `code/v*` tag publishes both
-images under the same version. Pull request checks build the base from the same
-checkout as the agent image. Image CVE scans report findings without blocking
-publication.
+images under the same version. A `swift` push republishes only images whose build
+inputs changed; a capability-only change reuses the existing `agent-pod-base:swift-dev`.
+The "Build and Push Docker Images" manual workflow on `swift` republishes all
+images when a security refresh is needed without a dependency change.
+Pull request checks build the base from the same checkout as the agent image.
+Image CVE scans report findings without blocking publication.
 
 The base has its own manifest and lock under `apps/fred-agents/base/`. After
 changing shared Python dependencies or refreshing `apps/fred-agents/uv.lock`,
