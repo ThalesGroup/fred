@@ -65,6 +65,7 @@ from .context import (
     BoundRuntimeContext,
     ConversationTurn,
     JsonScalar,
+    LinkPart,
     PublishedArtifact,
     ToolInvocationRequest,
     ToolInvocationResult,
@@ -1230,6 +1231,7 @@ class DocumentSummaryResult(FrozenModel):
     """Typed result of one on-demand document summarization."""
 
     document_uid: str
+    source: LinkPart | None = None
     summary: str = ""
     shrunk_for_budget: bool = False
     keywords: tuple[str, ...] = ()
@@ -1363,6 +1365,7 @@ class DocumentMarkdownResult(FrozenModel):
     """
 
     document_uid: str
+    source: LinkPart | None = None
     text: str = ""
     offset: int = 0
     next_offset: int | None = None
@@ -1409,6 +1412,7 @@ class DocumentExtractionResult(FrozenModel):
     """
 
     document_uid: str
+    source: LinkPart | None = None
     extraction: str = ""
     item_count: int = 0
     chunks_processed: int = 0
@@ -1512,6 +1516,8 @@ class WikiPageContent(FrozenModel):
 
     slug: str
     title: str
+    href: str
+    """Canonical root-relative UI link supplied by the runtime, never inferred."""
     content_md: str = ""
     updated_at: str | None = None
     truncated: bool = False

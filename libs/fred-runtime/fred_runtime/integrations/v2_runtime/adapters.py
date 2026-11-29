@@ -64,6 +64,8 @@ from fred_core.technical_tracing import TechnicalTracer
 from fred_sdk.contracts.context import (
     BoundRuntimeContext,
     JsonScalar,
+    LinkKind,
+    LinkPart,
     PortableContext,
     PortableEnvironment,
     PublishedArtifact,
@@ -1828,6 +1830,34 @@ class DocumentTreeAdapter(DocumentTreePort):
             raise _wrap_document_port_error(exc) from exc
 
 
+def _document_source(document_uid: str, context: DocumentAccessContext) -> LinkPart:
+    """Describe a successful read; attachments retain their conversation boundary."""
+    uid = str(UUID(document_uid))
+    if UUID(uid) in context.attachment_ids:
+        attachment = next(
+            item
+            for item in current_turn().binding.attachments
+            if str(item.document_id) == uid
+        )
+        return LinkPart(
+            kind=LinkKind.download,
+            href=(
+                f"/control-plane/v1/spaces/{context.space_id}"
+                f"/sessions/{context.conversation_id}/attachments/{uid}/content"
+            ),
+            title=attachment.name,
+            file_name=attachment.name,
+            mime=attachment.mime,
+            document_uid=uid,
+        )
+    return LinkPart(
+        kind=LinkKind.citation,
+        href=f"/documents/{uid}",
+        title="Document",
+        document_uid=uid,
+    )
+
+
 class DocumentSummarizeAdapter(DocumentSummarizePort):
     """Summarize within the turn selection; KF checks space and publication."""
 
@@ -1875,6 +1905,7 @@ class DocumentSummarizeAdapter(DocumentSummarizePort):
             raise _wrap_document_port_error(exc) from exc
         return DocumentSummaryResult(
             document_uid=result.document_uid,
+            source=_document_source(document_uid, document_context),
             summary=result.summary,
             shrunk_for_budget=result.shrunk_for_budget,
             keywords=tuple(result.keywords),
@@ -1986,6 +2017,8 @@ class DocumentMarkdownAdapter(DocumentMarkdownPort):
             full=full,
             offset=offset,
             max_chars=max_chars,
+        ).model_copy(
+            update={"source": _document_source(document_uid, document_context)}
         )
 
 
@@ -2031,6 +2064,7 @@ class DocumentExtractionAdapter(DocumentExtractionPort):
             raise _wrap_document_port_error(exc) from exc
         return DocumentExtractionResult(
             document_uid=result.document_uid,
+            source=_document_source(document_uid, document_context),
             extraction=result.extraction,
             item_count=result.item_count,
             chunks_processed=result.chunks_processed,
@@ -3227,6 +3261,11 @@ class TeamWikiAdapter(TeamWikiPort):
         return WikiPageContent(
             slug=cached["slug"],
             title=cached["title"],
+            # The UI's legacy `team` route also addresses project spaces.
+            href=(
+                f"/team/{quote(self._binding.runtime_context.space_id or '', safe='')}"
+                f"/wiki/{quote(cached['slug'], safe='')}"
+            ),
             content_md=text,
             updated_at=cached["updated_at"],
             truncated=next_offset is not None,

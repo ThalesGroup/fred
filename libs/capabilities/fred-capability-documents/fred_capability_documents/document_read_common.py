@@ -19,11 +19,13 @@ Document extraction uses its own server-side port, not this pagination path.
 
 from __future__ import annotations
 
+import json
 import time
 from uuid import UUID
 
 from fred_sdk.contracts.context import (
     FailureReason,
+    LinkPart,
     ToolContentBlock,
     ToolContentKind,
     ToolFailure,
@@ -255,6 +257,28 @@ def _pagination_footer(result: DocumentMarkdownResult, *, exhaustive: bool) -> s
     return f"\n\n[End of document ({result.total_chars} chars total).]"
 
 
+def document_tool_result(
+    *, tool_ref: str, text: str, source: LinkPart | None
+) -> tuple[str, ToolInvocationResult]:
+    """Keep the same canonical source available to the model and the UI transport."""
+    if source is not None and source.href:
+        reference = json.dumps(
+            {
+                "title": source.title or source.file_name or "Document",
+                "href": source.href,
+            }
+        )
+        text += (
+            "\n\nSource reference (use this exact link; never display internal identifiers): "
+            + reference
+        )
+    return text, ToolInvocationResult(
+        tool_ref=tool_ref,
+        blocks=(ToolContentBlock(kind=ToolContentKind.TEXT, text=text),),
+        ui_parts=(source,) if source is not None else (),
+    )
+
+
 async def read_document_page(
     *,
     port,
@@ -304,8 +328,4 @@ async def read_document_page(
         )
 
     content = result.text + _pagination_footer(result, exhaustive=exhaustive)
-    artifact = ToolInvocationResult(
-        tool_ref=tool_ref,
-        blocks=(ToolContentBlock(kind=ToolContentKind.TEXT, text=content),),
-    )
-    return content, artifact
+    return document_tool_result(tool_ref=tool_ref, text=content, source=result.source)

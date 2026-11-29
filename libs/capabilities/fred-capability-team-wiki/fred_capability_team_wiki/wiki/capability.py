@@ -58,6 +58,8 @@ from fred_sdk.contracts.capability import (
 )
 from fred_sdk.contracts.capability.hitl import HitlSpec
 from fred_sdk.contracts.context import (
+    LinkKind,
+    LinkPart,
     ToolContentBlock,
     ToolContentKind,
     ToolFailure,
@@ -119,12 +121,25 @@ _REREAD_NOTE = (
 )
 
 
-def _ok(text: str) -> tuple[str, ToolInvocationResult]:
+def _ok(
+    text: str, *, page: WikiPageContent | None = None
+) -> tuple[str, ToolInvocationResult]:
     """A successful tool result: the text, carried in both halves (CAPAB-02)."""
 
+    if page is not None:
+        text += (
+            f"\n\n[Canonical citation URL: {page.href}\n"
+            "Use this exact URL when citing this source. It is relative to Fred; "
+            "do not invent a host or rebuild the path from the title.]"
+        )
     return text, ToolInvocationResult(
         tool_ref=TEAM_WIKI_TOOL_REF,
         blocks=(ToolContentBlock(kind=ToolContentKind.TEXT, text=text),),
+        ui_parts=(
+            (LinkPart(href=page.href, title=page.title, kind=LinkKind.citation),)
+            if page is not None and page.offset == 0
+            else ()
+        ),
     )
 
 
@@ -448,7 +463,8 @@ class _TeamWikiPromptMiddleware(AgentMiddleware):
         parts = ["\n\n# Team wiki"]
         parts.append(
             "The team's own knowledge base. Prefer it over your own assumptions "
-            "for anything about how this team works, and cite the page you used. "
+            "for anything about how this team works, and cite the page you used "
+            "with the exact canonical citation URL returned by the read tool. "
             "Search before you read: use wiki_search to find published ordinary "
             "pages by their content, optionally filtered by type or tag, then "
             "wiki_read_page on the returned path. Search excludes files and "
@@ -946,7 +962,7 @@ class TeamWikiCapability(AgentCapability[TeamWikiConfig, TeamWikiConfig, EmptyMo
                     expected_offset, page.next_offset or page.total_chars
                 )
                 text += _segment_note("wiki_read_page", path, page)
-            return _ok(text)
+            return _ok(text, page=page)
 
         @tool("wiki_read_file", response_format="content_and_artifact")
         async def wiki_read_file(
@@ -977,7 +993,10 @@ class TeamWikiCapability(AgentCapability[TeamWikiConfig, TeamWikiConfig, EmptyMo
                 )
             head = f"# {window.title}\n\n" if window.offset == 0 else ""
             body = window.content_md or "(no more text)"
-            return _ok(f"{head}{body}{_segment_note('wiki_read_file', path, window)}")
+            return _ok(
+                f"{head}{body}{_segment_note('wiki_read_file', path, window)}",
+                page=window,
+            )
 
         if ctx.config.mode != "read_write":
             return [wiki_list_pages, wiki_search, wiki_read_page, wiki_read_file]

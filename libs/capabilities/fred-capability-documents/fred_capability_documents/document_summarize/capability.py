@@ -83,6 +83,7 @@ from pydantic import BaseModel, Field
 from fred_capability_documents.document_read_common import (
     DOCUMENT_UID_DESCRIPTION,
     document_scope_refusal,
+    document_tool_result,
     document_uid_refusal,
 )
 
@@ -359,13 +360,9 @@ class DocumentSummarizeCapability(
             # `blocks` carries the same summary text as `content` (CAPAB-02):
             # a Graph agent's plain-dict invocation keeps only the artifact
             # half of a `content_and_artifact` return.
-            artifact = ToolInvocationResult(
-                tool_ref="summarize_document",
-                blocks=(
-                    ToolContentBlock(kind=ToolContentKind.TEXT, text=result.summary),
-                ),
+            return document_tool_result(
+                tool_ref="summarize_document", text=result.summary, source=result.source
             )
-            return result.summary, artifact
 
         return [summarize_document]
 

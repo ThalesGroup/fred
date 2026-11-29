@@ -43,6 +43,8 @@ vi.mock("../MindMapBlock", () => ({
   ),
 }));
 
+vi.mock("../../../../../common/config", () => ({ getConfig: () => ({ frontend_basename: "/fred/" }) }));
+
 let container: HTMLDivElement;
 let root: Root;
 
@@ -155,4 +157,48 @@ it("keeps untrusted document diagrams as inert code, including Mermaid image nod
   expect(codeBlocks()).toHaveLength(2);
   act(() => root.render(<MarkdownRenderer text={text} />));
   expect(container.querySelector("[data-mermaid-block]")).not.toBeNull();
+});
+
+describe("source paths in Markdown", () => {
+  it.each([false, true])("resolves source links before custom renderers (custom=%s)", (custom) => {
+    const hrefs = [
+      "/team/space/wiki/page",
+      "/fred/team/space/wiki/page",
+      "/documents/doc",
+      "/control-plane/v1/spaces/s/sessions/c/files/d/content",
+      "https://example.com/a",
+    ];
+    act(() =>
+      root.render(
+        <MarkdownRenderer
+          text={hrefs.map((href) => `[Source](${href})`).join("\n\n")}
+          linkRenderer={custom ? (props) => <a {...props} data-custom="yes" /> : undefined}
+        />,
+      ),
+    );
+    expect(Array.from(container.querySelectorAll("a"), (a) => a.getAttribute("href"))).toEqual([
+      "/fred/team/space/wiki/page",
+      "/fred/team/space/wiki/page",
+      "/fred/documents/doc",
+      hrefs[3],
+      hrefs[4],
+    ]);
+  });
+
+  it("keeps unsafe schemes and protocol-relative paths inert", () => {
+    render("[Scheme](javascript:alert) [Host](//evil.test/x) [Slash](/%5Cevil.test/x)");
+    const links = Array.from(container.querySelectorAll("a"));
+    expect(links[0].getAttribute("href")).toBeNull();
+    expect(links[1].getAttribute("href")).toBe("");
+  });
+
+  it("keeps document-local references as text and leaves images alone", () => {
+    act(() =>
+      root.render(
+        <MarkdownRenderer text="[Wiki](/team/space/wiki/page) ![Image](/documents/image.png)" localLinksAsText />,
+      ),
+    );
+    expect(container.querySelector("a")).toBeNull();
+    expect(container.querySelector("img")?.getAttribute("src")).toBe("/documents/image.png");
+  });
 });

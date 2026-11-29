@@ -729,3 +729,81 @@ async def test_extraction_server_failure_is_an_error_not_no_matches() -> None:
     assert "HTTP 500" in msg.content
     assert "No items matching" not in msg.content
     assert msg.artifact.blocks[0].text == msg.content
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("operation", ["read", "summary", "extract"])
+@pytest.mark.parametrize("attachment", [False, True])
+async def test_direct_read_source_survives_tool_and_transport(operation, attachment):
+    from fred_capability_documents.document_summarize import DocumentSummarizeCapability
+    from fred_runtime.react.react_stream_adapter import merge_ui_parts
+    from fred_sdk.contracts.context import LinkKind, LinkPart, ToolInvocationResult
+    from fred_sdk.contracts.runtime import DocumentSummarizePort, DocumentSummaryResult
+
+    source = LinkPart(
+        kind=LinkKind.download if attachment else LinkKind.citation,
+        href=f"/control-plane/v1/spaces/s/sessions/c/attachments/{_DOC}/content"
+        if attachment
+        else f"/documents/{_DOC}",
+        title="Input.pdf" if attachment else "Document",
+        document_uid=_DOC,
+    )
+
+    class Port(DocumentMarkdownPort, DocumentSummarizePort, DocumentExtractionPort):
+        async def fetch_markdown(self, document_uid, **kwargs):
+            return DocumentMarkdownResult(
+                document_uid=document_uid,
+                text="verbatim",
+                offset=12,
+                total_chars=20,
+                source=source,
+            )
+
+        async def summarize(self, document_uid, **kwargs):
+            return DocumentSummaryResult(
+                document_uid=_DOC, summary="generated overview", source=source
+            )
+
+        async def extract(self, document_uid, **kwargs):
+            return DocumentExtractionResult(
+                document_uid=document_uid,
+                extraction="- generated item",
+                item_count=1,
+                source=source,
+            )
+
+    port = Port()
+    caps = {
+        "read": DocumentVerbatimCapability,
+        "summary": DocumentSummarizeCapability,
+        "extract": DocumentExtractCapability,
+    }
+    names = {
+        "read": "read_document",
+        "summary": "summarize_document",
+        "extract": "extract_from_document",
+    }
+    cap = caps[operation]()
+    ctx = build_capability_context(
+        cap,
+        identity=_identity(),
+        services=RuntimeServices(
+            document_markdown=port, document_summarize=port, document_extraction=port
+        ),
+        config={},
+    )
+    args = {"document_uid": _DOC}
+    if operation == "extract":
+        args["what_to_extract"] = "all"
+    message = await _invoke(cap, ctx, names[operation], args)
+    artifact = ToolInvocationResult.model_validate_json(
+        message.artifact.model_dump_json()
+    )
+    assert (
+        artifact.sources == ()
+    )  # No fabricated retrieval hit or generated source text.
+    assert artifact.ui_parts == (source,)
+    assert artifact.blocks[0].text == message.content
+    assert source.href in message.content
+    assert source.title in message.content
+    assert merge_ui_parts(artifact.ui_parts, artifact.ui_parts) == (source,)

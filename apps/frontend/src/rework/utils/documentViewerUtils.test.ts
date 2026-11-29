@@ -137,3 +137,7 @@ describe("buildDocumentViewerPath", () => {
     expect(path).toBe("/documents/doc-1");
   });
 });
+
+it("keeps the document namespace when it is also the deployment basename", () => {
+  expect(buildDocumentViewerPath({ uid: "doc" }, "/documents")).toBe("/documents/documents/doc");
+});

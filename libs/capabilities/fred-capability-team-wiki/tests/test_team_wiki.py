@@ -158,6 +158,7 @@ class _FakePort(TeamWikiPort):
         return WikiPageContent(
             slug=slug,
             title=slug.title(),
+            href=f"/team/space-1/wiki/{slug}",
             content_md=self._content[start:end],
             truncated=next_offset is not None,
             revision_id=self._revision_id,
@@ -529,6 +530,29 @@ def test_a_full_path_resolves_where_a_bare_title_is_ambiguous() -> None:
     assert "body" in message.content
 
 
+@pytest.mark.parametrize("tool_name", ["wiki_read_page", "wiki_read_file"])
+def test_reads_return_platform_citation_to_model_and_ui(tool_name: str) -> None:
+    slug, title = (
+        ("rule-id", "Support rule")
+        if tool_name == "wiki_read_page"
+        else ("a.csv", "a.csv")
+    )
+    port = _FakePort(pages=(_page(slug, title),), content="published rule")
+
+    message = _call(port, tool_name, {"path": title})
+
+    href = f"/team/space-1/wiki/{slug}"
+    assert f"Canonical citation URL: {href}" in message.content
+    assert "Use this exact URL" in message.content
+    assert message.artifact.blocks[0].text == message.content
+    assert len(message.artifact.ui_parts) == 1
+    citation = message.artifact.ui_parts[0]
+    assert citation.type == "link"
+    assert citation.kind == "citation"
+    assert citation.href == href
+    assert citation.title == slug.title()
+
+
 def test_a_long_page_comes_back_cut_and_says_more_remains() -> None:
     port = _FakePort(
         pages=(_page("s1", "Big"),), content="x" * (PAGE_READ_MAX_CHARS + 500)
@@ -546,15 +570,18 @@ def test_continuation_reaches_the_end_and_says_so() -> None:
     )
     turn = _tools(port)
 
-    first = _call(port, "wiki_read_page", {"path": "Big"}, turn).content
-    assert "TAIL" not in first
+    first = _call(port, "wiki_read_page", {"path": "Big"}, turn)
+    assert "TAIL" not in first.content
+    assert len(first.artifact.ui_parts) == 1
 
     second = _call(
         port, "wiki_read_page", {"path": "Big", "offset": PAGE_READ_MAX_CHARS}, turn
-    ).content
+    )
 
-    assert "TAIL" in second
-    assert "End reached" in second
+    assert "TAIL" in second.content
+    assert "End reached" in second.content
+    assert "Canonical citation URL: /team/space-1/wiki/s1" in second.content
+    assert second.artifact.ui_parts == ()
 
 
 def test_replaying_the_last_completed_offset_is_not_refused() -> None:

@@ -185,6 +185,32 @@ async def test_read_page_preserves_the_revision_id_exactly() -> None:
     assert page.revision_id == "rev-abc123"
 
 
+@pytest.mark.parametrize("space_id", ["team-1", "project-1"])
+async def test_read_page_citation_uses_canonical_space_and_returned_slug(
+    space_id: str,
+) -> None:
+    client = _RecordingClient(
+        {
+            "page": {"slug": "règle / #1?", "title": "Never build a URL from me"},
+            "content_md": "abcdef",
+        }
+    )
+    binding = _binding()
+    binding.runtime_context.space_id = space_id
+    adapter = TeamWikiAdapter(
+        binding=binding,
+        control_plane_url="https://control-plane.internal",
+        http_client=client,
+    )
+
+    first = await adapter.read_page("old-slug", max_chars=3)
+    second = await adapter.read_page("old-slug", max_chars=3, offset=3)
+
+    assert first.href == f"/team/{space_id}/wiki/r%C3%A8gle%20%2F%20%231%3F"
+    assert second.href == first.href
+    assert client.call_count == 1
+
+
 async def test_read_page_slices_the_requested_window() -> None:
     """The control-plane GET has no window parameters — it always returns the
     page whole — so the adapter is the one place the `[offset:offset+max_chars]`

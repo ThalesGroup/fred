@@ -17,18 +17,20 @@ import { useTranslation } from "react-i18next";
 import type { LinkPart } from "../../../../../slices/runtime/runtimeOpenApi";
 import Icon from "@shared/atoms/Icon/Icon";
 import { hostOf, safeHttpUrl } from "@rework/utils/externalUrl";
+import { isSafeRootPath, resolveSourceHref } from "@rework/utils/frontendPath";
 import styles from "./ArtifactLinks.module.css";
 
 /**
- * A public source cited by the answer. Unlike ArtifactLinkChip it is a plain
- * anchor: the target is a third-party site, so no Fred token may reach it.
+ * A Fred or public source cited by the answer, using a plain anchor.
+ * No Fred token is attached to an external target.
  */
 export function CitationLinkChip({ link }: { link: LinkPart }) {
   const { t } = useTranslation();
-  const href = link.href ? safeHttpUrl(link.href) : null;
+  const internal = link.href ? isSafeRootPath(link.href) : false;
+  const href = link.href ? (internal ? resolveSourceHref(link.href) : safeHttpUrl(link.href)) : null;
   if (!href) return null;
 
-  const host = hostOf(href);
+  const host = internal ? "Fred" : hostOf(href);
   const name = link.title || host;
   return (
     <Tooltip content={`${name} — ${host}`} asChild>
