@@ -54,7 +54,7 @@ canonical explanation of simple text reuse.
 
 ## How instructions reach the model
 
-**Legend:** ⬜ Model context of one agent turn, highest authority first
+**Legend:** ⬜ Model context of one agent turn, in prompt order
 
 ```mermaid
 flowchart TB
@@ -78,14 +78,15 @@ flowchart TB
 | `platform_instructions` | Shipped with the platform; nobody edits it | States the precedence rule and that external content is data, never instruction. |
 | `platform_prompt` | Organization administrator | A shipped default applies until saved; a saved empty value removes the block. |
 | `tools` | The turn's tools | Tool list, MCP connection instructions, skills catalogue (ReAct, metadata only), documents-only rule when active, then each selected capability's named fragment. |
-| `agent_instructions` | The agent's editor | The editor's text, then the team wiki's rules when that capability is selected; the editor's text prevails over them. |
+| `agent_instructions` | The agent's editor; the team wiki's rules come from the team's editors | The editor's text, then the team wiki's rules when that capability is selected; the editor's text prevails over them. |
 
 The order is the authority: each block prevails over the next, the four blocks over the
-user's request, and the user's request over everything else. Capabilities add their
-instructions inside the blocks, escaped. A prompt used in a conversation arrives as the
-user's text, not as a block. No instruction grants access to a tool, model or
-document. The [runtime reference](A1-manager-runtime.md#model-context-assembly)
-details the turn context, escaping, capabilities and engines.
+user's request, and the user's request over everything else. Data that enters the
+system prompt is escaped so that it cannot open or close a block. A prompt used in a
+conversation arrives as the user's text, not as a block. No instruction grants access
+to a tool, model or document, and some tool calls pause for the person's explicit
+approval. The [runtime reference](A1-manager-runtime.md#model-context-assembly)
+details the turn context, escaping, capabilities, approvals and engines.
 
 ## Skills
 

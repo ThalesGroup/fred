@@ -484,27 +484,25 @@ as well as Control Plane's embedded agent.
 
 Texts authored for `platform_prompt` and `agent_instructions` are refused at save
 when they contain a reserved block tag. Attached file names, selected document
-identifiers, the filesystem listing shown to ReAct agents, skill identifiers and
-capability fragments are escaped so that they cannot open or close a block, except in
-the Deep agents' native skills catalogue, which names skills by their Control Plane
-identifier.
+identifiers, the filesystem listing shown to ReAct agents, skill names, descriptions
+and requested identifiers, and capability fragments are escaped so that they cannot
+open or close a block.
 
 Capabilities add their instructions, per model call, as named fragments at the end of
-`tools`, through one SDK entry point that escapes them:
+`tools`, through one SDK entry point:
 
 | Capability | Fragment |
 | --- | --- |
-| Team wiki | Its instructions and the page index; the team's rules go inside `agent_instructions`, after the agent's text, which prevails over them on conflict |
+| Team wiki | Its instructions and the page index; its rules go in `agent_instructions` |
 | Writable document | Its instructions and the list of open documents |
 | HTML artifact, PowerPoint template | Their instructions |
 | Word template | Its instructions, which also carry template and document data |
 
 After the four blocks come, per turn: the documents the user selected, the
-attached files (names escaped) and the skills the user requested. Each model call
+attached files and the skills the user requested. Each model call
 then adds the filesystem state (ReAct) and the current date.
 In Deep agents, the native skills mechanism adds the skills catalogue (after the date)
-and a loaded-skill notice after the blocks. This turn context guides the turn without
-overriding the blocks; it is not a fifth block.
+and a loaded-skill notice after the blocks.
 
 | Message after the system prompt | Level and form |
 | --- | --- |
@@ -517,7 +515,7 @@ overriding the blocks; it is not a fifth block.
 
 | Engine | Model context |
 | --- | --- |
-| Python agent runtime, ReAct and Deep agents | The four blocks, with the capabilities' fragments, then the turn context. In Deep agents, the skills catalogue comes from the native skills mechanism after the blocks rather than inside `tools`; Deep sub-agents use the same composition followed by a fixed sub-agent framing; the Deep library also appends its task-tool guidance. |
+| Python agent runtime, ReAct and Deep agents | The four blocks, then the turn context. In Deep agents, the skills catalogue comes from the native skills mechanism after the blocks rather than inside `tools`; Deep sub-agents use the same composition followed by a fixed sub-agent framing; the Deep library also appends its task-tool guidance. |
 | Control Plane embedded Rust agent | Blocks 1 to 3 only, with its single document-search tool: no agent instructions, no capabilities. |
 
 Each model call of the Python runtime records on its trace the sizes, in characters,
@@ -527,7 +525,7 @@ their content; capability fragments are counted within their block. The embedded
 Rust agent logs no prompt size.
 
 A tool call of the Python runtime pauses for the person's explicit approval when its
-capability declares it (the team wiki's proposal submission, a structural edit or
-cleanup of a Word template document, a document summary or extraction while its
-confirmation setting is on, the default) or when the agent's approval policy lists the
-tool; no capability declares approval for the tools of external MCP connections.
+capability declares it (the team wiki's proposal submission, a structural edit, cleanup
+or requested undo of a Word template document, a document summary or extraction while
+its confirmation setting is on, the default) or when the agent's approval policy lists
+the tool; no capability declares approval for the tools of external MCP connections.
