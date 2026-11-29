@@ -10,27 +10,22 @@ into it.
 ## Model overview
 
 ```
-swift  ── long-lived integration branch for release 1.x
-  │
-  ├── feat/my-feature        ← cut from swift, PR → swift
-  ├── fix/my-bug             ← cut from swift, PR → swift
-  ├── refactor/split-router  ← cut from swift, PR → swift
-  │
-  ├── tag v1.0.0             ← release tag on swift
-  ├── tag v1.1.0
-  ├── tag v1.2.0
-  └── tag v1.2.1             ← patch tag (hotfix branch → swift → tag)
+swift (current integration branch)
+  feat/my-feature       -> PR to swift
+  fix/my-bug            -> PR to swift
+  refactor/split-router -> PR to swift
+  code/vX.Y.Z           -> image release
+  chart/vX.Y.Z          -> matching chart release on the same commit
 
-                                                     ↓ new major cycle
-
-falcon  ── long-lived integration branch for release 2.x
-           (born from a swift tag)
-  ├── feat/next-feature      ← cut from falcon, PR → falcon
-  └── tag v2.0.0
+eagle (example future branch cut from a swift release tag)
+  feat/next-feature     -> PR to eagle
 ```
 
+Each code release tag is paired with `chart/vX.Y.Z` on the same commit. A bare
+`vX.Y.Z` tag does not publish images or charts.
+
 At any point there is **one active integration branch** per supported release.
-Old branches are kept read-only for history; no new merges after the next cycle opens.
+Earlier branches can receive maintenance fixes while they remain supported.
 
 ---
 
@@ -81,13 +76,10 @@ those belong in the PR description.
 git checkout swift
 git pull origin swift
 
-# Code release tag → triggers image builds
-git tag v1.2.0
-git push origin v1.2.0
-
-# Helm chart release tag (if needed)
+# After preparing the migration guide and approving the release, tag one commit
+git tag code/v1.2.0
 git tag chart/v1.2.0
-git push origin chart/v1.2.0
+git push origin code/v1.2.0 chart/v1.2.0
 ```
 
 See [`VERSIONING.md`](VERSIONING.md) for the full tag convention and what each tag triggers in CI.
@@ -100,7 +92,7 @@ When a critical fix is needed on a shipped release while `swift` has already mov
 
 ```bash
 # Branch from the specific release tag
-git checkout -b hotfix/v1.2.1-auth v1.2.0
+git checkout -b hotfix/v1.2.1-auth code/v1.2.0
 
 # Fix, commit, push
 git commit -m "fix: auth bypass on token refresh"
@@ -109,8 +101,9 @@ git push origin hotfix/v1.2.1-auth
 # PR into swift (and cherry-pick forward to newer release branches if needed)
 # Then tag the fix
 git checkout swift && git pull
-git tag v1.2.1
-git push origin v1.2.1
+git tag code/v1.2.1
+git tag chart/v1.2.1
+git push origin code/v1.2.1 chart/v1.2.1
 
 # Clean up
 git branch -d hotfix/v1.2.1-auth
@@ -120,19 +113,20 @@ git branch -d hotfix/v1.2.1-auth
 
 ## Opening a new release cycle
 
-When the team decides to start release 2.x, a new long-lived branch is created from
-a stable `swift` tag:
+When the team decides to open the next release branch, create it from a stable
+`swift` code tag:
 
 ```bash
-git checkout -b falcon v1.5.0   # or whichever tag is the cut point
-git push origin falcon
+git checkout -b eagle code/vX.Y.Z   # replace with the selected release tag
+git push origin eagle
 ```
 
 From that point:
 
-- New features for 2.x target `falcon`
-- Security fixes for 1.x still go to `swift` and get `v1.x.y` patch tags
-- `swift` becomes a maintenance branch until 1.x is end-of-life
+- New features target `eagle`.
+- Security fixes for the previous release still go to `swift` and receive
+  matching `code/` and `chart/` patch tags.
+- `swift` remains a maintenance branch until its end of life.
 
 ---
 

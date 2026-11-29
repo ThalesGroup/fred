@@ -624,9 +624,12 @@ image name (including variants). It only inspects images
 already present in Docker; it does not rebuild or pull them. The files are in
 `target/sbom/` (ignored by Git). If an image is missing, use the build commands
 above, including the separate PyMuPDF variant build.
-On release tags, each image build job exports its image to a local tar while
-pushing it, then scans that tar with Trivy and uploads a CycloneDX report with
-CVEs as a separate artifact.
+On `code/v*` release tags, each application image build exports its image to a
+local OCI layout while pushing it, then scans that layout with Trivy and uploads
+a CycloneDX report with CVEs. The shared `agent-pod-base` is pushed before
+`fred-agents` but has no separate release CycloneDX artifact. Its own CVE scan
+runs in PRs when base inputs change; `make sbom IMAGE=agent-pod-base` also works
+for a locally built base.
 
 ## Production mode
 

@@ -79,7 +79,17 @@ Before submitting a pull request, please ensure:
 - [ ] You included relevant unit or integration tests for your changes
 - [ ] The PR includes a clear **description** and motivation
 
-CI runs when you open or update a pull request. Docker image builds start when the PR is ready for review and do not run while it is a draft. The check only builds images your changes can affect: a documentation-only PR builds no Docker image, a frontend-only PR builds only the frontend image. The run summary of `Check docker images` lists why each image was built or skipped (rules in `.github/docker-images.json`); run that workflow manually on your branch to build every image. The internal maintainers will review only those PRs that pass all CI checks.
+CI runs when you open or update a pull request. Docker image builds start when
+the PR is ready for review and do not run while it is a draft. The check builds
+only images the changes can affect: a change limited to `docs/` builds none; a
+frontend-only change builds only the frontend. A base change also builds
+`fred-agents`. PR builds do not publish images. The `Check docker images` run
+summary explains the selection from `.github/docker-images.json`; run that
+workflow manually on your branch to build every image. Every push to `swift`
+publishes all images marked `publish: true` in the manifest with the mutable
+`swift-dev` tag. A `code/v*` tag publishes the same set with a versioned tag.
+`ws-bench` is never published; PR and manual checks can build it. Internal
+maintainers review only PRs that pass all CI checks.
 
 ## 📜 Developer Contract
 
@@ -103,8 +113,9 @@ Full details:
 
 - [`docs/platform/BRANCH_STRATEGY.md`](platform/BRANCH_STRATEGY.md) — branching model,
   daily workflow, feature branch naming, hotfix process, opening a new release cycle
-- [`docs/platform/VERSIONING.md`](platform/VERSIONING.md) — tag convention (`vX.Y.Z`,
-  `chart/vA.B.C`), CI triggers, semantic versioning rules (`major.minor.patch`)
+- [`docs/platform/VERSIONING.md`](platform/VERSIONING.md) - tag convention
+  (`code/vX.Y.Z`, `chart/vX.Y.Z`), CI triggers, semantic versioning rules
+  (`major.minor.patch`)
 
 ---
 

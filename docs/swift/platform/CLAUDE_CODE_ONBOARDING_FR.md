@@ -19,27 +19,16 @@ Fred utilise un modèle de **branches de release long-terme**, identifiées par 
 noms d'oiseaux. La branche `swift` est la branche d'intégration courante.
 
 ```
-swift  (branche d'intégration long-terme — release 1.x)
-  │
-  ├── feat/mon-feature     ← branch depuis swift, PR → swift
-  ├── fix/mon-bug          ← branch depuis swift, PR → swift
-  │
-  ├─── tag v1.0.0          ← release officielle (tag git sur swift)
-  ├─── tag v1.1.0
-  ├─── tag v1.2.0
-  └─── ...
-
-Plus tard, quand la release 2.x commence :
-
-falcon  (branche release 2.x — née d'un tag swift)
-  │
-  ├── feat/nouvelle-feature  ← branch depuis falcon, PR → falcon
-  └── ...
+swift (branche d'intégration courante)
+  feat/mon-feature -> PR vers swift
+  fix/mon-bug      -> PR vers swift
+  code/vX.Y.Z      -> publie les images
+  chart/vX.Y.Z     -> publie les charts depuis le même commit
 ```
 
-À terme : **une branche par release maintenue** (`swift` pour 1.x, `falcon` pour
-2.x, etc.). Les corrections de sécurité sur une ancienne release se font via une
-branche depuis le tag concerné, puis un tag de patch.
+Les corrections de sécurité sur une ancienne release se font via une branche
+depuis le tag concerné, puis une paire de tags de patch. Un tag nu `vX.Y.Z` ne
+déclenche aucune publication.
 
 ### Pourquoi ce modèle ?
 
@@ -72,11 +61,17 @@ git branch -d feat/ma-feature
 
 ### Créer une release (tag)
 
+Après préparation du guide de migration et accord pour les tags, créer les deux
+tags sur le même commit. Le tag `code/` publie toutes les images, y compris
+`agent-pod-base`; le tag `chart/` publie les charts. Voir
+[`RELEASE-STRATEGY.md`](../RELEASE-STRATEGY.md) pour la procédure complète.
+
 ```bash
 git checkout swift
 git pull origin swift
-git tag v1.2.0
-git push origin v1.2.0
+git tag code/vX.Y.Z
+git tag chart/vX.Y.Z
+git push origin code/vX.Y.Z chart/vX.Y.Z
 ```
 
 ### Nommer les branches de feature

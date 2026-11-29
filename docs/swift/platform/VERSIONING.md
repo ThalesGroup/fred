@@ -20,24 +20,37 @@ for validation. There is no separate `develop` or `main` branch.
 
 We use two tag families, applied directly on the release branch:
 
-- Code release tag: `vX.Y.Z`
-- Chart release tag: `chart/vA.B.C`
+- Code release tag: `code/vX.Y.Z`
+- Chart release tag: `chart/vX.Y.Z`
 
-#### Code tag (`vX.Y.Z`)
+#### Code tag (`code/vX.Y.Z`)
 
-Tagging the release branch with `vX.Y.Z` triggers image builds:
+Tagging the release branch with `code/vX.Y.Z` builds and publishes every image
+marked `publish: true` in the [image manifest](../../../.github/docker-images.json),
+all with the `vX.Y.Z` tag:
 
-- `fred-agents:<X.Y.Z>`
-- `control-plane-backend:<X.Y.Z>`
-- `knowledge-flow-backend:<X.Y.Z>`
-- `frontend:<X.Y.Z>`
+- `agent-pod-base:vX.Y.Z`
+- `fred-agents:vX.Y.Z`
+- `knowledge-flow-backend:vX.Y.Z`
+- `knowledge-flow-backend-pymupdf:vX.Y.Z`
+- `control-plane-backend:vX.Y.Z`
+- `frontend:vX.Y.Z`
 
-#### Chart tag (`chart/vA.B.C`)
+`fred-agents` is built after its matching base. `ws-bench` is never published;
+PR and manual checks can build it.
+Every push to `swift` republishes the six images above as `swift-dev`, even if
+their inputs did not change. PRs ready for review build only affected images
+and do not publish them.
 
-Tagging the release branch with `chart/vA.B.C` triggers Helm chart packaging.
+#### Chart tag (`chart/vX.Y.Z`)
 
-Production deployment uses chart versions that reference images built from the
-release branch tag.
+Tagging the same commit with `chart/vX.Y.Z` packages and publishes the `fred`,
+`agent-pod`, and `knowledge-base` charts under version `X.Y.Z`. The `fred` chart
+uses `appVersion: vX.Y.Z`; the generic charts keep the library versions in their
+own `appVersion` fields.
+
+The `fred` chart defaults to the corresponding release image tag. Generic pod
+charts require the deployer to provide their own image reference.
 
 ## Customer Forks
 
@@ -55,10 +68,9 @@ For rules on how to structure a fork so that merging from the release branch rem
 ## Tagging Sequence (Recommended)
 
 1. Validate on the release branch (currently `swift`).
-2. Create code tag `vX.Y.Z` on the release branch.
-3. Update chart image references and deployment defaults as needed.
-4. Create chart tag `chart/vA.B.C`.
-5. Deploy production from the released chart/images.
+2. Prepare the release migration guide and create `code/vX.Y.Z` on the release branch.
+3. Create `chart/vX.Y.Z` on the same commit.
+4. Deploy production from the released chart/images.
 
 ## Versioning Rules (`major.minor.patch`)
 
@@ -93,5 +105,7 @@ Major releases must include explicit upgrade guidance in release notes.
 
 ## Notes
 
-- Code and chart versions are managed independently (`code/v...` and `chart/v...`).
-- In practice they are often aligned for clarity, but alignment is a convention, not a technical requirement.
+- Publication requires a matching `code/vX.Y.Z` and `chart/vX.Y.Z` pair on the
+  same commit. A bare `vX.Y.Z` tag triggers neither publication workflow.
+- See [Release Branch Strategy](../RELEASE-STRATEGY.md) for preparation and
+  approval steps.

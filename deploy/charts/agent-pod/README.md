@@ -68,8 +68,8 @@ not contain Fred's default capabilities. Install your pod's own capability
 packages and dependencies, and set its entrypoint in the final image. Declare
 the Fred libraries your pod uses in its manifest and lock them to versions
 compatible with the base; `uv sync` removes packages the pod does not declare.
-Use a pinned release tag in production; `swift-dev` is updated only when base
-inputs change.
+Use a pinned release tag in production. Every push to `swift` republishes the
+base and `fred-agents` with the mutable `swift-dev` tag.
 
 ## What it deploys
 
