@@ -13,6 +13,8 @@ Fred deployments and maintainers of external agent pod images.
 ## Prerequisites
 
 None for existing deployments. External pod builders need access to GHCR.
+The font notice referenced by the published PPT Builder note has moved to
+`images/agent-pod-base/THIRD_PARTY_FONT_NOTICES.md` with the shared image.
 
 ## Configuration
 

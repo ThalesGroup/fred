@@ -109,7 +109,9 @@ class DevChartTests(unittest.TestCase):
                     self.assertEqual(digest, self.expected[name])
                     seen.add(name)
                     kinds.add((document["kind"], group))
-        self.assertEqual(seen, self.expected.keys() - {"knowledge-flow-worker-pymupdf"})
+        self.assertEqual(
+            seen, self.expected.keys() - {"agent-pod-base", "knowledge-flow-worker-pymupdf"}
+        )
         self.assertEqual(
             kinds,
             {

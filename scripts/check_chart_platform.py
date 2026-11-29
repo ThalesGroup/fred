@@ -28,7 +28,7 @@ class PlatformChartTests(unittest.TestCase):
             "applications": {
                 name: {"image": {"tag": "v5.0.0-alpha.1"}}
                 for name in cls.published
-                if name != "knowledge-flow-worker-pymupdf"
+                if name not in {"agent-pod-base", "knowledge-flow-worker-pymupdf"}
             },
         }
         values["applications"]["control-plane-backend"]["configuration"] = {
