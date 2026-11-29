@@ -181,7 +181,7 @@ function CatalogContent({ content: fullContent, documentName }: { content: strin
       </p>
       {content.trim() ? (
         <div className={tabularStyles.catalogMarkdown}>
-          <MarkdownRenderer text={content} fullWidth compact />
+          <MarkdownRenderer text={content} fullWidth compact externalImagesAsLinks />
         </div>
       ) : (
         <p className={styles.metaInfo}>{t("rework.chatTrace.tabular.emptyCatalog")}</p>

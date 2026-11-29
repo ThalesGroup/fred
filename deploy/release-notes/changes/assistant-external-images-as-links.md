@@ -32,4 +32,4 @@ Use the normal rollback procedure; this change introduces no data migration.
 
 ## Limitations
 
-Images served from Fred's own origin still display in assistant answers, reasoning and trace views. Wiki, help and announcement pages are unchanged.
+Images served from Fred's own origin still display in assistant answers, agent questions, reasoning and trace views. Wiki, help and announcement pages are unchanged.
