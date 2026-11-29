@@ -42,8 +42,8 @@ FROM python-base AS builder
 COPY --from=uv /uv /usr/local/bin/uv
 ENV UV_PROJECT_ENVIRONMENT=/app/venv
 ENV PATH="/app/venv/bin:$PATH"
-WORKDIR /workspace/apps/fred-agents/base
-COPY apps/fred-agents/base/pyproject.toml apps/fred-agents/base/uv.lock ./
+WORKDIR /workspace/images/agent-pod-base
+COPY images/agent-pod-base/pyproject.toml images/agent-pod-base/uv.lock ./
 COPY libs/fred-pod/pyproject.toml /workspace/libs/fred-pod/
 COPY libs/fred-core/pyproject.toml /workspace/libs/fred-core/
 COPY libs/fred-runtime/pyproject.toml /workspace/libs/fred-runtime/
@@ -89,17 +89,17 @@ ENV PATH="/app/venv/bin:$PATH"
 ENV UV_PROJECT_ENVIRONMENT=/app/venv
 
 WORKDIR /app
-COPY apps/fred-agents/THIRD_PARTY_FONT_NOTICES.md /app/THIRD_PARTY_FONT_NOTICES.md
-LABEL org.opencontainers.image.documentation="https://github.com/ThalesGroup/fred/blob/swift/apps/fred-agents/THIRD_PARTY_FONT_NOTICES.md"
+COPY images/agent-pod-base/THIRD_PARTY_FONT_NOTICES.md /app/THIRD_PARTY_FONT_NOTICES.md
+LABEL org.opencontainers.image.documentation="https://github.com/ThalesGroup/fred/blob/swift/images/agent-pod-base/THIRD_PARTY_FONT_NOTICES.md"
 
 # The base contains the shared Fred libraries, but no capability packages.
-COPY --chown=${USER_ID}:${GROUP_ID} apps/fred-agents/base/pyproject.toml apps/fred-agents/base/uv.lock /workspace/apps/fred-agents/base/
+COPY --chown=${USER_ID}:${GROUP_ID} images/agent-pod-base/pyproject.toml images/agent-pod-base/uv.lock /workspace/images/agent-pod-base/
 COPY --chown=${USER_ID}:${GROUP_ID} libs/fred-pod /workspace/libs/fred-pod
 COPY --chown=${USER_ID}:${GROUP_ID} libs/fred-core /workspace/libs/fred-core
 COPY --chown=${USER_ID}:${GROUP_ID} libs/fred-runtime /workspace/libs/fred-runtime
 COPY --chown=${USER_ID}:${GROUP_ID} libs/fred-sdk /workspace/libs/fred-sdk
 RUN --mount=type=secret,id=ca-bundle \
-    cd /workspace/apps/fred-agents/base && \
+    cd /workspace/images/agent-pod-base && \
     if [ -s /run/secrets/ca-bundle ]; then export SSL_CERT_FILE=/run/secrets/ca-bundle; fi && \
     SSL_CERT_FILE=${SSL_CERT_FILE:-/etc/ssl/certs/ca-certificates.crt} \
     uv sync --locked --no-default-groups --no-cache

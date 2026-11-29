@@ -32,7 +32,7 @@ def built(*changed: str) -> set[str]:
 
 class SelectionTest(unittest.TestCase):
     def test_agent_base_and_final_are_selected_together(self):
-        for path in ("apps/fred-agents/base/uv.lock", "apps/fred-agents/dockerfiles/Dockerfile-base"):
+        for path in ("images/agent-pod-base/uv.lock", "images/agent-pod-base/Dockerfile"):
             selected = built(path)
             self.assertIn("agent-pod-base", selected)
             self.assertIn("fred-agents", selected)

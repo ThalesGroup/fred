@@ -7,7 +7,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 AGENT = ROOT / "apps/fred-agents"
-BASE = AGENT / "base"
+BASE = ROOT / "images/agent-pod-base"
 
 
 def read_toml(path: Path) -> dict:

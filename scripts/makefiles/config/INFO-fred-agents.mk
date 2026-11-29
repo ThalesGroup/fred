@@ -15,7 +15,7 @@ IMAGE_FULL          ?= $(REGISTRY_URL)/$(REGISTRY_NAMESPACE)/$(IMAGE_NAME):$(IMA
 BASE_IMAGE_NAME     ?= agent-pod-base
 BASE_IMAGE_TAG      ?= $(IMAGE_TAG)
 BASE_IMAGE_FULL     ?= $(REGISTRY_URL)/$(REGISTRY_NAMESPACE)/$(BASE_IMAGE_NAME):$(BASE_IMAGE_TAG)
-BASE_DOCKERFILE_PATH ?= ./dockerfiles/Dockerfile-base
+BASE_DOCKERFILE_PATH ?= ../../images/agent-pod-base/Dockerfile
 
 # Runtime
 PORT                ?= 8000

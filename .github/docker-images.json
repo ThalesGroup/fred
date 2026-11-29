@@ -3,13 +3,12 @@
     {
       "name": "agent-pod-base",
       "context": ".",
-      "dockerfile": "apps/fred-agents/dockerfiles/Dockerfile-base",
+      "dockerfile": "images/agent-pod-base/Dockerfile",
+      "make_dir": "apps/fred-agents",
       "build_args": "",
       "publish": true,
       "pr_inputs": [
-        "apps/fred-agents/base/**",
-        "apps/fred-agents/dockerfiles/Dockerfile-base",
-        "apps/fred-agents/THIRD_PARTY_FONT_NOTICES.md",
+        "images/agent-pod-base/**",
         "libs/fred-pod/**",
         "libs/fred-core/**",
         "libs/fred-sdk/**",

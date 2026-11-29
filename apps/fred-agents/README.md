@@ -35,9 +35,9 @@ templates may still appear in the UI while managed execution fails later during
 
 ## Docker image contract
 
-The two Dockerfiles are:
+The shared base and the concrete agent image are defined in:
 
-- `apps/fred-agents/dockerfiles/Dockerfile-base` - Ubuntu 24.04, Python 3.12,
+- `images/agent-pod-base/Dockerfile` - Ubuntu 24.04, Python 3.12,
   headless LibreOffice, fonts, `fred-pod`, `fred-core`, `fred-sdk`, `fred-runtime`,
   and their locked third-party dependencies. It contains no capabilities.
 - `apps/fred-agents/dockerfiles/Dockerfile-prod`
@@ -45,7 +45,7 @@ The two Dockerfiles are:
 Build both from the repository root:
 
 ```bash
-docker build -f apps/fred-agents/dockerfiles/Dockerfile-base -t agent-pod-base:local .
+docker build -f images/agent-pod-base/Dockerfile -t agent-pod-base:local .
 docker build --build-arg BASE_IMAGE=agent-pod-base:local \
   -f apps/fred-agents/dockerfiles/Dockerfile-prod -t fred-agents:local .
 ```
@@ -63,13 +63,13 @@ version. Pull request checks build the base from the same checkout as the agent
 image without publishing either one. A base change also rebuilds the agent
 image. Image CVE scans in PRs report findings without blocking publication.
 
-The base has its own manifest and lock under `apps/fred-agents/base/`. After
+The base has its own manifest and lock under `images/agent-pod-base/`. After
 changing shared Python dependencies or refreshing `apps/fred-agents/uv.lock`,
 realign the base lock with the agent's common package versions:
 
 ```bash
-cp apps/fred-agents/uv.lock apps/fred-agents/base/uv.lock
-uv lock --project apps/fred-agents/base --offline
+cp apps/fred-agents/uv.lock images/agent-pod-base/uv.lock
+uv lock --project images/agent-pod-base --offline
 python3 -m unittest discover -s scripts/tests -p 'test_agent_base_lock.py'
 ```
 

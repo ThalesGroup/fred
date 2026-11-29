@@ -152,7 +152,7 @@ jobs:
         uses: docker/build-push-action@v7
         with:
           context: .
-          file: apps/fred-agents/dockerfiles/Dockerfile-base
+          file: images/agent-pod-base/Dockerfile
           push: ${{ inputs.publish }}
           outputs: ${{ !inputs.publish && 'type=oci,dest=/tmp/base-pr-image.tar' || '' }}
           provenance: ${{ inputs.publish && startsWith(github.ref, 'refs/tags/code/v') && 'mode=max' || '' }}

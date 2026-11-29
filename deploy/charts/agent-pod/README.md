@@ -53,6 +53,9 @@ Fred publishes `ghcr.io/thalesgroup/fred-agent/agent-pod-base:<version>` beside
 `fred-agents:<version>` at every `code/v*` release. External pod repositories can
 use this base with a matching Fred release version:
 
+Its [build definition](../../../images/agent-pod-base/Dockerfile) lives outside
+`fred-agents`; this chart only deploys the image selected in its values.
+
 ```dockerfile
 FROM ghcr.io/thalesgroup/fred-agent/agent-pod-base:vX.Y.Z
 USER root
