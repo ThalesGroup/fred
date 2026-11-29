@@ -76,9 +76,6 @@ jobs:
         if: ${{ !inputs.publish }}
         run: python3 -m unittest discover -s scripts/tests -p 'test_select_docker_images.py' -v
 
-      - name: Check agent base lock alignment
-        run: python3 -m unittest discover -s scripts/tests -p 'test_agent_base_lock.py' -v
-
       # A pull request builds only the images its changes reach; the step
       # summary lists each image with the paths that selected or skipped it.
       - name: Select images
@@ -136,50 +133,6 @@ jobs:
             type=match,enable=${{ startsWith(github.ref, 'refs/tags/code/v') }},pattern=code/(v.*),group=1
             type=raw,enable=${{ github.ref == 'refs/heads/swift' }},value=swift-dev
 
-      - name: Extract agent base metadata
-        id: base-meta
-        if: ${{ inputs.publish && matrix.name == 'fred-agents' }}
-        uses: docker/metadata-action@v6
-        with:
-          images: ${{ env.REGISTRY }}/${{ env.REGISTRY_NAMESPACE }}/agent-pod-base
-          tags: |
-            type=match,enable=${{ startsWith(github.ref, 'refs/tags/code/v') }},pattern=code/(v.*),group=1
-            type=raw,enable=${{ github.ref == 'refs/heads/swift' }},value=swift-dev
-
-      - name: Build agent base
-        id: build-base
-        if: matrix.name == 'fred-agents'
-        uses: docker/build-push-action@v7
-        with:
-          context: .
-          file: images/agent-pod-base/Dockerfile
-          push: ${{ inputs.publish }}
-          outputs: ${{ !inputs.publish && 'type=oci,dest=/tmp/base-pr-image.tar' || '' }}
-          provenance: ${{ inputs.publish && startsWith(github.ref, 'refs/tags/code/v') && 'mode=max' || '' }}
-          tags: ${{ inputs.publish && steps.base-meta.outputs.tags || 'fred-pr/agent-pod-base:scan' }}
-          labels: ${{ steps.base-meta.outputs.labels }}
-          cache-from: ${{ !inputs.publish && 'type=gha,scope=agent-pod-base' || '' }}
-          cache-to: ${{ !inputs.publish && 'type=gha,mode=max,scope=agent-pod-base,ignore-error=true' || '' }}
-
-      - name: Prepare local agent base context
-        if: ${{ matrix.name == 'fred-agents' && !inputs.publish }}
-        run: |
-          mkdir -p /tmp/agent-base
-          tar -xf /tmp/base-pr-image.tar -C /tmp/agent-base
-
-      - name: Resolve agent base reference
-        id: agent-base
-        if: matrix.name == 'fred-agents'
-        env:
-          PUBLISH: ${{ inputs.publish }}
-          BASE_DIGEST: ${{ steps.build-base.outputs.digest }}
-        run: |
-          if [[ "$PUBLISH" == true ]]; then
-            echo "build_arg=BASE_IMAGE=${REGISTRY}/${REGISTRY_NAMESPACE}/agent-pod-base@${BASE_DIGEST}" >> "$GITHUB_OUTPUT"
-          else
-            echo 'build_arg=BASE_IMAGE=agent-base' >> "$GITHUB_OUTPUT"
-          fi
-
       # Pre-merge builds read and write the Actions cache to stay affordable.
       # The publish path stays uncached so a released image never reuses layers
       # built from an unmerged branch.
@@ -188,11 +141,9 @@ jobs:
         with:
           context: ${{ matrix.context }}
           file: ${{ matrix.dockerfile }}
-          build-contexts: ${{ matrix.name == 'fred-agents' && !inputs.publish && 'agent-base=oci-layout:///tmp/agent-base' || '' }}
           build-args: |
             ${{ matrix.build_args }}
             ${{ matrix.name == 'frontend' && format('NODE_VERSION={0}', steps.node.outputs.version) || '' }}
-            ${{ steps.agent-base.outputs.build_arg }}
           push: ${{ inputs.publish }}
           outputs: ${{ inputs.publish && startsWith(github.ref, 'refs/tags/code/v') && 'type=oci,tar=false,dest=/tmp/tag-image' || (github.event_name == 'pull_request' && !inputs.publish && matrix.scan && 'type=docker,dest=/tmp/pr-image.tar' || '') }}
           # OCI supports the image index carrying provenance attestations.
@@ -282,16 +233,6 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
-      - name: Upload agent base for scanning
-        if: ${{ matrix.name == 'fred-agents' && matrix.base_changed && github.event_name == 'pull_request' && !inputs.publish }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: scan-image-agent-pod-base
-          path: /tmp/base-pr-image.tar
-          compression-level: 0
-          retention-days: 1
-          if-no-files-found: error
-
   trivy:
     name: Scan Trivy / ${{ matrix.name }}
     if: ${{ github.event_name == 'pull_request' && !inputs.publish && needs.resolve.outputs.scan_matrix != '[]' }}
@@ -313,12 +254,6 @@ jobs:
           name: scan-image-${{ matrix.name }}
           path: /tmp
 
-      - name: Prepare base OCI layout for scanning
-        if: matrix.name == 'agent-pod-base'
-        run: |
-          mkdir -p /tmp/base-scan-image
-          tar -xf /tmp/base-pr-image.tar -C /tmp/base-scan-image
-
       - name: Install Trivy
         uses: ./.github/actions/setup-trivy
 
@@ -326,7 +261,7 @@ jobs:
         uses: aquasecurity/trivy-action@v0.36.0
         with:
           skip-setup-trivy: true
-          input: ${{ matrix.name == 'agent-pod-base' && '/tmp/base-scan-image' || '/tmp/pr-image.tar' }}
+          input: /tmp/pr-image.tar
           scanners: vuln
           vuln-type: os,library
           severity: UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL

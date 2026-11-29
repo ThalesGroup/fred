@@ -152,11 +152,9 @@ fred-agents can inspect the cluster it runs in. It reads a kubeconfig from
 ## Local deployment
 
 [fred-deployment-factory](https://github.com/fred-agent/fred-deployment-factory) installs
-this chart on a local k3d cluster. `make k3d-app FRED=swift APP=fred` deploys a
-published release. Add `DIR=<fred checkout>` to build the four workload images
-from source with `deploy/k3d/build` and deploy the checkout's chart with the
-same values.
-Building `fred-agents` also builds its `agent-pod-base` dependency locally.
+this chart on a local k3d cluster: `make k3d-app APP=fred` the published release,
+`DIR=<fred checkout>` added to build the four images from source (`deploy/k3d/build`)
+and deploy the checkout's chart with the same values.
 
 ## Pods built on Fred's libraries
 

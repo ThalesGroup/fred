@@ -172,7 +172,7 @@ someone starts the port.
 
 ## LICENSE-04 - URW Base35 fonts
 
-The shared `agent-pod-base` image installs Ubuntu's `fonts-urw-base35` package.
+The standard `fred-agents` image installs Ubuntu's `fonts-urw-base35` package.
 Its URW Gothic face is selected by a Fontconfig alias for Century Gothic in
 uploaded PowerPoint templates. The font files are not modified or linked into
 Fred's code. They remain under AGPL 3 with an exception allowing their
@@ -185,9 +185,9 @@ contains components under several licenses.
 
 The Ubuntu package carries its copyright notice, full AGPL text and exception
 at `/usr/share/doc/fonts-urw-base35/copyright` in the image. The
-[`agent-pod-base` font notice](../../images/agent-pod-base/THIRD_PARTY_FONT_NOTICES.md)
+[`fred-agents` font notice](../../apps/fred-agents/THIRD_PARTY_FONT_NOTICES.md)
 names every added font package and gives instructions for obtaining the
 corresponding Ubuntu source package for the installed version. The Docker
-build checks that the notices are retained. PR CI records a base image license
-report and SBOM; release CI records the final `fred-agents` image SBOM. The source
-availability and notices must be maintained for every published image version.
+build checks that the notices are retained, and CI records the image's license
+report and SBOM. The source availability and notices must be maintained for
+every published image version.

@@ -624,12 +624,9 @@ image name (including variants). It only inspects images
 already present in Docker; it does not rebuild or pull them. The files are in
 `target/sbom/` (ignored by Git). If an image is missing, use the build commands
 above, including the separate PyMuPDF variant build.
-On `code/v*` release tags, each application image build exports its image to a
-local OCI layout while pushing it, then scans that layout with Trivy and uploads
-a CycloneDX report with CVEs. The shared `agent-pod-base` is pushed before
-`fred-agents` but has no separate release CycloneDX artifact. Its own CVE scan
-runs in PRs when base inputs change; `make sbom IMAGE=agent-pod-base` also works
-for a locally built base.
+On release tags, each image build job exports its image to a local tar while
+pushing it, then scans that tar with Trivy and uploads a CycloneDX report with
+CVEs as a separate artifact.
 
 ## Production mode
 
@@ -808,7 +805,7 @@ Fred also ships third-party packages under their own licenses. Copyleft dependen
 - `pymupdf` / `pymupdf4llm` are optional under AGPL-3.0 or Artifex commercial terms. The locked extra also includes `pymupdf-layout`, under PolyForm Noncommercial 1.0.0; it is not covered by an AGPL-only assessment. These packages are excluded from ordinary development installs and the standard Knowledge Flow image. See [installation and deployment](apps/knowledge-flow-backend/README.md#optional-pymupdf-processing) and [issue #3159](https://github.com/ThalesGroup/fred/issues/3159).
 - `psycopg2-binary` / `psycopg` (PostgreSQL driver, `fred-core` / `knowledge-flow-backend`) — **LGPL-3.0-only**, used as an unmodified, dynamically imported package (not statically linked or embedded).
 - `jwcrypto` (transitive, via `python-keycloak`'s admin client, `fred-core` / `control-plane-backend` / `knowledge-flow-backend` / `fred-agents`) — **LGPL-3.0-or-later**, used as an unmodified, dynamically imported package; never directly invoked by Fred's own code (Fred's JWT verification path uses PyJWT).
-- `fonts-urw-base35` in the `agent-pod-base` and `fred-agents` images is **AGPL-3.0 with a PostScript/PDF font exception**. It is an unmodified font package, separate from Fred's Apache-2.0 code. The images include the [font notices and source directions](images/agent-pod-base/THIRD_PARTY_FONT_NOTICES.md).
+- `fonts-urw-base35` in the `fred-agents` image is **AGPL-3.0 with a PostScript/PDF font exception**. It is an unmodified font package, separate from Fred's Apache-2.0 code. The image includes the [font notices and source directions](apps/fred-agents/THIRD_PARTY_FONT_NOTICES.md).
 
 If your use case requires a fully copyleft-free dependency tree, audit these packages before deployment.
 

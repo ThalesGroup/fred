@@ -102,12 +102,12 @@ For predictable rendering of templates using common Microsoft fonts, install
 `fontconfig`, `fonts-liberation2`, `fonts-crosextra-carlito`,
 `fonts-crosextra-caladea` and `fonts-urw-base35` in that image. Configure a
 Fontconfig alias from Century Gothic to URW Gothic, then refresh the font cache.
-These packages are installed in `agent-pod-base`, which `fred-agents` inherits;
-other agent pods can inherit the same image or include equivalent packages.
+These packages are installed in the `fred-agents` image as one example; other
+agent-pods must include equivalent fonts and configuration in their own images.
 No font files are bundled in this Python package or in the default template.
 If an image includes `fonts-urw-base35`, it must retain that package's AGPL 3
 notice and provide access to its matching source; see the
-[`agent-pod-base` font notice](../../../images/agent-pod-base/THIRD_PARTY_FONT_NOTICES.md).
+[`fred-agents` font notice](../../../apps/fred-agents/THIRD_PARTY_FONT_NOTICES.md).
 
 ## Template author help
 

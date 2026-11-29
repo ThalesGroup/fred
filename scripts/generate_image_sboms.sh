@@ -26,7 +26,7 @@ done
 
 image_rows=$(jq -er --arg image "${IMAGE:-}" '
   [.images[] | select(.publish == true and ($image == "" or .name == $image)) |
-    [.name, (.make_dir // (.dockerfile | split("/")[0:2] | join("/")))] | @tsv]
+    [.name, (.dockerfile | split("/")[0:2] | join("/"))] | @tsv]
   | if length > 0 then .[] else error("No published image matches IMAGE=" + $image) end
 ' .github/docker-images.json)
 
