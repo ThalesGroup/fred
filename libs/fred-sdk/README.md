@@ -417,14 +417,33 @@ or incremental pass — act only on explicit deletions) or `up_to_date` (it prov
 nothing changed and wrote nothing; refused next to any write).
 
 `DocumentPublisher.for_run(context)` opens the run's library as the pod, with
-the configuration the pod started with; a pod that keeps its own store gets
-`KnowledgeFlowNotConfigured` instead. It is the shortcut for writing: a write is accepted at once and
-ingested by Fred afterwards, `wait` follows it to its end, and `documents()`
+the configuration the pod started with. Weaver requires an admitted run and
+submits documents through Control Plane; Swift uses `knowledge_flow_url` and
+raises `KnowledgeFlowNotConfigured` when it is absent.
+A write is accepted at once and ingested by Fred afterwards, `wait` follows it
+to its end, and `documents()`
 reads back what the library holds so a run can reconcile against it. A source
 that can say what changed since a version (a Git revision) keeps that version in
 Fred with `record_source_version()` and reads it back with `source_version()`.
-Install `fred-sdk[knowledge-base]`. Three working Knowledge Bases live in
+Install `fred-sdk[knowledge-base]`. Collector examples live in
 [fred-samples](https://github.com/fred-agent/fred-samples/tree/swift/knowledge-bases).
+Their Swift configuration needs adaptation for Weaver.
+
+For Weaver, explicitly set `knowledge_base.protocol: weaver` in the existing
+`configuration.yaml`; the SDK default remains `swift`. Provision a dedicated
+collector identity and deployment per organization. Before deploying, the
+organization Owner registers its `app.runtime_id` and workload identity in Fred.
+The `publish` command declares definitions; it neither deploys the collector nor
+authorizes their use. After authorization, a space Owner creates a collection.
+The `run` command serves Temporal work: Control Plane admits each run and supplies
+its collection configuration and document destination. The handler consumes that
+context; workload authentication alone grants no arbitrary space access.
+Approved source credential references resolve locally through
+`knowledge_base.secret_bindings`, which names secret environment variables.
+Use the existing [registration procedure](../../docs/architecture/08-operations.md#organization-owned-applications-and-knowledge-bases)
+and [collector chart](../../deploy/charts/knowledge-base/README.md) for configuration
+and deployment. These SDK contracts and examples do not establish end-to-end
+acceptance of a collector in a target installation.
 
 A Knowledge Base acts as a workload, so it needs a deployment that authenticates
 and a confidential client of its own. A pod started without its client secret and
@@ -446,15 +465,13 @@ result is serialized and reconstructed. Metric definitions are implemented in
 [`fred_sdk/knowledge_base/telemetry.py`](fred_sdk/knowledge_base/telemetry.py).
 
 **This surface is beta: pin your `fred-sdk` version, as it may change between beta
-releases.** Known limits today:
-
-- Configuration fields are fixed once instances exist — there is no schema
-  migration. Deleting a synchronized folder deletes its documents.
-- Fred's UI shows nothing of a run yet: counters, summaries and issues a handler
-  returns are exported as metrics only, not stored or displayed, and Fred offers
-  no run history or manual trigger yet.
-- A relative path is the document key, so a rename reads as a delete plus an add.
-- Cadences are hourly, daily or weekly, with no immediate first run.
+releases.** In Weaver, a collection's source configuration and placement are
+immutable; schedule and pause remain editable. Control Plane exposes run history
+and manual triggering. The SDK reports bounded results, excluding free-form
+summaries, warning/error details and custom metrics from the completion payload.
+A relative path is the document key, so a rename reads as a delete plus an add.
+Collection deletion follows the managed folder retirement lifecycle described in
+the registration procedure above.
 
 The label applies to Knowledge Bases only, not to this SDK's agent APIs.
 
