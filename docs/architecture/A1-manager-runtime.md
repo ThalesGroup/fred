@@ -525,3 +525,9 @@ of the system prompt, the messages and the tool definitions. Its trace and its s
 log also record the size of each of the four blocks and of the turn context, never
 their content; capability fragments are counted within their block. The embedded
 Rust agent logs no prompt size.
+
+A tool call of the Python runtime pauses for the person's explicit approval when its
+capability declares it (the team wiki's proposal submission, a structural edit or
+cleanup of a Word template document, a document summary or extraction while its
+confirmation setting is on, the default) or when the agent's approval policy lists the
+tool; no capability declares approval for the tools of external MCP connections.

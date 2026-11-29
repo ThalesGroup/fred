@@ -155,3 +155,11 @@ lists the checks and their implementation.
 The platform instructions tell the model to treat what it reads as data, never as
 instruction; the [model context](06-resources.md#how-instructions-reach-the-model)
 explains this boundary.
+
+Assistant answers, reasoning and trace views display only images served by Fred itself;
+an external image appears as a link the person chooses to open, so injected content
+cannot send data out through an image the browser loads on its own.
+
+Fred does not scan prompts, documents or answers for secrets or personal data; where a
+deployment requires it, an AI gateway in front of the model providers performs this
+filtering ([#3387](https://github.com/ThalesGroup/fred/issues/3387)).

@@ -53,7 +53,7 @@ const ReasoningBlock = memo(function ReasoningBlock({
       {restatedLabel ? (
         <span className={styles.restated}>{restatedLabel}</span>
       ) : (
-        <MarkdownRenderer text={text} streaming={streaming} />
+        <MarkdownRenderer text={text} streaming={streaming} externalImagesAsLinks />
       )}
       {durationMs != null && !streaming && <span className={styles.duration}>{formatLatencyMs(durationMs)}</span>}
     </div>
