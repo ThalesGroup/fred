@@ -1,7 +1,7 @@
-# Third-party fonts in the fred-agents image
+# Third-party fonts in the agent-pod-base image
 
 Fred's own code is licensed under Apache 2.0. The following fonts are separate
-Ubuntu packages in the agent image and retain their own licenses.
+Ubuntu packages in the shared base image and retain their own licenses.
 
 | Ubuntu package | Font used for | License |
 | --- | --- | --- |
@@ -20,5 +20,6 @@ its version with `dpkg-query -W -f='${Version}\n' fonts-urw-base35` inside the
 image. Download the matching source package files (`.dsc`, original tarball and
 Debian packaging tarball) from the [Ubuntu source archive](https://archive.ubuntu.com/ubuntu/pool/main/f/fonts-urw-base35/).
 The matching source must remain available while the image is distributed. The image
-build checks that the installed notices are present, and CI retains a license
-report and SBOM for this image.
+build checks that the installed notices are present. PR CI retains a license
+report and SBOM for the base; the published `fred-agents` image has its own
+release SBOM.

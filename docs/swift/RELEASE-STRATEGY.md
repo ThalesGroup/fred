@@ -3,7 +3,8 @@
 ## Principle
 
 Fred uses **long-lived release branches** as its primary unit of delivery.
-There is no `main` or `develop` branch. The branch _is_ the release.
+There is no `main` or `develop` branch. The branch _is_ the release. The
+following history is illustrative, not a current release status:
 
 ```
 swift ──────────────────────────────────── v2.1.0 ─── v2.2.0 ──► HEAD
@@ -146,14 +147,23 @@ listed when it has not changed since earlier releases.
 A release is **two Git tags on the same commit**, not one — each drives its own CI
 workflow:
 
-- `code/vX.Y.Z` — triggers `.github/workflows/Build-and-push-docker.yml`, which
-  builds and pushes `fred-agents`, `knowledge-flow-backend`, `control-plane-backend`,
-  and `frontend` images to `ghcr.io/thalesgroup/fred-agent/*`, tagged `vX.Y.Z`.
-- `chart/vX.Y.Z` — triggers `.github/workflows/Package-and-push-charts.yml`, which
-  injects `version`/`appVersion: vX.Y.Z` into `deploy/charts/fred/Chart.yaml` at
-  build time (the value committed in `Chart.yaml` itself is not used and does not
-  need to be bumped by hand), packages the chart, and pushes it to
-  `oci://ghcr.io/thalesgroup/fred-helm/fred`.
+- `code/vX.Y.Z` - triggers `.github/workflows/Build-and-push-docker.yml`, which
+  builds and pushes `agent-pod-base`, `fred-agents`, `knowledge-flow-backend`,
+  `knowledge-flow-backend-pymupdf`, `control-plane-backend`, and `frontend` to
+  `ghcr.io/thalesgroup/fred-agent/*`, all tagged `vX.Y.Z`. The base is published
+  before `fred-agents`. The manifest's `publish: false` image, `ws-bench`, is
+  excluded.
+- `chart/vX.Y.Z` - triggers `.github/workflows/Package-and-push-charts.yml`, which
+  packages and publishes the `fred`, `agent-pod`, and `knowledge-base` charts to
+  `oci://ghcr.io/thalesgroup/fred-helm/*`. The `fred` chart's `appVersion` is
+  injected as `vX.Y.Z`; the two generic charts keep their library-derived
+  `appVersion`.
+
+In a PR ready for review, CI builds only affected images and publishes none.
+Every push to `swift` rebuilds and republishes all six published images with
+the mutable `swift-dev` tag, regardless of which paths changed. Release tags
+also publish all six. `ws-bench` is never published; PR and manual checks can
+build it.
 
 A tag with neither prefix (a bare `vX.Y.Z`) matches neither workflow's trigger and
 publishes nothing.
@@ -275,7 +285,5 @@ before their lockfiles can resolve the new versions.
 
 ## Current release branches
 
-| Branch  | Status                    | Latest tag                        | Doc tree               |
-| ------- | ------------------------- | ---------------------------------- | ---------------------- |
-| `swift` | Active — v2.x development | `code/v2.1.2` + `chart/v2.1.2` (2026-07-16) | `docs/swift/`          |
-| `eagle` | Not yet created           | —                                  | `docs/eagle/` (future) |
+Use Git branches and tags for the current branch and latest release; a static
+status table here would become stale after the next release.

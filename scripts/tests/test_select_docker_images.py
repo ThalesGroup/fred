@@ -1,13 +1,17 @@
 """Pull-request image selection against the real manifest and temporary Git histories."""
 
 import importlib.util
+import io
 import json
+import os
 import subprocess
 import sys
 import tempfile
 import tomllib
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts" / "select_docker_images.py"
@@ -27,12 +31,38 @@ def built(*changed: str) -> set[str]:
 
 
 class SelectionTest(unittest.TestCase):
+    def test_agent_base_and_final_are_selected_together(self):
+        for path in ("images/agent-pod-base/uv.lock", "images/agent-pod-base/Dockerfile"):
+            selected = built(path)
+            self.assertIn("agent-pod-base", selected)
+            self.assertIn("fred-agents", selected)
+
+    def test_agent_only_changes_do_not_scan_unchanged_base(self):
+        path = "apps/fred-agents/uv.lock"
+        self.assertIn("fred-agents", built(path))
+        self.assertNotIn("agent-pod-base", built(path))
+        self.assertNotIn("agent-pod-base", built("libs/capabilities/fred-capability-documents/a.py"))
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / "github-output"
+            with (
+                patch.object(s, "changed_paths", return_value=[path]),
+                patch.object(sys, "argv", [str(SCRIPT), "--publish", "false", "--base", "a", "--head", "b"]),
+                patch.dict(os.environ, {"GITHUB_OUTPUT": str(output)}),
+                redirect_stdout(io.StringIO()),
+            ):
+                self.assertEqual(s.main(), 0)
+            scan_line = next(line for line in output.read_text().splitlines() if line.startswith("scan_include="))
+            self.assertNotIn({"name": "agent-pod-base"}, json.loads(scan_line.split("=", 1)[1]))
+            build_line = next(line for line in output.read_text().splitlines() if line.startswith("include="))
+            agent = next(image for image in json.loads(build_line.split("=", 1)[1]) if image["name"] == "fred-agents")
+            self.assertFalse(agent["base_changed"])
+
     def test_documentation_builds_nothing(self):
         self.assertEqual(built("docs/swift/rfc/X.md", "CLAUDE.md"), set())
 
     def test_markdown_under_apps_is_code(self):
         # The fred-agents pyproject builds with its README, so it is not documentation.
-        self.assertEqual(built("apps/fred-agents/README.md"), ALL - {KF, "knowledge-flow-backend-pymupdf"})
+        self.assertEqual(built("apps/fred-agents/README.md"), ALL - {KF, "knowledge-flow-backend-pymupdf", "agent-pod-base"})
 
     def test_frontend_application_builds_only_frontend(self):
         self.assertEqual(built("apps/frontend/src/App.tsx", "apps/frontend/package-lock.json"), {"frontend"})
@@ -44,28 +74,31 @@ class SelectionTest(unittest.TestCase):
         self.assertEqual(built("libs/frontend/ui/src/index.tsx"), set())
 
     def test_library_outside_knowledge_flow_skips_it(self):
+        for path in ("libs/fred-sdk/fred_sdk/x.py", "libs/fred-runtime/pyproject.toml"):
+            self.assertEqual(built(path), ALL - {KF, "knowledge-flow-backend-pymupdf"}, path)
         for path in (
-            "libs/fred-sdk/fred_sdk/x.py",
-            "libs/fred-runtime/pyproject.toml",
             "libs/capabilities/fred-capability-documents/a.py",
             "apps/control-plane-backend/control_plane_backend/a.py",
             "apps/fred-agents/dockerfiles/Dockerfile-prod",
         ):
-            self.assertEqual(built(path), ALL - {KF, "knowledge-flow-backend-pymupdf"}, path)
+            self.assertEqual(built(path), ALL - {KF, "knowledge-flow-backend-pymupdf", "agent-pod-base"}, path)
 
     def test_knowledge_flow_inputs_build_everything(self):
         for path in (
-            "apps/knowledge-flow-backend/app/main.py",
             "libs/fred-core/fred_core/a.py",
             "libs/fred-pod/pyproject.toml",
-            "scripts/download_models.py",
-            "developer_tools/benchmarks/pdf_ingestion.py",
-            "developer_tools/benchmarks/pdf_image_smoke.py",
             "alembic.ini",
             ".dockerignore",
             ".github/docker-images.json",
         ):
             self.assertEqual(built(path), ALL, path)
+        for path in (
+            "apps/knowledge-flow-backend/app/main.py",
+            "scripts/download_models.py",
+            "developer_tools/benchmarks/pdf_ingestion.py",
+            "developer_tools/benchmarks/pdf_image_smoke.py",
+        ):
+            self.assertEqual(built(path), ALL - {"agent-pod-base"}, path)
 
     def test_missing_copy_regression_still_rebuilds(self):
         # Declaring a new local dependency edits a pyproject already in the inputs,
@@ -74,7 +107,7 @@ class SelectionTest(unittest.TestCase):
         self.assertIn(KF, built("libs/fred-core/pyproject.toml"))
 
     def test_unknown_path_falls_back_to_general(self):
-        self.assertEqual(built("new-top-level/thing.py"), ALL - {KF, "knowledge-flow-backend-pymupdf"})
+        self.assertEqual(built("new-top-level/thing.py"), ALL - {KF, "knowledge-flow-backend-pymupdf", "agent-pod-base"})
 
     def test_selection_is_a_union(self):
         self.assertEqual(built("docs/a.md", "apps/frontend/src/a.ts"), {"frontend"})
