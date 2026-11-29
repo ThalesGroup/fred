@@ -108,6 +108,7 @@ jobs:
           body: |
             # images:
             ```
+            oci://${{ env.REGISTRY }}/${{ env.REGISTRY_NAMESPACE }}/agent-pod-base:${{ steps.meta.outputs.version }}
             oci://${{ env.REGISTRY }}/${{ env.REGISTRY_NAMESPACE }}/fred-agents:${{ steps.meta.outputs.version }}
             oci://${{ env.REGISTRY }}/${{ env.REGISTRY_NAMESPACE }}/knowledge-flow-backend:${{ steps.meta.outputs.version }}
             oci://${{ env.REGISTRY }}/${{ env.REGISTRY_NAMESPACE }}/knowledge-flow-worker:${{ steps.meta.outputs.version }}

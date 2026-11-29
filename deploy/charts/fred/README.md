@@ -243,6 +243,7 @@ mounts and RBAC in that deployment's values. Monitor has its own read-only Role.
 this chart on a local k3d cluster: `make k3d-app FRED=swift APP=fred` the published Swift
 release; `make k3d-app FRED=swift|weaver APP=fred DIR=<fred checkout>` to build the images from source (`deploy/k3d/build`)
 and deploy the checkout's chart with the same values.
+Building `fred-agents` also builds its `agent-pod-base` dependency locally.
 
 ## Pods built on Fred's libraries
 

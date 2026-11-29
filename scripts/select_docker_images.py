@@ -128,6 +128,10 @@ def main() -> int:
     if full_reason:
         selected = {image["name"]: ["*"] for image in candidates}
 
+    # The agent image job builds its base first, including base-only changes.
+    if selected.get("agent-pod-base") and not selected.get("fred-agents"):
+        selected["fred-agents"] = selected["agent-pod-base"]
+
     matrix = [
         {
             **{
@@ -135,6 +139,9 @@ def main() -> int:
                 for key in ("name", "context", "dockerfile", "build_args")
             },
             "scan": image.get("scan", True),
+            "base_changed": bool(selected.get("agent-pod-base"))
+            if image["name"] == "fred-agents"
+            else False,
         }
         for image in candidates
         if selected.get(image["name"])
@@ -150,7 +157,10 @@ def main() -> int:
             handle.write(summary)
     if "GITHUB_OUTPUT" in os.environ:
         with open(os.environ["GITHUB_OUTPUT"], "a") as handle:
-            handle.write(f"include={json.dumps(matrix, separators=(',', ':'))}\n")
+            build_matrix = [
+                image for image in matrix if image["name"] != "agent-pod-base"
+            ]
+            handle.write(f"include={json.dumps(build_matrix, separators=(',', ':'))}\n")
             handle.write(
                 f"scan_include={json.dumps(scan_matrix, separators=(',', ':'))}\n"
             )

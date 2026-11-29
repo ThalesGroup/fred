@@ -1,12 +1,16 @@
 """Pull-request image selection against the real manifest and temporary Git histories."""
 
 import importlib.util
+import io
 import json
+import os
 import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
+from unittest.mock import patch
 
 import tomllib
 
@@ -30,6 +34,45 @@ def built(*changed: str) -> set[str]:
 
 
 class SelectionTest(unittest.TestCase):
+    def test_agent_base_and_final_are_selected_together(self):
+        for path in (
+            "images/agent-pod-base/uv.lock",
+            "images/agent-pod-base/Dockerfile",
+        ):
+            self.assertEqual(built(path), {"agent-pod-base", "fred-agents"})
+
+    def test_agent_only_changes_do_not_scan_unchanged_base(self):
+        path = "apps/fred-agents/uv.lock"
+        self.assertIn("fred-agents", built(path))
+        self.assertNotIn("agent-pod-base", built(path))
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / "github-output"
+            with (
+                patch.object(s, "changed_paths", return_value=[path]),
+                patch.object(
+                    sys,
+                    "argv",
+                    [str(SCRIPT), "--publish", "false", "--base", "a", "--head", "b"],
+                ),
+                patch.dict(os.environ, {"GITHUB_OUTPUT": str(output)}),
+                redirect_stdout(io.StringIO()),
+            ):
+                self.assertEqual(s.main(), 0)
+            lines = output.read_text().splitlines()
+            scan = json.loads(
+                next(line for line in lines if line.startswith("scan_include=")).split(
+                    "=", 1
+                )[1]
+            )
+            self.assertNotIn({"name": "agent-pod-base"}, scan)
+            build = json.loads(
+                next(line for line in lines if line.startswith("include=")).split(
+                    "=", 1
+                )[1]
+            )
+            agent = next(image for image in build if image["name"] == "fred-agents")
+            self.assertFalse(agent["base_changed"])
+
     def test_documentation_builds_nothing(self):
         self.assertEqual(
             built("docs/architecture/03-security.md", "CLAUDE.md"),
@@ -40,7 +83,13 @@ class SelectionTest(unittest.TestCase):
         # The fred-agents pyproject builds with its README, so it is not documentation.
         self.assertEqual(
             built("apps/fred-agents/README.md"),
-            ALL - {KF, "knowledge-flow-worker", "knowledge-flow-worker-pymupdf"},
+            ALL
+            - {
+                KF,
+                "knowledge-flow-worker",
+                "knowledge-flow-worker-pymupdf",
+                "agent-pod-base",
+            },
         )
 
     def test_manager_publishes_the_control_plane_image(self):
@@ -74,14 +123,23 @@ class SelectionTest(unittest.TestCase):
         self.assertEqual(built("libs/frontend/ui/src/index.tsx"), set())
 
     def test_library_outside_knowledge_flow_skips_it(self):
+        self.assertEqual(
+            built("libs/fred-runtime/pyproject.toml"),
+            ALL - {KF, "knowledge-flow-worker", "knowledge-flow-worker-pymupdf"},
+        )
         for path in (
-            "libs/fred-runtime/pyproject.toml",
             "libs/capabilities/fred-capability-documents/a.py",
             "apps/fred-agents/dockerfiles/Dockerfile-prod",
         ):
             self.assertEqual(
                 built(path),
-                ALL - {KF, "knowledge-flow-worker", "knowledge-flow-worker-pymupdf"},
+                ALL
+                - {
+                    KF,
+                    "knowledge-flow-worker",
+                    "knowledge-flow-worker-pymupdf",
+                    "agent-pod-base",
+                },
                 path,
             )
 
@@ -90,14 +148,17 @@ class SelectionTest(unittest.TestCase):
             "libs/fred-core/fred_core/a.py",
             "libs/fred-pod/pyproject.toml",
             "libs/fred-sdk/fred_sdk/x.py",
-            "scripts/download_models.py",
-            "developer_tools/benchmarks/pdf_ingestion.py",
-            "developer_tools/benchmarks/pdf_image_smoke.py",
             "alembic.ini",
             ".dockerignore",
             ".github/docker-images.json",
         ):
             self.assertEqual(built(path), ALL, path)
+        for path in (
+            "scripts/download_models.py",
+            "developer_tools/benchmarks/pdf_ingestion.py",
+            "developer_tools/benchmarks/pdf_image_smoke.py",
+        ):
+            self.assertEqual(built(path), ALL - {"agent-pod-base"}, path)
 
     def test_knowledge_consumers_are_selected_independently(self):
         api = built("apps/knowledge-flow-backend/pyproject.toml")
@@ -122,7 +183,13 @@ class SelectionTest(unittest.TestCase):
     def test_unknown_path_falls_back_to_general(self):
         self.assertEqual(
             built("new-top-level/thing.py"),
-            ALL - {KF, "knowledge-flow-worker", "knowledge-flow-worker-pymupdf"},
+            ALL
+            - {
+                KF,
+                "knowledge-flow-worker",
+                "knowledge-flow-worker-pymupdf",
+                "agent-pod-base",
+            },
         )
 
     def test_selection_is_a_union(self):

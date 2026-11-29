@@ -112,6 +112,10 @@ defaults with the instance values, including the Control Plane's model sources
 and each runtime's credential references. The
 [operations reference](A3-manager-operations.md) and
 [model reference](A13-models.md#deployment-evidence) identify the deployment inputs.
+The `fred-agents` image inherits the shared `agent-pod-base` image. The base
+contains the common Fred libraries, Python, LibreOffice Writer and Impress,
+and fonts; each agent pod adds its own application and capabilities. Both images
+are published together for each development push and code release.
 The frontend forwards `/control-plane/v1`, `/apps/` and `/app-services/` to Control
 Plane. Application destinations come from its SQL registry, without per-application
 gateway configuration. Static assets are public and credential-free; API requests

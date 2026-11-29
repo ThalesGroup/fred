@@ -170,7 +170,10 @@ make sbom CVES=true        # include detected vulnerabilities
 ```
 
 Reports are written to `target/sbom/<image>.cdx.json`, ignored by Git. On a release
-tag (`code/v*`), CI publishes a report with CVEs as the `sbom-<image>` workflow artifact.
+tag (`code/v*`), CI publishes a report with CVEs as the `sbom-<image>` workflow
+artifact for each image in the release build matrix. `agent-pod-base` is built
+and published inside the `fred-agents` job, so it has no separate release SBOM
+artifact.
 
 ## Contact
 

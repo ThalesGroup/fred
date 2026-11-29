@@ -1,6 +1,26 @@
 {
   "images": [
     {
+      "name": "agent-pod-base",
+      "context": ".",
+      "dockerfile": "images/agent-pod-base/Dockerfile",
+      "make_dir": "apps/fred-agents",
+      "build_args": "",
+      "publish": true,
+      "pr_inputs": [
+        "images/agent-pod-base/**",
+        "libs/fred-pod/**",
+        "libs/fred-core/**",
+        "libs/fred-sdk/**",
+        "libs/fred-runtime/**",
+        "alembic.ini",
+        ".dockerignore",
+        ".github/docker-images.json",
+        ".github/actions/setup-trivy/**",
+        ".github/workflows/Docker-images.yml"
+      ]
+    },
+    {
       "name": "fred-agents",
       "context": ".",
       "dockerfile": "apps/fred-agents/dockerfiles/Dockerfile-prod",
@@ -111,6 +131,11 @@
   ],
   "pr_selection": {
     "rules": [
+      {
+        "paths": ["images/agent-pod-base/**"],
+        "images": ["agent-pod-base", "fred-agents"],
+        "reason": "The shared base and its only in-repository consumer use this image definition."
+      },
       {
         "paths": [
           "docs/**",

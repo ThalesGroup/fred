@@ -12,7 +12,7 @@ Weaver Python agent pods installing fred-capability-ppt-filler, plus the fronten
 
 ## Prerequisites
 
-Back up the pod database before applying migrations. The new independent capability:ppt_builder Alembic tree creates cap_ppt_builder_analysis and cap_ppt_builder_deck_plan, with version table cap_ppt_builder_alembic_version. Agent images need LibreOffice Impress and the fonts documented in apps/fred-agents/THIRD_PARTY_FONT_NOTICES.md.
+Back up the pod database before applying migrations. The new independent capability:ppt_builder Alembic tree creates cap_ppt_builder_analysis and cap_ppt_builder_deck_plan, with version table cap_ppt_builder_alembic_version. Agent images need LibreOffice Impress and the fonts documented in images/agent-pod-base/THIRD_PARTY_FONT_NOTICES.md.
 
 ## Configuration
 
