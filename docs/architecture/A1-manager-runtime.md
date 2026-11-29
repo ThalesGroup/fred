@@ -499,8 +499,7 @@ Capabilities add their instructions, per model call, as named fragments at the e
 | HTML artifact, PowerPoint template | Their instructions |
 | Word template | Its instructions, which also carry template and document data |
 
-After the four blocks come, per turn: prompts supplied by a direct API caller of the
-agent runtime (the Weaver UI sends none), the documents the user selected, the
+After the four blocks come, per turn: the documents the user selected, the
 attached files (names escaped) and the skills the user requested. Each model call
 then adds the filesystem state (ReAct) and the current date.
 In Deep agents, the native skills mechanism adds the skills catalogue (after the date)
@@ -526,7 +525,3 @@ of the system prompt, the messages and the tool definitions. Its trace and its s
 log also record the size of each of the four blocks and of the turn context, never
 their content; capability fragments are counted within their block. The embedded
 Rust agent logs no prompt size.
-
-**Planned changes ([#3731](https://github.com/ThalesGroup/fred/issues/3731))**
-
-- Prompts supplied by direct API callers are removed.

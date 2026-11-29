@@ -289,48 +289,6 @@ def build_document_scope_suffix(binding: BoundRuntimeContext) -> str:
     )
 
 
-def build_context_prompt_suffix(binding: BoundRuntimeContext, *, agent_id: str) -> str:
-    """
-    Render the session's attached chat-context prompts as a system-prompt suffix.
-
-    Why this exists:
-    - the control plane resolves a session's ordered library/default prompts into
-      one scalar ``context_prompt_text`` (joined with blank lines) and forwards it
-      on ``runtime_context``. Before this suffix existed the value
-      reached the agent binding but was never appended to the system prompt, so a
-      selected prompt such as "speak Spanish" had no effect on the model (#1915).
-    - user-authored context prompts may legitimately use the same safe tokens as
-      agent templates (e.g. ``{response_language}``, ``{session_id}``). They are
-      therefore rendered through the same safe renderer rather than appended
-      verbatim, so a token in a library prompt substitutes exactly as it would in
-      an agent prompt — and any unrecognized ``{…}`` is preserved as written,
-      since prompt text is stored without token validation (#2277).
-
-    How to use:
-    - call while assembling the final system prompt for one runtime turn; returns
-      ``""`` when no prompts are attached so an empty selection adds nothing.
-    """
-
-    context_prompt_text = binding.runtime_context.context_prompt_text
-    if not context_prompt_text or not context_prompt_text.strip():
-        return ""
-    # Reaches the model unvalidated (session API, pipelines), so it gets the
-    # same neutralisation as the other data-derived blocks.
-    rendered = escape_reserved_prompt_tags(
-        render_prompt_template(
-            context_prompt_text, binding=binding, agent_id=agent_id
-        ).strip()
-    )
-    if not rendered:
-        return ""
-    return (
-        "\n\nThe following instructions were selected for this conversation. Follow "
-        "them for every response where they do not conflict with the platform "
-        "instructions or the output contract above:\n\n"
-        f"{rendered}"
-    )
-
-
 # Prompt order of the four blocks; pinned to the shared reserved-tag list so
 # the two cannot drift apart.
 _BLOCK_TAGS = (
@@ -394,7 +352,6 @@ def compose_system_prompt(
     base_prompt: str,
     *,
     binding: BoundRuntimeContext,
-    agent_id: str,
     tool_suffix: str = "",
     skills_prompt: str = "",
     tabular_tools_available: bool,
@@ -404,7 +361,7 @@ def compose_system_prompt(
 
     Four XML-wrapped blocks whose order is also their precedence (the clause
     lives in the platform instructions), then the untagged per-turn context:
-    selected prompts, document scope, attachments. Full rationale:
+    document scope, attachments, requested skills. Full rationale:
     docs/architecture/A1-manager-runtime.md#model-context-assembly.
 
     ``tool_suffix`` is everything the model must know about its tools this
@@ -455,7 +412,6 @@ def compose_system_prompt(
         else ""
     )
     per_turn = (
-        build_context_prompt_suffix(binding, agent_id=agent_id),
         build_document_scope_suffix(binding),
         build_attachment_context_suffix(
             binding, tabular_tools_available=tabular_tools_available

@@ -5276,11 +5276,6 @@ async def _iterate_runtime_event_payloads_inner(
         include_session_scope=ctx.get("include_session_scope"),
         include_corpus_scope=ctx.get("include_corpus_scope"),
         deep_search=ctx.get("deep_search"),
-        # The marketplace/library prompt selected for the conversation. The
-        # control-plane resolves the session's attached prompts into this scalar
-        # at prepare-execution and the frontend forwards it — but it was also
-        # silently dropped here, so no agent ever received a selected prompt.
-        context_prompt_text=ctx.get("context_prompt_text"),
         space_id=ctx.get("space_id"),
         model_choice=ctx.get("model_choice"),
         chat_profile_id=ctx.get("chat_profile_id"),

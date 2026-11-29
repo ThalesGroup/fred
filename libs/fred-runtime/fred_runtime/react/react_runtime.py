@@ -1384,7 +1384,6 @@ class ReActRuntime(AgentRuntime[ReActAgentDefinition, ReActInput, ReActOutput]):
             if self.services.skills is not None
             else "",
             binding=binding,
-            agent_id=self.definition.agent_id,
             tool_suffix=_build_runtime_tool_prompt_suffix(
                 bound_tools,
                 mcp_prompt_groups=(
