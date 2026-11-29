@@ -1025,7 +1025,7 @@ describe("ManagedChatPage restores a panel behind the conversation", () => {
           expect(debugDrawer).toBeNull();
         }
         // The glyph a reasoning row carries in the chain of thought.
-        expect(rail.footerLaunchers[0]).toMatchObject({ icon: "neurology" });
+        expect(rail.footerLaunchers[0]).toMatchObject({ icon: "lightbulb" });
       } finally {
         spaceRoles.current = [];
       }
