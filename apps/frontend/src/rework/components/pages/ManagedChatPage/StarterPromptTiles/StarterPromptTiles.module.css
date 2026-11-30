@@ -34,13 +34,11 @@
 
 .tile {
   display: flex;
-  transition:
-    border-color 0.15s ease,
-    background 0.15s ease;
+  transition: background 0.15s ease;
   cursor: pointer;
-  border: 1px solid var(--outline-variant);
+  border: none;
   border-radius: var(--radius-m);
-  background: var(--surface-container);
+  background: var(--surface-container-low);
   padding: var(--spacing-s) var(--spacing-m);
   width: 100%;
   height: 100%;
@@ -52,8 +50,7 @@
 }
 
 .tile:hover:not(:disabled) {
-  border-color: var(--outline);
-  background: var(--surface-container-high);
+  background: var(--surface-container);
 }
 
 .tile:focus-visible {
