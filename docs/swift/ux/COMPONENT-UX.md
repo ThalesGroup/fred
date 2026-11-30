@@ -6315,10 +6315,11 @@ Escape and focus belong to the confirmation while it is
 open above the Debug drawer. The inspector labels retained
 uncaptured turns History only, shows which turns remain masked, and loads
 saved messages and tool evidence when the reader opens a shared turn.
-The tree groups turns under local date headings with the weekday, day and
-month. Dates outside the current year include the full year. The saved history
-and full SSE timeline links appear between the turn number and time when
-available. The catalog refreshes every five minutes by default. The interval
+The tree groups turns under shaded local date headings with the weekday, day
+and month. Dates outside the current year include the full year. The outlined
+saved history and SSE timeline shortcuts occupy fixed columns between the
+turn number and time. The timeline slot stays empty for history-only turns.
+The catalog refreshes every five minutes by default. The interval
 selector follows Refresh now, with both controls grouped separately from
 export and delete.
 

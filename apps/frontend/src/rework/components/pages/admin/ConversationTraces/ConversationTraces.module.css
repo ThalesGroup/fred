@@ -445,7 +445,7 @@
 
 .inspector {
   display: grid;
-  grid-template-columns: minmax(11rem, 0.34fr) minmax(0, 1fr);
+  grid-template-columns: minmax(14rem, 0.34fr) minmax(0, 1fr);
   align-items: start;
   gap: var(--spacing-m);
 }
@@ -517,42 +517,51 @@
 
 .turnDate {
   margin: 0;
-  border-top: 1px solid var(--outline-muted);
-  padding: var(--spacing-xs) var(--spacing-s) 0;
-  color: var(--on-surface-retreat);
-  font: var(--font-label-medium);
+  border-block: 1px solid var(--outline-muted);
+  background: var(--surface-container-high);
+  padding: var(--spacing-xs) var(--spacing-s);
+  color: var(--on-surface);
+  font: var(--font-title-small);
 }
 
 .turnHeader h4 {
-  flex: 1;
   margin: 0;
+  min-width: 0;
 }
 
 .turnHeader {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: center;
   gap: var(--spacing-3xs);
 }
 
 .turnActions {
-  display: flex;
-  align-items: center;
+  display: grid;
+  grid-template-columns: repeat(2, 1.75rem);
   gap: var(--spacing-3xs);
 }
 
 .turnAction {
   display: grid;
   place-items: center;
+  border: 1px solid var(--outline);
   border-radius: var(--radius-s);
-  padding: var(--spacing-2xs);
+  background: var(--surface-main);
+  min-height: 1.75rem;
   color: var(--on-surface);
+  font-size: 1rem;
 }
 
 .turnAction:hover,
 .turnAction[aria-current="true"] {
   background: var(--secondary-container);
   color: var(--on-secondary-container);
+}
+
+.turnAction:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
 }
 
 .turnToggle {
@@ -575,6 +584,10 @@
   color: var(--on-surface);
 }
 
+.turnToggle strong {
+  overflow-wrap: anywhere;
+}
+
 .turnToggle svg {
   width: 0.9rem;
   height: 0.9rem;
@@ -582,11 +595,14 @@
 }
 
 .turnHeader time {
-  flex: none;
+  box-sizing: content-box;
   padding-inline-end: var(--spacing-xs);
+  inline-size: 12ch;
   color: var(--on-surface-retreat);
   font: var(--font-label-medium);
+  font-variant-numeric: tabular-nums;
   text-align: end;
+  white-space: nowrap;
 }
 
 .tree .treeStatus {
