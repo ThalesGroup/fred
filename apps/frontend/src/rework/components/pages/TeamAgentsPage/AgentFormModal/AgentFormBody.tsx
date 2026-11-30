@@ -36,6 +36,7 @@ import type {
 import { relativeTime } from "@rework/features/tasks/taskLabels";
 import { reservedTagInPromptField } from "@rework/utils/promptValidation";
 import { TuningFieldRenderer } from "./TuningFieldRenderer.tsx";
+import { StarterPromptsField } from "./StarterPromptsField/StarterPromptsField.tsx";
 import { CapabilityCard, CapabilityConfigForm } from "./CapabilityCard/CapabilityCard.tsx";
 import StatusBadge from "@shared/atoms/StatusBadge/StatusBadge";
 import { SimpleCapabilitiesView } from "./SimpleCapabilitiesView/SimpleCapabilitiesView.tsx";
@@ -99,6 +100,7 @@ type AgentFormBodyProps = {
   role: string;
   description: string;
   usageStatement: string;
+  starterPrompts: string[];
   discoverable?: boolean;
   onDiscoverableChange?: (value: boolean) => void;
   tuningFieldValues: Record<string, unknown>;
@@ -122,6 +124,7 @@ type AgentFormBodyProps = {
   onRoleChange: (v: string) => void;
   onDescriptionChange: (v: string) => void;
   onUsageStatementChange: (v: string) => void;
+  onStarterPromptsChange: (v: string[]) => void;
   recommendedModel: ModelOfferKey | null;
   onRecommendedModelChange: (value: ModelOfferKey | null) => void;
   onTuningChange: (key: string, value: unknown) => void;
@@ -144,6 +147,7 @@ export function AgentFormBody({
   role,
   description,
   usageStatement,
+  starterPrompts,
   discoverable,
   onDiscoverableChange,
   recommendedModel,
@@ -165,6 +169,7 @@ export function AgentFormBody({
   onRoleChange,
   onDescriptionChange,
   onUsageStatementChange,
+  onStarterPromptsChange,
   onTuningChange,
   onCapabilitySelectionChange,
   onCapabilitySelectionReplace,
@@ -218,10 +223,8 @@ export function AgentFormBody({
   const promptFields = visibleFields.filter((f) => routeField(f) === "prompts");
   const generalFields = visibleFields.filter((f) => routeField(f) === "general");
 
-  const visibleSections = SECTION_ORDER.filter((s) => {
-    if (s === "prompts") return promptFields.length > 0;
-    return true; // general, tools and commitments always have content
-  });
+  // Every section has content: "prompts" always holds the starter prompts.
+  const visibleSections = SECTION_ORDER;
 
   const effectiveSection = visibleSections.includes(activeSection) ? activeSection : (visibleSections[0] ?? "general");
   const activeSectionIndex = Math.max(0, visibleSections.indexOf(effectiveSection));
@@ -481,7 +484,12 @@ export function AgentFormBody({
                 {renderFieldList(generalFields)}
               </>
             )}
-            {effectiveSection === "prompts" && renderFieldList(promptFields)}
+            {effectiveSection === "prompts" && (
+              <>
+                {renderFieldList(promptFields)}
+                <StarterPromptsField value={starterPrompts} onChange={onStarterPromptsChange} disabled={isSubmitting} />
+              </>
+            )}
             {effectiveSection === "tools" && (
               <>
                 <div className={styles.capabilitiesHeader}>

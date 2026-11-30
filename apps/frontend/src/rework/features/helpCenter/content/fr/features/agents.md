@@ -46,6 +46,21 @@ conversation (voir [Les conversations](/help/fr/features/chat)).
 
 Le raisonnement ne se règle plus dans l'agent : il suit le modèle choisi.
 
+## Les starter prompts
+
+Dans la section **Prompts**, sous les instructions, vous pouvez proposer
+jusqu'à **3 starter prompts** : les questions qu'un utilisateur posera
+probablement en premier à cet agent. Par exemple, pour un agent météo :
+« Quel temps fait-il aujourd'hui ? ».
+
+Cliquez sur **Ajouter un starter prompt** pour en créer un, puis écrivez-le
+(120 caractères au maximum). L'icône de corbeille le supprime.
+
+Les starter prompts apparaissent sous la zone de saisie d'une nouvelle
+conversation avec l'agent. Un clic sur l'un d'eux recopie son texte dans la
+zone de saisie : l'utilisateur peut le modifier avant de l'envoyer. Ils
+disparaissent dès le premier message.
+
 ## Se faire aider par l'assistant de création
 
 Écrire de bonnes instructions (le « prompt système ») demande de l'habitude.

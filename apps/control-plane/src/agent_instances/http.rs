@@ -52,6 +52,9 @@ pub struct UpdateAgentInstanceRequest {
     pub role: Option<String>,
     #[schema(min_length = 1)]
     pub usage_statement: Option<String>,
+    /// Omitted keeps the saved list; [] clears it; same rules as on creation.
+    #[schema(max_items = 3)]
+    pub starter_prompts: Option<Vec<String>>,
     pub status: Option<AgentInstanceStatus>,
     /// Omitted keeps values; null/{} clears them; an object replaces known values.
     #[serde(default, deserialize_with = "present")]
@@ -87,6 +90,7 @@ pub struct ManagedAgentInstanceSummary {
     pub description: Option<String>,
     pub role: String,
     pub usage_statement: String,
+    pub starter_prompts: Vec<String>,
     pub recommended_model: Option<ModelOfferKey>,
     /// Absent on pre-M3 records means no overrides, just like {}.
     pub model_options: Option<ModelOptions>,
@@ -144,6 +148,8 @@ fn record_to_summary(
         role: String,
         #[serde(default)]
         usage_statement: String,
+        #[serde(default)]
+        starter_prompts: Vec<String>,
         recommended_model: Option<ModelOfferKey>,
         model_options: Option<ModelOptions>,
         #[serde(default)]
@@ -188,6 +194,7 @@ fn record_to_summary(
         description: record.description,
         role: tuning.role,
         usage_statement: tuning.usage_statement,
+        starter_prompts: tuning.starter_prompts,
         recommended_model: tuning.recommended_model,
         model_options: tuning.model_options,
         status: if record.enabled {

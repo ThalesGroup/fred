@@ -1,0 +1,29 @@
+// Copyright Thales 2026
+// SPDX-License-Identifier: Apache-2.0
+
+import { useTranslation } from "react-i18next";
+import styles from "./StarterPromptTiles.module.css";
+
+type StarterPromptTilesProps = {
+  prompts: string[] | undefined;
+  /** Fills the composer; the user still reviews and sends the message. */
+  onPick: (prompt: string) => void;
+  disabled?: boolean;
+};
+
+/** The agent's starter prompts, shown under the composer of an empty conversation. */
+export function StarterPromptTiles({ prompts, onPick, disabled }: StarterPromptTilesProps) {
+  const { t } = useTranslation();
+  if (!prompts?.length) return null;
+  return (
+    <ul className={styles.tiles} aria-label={t("chatbot.starterPrompts.ariaLabel")}>
+      {prompts.map((prompt, index) => (
+        <li key={index}>
+          <button type="button" className={styles.tile} onClick={() => onPick(prompt)} disabled={disabled}>
+            {prompt}
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}

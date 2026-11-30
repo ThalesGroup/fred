@@ -55,6 +55,10 @@ pub struct CreateAgentInstanceRequest {
     pub role: Option<String>,
     #[schema(min_length = 1)]
     pub usage_statement: String,
+    /// Up to 3 suggestions shown under a new conversation's composer.
+    /// Each is trimmed, empty entries are dropped, and each keeps at most 120 characters.
+    #[schema(max_items = 3)]
+    pub starter_prompts: Option<Vec<String>>,
     /// All values must match TuningValue before unknown keys are ignored.
     /// Known values must also match the pod's FieldSpecs.
     pub tuning_field_values: Option<BTreeMap<String, TuningValue>>,

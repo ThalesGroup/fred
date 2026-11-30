@@ -94,6 +94,7 @@ import { useFrontendProperties } from "../../../../hooks/useFrontendProperties";
 import { Tooltip } from "@shared/atoms/Tooltip/Tooltip";
 import { KeyCloakService } from "../../../../security/KeycloakService";
 import styles from "./ManagedChatPage.module.scss";
+import { StarterPromptTiles } from "./StarterPromptTiles/StarterPromptTiles";
 
 const WELCOME_VARIANT_KEYS = [
   "chatbot.startConversationVariantAnalyze",
@@ -601,6 +602,12 @@ function ManagedChatContent({
       });
       return false;
     }
+  };
+
+  // Same insertion as a library prompt: the text joins any draft and is never sent.
+  const insertStarterPrompt = (text: string) => {
+    chat.setInput((current) => (current.trim().length > 0 ? `${current}\n\n${text}` : text));
+    setFocusEndRequestId((n) => n + 1);
   };
 
   const reportVoiceInputError = (message: string) => {
@@ -1139,6 +1146,11 @@ function ManagedChatContent({
                         {conversationNotice}
                         <div className={styles.initialComposer}>
                           {composerArea}
+                          <StarterPromptTiles
+                            prompts={chat.agentInstance?.starter_prompts}
+                            onPick={insertStarterPrompt}
+                            disabled={chat.executionDisabled}
+                          />
                           <div className={styles.aiDisclaimer}>{t("chatbot.aiDisclaimer")}</div>
                         </div>
                       </div>

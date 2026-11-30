@@ -43,6 +43,19 @@ in the conversation (see [Conversations](/help/en/features/chat)).
 
 Reasoning is no longer set on the agent: it follows the chosen model.
 
+## Starter prompts
+
+In the **Prompts** section, below the instructions, you can add up to
+**3 starter prompts**: the questions people are most likely to ask this agent
+first. For example, for a weather agent: "What's the weather like today?".
+
+Click **Add a starter prompt** to create one, then type it (120 characters at
+most). The trash icon removes it.
+
+Starter prompts appear under the message box of a new conversation with the
+agent. Clicking one copies its text into the message box, so people can edit
+it before sending. They disappear after the first message.
+
 ## Let the creation assistant draft your agent
 
 Writing good instructions (the "system prompt") takes practice. Once you have

@@ -5954,6 +5954,8 @@ export type AgentPackage = {
   recommended_model?: ModelOfferKey | null;
   role: string;
   runtime_id: string;
+  /** Absent in packages exported before starter prompts existed. */
+  starter_prompts?: string[];
   template_agent_id: string;
   /** Only fields certified exportable by the owning pod, never opaque saved tuning. */
   tuning_field_values: {
@@ -6200,6 +6202,7 @@ export type ManagedAgentInstanceSummary = {
   source_agent_id: string;
   source_runtime_id: string;
   space_id: string;
+  starter_prompts: string[];
   /** Operator state only, not runtime availability. */
   status: AgentInstanceStatus;
   template_id: string;
@@ -6263,6 +6266,9 @@ export type CreateAgentInstanceRequest = {
   powerpoint?: FileChange | null;
   recommended_model?: ModelOfferKey | null;
   role?: string | null;
+  /** Up to 3 suggestions shown under a new conversation's composer.
+    Each is trimmed, empty entries are dropped, and each keeps at most 120 characters. */
+  starter_prompts?: string[] | null;
   /** Canonical UUID returned by this space's template catalog. */
   template_id: string;
   /** All values must match TuningValue before unknown keys are ignored.
@@ -6303,6 +6309,8 @@ export type UpdateAgentInstanceRequest = {
   powerpoint?: FileChange | null;
   recommended_model?: ModelOfferKey | null;
   role?: string | null;
+  /** Omitted keeps the saved list; [] clears it; same rules as on creation. */
+  starter_prompts?: string[] | null;
   status?: AgentInstanceStatus | null;
   /** Omitted keeps values; null/{} clears them; an object replaces known values. */
   tuning_field_values?:

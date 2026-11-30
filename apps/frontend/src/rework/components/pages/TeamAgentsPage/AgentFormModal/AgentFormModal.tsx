@@ -43,6 +43,7 @@ export type AgentFormPayload = {
   role: string;
   description: string;
   usageStatement: string;
+  starterPrompts: string[];
   discoverable?: boolean;
   recommendedModel: ModelOfferKey | null;
   tuningFieldValues: Record<string, unknown>;
@@ -89,6 +90,7 @@ type FormState = {
   role: string;
   description: string;
   usageStatement: string;
+  starterPrompts: string[];
   discoverable?: boolean;
   recommendedModel: ModelOfferKey | null;
   tuningValues: Record<string, unknown>;
@@ -134,6 +136,7 @@ export function buildAgentFormSubmitPayload(
     role: form.role,
     description: form.description,
     usageStatement: form.usageStatement,
+    starterPrompts: form.starterPrompts.map((prompt) => prompt.trim()).filter(Boolean),
     discoverable: form.discoverable,
     recommendedModel: form.recommendedModel,
     tuningFieldValues: form.tuningValues,
@@ -204,6 +207,7 @@ export default function AgentFormModal({
     role: "",
     description: "",
     usageStatement: "",
+    starterPrompts: [],
     recommendedModel: null,
     tuningValues: {},
     selectedCapabilityIds: [],
@@ -238,6 +242,7 @@ export default function AgentFormModal({
         role: editInstance.role,
         description: editInstance.description ?? "",
         usageStatement: editInstance.usage_statement ?? "",
+        starterPrompts: editInstance.starter_prompts ?? [],
         discoverable: editInstance.discoverable,
         recommendedModel: editInstance.recommended_model ?? null,
         tuningValues: (editInstance.tuning_field_values as Record<string, unknown>) ?? {},
@@ -256,6 +261,7 @@ export default function AgentFormModal({
         role: "",
         description: "",
         usageStatement: "",
+        starterPrompts: [],
         recommendedModel: null,
         tuningValues: {},
         selectedCapabilityIds: [],
@@ -277,6 +283,7 @@ export default function AgentFormModal({
       role: "",
       description: tpl?.description_by_lang?.[lang] ?? tpl?.description ?? "",
       usageStatement: "",
+      starterPrompts: [],
       recommendedModel: null,
       tuningValues: defaultTuningValues(tpl, lang),
       selectedCapabilityIds: defaultCapabilitySelection(tpl),
@@ -493,6 +500,7 @@ export default function AgentFormModal({
             role={form.role}
             description={form.description}
             usageStatement={form.usageStatement}
+            starterPrompts={form.starterPrompts}
             discoverable={mode === "edit" && collectiveSpace ? (form.discoverable ?? false) : undefined}
             onDiscoverableChange={(discoverable) => setForm((prev) => ({ ...prev, discoverable }))}
             recommendedModel={form.recommendedModel}
@@ -517,6 +525,7 @@ export default function AgentFormModal({
             onRoleChange={(v) => setForm((prev) => ({ ...prev, role: v }))}
             onDescriptionChange={(v) => setForm((prev) => ({ ...prev, description: v }))}
             onUsageStatementChange={(v) => setForm((prev) => ({ ...prev, usageStatement: v }))}
+            onStarterPromptsChange={(v) => setForm((prev) => ({ ...prev, starterPrompts: v }))}
             onTuningChange={handleTuningChange}
             onCapabilitySelectionChange={(ids) => setForm((prev) => ({ ...prev, selectedCapabilityIds: ids }))}
             onCapabilitySelectionReplace={(next) =>

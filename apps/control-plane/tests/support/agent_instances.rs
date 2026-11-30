@@ -1656,6 +1656,7 @@ async fn conversations_pin_configuration_and_keep_history_after_agent_edits() {
         json!({"description":"Changed"}),
         json!({"role":"Another role"}),
         json!({"usage_statement":"Another use"}),
+        json!({"starter_prompts":["  Quel temps fait-il ?  ", " "]}),
         json!({"tuning_field_values":{"count":2}}),
         json!({"status":"disabled"}),
         json!({"status":"enabled"}),
@@ -1690,6 +1691,15 @@ async fn conversations_pin_configuration_and_keep_history_after_agent_edits() {
             revision
         );
     }
+    let read = request(&app, &identity, Some("alice"), "GET", &base, Value::Null).await;
+    assert_eq!(read.0, 200, "{read:?}");
+    assert_eq!(read.1["starter_prompts"], json!(["Quel temps fait-il ?"]));
+    let too_many = json!({"starter_prompts":["a", "b", "c", "d"]});
+    let refused = request(&app, &identity, Some("alice"), "PATCH", &base, too_many).await;
+    assert_eq!(refused.0, 422, "{refused:?}");
+    let too_long = json!({"starter_prompts":["x".repeat(121)]});
+    let refused = request(&app, &identity, Some("alice"), "PATCH", &base, too_long).await;
+    assert_eq!(refused.0, 422, "{refused:?}");
 }
 
 #[tokio::test]

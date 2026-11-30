@@ -1250,6 +1250,9 @@
         }
       },
       "ambiguous": "Several skills have this name. Choose their space in the command menu."
+    },
+    "starterPrompts": {
+      "ariaLabel": "Suggested prompts"
     }
   },
   "mermaid": {
@@ -5126,6 +5129,13 @@
         "titleEdit": "Edit {{agent}}",
         "validation": {
           "requiredFields": "Complete the fields marked with * before saving."
+        },
+        "starterPrompts": {
+          "title": "Starter prompts",
+          "add": "Add a starter prompt",
+          "remove": "Remove this starter prompt",
+          "itemLabel": "Starter prompt {{index}}",
+          "placeholder": "E.g. What will the weather be like tomorrow?"
         }
       },
       "prompts": {
