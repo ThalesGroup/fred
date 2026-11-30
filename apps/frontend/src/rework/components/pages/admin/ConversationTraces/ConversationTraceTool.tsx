@@ -14,6 +14,7 @@
 
 import { useState } from "react";
 import { skipToken } from "@reduxjs/toolkit/query";
+import { useRefetchOnWindowFocus } from "@core/hooks/crossSessionRefresh";
 import { useTranslation } from "react-i18next";
 import Button from "@shared/atoms/Button/Button";
 import Chip from "@shared/atoms/Chip/Chip";
@@ -61,17 +62,19 @@ function ToolPayloads({
 }) {
   const { t } = useTranslation(undefined, { keyPrefix: prefix });
   const canRead = canReadTraceArtifact(turn, cutoffRank, tool.observed_through_rank);
-  const query = enhancedControlPlaneApi.useGetConversationTraceToolEvidenceQuery(
+  const args =
     canRead && tool.completeness !== "unavailable"
       ? { sessionId, exchangeId: turn.exchange_id, ref: tool.ref }
-      : skipToken,
-    { refetchOnMountOrArgChange: true, refetchOnFocus: true },
-  );
-  if (tool.completeness === "unavailable" || query.isError) return <p>{t("unavailable")}</p>;
+      : skipToken;
+  const query = enhancedControlPlaneApi.useGetConversationTraceToolEvidenceQuery(args, {
+    refetchOnMountOrArgChange: true,
+  });
+  useRefetchOnWindowFocus(query.refetch, args === skipToken);
+  if (tool.completeness === "unavailable" || query.error) return <p>{t("unavailable")}</p>;
   if (!canRead)
     return <MaskedTracePayload sessionId={sessionId} exchangeId={turn.exchange_id} ref={tool.ref} kind="tool" />;
   const evidence = query.currentData;
-  if (!evidence || query.isFetching) return <p role="status">{t("loading")}</p>;
+  if (!evidence) return <p role="status">{t("loading")}</p>;
   return (
     <div className={styles.httpContent}>
       {evidence.partial && <p>{t("partial")}</p>}

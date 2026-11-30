@@ -25,6 +25,11 @@ const rightAttempt = ref(14);
 const earlierAttempt = ref(16);
 const catalogPath = "/control-plane/v1" + TRACE_LIST_PATH;
 const catalogRequest = vi.fn();
+const focusFixture = {
+  pending: undefined as Promise<void> | undefined,
+  shared: true,
+  text: "first saved message",
+};
 
 function span(id: number, parent: number, name: string, attribute: string, value: string) {
   return {
@@ -88,6 +93,18 @@ vi.mock("../../../../../common/dynamicBaseQuery", () => ({
       }
       if (url === catalogPath + "/settings") return { data: { enabled: false } };
       if (url === catalogPath + "/teams") return { data: [] };
+      const focusTrace = url.startsWith(catalogPath + "/focus-refresh");
+      if (focusTrace && url.endsWith("/history/exchange")) {
+        await focusFixture.pending;
+        return focusFixture.shared
+          ? {
+              data: {
+                available: true,
+                messages: [{ rank: 1, role: "user", parts: [{ type: "text", text: focusFixture.text }] }],
+              },
+            }
+          : { error: { status: 403 } };
+      }
       if (url.includes("/spans/")) {
         if (interrupted) return { data: [] };
         return {
@@ -141,6 +158,7 @@ vi.mock("../../../../../common/dynamicBaseQuery", () => ({
         };
       }
       if (url.includes("/tool/")) return { data: tools };
+      if (focusTrace) await focusFixture.pending;
       const turn = {
         exchange_id: "exchange",
         turn_number: 1,
@@ -148,14 +166,14 @@ vi.mock("../../../../../common/dynamicBaseQuery", () => ({
         outcome: interrupted ? "failed" : "completed",
         failure_category: interrupted ? "stream_interrupted" : null,
         availability: interrupted ? "partial" : "captured",
-        access: "masked",
+        access: focusTrace && focusFixture.shared ? "shared" : "masked",
         trace_id: traceId,
         span_id: spanId(1),
         call_ids: [],
       };
       return {
         data: {
-          session_id: "session",
+          session_id: focusTrace ? "focus-refresh" : "session",
           team_id: "team",
           agent_display_name: "Deep",
           retained_after_delete: true,
@@ -234,6 +252,64 @@ it("refreshes a current calendar preset after five minutes and lets operators tu
     store.dispatch(enhancedControlPlaneApi.util.resetApiState());
     host.remove();
     vi.useRealTimers();
+  }
+});
+
+it("keeps an open transcript mounted during focus refresh and hides it when consent is revoked", async () => {
+  const store = createStore();
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  const section = () => host.querySelector('section[aria-label="savedHistory"]');
+  let finishRefresh = () => {};
+  const settle = () =>
+    act(async () => {
+      await Promise.all(store.dispatch(enhancedControlPlaneApi.util.getRunningQueriesThunk()));
+    });
+  try {
+    await act(async () => {
+      root.render(
+        <Provider store={store}>
+          <MemoryRouter initialEntries={[`${TRACE_LIST_PATH}/focus-refresh?turn=exchange&view=history`]}>
+            <Routes>
+              <Route path={`${TRACE_LIST_PATH}/:sessionId`} element={<ConversationTraceInspectorPage />} />
+            </Routes>
+          </MemoryRouter>
+        </Provider>,
+      );
+    });
+    await settle();
+    const history = section();
+    expect(history).toBeTruthy();
+    await act(async () => history?.querySelector("button")?.click());
+    await settle();
+    const code = history?.querySelector("pre");
+    expect(code?.textContent).toBe(focusFixture.text);
+    focusFixture.pending = new Promise<void>((resolve) => {
+      finishRefresh = resolve;
+    });
+    await act(async () => window.dispatchEvent(new Event("focus")));
+    expect(section()).toBe(history);
+    expect(section()?.querySelector("pre")).toBe(code);
+    expect(code?.textContent).toBe("first saved message");
+
+    focusFixture.text = "updated saved message";
+    finishRefresh();
+    await settle();
+    expect(section()).toBe(history);
+    expect(section()?.querySelector("pre")).toBe(code);
+    expect(code?.textContent).toBe(focusFixture.text);
+
+    focusFixture.shared = false;
+    await act(async () => window.dispatchEvent(new Event("focus")));
+    await settle();
+    expect(section()?.textContent).toContain("historyMasked");
+    expect(host.contains(code ?? null)).toBe(false);
+  } finally {
+    finishRefresh();
+    focusFixture.pending = undefined;
+    act(() => root.unmount());
+    store.dispatch(enhancedControlPlaneApi.util.resetApiState());
+    host.remove();
   }
 });
 

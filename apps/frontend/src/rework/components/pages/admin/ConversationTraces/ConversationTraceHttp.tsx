@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 
 import { skipToken } from "@reduxjs/toolkit/query";
+import { useRefetchOnWindowFocus } from "@core/hooks/crossSessionRefresh";
 import { writeRichClipboard } from "@rework/utils/clipboardUtils";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -264,7 +265,7 @@ function useHttpEvidence(
   const requestOffset = current?.request[current.request.length - 1] ?? 0;
   const responseOffset = current?.response[current.response.length - 1] ?? 0;
   const shared = attempt && canReadTraceArtifact(turn, cutoffRank, attempt.observed_through_rank);
-  const query = enhancedControlPlaneApi.useGetConversationTraceHttpEvidenceQuery(
+  const args =
     attempt && shared && attempt.completeness !== "unavailable"
       ? {
           sessionId,
@@ -273,13 +274,15 @@ function useHttpEvidence(
           ...(requestOffset ? { requestOffset } : {}),
           ...(responseOffset ? { responseOffset } : {}),
         }
-      : skipToken,
-    { refetchOnMountOrArgChange: true, refetchOnFocus: true },
-  );
+      : skipToken;
+  const query = enhancedControlPlaneApi.useGetConversationTraceHttpEvidenceQuery(args, {
+    refetchOnMountOrArgChange: true,
+  });
+  useRefetchOnWindowFocus(query.refetch, args === skipToken);
   if (!attempt || attempt.completeness === "unavailable") return { status: "unavailable" } as const;
   if (!shared) return { status: "masked", sessionId, exchangeId: turn.exchange_id, ref: attempt.ref } as const;
-  if (query.isError) return { status: "unavailable" } as const;
-  if (!query.currentData || query.isFetching) return { status: "loading" } as const;
+  if (query.error) return { status: "unavailable" } as const;
+  if (!query.currentData) return { status: "loading" } as const;
   const ref = attempt.ref;
   function page(side: HttpSide, next?: number) {
     setPaging((previous) => {
@@ -312,10 +315,11 @@ function HttpEvidence({
             : (body, endpoint) => (
                 <HttpReplayCopyMenu
                   request={{
-                    url: endpoint?.bearer_replay ? endpoint.target : "",
+                    url: endpoint?.target ?? "",
                     method: endpoint?.method ?? "POST",
                     headers: { "Content-Type": "application/json" },
                     body,
+                    bearer: endpoint?.bearer_replay === true,
                   }}
                 />
               )

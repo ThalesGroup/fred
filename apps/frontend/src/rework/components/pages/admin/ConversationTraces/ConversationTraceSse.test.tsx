@@ -95,7 +95,7 @@ import { ConversationTraceSse } from "./ConversationTraceSse";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
-it("hides protected SSE headers during reauthorization and after revocation", async () => {
+it("keeps open SSE headers during refresh but hides them on retries after denial", async () => {
   const store = configureStore({
     reducer: { [enhancedControlPlaneApi.reducerPath]: enhancedControlPlaneApi.reducer },
     middleware: (getDefault) => getDefault().concat(enhancedControlPlaneApi.middleware),
@@ -103,10 +103,15 @@ it("hides protected SSE headers during reauthorization and after revocation", as
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
-  const revocation = { finish: () => {} };
-  const revoked = new Promise<void>((resolve) => {
-    revocation.finish = resolve;
-  });
+  function blockRequest() {
+    let finish = () => {};
+    requests.blocked = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    return finish;
+  }
+  let finishRevocation = () => {};
+  let finishRetry = () => {};
   try {
     await act(async () => {
       root.render(
@@ -138,26 +143,39 @@ it("hides protected SSE headers during reauthorization and after revocation", as
       });
     await toggle(true);
     expect(host.textContent).toContain(protectedHeader);
-    requests.blocked = revoked;
+    finishRevocation = blockRequest();
     await act(async () => window.dispatchEvent(new Event("focus")));
     expect(requests.headers).toBe(2);
+    expect(host.textContent).toContain(protectedHeader);
+    await act(async () => {
+      const pending = store.dispatch(enhancedControlPlaneApi.util.getRunningQueriesThunk());
+      finishRevocation();
+      await Promise.all(pending);
+    });
+    expect(host.textContent).toContain("headersUnavailable");
+    expect(host.textContent).not.toContain(protectedHeader);
+
+    finishRetry = blockRequest();
+    await act(async () => window.dispatchEvent(new Event("focus")));
+    expect(requests.headers).toBe(3);
     expect(host.textContent).not.toContain(protectedHeader);
     await toggle(false);
     await act(async () => window.dispatchEvent(new Event("focus")));
-    expect(requests.headers).toBe(2);
-    await toggle(true);
     expect(requests.headers).toBe(3);
+    await toggle(true);
+    expect(requests.headers).toBe(4);
     expect(host.textContent).not.toContain(protectedHeader);
     await act(async () => {
       const pending = store.dispatch(enhancedControlPlaneApi.util.getRunningQueriesThunk());
-      revocation.finish();
+      finishRetry();
       await Promise.all(pending);
       await new Promise((resolve) => setTimeout(resolve, 20));
     });
     expect(host.textContent).toContain("headersUnavailable");
     expect(host.textContent).not.toContain(protectedHeader);
   } finally {
-    revocation.finish();
+    finishRevocation();
+    finishRetry();
     act(() => root.unmount());
     store.dispatch(enhancedControlPlaneApi.util.resetApiState());
     host.remove();

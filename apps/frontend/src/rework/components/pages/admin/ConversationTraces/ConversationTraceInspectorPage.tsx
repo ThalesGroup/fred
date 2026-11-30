@@ -62,7 +62,7 @@ type Call =
 
 type CallNode = { call: Call; children: CallNode[] };
 
-const refresh = { refetchOnMountOrArgChange: true, refetchOnFocus: true };
+const refresh = { refetchOnMountOrArgChange: true };
 const callsPerPage = 50;
 
 function indexCallTree(roots: CallNode[]) {
@@ -220,10 +220,10 @@ function useTurnCalls(sessionId: string | undefined, turn?: ConversationTraceTur
   const models = enhancedControlPlaneApi.useListConversationTraceModelCallsQuery(args, refresh);
   const tools = enhancedControlPlaneApi.useListConversationTraceToolCallsQuery(args, refresh);
   const spans = enhancedControlPlaneApi.useListConversationTraceSpansQuery(args, refresh);
-  const attempts = http.isError ? undefined : http.currentData;
-  const modelCalls = models.isError ? undefined : models.currentData;
-  const toolCalls = tools.isError ? undefined : tools.currentData;
-  const spanData = spans.isError ? undefined : spans.currentData;
+  const attempts = http.error ? undefined : http.currentData;
+  const modelCalls = models.error ? undefined : models.currentData;
+  const toolCalls = tools.error ? undefined : tools.currentData;
+  const spanData = spans.error ? undefined : spans.currentData;
   const tree = useMemo(
     () => turnCalls(attempts ?? [], modelCalls ?? [], toolCalls ?? [], spanData ?? []),
     [attempts, modelCalls, toolCalls, spanData],
@@ -231,7 +231,7 @@ function useTurnCalls(sessionId: string | undefined, turn?: ConversationTraceTur
   return {
     ...tree,
     loading: [http, models, tools].some((query) => query.isFetching && !query.currentData),
-    failed: http.isError || models.isError || tools.isError,
+    failed: Boolean(http.error || models.error || tools.error),
     refetch: () => {
       if (args === skipToken) return;
       void http.refetch();
@@ -284,13 +284,16 @@ function ConversationTraceInspector({ sessionId }: { sessionId?: string }) {
     refresh,
   );
   useRefetchOnWindowFocus(trace.refetch, !sessionId);
-  const conversation = trace.isError ? undefined : trace.currentData;
+  // RTK Query keeps the last error during retries. Never redisplay data from before it.
+  const traceError = trace.error;
+  const conversation = traceError ? undefined : trace.currentData;
   const turns = conversation?.turns;
   const requestedTurn = params.get("turn");
   const turn = requestedTurn
     ? turns?.find(({ exchange_id }) => exchange_id === requestedTurn)
     : turns?.[turns.length - 1];
   const callData = useTurnCalls(sessionId, turn);
+  useRefetchOnWindowFocus(callData.refetch, !sessionId || !turn || turn.availability === "history_only");
   const { calls, loading: loadingCalls } = callData;
   const failedCall = turn && isFailedTurn(turn) ? lastFailedModelCall(calls) : undefined;
   const requestedCall = params.get("call");
@@ -309,7 +312,7 @@ function ConversationTraceInspector({ sessionId }: { sessionId?: string }) {
   const showTurn = turnView || !selectedCall;
   const cutoff = conversation?.consent_cutoff;
   const formatDayHeading = traceDayHeadingFormatter(i18n.language);
-  const missing = trace.isError && "status" in trace.error && trace.error.status === 404;
+  const missing = traceError && "status" in traceError && traceError.status === 404;
 
   function callSearch(exchange: string, ref?: string, tab?: string) {
     const next = new URLSearchParams(params);
@@ -409,7 +412,7 @@ function ConversationTraceInspector({ sessionId }: { sessionId?: string }) {
         }
       />
       {conversation && <ConversationTraceOverview conversation={conversation} />}
-      {trace.isError ? (
+      {traceError ? (
         missing ? (
           <PageEmptyState message={t("notFound")} icon="search" />
         ) : (
@@ -502,11 +505,7 @@ function ConversationTraceInspector({ sessionId }: { sessionId?: string }) {
             })}
             <TracePageButtons pager={pager} nextCursor={conversation.next_cursor} disabled={trace.isFetching} />
           </nav>
-          {trace.isFetching && turn?.access === "shared" ? (
-            <p className={styles.evidence} role="status">
-              {t("loadingCalls")}
-            </p>
-          ) : !turn ? (
+          {!turn ? (
             <p className={styles.evidence} role="status">
               {t("turnUnavailable")}
             </p>
@@ -524,6 +523,7 @@ function ConversationTraceInspector({ sessionId }: { sessionId?: string }) {
               sessionId={conversation.session_id}
               turn={turn}
               cutoffRank={cutoff?.last_rank}
+              consentVersion={conversation.consent_version}
               view={view}
               onView={selectView}
             />
@@ -692,12 +692,14 @@ function TurnEvidence({
   sessionId,
   turn,
   cutoffRank,
+  consentVersion,
   view,
   onView,
 }: {
   sessionId: string;
   turn: ConversationTraceTurn;
   cutoffRank?: number;
+  consentVersion?: string | null;
   view: string | null;
   onView: (tab: string) => void;
 }) {
@@ -772,7 +774,12 @@ function TurnEvidence({
       {tab === "sse" ? (
         <ConversationTraceSse sessionId={sessionId} turn={turn} cutoffRank={cutoffRank} />
       ) : (
-        <ConversationTraceHistory sessionId={sessionId} turn={turn} />
+        <ConversationTraceHistory
+          sessionId={sessionId}
+          turn={turn}
+          cutoffRank={cutoffRank}
+          consentVersion={consentVersion}
+        />
       )}
     </article>
   );

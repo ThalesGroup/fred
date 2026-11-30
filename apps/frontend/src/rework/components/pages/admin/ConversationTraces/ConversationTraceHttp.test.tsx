@@ -150,11 +150,17 @@ it("copies the selected provider request in masked and shared views even when th
 
     maskedEvidenceQuery.mockReturnValue({
       currentData: { ...maskedData, http_endpoint: { ...maskedData.http_endpoint, bearer_replay: false } },
+      isFetching: true,
     });
     await render(1);
     expect(host.textContent).toContain(exchange.target);
-    expect(host.textContent).toContain("replay.maskedSetup");
-    expect(await copyReplay("python", "URL = ''")).not.toContain(exchange.target);
+    expect(host.textContent).toContain("replay.maskedAuthentication");
+    expect(host.querySelector('input[type="checkbox"]')).toBe(toggle);
+    for (const [format] of formats) {
+      const snippet = await copyReplay(format, exchange.target);
+      expect(snippet).not.toContain("OPENAI_API_KEY");
+      expect(snippet).not.toContain("Authorization: Bearer");
+    }
 
     await act(async () =>
       root.render(<TraceHttpAttemptEvidence sessionId="session" turn={turn} attempt={attempt} cutoffRank={1} />),
@@ -167,6 +173,10 @@ it("copies the selected provider request in masked and shared views even when th
       expect.anything(),
     );
     expect(copyButton()?.textContent).toContain("replay.copyAs");
+    const firstSharedCopy = copyButton();
+    httpEvidenceQuery.mockReturnValue({ currentData: exchange, isFetching: true });
+    await render(2);
+    expect(copyButton()).toBe(firstSharedCopy);
     expect(copyOptions()).toHaveLength(0);
     for (const [format, expected] of formats) {
       const snippet = await copyReplay(format, expected);

@@ -118,9 +118,10 @@ export function TraceSseFramePayload({
   const canRead = shared && stored;
   const response = enhancedControlPlaneApi.useGetConversationTraceSseFrameQuery(
     canRead ? { sessionId, exchangeId, ref: refId, index } : skipToken,
-    { refetchOnMountOrArgChange: true, refetchOnFocus: true },
+    { refetchOnMountOrArgChange: true },
   );
-  if (!stored || response.isError) return <p>{t("frameUnavailable")}</p>;
+  useRefetchOnWindowFocus(response.refetch, !canRead);
+  if (!stored || response.error) return <p>{t("frameUnavailable")}</p>;
   if (!shared) {
     return (
       <MaskedTracePayload
@@ -133,7 +134,7 @@ export function TraceSseFramePayload({
       />
     );
   }
-  if (!response.currentData || response.isFetching) return <p role="status">{t("loading")}</p>;
+  if (!response.currentData) return <p role="status">{t("loading")}</p>;
 
   const original = response.currentData.data;
   const raw = new TextDecoder("utf-8", { ignoreBOM: true }).decode(traceBytes(original));
@@ -336,7 +337,7 @@ function SseHeaders({
     refetchOnMountOrArgChange: true,
   });
   useRefetchOnWindowFocus(response.refetch, !canRead);
-  const headers = response.isSuccess && !response.isFetching ? response.currentData?.headers : undefined;
+  const headers = response.currentData?.headers;
   return (
     <details
       onToggle={(event) => {
@@ -345,7 +346,7 @@ function SseHeaders({
       }}
     >
       <summary>{label}</summary>
-      {!open ? null : !stored || response.isError ? (
+      {!open ? null : !stored || response.error ? (
         <p>{t("headersUnavailable")}</p>
       ) : !lane.shared ? (
         <MaskedTracePayload sessionId={sessionId} exchangeId={exchangeId} ref={lane.stream.ref} kind="sse-headers" />
@@ -611,6 +612,7 @@ export function ConversationTraceSse({
     attemptRef === null ? skipToken : { sessionId, exchangeId: turn.exchange_id },
     { refetchOnMountOrArgChange: true },
   );
+  useRefetchOnWindowFocus(metadata.refetch, attemptRef === null);
   const previousStatus = useRef(turn.capture_status);
   const { capture_status: status } = turn;
   const { refetch } = metadata;
@@ -646,7 +648,7 @@ export function ConversationTraceSse({
           <p>{t("description")}</p>
         </div>
       </div>
-      {metadata.isError ? (
+      {metadata.error ? (
         <p role="alert">{t("unavailable")}</p>
       ) : metadata.isLoading ? (
         <p role="status">{t("loading")}</p>

@@ -3,6 +3,7 @@
 
 import { useState } from "react";
 import { skipToken } from "@reduxjs/toolkit/query";
+import { useRefetchOnWindowFocus } from "@core/hooks/crossSessionRefresh";
 import { useTranslation } from "react-i18next";
 import Button from "@shared/atoms/Button/Button";
 import { enhancedControlPlaneApi } from "../../../../../slices/controlPlane/controlPlaneApiEnhancements";
@@ -125,17 +126,19 @@ export function ConversationTraceModel({
 }) {
   const { t } = useTranslation(undefined, { keyPrefix: prefix });
   const canRead = model != null && canReadTraceArtifact(turn, cutoffRank, model.observed_through_rank);
-  const query = enhancedControlPlaneApi.useGetConversationTraceModelEvidenceQuery(
+  const args =
     canRead && model.completeness !== "unavailable"
       ? { sessionId, exchangeId: turn.exchange_id, ref: model.ref }
-      : skipToken,
-    { refetchOnMountOrArgChange: true, refetchOnFocus: true },
-  );
-  if (!model || model.completeness === "unavailable" || query.isError) return <p>{t("unavailable")}</p>;
+      : skipToken;
+  const query = enhancedControlPlaneApi.useGetConversationTraceModelEvidenceQuery(args, {
+    refetchOnMountOrArgChange: true,
+  });
+  useRefetchOnWindowFocus(query.refetch, args === skipToken);
+  if (!model || model.completeness === "unavailable" || query.error) return <p>{t("unavailable")}</p>;
   if (!canRead)
     return <MaskedTracePayload sessionId={sessionId} exchangeId={turn.exchange_id} ref={model.ref} kind="model" />;
   const evidence = query.currentData;
-  if (!evidence || query.isFetching) return <p role="status">{t("loading")}</p>;
+  if (!evidence) return <p role="status">{t("loading")}</p>;
   return (
     <div className={styles.httpContent}>
       <section aria-label={t("normalizationTitle")} className={styles.httpPayload}>

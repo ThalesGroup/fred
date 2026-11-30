@@ -12,6 +12,7 @@ export type ReplayRequest = {
   method: string;
   headers: Record<string, string>;
   body: string;
+  bearer: boolean;
 };
 
 type ReplayAvailability = { status: "ready"; request: ReplayRequest } | { status: "incomplete" | "unsupported" };
@@ -44,7 +45,7 @@ export function prepareTraceHttpReplay(exchange: TraceHttpEvidence): ReplayAvail
     }
     const payload = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(traceBytes(body.data));
     if (payload.includes("\0")) return { status: "unsupported" };
-    return { status: "ready", request: { url: target, method, headers: replayHeaders, body: payload } };
+    return { status: "ready", request: { url: target, method, headers: replayHeaders, body: payload, bearer: true } };
   } catch {
     return { status: "unsupported" };
   }
@@ -54,45 +55,54 @@ function pythonString(value: string): string {
   return "'" + JSON.stringify(value).slice(1, -1).replaceAll('\\"', '"').replaceAll("'", "\\'") + "'";
 }
 
-function pythonScript({ url, method, headers, body }: ReplayRequest): string {
+function pythonScript({ url, method, headers, body, bearer }: ReplayRequest): string {
   return [
     "from http.client import HTTPConnection, HTTPSConnection",
-    "from pathlib import Path",
+    ...(bearer ? ["from pathlib import Path"] : []),
     "import sys",
     "from urllib.parse import urlsplit",
     "",
-    "API_KEY = None",
+    ...(bearer ? ["API_KEY = None"] : []),
     "URL = " + pythonString(url),
     "METHOD = " + pythonString(method),
+    ...(bearer ? [] : ["# Add any provider-specific authentication headers here."]),
     "HEADERS = " + JSON.stringify(headers),
     "BODY = " + pythonString(body),
     "",
-    "def read_api_key():",
-    '    env_path = Path(__file__).resolve().with_name(".env")',
-    "    if env_path.is_file():",
-    '        for line in env_path.read_text(encoding="utf-8-sig").splitlines():',
-    '            name, sep, value = line.partition("=")',
-    '            if sep and name.strip() == "OPENAI_API_KEY":',
-    '                return value.strip().strip("\'\\\"")',
-    "    return None",
-    "",
+    ...(bearer
+      ? [
+          "def read_api_key():",
+          '    env_path = Path(__file__).resolve().with_name(".env")',
+          "    if env_path.is_file():",
+          '        for line in env_path.read_text(encoding="utf-8-sig").splitlines():',
+          '            name, sep, value = line.partition("=")',
+          '            if sep and name.strip() == "OPENAI_API_KEY":',
+          '                return value.strip().strip("\'\\\"")',
+          "    return None",
+          "",
+        ]
+      : []),
     "",
     "url = urlsplit(URL)",
     'if url.scheme not in ("http", "https") or not url.hostname:',
     '    sys.exit("Set URL to the provider endpoint.")',
     "",
-    "api_key = API_KEY if API_KEY is not None else read_api_key()",
-    "if not api_key:",
-    '    sys.exit("Set API_KEY or add OPENAI_API_KEY to the .env file next to this script.")',
-    "",
+    ...(bearer
+      ? [
+          "api_key = API_KEY if API_KEY is not None else read_api_key()",
+          "if not api_key:",
+          '    sys.exit("Set API_KEY or add OPENAI_API_KEY to the .env file next to this script.")',
+          "",
+        ]
+      : []),
     'connection_type = HTTPSConnection if url.scheme == "https" else HTTPConnection',
     "connection = connection_type(url.hostname, url.port, timeout=60)",
     'path = url.path or "/"',
     "if url.query:",
     '    path += "?" + url.query',
     "try:",
-    '    headers = {**HEADERS, "Authorization": f"Bearer {api_key}"}',
-    '    connection.request(METHOD, path, body=BODY.encode("utf-8"), headers=headers)',
+    ...(bearer ? ['    HEADERS = {**HEADERS, "Authorization": f"Bearer {api_key}"}'] : []),
+    '    connection.request(METHOD, path, body=BODY.encode("utf-8"), headers=HEADERS)',
     "    with connection.getresponse() as response:",
     '        print(f"HTTP {response.status}", flush=True)',
     "        for line in response:",
@@ -122,10 +132,13 @@ function shellString(value: string): string {
 
 function curlCommand(request: ReplayRequest): string {
   return [
+    ...(request.bearer ? [] : ["# Add any provider-specific authentication headers to the curl command."]),
     "printf '%s' " + shellString(request.body) + " |",
     "  curl " + curlFlags + " \\",
     ...curlOptions(request).map(([name, value]) => "    --" + name + " " + shellString(value) + " \\"),
-    '    --header "Authorization: Bearer ${OPENAI_API_KEY:?Set OPENAI_API_KEY for this URL}" \\',
+    ...(request.bearer
+      ? ['    --header "Authorization: Bearer ${OPENAI_API_KEY:?Set OPENAI_API_KEY for this URL}" \\']
+      : []),
     "    --data-binary @-",
     "",
   ].join("\n");
@@ -139,7 +152,9 @@ function powerShellCommand(request: ReplayRequest): string {
   // curl reads quoted options from stdin, bypassing legacy PowerShell's native argument quoting.
   return [
     "& {",
-    "  if (-not $env:OPENAI_API_KEY) { throw 'Set $env:OPENAI_API_KEY for this URL.' }",
+    request.bearer
+      ? "  if (-not $env:OPENAI_API_KEY) { throw 'Set $env:OPENAI_API_KEY for this URL.' }"
+      : "  # Add any provider-specific authentication headers to the curl options.",
     "  $body = (ConvertFrom-Json -InputObject @'",
     body,
     "'@).body",
@@ -150,7 +165,9 @@ function powerShellCommand(request: ReplayRequest): string {
     "  try {",
     "    [IO.File]::WriteAllText($bodyFile, $body, [Text.UTF8Encoding]::new($false))",
     "    $options | curl.exe " + curlFlags + " --config - " + "\x60",
-    '      --header "Authorization: Bearer $env:OPENAI_API_KEY" --data-binary "@$bodyFile"',
+    request.bearer
+      ? '      --header "Authorization: Bearer $env:OPENAI_API_KEY" --data-binary "@$bodyFile"'
+      : '      --data-binary "@$bodyFile"',
     "  } finally {",
     "    Remove-Item -LiteralPath $bodyFile -Force",
     "  }",

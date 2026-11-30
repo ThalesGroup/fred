@@ -4,6 +4,7 @@
 
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { useRefetchOnWindowFocus } from "@core/hooks/crossSessionRefresh";
 import { enhancedControlPlaneApi } from "../../../../../slices/controlPlane/controlPlaneApiEnhancements";
 import type {
   GetConversationTraceMaskedEvidenceApiArg,
@@ -24,12 +25,20 @@ export function MaskedTracePayload({
   const { t } = useTranslation(undefined, { keyPrefix: TRACE_TRANSLATION_PREFIX });
   const query = enhancedControlPlaneApi.useGetConversationTraceMaskedEvidenceQuery(request, {
     refetchOnMountOrArgChange: true,
-    refetchOnFocus: true,
   });
-  if (query.isFetching || query.isLoading) return <p role="status">{t("masking.loading")}</p>;
-  const documents = Object.entries(query.currentData?.documents ?? {});
-  if (query.isError || !documents.length) return <p>{t("masking.unavailable")}</p>;
-  const endpoint = request.kind === "http" ? (query.currentData?.http_endpoint ?? undefined) : undefined;
+  const evidence = query.currentData;
+  useRefetchOnWindowFocus(query.refetch, false);
+  if (query.error) return <p>{t("masking.unavailable")}</p>;
+  if (!evidence) return <p role="status">{t("masking.loading")}</p>;
+  const documents = Object.entries(evidence.documents ?? {});
+  if (!documents.length) return <p>{t("masking.unavailable")}</p>;
+  const endpoint = request.kind === "http" ? (evidence.http_endpoint ?? undefined) : undefined;
+  const replayGuidance =
+    !endpoint || endpoint.path_masked
+      ? "http.replay.maskedSetup"
+      : endpoint.bearer_replay
+        ? "http.replay.maskedValues"
+        : "http.replay.maskedAuthentication";
 
   return (
     <div className={styles.httpContent}>
@@ -57,7 +66,7 @@ export function MaskedTracePayload({
               <h4>{title}</h4>
               {action}
             </header>
-            {action && <p>{t(endpoint?.bearer_replay ? "http.replay.maskedValues" : "http.replay.maskedSetup")}</p>}
+            {action && <p>{t(replayGuidance)}</p>}
             {document.unavailable ? (
               <p>{t("masking.unavailable")}</p>
             ) : (

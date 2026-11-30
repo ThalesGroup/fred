@@ -6286,6 +6286,9 @@ above three groups for the owner, team, and agent. The owner and team show
 their pictures when available. The agent uses the same icon convention as
 the agent card and shows its role, one-line description, and template key.
 The full description appears on hover or keyboard focus.
+When the inspector regains focus, it refreshes the current evidence in the
+background. Loaded views stay mounted while requests complete. If the refresh
+removes access, the affected content is hidden or masked.
 Operators can copy each identifier or the link to the owner's chat.
 The chat link follows ordinary owner access and is available while the
 conversation is still in the owner's history. Long metadata values stay on
@@ -6358,9 +6361,10 @@ shell environment. Shared request snippets use the same consent as the request
 panel. Replay uses standard headers. Requests with custom routing headers or
 query strings remain available for inspection. The masked request panel offers
 the same formats using the projected JSON and the model when it matches the
-recorded model metadata. It shows the provider origin and known paths, and
-prefills the URL for compatible bearer requests. Operators replace required
-masked values and complete the URL and authentication for other providers.
+recorded model metadata. Snippets include the provider origin and any retained
+path. Only compatible bearer requests use the automatic API key setup. For other
+providers, operators add any required authentication or URL parameters and
+replace the required masked values.
 
 The SSE tab opens at the selected provider attempt's start and end on the
 turn clock. It shows that attempt's provider events and outgoing events within
