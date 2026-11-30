@@ -20,7 +20,7 @@
   display: flex;
   gap: var(--spacing-xs);
   margin: 0 auto;
-  padding: var(--spacing-m) 0 0;
+  padding: var(--spacing-xs) 0 0;
   width: calc(100% - 2 * var(--spacing-m));
   max-width: var(--composer-max-width);
   list-style: none;
