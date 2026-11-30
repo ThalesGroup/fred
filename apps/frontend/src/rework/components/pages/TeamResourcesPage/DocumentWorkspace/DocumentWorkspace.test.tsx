@@ -528,11 +528,9 @@ function lastDrawerProps(): Record<string, unknown> {
 
 describe("DocumentWorkspace folder drag-and-drop", () => {
   it("opens the ingestion drawer seeded with the dropped files, targeting the dropped-on folder", async () => {
-    const focus = vi.spyOn(window, "focus").mockImplementation(() => {});
     const files = [new File(["a"], "a.pdf"), new File(["b"], "b.docx")];
     await drop(folderToggle("CIR"), filesTransfer(files));
 
-    expect(focus).toHaveBeenCalledTimes(1);
     const props = lastDrawerProps();
     expect(props.isOpen).toBe(true);
     expect((props.initialFiles as File[]).map((f) => f.name)).toEqual(["a.pdf", "b.docx"]);
@@ -581,10 +579,8 @@ describe("DocumentWorkspace folder drag-and-drop", () => {
   });
 
   it("ignores a drop that carries no files (e.g. dragged text)", async () => {
-    const focus = vi.spyOn(window, "focus").mockImplementation(() => {});
     await drop(folderToggle("CIR"), filesTransfer([]));
 
-    expect(focus).not.toHaveBeenCalled();
     expect(lastDrawerProps().isOpen).toBe(false);
   });
 
@@ -646,11 +642,9 @@ describe("DocumentWorkspace full-page drop (one folder per page)", () => {
   });
 
   it("dropping anywhere inside an open folder opens the drawer targeting that folder", async () => {
-    const focus = vi.spyOn(window, "focus").mockImplementation(() => {});
     await navigateInto("CIR");
     await drop(container.firstElementChild as HTMLElement, filesTransfer([new File(["a"], "a.pdf")]));
 
-    expect(focus).toHaveBeenCalledTimes(1);
     const props = lastDrawerProps();
     expect(props.isOpen).toBe(true);
     expect(props.destinationPath).toBe("CIR");

@@ -94,15 +94,24 @@ function pressEscape() {
 }
 
 describe("DocumentUploadDrawer dismissal", () => {
-  it("stays open on an outside click and closes on cancel", () => {
+  it("keeps dropped files on an outside click and closes on cancel", () => {
     const onClose = vi.fn();
-    render(<DocumentUploadDrawer isOpen onClose={onClose} initialFiles={[new File(["a"], "a.pdf")]} />);
+    render(
+      <DocumentUploadDrawer
+        isOpen
+        onClose={onClose}
+        initialFiles={[new File(["a"], "a.pdf"), new File(["b"], "b.docx")]}
+      />,
+    );
 
     const overlay = container.querySelector('[role="dialog"]')?.parentElement as HTMLElement;
     act(() => {
       overlay.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     });
     expect(onClose).not.toHaveBeenCalled();
+    expect(container.querySelector('[title="a.pdf"]')).not.toBeNull();
+    expect(container.querySelector('[title="b.docx"]')).not.toBeNull();
+    expect(button("documentLibrary.importCount:2")).toBeDefined();
 
     act(() => {
       button("documentLibrary.cancel")?.click();
