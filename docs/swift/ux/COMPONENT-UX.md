@@ -6352,19 +6352,18 @@ Text and JSON evidence blocks have a fullscreen control beside Copy. The
 same viewer stays mounted and keeps its folds. Escape returns to the inspector.
 
 The provider request panel's **Copy as** menu offers Python, curl, and curl
-for PowerShell for complete OpenAI-compatible JSON POST requests available
-on one page. A toast reports the clipboard result. The snippet uses the selected attempt's
-captured method, URL and body, and prints the HTTP status and response body.
-Python reads `OPENAI_API_KEY` from a `.env` file next to the script when its
-`API_KEY` override is unset. The curl versions read `OPENAI_API_KEY` from the
-shell environment. Shared request snippets use the same consent as the request
-panel. Replay uses standard headers. Requests with custom routing headers or
-query strings remain available for inspection. The masked request panel offers
-the same formats using the projected JSON and the model when it matches the
-recorded model metadata. Snippets include the provider origin and any retained
-path. Only compatible bearer requests use the automatic API key setup. For other
-providers, operators add any required authentication or URL parameters and
-replace the required masked values.
+for PowerShell when the complete UTF-8 request body fits on one page. A toast
+reports the clipboard result. The snippet uses the selected method, URL, and
+body, and prints the HTTP status and response body. Compatible bearer requests
+preconfigure the authentication header. For a manual Python snippet, set
+`AUTH_HEADER` and `API_KEY_ENV` to read the named key from the `.env` file
+next to the script, or set `API_KEY` directly. Preconfigured bearer snippets
+use `OPENAI_API_KEY` from that file in Python or the shell environment in
+curl. Captured credentials are excluded.
+Operators can add routing headers and query parameters to the snippet.
+The masked request panel offers the same formats using projected JSON and the
+model when it matches the recorded metadata. Snippets include the provider
+origin and any retained path. Operators replace required masked values.
 
 The SSE tab opens at the selected provider attempt's start and end on the
 turn clock. It shows that attempt's provider events and outgoing events within

@@ -25,27 +25,29 @@ export function prepareTraceHttpReplay(exchange: TraceHttpEvidence): ReplayAvail
   try {
     const url = new URL(target);
     if (
-      exchange.bearer_replay !== true ||
-      method !== "POST" ||
       !["http:", "https:"].includes(url.protocol) ||
       url.username ||
       url.password ||
       url.search ||
       url.hash ||
-      !/\/(?:chat\/completions|responses)\/?$/.test(url.pathname) ||
-      contentType?.split(";", 1)[0].trim().toLowerCase() !== "application/json" ||
       (encoding && encoding.toLowerCase() !== "identity")
     ) {
       return { status: "unsupported" };
     }
-    const replayHeaders: Record<string, string> = { "Content-Type": contentType };
+    const replayHeaders: Record<string, string> = {};
+    if (contentType) replayHeaders["Content-Type"] = contentType;
     if (headers.accept) replayHeaders.Accept = headers.accept;
     if (!Object.values(replayHeaders).every((value) => /^[\x20-\x7e]+$/.test(value))) {
       return { status: "unsupported" };
     }
     const payload = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(traceBytes(body.data));
     if (payload.includes("\0")) return { status: "unsupported" };
-    return { status: "ready", request: { url: target, method, headers: replayHeaders, body: payload, bearer: true } };
+    const bearer =
+      exchange.bearer_replay === true &&
+      method === "POST" &&
+      /\/(?:chat\/completions|responses)\/?$/.test(url.pathname) &&
+      contentType?.split(";", 1)[0].trim().toLowerCase() === "application/json";
+    return { status: "ready", request: { url: target, method, headers: replayHeaders, body: payload, bearer } };
   } catch {
     return { status: "unsupported" };
   }
@@ -58,50 +60,52 @@ function pythonString(value: string): string {
 function pythonScript({ url, method, headers, body, bearer }: ReplayRequest): string {
   return [
     "from http.client import HTTPConnection, HTTPSConnection",
-    ...(bearer ? ["from pathlib import Path"] : []),
+    "from pathlib import Path",
     "import sys",
     "from urllib.parse import urlsplit",
     "",
-    ...(bearer ? ["API_KEY = None"] : []),
     "URL = " + pythonString(url),
     "METHOD = " + pythonString(method),
-    ...(bearer ? [] : ["# Add any provider-specific authentication headers here."]),
+    ...(bearer
+      ? []
+      : [
+          '# Set AUTH_HEADER, for example "Ocp-Apim-Subscription-Key".',
+          "# Choose the .env key with API_KEY_ENV, or supply the key with API_KEY.",
+        ]),
+    bearer ? 'AUTH_HEADER = "Authorization"' : "AUTH_HEADER = None",
+    bearer ? 'AUTH_PREFIX = "Bearer "' : 'AUTH_PREFIX = ""',
+    bearer ? 'API_KEY_ENV = "OPENAI_API_KEY"' : "API_KEY_ENV = None",
+    "API_KEY = None",
     "HEADERS = " + JSON.stringify(headers),
     "BODY = " + pythonString(body),
     "",
-    ...(bearer
-      ? [
-          "def read_api_key():",
-          '    env_path = Path(__file__).resolve().with_name(".env")',
-          "    if env_path.is_file():",
-          '        for line in env_path.read_text(encoding="utf-8-sig").splitlines():',
-          '            name, sep, value = line.partition("=")',
-          '            if sep and name.strip() == "OPENAI_API_KEY":',
-          '                return value.strip().strip("\'\\\"")',
-          "    return None",
-          "",
-        ]
-      : []),
+    "def read_api_key():",
+    '    env_path = Path(__file__).resolve().with_name(".env")',
+    "    if env_path.is_file():",
+    '        for line in env_path.read_text(encoding="utf-8-sig").splitlines():',
+    '            name, sep, value = line.partition("=")',
+    "            if sep and name.strip() == API_KEY_ENV:",
+    '                return value.strip().strip("\'\\\"")',
+    "    return None",
     "",
     "url = urlsplit(URL)",
     'if url.scheme not in ("http", "https") or not url.hostname:',
     '    sys.exit("Set URL to the provider endpoint.")',
     "",
-    ...(bearer
-      ? [
-          "api_key = API_KEY if API_KEY is not None else read_api_key()",
-          "if not api_key:",
-          '    sys.exit("Set API_KEY or add OPENAI_API_KEY to the .env file next to this script.")',
-          "",
-        ]
-      : []),
+    "if AUTH_HEADER:",
+    "    if API_KEY is None and not API_KEY_ENV:",
+    '        sys.exit("Set API_KEY_ENV to the name of the key in .env, or set API_KEY.")',
+    "    api_key = API_KEY if API_KEY is not None else read_api_key()",
+    "    if not api_key:",
+    '        sys.exit(f"Set API_KEY or add {API_KEY_ENV} to the .env file next to this script.")',
+    "    HEADERS[AUTH_HEADER] = AUTH_PREFIX + api_key",
+    "",
     'connection_type = HTTPSConnection if url.scheme == "https" else HTTPConnection',
     "connection = connection_type(url.hostname, url.port, timeout=60)",
     'path = url.path or "/"',
     "if url.query:",
     '    path += "?" + url.query',
     "try:",
-    ...(bearer ? ['    HEADERS = {**HEADERS, "Authorization": f"Bearer {api_key}"}'] : []),
     '    connection.request(METHOD, path, body=BODY.encode("utf-8"), headers=HEADERS)',
     "    with connection.getresponse() as response:",
     '        print(f"HTTP {response.status}", flush=True)',

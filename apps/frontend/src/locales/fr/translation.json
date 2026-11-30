@@ -1971,7 +1971,8 @@
             "copyFailed": "Impossible de copier le script de reproduction dans le presse-papiers.",
             "incomplete": "La reproduction nécessite le corps complet de la requête enregistrée.",
             "paged": "La reproduction nécessite la requête complète sur une seule page.",
-            "unsupported": "La reproduction nécessite une requête JSON compatible OpenAI avec un jeton Bearer et des en-têtes standard."
+            "manualSetup": "Modifiez le script pour ajouter l'authentification, les en-têtes ou les paramètres d'URL requis par votre fournisseur.",
+            "unsupported": "La reproduction nécessite une URL HTTP ou HTTPS et un corps de requête lisible en UTF-8."
           },
           "emptyBody": "Corps HTTP vide.",
           "partialBody": "Le corps enregistré est incomplet.",

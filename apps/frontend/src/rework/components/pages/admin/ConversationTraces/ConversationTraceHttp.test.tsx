@@ -158,8 +158,16 @@ it("copies the selected provider request in masked and shared views even when th
     expect(host.querySelector('input[type="checkbox"]')).toBe(toggle);
     for (const [format] of formats) {
       const snippet = await copyReplay(format, exchange.target);
-      expect(snippet).not.toContain("OPENAI_API_KEY");
-      expect(snippet).not.toContain("Authorization: Bearer");
+      if (format === "python") {
+        expect(snippet).toContain('with_name(".env")');
+        expect(snippet).toContain("AUTH_HEADER = None");
+        expect(snippet).toContain('AUTH_PREFIX = ""');
+        expect(snippet).toContain("API_KEY_ENV = None");
+        expect(snippet).toContain("if AUTH_HEADER:");
+      } else {
+        expect(snippet).not.toContain("OPENAI_API_KEY");
+        expect(snippet).not.toContain("Authorization: Bearer");
+      }
     }
 
     await act(async () =>
@@ -199,7 +207,26 @@ it("copies the selected provider request in masked and shared views even when th
     expect(host.querySelector('[role="alert"][data-severity="error"]')?.textContent).toContain("replay.copyFailed");
     expect(document.activeElement).toBe(copyButton());
 
-    httpEvidenceQuery.mockReturnValue({ currentData: { ...exchange, bearer_replay: false } });
+    httpEvidenceQuery.mockReturnValue({
+      currentData: {
+        ...exchange,
+        bearer_replay: false,
+        request_headers: { ...exchange.request_headers, "ocp-apim-subscription-key": "captured-apim-key" },
+      },
+    });
+    await render(2);
+    expect(host.textContent).toContain("replay.manualSetup");
+    for (const [format] of formats) {
+      const snippet = await copyReplay(format, exchange.target);
+      expect(snippet).toContain("fixture");
+      expect(snippet).not.toContain("captured-apim-key");
+      expect(snippet).not.toContain("never-copy-this");
+      expect(snippet).not.toContain("Authorization: Bearer");
+    }
+
+    httpEvidenceQuery.mockReturnValue({
+      currentData: { ...exchange, request_headers: { "content-encoding": "gzip" } },
+    });
     await render(2);
     expect(copyButton()).toBeNull();
     expect(host.textContent).toContain("replay.unsupported");

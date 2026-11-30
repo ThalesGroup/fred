@@ -209,6 +209,7 @@ function HttpPayload({
         </div>
       </header>
       {replay?.status === "incomplete" && <p>{t("replay.incomplete")}</p>}
+      {replay?.status === "ready" && !replay.request.bearer && <p>{t("replay.manualSetup")}</p>}
       {replay?.status === "unsupported" && <p>{t("replay.unsupported")}</p>}
       {!remoteTool && side === "request" && page && <p>{t("replay.paged")}</p>}
       {offset === 0 && Object.keys(headers).length > 0 && (

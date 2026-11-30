@@ -1971,7 +1971,8 @@
             "copyFailed": "Unable to copy the replay script to the clipboard.",
             "incomplete": "Replay requires a complete recorded request body.",
             "paged": "Replay requires the full request in one page.",
-            "unsupported": "Replay requires an OpenAI-compatible JSON request with bearer authentication and standard headers."
+            "manualSetup": "Edit the snippet to add any authentication, headers, or URL parameters your provider requires.",
+            "unsupported": "Replay requires an HTTP or HTTPS endpoint and a readable UTF-8 request body."
           },
           "emptyBody": "Empty HTTP body.",
           "partialBody": "The recorded body is incomplete.",
