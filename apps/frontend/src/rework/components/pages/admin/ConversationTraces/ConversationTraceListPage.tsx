@@ -32,7 +32,6 @@ import { ANALYTICS_PRESETS } from "../AnalyticsPage/analyticsQuery";
 import { formatTraceDate } from "./traceDateTime";
 import {
   type ConversationTraceSummary,
-  type TraceCatalogSort,
   type TraceConsentFilter,
   useGetConversationTraceSettingsQuery,
   useListConversationTracesQuery,
@@ -46,6 +45,7 @@ import {
   TracePageButtons,
 } from "./traceControls";
 import {
+  type CatalogSortField,
   defaultSort,
   outcomes,
   quickOutcomes,
@@ -193,12 +193,11 @@ export default function ConversationTraceListPage() {
   const picked = rows.map(({ session_id }) => session_id).filter((id) => selected.has(id));
   const status = quickStatus(statusOutcomes);
   const inspectorOrigin: TraceInspectorOrigin = { listSearch: location.search, listSteps: 1 };
-  const sortLabels: Record<TraceCatalogSort, string> = {
+  const sortLabels: Record<CatalogSortField, string> = {
     title: t("conversation"),
     user: t("user"),
     team: t("team"),
     outcome: t("outcomeLabel"),
-    consent: t("catalogShared.column"),
     latest: t("latestTurn"),
   };
 
@@ -234,7 +233,9 @@ export default function ConversationTraceListPage() {
           to={`${TRACE_LIST_PATH}/${encodeURIComponent(row.session_id)}`}
           state={inspectorOrigin}
         >
-          <strong>{row.title || <MaskedConversationTitle sessionId={row.session_id} />}</strong>
+          <strong className={row.title ? styles.conversationTitle : undefined} title={row.title || undefined}>
+            {row.title || <MaskedConversationTitle sessionId={row.session_id} />}
+          </strong>
           <span>{row.agent_display_name}</span>
         </Link>
       ),
@@ -265,19 +266,6 @@ export default function ConversationTraceListPage() {
           {row.availability !== "captured" && <small>{t(`evidence.${row.availability}`)}</small>}
         </div>
       ),
-    },
-    {
-      label: sortLabels.consent,
-      size: "minmax(6rem, 0.55fr)",
-      sortable: true,
-      cellRenderer: (row) =>
-        (row.has_active_consent ?? row.access === "shared") ? (
-          <span className={styles.catalogShared} title={t("catalogShared.yes")}>
-            <Icon type="check" accessibleName={t("catalogShared.yes")} />
-          </span>
-        ) : (
-          <span className={styles.visuallyHidden}>{t("catalogShared.no")}</span>
-        ),
     },
     {
       label: sortLabels.latest,
@@ -480,7 +468,7 @@ export default function ConversationTraceListPage() {
               onSelectionChange={setSelected}
               sortState={{ columnLabel: sortLabels[sort.field], direction: sort.direction }}
               onSortChange={(next) => {
-                const field = (Object.keys(sortLabels) as TraceCatalogSort[]).find(
+                const field = (Object.keys(sortLabels) as CatalogSortField[]).find(
                   (key) => sortLabels[key] === next?.columnLabel,
                 );
                 changeFilters({ sort: field && next ? { field, direction: next.direction } : defaultSort });

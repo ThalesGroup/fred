@@ -384,7 +384,7 @@ it("restores catalog filters, sort, search and page through either return path",
       { path: TRACE_LIST_PATH, element: <ConversationTraceListPage /> },
       { path: TRACE_LIST_PATH + "/:sessionId", element: <ConversationTraceInspectorPage /> },
     ],
-    { initialEntries: [TRACE_LIST_PATH] },
+    { initialEntries: [TRACE_LIST_PATH + "?sort=consent&direction=asc"] },
   );
   const host = document.createElement("div");
   document.body.append(host);
@@ -428,7 +428,7 @@ it("restores catalog filters, sort, search and page through either return path",
       );
     });
     await settleCatalog();
-    expect(host.querySelector('[role="img"][aria-label="catalogShared.yes"]')).toBeTruthy();
+    expect(catalogRequest).toHaveBeenLastCalledWith(expect.objectContaining({ sort: "latest", direction: "desc" }));
     expect(host.querySelector("time")?.textContent).toMatch(/^19\/11(?:\/26)? 21:08$/);
     expect(button("quickStatus.failed")?.getAttribute("aria-pressed")).toBe("true");
     expect(button("consentOptions.shared")?.getAttribute("aria-pressed")).toBe("true");
@@ -448,8 +448,6 @@ it("restores catalog filters, sort, search and page through either return path",
     await act(async () => router.navigate(-1));
     await settleCatalog();
     expect(catalogLink()?.textContent).toContain("Second page conversation");
-    expect(host.querySelector('[role="img"][aria-label="catalogShared.yes"]')).toBeNull();
-    expect(host.textContent).toContain("catalogShared.no");
 
     await click(catalogLink());
     await click(host.querySelector<HTMLAnchorElement>('nav a[href*="view=history"]'));
