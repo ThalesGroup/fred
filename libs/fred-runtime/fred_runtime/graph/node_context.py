@@ -353,7 +353,6 @@ class NodeContext:
                 if isinstance(message, SystemMessage)
             ),
             binding=self.binding,
-            agent_id=self.graph_agent_id,
             tabular_tools_available=False,
         )
         return [

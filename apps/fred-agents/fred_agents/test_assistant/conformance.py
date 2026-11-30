@@ -384,8 +384,8 @@ class HttpDriver:
         )
 
     async def _prepared_context(self, session_id: str) -> dict[str, Any]:
-        """The runtime context the frontend sends: prepare-execution's routing,
-        context prompt and reasoning activation folded in (`mergePreparation`)."""
+        """The runtime context the frontend sends: prepare-execution's routing
+        and reasoning activation folded in."""
         async with httpx.AsyncClient(timeout=self._timeout) as client:
             response = await client.post(
                 f"{self._control_plane}/teams/{self._team_id}/agent-instances/"
@@ -397,7 +397,6 @@ class HttpDriver:
         prep = response.json()
         context: dict[str, Any] = {"team_id": self._team_id, "ask_user": True}
         for key in (
-            "context_prompt_text",
             "chat_default_profile_id",
             "chat_profile_id",
             "reasoning_enabled_model_ids",

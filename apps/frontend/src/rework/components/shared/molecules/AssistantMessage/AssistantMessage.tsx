@@ -61,6 +61,7 @@ export const AssistantMessage = forwardRef<HTMLDivElement, AssistantMessageProps
           onSourceClick={onSourceClick}
           streaming={isStreaming}
           linkRenderer={linkRenderer}
+          externalImagesAsLinks
         />
       ) : (
         <ThinkingDots />

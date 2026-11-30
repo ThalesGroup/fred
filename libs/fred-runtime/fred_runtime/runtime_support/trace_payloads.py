@@ -39,6 +39,7 @@ from collections.abc import Mapping, MutableMapping, Sequence
 from typing import Any
 from weakref import WeakKeyDictionary
 
+from fred_sdk.contracts.prompt_utils import RESERVED_PROMPT_TAGS
 from langchain_core.messages import AIMessage, BaseMessage
 from langchain_core.utils.function_calling import convert_to_openai_tool
 from pydantic import BaseModel
@@ -423,6 +424,33 @@ def model_request_char_sizes(
             + len(str(entry.get("parameters") or ""))
             for entry in serialize_tools(tools)
         )
+    return sizes
+
+
+def system_prompt_block_sizes(text: str) -> dict[str, int]:
+    """
+    Measure each system-prompt block and the turn context, in characters.
+
+    Blocks are found as `render_prompt_block` writes them, in their fixed
+    order; data inside them is escaped (`&lt;tools>`), so it never matches.
+    A block's size is its body (capability fragments included); 0 means
+    absent. `chars_turn_context` counts what lies outside the blocks, blank
+    separators excluded. Sizes only, never content.
+    """
+
+    sizes: dict[str, int] = {}
+    outside: list[str] = []
+    cursor = 0
+    for tag in RESERVED_PROMPT_TAGS:
+        opening, closing = f"<{tag}>\n", f"\n</{tag}>"
+        start = text.find(opening, cursor)
+        end = text.find(closing, start + len(opening)) if start >= 0 else -1
+        sizes[f"chars_block_{tag}"] = end - start - len(opening) if end >= 0 else 0
+        if end >= 0:
+            outside.append(text[cursor:start])
+            cursor = end + len(closing)
+    outside.append(text[cursor:])
+    sizes["chars_turn_context"] = sum(len(part.strip()) for part in outside)
     return sizes
 
 

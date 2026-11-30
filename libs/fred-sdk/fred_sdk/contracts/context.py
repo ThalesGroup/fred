@@ -467,7 +467,7 @@ class RuntimeContext(BaseModel):
       Required when the runtime calls knowledge-flow backend on behalf of the user.
       These fields are mutable (refreshed in place by the token refresh logic).
     - Group C (per-turn retrieval selections): selected_document_libraries_ids,
-      selected_document_uids, context_prompt_text, search_policy, search_rag_scope,
+      selected_document_uids, search_policy, search_rag_scope,
       include_session_scope, include_corpus_scope, deep_search, selected_chat_context_ids,
       chat_default_profile_id, chat_profile_id,
       reasoning_enabled_model_ids, reasoning.
@@ -516,7 +516,6 @@ class RuntimeContext(BaseModel):
     # These filters never confer permission to a space or document.
     selected_document_libraries_ids: list[str] | None = None
     selected_document_uids: list[str] | None = None
-    context_prompt_text: str | None = None
     search_policy: Literal["strict", "hybrid", "semantic"] | None = None
     search_rag_scope: Optional[Literal["corpus_only", "hybrid", "general_only"]] = None
     include_session_scope: Optional[bool] = None
@@ -528,8 +527,8 @@ class RuntimeContext(BaseModel):
         description=(
             "Team-chosen default chat model profile id, resolved by control-plane "
             "from the team's TeamRoutingPolicy at prepare-execution and forwarded "
-            "unchanged for the rest of the session — same channel as "
-            "context_prompt_text, not re-fetched per turn. Applied by "
+            "unchanged for the rest of the session, "
+            "not re-fetched per turn. Applied by "
             "RoutedChatModelFactory only when no static models_catalog.yaml "
             "agent_profile_overrides entry matches — the static YAML override "
             "remains an ops-level override this can never beat."

@@ -40,7 +40,11 @@ How to use:
 from __future__ import annotations
 
 import re
-from typing import Final
+from typing import TYPE_CHECKING, Final, Literal
+
+if TYPE_CHECKING:
+    from langchain.agents.middleware.types import ModelRequest
+    from langchain_core.messages import HumanMessage
 
 # Canonical set of runtime tokens available in user-authored system prompts.
 # Key   = token name (used inside {…} in the prompt text).
@@ -97,6 +101,62 @@ def escape_reserved_prompt_tags(text: str) -> str:
     """
 
     return _RESERVED_TAG_RE.sub(lambda match: "&lt;" + match.group(0)[1:], text)
+
+
+# `lc_source` of a user-role message that carries context data the platform adds
+# (an edited document, a calling agent's turns), so code looking for the user's
+# latest request can skip it.
+CONTEXT_DATA_SOURCE: Final = "fred_context_data"
+
+
+def context_data_message(label: str, text: str) -> HumanMessage:
+    """
+    Wrap platform-supplied data as a labelled, escaped user-role message
+    marked with CONTEXT_DATA_SOURCE.
+    """
+
+    from langchain_core.messages import HumanMessage  # `agents` extra only
+
+    return HumanMessage(
+        content=escape_reserved_prompt_tags(f"[{label}]\n{text}"),
+        additional_kwargs={"lc_source": CONTEXT_DATA_SOURCE},
+    )
+
+
+def add_prompt_fragment(
+    request: ModelRequest,
+    *,
+    block: Literal["tools", "agent_instructions"],
+    title: str,
+    text: str,
+) -> ModelRequest:
+    """
+    Add a capability's named fragment at the end of a system-prompt block,
+    for one model call.
+
+    The fragment is escaped, and authored blocks refuse reserved tags at
+    save, so the first closing tag found is assumed to be the block's own;
+    `tools` may still carry unescaped MCP connection instructions. Without
+    `<agent_instructions>` (an agent with no text) that block is created after
+    `</tools>`; with neither block the fragment goes at the end. An empty text
+    leaves the request unchanged.
+    """
+
+    from langchain_core.messages import SystemMessage  # `agents` extra only
+
+    if not text.strip():
+        return request
+    fragment = escape_reserved_prompt_tags(f"## {title}\n\n{text.strip()}")
+    prompt = request.system_prompt or ""
+    if (close := prompt.find(f"\n</{block}>")) >= 0:
+        prompt = f"{prompt[:close]}\n\n{fragment}{prompt[close:]}"
+    elif block == "agent_instructions" and (end := prompt.find("\n</tools>")) >= 0:
+        end += len("\n</tools>")
+        created = f"<agent_instructions>\n{fragment}\n</agent_instructions>"
+        prompt = f"{prompt[:end]}\n\n{created}{prompt[end:]}"
+    else:
+        prompt = f"{prompt}\n\n{fragment}" if prompt else fragment
+    return request.override(system_message=SystemMessage(content=prompt))
 
 
 def strip_reserved_prompt_tags(text: str) -> str:

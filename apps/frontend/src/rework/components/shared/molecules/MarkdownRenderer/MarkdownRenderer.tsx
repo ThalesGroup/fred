@@ -58,6 +58,9 @@ interface MarkdownRendererProps {
   /** Open every link in a new tab, for content shown over the app (a dialog) that
    *  a click must not navigate away from. */
   linksInNewTab?: boolean;
+  /** Render an image from another origin as a link: model output must not make
+   *  the browser fetch an external URL without the person's click. */
+  externalImagesAsLinks?: boolean;
 }
 
 interface MdastNode {
@@ -194,6 +197,22 @@ const REHYPE_PLUGINS: Parameters<typeof ReactMarkdown>[0]["rehypePlugins"] = [
   [rehypeSanitize, sanitizeSchema],
 ];
 
+function SameOriginImage({ node: _node, ...props }: React.ImgHTMLAttributes<HTMLImageElement> & { node?: unknown }) {
+  const src = typeof props.src === "string" ? props.src : "";
+  let url: URL | undefined;
+  try {
+    url = new URL(src, window.location.origin);
+  } catch {
+    url = undefined;
+  }
+  if (src && url?.origin === window.location.origin) return <img {...props} />;
+  return (
+    <a href={src || undefined} target="_blank" rel="noopener noreferrer">
+      {props.alt || url?.host}
+    </a>
+  );
+}
+
 export const MarkdownRenderer = forwardRef<HTMLDivElement, MarkdownRendererProps>(function MarkdownRenderer(
   {
     text,
@@ -208,6 +227,7 @@ export const MarkdownRenderer = forwardRef<HTMLDivElement, MarkdownRendererProps
     headingAnchors = false,
     inline = false,
     linksInNewTab = false,
+    externalImagesAsLinks = false,
   },
   ref,
 ) {
@@ -222,6 +242,7 @@ export const MarkdownRenderer = forwardRef<HTMLDivElement, MarkdownRendererProps
   // components (MermaidBlock, CodeBlock) and cause their effects to re-fire.
   const components = useMemo(
     () => ({
+      ...(externalImagesAsLinks ? { img: SameOriginImage } : {}),
       ...(imageRenderer ? { img: imageRenderer } : {}),
       ...(linkRenderer ? { a: linkRenderer } : {}),
       ...(localLinksAsText
@@ -299,6 +320,7 @@ export const MarkdownRenderer = forwardRef<HTMLDivElement, MarkdownRendererProps
       headingAnchors,
       inline,
       linksInNewTab,
+      externalImagesAsLinks,
       localLinksAsText,
       imageRenderer,
       linkRenderer,

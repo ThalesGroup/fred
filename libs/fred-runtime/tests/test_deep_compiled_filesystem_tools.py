@@ -297,7 +297,6 @@ async def test_native_child_can_concatenate_shared_parts_for_parent(
         system_prompt=compose_system_prompt(
             "Use the shared scratchpad.",
             binding=binding,
-            agent_id="deep-filesystem",
             tabular_tools_available=False,
         ),
         checkpointer=InMemorySaver(),

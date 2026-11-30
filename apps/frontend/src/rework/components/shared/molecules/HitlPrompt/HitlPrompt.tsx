@@ -332,7 +332,7 @@ export function HitlPrompt({
           {title && !hasQuestionTabs && <p className={styles.title}>{title}</p>}
           {question && (
             <div className={styles.question}>
-              <MarkdownRenderer text={question} />
+              <MarkdownRenderer text={question} externalImagesAsLinks />
             </div>
           )}
         </div>

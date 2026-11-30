@@ -102,21 +102,14 @@ def render_skills_prompt(catalog: SkillCatalog) -> str:
         loading="For each matching skill, you MUST call load_skill(skill_id) before answering or using task tools, unless its complete instructions are already in context.",
         references="Call read_skill_file(skill_id, path) for\nreferenced text or templates that are not yet available in context.",
     )
-    return (
-        guidance
-        + "\n"
-        + "\n".join(
-            f"- Skill `{skill.name}` in {escape_reserved_prompt_tags(skill.space_name)} (not a tool): {escape_reserved_prompt_tags(skill.description)}"
-            + (
-                f" (argument-hint: {escape_reserved_prompt_tags(skill.argument_hint)})"
-                if skill.argument_hint
-                else ""
-            )
-            + f'\n  To load its instructions, call `load_skill(skill_id="{skill.skill_id}")`; '
-            "then follow them yourself. Skip this call if the instructions are already in context."
-            for skill in catalog.skills
-        )
+    entries = "\n".join(
+        f"- Skill `{skill.name}` in {skill.space_name} (not a tool): {skill.description}"
+        + (f" (argument-hint: {skill.argument_hint})" if skill.argument_hint else "")
+        + f'\n  To load its instructions, call `load_skill(skill_id="{skill.skill_id}")`; '
+        "then follow them yourself. Skip this call if the instructions are already in context."
+        for skill in catalog.skills
     )
+    return guidance + "\n" + escape_reserved_prompt_tags(entries)
 
 
 def _argument_hint(content: bytes, folder: str) -> str | None:

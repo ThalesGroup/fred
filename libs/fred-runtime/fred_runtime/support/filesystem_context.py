@@ -30,6 +30,10 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import cast
 
+from fred_sdk.contracts.prompt_utils import (
+    CONTEXT_DATA_SOURCE,
+    escape_reserved_prompt_tags,
+)
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
 _FILESYSTEM_TOOL_NAMES = frozenset(
@@ -275,7 +279,7 @@ def render_filesystem_browsing_context(
             "- When the user is clearly browsing files, prefer this active path context over defaulting to /workspace.",
         ]
     )
-    return "\n".join(lines)
+    return escape_reserved_prompt_tags("\n".join(lines))
 
 
 def rewrite_filesystem_tool_arguments(
@@ -611,7 +615,8 @@ def _parse_listing_entries(content: str) -> tuple[str, ...]:
 
 def _latest_human_text(messages: Sequence[object]) -> str | None:
     """
-    Return the newest human utterance text from one message history.
+    Return the newest human utterance text from one message history, skipping
+    context data the platform added in the user role.
 
     Why this exists:
     - short follow-up selection should resolve from the user's latest wording
@@ -624,7 +629,10 @@ def _latest_human_text(messages: Sequence[object]) -> str | None:
     """
 
     for message in reversed(messages):
-        if isinstance(message, HumanMessage):
+        if (
+            isinstance(message, HumanMessage)
+            and message.additional_kwargs.get("lc_source") != CONTEXT_DATA_SOURCE
+        ):
             rendered = _message_text(message)
             return rendered.strip() or None
     return None

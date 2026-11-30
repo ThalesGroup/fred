@@ -203,7 +203,7 @@ class NativeSkillPolicyMiddleware(AgentMiddleware[NativeSkillState, Any]):
         if loaded:
             notices.append(
                 "Already-loaded skill instructions: "
-                + ", ".join(f"`{name}`" for name in loaded)
+                + escape_reserved_prompt_tags(", ".join(f"`{name}`" for name in loaded))
                 + ". Their complete instructions are present in this conversation. "
                 "Apply them directly when relevant to the current request. "
                 "Do not read their SKILL.md files again while those instructions "

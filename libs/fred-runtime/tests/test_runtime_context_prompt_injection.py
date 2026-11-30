@@ -11,12 +11,13 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""Runtime-level regression tests for issue #1915.
+"""Runtime-level tests of the composed system prompt.
 
 The composer unit tests (``test_react_prompting.py``) prove that
-``compose_system_prompt`` folds ``context_prompt_text`` into the prompt. These
-tests close the remaining gap: that each *runtime* actually hands a final
-``system_prompt`` containing that text to the compiled agent it builds.
+``compose_system_prompt`` folds the per-turn context (here the documents the
+user selected) into the prompt. These tests close the remaining gap: that each
+*runtime* actually hands a final ``system_prompt`` containing it to the
+compiled agent it builds.
 
 They drive ``build_executor`` for both ReAct and Deep and capture the
 ``system_prompt`` passed into the (stubbed) compile step, so the compiled-agent
@@ -25,7 +26,7 @@ tool pipeline, the executor, and the compile call are stubbed; nothing about the
 runtime's own prompt assembly is patched.
 
 Also covers issue #2009: the same ``build_executor`` call used to log a
-200-char preview of the (fully composed, context-injected) system prompt at
+200-char preview of the (fully composed) system prompt at
 DEBUG level — content that flows into the generic, now-durable app-log store
 (see docs/swift/platform/OBSERVABILITY-AND-AUDIT.md §7). Reuses the fixtures
 above rather than duplicating them.
@@ -56,7 +57,7 @@ from fred_sdk.contracts.runtime import RuntimeServices
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.tools import tool
 
-_CTX_MARKER = "CTXPROMPT-always-respond-in-spanish"
+_TURN_MARKER = "doc-uid-turn-context-marker"
 
 
 @tool
@@ -75,7 +76,7 @@ def capability_middleware(query: str) -> str:
 
 def _binding() -> BoundRuntimeContext:
     return BoundRuntimeContext(
-        runtime_context=RuntimeContext(context_prompt_text=_CTX_MARKER),
+        runtime_context=RuntimeContext(selected_document_uids=[_TURN_MARKER]),
         portable_context=PortableContext(
             request_id="request-1",
             correlation_id="correlation-1",
@@ -140,7 +141,7 @@ def _fake_definition() -> ReActAgentDefinition:
 
 
 @pytest.mark.asyncio
-async def test_react_build_executor_injects_context_prompt_into_compiled_agent(
+async def test_react_build_executor_passes_turn_context_to_compiled_agent(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     captured: dict[str, str] = {}
@@ -159,16 +160,15 @@ async def test_react_build_executor_injects_context_prompt_into_compiled_agent(
 
     await runtime.build_executor(_binding())
 
-    # #1915: the selected chat-context prompt must reach the compiled agent, not
-    # just the agent binding.
-    assert _CTX_MARKER in captured["system_prompt"]
+    # The per-turn context must reach the compiled agent, not just the binding.
+    assert _TURN_MARKER in captured["system_prompt"]
     # #2412 item 3 (2026-08-27): the agent template is the last STATIC block
     # — general instructions and tools precede it — but still ahead of the
-    # volatile per-turn tail the selected context prompt belongs to.
+    # volatile per-turn tail the selected documents belong to.
     assert "BASE-TEMPLATE" in captured["system_prompt"]
     assert captured["system_prompt"].index("BASE-TEMPLATE") < captured[
         "system_prompt"
-    ].index(_CTX_MARKER)
+    ].index(_TURN_MARKER)
 
 
 @pytest.mark.asyncio
@@ -216,7 +216,7 @@ async def test_react_uses_one_complete_capability_tool_name_inventory(
 
 
 @pytest.mark.asyncio
-async def test_deep_build_executor_injects_context_prompt_into_compiled_agent(
+async def test_deep_build_executor_passes_turn_context_to_compiled_agent(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     captured: dict[str, str] = {}
@@ -240,14 +240,14 @@ async def test_deep_build_executor_injects_context_prompt_into_compiled_agent(
     await runtime.build_executor(_binding())
 
     # The Deep runtime shares the canonical composer, so the same guarantee holds.
-    assert _CTX_MARKER in captured["system_prompt"]
+    assert _TURN_MARKER in captured["system_prompt"]
     # #2412 item 3 (2026-08-27): the agent template is the last STATIC block
     # — general instructions and tools precede it — but still ahead of the
-    # volatile per-turn tail the selected context prompt belongs to.
+    # volatile per-turn tail the selected documents belong to.
     assert "BASE-TEMPLATE" in captured["system_prompt"]
     assert captured["system_prompt"].index("BASE-TEMPLATE") < captured[
         "system_prompt"
-    ].index(_CTX_MARKER)
+    ].index(_TURN_MARKER)
 
 
 @pytest.mark.asyncio
@@ -269,5 +269,5 @@ async def test_react_build_executor_never_logs_system_prompt_content(
         await runtime.build_executor(_binding())
 
     for record in caplog.records:
-        assert _CTX_MARKER not in record.getMessage()
+        assert _TURN_MARKER not in record.getMessage()
         assert "BASE-TEMPLATE" not in record.getMessage()

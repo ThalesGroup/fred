@@ -68,6 +68,7 @@ from fred_sdk.contracts.capability import (
     asset_keys,
     unclassified_reference_fields,
 )
+from fred_sdk.contracts.prompt_utils import context_data_message
 from fred_sdk.contracts.runtime import RunStopError, RuntimeServices
 from langchain.agents.middleware.types import ModelResponse
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
@@ -1059,6 +1060,17 @@ async def test_a_second_echo_becomes_a_neutral_sentence(assets, fake_store):
         assets, [AIMessage(_ECHO), AIMessage(_ECHO)], [HumanMessage("OK")]
     )
     assert str(undetermined.result[0].content).startswith("I could not write my answer")
+
+
+@pytest.mark.asyncio
+async def test_context_data_is_not_the_collaborators_last_message(assets, fake_store):
+    note = context_data_message("Edited document", "Please fill in the report")
+    result, _ = await _answer_with(
+        assets,
+        [AIMessage(_ECHO), AIMessage(_ECHO)],
+        [HumanMessage("Remplis le rapport avec les projets"), note],
+    )
+    assert "aperçu du document" in str(result.result[0].content)
 
 
 @pytest.mark.asyncio

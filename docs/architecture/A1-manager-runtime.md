@@ -475,3 +475,57 @@ Rust validates and serializes that contract; workflow/activity names, argument
 shapes and registrations remain unchanged. Activity adapters select separate
 persistence only for manager sources. Queue routing and extraction supervision
 remain in the existing worker. The supervised background tasks establish their Temporal connections independently of HTTP serving.
+
+## Model context assembly
+
+This section details [how instructions reach the model](06-resources.md#how-instructions-reach-the-model)
+for one agent turn. Unlike the rest of this reference, it covers the agent runtimes
+as well as Control Plane's embedded agent.
+
+Texts authored for `platform_prompt` and `agent_instructions` are refused at save
+when they contain a reserved block tag. Attached file names, selected document
+identifiers, the filesystem listing shown to ReAct agents, skill names, descriptions
+and requested identifiers, and capability fragments are escaped so that they cannot
+open or close a block.
+
+Capabilities add their instructions, per model call, as named fragments at the end of
+`tools`, through one SDK entry point:
+
+| Capability | Fragment |
+| --- | --- |
+| Team wiki | Its instructions and the page index; its rules go in `agent_instructions` |
+| Writable document | Its instructions and the list of open documents |
+| HTML artifact, PowerPoint template | Their instructions |
+| Word template | Its instructions, which also carry template and document data |
+
+After the four blocks come, per turn: the documents the user selected, the
+attached files and the skills the user requested. Each model call
+then adds the filesystem state (ReAct) and the current date.
+In Deep agents, the native skills mechanism adds the skills catalogue (after the date)
+and a loaded-skill notice after the blocks.
+
+| Message after the system prompt | Level and form |
+| --- | --- |
+| Conversation history | Earlier turns, bounded |
+| User's message | The user's request. |
+| Tool results | Data, in the tool role, with no extra marker |
+| Loaded skills | Procedures |
+| Edited document | After the user edits a writable document by hand, its full current text is added as a user-role message labelled as context data, not a request |
+| Calling agent context | When another agent calls this one, the earlier turns it passes are added before the turn's input as a user-role message labelled as earlier conversation, not a new request |
+
+| Engine | Model context |
+| --- | --- |
+| Python agent runtime, ReAct and Deep agents | The four blocks, then the turn context. In Deep agents, the skills catalogue comes from the native skills mechanism after the blocks rather than inside `tools`; Deep sub-agents use the same composition followed by a fixed sub-agent framing; the Deep library also appends its task-tool guidance. |
+| Control Plane embedded Rust agent | Blocks 1 to 3 only, with its single document-search tool: no agent instructions, no capabilities. |
+
+Each model call of the Python runtime records on its trace the sizes, in characters,
+of the system prompt, the messages and the tool definitions. Its trace and its start
+log also record the size of each of the four blocks and of the turn context, never
+their content; capability fragments are counted within their block. The embedded
+Rust agent logs no prompt size.
+
+A tool call of the Python runtime pauses for the person's explicit approval when its
+capability declares it (the team wiki's proposal submission, a structural edit, cleanup
+or requested undo of a Word template document, a document summary or extraction while
+its confirmation setting is on, the default) or when the agent's approval policy lists
+the tool; no capability declares approval for the tools of external MCP connections.

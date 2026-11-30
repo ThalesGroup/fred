@@ -53,9 +53,9 @@ from fred_sdk.contracts.context import (
     ToolInvocationResult,
     UiPart,
 )
+from fred_sdk.contracts.prompt_utils import add_prompt_fragment
 from langchain.agents.middleware import AgentMiddleware
 from langchain.agents.middleware.types import ModelRequest, ModelResponse
-from langchain_core.messages import SystemMessage
 from langchain_core.tools import BaseTool, tool
 from pydantic import BaseModel
 
@@ -224,9 +224,9 @@ class _HtmlArtifactMiddleware(AgentMiddleware):
         static only" reminder alive across turns without persisting it.
         """
 
-        base = request.system_prompt or ""
-        merged = f"{base}\n\n{_HTML_INSTRUCTIONS}" if base else _HTML_INSTRUCTIONS
-        request = request.override(system_message=SystemMessage(content=merged))
+        request = add_prompt_fragment(
+            request, block="tools", title="HTML artifact", text=_HTML_INSTRUCTIONS
+        )
         return await handler(request)
 
 

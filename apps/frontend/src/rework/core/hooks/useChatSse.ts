@@ -1196,8 +1196,6 @@ export function useChatSse(
       }
 
       console.debug(`[useChatSse][${sendId}] calling prepareExecution...`);
-      // Pass the session id so the control-plane can resolve and concatenate the
-      // session's attached chat-context prompts into `context_prompt_text`.
       let prep: ExecutionPreparation;
       let effectiveContext: RuntimeContext;
       let exchangeId: string;

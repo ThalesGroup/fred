@@ -65,6 +65,7 @@ from fred_runtime.runtime_support.trace_payloads import (
     model_request_char_sizes,
     serialize_model_output,
     serialize_model_request,
+    system_prompt_block_sizes,
     to_langfuse_usage,
 )
 
@@ -113,6 +114,10 @@ class _ModelInputCallback(LlmProgressCallback):
                     [message for message in final_messages if message.type == "system"]
                 )["chars_messages"]
                 sizes["chars_messages"] -= sizes["chars_system"]
+                # Final prompt: Deep adds its skills catalogue after this middleware.
+                sizes |= system_prompt_block_sizes(
+                    "\n\n".join(m.text for m in final_messages if m.type == "system")
+                )
                 for key, value in sizes.items():
                     self._span.set_attribute(key, value)
                 if self._captures_content:
@@ -176,7 +181,7 @@ class TracingKpiMiddleware(AgentMiddleware):
                     request.messages,
                     system_prompt=request.system_prompt,
                     tools=request.tools,
-                )
+                ) | system_prompt_block_sizes(request.system_prompt or "")
                 logger.info(
                     "event=llm_call_started llm_call_id=%s model=%s role=%s settings=%s sizes=%s",
                     observation.call_id,
