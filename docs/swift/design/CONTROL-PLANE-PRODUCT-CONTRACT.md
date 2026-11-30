@@ -5476,6 +5476,9 @@ owner, team, consent, and time filters remain supported. Keyset pages use the
 selected sort and conversation ID. A cursor records the anchor's revision without including a title. A
 missing or changed anchor returns `409 stale_trace_cursor`, and the catalog
 restarts from the first page with the current filter and selection.
+Catalog rows expose `has_active_consent` independently of effective `access`.
+The consent sort groups rows by active grants, including in the loopback
+profile where effective access can be local.
 
 The trace detail response includes the conversation's team name and signed
 uploaded image URL, agent instance ID, source template key, role and

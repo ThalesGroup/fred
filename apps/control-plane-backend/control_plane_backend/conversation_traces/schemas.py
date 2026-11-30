@@ -163,6 +163,7 @@ class ConversationTraceSummary(BaseModel):
     team_id: str
     team_name: str
     access: TraceContentAccess
+    has_active_consent: bool = False
     latest_started_at: datetime
     outcome: TraceOutcome
     failure_category: TraceFailureCategory | None = None

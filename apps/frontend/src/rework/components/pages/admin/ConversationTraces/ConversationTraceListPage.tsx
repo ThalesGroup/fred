@@ -29,6 +29,7 @@ import Select from "@shared/molecules/Select/Select";
 import TimeRangeSelector from "@shared/molecules/TimeRangeSelector/TimeRangeSelector";
 import { AnalyticsTeamSelector } from "../AnalyticsPage/AnalyticsScopeSelector";
 import { ANALYTICS_PRESETS } from "../AnalyticsPage/analyticsQuery";
+import { formatTraceDate } from "./traceDateTime";
 import {
   type ConversationTraceSummary,
   type TraceCatalogSort,
@@ -184,7 +185,6 @@ export default function ConversationTraceListPage() {
     const timer = window.setInterval(refreshCatalog, refreshInterval * 1000);
     return () => window.clearInterval(timer);
   }, [refreshCatalog, refreshInterval]);
-  const date = new Intl.DateTimeFormat(i18n.language, { dateStyle: "short", timeStyle: "medium" });
   const minutes = new Intl.NumberFormat(i18n.language, { style: "unit", unit: "minute", unitDisplay: "short" });
   const seconds = new Intl.NumberFormat(i18n.language, { style: "unit", unit: "second", unitDisplay: "short" });
   const visibleData = catalog.currentData ?? (refreshedView && catalog.isFetching ? catalog.data : undefined);
@@ -197,7 +197,7 @@ export default function ConversationTraceListPage() {
     user: t("user"),
     team: t("team"),
     outcome: t("outcomeLabel"),
-    consent: t("consentFilter"),
+    consent: t("catalogShared.column"),
     latest: t("latestTurn"),
   };
 
@@ -255,30 +255,35 @@ export default function ConversationTraceListPage() {
       size: "minmax(10rem, 1.2fr)",
       sortable: true,
       cellRenderer: (row) => (
-        <div className={styles.chips}>
-          {(row.outcomes?.length ? row.outcomes : [row.failure_category ?? row.outcome]).map((outcome) => (
-            <TraceOutcomeBadge key={outcome} outcome={outcome} />
-          ))}
+        <div className={styles.catalogMetadata}>
+          <div className={styles.chips}>
+            {(row.outcomes?.length ? row.outcomes : [row.failure_category ?? row.outcome]).map((outcome) => (
+              <TraceOutcomeBadge key={outcome} outcome={outcome} />
+            ))}
+          </div>
+          {row.availability !== "captured" && <small>{t(`evidence.${row.availability}`)}</small>}
         </div>
       ),
     },
     {
       label: sortLabels.consent,
-      size: "minmax(9rem, 1fr)",
+      size: "minmax(6rem, 0.55fr)",
       sortable: true,
-      cellRenderer: (row) => (
-        <div className={styles.catalogMetadata}>
-          <Chip label={t(`catalogAccess.${row.access}`)} tone={row.access === "masked" ? "default" : "tertiary"} />
-          {row.availability !== "captured" && <small>{t(`evidence.${row.availability}`)}</small>}
-        </div>
-      ),
+      cellRenderer: (row) =>
+        (row.has_active_consent ?? row.access === "shared") ? (
+          <span className={styles.catalogShared} title={t("catalogShared.yes")}>
+            <Icon type="check" accessibleName={t("catalogShared.yes")} />
+          </span>
+        ) : (
+          <span className={styles.visuallyHidden}>{t("catalogShared.no")}</span>
+        ),
     },
     {
       label: sortLabels.latest,
       size: "minmax(11rem, 1fr)",
       sortable: true,
       cellRenderer: (row) => (
-        <time dateTime={row.latest_started_at}>{date.format(new Date(row.latest_started_at))}</time>
+        <time dateTime={row.latest_started_at}>{formatTraceDate(new Date(row.latest_started_at), true)}</time>
       ),
     },
   ];
@@ -347,6 +352,7 @@ export default function ConversationTraceListPage() {
               value={period}
               onChange={(period) => changeFilters({ period })}
               presetKeys={ANALYTICS_PRESETS}
+              formatBoundary={formatTraceDate}
             />
           </div>
         </div>

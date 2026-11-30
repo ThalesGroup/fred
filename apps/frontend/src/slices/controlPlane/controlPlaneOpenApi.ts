@@ -7209,6 +7209,7 @@ export type ConversationTraceSummary = {
   team_id: string;
   team_name: string;
   access: TraceContentAccess;
+  has_active_consent?: boolean;
   latest_started_at: string;
   outcome: TraceOutcome;
   failure_category?: TraceFailureCategory | null;
