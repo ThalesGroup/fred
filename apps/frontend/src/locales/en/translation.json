@@ -1973,6 +1973,8 @@
             "incomplete": "Replay requires a complete recorded request body.",
             "paged": "Replay requires the full request in one page.",
             "manualSetup": "Edit the snippet to add any authentication, headers, or URL parameters your provider requires.",
+            "apimSetup": "Azure APIM detected. The Python script reads AZURE_APIM_SUBSCRIPTION_KEY and any required Microsoft Entra settings from .env.",
+            "urlSetup": "Part of the provider URL was omitted. Set FRED_REPLAY_URL to the complete URL in .env for Python, or in your shell for curl.",
             "unsupported": "Replay requires an HTTP or HTTPS endpoint and a readable UTF-8 request body."
           },
           "emptyBody": "Empty HTTP body.",

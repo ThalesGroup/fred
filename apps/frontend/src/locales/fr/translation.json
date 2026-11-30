@@ -1973,6 +1973,8 @@
             "incomplete": "La reproduction nécessite le corps complet de la requête enregistrée.",
             "paged": "La reproduction nécessite la requête complète sur une seule page.",
             "manualSetup": "Modifiez le script pour ajouter l'authentification, les en-têtes ou les paramètres d'URL requis par votre fournisseur.",
+            "apimSetup": "Azure APIM détecté. Le script Python lit AZURE_APIM_SUBSCRIPTION_KEY et les paramètres Microsoft Entra requis dans .env.",
+            "urlSetup": "Une partie de l'URL du fournisseur a été masquée. Renseignez l'URL complète dans FRED_REPLAY_URL, dans .env pour Python ou dans votre shell pour curl.",
             "unsupported": "La reproduction nécessite une URL HTTP ou HTTPS et un corps de requête lisible en UTF-8."
           },
           "emptyBody": "Corps HTTP vide.",

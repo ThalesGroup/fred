@@ -42,11 +42,13 @@ from fred_core.conversation_trace import (
     TRACE_HTTP_CHUNK_BYTES,
     TRACE_MAX_NORMALIZATION_REWRITES,
     EvidenceReference,
+    TraceApimKeyHeader,
     TraceHttpAttempt,
     TraceHttpBody,
     TraceHttpCompleteness,
     TraceHttpEvidence,
     TraceHttpFailureStage,
+    TraceHttpReplayAuth,
     TraceMaskedHttpEndpoint,
     TraceModelEvidence,
     TraceModelOutputState,
@@ -111,6 +113,11 @@ _REQUEST_HEADERS = frozenset(
 _REPLAY_TRANSPORT_HEADERS = _REQUEST_HEADERS.union(
     {"accept-encoding", "authorization", "connection", "host", "user-agent"}
 )
+_APIM_KEY_HEADERS: tuple[TraceApimKeyHeader, ...] = (
+    "Ocp-Apim-Subscription-Key",
+    "TrustNest-Apim-Subscription-Key",
+)
+_BEARER_TOKEN = re.compile(r"[A-Za-z0-9._~+/-]+=*\Z")
 _REQUEST_IDS = (
     "x-request-id",
     "apim-request-id",
@@ -135,24 +142,48 @@ def _headers(
     }
 
 
-def _has_replayable_bearer_headers(
+def _detect_replay_auth(
     headers: httpx.Headers | httpx2.Headers, authority: str
-) -> bool:
-    authorization = headers.get_list("authorization")
+) -> TraceHttpReplayAuth:
     hosts = headers.get_list("host")
-    return (
+    if len(hosts) != 1 or hosts[0].lower() != authority.lower():
+        return TraceHttpReplayAuth(scheme="unknown")
+    authorization = headers.get_list("authorization")
+    bearer = (
         len(authorization) == 1
         and authorization[0][:7].lower() == "bearer "
-        and len(hosts) == 1
-        and hosts[0].lower() == authority.lower()
-        and all(
-            len(headers.get(name, "")) <= TRACE_HEADER_VALUE_BYTES
-            for name in ("accept", "content-type")
-        )
-        and all(
-            name in _REPLAY_TRANSPORT_HEADERS or name.startswith("x-stainless-")
-            for name in headers.keys()
-        )
+        and _BEARER_TOKEN.fullmatch(authorization[0][7:].lstrip(" ")) is not None
+    )
+    apim = [header for header in _APIM_KEY_HEADERS if header in headers]
+    if apim:
+        if len(apim) == 1 and (bearer or not authorization):
+            key = headers.get_list(apim[0])
+            if (
+                len(key) == 1
+                and key[0].strip()
+                and _has_standard_replay_headers(headers, apim[0].lower())
+            ):
+                return TraceHttpReplayAuth(
+                    scheme="azure_apim",
+                    subscription_header=apim[0],
+                    requires_bearer=bearer,
+                )
+        return TraceHttpReplayAuth(scheme="unknown")
+    scheme = "bearer" if bearer and _has_standard_replay_headers(headers) else "unknown"
+    return TraceHttpReplayAuth(scheme=scheme)
+
+
+def _has_standard_replay_headers(
+    headers: httpx.Headers | httpx2.Headers, subscription_header: str | None = None
+) -> bool:
+    return all(
+        len(headers.get(name, "")) <= TRACE_HEADER_VALUE_BYTES
+        for name in ("accept", "content-type")
+    ) and all(
+        name in _REPLAY_TRANSPORT_HEADERS
+        or name == subscription_header
+        or name.startswith("x-stainless-")
+        for name in headers.keys()
     )
 
 
@@ -295,6 +326,8 @@ class RecordedHttpAttempt:
     request_headers: dict[str, str]
     tool_ref: str | None = None
     bearer_replay: bool = False
+    replay_auth: TraceHttpReplayAuth | None = None
+    replay_requires_url: bool = False
     sse: RecordedSseLane | None = None
     streams_sse: bool = False
     started: float = field(default_factory=monotonic)
@@ -632,13 +665,21 @@ class HttpTurnBuffer:
             path, query_separator, _ = url.raw_path.partition(b"?")
             authority = url.netloc.decode("ascii")
             target = f"{url.scheme}://{authority}{path.decode('ascii')}"
+            url_credentials = bool(url.username or url.password)
+            replay_auth = None
+            if tool_ref is None:
+                replay_auth = (
+                    TraceHttpReplayAuth(scheme="unknown")
+                    if url_credentials
+                    else _detect_replay_auth(request.headers, authority)
+                )
+            replay_requires_url = bool(
+                query_separator or url_credentials or len(target) >= 2048
+            )
             bearer_replay = (
-                tool_ref is None
-                and len(target) <= 2048
-                and not query_separator
-                and not url.username
-                and not url.password
-                and _has_replayable_bearer_headers(request.headers, authority)
+                replay_auth is not None
+                and replay_auth.scheme == "bearer"
+                and not replay_requires_url
             )
             attempt = RecordedHttpAttempt(
                 self,
@@ -651,6 +692,8 @@ class HttpTurnBuffer:
                 _headers(request.headers, _REQUEST_HEADERS),
                 tool_ref=tool_ref,
                 bearer_replay=bearer_replay,
+                replay_auth=replay_auth,
+                replay_requires_url=replay_requires_url,
             )
             if tool_ref is None:
                 attempt.sse = RecordedSseLane(
@@ -833,6 +876,8 @@ class _HttpManifest(BaseModel):
     method: str
     target: str
     bearer_replay: bool | None = None
+    replay_auth: TraceHttpReplayAuth | None = None
+    replay_requires_url: bool = False
     request_headers: dict[str, str]
     response_headers: dict[str, str]
     request: _BodyManifest
@@ -886,6 +931,8 @@ def _masked_provider_endpoint(
             (target.scheme, target.netloc, "" if path_masked else target.path, "", "")
         ),
         path_masked=path_masked,
+        replay_auth=manifest.replay_auth,
+        replay_requires_url=manifest.replay_requires_url or path_masked,
         bearer_replay=openai_path
         and manifest.bearer_replay is True
         and manifest.method == "POST"
@@ -1089,6 +1136,8 @@ class TraceHttpArtifactStore:
             method=attempt.method,
             target=attempt.target,
             bearer_replay=attempt.bearer_replay,
+            replay_auth=attempt.replay_auth,
+            replay_requires_url=attempt.replay_requires_url,
             request_headers=attempt.request_headers,
             response_headers=attempt.response_headers,
             request=request,
@@ -1150,6 +1199,8 @@ class TraceHttpArtifactStore:
             method=manifest.method,
             target=manifest.target,
             bearer_replay=manifest.bearer_replay,
+            replay_auth=manifest.replay_auth,
+            replay_requires_url=manifest.replay_requires_url,
             request_headers=manifest.request_headers,
             response_headers=manifest.response_headers,
             request_body=request,

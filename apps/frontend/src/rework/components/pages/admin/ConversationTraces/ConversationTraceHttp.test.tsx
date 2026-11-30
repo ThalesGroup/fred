@@ -183,6 +183,29 @@ it("copies the selected provider request in masked and shared views even when th
       }
     }
 
+    const apimAuth = {
+      scheme: "azure_apim",
+      subscription_header: "TrustNest-Apim-Subscription-Key",
+      requires_bearer: true,
+    } as const;
+    maskedEvidenceQuery.mockReturnValue({
+      currentData: {
+        ...maskedData,
+        http_endpoint: { ...maskedData.http_endpoint, bearer_replay: false, replay_auth: apimAuth, path_masked: true },
+      },
+    });
+    await render(1);
+    expect(host.textContent).toContain("replay.apimSetup");
+    expect(host.textContent).toContain("replay.urlSetup");
+    const apimPython = await copyReplay("python", 'AUTH_HEADER = "TrustNest-Apim-Subscription-Key"');
+    expect(apimPython).toContain('API_KEY_ENV = "AZURE_APIM_SUBSCRIPTION_KEY"');
+    expect(apimPython).toContain('urlsplit(require_env("FRED_REPLAY_URL"))');
+    expect(apimPython).toContain('read_env("AZURE_APIM_BEARER_TOKEN") or entra_access_token()');
+    const apimCurl = await copyReplay("curl", "TrustNest-Apim-Subscription-Key:");
+    expect(apimCurl).toContain("AZURE_APIM_BEARER_TOKEN");
+    expect(apimCurl).toContain("FRED_REPLAY_URL");
+    expect(apimCurl).toContain(exchange.target);
+
     await act(async () =>
       root.render(<TraceHttpAttemptEvidence sessionId="session" turn={turn} attempt={attempt} cutoffRank={1} />),
     );
@@ -219,6 +242,18 @@ it("copies the selected provider request in masked and shared views even when th
     }
     expect(host.querySelector('[role="alert"][data-severity="error"]')?.textContent).toContain("replay.copyFailed");
     expect(document.activeElement).toBe(copyButton());
+
+    httpEvidenceQuery.mockReturnValue({
+      currentData: {
+        ...exchange,
+        bearer_replay: false,
+        replay_auth: { scheme: "azure_apim", subscription_header: "Ocp-Apim-Subscription-Key" },
+      },
+    });
+    await render(2);
+    const apimKeyOnly = await copyReplay("python", 'AUTH_HEADER = "Ocp-Apim-Subscription-Key"');
+    expect(apimKeyOnly).toContain('API_KEY_ENV = "AZURE_APIM_SUBSCRIPTION_KEY"');
+    expect(apimKeyOnly).not.toContain("entra_access_token");
 
     httpEvidenceQuery.mockReturnValue({
       currentData: {

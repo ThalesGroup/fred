@@ -46,6 +46,7 @@ import { formatTraceJson } from "./formatTraceJson";
 import {
   formatTraceHttpReplay,
   prepareTraceHttpReplay,
+  traceReplayAuth,
   traceReplayFormats,
   type ReplayRequest,
 } from "./traceHttpReplay";
@@ -209,7 +210,9 @@ function HttpPayload({
         </div>
       </header>
       {replay?.status === "incomplete" && <p>{t("replay.incomplete")}</p>}
-      {replay?.status === "ready" && !replay.request.bearer && <p>{t("replay.manualSetup")}</p>}
+      {replay?.status === "ready" && replay.request.auth.scheme === "unknown" && <p>{t("replay.manualSetup")}</p>}
+      {replay?.status === "ready" && replay.request.auth.scheme === "azure_apim" && <p>{t("replay.apimSetup")}</p>}
+      {replay?.status === "ready" && replay.request.requiresUrl && <p>{t("replay.urlSetup")}</p>}
       {replay?.status === "unsupported" && <p>{t("replay.unsupported")}</p>}
       {!remoteTool && side === "request" && page && <p>{t("replay.paged")}</p>}
       {offset === 0 && Object.keys(headers).length > 0 && (
@@ -320,7 +323,8 @@ function HttpEvidence({
                     method: endpoint?.method ?? "POST",
                     headers: { "Content-Type": "application/json" },
                     body,
-                    bearer: endpoint?.bearer_replay === true,
+                    auth: traceReplayAuth(endpoint?.replay_auth, endpoint?.bearer_replay),
+                    requiresUrl: endpoint?.replay_requires_url || endpoint?.path_masked,
                   }}
                 />
               )

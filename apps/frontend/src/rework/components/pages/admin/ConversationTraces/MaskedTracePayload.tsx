@@ -13,7 +13,7 @@ import type {
 import styles from "./ConversationTraces.module.css";
 import TraceJson from "./TraceJson";
 import { TRACE_TRANSLATION_PREFIX } from "./traceControls";
-import { maskedTraceReplayBody } from "./traceHttpReplay";
+import { maskedTraceReplayBody, traceReplayAuth } from "./traceHttpReplay";
 
 export function MaskedTracePayload({
   label,
@@ -34,12 +34,13 @@ export function MaskedTracePayload({
   const documents = Object.entries(evidence.documents ?? {});
   if (!documents.length) return <p>{t("masking.unavailable")}</p>;
   const endpoint = request.kind === "http" ? (evidence.http_endpoint ?? undefined) : undefined;
+  const replayAuth = traceReplayAuth(endpoint?.replay_auth, endpoint?.bearer_replay);
   const replayGuidance =
     !endpoint || endpoint.path_masked
       ? "http.replay.maskedSetup"
-      : endpoint.bearer_replay
-        ? "http.replay.maskedValues"
-        : "http.replay.maskedAuthentication";
+      : replayAuth.scheme === "unknown"
+        ? "http.replay.maskedAuthentication"
+        : "http.replay.maskedValues";
 
   return (
     <div className={styles.httpContent}>
@@ -70,6 +71,8 @@ export function MaskedTracePayload({
               {action}
             </header>
             {action && <p>{t(replayGuidance)}</p>}
+            {action && replayAuth.scheme === "azure_apim" && <p>{t("http.replay.apimSetup")}</p>}
+            {action && (endpoint?.path_masked || endpoint?.replay_requires_url) && <p>{t("http.replay.urlSetup")}</p>}
             {action && replayBody && <p>{t("http.replay.maskedToolSchemas")}</p>}
             {document.unavailable ? (
               <p>{t("masking.unavailable")}</p>

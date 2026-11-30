@@ -838,27 +838,97 @@ async def test_transport_preserves_attempt_bytes_and_private_storage(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("query", "headers", "bearer_replay"),
+    (
+        "query",
+        "headers",
+        "bearer_replay",
+        "scheme",
+        "subscription_header",
+        "requires_bearer",
+    ),
     [
-        ("", {"Authorization": "Bearer fixture"}, True),
-        ("?api-version=fixture", {"Authorization": "Bearer fixture"}, False),
+        ("", {"Authorization": "Bearer fixture"}, True, "bearer", None, False),
         (
-            "",
+            "?api-version=fixture",
+            {"Authorization": "Bearer fixture"},
+            False,
+            "bearer",
+            None,
+            False,
+        ),
+        (
+            "?api-version=fixture",
             {
                 "Authorization": "Bearer fixture",
                 "TrustNest-Apim-Subscription-Key": "fixture",
             },
             False,
+            "azure_apim",
+            "TrustNest-Apim-Subscription-Key",
+            True,
         ),
-        ("", {"api-key": "fixture"}, False),
-        ("", {"Authorization": "Bearer fixture", "Host": "other.example"}, False),
+        (
+            "",
+            {"ocp-apim-subscription-key": "fixture"},
+            False,
+            "azure_apim",
+            "Ocp-Apim-Subscription-Key",
+            False,
+        ),
+        (
+            "",
+            {"Authorization": "Bearer fixture", "x-custom-routing": "fixture"},
+            False,
+            "unknown",
+            None,
+            False,
+        ),
+        (
+            "",
+            {"Authorization": "Bearer invalid fixture"},
+            False,
+            "unknown",
+            None,
+            False,
+        ),
+        (
+            "",
+            {"Authorization": "Bearer fixture", "Cookie": "fixture"},
+            False,
+            "unknown",
+            None,
+            False,
+        ),
+        ("", {"api-key": "fixture"}, False, "unknown", None, False),
+        (
+            "",
+            {"Authorization": "Bearer fixture", "Host": "other.example"},
+            False,
+            "unknown",
+            None,
+            False,
+        ),
+        (
+            "",
+            {
+                "Ocp-Apim-Subscription-Key": "fixture",
+                "TrustNest-Apim-Subscription-Key": "fixture",
+            },
+            False,
+            "unknown",
+            None,
+            False,
+        ),
     ],
 )
-async def test_http_evidence_records_bearer_replay_without_credentials(
+async def test_http_evidence_records_replay_auth_without_credentials(
     trace_storage: tuple[TraceHttpArtifactStore, TraceBlockWriter],
     query: str,
     headers: dict[str, str],
     bearer_replay: bool,
+    scheme: str,
+    subscription_header: str | None,
+    requires_bearer: bool,
 ):
     target = "https://provider.example/proxy%2Fprod/v1/chat/completions"
     request = httpx.Request("POST", target + query, headers=headers, json={})
@@ -874,6 +944,17 @@ async def test_http_evidence_records_bearer_replay_without_credentials(
     assert evidence.target == target
     assert evidence.bearer_replay is bearer_replay
     assert set(evidence.request_headers) == {"content-type", "content-length"}
+    assert evidence.replay_requires_url is bool(query)
+    assert evidence.replay_auth is not None
+    assert evidence.replay_auth.scheme == scheme
+    assert evidence.replay_auth.subscription_header == subscription_header
+    assert evidence.replay_auth.requires_bearer is requires_bearer
+    assert "fixture" not in evidence.model_dump_json()
+
+    masked = await store.read_maskable_http("session", attempt.ref, remote_tool=False)
+    assert masked.endpoint is not None
+    assert masked.endpoint.replay_auth == evidence.replay_auth
+    assert masked.endpoint.replay_requires_url  # The captured custom path is masked.
 
 
 @pytest.mark.asyncio

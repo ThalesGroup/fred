@@ -7606,11 +7606,18 @@ export type TraceMaskedDocument = {
   annotations?: TraceMaskedField[];
   unavailable?: boolean;
 };
+export type TraceHttpReplayAuth = {
+  scheme: "bearer" | "azure_apim" | "unknown";
+  subscription_header?: ("Ocp-Apim-Subscription-Key" | "TrustNest-Apim-Subscription-Key") | null;
+  requires_bearer?: boolean;
+};
 export type TraceMaskedHttpEndpoint = {
   method: string;
   target: string;
   path_masked?: boolean;
   bearer_replay?: boolean;
+  replay_auth?: TraceHttpReplayAuth | null;
+  replay_requires_url?: boolean;
 };
 export type TraceMaskedEvidence = {
   documents: {
@@ -7638,6 +7645,8 @@ export type TraceHttpEvidence = {
   method: string;
   target: string;
   bearer_replay?: boolean | null;
+  replay_auth?: TraceHttpReplayAuth | null;
+  replay_requires_url?: boolean;
   request_headers: {
     [key: string]: string;
   };

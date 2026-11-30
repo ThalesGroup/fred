@@ -6354,13 +6354,25 @@ same viewer stays mounted and keeps its folds. Escape returns to the inspector.
 The provider request panel's **Copy as** menu offers Python, curl, and curl
 for PowerShell when the complete UTF-8 request body fits on one page. A toast
 reports the clipboard result. The snippet uses the selected method, URL, and
-body, and prints the HTTP status and response body. Compatible bearer requests
-preconfigure the authentication header. For a manual Python snippet, set
-`AUTH_HEADER` and `API_KEY_ENV` to read the named key from the `.env` file
-next to the script, or set `API_KEY` directly. Preconfigured bearer snippets
-use `OPENAI_API_KEY` from that file in Python or the shell environment in
-curl. Captured credentials are excluded.
-Operators can add routing headers and query parameters to the snippet.
+body, and prints the HTTP status and response body. For Python, put the replay
+settings in a `.env` file in the same directory as the script:
+
+- Bearer replay uses `OPENAI_API_KEY`.
+- Azure APIM replay uses `AZURE_APIM_SUBSCRIPTION_KEY`. If the captured request
+  also used bearer authentication, Python uses `AZURE_APIM_BEARER_TOKEN` if
+  present. Otherwise it requests an Entra token using `AZURE_AD_TENANT_ID`,
+  `AZURE_AD_CLIENT_ID`, `AZURE_AD_CLIENT_SECRET`, and `AZURE_AD_CLIENT_SCOPE`.
+  The curl versions use shell variables and require a pre-acquired
+  `AZURE_APIM_BEARER_TOKEN` for this case.
+- When the URL is incomplete, use `FRED_REPLAY_URL` for the full endpoint,
+  including any required gateway path and query parameters. In Python,
+  `{model}` in the path is replaced with the request's model identifier so
+  a single deployment URL template can be reused across captures.
+- For an unknown scheme, set `AUTH_HEADER` and `API_KEY_ENV` to select the
+  header and named key, or set `API_KEY` directly after setting the header.
+
+Captured credentials are excluded. Existing captures can use their legacy
+bearer flag; APIM detection applies to new captures.
 The masked request panel offers the same formats using projected JSON and the
 model when it matches the recorded metadata. Snippets include the provider
 origin and any retained path. Operators replace required masked values.

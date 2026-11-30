@@ -5564,14 +5564,18 @@ bytes are visible as gaps. A decoded provider body keeps the original response
 headers and labels its stored representation explicitly. Older, uncompressed
 payloads become unavailable and follow normal diagnostic retention.
 
-The protected per-attempt response can include a bearer replay indicator
-based on the captured request's authentication and transport headers.
-Credentials are excluded from the evidence.
+The per-attempt response reports the captured replay authentication scheme
+when it is known: bearer or Azure APIM subscription key. For Azure APIM it
+identifies the recognized subscription header and whether the request also
+carried a bearer token. Credentials are excluded from the evidence.
+Older artifacts can use their legacy bearer replay indicator; other older
+artifacts need manual configuration. When capture omits URL credentials, a
+query string, or part of the target, the script requires a complete replay URL.
 
 The masked provider HTTP response can include `http_endpoint` with the
 captured method and provider origin. The response retains known provider paths
 and omits user information, query strings, fragments, and custom paths. It
-identifies when the original call supports bearer replay. The projected
+includes the same replay authentication metadata. The projected
 request preserves the model when it matches the recorded model identifier.
 Tool endpoints, headers, and arbitrary payload values remain protected by the
 existing projection.
