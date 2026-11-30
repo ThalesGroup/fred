@@ -5132,10 +5132,13 @@
         },
         "starterPrompts": {
           "title": "Starter prompts",
-          "add": "Ajouter un starter prompt",
-          "remove": "Supprimer ce starter prompt",
+          "add": "Ajouter",
+          "remove": "Supprimer",
           "itemLabel": "Starter prompt {{index}}",
-          "placeholder": "Ex. : Quel temps fera-t-il demain ?"
+          "placeholder": "Ex. : Quel temps fera-t-il demain ?",
+          "save": "Enregistrer",
+          "cancel": "Annuler",
+          "edit": "Modifier"
         }
       },
       "prompts": {

@@ -20,6 +20,13 @@
   gap: var(--spacing-xs);
 }
 
+.header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--spacing-s);
+}
+
 .title {
   color: var(--on-surface);
   font: var(--font-title-small);
@@ -37,18 +44,46 @@
 /* One starter prompt: the field and its delete action on a tinted card. */
 .card {
   display: flex;
-  align-items: flex-start;
-  gap: var(--spacing-2xs);
+  flex-direction: column;
+  gap: var(--spacing-xs);
   border-radius: var(--radius-ms);
   background: var(--surface-container);
   padding: var(--spacing-xs);
 }
 
-.field {
-  flex: 1;
-  min-width: 0;
+/* Read-only card body: the whole text opens the card for editing. */
+.view {
+  cursor: pointer;
+  border: none;
+  border-radius: var(--radius-s);
+  background: none;
+  padding: var(--spacing-2xs) var(--spacing-xs);
+  color: var(--on-surface);
+  font: var(--font-body-medium);
+  text-align: left;
+  overflow-wrap: anywhere;
 }
 
-.add {
-  align-self: flex-start;
+.view:hover:not(:disabled) {
+  background: var(--state-on-surface-hover);
+}
+
+.view:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.view:disabled {
+  cursor: not-allowed;
+}
+
+/* Action bar at the bottom of an open card. */
+.actions {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2xs);
+}
+
+.spacer {
+  flex: 1;
 }

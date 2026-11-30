@@ -5132,10 +5132,13 @@
         },
         "starterPrompts": {
           "title": "Starter prompts",
-          "add": "Add a starter prompt",
-          "remove": "Remove this starter prompt",
+          "add": "Add",
+          "remove": "Delete",
           "itemLabel": "Starter prompt {{index}}",
-          "placeholder": "E.g. What will the weather be like tomorrow?"
+          "placeholder": "E.g. What will the weather be like tomorrow?",
+          "save": "Save",
+          "cancel": "Cancel",
+          "edit": "Edit"
         }
       },
       "prompts": {

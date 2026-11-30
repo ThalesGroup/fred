@@ -2,9 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import Button from "@shared/atoms/Button/Button.tsx";
-import { DeleteIconButton } from "@shared/atoms/DeleteIconButton/DeleteIconButton";
 import TextInput from "@shared/atoms/TextInput/TextInput.tsx";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import styles from "./StarterPromptsField.module.css";
 
@@ -18,67 +17,133 @@ type StarterPromptsFieldProps = {
   disabled?: boolean;
 };
 
+/** Index of the open card; `value.length` is a new card not yet in `value`. */
+type Editing = { index: number; draft: string } | null;
+
+/**
+ * Cards are read-only until opened, one at a time. Enregistrer commits the
+ * card to the form; the agent itself is still saved by the form's own button.
+ */
 export function StarterPromptsField({ value, onChange, disabled }: StarterPromptsFieldProps) {
   const { t } = useTranslation();
-  const inputs = useRef<(HTMLInputElement | null)[]>([]);
-  const focusIndex = useRef<number | null>(null);
+  const [editing, setEditing] = useState<Editing>(null);
+  const root = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  // Where focus lands once a card closes: that card, or the add button when it is gone.
+  const focusAfterClose = useRef<number | "add" | null>(null);
+  const isNew = editing?.index === value.length;
+  const cardCount = value.length + (isNew ? 1 : 0);
 
-  // A new card takes focus so the author types right away.
+  const openIndex = editing?.index;
   useEffect(() => {
-    if (focusIndex.current === null) return;
-    inputs.current[focusIndex.current]?.focus();
-    focusIndex.current = null;
-  }, [value.length]);
+    if (openIndex !== undefined) {
+      input.current?.focus();
+      return;
+    }
+    const target = focusAfterClose.current;
+    focusAfterClose.current = null;
+    if (target === null) return;
+    const selector = target === "add" ? "[data-starter-add]" : `[data-starter-card="${target}"]`;
+    root.current?.querySelector<HTMLButtonElement>(selector)?.focus();
+  }, [openIndex]);
 
-  const update = (index: number, text: string) => onChange(value.map((item, i) => (i === index ? text : item)));
-  const remove = (index: number) => onChange(value.filter((_, i) => i !== index));
-  const add = () => {
-    focusIndex.current = value.length;
-    onChange([...value, ""]);
+  const close = (focus: number | "add") => {
+    focusAfterClose.current = focus;
+    setEditing(null);
+  };
+  const save = () => {
+    if (!editing) return;
+    const text = editing.draft.trim();
+    if (!text) return;
+    onChange(isNew ? [...value, text] : value.map((item, i) => (i === editing.index ? text : item)));
+    close(editing.index);
+  };
+  const cancel = () => editing && close(isNew ? "add" : editing.index);
+  const remove = () => {
+    if (!editing) return;
+    if (!isNew) onChange(value.filter((_, i) => i !== editing.index));
+    close("add");
   };
 
-  return (
-    <div className={styles.root}>
-      <span className={styles.title}>{t("rework.teams.formAgent.starterPrompts.title")}</span>
-      {value.length > 0 && (
-        <ul className={styles.list}>
-          {value.map((prompt, index) => (
-            <li key={index} className={styles.card}>
-              <div className={styles.field}>
-                <TextInput
-                  ref={(element) => {
-                    inputs.current[index] = element;
-                  }}
-                  aria-label={t("rework.teams.formAgent.starterPrompts.itemLabel", { index: index + 1 })}
-                  placeholder={t("rework.teams.formAgent.starterPrompts.placeholder")}
-                  value={prompt}
-                  maxLength={MAX_STARTER_PROMPT_CHARS}
-                  onChange={(event) => update(index, event.target.value)}
-                  disabled={disabled}
-                />
-              </div>
-              <DeleteIconButton
-                title={t("rework.teams.formAgent.starterPrompts.remove")}
-                aria-label={t("rework.teams.formAgent.starterPrompts.remove")}
-                onClick={() => remove(index)}
-                disabled={disabled}
-              />
-            </li>
-          ))}
-        </ul>
-      )}
-      {value.length < MAX_STARTER_PROMPTS && (
+  const renderEditor = (index: number) => (
+    <li key={index} className={styles.card}>
+      <TextInput
+        ref={input}
+        aria-label={t("rework.teams.formAgent.starterPrompts.itemLabel", { index: index + 1 })}
+        placeholder={t("rework.teams.formAgent.starterPrompts.placeholder")}
+        value={editing?.draft ?? ""}
+        maxLength={MAX_STARTER_PROMPT_CHARS}
+        onChange={(event) => setEditing({ index, draft: event.target.value })}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") {
+            event.preventDefault();
+            save();
+          } else if (event.key === "Escape") {
+            // The card closes, not the whole form dialog.
+            event.stopPropagation();
+            cancel();
+          }
+        }}
+        disabled={disabled}
+      />
+      <div className={styles.actions}>
+        <Button color="error" variant="text" size="small" onClick={remove} disabled={disabled}>
+          {t("rework.teams.formAgent.starterPrompts.remove")}
+        </Button>
+        <span className={styles.spacer} />
+        <Button color="primary" variant="outlined" size="small" onClick={cancel} disabled={disabled}>
+          {t("rework.teams.formAgent.starterPrompts.cancel")}
+        </Button>
         <Button
-          className={styles.add}
           color="primary"
-          variant="text"
+          variant="filled"
+          size="small"
+          onClick={save}
+          disabled={disabled || !editing?.draft.trim()}
+        >
+          {t("rework.teams.formAgent.starterPrompts.save")}
+        </Button>
+      </div>
+    </li>
+  );
+
+  return (
+    <div className={styles.root} ref={root}>
+      <div className={styles.header}>
+        <span className={styles.title}>{t("rework.teams.formAgent.starterPrompts.title")}</span>
+        <Button
+          data-starter-add
+          color="primary"
+          variant="filled"
           size="small"
           icon={{ category: "outlined", type: "add" }}
-          onClick={add}
-          disabled={disabled}
+          onClick={() => setEditing({ index: value.length, draft: "" })}
+          disabled={disabled || cardCount >= MAX_STARTER_PROMPTS}
         >
           {t("rework.teams.formAgent.starterPrompts.add")}
         </Button>
+      </div>
+      {cardCount > 0 && (
+        <ul className={styles.list}>
+          {value.map((prompt, index) =>
+            editing?.index === index ? (
+              renderEditor(index)
+            ) : (
+              <li key={index} className={styles.card}>
+                <button
+                  type="button"
+                  data-starter-card={index}
+                  className={styles.view}
+                  onClick={() => setEditing({ index, draft: prompt })}
+                  disabled={disabled}
+                >
+                  {prompt}
+                </button>
+              </li>
+            ),
+          )}
+          {isNew && renderEditor(value.length)}
+        </ul>
       )}
     </div>
   );

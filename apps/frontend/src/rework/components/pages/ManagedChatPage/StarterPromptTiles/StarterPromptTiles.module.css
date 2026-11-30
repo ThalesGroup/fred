@@ -14,14 +14,19 @@
  * limitations under the License.
  */
 
-/* Up to three equal tiles on one row; they stack when the column is narrow. */
+/* Up to three tiles on one row, each at most a third of the composer width. */
 .tiles {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  display: flex;
   gap: var(--spacing-xs);
   margin: var(--spacing-xs) 0 0;
   padding: 0;
   list-style: none;
+}
+
+.tiles > li {
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: calc((100% - 2 * var(--spacing-xs)) / 3);
 }
 
 .tile {

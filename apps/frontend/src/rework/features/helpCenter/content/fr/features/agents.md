@@ -53,8 +53,10 @@ jusqu'à **3 starter prompts** : les questions qu'un utilisateur posera
 probablement en premier à cet agent. Par exemple, pour un agent météo :
 « Quel temps fait-il aujourd'hui ? ».
 
-Cliquez sur **Ajouter un starter prompt** pour en créer un, puis écrivez-le
-(120 caractères au maximum). L'icône de corbeille le supprime.
+Cliquez sur **Ajouter**, en face du titre, écrivez le prompt (120 caractères
+au maximum) puis cliquez sur **Enregistrer**. Cliquez sur un starter prompt
+pour le modifier ou le **Supprimer**. Comme les autres réglages, ils ne sont
+conservés qu'une fois l'agent enregistré.
 
 Les starter prompts apparaissent sous la zone de saisie d'une nouvelle
 conversation avec l'agent. Un clic sur l'un d'eux recopie son texte dans la

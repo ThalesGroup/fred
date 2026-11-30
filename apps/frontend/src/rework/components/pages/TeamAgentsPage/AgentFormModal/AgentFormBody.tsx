@@ -33,7 +33,6 @@ import type {
   CapabilityCatalogEntry,
   FieldSpec as ManagedAgentFieldSpec,
 } from "../../../../../slices/runtime/runtimeOpenApi";
-import { relativeTime } from "@rework/features/tasks/taskLabels";
 import { reservedTagInPromptField } from "@rework/utils/promptValidation";
 import { TuningFieldRenderer } from "./TuningFieldRenderer.tsx";
 import { StarterPromptsField } from "./StarterPromptsField/StarterPromptsField.tsx";
@@ -627,24 +626,6 @@ export function AgentFormBody({
           </div>
         </>
       }
-
-      {mode === "edit" && editInstance?.created_by && (
-        <p className={styles.metadataFooter}>
-          {t("rework.teams.formAgent.createdBy", {
-            user: editInstance.created_by_name ?? t("rework.mcp.authorUnavailable"),
-          })}
-          {editInstance.created_at && ` · ${relativeTime(Date.parse(editInstance.created_at), t)}`}
-          {editInstance.updated_by && (
-            <>
-              {" — "}
-              {t("rework.teams.formAgent.updatedBy", {
-                user: editInstance.updated_by_name ?? t("rework.mcp.authorUnavailable"),
-              })}
-              {editInstance.updated_at && ` · ${relativeTime(Date.parse(editInstance.updated_at), t)}`}
-            </>
-          )}
-        </p>
-      )}
     </div>
   );
 }

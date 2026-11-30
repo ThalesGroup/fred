@@ -182,12 +182,6 @@
   gap: var(--spacing-m);
 }
 
-.metadataFooter {
-  margin: 0;
-  color: var(--on-surface-retreat);
-  font: var(--font-body-small);
-}
-
 .validationBanner {
   display: flex;
   align-items: center;

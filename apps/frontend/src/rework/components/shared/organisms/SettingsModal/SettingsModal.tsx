@@ -26,7 +26,7 @@ export interface SettingsModalProps {
    *  what `FullPageModal` points `aria-labelledby` at. */
   id: string;
   title: string;
-  subtitle?: string;
+  subtitle?: ReactNode;
   /** Right-aligned header block — where Cancel/Save live. */
   actions?: ReactNode;
   /** Left-aligned block below a rule, for an action set apart from the rest

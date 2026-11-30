@@ -25,8 +25,9 @@ vi.mock("../../../../../hooks/useFrontendProperties.ts", () => ({
   useFrontendProperties: () => ({ agentsNicknameSingular: "Agent" }),
 }));
 vi.mock("@shared/organisms/SettingsModal/SettingsModal.tsx", () => ({
-  default: ({ children, actions }: { children: ReactNode; actions: ReactNode }) => (
+  default: ({ children, actions, subtitle }: { children: ReactNode; actions: ReactNode; subtitle?: ReactNode }) => (
     <div>
+      <header>{subtitle}</header>
       {children}
       <footer>{actions}</footer>
     </div>
