@@ -16,14 +16,16 @@ export function StarterPromptTiles({ prompts, onPick, disabled }: StarterPromptT
   const { t } = useTranslation();
   if (!prompts?.length) return null;
   return (
-    <ul className={styles.tiles} aria-label={t("chatbot.starterPrompts.ariaLabel")}>
-      {prompts.map((prompt, index) => (
-        <li key={index}>
-          <button type="button" className={styles.tile} onClick={() => onPick(prompt)} disabled={disabled}>
-            {prompt}
-          </button>
-        </li>
-      ))}
-    </ul>
+    <div>
+      <ul className={styles.tiles} aria-label={t("chatbot.starterPrompts.ariaLabel")}>
+        {prompts.map((prompt, index) => (
+          <li key={index}>
+            <button type="button" className={styles.tile} onClick={() => onPick(prompt)} disabled={disabled}>
+              {prompt}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }

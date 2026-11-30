@@ -14,12 +14,15 @@
  * limitations under the License.
  */
 
-/* Up to three tiles on one row, each at most a third of the composer width. */
+/* Lines up with the composer above it (same width and gutters as the chat
+   page's conversation notice); each tile is at most a third of that width. */
 .tiles {
   display: flex;
   gap: var(--spacing-xs);
-  margin: var(--spacing-xs) 0 0;
+  margin: var(--spacing-xs) auto 0;
   padding: 0;
+  width: calc(100% - 2 * var(--spacing-m));
+  max-width: var(--composer-max-width);
   list-style: none;
 }
 
