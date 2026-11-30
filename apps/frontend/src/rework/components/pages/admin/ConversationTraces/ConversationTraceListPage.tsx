@@ -57,6 +57,7 @@ import {
 } from "./traceCatalogFilters";
 import styles from "./ConversationTraces.module.css";
 import ConversationTraceSettings from "./ConversationTraceSettings";
+import { MaskedConversationTitle } from "./MaskedConversationTitle";
 import { TraceDeleteButton } from "./TraceDeleteButton";
 import { TraceExportButton } from "./TraceExportButton";
 
@@ -234,7 +235,7 @@ export default function ConversationTraceListPage() {
           to={`${TRACE_LIST_PATH}/${encodeURIComponent(row.session_id)}`}
           state={inspectorOrigin}
         >
-          <strong>{row.title || t("maskedConversation")}</strong>
+          <strong>{row.title || <MaskedConversationTitle sessionId={row.session_id} />}</strong>
           <span>{row.agent_display_name}</span>
         </Link>
       ),
