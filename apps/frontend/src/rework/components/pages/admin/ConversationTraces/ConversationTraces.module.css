@@ -486,6 +486,7 @@
   display: grid;
   justify-items: start;
   gap: var(--spacing-3xs);
+  padding-block: var(--spacing-2xs);
   min-width: 0;
 }
 
