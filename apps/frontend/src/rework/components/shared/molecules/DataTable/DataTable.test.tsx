@@ -80,36 +80,53 @@ function footerButtons(): HTMLButtonElement[] {
 }
 
 describe("DataTable", () => {
-  it("resizes labeled columns by pointer without sorting or changing tables that do not opt in", () => {
+  it("moves only the shared boundary, clamps both neighbors and resets without sorting", () => {
     const onSortChange = vi.fn();
     const resizable = [
-      { label: "Name", size: "8rem", sortable: true, cellRenderer: () => "Document" },
+      { label: "Name", size: "2fr", sortable: true, cellRenderer: () => "Document" },
+      { label: "Size", size: "12rem" },
+      { label: "Date", size: "12rem" },
       { label: "", size: "5rem", cellRenderer: () => "Actions" },
     ];
     render(<DataTable columns={resizable} data={[{ id: 1 }]} resizableColumns onSortChange={onSortChange} />);
     const table = container.querySelector<HTMLElement>('[class*="datatable-container"]')!;
-    const handle = container.querySelector<HTMLElement>('[class*="column-resize-handle"]')!;
-    expect(container.querySelectorAll('[class*="column-resize-handle"]')).toHaveLength(1);
-    vi.spyOn(handle.parentElement!, "getBoundingClientRect").mockReturnValue({ width: 128 } as DOMRect);
-    act(() => {
-      handle.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerId: 1, clientX: 100 }));
-      handle.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, pointerId: 1, clientX: 180 }));
-      handle.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerId: 1, clientX: 180 }));
-    });
-    expect(table.style.getPropertyValue("--grid-layout")).toBe("208px 5rem");
+    const handles = container.querySelectorAll<HTMLElement>('[class*="column-resize-handle"]');
+    expect(handles).toHaveLength(2);
+    const handle = handles[1];
+    expect(handle.getAttribute("title")).toContain("dataTable.resizeColumn");
+    const cells = container.querySelector('[class*="datatable-header"]')!.children;
+    const initial = [400, 192, 192, 80];
+    for (let index = 0; index < cells.length; index++) {
+      vi.spyOn(cells[index], "getBoundingClientRect").mockImplementation(() => {
+        const weights = [...table.style.getPropertyValue("--grid-layout").matchAll(/minmax\(0, ([\d.]+)fr\)/g)];
+        return { width: weights[index] ? Number(weights[index][1]) : initial[index] } as DOMRect;
+      });
+    }
+    const layout = () => table.style.getPropertyValue("--grid-layout");
+    const drag = (delta: number) => {
+      act(() => {
+        handle.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerId: 1, clientX: 100 }));
+      });
+      expect(handle.hasAttribute("data-dragging")).toBe(true);
+      act(() => {
+        handle.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, pointerId: 1, clientX: 100 + delta }));
+        handle.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerId: 1 }));
+      });
+      expect(handle.hasAttribute("data-dragging")).toBe(false);
+    };
+    drag(80);
+    expect(layout()).toBe("minmax(0, 400fr) minmax(0, 272fr) minmax(0, 112fr) 5rem");
+    drag(1000);
+    expect(layout()).toBe("minmax(0, 400fr) minmax(0, 288fr) minmax(0, 96fr) 5rem");
+    drag(-1000);
+    expect(layout()).toBe("minmax(0, 400fr) minmax(0, 96fr) minmax(0, 288fr) 5rem");
+    act(() => handle.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })));
+    expect(layout()).toBe("minmax(0, 400fr) minmax(0, 192fr) minmax(0, 192fr) 5rem");
+    act(() => handle.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "ArrowRight" })));
+    expect(layout()).toBe("minmax(0, 400fr) minmax(0, 208fr) minmax(0, 176fr) 5rem");
+    act(() => handle.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "Enter" })));
+    expect(layout()).toBe("minmax(0, 400fr) minmax(0, 192fr) minmax(0, 192fr) 5rem");
     expect(onSortChange).not.toHaveBeenCalled();
-    act(() => {
-      handle.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerId: 2, clientX: 100 }));
-      handle.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, pointerId: 2, clientX: -1000 }));
-      handle.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerId: 2 }));
-    });
-    expect(table.style.getPropertyValue("--grid-layout")).toBe("96px 5rem");
-    act(() => {
-      handle.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerId: 3, clientX: 100 }));
-      handle.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, pointerId: 3, clientX: 2000 }));
-      handle.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerId: 3 }));
-    });
-    expect(table.style.getPropertyValue("--grid-layout")).toBe("960px 5rem");
     act(() => root.render(<DataTable columns={resizable} data={[{ id: 1 }]} />));
     expect(container.querySelector('[class*="column-resize-handle"]')).toBeNull();
   });

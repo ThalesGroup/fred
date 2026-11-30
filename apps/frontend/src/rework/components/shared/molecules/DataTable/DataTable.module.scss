@@ -153,31 +153,43 @@
 .datatable-header .datatable-cell[data-resizable] {
   position: relative;
   padding-right: calc(var(--spacing-s) + 8px);
+  overflow: visible;
 }
 
 .column-resize-handle {
   position: absolute;
   top: 0;
-  right: 0;
+  right: -8px;
   bottom: 0;
+  z-index: 1;
   cursor: col-resize;
-  width: 12px;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  width: 16px;
   touch-action: none;
 
   &::after {
     position: absolute;
-    top: 25%;
-    bottom: 25%;
-    left: 5px;
+    top: 32%;
+    bottom: 32%;
+    left: 6.5px;
+    border-radius: 2px;
     background: var(--outline-variant);
-    width: 1px;
+    width: 3px;
     content: "";
   }
 
   &:hover::after,
-  &:active::after {
+  &[data-dragging]::after,
+  &:focus-visible::after {
     background: var(--primary);
-    width: 2px;
+    width: 3px;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: -2px;
   }
 }
 
