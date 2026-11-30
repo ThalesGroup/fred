@@ -26,16 +26,16 @@ from knowledge_flow_backend.core.processors.input.common.image_describer import 
     IMAGE_DESCRIPTION_UNAVAILABLE,
     VISION_ATTACHMENT_PROMPT_V1,
 )
-from knowledge_flow_backend.core.processors.input.fast_text_processor.fast_lite_image_processor import (
+from knowledge_flow_backend.core.processors.input.common.image_description_service import (
     DESCRIPTION_LIMITS,
     DESCRIPTION_MAX_CHARS,
     DESCRIPTION_TRUNCATED,
     NO_DESCRIPTION,
     VISION_MAX_EDGE_PX,
-    FastLiteImageProcessor,
 )
+from knowledge_flow_backend.core.processors.input.fast_text_processor.fast_lite_image_processor import FastLiteImageProcessor
 
-_MODULE = "knowledge_flow_backend.core.processors.input.fast_text_processor.fast_lite_image_processor"
+_MODULE = "knowledge_flow_backend.core.processors.input.common.image_description_service"
 _ONE_PIXEL_PNG = (
     b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
     b"\x08\x06\x00\x00\x00\x1f\x15\xc4\x89\x00\x00\x00\rIDATx\x9cc`\x00\x01"
@@ -117,7 +117,7 @@ def test_failed_vision_says_content_unknown_in_one_log_line(tmp_path: Path, monk
 
     assert text.endswith(NO_DESCRIPTION)
     assert "Vision summary:" not in text and DESCRIPTION_LIMITS not in text
-    assert [record.getMessage() for record in caplog.records] == ["[FAST TEXT][IMAGE] No visual description for chart.png: the vision model gave none"]
+    assert [record.getMessage() for record in caplog.records] == ["[IMAGE] No visual description for chart.png: the vision model gave none"]
 
 
 @pytest.mark.parametrize(
@@ -126,7 +126,7 @@ def test_failed_vision_says_content_unknown_in_one_log_line(tmp_path: Path, monk
         ("photo.jpg", _image_bytes((4000, 2000), "JPEG"), (VISION_MAX_EDGE_PX, VISION_MAX_EDGE_PX // 2), "RGB"),
         ("icon.png", _image_bytes((40, 30), "PNG", "RGBA"), (40, 30), "RGBA"),  # never upscaled
         ("capture.webp", _image_bytes((200, 100), "WEBP"), (200, 100), "RGB"),
-        ("render.png", _image_bytes((VISION_MAX_EDGE_PX + 2, 400), "PNG"), (VISION_MAX_EDGE_PX + 2, 400), "RGB"),  # not resampled
+        ("render.png", _image_bytes((VISION_MAX_EDGE_PX + 2, 400), "PNG"), (VISION_MAX_EDGE_PX, 400 * VISION_MAX_EDGE_PX // (VISION_MAX_EDGE_PX + 2)), "RGB"),
         # EXIF orientation survives the early downscale, large or small.
         ("large.jpg", _image_bytes((3200, 1600), "JPEG", exif_orientation=6), (VISION_MAX_EDGE_PX // 2, VISION_MAX_EDGE_PX), "RGB"),
         ("small.jpg", _image_bytes((200, 100), "JPEG", exif_orientation=6), (100, 200), "RGB"),

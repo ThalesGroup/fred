@@ -145,7 +145,6 @@ _MAX_LENGTH_CHARS = 64
 _UNIT_PX = {"": 1.0, "px": 1.0, "pt": 4 / 3, "pc": 16.0, "mm": 96 / 25.4, "cm": 96 / 2.54, "in": 96.0}
 # Each render is a LibreOffice process (~220 MB) plus a PDFium child: bound them per process.
 _RENDER_SLOTS = threading.BoundedSemaphore(2)
-# Renders run in the shared default executor: never wait there for long.
 _RENDER_SLOT_TIMEOUT_S = 30
 _MAX_RENDER_BYTES = 5 * 1024 * 1024
 _MAX_RENDER_ELEMENTS = 50_000
@@ -255,13 +254,13 @@ def svg_png_data_url(file_path: Path) -> str | None:
             raise _TooComplex
         markup = _self_contained(file_path.read_text(encoding="utf-8", errors="replace"))
     except _TooComplex:
-        logger.info("[FAST TEXT][IMAGE] SVG not rendered for %s: above %d bytes or %d elements", file_path.name, _MAX_RENDER_BYTES, _MAX_RENDER_ELEMENTS)
+        logger.info("[IMAGE] SVG not rendered for %s: above %d bytes or %d elements", file_path.name, _MAX_RENDER_BYTES, _MAX_RENDER_ELEMENTS)
         return None
     except Exception as exc:  # hostile or exotic markup (deep nesting, entities) must not fail the ingest
-        logger.warning("[FAST TEXT][IMAGE] SVG not rendered for %s: %s", file_path.name, type(exc).__name__)
+        logger.warning("[IMAGE] SVG not rendered for %s: %s", file_path.name, type(exc).__name__)
         return None
     if not _RENDER_SLOTS.acquire(timeout=_RENDER_SLOT_TIMEOUT_S):
-        logger.warning("[FAST TEXT][IMAGE] SVG not rendered for %s: no render slot after %ss", file_path.name, _RENDER_SLOT_TIMEOUT_S)
+        logger.warning("[IMAGE] SVG not rendered for %s: no render slot after %ss", file_path.name, _RENDER_SLOT_TIMEOUT_S)
         return None
     try:
         with tempfile.TemporaryDirectory(prefix="svg-render-") as tmp:
@@ -271,13 +270,13 @@ def svg_png_data_url(file_path: Path) -> str | None:
             pages = render_pdf_pages_to_png(pdf, [1], Path(tmp) / "png") if pdf else {}
             png = pages[1].read_bytes() if 1 in pages else None
         if png is None:
-            logger.warning("[FAST TEXT][IMAGE] SVG rendering failed for %s", file_path.name)
+            logger.warning("[IMAGE] SVG rendering failed for %s", file_path.name)
             return None
         if not _informative_png(png):
-            logger.info("[FAST TEXT][IMAGE] SVG render of %s is blank or tiny: not described", file_path.name)
+            logger.info("[IMAGE] SVG render of %s is blank or tiny: not described", file_path.name)
             return None
     except Exception as exc:  # renderer or PNG errors must not fail the ingest
-        logger.warning("[FAST TEXT][IMAGE] SVG not rendered for %s: %s", file_path.name, type(exc).__name__)
+        logger.warning("[IMAGE] SVG not rendered for %s: %s", file_path.name, type(exc).__name__)
         return None
     finally:
         _RENDER_SLOTS.release()

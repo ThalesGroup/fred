@@ -12,7 +12,14 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import threading
+from pathlib import Path
+
+import pytest
+
+from knowledge_flow_backend.core.processors.input.fast_text_processor.base_fast_text_processor import FastTextOptions, FastTextResult
 from knowledge_flow_backend.core.processors.input.fast_text_processor.fast_lite_doc_processor import FastLiteDocProcessor
+from knowledge_flow_backend.core.processors.input.fast_text_processor.fast_lite_image_processor import FastLiteImageProcessor
 from knowledge_flow_backend.core.processors.input.fast_text_processor.fast_lite_odt_processor import FastLiteOdtProcessor
 from knowledge_flow_backend.core.processors.input.fast_text_processor.fast_lite_ppt_processor import FastLitePptProcessor
 from knowledge_flow_backend.features.ingestion.ingestion_controller import IngestionController
@@ -57,3 +64,21 @@ def test_fast_ingest_default_registry_maps_legacy_office_formats() -> None:
     assert registry[".doc"] is FastLiteDocProcessor
     assert registry[".ppt"] is FastLitePptProcessor
     assert registry[".odt"] is FastLiteOdtProcessor
+
+
+@pytest.mark.asyncio
+async def test_svg_fast_extraction_uses_dedicated_workers(monkeypatch) -> None:
+    controller = object.__new__(IngestionController)
+    processor = FastLiteImageProcessor()
+    worker_names: list[str] = []
+
+    def extract(file_path: Path, options: FastTextOptions | None = None) -> FastTextResult:
+        worker_names.append(threading.current_thread().name)
+        return FastTextResult(document_name=file_path.name, page_count=1, total_chars=0, truncated=False, text="", extras={})
+
+    monkeypatch.setattr(controller, "_get_fast_text_processor", lambda _filename: processor)
+    monkeypatch.setattr(processor, "extract", extract)
+
+    await controller._extract_fast_text("diagram.svg", Path("diagram.svg"), FastTextOptions())
+
+    assert len(worker_names) == 1 and worker_names[0].startswith("svg-fast")

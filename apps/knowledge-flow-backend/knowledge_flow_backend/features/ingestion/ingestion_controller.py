@@ -22,7 +22,9 @@ import shutil
 import tempfile
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from enum import Enum
+from functools import partial
 from typing import Dict, List, Literal, Optional, Type
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Query, UploadFile
@@ -120,6 +122,7 @@ from knowledge_flow_backend.features.tabular.artifacts import FAST_INGEST_SOURCE
 from knowledge_flow_backend.features.tag.synchronized import refuse_if_synchronized_by_id
 
 logger = logging.getLogger(__name__)
+_SVG_FAST_EXECUTOR = ThreadPoolExecutor(max_workers=2, thread_name_prefix="svg-fast")
 
 
 async def _authorize_fast_ingest_delete(rebac: RebacEngine, user: KeycloakUser, document_uid: str, vector_store: BaseVectorStore) -> bool:
@@ -602,6 +605,14 @@ class IngestionController:
         if class_path not in self._fast_text_instances:
             self._fast_text_instances[class_path] = processor_class()
         return self._fast_text_instances[class_path]
+
+    async def _extract_fast_text(self, filename: str, raw_path: pathlib.Path, options: FastTextOptions) -> FastTextResult:
+        processor = self._get_fast_text_processor(filename)
+        if pathlib.Path(filename).suffix.lower() == ".svg" and isinstance(processor, FastLiteImageProcessor):
+            # Keep SVG render waits out of the shared executor used by other uploads.
+            loop = asyncio.get_running_loop()
+            return await loop.run_in_executor(_SVG_FAST_EXECUTOR, partial(processor.extract, raw_path, options=options))
+        return await asyncio.to_thread(processor.extract, raw_path, options=options)
 
     def _preload_uploaded_files(self, files: List[UploadFile]) -> list[tuple[str, pathlib.Path]]:
         preloaded_files: list[tuple[str, pathlib.Path]] = []
@@ -1494,7 +1505,7 @@ class IngestionController:
             # Extract
             try:
                 logger.debug("[FAST TEXT] Extracting text for %s with options %s", filename, opts)
-                result = await asyncio.to_thread(self._get_fast_text_processor(filename).extract, raw_path, options=opts)
+                result = await self._extract_fast_text(filename, raw_path, opts)
                 logger.info(
                     "[FAST TEXT] user=%s file=%s format=%s chars=%s pages=%s  truncated=%s",
                     user.uid,
@@ -1640,7 +1651,7 @@ class IngestionController:
                 # Extract fast text
                 result: FastTextResult
                 try:
-                    result = await asyncio.to_thread(self._get_fast_text_processor(filename).extract, raw_path, options=opts)
+                    result = await self._extract_fast_text(filename, raw_path, opts)
                     logger.info(
                         "[FAST TEXT][INGEST] user=%s file=%s chars=%s pages=%s truncated=%s",
                         user.uid,

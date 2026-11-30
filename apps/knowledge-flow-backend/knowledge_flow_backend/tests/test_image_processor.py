@@ -119,7 +119,7 @@ def test_extract_file_metadata(image_processor):
 def test_convert_file_to_markdown(image_processor, monkeypatch):
     """Test markdown conversion for image files (no vision model: filename fallback)"""
     monkeypatch.setattr(
-        "knowledge_flow_backend.core.processors.input.image_processor.image_processor.get_configuration",
+        "knowledge_flow_backend.core.processors.input.common.image_description_service.get_configuration",
         lambda: SimpleNamespace(vision_model=None),
     )
     # Create a test image file named "Nvidia.png"
@@ -154,10 +154,10 @@ def test_convert_file_to_markdown(image_processor, monkeypatch):
 
         # Verify markdown content
         assert "# Nvidia" in content
-        assert "Type**: Image Logo/Icon" in content
+        assert "Type**: Image" in content
         assert "Format**: png" in content
         assert "Filename**: Nvidia.png" in content
-        assert 'Search for "Nvidia"' in content
+        assert "No visual description is available" in content
 
     finally:
         # Cleanup

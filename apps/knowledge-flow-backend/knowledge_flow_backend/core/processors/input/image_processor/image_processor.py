@@ -12,24 +12,19 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-import base64
 import logging
-import mimetypes
-import threading
 from pathlib import Path
 
-from knowledge_flow_backend.application_context import get_configuration
-from knowledge_flow_backend.core.processors.input.common.base_image_describer import BaseImageDescriber
 from knowledge_flow_backend.core.processors.input.common.base_input_processor import BaseMarkdownProcessor
-from knowledge_flow_backend.core.processors.input.common.image_describer import (
-    IMAGE_DESCRIPTION_UNAVAILABLE,
-    build_image_describer,
+from knowledge_flow_backend.core.processors.input.common.image_description_service import (
+    DESCRIPTION_LIMITS,
+    NO_DESCRIPTION,
+    SUPPORTED_IMAGE_EXTENSIONS,
+    ImageDescriptionService,
 )
+from knowledge_flow_backend.core.processors.input.common.svg_summary import svg_facts
 
 logger = logging.getLogger(__name__)
-
-# Supported image extensions
-SUPPORTED_IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".gif", ".bmp", ".svg", ".webp", ".ico"}
 
 
 class ImageProcessor(BaseMarkdownProcessor):
@@ -38,42 +33,15 @@ class ImageProcessor(BaseMarkdownProcessor):
 
     The generated markdown always contains the filename-based title so the image
     stays retrievable by name. When a vision model is configured, a vision
-    description is appended so the image content itself becomes searchable. Unlike
-    the chat path (FastLiteImageProcessor), it uses the retrieval prompt, sends the
-    file as is (no SVG rendering, no downscaling) and adds no limits note.
+    description is appended so the image content itself becomes searchable. The
+    shared image service prepares the same bounded input for the vision model.
     """
 
     description = "Processes image files into searchable markdown, with a vision description when a vision model is configured."
 
     def __init__(self) -> None:
         super().__init__()
-        # Same reasoning as PdfMarkdownProcessor: this instance is a shared
-        # singleton (application_context.get_input_processor_instance) called from
-        # concurrent Temporal activity threads, and build_image_describer builds a
-        # real provider client — so build it once and reuse it.
-        self._image_describer: BaseImageDescriber | None = None
-        self._image_describer_lock = threading.Lock()
-        self._warned_missing_vision_model = False
-
-    def _resolve_image_describer(self) -> BaseImageDescriber | None:
-        if self._image_describer is not None:
-            return self._image_describer
-        vision_model = get_configuration().vision_model
-        if not vision_model:
-            if not self._warned_missing_vision_model:
-                logger.info("[PROCESSOR][IMAGE] Vision model missing; markdown keeps filename-based content only.")
-                self._warned_missing_vision_model = True
-            return None
-        with self._image_describer_lock:
-            if self._image_describer is None:
-                self._image_describer = build_image_describer(vision_model)
-        return self._image_describer
-
-    @staticmethod
-    def _to_data_url(file_path: Path) -> str:
-        mime = mimetypes.guess_type(file_path.name)[0] or "image/png"
-        encoded = base64.b64encode(file_path.read_bytes()).decode("utf-8")
-        return f"data:{mime};base64,{encoded}"
+        self._image_description = ImageDescriptionService()
 
     def check_file_validity(self, file_path: Path) -> bool:
         """Check if the file is a valid image format."""
@@ -116,28 +84,27 @@ class ImageProcessor(BaseMarkdownProcessor):
 
     def convert_file_to_markdown(self, file_path: Path, output_dir: Path, document_uid: str | None) -> dict:
         """
-        Generate a markdown file with the image title, metadata and — when a
-        vision model is configured — a vision description of the image content.
+        Generate markdown with image metadata and an available vision description.
         """
         output_dir.mkdir(parents=True, exist_ok=True)
         md_path = output_dir / "output.md"
         image_title = file_path.stem
 
-        # Create markdown content with the title as searchable text
+        # Keep corpus metadata alongside the shared visual description.
         markdown_content = f"""# {image_title}
 
-**Type**: Image Logo/Icon
+**Type**: Image
 **Format**: {file_path.suffix.lower().lstrip(".")}
 **Filename**: {file_path.name}
 
-This is an image asset that can be used in templates. Search for "{image_title}" to find this image.
 """
-
-        describer = self._resolve_image_describer()
-        if describer is not None:
-            description = describer.describe(self._to_data_url(file_path)).strip()
-            if description and description != IMAGE_DESCRIPTION_UNAVAILABLE:
-                markdown_content += f"\n## Vision summary\n\n{description}\n"
+        if file_path.suffix.lower() == ".svg":
+            markdown_content += f"\n## SVG markup facts (exact)\n\n{svg_facts(file_path)}\n"
+        description = self._image_description.describe(file_path)
+        if description:
+            markdown_content += f"\n{DESCRIPTION_LIMITS}\n\n## Vision summary\n\n{description}\n"
+        else:
+            markdown_content += f"\n{NO_DESCRIPTION}\n"
 
         with open(md_path, "w", encoding="utf-8") as f:
             f.write(markdown_content)

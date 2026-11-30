@@ -24,8 +24,8 @@ import pytest
 from defusedxml import ElementTree
 from PIL import Image
 
-from knowledge_flow_backend.core.processors.input.fast_text_processor import svg_summary
-from knowledge_flow_backend.core.processors.input.fast_text_processor.svg_summary import _self_contained, svg_facts, svg_png_data_url
+from knowledge_flow_backend.core.processors.input.common import svg_summary
+from knowledge_flow_backend.core.processors.input.common.svg_summary import _self_contained, svg_facts, svg_png_data_url
 
 NS = 'xmlns="http://www.w3.org/2000/svg"'
 PLAN_SVG = f"""<svg {NS} viewBox="0 0 200 100" width="200" height="100">
@@ -210,7 +210,9 @@ def test_renders_are_bounded_per_process_and_never_wait_long(tmp_path: Path, mon
     monkeypatch.setattr(svg_summary, "_RENDER_SLOT_TIMEOUT_S", 0.05)
 
     svg_summary._RENDER_SLOTS.acquire()
+    started = time.monotonic()
     assert svg_png_data_url(path) is None and seen == []
+    assert time.monotonic() - started < 0.2
     svg_summary._RENDER_SLOTS.release()
     assert svg_png_data_url(path) is not None
 
