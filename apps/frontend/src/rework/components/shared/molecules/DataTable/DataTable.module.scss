@@ -150,6 +150,49 @@
   user-select: text;
 }
 
+.datatable-header .datatable-cell[data-resizable] {
+  position: relative;
+  padding-right: calc(var(--spacing-s) + 8px);
+  overflow: visible;
+}
+
+.column-resize-handle {
+  position: absolute;
+  top: 0;
+  right: -8px;
+  bottom: 0;
+  z-index: 1;
+  cursor: col-resize;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  width: 16px;
+  touch-action: none;
+
+  &::after {
+    position: absolute;
+    top: 32%;
+    bottom: 32%;
+    left: 6.5px;
+    border-radius: 2px;
+    background: var(--outline-variant);
+    width: 3px;
+    content: "";
+  }
+
+  &:hover::after,
+  &[data-dragging]::after,
+  &:focus-visible::after {
+    background: var(--primary);
+    width: 3px;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: -2px;
+  }
+}
+
 /* The selection checkbox owns its own narrow track — center it there rather
  * than letting it inherit the row's left-aligned text padding. Left padding
  * gives every row a consistent inset from the table's own edge. */

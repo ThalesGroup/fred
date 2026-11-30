@@ -54,6 +54,7 @@ export interface ServerPagination {
 export interface DataTableLabels {
   selectAllOnPage: string;
   selectRow: string;
+  resizeColumn: (column: string) => string;
   pagination?: Partial<TablePaginationLabels>;
 }
 
@@ -95,6 +96,8 @@ export interface DataTableProps<T> {
   selectable?: boolean;
   /** Opt in to file-explorer selection: a plain row click selects only that row. */
   rowSelectionMode?: "toggle" | "replace";
+  /** In replace mode, Shift-click selects a range within the current page. */
+  rangeSelection?: boolean;
   selectedKeys?: ReadonlySet<string | number>;
   onSelectionChange?: (keys: ReadonlySet<string | number>) => void;
   /** Replaces the header checkbox's page-scoped behaviour, e.g. to select every
@@ -122,6 +125,8 @@ export interface DataTableProps<T> {
    *  default, and pressing one column's header would visibly move the sort to
    *  another column. Pass `false` there. */
   sortClearable?: boolean;
+  /** Enables drag and keyboard resize controls on labeled column headers. */
+  resizableColumns?: boolean;
 }
 
 export interface DataTableColumn<T> {
@@ -180,6 +185,7 @@ export default function DataTable<T>({
   rowClassName,
   selectable = false,
   rowSelectionMode = "toggle",
+  rangeSelection = false,
   selectedKeys,
   onSelectionChange,
   headerSelection,
@@ -189,6 +195,7 @@ export default function DataTable<T>({
   sortState: controlledSortState,
   onSortChange,
   sortClearable = true,
+  resizableColumns = false,
 }: DataTableProps<T>) {
   const paginationEnabled = pageSize !== undefined || serverPagination !== undefined;
   const [page, setPage] = useState(0);
@@ -196,6 +203,16 @@ export default function DataTable<T>({
   const effectiveRowsPerPage = serverPagination ? serverPagination.limit : rowsPerPage;
   const [uncontrolledSortState, setUncontrolledSortState] = useState<SortState | null>(null);
   const pointerDown = useRef<{ target: Node; x: number; y: number; dragged: boolean } | null>(null);
+  const [columnWidths, setColumnWidths] = useState<Record<number, number>>({});
+  const [resizingColumn, setResizingColumn] = useState<number | null>(null);
+  const initialWidths = useRef<Record<number, number> | null>(null);
+  const resizeStart = useRef<{
+    index: number;
+    pointerId: number;
+    x: number;
+    widths: Record<number, number>;
+  } | null>(null);
+  const selectionAnchor = useRef<{ key: string | number; page: number } | null>(null);
   const sortIsControlled = onSortChange !== undefined;
   const sortState = sortIsControlled ? (controlledSortState ?? null) : uncontrolledSortState;
 
@@ -271,6 +288,12 @@ export default function DataTable<T>({
   };
 
   const pageKeys = selectable && rowKey ? pageData.map((row) => rowKey(row)) : [];
+  useEffect(() => {
+    selectionAnchor.current = null;
+  }, [currentPage]);
+  useEffect(() => {
+    if (selectedKeys?.size === 0) selectionAnchor.current = null;
+  }, [selectedKeys]);
   const selectedOnPageCount = pageKeys.filter((key) => selectedKeys?.has(key)).length;
   const allOnPageSelected = pageKeys.length > 0 && selectedOnPageCount === pageKeys.length;
   const someOnPageSelected = selectedOnPageCount > 0 && !allOnPageSelected;
@@ -281,6 +304,17 @@ export default function DataTable<T>({
     if (next.has(key)) next.delete(key);
     else next.add(key);
     onSelectionChange(next);
+    selectionAnchor.current = { key, page: currentPage };
+  };
+
+  const selectRange = (key: string | number): boolean => {
+    if (!rangeSelection || rowSelectionMode !== "replace" || !onSelectionChange) return false;
+    const anchor = selectionAnchor.current;
+    const start = anchor?.page === currentPage ? pageKeys.indexOf(anchor.key) : -1;
+    const end = pageKeys.indexOf(key);
+    if (start < 0 || end < 0) return false;
+    onSelectionChange(new Set(pageKeys.slice(Math.min(start, end), Math.max(start, end) + 1)));
+    return true;
   };
 
   const toggleAllOnPage = () => {
@@ -289,11 +323,43 @@ export default function DataTable<T>({
     if (allOnPageSelected) pageKeys.forEach((key) => next.delete(key));
     else pageKeys.forEach((key) => next.add(key));
     onSelectionChange(next);
+    selectionAnchor.current = null;
+  };
+
+  const readColumnWidths = (cell: HTMLElement) => {
+    const cells = Array.from(cell.parentElement!.children).slice(selectable ? 1 : 0);
+    const widths = Object.fromEntries(
+      columns.flatMap((column, index) => (column.label ? [[index, cells[index].getBoundingClientRect().width]] : [])),
+    );
+    initialWidths.current ??= widths;
+    return widths;
+  };
+
+  const resizePair = (index: number, widths: Record<number, number>, delta: number) => {
+    // Preserve every other boundary, including the fixed actions at the right edge.
+    const bounded = Math.max(
+      Math.min(96, widths[index]) - widths[index],
+      Math.min(delta, widths[index + 1] - Math.min(96, widths[index + 1])),
+    );
+    setColumnWidths({
+      ...widths,
+      [index]: widths[index] + bounded,
+      [index + 1]: widths[index + 1] - bounded,
+    });
+  };
+
+  const resetColumnWidth = (index: number, cell: HTMLElement) => {
+    const widths = readColumnWidths(cell);
+    const initial = initialWidths.current!;
+    const total = (values: Record<number, number>) => Object.values(values).reduce((sum, width) => sum + width, 0);
+    resizePair(index, widths, (initial[index] * total(widths)) / total(initial) - widths[index]);
   };
 
   const tableGridLayout = [
     ...(selectable ? ["2.5rem"] : []),
-    ...columns.map((column) => (column.size ? `${column.size}` : "1fr")),
+    ...columns.map((column, index) =>
+      columnWidths[index] ? `minmax(0, ${columnWidths[index]}fr)` : (column.size ?? "1fr"),
+    ),
   ].join(" ");
 
   const containerClasses = [styles["datatable-container"]];
@@ -324,8 +390,9 @@ export default function DataTable<T>({
         )}
         {columns.map((column, columnIndex) => {
           const isSorted = sortState?.columnLabel === column.label;
+          const canResize = resizableColumns && !!column.label && !!columns[columnIndex + 1]?.label;
           return (
-            <div className={styles["datatable-cell"]} key={columnIndex}>
+            <div className={styles["datatable-cell"]} key={columnIndex} data-resizable={canResize || undefined}>
               {column.sortable ? (
                 <button
                   type="button"
@@ -344,6 +411,62 @@ export default function DataTable<T>({
               ) : (
                 <span className={styles["header-content"]}>{column.label}</span>
               )}
+              {canResize && (
+                <button
+                  type="button"
+                  className={styles["column-resize-handle"]}
+                  aria-label={labels?.resizeColumn?.(column.label) ?? `Resize ${column.label} column`}
+                  title={labels?.resizeColumn?.(column.label)}
+                  data-dragging={resizingColumn === columnIndex || undefined}
+                  onPointerDown={(event) => {
+                    if (event.button !== 0) return;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    const cell = event.currentTarget.parentElement!;
+                    resizeStart.current = {
+                      index: columnIndex,
+                      pointerId: event.pointerId,
+                      x: event.clientX,
+                      widths: readColumnWidths(cell),
+                    };
+                    setResizingColumn(columnIndex);
+                    event.currentTarget.setPointerCapture?.(event.pointerId);
+                  }}
+                  onPointerMove={(event) => {
+                    const start = resizeStart.current;
+                    if (!start || start.pointerId !== event.pointerId || start.index !== columnIndex) return;
+                    resizePair(columnIndex, start.widths, event.clientX - start.x);
+                  }}
+                  onPointerUp={(event) => {
+                    if (resizeStart.current?.pointerId === event.pointerId) {
+                      resizeStart.current = null;
+                      setResizingColumn(null);
+                    }
+                  }}
+                  onLostPointerCapture={() => {
+                    resizeStart.current = null;
+                    setResizingColumn(null);
+                  }}
+                  onPointerCancel={() => {
+                    resizeStart.current = null;
+                    setResizingColumn(null);
+                  }}
+                  onDoubleClick={(event) => {
+                    event.stopPropagation();
+                    resetColumnWidth(columnIndex, event.currentTarget.parentElement!);
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" || event.key === " ") {
+                      event.preventDefault();
+                      resetColumnWidth(columnIndex, event.currentTarget.parentElement!);
+                    } else if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+                      event.preventDefault();
+                      const cell = event.currentTarget.parentElement!;
+                      resizePair(columnIndex, readColumnWidths(cell), event.key === "ArrowRight" ? 16 : -16);
+                    }
+                  }}
+                />
+              )}
             </div>
           );
         })}
@@ -359,6 +482,15 @@ export default function DataTable<T>({
               data-selected={isSelected || undefined}
               data-activatable={!!onRowClick || (selectable && rowSelectionMode === "replace") || undefined}
               onMouseDownCapture={(event) => {
+                if (
+                  event.shiftKey &&
+                  rangeSelection &&
+                  rowSelectionMode === "replace" &&
+                  (event.target as Element).closest("[data-selectable-text]")
+                ) {
+                  event.preventDefault();
+                  window.getSelection()?.removeAllRanges();
+                }
                 // The second press opens the row without selecting a word in its name.
                 if (event.detail > 1 && (event.target as Element).closest("[data-selectable-text]")) {
                   event.preventDefault();
@@ -391,6 +523,10 @@ export default function DataTable<T>({
                           (start.dragged || Math.hypot(event.clientX - start.x, event.clientY - start.y) > 3)
                         )
                           return;
+                        if (event.detail <= 1 && event.shiftKey && selectRange(key)) {
+                          window.getSelection()?.removeAllRanges();
+                          return;
+                        }
                         const selection = window.getSelection();
                         const anchorElement =
                           selection?.anchorNode instanceof Element
@@ -401,7 +537,10 @@ export default function DataTable<T>({
                         if (rowSelectionMode === "replace") {
                           if (event.detail > 1) return;
                           if (event.ctrlKey || event.metaKey) toggleRow(key);
-                          else onSelectionChange?.(new Set([key]));
+                          else {
+                            onSelectionChange?.(new Set([key]));
+                            selectionAnchor.current = { key, page: currentPage };
+                          }
                         } else toggleRow(key);
                       }
                     }
@@ -424,7 +563,20 @@ export default function DataTable<T>({
                 <div className={`${styles["datatable-cell"]} ${styles["datatable-cell-select"]}`}>
                   <Checkbox
                     checked={selectedKeys?.has(key) ?? false}
-                    onChange={() => toggleRow(key)}
+                    onChange={(event) => {
+                      if (
+                        rangeSelection &&
+                        rowSelectionMode === "replace" &&
+                        (event.nativeEvent as MouseEvent).shiftKey
+                      ) {
+                        if (!selectRange(key)) {
+                          onSelectionChange?.(new Set([key]));
+                          selectionAnchor.current = { key, page: currentPage };
+                        }
+                        return;
+                      }
+                      toggleRow(key);
+                    }}
                     aria-label={labels?.selectRow ?? "Select row"}
                   />
                 </div>

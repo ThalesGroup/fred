@@ -63,6 +63,7 @@ class UserPreferences(BaseModel):
     sidebar_collapsed: bool = False
     team_sort_mode: TeamSortMode = "recent"
     agent_sort: AgentSort = "name"
+    resources_tree_open: bool = False
     completed_tours: CompletedTours = Field(default_factory=dict)
 
 
@@ -77,6 +78,7 @@ class PatchUserPreferences(BaseModel):
     sidebar_collapsed: bool | None = None
     team_sort_mode: TeamSortMode | None = None
     agent_sort: AgentSort | None = None
+    resources_tree_open: bool | None = None
     # Replaces the whole map, like every other field; null clears it.
     completed_tours: CompletedTours | None = None
 
@@ -99,6 +101,7 @@ def _to_preferences(row: UserPreferencesRow | None) -> UserPreferences:
             "sidebar_collapsed": row.sidebar_collapsed,
             "team_sort_mode": row.team_sort_mode,
             "agent_sort": row.agent_sort,
+            "resources_tree_open": row.resources_tree_open,
             "completed_tours": row.completed_tours or {},
         }
     )
@@ -148,6 +151,8 @@ class UserPreferencesStore:
                 row.team_sort_mode = patch.team_sort_mode or "recent"
             if "agent_sort" in fields:
                 row.agent_sort = patch.agent_sort or "name"
+            if "resources_tree_open" in fields:
+                row.resources_tree_open = patch.resources_tree_open or False
             if "completed_tours" in fields:
                 row.completed_tours = dict(patch.completed_tours or {})
             row.updated_at = utcnow()

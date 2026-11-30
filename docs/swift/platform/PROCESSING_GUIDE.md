@@ -48,7 +48,8 @@ Current production and worker templates define:
 - DOCX: `DocxMarkdownProcessor`
 - PPTX: `PptxMarkdownProcessor`
 - Plus CSV/TXT/MD/XLSM/JSONL processors
-- `process_images: false`
+- Direct image files: `ImageProcessor` in every profile
+- `process_images: false` for images embedded in PDFs
 - `do_ocr: false`, `do_table_structure: false`
 
 ### Medium
@@ -68,7 +69,6 @@ Current production and worker templates define:
 - `.msg` and `.eml`: `EmailMarkdownProcessor`, the same in every profile; chat attachments use `FastEmailProcessor` with the same layout. Document attachments inside a mail are read with the fast text processors in every profile.
 - The markdown holds a From / To / Cc / Date / Subject header, the body (plain text preferred, otherwise sanitised HTML) and the attachment names, followed by supported document attachment text; Bcc is never ingested.
 - Files over 25 MB are refused before parsing; the library body is capped at 1,000,000 characters. Encrypted (S/MIME, IRM) mails fail permanently. Mails with detached signatures (`multipart/signed`) are ingested; opaque S/MIME signatures (`signed-data`, including `.p7m`) are not supported and fail permanently with an explicit message.
-- Full rule: the `email-ingestion` OpenSpec capability.
 
 Note:
 
@@ -88,6 +88,13 @@ If `attachment_processors` is not configured, built-in fallback is:
 - `.docx` -> `FastLiteDocxProcessor`
 - `.pptx` -> `FastLitePptxProcessor`
 - `.csv` -> `FastLiteCsvProcessor`
+- Direct PNG/JPEG/GIF/BMP/SVG/WEBP/ICO images -> `FastLiteImageProcessor`
+
+Direct image uploads to Resources and chat attachments share bounded PNG preparation,
+SVG facts/rendering and the detailed vision prompt. Their description is capped at
+6,000 characters. Without a usable vision result, the indexed text explicitly says
+the visual content is unknown. Existing Resources images need manual reindexing to
+receive the new description; embedded document images keep their profile behavior.
 
 Important:
 
@@ -123,7 +130,7 @@ Current status:
 Additional runtime/model dependencies:
 
 - Cross-encoder reranker may download from Hugging Face unless configured offline.
-- Vision model is used when `process_images: true` (rich profile PDF image descriptions).
+- The configured vision model describes direct image uploads in Resources and chat, independently of `process_images`. The latter controls embedded PDF image descriptions in the rich profile.
 - Chat/embedding/vision providers pointing to external APIs (e.g. OpenAI) require network access.
 
 ---

@@ -80,6 +80,57 @@ function footerButtons(): HTMLButtonElement[] {
 }
 
 describe("DataTable", () => {
+  it("moves only the shared boundary, clamps both neighbors and resets without sorting", () => {
+    const onSortChange = vi.fn();
+    const resizable = [
+      { label: "Name", size: "2fr", sortable: true, cellRenderer: () => "Document" },
+      { label: "Size", size: "12rem" },
+      { label: "Date", size: "12rem" },
+      { label: "", size: "5rem", cellRenderer: () => "Actions" },
+    ];
+    render(<DataTable columns={resizable} data={[{ id: 1 }]} resizableColumns onSortChange={onSortChange} />);
+    const table = container.querySelector<HTMLElement>('[class*="datatable-container"]')!;
+    const handles = container.querySelectorAll<HTMLElement>('[class*="column-resize-handle"]');
+    expect(handles).toHaveLength(2);
+    const handle = handles[1];
+    expect(handle.getAttribute("title")).toContain("dataTable.resizeColumn");
+    const cells = container.querySelector('[class*="datatable-header"]')!.children;
+    const initial = [400, 192, 192, 80];
+    for (let index = 0; index < cells.length; index++) {
+      vi.spyOn(cells[index], "getBoundingClientRect").mockImplementation(() => {
+        const weights = [...table.style.getPropertyValue("--grid-layout").matchAll(/minmax\(0, ([\d.]+)fr\)/g)];
+        return { width: weights[index] ? Number(weights[index][1]) : initial[index] } as DOMRect;
+      });
+    }
+    const layout = () => table.style.getPropertyValue("--grid-layout");
+    const drag = (delta: number) => {
+      act(() => {
+        handle.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerId: 1, clientX: 100 }));
+      });
+      expect(handle.hasAttribute("data-dragging")).toBe(true);
+      act(() => {
+        handle.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, pointerId: 1, clientX: 100 + delta }));
+        handle.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerId: 1 }));
+      });
+      expect(handle.hasAttribute("data-dragging")).toBe(false);
+    };
+    drag(80);
+    expect(layout()).toBe("minmax(0, 400fr) minmax(0, 272fr) minmax(0, 112fr) 5rem");
+    drag(1000);
+    expect(layout()).toBe("minmax(0, 400fr) minmax(0, 288fr) minmax(0, 96fr) 5rem");
+    drag(-1000);
+    expect(layout()).toBe("minmax(0, 400fr) minmax(0, 96fr) minmax(0, 288fr) 5rem");
+    act(() => handle.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })));
+    expect(layout()).toBe("minmax(0, 400fr) minmax(0, 192fr) minmax(0, 192fr) 5rem");
+    act(() => handle.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "ArrowRight" })));
+    expect(layout()).toBe("minmax(0, 400fr) minmax(0, 208fr) minmax(0, 176fr) 5rem");
+    act(() => handle.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "Enter" })));
+    expect(layout()).toBe("minmax(0, 400fr) minmax(0, 192fr) minmax(0, 192fr) 5rem");
+    expect(onSortChange).not.toHaveBeenCalled();
+    act(() => root.render(<DataTable columns={resizable} data={[{ id: 1 }]} />));
+    expect(container.querySelector('[class*="column-resize-handle"]')).toBeNull();
+  });
+
   it("renders every row with no footer when pageSize is omitted", () => {
     render(<DataTable columns={columns} data={makeRows(45)} />);
     expect(rowValues()).toHaveLength(45);
@@ -429,6 +480,133 @@ describe("DataTable selection", () => {
     expect(selected()).toEqual([false, true, false]);
     clickRow(0);
     expect(selected()).toEqual([true, false, false]);
+  });
+
+  it("selects a visible Shift-click range and keeps ordinary multi-selection working", () => {
+    function ControlledTable() {
+      const [keys, setKeys] = useState<ReadonlySet<string | number>>(new Set());
+      return (
+        <DataTable
+          columns={columns}
+          data={makeRows(5)}
+          selectable
+          rowSelectionMode="replace"
+          rangeSelection
+          rowKey={(row) => row.id}
+          selectedKeys={keys}
+          onSelectionChange={setKeys}
+        />
+      );
+    }
+    render(<ControlledTable />);
+    const selected = () => rowElements().map((row) => row.hasAttribute("data-selected"));
+    const clickRow = (index: number, options: MouseEventInit = {}) => {
+      act(() => rowElements()[index].dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1, ...options })));
+    };
+
+    clickRow(1);
+    clickRow(3, { shiftKey: true });
+    expect(selected()).toEqual([false, true, true, true, false]);
+    clickRow(4, { ctrlKey: true });
+    expect(selected()).toEqual([false, true, true, true, true]);
+    clickRow(2, { shiftKey: true });
+    expect(selected()).toEqual([false, false, true, true, true]);
+  });
+
+  it("prevents text highlighting before a Shift-click selects a name range", () => {
+    function ControlledTable() {
+      const [keys, setKeys] = useState<ReadonlySet<string | number>>(new Set());
+      return (
+        <DataTable
+          columns={[{ ...columns[0], selectableText: true }]}
+          data={rows}
+          selectable
+          rowSelectionMode="replace"
+          rangeSelection
+          rowKey={(row) => row.id}
+          selectedKeys={keys}
+          onSelectionChange={setKeys}
+        />
+      );
+    }
+    render(<ControlledTable />);
+    const names = () => rowElements().map((row) => row.querySelector("span")!);
+    const ordinaryPress = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
+    act(() => names()[0].dispatchEvent(ordinaryPress));
+    expect(ordinaryPress.defaultPrevented).toBe(false);
+    click(names()[0]);
+
+    const textRange = document.createRange();
+    textRange.selectNodeContents(names()[0]);
+    window.getSelection()?.addRange(textRange);
+    const shiftPress = new MouseEvent("mousedown", { bubbles: true, cancelable: true, shiftKey: true });
+    act(() => names()[2].dispatchEvent(shiftPress));
+    expect(shiftPress.defaultPrevented).toBe(true);
+    expect(window.getSelection()?.toString()).toBe("");
+    act(() => names()[2].dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1, shiftKey: true })));
+    expect(rowElements().map((row) => row.hasAttribute("data-selected"))).toEqual([true, true, true]);
+  });
+
+  it("limits Shift ranges to the current page and resets the anchor after pagination", () => {
+    let latestKeys: ReadonlySet<string | number> = new Set();
+    function ControlledTable() {
+      const [keys, setKeys] = useState<ReadonlySet<string | number>>(new Set());
+      return (
+        <DataTable
+          columns={columns}
+          data={makeRows(25)}
+          pageSize={20}
+          selectable
+          rowSelectionMode="replace"
+          rangeSelection
+          rowKey={(row) => row.id}
+          selectedKeys={keys}
+          onSelectionChange={(next) => {
+            latestKeys = next;
+            setKeys(next);
+          }}
+        />
+      );
+    }
+    render(<ControlledTable />);
+    const selected = () => rowElements().map((row) => row.hasAttribute("data-selected"));
+    act(() => rowElements()[18].dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 })));
+    click(footerButtons()[3]);
+    act(() => checkboxes()[3].dispatchEvent(new MouseEvent("click", { bubbles: true, shiftKey: true })));
+    expect(latestKeys).toEqual(new Set([23]));
+    expect(selected()).toEqual([false, false, true, false, false]);
+    act(() => rowElements()[4].dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1, shiftKey: true })));
+    expect(selected()).toEqual([false, false, true, true, true]);
+    click(footerButtons()[2]);
+    click(footerButtons()[3]);
+    act(() => rowElements()[0].dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1, shiftKey: true })));
+    expect(latestKeys).toEqual(new Set([21]));
+  });
+
+  it("selects a range when Shift-clicking a row checkbox", () => {
+    function ControlledTable() {
+      const [keys, setKeys] = useState<ReadonlySet<string | number>>(new Set());
+      return (
+        <DataTable
+          columns={columns}
+          data={rows}
+          selectable
+          rowSelectionMode="replace"
+          rangeSelection
+          rowKey={(row) => row.id}
+          selectedKeys={keys}
+          onSelectionChange={setKeys}
+        />
+      );
+    }
+    render(<ControlledTable />);
+    click(checkboxes()[1]);
+    act(() => checkboxes()[3].dispatchEvent(new MouseEvent("click", { bubbles: true, shiftKey: true })));
+    expect(
+      checkboxes()
+        .slice(1)
+        .map((input) => input.checked),
+    ).toEqual([true, true, true]);
   });
 
   it("preserves row selection when a name drag ends on the cell padding", () => {

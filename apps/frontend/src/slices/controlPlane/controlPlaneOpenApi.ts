@@ -5391,6 +5391,7 @@ export type UserPreferences = {
   sidebar_collapsed?: boolean;
   team_sort_mode?: "recent" | "alpha";
   agent_sort?: "name" | "created_at:desc" | "updated_at:desc";
+  resources_tree_open?: boolean;
   completed_tours?: {
     [key: string]: number;
   };
@@ -5402,6 +5403,7 @@ export type PatchUserPreferences = {
   sidebar_collapsed?: boolean | null;
   team_sort_mode?: ("recent" | "alpha") | null;
   agent_sort?: ("name" | "created_at:desc" | "updated_at:desc") | null;
+  resources_tree_open?: boolean | null;
   completed_tours?: {
     [key: string]: number;
   } | null;

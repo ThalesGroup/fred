@@ -1,3 +1,59 @@
+**v3.19.0** - 2026-11-27
+
+- **Summary**
+
+  Creating an agent takes fewer clicks when one template is available. Chats keep reasoning visible, and usage figures are clearer and more accurate.
+
+- **Improvements**
+
+  - Open the agent setup form directly when only one template is available (#3727)
+
+- **Bug Fixes**
+
+  - Keep conversations going when an agent calls a tool incorrectly (#2227)
+  - Keep reasoning visible after reload, with follow-up chats still working (#3702)
+  - Count streamed token usage once in conversation and analytics totals (#3718)
+  - Make large token counts readable in personal usage charts (#3721)
+
+- **Deployment note**
+
+  To retain reasoning across turns on custom Mistral endpoints, enable the new profile option. Standard deployments need no extra step.
+
+**v3.18.1** - 2026-11-27
+
+- **Summary**
+
+  Word documents generated from templates now have a working PDF preview. You can review the result before downloading it.
+
+- **Bug Fixes**
+
+  - Open PDF previews for documents generated from Word templates (#3705)
+
+**v3.18.0** - 2026-11-26
+
+- **Summary**
+
+  Create and revise Excel files in chat. Resources are easier to browse, and support can identify and contact the owner of a conversation trace.
+
+- **Features**
+
+  - Create, preview, download and revise Excel files in chat when enabled by an administrator (#3208)
+  - Give agents the current UTC date automatically (#3178)
+  - Help support identify and contact the owner of a conversation trace (#3663)
+
+- **Improvements**
+
+  - Browse Resources with remembered file browser visibility and easier table selection (#3682)
+  - Find a way home or reload when a page fails to open (#3679)
+
+- **Bug Fixes**
+
+  - Keep chat usable when messages are queued (#3678)
+
+- **Deployment note**
+
+  Apply the database migrations before serving the updated app. Excel creation is optional. If agent instructions use `{today}`, remove it; the text is no longer replaced.
+
 **v3.17.0** - 2026-11-24
 
 - **Summary**
