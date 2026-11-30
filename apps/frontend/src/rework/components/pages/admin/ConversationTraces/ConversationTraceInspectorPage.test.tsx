@@ -276,6 +276,10 @@ it("nests interleaved Deep calls under the task span that ran them and preserves
     const savedHistory = host.querySelector('nav a[href*="view=history"]');
     expect(savedHistory?.closest("h4")?.textContent).toContain("turnNumber");
     expect(savedHistory?.closest("h4")?.nextElementSibling?.tagName).toBe("TIME");
+    const toggle = host.querySelector<HTMLButtonElement>('nav button[aria-expanded="true"]');
+    expect(toggle).toBeTruthy();
+    await act(async () => toggle!.click());
+    expect(savedHistory?.getAttribute("aria-current")).toBe("true");
   } finally {
     act(() => root.unmount());
     store.dispatch(enhancedControlPlaneApi.util.resetApiState());
