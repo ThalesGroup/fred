@@ -13,6 +13,7 @@ import type {
 import styles from "./ConversationTraces.module.css";
 import TraceJson from "./TraceJson";
 import { TRACE_TRANSLATION_PREFIX } from "./traceControls";
+import { maskedTraceReplayBody } from "./traceHttpReplay";
 
 export function MaskedTracePayload({
   label,
@@ -56,9 +57,11 @@ export function MaskedTracePayload({
         const body = document.data;
         const code = JSON.stringify(body, null, 2);
         const httpRequest = request.kind === "http" && key === "request";
+        const replayBody =
+          httpRequest && renderHttpRequestAction && !document.unavailable ? maskedTraceReplayBody(document) : undefined;
         const action =
           httpRequest && !document.unavailable && body && typeof body === "object" && !Array.isArray(body)
-            ? renderHttpRequestAction?.(code, endpoint)
+            ? renderHttpRequestAction?.(replayBody ?? code, endpoint)
             : undefined;
         return (
           <section className={styles.httpPayload} key={key} aria-label={title}>
@@ -67,6 +70,7 @@ export function MaskedTracePayload({
               {action}
             </header>
             {action && <p>{t(replayGuidance)}</p>}
+            {action && replayBody && <p>{t("http.replay.maskedToolSchemas")}</p>}
             {document.unavailable ? (
               <p>{t("masking.unavailable")}</p>
             ) : (

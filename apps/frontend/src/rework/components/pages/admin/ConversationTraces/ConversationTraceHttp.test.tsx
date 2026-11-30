@@ -107,13 +107,20 @@ it("copies the selected provider request in masked and shared views even when th
   const maskedRequest = {
     model: "fixture",
     messages: [{ role: "user", content: "<redacted>" }],
+    tools: [
+      { type: "function", function: { name: "<redacted>" } },
+      { type: "function", function: { name: "<redacted>" } },
+    ],
   };
   const maskedData = {
     http_endpoint: { method: exchange.method, target: exchange.target, bearer_replay: true },
     documents: {
       request: {
         data: maskedRequest,
-        annotations: [{ parent: ["messages", 0], position: 1, key: "new_field", value_type: "object" }],
+        annotations: [
+          { parent: ["messages", 0], position: 1, key: "new_field", value_type: "object" },
+          { parent: ["tools", 0, "function"], position: 1, key: "parameters", value_type: "object" },
+        ],
       },
       response: { data: { error: "separate response evidence" } },
     },
@@ -143,6 +150,8 @@ it("copies the selected provider request in masked and shared views even when th
       expect(snippet).not.toContain("separate response evidence");
       expect(snippet).toContain(exchange.target);
       expect(snippet).toContain("fixture");
+      expect(snippet?.match(/parameters/g)).toHaveLength(1);
+      expect(snippet).toContain("properties");
       expect(snippet).not.toContain("never-copy-this");
     }
     await act(async () => toggle.click());

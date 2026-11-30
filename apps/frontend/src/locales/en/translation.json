@@ -1967,6 +1967,7 @@
             "maskedSetup": "Complete the provider URL, add any required authentication, and replace the required masked values.",
             "maskedAuthentication": "Add any authentication or URL parameters your provider requires, and replace the required masked values.",
             "maskedValues": "Replace any required masked values before running the snippet.",
+            "maskedToolSchemas": "The replay snippet uses empty schemas for masked function parameters.",
             "maskedPath": "The provider path is masked.",
             "copyFailed": "Unable to copy the replay script to the clipboard.",
             "incomplete": "Replay requires a complete recorded request body.",

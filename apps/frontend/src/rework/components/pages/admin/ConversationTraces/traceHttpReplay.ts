@@ -1,7 +1,7 @@
 // Copyright Thales 2026
 // SPDX-License-Identifier: Apache-2.0
 
-import type { TraceHttpEvidence } from "../../../../../slices/controlPlane/controlPlaneOpenApi";
+import type { TraceHttpEvidence, TraceMaskedDocument } from "../../../../../slices/controlPlane/controlPlaneOpenApi";
 import { traceBytes } from "./traceControls";
 
 export const traceReplayFormats = ["python", "curl", "powershell"] as const;
@@ -51,6 +51,49 @@ export function prepareTraceHttpReplay(exchange: TraceHttpEvidence): ReplayAvail
   } catch {
     return { status: "unsupported" };
   }
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return value != null && typeof value === "object" && !Array.isArray(value);
+}
+
+export function maskedTraceReplayBody(document: TraceMaskedDocument): string | undefined {
+  const body: unknown = document.data;
+  if (!isObject(body) || !Array.isArray(body.tools)) return;
+  const maskedSchemas = new Set<number>();
+  for (const { parent, key, value_type } of document.annotations ?? []) {
+    const [field, index, functionKey] = parent;
+    if (
+      key === "parameters" &&
+      value_type === "object" &&
+      parent.length === 3 &&
+      field === "tools" &&
+      typeof index === "number" &&
+      functionKey === "function"
+    ) {
+      maskedSchemas.add(index);
+    }
+  }
+  if (!maskedSchemas.size) return;
+
+  let filled = false;
+  const tools = body.tools.map((tool: unknown, index: number) => {
+    if (
+      !maskedSchemas.has(index) ||
+      !isObject(tool) ||
+      tool.type !== "function" ||
+      !isObject(tool.function) ||
+      "parameters" in tool.function
+    ) {
+      return tool;
+    }
+    filled = true;
+    return {
+      ...tool,
+      function: { ...tool.function, parameters: { type: "object", properties: {}, additionalProperties: false } },
+    };
+  });
+  return filled ? JSON.stringify({ ...body, tools }, null, 2) : undefined;
 }
 
 function pythonString(value: string): string {
