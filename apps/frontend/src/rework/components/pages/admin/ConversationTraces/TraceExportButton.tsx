@@ -4,6 +4,7 @@
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import Button from "@shared/atoms/Button/Button";
+import Icon from "@shared/atoms/Icon/Icon";
 import { Dialog } from "@shared/molecules/Dialog/Dialog";
 import { handlePlatformAccessResponse } from "../../../../../common/platformAccess";
 import { KeyCloakService } from "../../../../../security/KeycloakService";
@@ -45,7 +46,7 @@ export function TraceExportButton({
   disabled?: boolean;
 }) {
   const { t } = useTranslation(undefined, { keyPrefix: TRACE_TRANSLATION_PREFIX });
-  const optionHelpId = useId();
+  const optionId = useId();
   const [targets, setTargets] = useState<{ sessionIds: string[]; canExportFull: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ReturnType<typeof errorMessage>>();
@@ -86,6 +87,7 @@ export function TraceExportButton({
     <>
       <Button
         type="button"
+        aria-haspopup="dialog"
         color="on-surface"
         size="small"
         variant="outlined"
@@ -101,6 +103,7 @@ export function TraceExportButton({
       <Dialog
         open={targets !== null}
         title={t("exportTitle")}
+        maxWidth={560}
         initialFocus="dialog"
         hideConfirm
         hideCancel={busy}
@@ -116,24 +119,28 @@ export function TraceExportButton({
         <div className={styles.exportOptions}>
           {modes.map((mode) => {
             const blocked = mode === "shared_content" && !targets?.canExportFull;
-            const helpId = optionHelpId + "-" + mode;
+            const id = optionId + "-" + mode;
             return (
-              <div className={styles.exportOption} key={mode}>
-                <Button
-                  type="button"
-                  size="small"
-                  variant="outlined"
-                  color="on-surface"
-                  disabled={busy || blocked}
-                  aria-describedby={helpId}
-                  onClick={() => void startExport(mode)}
-                >
+              <button
+                key={mode}
+                className={styles.exportOption}
+                type="button"
+                disabled={busy || blocked}
+                aria-labelledby={id + "-label"}
+                aria-describedby={id + "-help"}
+                onClick={() => void startExport(mode)}
+              >
+                <span className={styles.exportOptionIcon}>
+                  <Icon type={mode === "masked_content" ? "visibility_off" : "download"} />
+                </span>
+                <span id={id + "-label"} className={styles.exportOptionLabel}>
                   {t(`exportMode.${mode}.label`)}
-                </Button>
-                <p id={helpId} className={styles.help}>
-                  {t(blocked ? "exportFullUnavailable" : `exportMode.${mode}.help`)}
-                </p>
-              </div>
+                </span>
+                <span id={id + "-help"} className={styles.help}>
+                  {t(`exportMode.${mode}.help`)}
+                  {blocked && <span className={styles.exportOptionReason}>{t("exportFullUnavailable")}</span>}
+                </span>
+              </button>
             );
           })}
         </div>

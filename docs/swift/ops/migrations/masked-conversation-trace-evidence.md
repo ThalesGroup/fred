@@ -32,10 +32,12 @@ tool definitions remain masked. Toggle annotations and confirm Copy returns
 valid JSON in either state. Use Copy as on an available masked provider request
 and supply the provider URL before running the snippet.
 
-Choose Masked export for a shared conversation and verify that the ZIP has
-masked payloads and separate annotations. Select a mix of shared and unshared
-conversations and choose Full export. Originals appear only where consent
-covers them. For a single unshared conversation, Full export is disabled.
+Open Export and check that Masked export and Full export appear as two
+described choices. Choose Masked export for a shared conversation and verify
+that the ZIP has masked payloads and separate annotations. Select a mix of
+shared and unshared conversations and choose Full export. Originals appear
+only where consent covers them. For a single unshared conversation, Full
+export is disabled and explains why.
 
 ## Rollback
 

@@ -39,19 +39,18 @@ it.each([
     expect(fetchZip).not.toHaveBeenCalled();
 
     const buttons = [...dialog.querySelectorAll<HTMLButtonElement>("button")];
-    expect(buttons.map((button) => button.textContent)).toEqual([
-      "exportMode.masked_content.label",
-      "exportMode.shared_content.label",
-      "cancel",
-    ]);
+    const [masked, full, cancel] = buttons;
+    expect(
+      [masked, full].map((button) => document.getElementById(button.getAttribute("aria-labelledby")!)?.textContent),
+    ).toEqual(["exportMode.masked_content.label", "exportMode.shared_content.label"]);
+    expect(cancel.textContent).toBe("cancel");
     expect(dialog.querySelector('input[type="radio"]')).toBeNull();
-    const [masked, full] = buttons;
     expect(masked.disabled).toBe(false);
     expect(full.disabled).toBe(mode === "masked_content");
+    const fullHelp = document.getElementById(full.getAttribute("aria-describedby")!)?.textContent;
+    expect(fullHelp).toContain("exportMode.shared_content.help");
     if (full.disabled) {
-      expect(document.getElementById(full.getAttribute("aria-describedby")!)?.textContent).toBe(
-        "exportFullUnavailable",
-      );
+      expect(fullHelp).toContain("exportFullUnavailable");
       await act(async () => full.click());
       expect(fetchZip).not.toHaveBeenCalled();
     }

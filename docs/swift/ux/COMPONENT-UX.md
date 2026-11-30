@@ -6410,8 +6410,9 @@ The inspector identifies a retained chat and omits its consent editor.
 When the catalog page anchor changes, the list returns to the first page
 with the operator's filters and selection still in place.
 
-Export in the inspector and catalog
-open the same ZIP dialog. Metadata only is selected initially. Operators
-can explicitly choose Metadata and shared content to include the
-evidence covered by each selected conversation's current consent.
-The dialog reports a changed selection or grant and prompts for a retry.
+Export in the inspector and catalog opens the same ZIP dialog. Masked export
+and Full export appear side by side when space permits, each with an icon,
+title, and description. Choosing a card starts the export. Full export includes
+original evidence where consent covers it and masked evidence elsewhere. For
+a single unshared conversation, the Full export card is disabled and explains
+why. The dialog reports a changed selection or grant and prompts for a retry.
