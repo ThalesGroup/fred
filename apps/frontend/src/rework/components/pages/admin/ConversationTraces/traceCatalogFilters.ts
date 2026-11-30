@@ -46,7 +46,8 @@ export function quickStatus(selected: OutcomeFilter[]): QuickStatus | undefined 
 
 const defaultPeriod = "last30d";
 const consents: TraceConsentFilter[] = ["shared", "all", "masked"];
-const sortFields: TraceCatalogSort[] = ["latest", "title", "user", "team", "outcome", "consent"];
+const sortFields = ["latest", "title", "user", "team", "outcome"] as const satisfies readonly TraceCatalogSort[];
+export type CatalogSortField = (typeof sortFields)[number];
 export const defaultSort = { field: "latest", direction: "desc" } as const;
 
 type CatalogFilters = {
@@ -54,7 +55,7 @@ type CatalogFilters = {
   consent: TraceConsentFilter;
   teamIds: string[];
   period: TimeRange;
-  sort: { field: TraceCatalogSort; direction: "asc" | "desc" };
+  sort: { field: CatalogSortField; direction: "asc" | "desc" };
 };
 
 function parsePeriod(params: URLSearchParams, openedAt: number): TimeRange {
@@ -80,15 +81,14 @@ export function readCatalogFilters(params: URLSearchParams, openedAt: number): C
   const status = quickStatuses.find((key) => key === params.get("status")) ?? "failed";
   const requested = new Set(params.getAll("outcome"));
   const explicitOutcomes = outcomes.filter((outcome) => requested.has(outcome));
+  const requestedSort = params.get("sort") ?? defaultSort.field;
+  const field = sortFields.find((field) => field === requestedSort);
   return {
     statusOutcomes: explicitOutcomes.length ? explicitOutcomes : quickOutcomes[status],
     consent: consents.find((value) => value === params.get("consent")) ?? "shared",
     teamIds: [...new Set(params.getAll("team").filter((id) => id.trim() && id.length <= 255))].slice(0, 500),
     period: parsePeriod(params, openedAt),
-    sort: {
-      field: sortFields.find((field) => field === params.get("sort")) ?? defaultSort.field,
-      direction: params.get("direction") === "asc" ? "asc" : defaultSort.direction,
-    },
+    sort: field ? { field, direction: params.get("direction") === "asc" ? "asc" : defaultSort.direction } : defaultSort,
   };
 }
 

@@ -1670,11 +1670,6 @@
           "shared": "Partagées",
           "masked": "Masquées"
         },
-        "catalogShared": {
-          "column": "Partagée ?",
-          "yes": "Partagée",
-          "no": "Non partagée"
-        },
         "outcomePicker": {
           "count_one": "{{count}} résultat",
           "count_other": "{{count}} résultats",
