@@ -1661,10 +1661,17 @@ export type TraceMaskedDocument = {
   data: JsonValue;
   unavailable?: boolean;
 };
+export type TraceMaskedHttpEndpoint = {
+  bearer_replay?: boolean;
+  method: string;
+  path_masked?: boolean;
+  target: string;
+};
 export type TraceMaskedEvidence = {
   documents: {
     [key: string]: TraceMaskedDocument;
   };
+  http_endpoint?: TraceMaskedHttpEndpoint | null;
   next_rank?: number | null;
 };
 export type TraceMaskedKind = "http" | "model" | "sse" | "sse-headers" | "tool" | "history";

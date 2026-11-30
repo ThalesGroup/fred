@@ -360,20 +360,24 @@ class ConversationTraceClient:
         artifacts = self.artifacts
 
         async def read(key: str, artifact_ref: str) -> TraceMaskedEvidence:
-            bodies = await artifacts.read_maskable_http_bodies(
+            artifact = await artifacts.read_maskable_http(
                 key, artifact_ref, remote_tool=remote_tool
             )
 
             def project() -> TraceMaskedEvidence:
                 return TraceMaskedEvidence(
+                    http_endpoint=artifact.endpoint,
                     documents={
                         side: mask_http(
-                            body, request=side == "request", remote_tool=remote_tool
+                            body,
+                            request=side == "request",
+                            remote_tool=artifact.remote_tool,
+                            model=artifact.model,
                         )
                         if body is not None
                         else unavailable()
-                        for side, body in bodies.items()
-                    }
+                        for side, body in artifact.bodies.items()
+                    },
                 )
 
             return await asyncio.get_running_loop().run_in_executor(

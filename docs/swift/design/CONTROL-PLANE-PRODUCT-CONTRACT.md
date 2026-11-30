@@ -5568,6 +5568,14 @@ The protected per-attempt response can include a bearer replay indicator
 based on the captured request's authentication and transport headers.
 Credentials are excluded from the evidence.
 
+The masked provider HTTP response can include `http_endpoint` with the
+captured method and provider origin. The response retains known provider paths
+and omits user information, query strings, fragments, and custom paths. It
+identifies when the original call supports bearer replay. The projected
+request preserves the model when it matches the recorded model identifier.
+Tool endpoints, headers, and arbitrary payload values remain protected by the
+existing projection.
+
 The turn summary and ZIP manifest expose the bounded root checkpoint status
 observed during the exchange. Existing captures and history-only evidence
 use unknown. The status is safe to serve while content is masked.

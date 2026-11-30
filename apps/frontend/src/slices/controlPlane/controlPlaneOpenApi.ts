@@ -7606,11 +7606,18 @@ export type TraceMaskedDocument = {
   annotations?: TraceMaskedField[];
   unavailable?: boolean;
 };
+export type TraceMaskedHttpEndpoint = {
+  method: string;
+  target: string;
+  path_masked?: boolean;
+  bearer_replay?: boolean;
+};
 export type TraceMaskedEvidence = {
   documents: {
     [key: string]: TraceMaskedDocument;
   };
   next_rank?: number | null;
+  http_endpoint?: TraceMaskedHttpEndpoint | null;
 };
 export type TraceHttpArtifactAccess = {
   grant_id?: string | null;

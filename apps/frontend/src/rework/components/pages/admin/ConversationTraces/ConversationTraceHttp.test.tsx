@@ -105,25 +105,27 @@ it("copies the selected provider request in masked and shared views even when th
 
   httpEvidenceQuery.mockReturnValue({ currentData: exchange });
   const maskedRequest = {
+    model: "fixture",
     messages: [{ role: "user", content: "<redacted>" }],
   };
-  maskedEvidenceQuery.mockReturnValue({
-    currentData: {
-      documents: {
-        request: {
-          data: maskedRequest,
-          annotations: [{ parent: ["messages", 0], position: 1, key: "new_field", value_type: "object" }],
-        },
-        response: { data: { error: "separate response evidence" } },
+  const maskedData = {
+    http_endpoint: { method: exchange.method, target: exchange.target, bearer_replay: true },
+    documents: {
+      request: {
+        data: maskedRequest,
+        annotations: [{ parent: ["messages", 0], position: 1, key: "new_field", value_type: "object" }],
       },
+      response: { data: { error: "separate response evidence" } },
     },
-  });
+  };
+  maskedEvidenceQuery.mockReturnValue({ currentData: maskedData });
   writeRichClipboard.mockResolvedValue(true);
   try {
     await render(1);
     expect(httpEvidenceQuery).toHaveBeenLastCalledWith(skipToken, expect.anything());
     expect(copyButton()?.textContent).toContain("replay.copyAs");
-    expect(host.textContent).toContain("replay.maskedSetup");
+    expect(host.textContent).toContain("replay.maskedValues");
+    expect(host.textContent).toContain(exchange.target);
     expect(maskedEvidenceQuery).toHaveBeenLastCalledWith(
       { sessionId: "session", exchangeId: "exchange", ref: attempt.ref, kind: "http" },
       expect.anything(),
@@ -139,12 +141,20 @@ it("copies the selected provider request in masked and shared views even when th
       expect(snippet).toContain("<redacted>");
       expect(snippet).not.toContain("new_field");
       expect(snippet).not.toContain("separate response evidence");
-      expect(snippet).not.toContain(exchange.target);
-      expect(snippet).not.toContain("fixture");
+      expect(snippet).toContain(exchange.target);
+      expect(snippet).toContain("fixture");
       expect(snippet).not.toContain("never-copy-this");
     }
     await act(async () => toggle.click());
     expect(host.textContent).not.toContain("masking.field");
+
+    maskedEvidenceQuery.mockReturnValue({
+      currentData: { ...maskedData, http_endpoint: { ...maskedData.http_endpoint, bearer_replay: false } },
+    });
+    await render(1);
+    expect(host.textContent).toContain(exchange.target);
+    expect(host.textContent).toContain("replay.maskedSetup");
+    expect(await copyReplay("python", "URL = ''")).not.toContain(exchange.target);
 
     await act(async () =>
       root.render(<TraceHttpAttemptEvidence sessionId="session" turn={turn} attempt={attempt} cutoffRank={1} />),

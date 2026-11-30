@@ -493,7 +493,9 @@ def unavailable() -> TraceMaskedDocument:
     return TraceMaskedDocument(data=None, unavailable=True)
 
 
-def mask_http(raw: bytes, *, request: bool, remote_tool: bool) -> TraceMaskedDocument:
+def mask_http(
+    raw: bytes, *, request: bool, remote_tool: bool, model: str | None = None
+) -> TraceMaskedDocument:
     if remote_tool:
         return TraceMaskedDocument(data=_REDACTED)
     try:
@@ -502,11 +504,20 @@ def mask_http(raw: bytes, *, request: bool, remote_tool: bool) -> TraceMaskedDoc
         return unavailable()
     if not isinstance(value, dict):
         return unavailable()
-    return _document(
+    document = _document(
         value,
         _REQUEST if request else _RESPONSE,
         inspect_arguments=request,
     )
+    # The SDK can override the request field. Only disclose a match to the recorded model metadata.
+    if (
+        request
+        and model
+        and value.get("model") == model
+        and isinstance(document.data, dict)
+    ):
+        document.data["model"] = model
+    return document
 
 
 def mask_sse(raw: bytes, *, outgoing: bool) -> TraceMaskedDocument:

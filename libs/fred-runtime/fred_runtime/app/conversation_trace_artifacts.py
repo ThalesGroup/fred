@@ -31,6 +31,7 @@ from itertools import islice, pairwise
 from threading import Lock
 from time import monotonic
 from typing import Annotated, Literal, TypeVar
+from urllib.parse import urlsplit, urlunsplit
 from uuid import uuid4
 
 import httpx
@@ -46,6 +47,7 @@ from fred_core.conversation_trace import (
     TraceHttpCompleteness,
     TraceHttpEvidence,
     TraceHttpFailureStage,
+    TraceMaskedHttpEndpoint,
     TraceModelEvidence,
     TraceModelOutputState,
     TraceModelSnapshot,
@@ -837,6 +839,61 @@ class _HttpManifest(BaseModel):
     response: _BodyManifest | None
 
 
+@dataclass(frozen=True)
+class MaskableHttpArtifact:
+    bodies: dict[str, bytes | None]
+    remote_tool: bool
+    endpoint: TraceMaskedHttpEndpoint | None
+    model: str | None
+
+
+_MASKED_OPENAI_PATHS = {
+    prefix + operation
+    for prefix in ("", "/v1", "/openai/v1", "/v1beta/openai")
+    for operation in ("/chat/completions", "/responses")
+}
+_MASKED_OTHER_PROVIDER_PATHS = {"/v1/messages", "/v1/complete"}
+
+
+def _masked_provider_endpoint(
+    manifest: _HttpManifest, model: str | None
+) -> TraceMaskedHttpEndpoint | None:
+    try:
+        target = urlsplit(manifest.target)
+    except ValueError:
+        return None
+    if (
+        target.scheme not in {"http", "https"}
+        or not target.hostname
+        or target.username is not None
+        or target.password is not None
+        or "?" in manifest.target
+        or "#" in manifest.target
+        or len(manifest.target) >= 2048
+    ):
+        return None
+    path = target.path.removesuffix("/")
+    openai_path = path in _MASKED_OPENAI_PATHS or (
+        model is not None and path == f"/openai/deployments/{model}/chat/completions"
+    )
+    path_masked = not openai_path and path not in _MASKED_OTHER_PROVIDER_PATHS
+    headers = manifest.request_headers
+    content_type = headers.get("content-type", "").partition(";")[0].strip().lower()
+    content_encoding = headers.get("content-encoding", "").lower()
+    return TraceMaskedHttpEndpoint(
+        method=manifest.method,
+        target=urlunsplit(
+            (target.scheme, target.netloc, "" if path_masked else target.path, "", "")
+        ),
+        path_masked=path_masked,
+        bearer_replay=openai_path
+        and manifest.bearer_replay is True
+        and manifest.method == "POST"
+        and content_type == "application/json"
+        and content_encoding in {"", "identity"},
+    )
+
+
 class _ModelManifest(BaseModel):
     version: Literal[2]
     input_blocks: tuple[TraceBlockRange, ...] | None
@@ -1099,11 +1156,15 @@ class TraceHttpArtifactStore:
             response_body=response,
         )
 
-    async def read_maskable_http_bodies(
+    async def read_maskable_http(
         self, session_id: str, ref: str, *, remote_tool: bool
-    ) -> dict[str, bytes | None]:
+    ) -> MaskableHttpArtifact:
         """Reassemble bounded complete JSON bodies before any projection."""
         manifest = await self._http_manifest(session_id, ref)
+        attempt = manifest.attempt
+        remote_tool = remote_tool or (
+            attempt is not None and attempt.tool_ref is not None
+        )
         response_type = manifest.response_headers.get("content-type", "")
         bodies: dict[str, bytes | None] = {}
         sides: tuple[
@@ -1138,7 +1199,19 @@ class TraceHttpArtifactStore:
                     break
             if len(buffer) == body.size:
                 bodies[side] = bytes(buffer)
-        return bodies
+        model = (
+            safe_identifier(attempt.model)
+            if attempt is not None and not remote_tool
+            else None
+        )
+        return MaskableHttpArtifact(
+            bodies=bodies,
+            remote_tool=remote_tool,
+            endpoint=None
+            if remote_tool
+            else _masked_provider_endpoint(manifest, model),
+            model=model,
+        )
 
     async def _read_http_body(
         self,

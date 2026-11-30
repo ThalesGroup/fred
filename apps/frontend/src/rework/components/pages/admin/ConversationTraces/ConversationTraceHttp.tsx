@@ -309,9 +309,14 @@ function HttpEvidence({
         renderHttpRequestAction={
           remoteTool
             ? undefined
-            : (body) => (
+            : (body, endpoint) => (
                 <HttpReplayCopyMenu
-                  request={{ url: "", method: "POST", headers: { "Content-Type": "application/json" }, body }}
+                  request={{
+                    url: endpoint?.bearer_replay ? endpoint.target : "",
+                    method: endpoint?.method ?? "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body,
+                  }}
                 />
               )
         }

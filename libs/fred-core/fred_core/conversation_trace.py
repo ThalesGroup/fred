@@ -237,9 +237,17 @@ class TraceMaskedDocument(BaseModel):
     unavailable: bool = False
 
 
+class TraceMaskedHttpEndpoint(BaseModel):
+    method: str
+    target: str
+    path_masked: bool = False
+    bearer_replay: bool = False
+
+
 class TraceMaskedEvidence(BaseModel):
     documents: dict[str, TraceMaskedDocument]
     next_rank: TraceRank | None = None
+    http_endpoint: TraceMaskedHttpEndpoint | None = None
 
 
 class TraceMaskedAccess(BaseModel):

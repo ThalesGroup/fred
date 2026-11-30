@@ -827,6 +827,7 @@
 }
 
 .traceViewer {
+  contain: inline-size;
   border: 1px solid var(--outline-muted);
   border-radius: var(--radius-s);
   min-width: 0;

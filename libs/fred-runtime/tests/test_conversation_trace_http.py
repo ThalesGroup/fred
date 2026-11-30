@@ -332,8 +332,46 @@ async def test_http_offsets_cross_missing_blocks_without_renumbering(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("url", "target", "content_type", "path_masked", "bearer_replay"),
+    [
+        (
+            "https://example.com/v1/chat/completions",
+            "https://example.com/v1/chat/completions",
+            "application/json",
+            False,
+            True,
+        ),
+        (
+            "https://example.com/v1/chat/completions",
+            "https://example.com/v1/chat/completions",
+            "application/octet-stream",
+            False,
+            False,
+        ),
+        (
+            "https://test-user:test-password@example.com/v1/chat/completions?key=test-query#test-fragment",
+            "https://example.com/v1/chat/completions",
+            "application/json",
+            False,
+            False,
+        ),
+        (
+            "https://example.com/custom/private-segment/v1/chat/completions",
+            "https://example.com",
+            "application/json",
+            True,
+            False,
+        ),
+    ],
+)
 async def test_masked_http_reader_reassembles_complete_request_across_pages(
     trace_storage: tuple[TraceHttpArtifactStore, TraceBlockWriter],
+    url: str,
+    target: str,
+    content_type: str,
+    path_masked: bool,
+    bearer_replay: bool,
 ) -> None:
     store, writer = trace_storage
     request = (
@@ -344,10 +382,17 @@ async def test_masked_http_reader_reassembles_complete_request_across_pages(
     buffer = HttpTurnBuffer(block_writer=writer)
     attempt = buffer.begin_http(
         httpx.Request(
-            "POST", "https://example.com/v1/chat/completions", content=request
+            "POST",
+            url,
+            headers={
+                "authorization": "Bearer test-credential",
+                "content-type": content_type,
+            },
+            content=request,
         ),
         call_id="test",
         number=1,
+        model="model-fixture",
     )
     assert attempt is not None
     attempt.finish(body_complete=True)
@@ -355,9 +400,17 @@ async def test_masked_http_reader_reassembles_complete_request_across_pages(
     await store.publish("session", attempt.ref, store.http_files(attempt))
     first = (await store.read("session", attempt.ref)).request_body
     assert first is not None and first.next_offset is not None
-    assert await store.read_maskable_http_bodies(
-        "session", attempt.ref, remote_tool=False
-    ) == {"request": request}
+    artifact = await store.read_maskable_http("session", attempt.ref, remote_tool=False)
+    assert artifact.bodies == {"request": request}
+    assert artifact.endpoint is not None
+    assert artifact.endpoint.target == target
+    assert artifact.endpoint.method == "POST"
+    assert artifact.endpoint.path_masked is path_masked
+    assert artifact.endpoint.bearer_replay is bearer_replay
+    assert artifact.model == "model-fixture"
+    tool = await store.read_maskable_http("session", attempt.ref, remote_tool=True)
+    assert tool.endpoint is None and tool.model is None
+    assert tool.bodies == {"request": b""}
 
 
 @pytest.mark.asyncio

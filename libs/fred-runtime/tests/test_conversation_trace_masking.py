@@ -174,6 +174,17 @@ def test_azure_responses_masks_raw_and_omits_unreviewed_keys():
     assert "new_filter_schema" not in masked
 
 
+def test_masked_http_preserves_only_the_recorded_request_model():
+    raw = b'{"model":"example-model","messages":[{"role":"user","content":"private prompt"}]}'
+    document = mask_http(raw, request=True, remote_tool=False, model="example-model")
+    assert document.data == {
+        "model": "example-model",
+        "messages": [{"role": "user", "content": "<redacted>"}],
+    }
+    unmatched = mask_http(raw, request=True, remote_tool=False, model="another-model")
+    assert isinstance(unmatched.data, dict) and unmatched.data["model"] == "<redacted>"
+
+
 def test_http_tool_arguments_keep_parse_status_and_linkage_without_values():
     evidence = mask_http(
         json.dumps(

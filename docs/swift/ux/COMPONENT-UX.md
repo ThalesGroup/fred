@@ -6357,8 +6357,10 @@ Python reads `OPENAI_API_KEY` from a `.env` file next to the script when its
 shell environment. Shared request snippets use the same consent as the request
 panel. Replay uses standard headers. Requests with custom routing headers or
 query strings remain available for inspection. The masked request panel offers
-the same formats using the projected JSON and a blank provider URL. Operators
-supply the URL and any required masked values before running the snippet.
+the same formats using the projected JSON and the model when it matches the
+recorded model metadata. It shows the provider origin and known paths, and
+prefills the URL for compatible bearer requests. Operators replace required
+masked values and complete the URL and authentication for other providers.
 
 The SSE tab opens at the selected provider attempt's start and end on the
 turn clock. It shows that attempt's provider events and outgoing events within
