@@ -1146,12 +1146,12 @@ function ManagedChatContent({
                         {conversationNotice}
                         <div className={styles.initialComposer}>
                           {composerArea}
+                          <div className={styles.aiDisclaimer}>{t("chatbot.aiDisclaimer")}</div>
                           <StarterPromptTiles
                             prompts={chat.agentInstance?.starter_prompts}
                             onPick={insertStarterPrompt}
                             disabled={chat.executionDisabled}
                           />
-                          <div className={styles.aiDisclaimer}>{t("chatbot.aiDisclaimer")}</div>
                         </div>
                       </div>
                     ) : (
