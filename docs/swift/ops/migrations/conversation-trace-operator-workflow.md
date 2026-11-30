@@ -30,10 +30,11 @@ reimported to pick up the revised tool and capability failure accent.
 Open a masked trace with retained SSE frames. The timeline and list display
 event times and types. Grant consent and verify that selecting an event opens
 the saved frame. In a multi-day conversation, check that turns are grouped by
-local date and that the selected and failed turns open. Dates use dd/mm or
-dd/mm/yy, and times use a 24-hour clock. Saved history and SSE shortcuts sit
-before the turn time. Open the catalog and check the sharing checkmark and
-the five-minute interval beside Refresh now.
+local date and that the selected and failed turns open. The divider shows
+the weekday, day, and month, with the year for dates outside the current year.
+The catalog uses dd/mm or dd/mm/yy and shows 24-hour times to the minute.
+Saved history and SSE shortcuts sit before the turn time. Check the sharing
+checkmark and the five-minute interval beside Refresh now.
 
 ## Rollback
 

@@ -497,7 +497,10 @@
 
 .catalogShared {
   display: inline-flex;
-  color: var(--success);
+}
+
+.catalogShared > span {
+  font-size: 1.5rem;
 }
 
 .turnOutcome {

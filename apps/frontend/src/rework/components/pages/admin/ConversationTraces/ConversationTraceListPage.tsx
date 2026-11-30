@@ -284,7 +284,9 @@ export default function ConversationTraceListPage() {
       size: "minmax(11rem, 1fr)",
       sortable: true,
       cellRenderer: (row) => (
-        <time dateTime={row.latest_started_at}>{formatTraceDate(new Date(row.latest_started_at), true)}</time>
+        <time dateTime={row.latest_started_at}>
+          {formatTraceDate(new Date(row.latest_started_at), true, { seconds: false })}
+        </time>
       ),
     },
   ];
