@@ -6270,9 +6270,11 @@ outcomes with the same query.
 The catalog URL carries search text, filters, and sort order for sharing.
 Pagination is restored from the browser history entry.
 
-An authorized title appears above the agent instance name. Without current
-title consent, the row shows a neutral conversation label. The table fills
-the available content area and scrolls its rows. The capture status badge
+An authorized title appears above the agent instance name. When Control Plane
+withholds the title, both the row and the inspector heading show a blurred,
+synthetic title. The localized "Masked conversation" label is available on
+hover and to screen readers. The table fills the available content area
+and scrolls its rows. The capture status badge
 appears beside the Capture settings button in both states. The user column
 shows the person's name when available. The Shared? column shows a check
 in the table's text color for active sharing consent. Evidence availability

@@ -262,12 +262,12 @@
   gap: 0;
 }
 
-.conversationLink span,
+.conversationLink > span,
 .back {
   font: var(--font-label-medium);
 }
 
-.conversationLink span {
+.conversationLink > span {
   color: var(--on-surface-retreat);
 }
 
@@ -325,6 +325,20 @@
 .overviewEllipsis {
   display: block;
   min-width: 0;
+}
+
+.maskedTitle {
+  display: inline-block;
+  max-inline-size: 100%;
+  user-select: none;
+}
+
+.maskedTitleText {
+  display: block;
+  opacity: 0.8;
+  filter: blur(4px);
+  overflow: hidden;
+  white-space: nowrap;
 }
 
 .overview .identifier {
