@@ -451,6 +451,8 @@ export default function AgentFormModal({
     ? t("rework.teams.formAgent.subtitleWithTemplate", { team: teamLabel, template: selectedTemplate.display_name })
     : t("rework.teams.formAgent.subtitle", { team: teamLabel });
   // Creator and last editor describe the whole agent, so they sit in the form header.
+  // Creator and last editor describe the whole agent, so they sit in the form header,
+  // one line each so the header actions never break them mid-sentence.
   const authorship =
     mode === "edit" && editInstance?.created_by
       ? [
@@ -461,14 +463,16 @@ export default function AgentFormModal({
             t("rework.teams.formAgent.updatedBy", {
               user: editInstance.updated_by_name ?? t("rework.mcp.authorUnavailable"),
             }) + (editInstance.updated_at ? ` · ${relativeTime(Date.parse(editInstance.updated_at), t)}` : ""),
-        ]
-          .filter(Boolean)
-          .join(" — ")
-      : null;
-  const subtitle = authorship ? (
+        ].filter((line): line is string => !!line)
+      : [];
+  const subtitle = authorship.length ? (
     <>
       <span className={styles.subtitleLine}>{subtitleText}</span>
-      <span className={styles.authorship}>{authorship}</span>
+      {authorship.map((line) => (
+        <span key={line} className={styles.authorship}>
+          {line}
+        </span>
+      ))}
     </>
   ) : (
     subtitleText
