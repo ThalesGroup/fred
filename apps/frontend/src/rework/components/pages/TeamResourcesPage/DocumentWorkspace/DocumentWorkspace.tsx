@@ -836,7 +836,9 @@ function DocumentWorkspace({
    * library): keep only files that came out of a dropped folder — their
    * chain becomes the library — and reject loose ones, with a toast. */
   const openDrawerWithDroppedFiles = (event: React.DragEvent, node: TagNode, requireDir = false) => {
+    if (!isFileDrag(event)) return;
     event.preventDefault();
+    window.focus();
     // fromEvent must start synchronously: the DataTransfer entries needed to
     // walk a dropped directory are dead once the drop handler has returned.
     void fromEvent(event.nativeEvent).then((items) => {

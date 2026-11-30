@@ -4524,6 +4524,10 @@ picks mode/profile (fast/medium/rich) and saves:
   toast (they have no tag to land in and would upload invisible); a mixed
   drop keeps the folders' content and warns about the skipped loose files.
 
+An OS-file drop asks the browser to bring Fred to the foreground before the
+files are read and the ingestion drawer opens. Browser or OS focus policy may
+deny the request; the drawer keeps its selection if the user clicks the backdrop.
+
 A dropped directory keeps its on-disk structure: each subdirectory becomes a
 nested document tag (created exactly like `CreateFolderModal` would, existing
 levels reused), and every file uploads under its own subdirectory's tag
