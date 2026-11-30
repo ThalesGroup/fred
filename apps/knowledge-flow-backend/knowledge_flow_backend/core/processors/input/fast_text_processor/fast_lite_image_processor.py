@@ -42,7 +42,8 @@ class FastLiteImageProcessor(BaseFastTextProcessor):
         # Keep exact SVG facts before the bounded model description.
         return f"{header}\n\nSVG markup facts (exact):\n{svg_facts(file_path)}" if ext == "svg" else header
 
-    def extract(self, file_path: Path, options: FastTextOptions | None = None) -> FastTextResult:
+    def extract(self, file_path: Path, options: FastTextOptions | None = None, *, use_vision: bool = True) -> FastTextResult:
+        """Extract chat text; skip vision after the SVG admission budget expires."""
         _ = options or FastTextOptions()
         if not file_path.exists():
             raise ValueError(f"Image file does not exist: {file_path}")
@@ -52,7 +53,7 @@ class FastLiteImageProcessor(BaseFastTextProcessor):
             raise ValueError(f"Image file is empty: {file_path}")
 
         text = self._fallback_text(file_path)
-        description = self._image_description.describe(file_path)
+        description = self._image_description.describe(file_path) if use_vision else None
         if description:
             text = f"{text}\n\n{DESCRIPTION_LIMITS}\n\nVision summary:\n{description}"
         else:

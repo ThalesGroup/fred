@@ -123,6 +123,7 @@ from knowledge_flow_backend.features.tag.synchronized import refuse_if_synchroni
 
 logger = logging.getLogger(__name__)
 _SVG_FAST_EXECUTOR = ThreadPoolExecutor(max_workers=2, thread_name_prefix="svg-fast")
+_SVG_FAST_ADMISSION_TIMEOUT_S = 30
 
 
 async def _authorize_fast_ingest_delete(rebac: RebacEngine, user: KeycloakUser, document_uid: str, vector_store: BaseVectorStore) -> bool:
@@ -609,9 +610,31 @@ class IngestionController:
     async def _extract_fast_text(self, filename: str, raw_path: pathlib.Path, options: FastTextOptions) -> FastTextResult:
         processor = self._get_fast_text_processor(filename)
         if pathlib.Path(filename).suffix.lower() == ".svg" and isinstance(processor, FastLiteImageProcessor):
+            try:
+                await asyncio.wait_for(self._svg_fast_slots.acquire(), timeout=_SVG_FAST_ADMISSION_TIMEOUT_S)
+            except TimeoutError:
+                logger.warning("[IMAGE] SVG vision queue full for %s; indexing markup facts only", filename)
+                return await asyncio.to_thread(processor.extract, raw_path, options=options, use_vision=False)
             # Keep SVG render waits out of the shared executor used by other uploads.
-            loop = asyncio.get_running_loop()
-            return await loop.run_in_executor(_SVG_FAST_EXECUTOR, partial(processor.extract, raw_path, options=options))
+            try:
+                loop = asyncio.get_running_loop()
+                work = loop.run_in_executor(_SVG_FAST_EXECUTOR, partial(processor.extract, raw_path, options=options))
+                try:
+                    return await asyncio.shield(work)
+                except asyncio.CancelledError:
+                    # The worker still needs its temp file and admission permit.
+                    while not work.done():
+                        try:
+                            await asyncio.shield(work)
+                        except asyncio.CancelledError:
+                            continue
+                        except Exception:
+                            break
+                    if not work.cancelled():
+                        work.exception()
+                    raise
+            finally:
+                self._svg_fast_slots.release()
         return await asyncio.to_thread(processor.extract, raw_path, options=options)
 
     def _preload_uploaded_files(self, files: List[UploadFile]) -> list[tuple[str, pathlib.Path]]:
@@ -1259,6 +1282,7 @@ class IngestionController:
 
     def __init__(self, router: APIRouter):
         self.logger = logging.getLogger(self.__class__.__name__)
+        self._svg_fast_slots = asyncio.Semaphore(2)
         self.service = get_ingestion_service()
         self._fast_text_registry = self._build_fast_text_registry()
         self._fast_text_instances: Dict[str, BaseFastTextProcessor] = {}
