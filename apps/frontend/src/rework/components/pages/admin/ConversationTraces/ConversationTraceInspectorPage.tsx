@@ -39,7 +39,7 @@ import { RecordTraceConsent } from "./RecordTraceConsent";
 import { ContactTraceOwner } from "./ContactTraceOwner";
 import { TraceDeleteButton } from "./TraceDeleteButton";
 import { TraceExportButton } from "./TraceExportButton";
-import { formatTraceDate } from "./traceDateTime";
+import { formatTraceDate, traceDayHeadingFormatter } from "./traceDateTime";
 import {
   TRACE_LIST_PATH,
   TRACE_TRANSLATION_PREFIX,
@@ -271,7 +271,7 @@ function ConversationTraceInspector({ sessionId }: { sessionId?: string }) {
   const navigate = useNavigate();
   const { state } = useLocation();
   const origin = traceInspectorOrigin(state);
-  const { t } = useTranslation(undefined, { keyPrefix: TRACE_TRANSLATION_PREFIX });
+  const { t, i18n } = useTranslation(undefined, { keyPrefix: TRACE_TRANSLATION_PREFIX });
   const [params, setParams] = useSearchParams();
   const [expandedTurns, setExpandedTurns] = useState<Record<string, boolean>>({});
   const [previousPages, setPreviousPages] = useState(new Map<string, string | undefined>());
@@ -304,6 +304,7 @@ function ConversationTraceInspector({ sessionId }: { sessionId?: string }) {
   const showTurn = view === "history" || !selectedCall;
   const turnTimeline = view === "sse" && !requestedCall && turn?.availability !== "history_only";
   const cutoff = conversation?.consent_cutoff;
+  const formatDayHeading = traceDayHeadingFormatter(i18n.language);
   const missing = trace.isError && "status" in trace.error && trace.error.status === 404;
 
   function callSearch(exchange: string, ref?: string, tab?: string) {
@@ -433,7 +434,7 @@ function ConversationTraceInspector({ sessionId }: { sessionId?: string }) {
               const open = current || (manuallyExpanded ?? isFailedTurn(item));
               return (
                 <Fragment key={item.exchange_id}>
-                  {startsDay && <h3 className={styles.turnDate}>{formatTraceDate(startedAt)}</h3>}
+                  {startsDay && <h3 className={styles.turnDate}>{formatDayHeading(startedAt)}</h3>}
                   <section className={styles.treeTurn}>
                     <div className={styles.turnHeader}>
                       <h4>

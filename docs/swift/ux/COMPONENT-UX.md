@@ -6275,7 +6275,8 @@ title consent, the row shows a neutral conversation label. The table fills
 the available content area and scrolls its rows. The capture status badge
 appears beside the Capture settings button in both states. The user column
 shows the person's name when available. The Shared? column shows a check
-for active sharing consent. Evidence availability appears below the outcome.
+in the table's text color for active sharing consent. Evidence availability
+appears below the outcome.
 
 The inspector retains the main navigation rail. A compact card above the
 inspector columns puts the name allowed by title consent and conversation ID
@@ -6318,9 +6319,11 @@ Escape and focus belong to the confirmation while it is
 open above the Debug drawer. The inspector labels retained
 uncaptured turns History only, shows which turns remain masked, and loads
 saved messages and tool evidence when the reader opens a shared turn.
-The tree groups turns under shaded local date headings. Trace dates use
-dd/mm and include a two-digit year outside the current year. Times use a
-24-hour clock in the browser's local timezone. The outlined
+The tree groups turns under shaded local date headings showing the weekday,
+day, and month, with the full year outside the current year. Numeric trace
+dates use dd/mm and add a two-digit year outside the current year. Times use
+a 24-hour clock in the browser's local timezone. The catalog shows hours and
+minutes. The outlined
 saved history and SSE timeline shortcuts occupy fixed columns between the
 turn number and time. The timeline slot stays empty for history-only turns.
 The catalog refreshes every five minutes by default. The interval

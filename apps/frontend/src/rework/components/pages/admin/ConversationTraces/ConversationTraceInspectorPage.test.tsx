@@ -308,8 +308,8 @@ it("opens the last and failed turns by default and groups turns by local date", 
     const tree = host.querySelector('nav[aria-label="callTree"]');
     const entries = [...(tree?.children ?? [])].filter((entry) => ["H3", "SECTION"].includes(entry.tagName));
     expect(entries.map((entry) => entry.tagName)).toEqual(["H3", "SECTION", "SECTION", "H3", "SECTION"]);
-    expect(entries[0]?.textContent).toBe("19/11/25");
-    expect(entries[3]?.textContent).toBe("23/11");
+    expect(entries[0]?.textContent).toBe("Wednesday 19 November 2025");
+    expect(entries[3]?.textContent).toBe("Monday 23 November");
     const times = [...(tree?.querySelectorAll("time") ?? [])];
     expect(times.map((time) => time.textContent)).toEqual(["12:00:00", "23:00:00", "12:00:00"]);
     const toggles = [...(tree?.querySelectorAll<HTMLButtonElement>("h4 button") ?? [])];
@@ -429,7 +429,7 @@ it("restores catalog filters, sort, search and page through either return path",
     });
     await settleCatalog();
     expect(host.querySelector('[role="img"][aria-label="catalogShared.yes"]')).toBeTruthy();
-    expect(host.querySelector("time")?.textContent).toMatch(/^19\/11(?:\/26)? 21:08:30$/);
+    expect(host.querySelector("time")?.textContent).toMatch(/^19\/11(?:\/26)? 21:08$/);
     expect(button("quickStatus.failed")?.getAttribute("aria-pressed")).toBe("true");
     expect(button("consentOptions.shared")?.getAttribute("aria-pressed")).toBe("true");
     await click(button("quickStatus.all"));
