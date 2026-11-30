@@ -19,6 +19,7 @@ import Button from "@shared/atoms/Button/Button";
 import { useGetConversationTraceHistoryQuery } from "../../../../../slices/controlPlane/controlPlaneApiEnhancements";
 import type { ConversationTraceTurn } from "../../../../../slices/controlPlane/controlPlaneOpenApi";
 import { TRACE_TRANSLATION_PREFIX } from "./traceControls";
+import { TraceText } from "./TraceCodeViewer";
 import styles from "./ConversationTraces.module.css";
 
 export function ConversationTraceHistory({ sessionId, turn }: { sessionId: string; turn: ConversationTraceTurn }) {
@@ -63,30 +64,32 @@ export function ConversationTraceHistory({ sessionId, turn }: { sessionId: strin
             ) : (
               <>
                 <ol className={styles.historyMessages}>
-                  {evidence.messages.map((message) => (
-                    <li key={message.rank}>
-                      <details open>
-                        <summary>
-                          {t(
-                            `historyRoles.${
-                              message.channel === "tool_call" || message.channel === "tool_result"
-                                ? message.channel
-                                : message.role
-                            }`,
+                  {evidence.messages.map((message) => {
+                    const role =
+                      message.channel === "tool_call" || message.channel === "tool_result"
+                        ? message.channel
+                        : message.role;
+                    const label = t(`historyRoles.${role}`);
+                    return (
+                      <li key={message.rank}>
+                        <details open>
+                          <summary>{label}</summary>
+                          {message.parts.map((part, index) =>
+                            part.type === "text" ? (
+                              <TraceText key={index} code={part.text} label={label} />
+                            ) : (
+                              <TraceText
+                                key={index}
+                                code={JSON.stringify(part, null, 2)}
+                                label={label}
+                                language="json"
+                              />
+                            ),
                           )}
-                        </summary>
-                        {message.parts.map((part, index) =>
-                          part.type === "text" ? (
-                            <p key={index} className={styles.historyText}>
-                              {part.text}
-                            </p>
-                          ) : (
-                            <pre key={index}>{JSON.stringify(part, null, 2)}</pre>
-                          ),
-                        )}
-                      </details>
-                    </li>
-                  ))}
+                        </details>
+                      </li>
+                    );
+                  })}
                 </ol>
                 {(pages.length > 1 || evidence.next_rank != null) && (
                   <div className={styles.historyPaging}>

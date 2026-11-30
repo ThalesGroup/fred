@@ -819,14 +819,14 @@
   margin: 0;
 }
 
-.traceJson {
+.traceViewer {
   border: 1px solid var(--outline-muted);
   border-radius: var(--radius-s);
   min-width: 0;
   overflow: hidden;
 }
 
-.jsonToolbar {
+.traceViewerToolbar {
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
@@ -839,11 +839,69 @@
   font: var(--font-label-medium);
 }
 
+.traceViewerActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-xs);
+  margin-inline-start: auto;
+}
+
+.traceText {
+  margin: 0;
+  background: var(--surface-container-low);
+  padding: var(--spacing-s);
+  max-height: var(--trace-code-max-height, 32lh);
+  overflow: auto;
+  color: var(--on-surface);
+  font-size: 0.8125rem;
+  line-height: 1.6;
+  font-family: var(--font-family-mono);
+  user-select: text;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.traceFullscreen {
+  --trace-code-max-height: none;
+
+  position: fixed;
+  margin: 0;
+  inset: 0;
+  border: 0;
+  background: var(--surface-container-low);
+  padding: 0;
+  inline-size: 100%;
+  max-inline-size: none;
+  block-size: 100%;
+  max-block-size: none;
+  color: var(--on-surface);
+}
+
+.traceFullscreen .traceViewer {
+  display: flex;
+  flex-direction: column;
+  border: 0;
+  border-radius: 0;
+  block-size: 100%;
+}
+
+.traceFullscreen > *,
+.traceFullscreen .traceViewerBody > *,
+.traceFullscreen .traceViewerBody :global(.cm-editor) {
+  box-sizing: border-box;
+  block-size: 100%;
+}
+
+.traceFullscreen .traceViewerBody {
+  flex: 1;
+  min-height: 0;
+}
+
 .annotationToggle {
   display: flex;
   align-items: center;
   gap: var(--spacing-3xs);
-  margin-inline-start: auto;
 }
 
 .jsonAnnotation {
@@ -1257,13 +1315,8 @@ button.frameRow {
   cursor: pointer;
 }
 
-.historyMessages pre,
-.historyText {
-  max-height: 32lh;
-  overflow: auto;
-  user-select: text;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
+.historyMessages .traceViewer {
+  margin-block-start: var(--spacing-xs);
 }
 
 .historyPaging {
@@ -1331,11 +1384,6 @@ button.frameRow {
   display: flex;
   flex-wrap: wrap;
   gap: var(--spacing-3xs);
-}
-
-.rawBody pre {
-  max-height: var(--trace-code-max-height, 32lh);
-  overflow: auto;
 }
 
 .sseStats > details[open] {

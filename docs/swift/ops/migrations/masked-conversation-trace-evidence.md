@@ -31,6 +31,7 @@ The turn tree shows recorded tool names and outcomes. Tool payloads and model
 tool definitions remain masked. Toggle annotations and confirm Copy returns
 valid JSON in either state. Use Copy as on an available masked provider request
 and supply the provider URL before running the snippet.
+Open the JSON viewer fullscreen and use Escape to return to the inspector.
 
 Open Export and check that Masked export and Full export appear as two
 described choices. Choose Masked export for a shared conversation and verify

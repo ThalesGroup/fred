@@ -4,7 +4,6 @@
 import { skipToken } from "@reduxjs/toolkit/query";
 import { useRefetchOnWindowFocus } from "@core/hooks/crossSessionRefresh";
 import Button from "@shared/atoms/Button/Button";
-import { CodeBlock } from "@shared/molecules/CodeBlock/CodeBlock";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { enhancedControlPlaneApi } from "../../../../../slices/controlPlane/controlPlaneApiEnhancements";
@@ -27,6 +26,7 @@ import {
   traceBytes,
 } from "./traceControls";
 import TraceJson from "./TraceJson";
+import { TraceText } from "./TraceCodeViewer";
 import styles from "./ConversationTraces.module.css";
 import { MaskedTracePayload } from "./MaskedTracePayload";
 import { type SsePageRequest, useSseFramePages } from "./useSseFramePages";
@@ -165,9 +165,7 @@ export function TraceSseFramePayload({
       {json && !showRaw ? (
         <TraceJson code={json} label={t("frame")} copyText={data} />
       ) : (
-        <div className={styles.rawBody} tabIndex={0} aria-label={t("frame")}>
-          <CodeBlock code={raw} language="text" highlight={false} />
-        </div>
+        <TraceText code={raw} label={t("frame")} />
       )}
     </>
   );

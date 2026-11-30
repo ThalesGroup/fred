@@ -7,11 +7,10 @@ import { Compartment, EditorState } from "@codemirror/state";
 import { Decoration, EditorView, keymap, lineNumbers, ViewPlugin, WidgetType, type ViewUpdate } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
 import type { SyntaxNode } from "@lezer/common";
-import { writeRichClipboard } from "@rework/utils/clipboardUtils";
-import Button from "@shared/atoms/Button/Button.tsx";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { TraceMaskedField } from "../../../../../slices/controlPlane/controlPlaneOpenApi";
+import { TraceCodeViewer } from "./TraceCodeViewer";
 import styles from "./ConversationTraces.module.css";
 
 const traceSyntax = HighlightStyle.define([
@@ -183,7 +182,6 @@ export default function TraceJson({
   const editor = useRef<EditorView | null>(null);
   const [annotationLayer] = useState(() => new Compartment());
   const [showAnnotations, setShowAnnotations] = useState(true);
-  const [copiedText, setCopiedText] = useState<string>();
   const foldLabel = t("rework.admin.conversationTraces.http.foldJson");
   const unfoldLabel = t("rework.admin.conversationTraces.http.unfoldJson");
 
@@ -260,10 +258,12 @@ export default function TraceJson({
   ]);
 
   return (
-    <div className={styles.traceJson}>
-      <div className={styles.jsonToolbar}>
-        <span>JSON</span>
-        {!!annotations?.length && (
+    <TraceCodeViewer
+      label={label}
+      language="json"
+      copyText={copyText}
+      actions={
+        !!annotations?.length && (
           <label className={styles.annotationToggle}>
             <input
               type="checkbox"
@@ -272,21 +272,10 @@ export default function TraceJson({
             />
             {t("rework.admin.conversationTraces.masking.toggle")}
           </label>
-        )}
-        <Button
-          type="button"
-          size="2xs"
-          variant="text"
-          color="on-surface"
-          aria-label={t("common.copyCode")}
-          onClick={async () => {
-            if (await writeRichClipboard("", copyText)) setCopiedText(copyText);
-          }}
-        >
-          {copiedText === copyText ? t("common.copied") : t("common.copy")}
-        </Button>
-      </div>
+        )
+      }
+    >
       <div ref={host} />
-    </div>
+    </TraceCodeViewer>
   );
 }

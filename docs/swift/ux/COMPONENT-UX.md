@@ -6339,6 +6339,8 @@ offers a download of the recorded bytes and explains why the preview is
 unavailable. The HTTP
 request and LangChain invocation initially fold the top-level tools and
 use alternating blue and amber tints for message objects.
+Text and JSON evidence blocks have a fullscreen control beside Copy. The
+same viewer stays mounted and keeps its folds. Escape returns to the inspector.
 
 The provider request panel's **Copy as** menu offers Python, curl, and curl
 for PowerShell for complete OpenAI-compatible JSON POST requests available

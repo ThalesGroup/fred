@@ -18,7 +18,6 @@ import { useTranslation } from "react-i18next";
 import Button from "@shared/atoms/Button/Button";
 import Chip from "@shared/atoms/Chip/Chip";
 import Icon from "@shared/atoms/Icon/Icon";
-import { CodeBlock } from "@shared/molecules/CodeBlock/CodeBlock";
 import IconButtonMenu from "@shared/molecules/IconButtonMenu/IconButtonMenu";
 import { useToast } from "@shared/molecules/Toast/ToastProvider";
 import type {
@@ -50,6 +49,7 @@ import {
   type ReplayRequest,
 } from "./traceHttpReplay";
 import TraceJson from "./TraceJson";
+import { TraceText } from "./TraceCodeViewer";
 import styles from "./ConversationTraces.module.css";
 import { MaskedTracePayload } from "./MaskedTracePayload";
 
@@ -123,9 +123,7 @@ function BodyPayload({
   ) : json ? (
     <TraceJson code={json} label={label} copyText={text} modelRequest={modelRequest} />
   ) : (
-    <div className={styles.rawBody} tabIndex={0} aria-label={label}>
-      <CodeBlock code={text} language="text" highlight={false} />
-    </div>
+    <TraceText code={text} label={label} />
   );
 }
 

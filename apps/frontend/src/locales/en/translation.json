@@ -2085,6 +2085,12 @@
         "pageCount_other": "{{count}} conversations on this page",
         "callTree": "Turns and calls",
         "selectedTurnExpanded": "The selected turn stays expanded",
+        "fullscreen": {
+          "enter": "View {{label}} fullscreen",
+          "exit": "Exit fullscreen",
+          "text": "Text",
+          "error": "Fullscreen is unavailable in this browser window."
+        },
         "noneShared": "No turns shared",
         "loadingCalls": "Loading calls...",
         "callsUnavailable": "Some call metadata could not be loaded.",
