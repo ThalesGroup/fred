@@ -79,14 +79,20 @@ logger = logging.getLogger(__name__)
 
 
 class _ModelInputCallback(LlmProgressCallback):
-    """Capture post-middleware model input on this invocation's existing span."""
+    """Measure the post-middleware model input; record it on the span when traced."""
 
     def __init__(
-        self, observation: LlmObservation, span: SpanPort, *, captures_content: bool
+        self,
+        observation: LlmObservation,
+        span: SpanPort | None,
+        *,
+        captures_content: bool,
     ) -> None:
         super().__init__(observation)
         self._span = span
         self._captures_content = captures_content
+        # Sizes of the final model input, added to the completion log.
+        self.input_sizes: dict[str, int] = {}
 
     def on_chat_model_start(
         self,
@@ -118,6 +124,9 @@ class _ModelInputCallback(LlmProgressCallback):
                 sizes |= system_prompt_block_sizes(
                     "\n\n".join(m.text for m in final_messages if m.type == "system")
                 )
+                self.input_sizes = sizes
+                if self._span is None:
+                    return
                 for key, value in sizes.items():
                     self._span.set_attribute(key, value)
                 if self._captures_content:
@@ -174,6 +183,7 @@ class TracingKpiMiddleware(AgentMiddleware):
         response_model_name: str | None = None
         handler_ended: float | None = None
         dims: Dims = {"model_name": model_name, "llm_role": self._role}
+        callback: _ModelInputCallback | None = None
         active = change_active(model_name, self._role, 1)
         try:
             with suppress(Exception):
@@ -181,7 +191,7 @@ class TracingKpiMiddleware(AgentMiddleware):
                     request.messages,
                     system_prompt=request.system_prompt,
                     tools=request.tools,
-                ) | system_prompt_block_sizes(request.system_prompt or "")
+                )
                 logger.info(
                     "event=llm_call_started llm_call_id=%s model=%s role=%s settings=%s sizes=%s",
                     observation.call_id,
@@ -225,14 +235,8 @@ class TracingKpiMiddleware(AgentMiddleware):
                     for key, value in sizes.items():
                         span.set_attribute(key, value)
                     captures_content = self._tracer.captures_content
-            callback = (
-                _ModelInputCallback(
-                    observation,
-                    span,
-                    captures_content=captures_content,
-                )
-                if span is not None
-                else LlmProgressCallback(observation)
+            callback = _ModelInputCallback(
+                observation, span, captures_content=captures_content
             )
 
             async def invoke_model() -> ModelResponse:
@@ -305,6 +309,7 @@ class TracingKpiMiddleware(AgentMiddleware):
             active = change_active(model_name, self._role, -1)
             fields = {
                 **observation.fields(at=handler_ended),
+                **(callback.input_sizes if callback is not None else {}),
                 **response_fields,
                 "status": outcome,
                 **error_fields,

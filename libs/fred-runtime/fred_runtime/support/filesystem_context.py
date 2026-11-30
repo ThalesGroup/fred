@@ -31,8 +31,8 @@ from dataclasses import dataclass
 from typing import cast
 
 from fred_sdk.contracts.prompt_utils import (
-    CONTEXT_DATA_SOURCE,
     escape_reserved_prompt_tags,
+    is_context_data,
 )
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
@@ -629,10 +629,7 @@ def _latest_human_text(messages: Sequence[object]) -> str | None:
     """
 
     for message in reversed(messages):
-        if (
-            isinstance(message, HumanMessage)
-            and message.additional_kwargs.get("lc_source") != CONTEXT_DATA_SOURCE
-        ):
+        if isinstance(message, HumanMessage) and not is_context_data(message):
             rendered = _message_text(message)
             return rendered.strip() or None
     return None

@@ -12,7 +12,10 @@ from typing import Any, NotRequired, cast
 from deepagents.middleware.skills import SkillsState
 from fred_core.kpi import BaseKPIWriter
 from fred_sdk.contracts.context import BoundRuntimeContext
-from fred_sdk.contracts.prompt_utils import escape_reserved_prompt_tags
+from fred_sdk.contracts.prompt_utils import (
+    escape_reserved_prompt_tags,
+    is_context_data,
+)
 from fred_sdk.contracts.runtime import StatusRuntimeEvent
 from langchain.agents.middleware import AgentMiddleware, ModelRequest, ModelResponse
 from langchain.agents.middleware.types import ExtendedModelResponse
@@ -126,6 +129,7 @@ class NativeSkillPolicyMiddleware(AgentMiddleware[NativeSkillState, Any]):
                 for i, m in enumerate(request.messages)
                 if isinstance(m, HumanMessage)
                 and m.additional_kwargs.get("lc_source") != "pinned_skill"
+                and not is_context_data(m)
             ),
             default=-1,
         )

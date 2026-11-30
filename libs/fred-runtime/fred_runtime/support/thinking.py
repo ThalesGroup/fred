@@ -54,6 +54,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
+from fred_sdk.contracts.prompt_utils import is_context_data
 from langchain_core.messages import AIMessage, BaseMessage
 
 # Content-block `type` discriminators that mark provider-native reasoning.
@@ -284,8 +285,8 @@ def thread_reasoning_within_open_turn(
     - reasoning from turns the user has already closed is NOT replayed: it costs
       context on every later request and its value expires with the question
 
-    The open turn is everything after the last `HumanMessage` — the same
-    boundary `trim_to_human_boundary` uses.
+    The open turn is everything after the last `HumanMessage` that is not a
+    context-data note — the same boundary `trim_to_human_boundary` uses.
 
     Wired into `CheckpointHygieneMiddleware.awrap_model_call`
     (`checkpoint_hygiene.py`), before the size-budget trim so a re-homed
@@ -297,7 +298,7 @@ def thread_reasoning_within_open_turn(
 
     last_human = -1
     for index, message in enumerate(messages):
-        if message.type == "human":
+        if message.type == "human" and not is_context_data(message):
             last_human = index
 
     threaded: list[BaseMessage] = []
