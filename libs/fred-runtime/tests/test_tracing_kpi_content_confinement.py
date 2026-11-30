@@ -363,12 +363,78 @@ async def test_compiled_trace_captures_final_model_input(
                 call.args[0]: call.args[1] for call in span.set_attribute.call_args_list
             }
             assert attrs["chars_system"] == len("final skill catalogue")
+            # Block sizes come from the final prompt too, not the initial one.
+            assert attrs["chars_turn_context"] == len("final skill catalogue")
+            assert attrs["chars_block_tools"] == 0
     else:
         assert captured == []
         serialize.assert_not_called()
         assert SECRET_QUESTION not in repr([span.mock_calls for span in spans])
     assert SECRET_QUESTION not in repr([vars(record) for record in caplog.records])
     assert all(span.end.call_count == 1 for span in spans)
+
+
+def test_block_sizes_reach_the_start_log_and_the_span_without_content(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    prompt = "\n\n".join(
+        (
+            "<platform_instructions>\nPlatform rules.\n</platform_instructions>",
+            "<tools>\nUse search.\n</tools>",
+            f"<agent_instructions>\n{SECRET_QUESTION}\n</agent_instructions>",
+        )
+    )
+    prompt += f"\n\nDocument scope: {SECRET_ARG_VALUE}"
+    expected = {
+        "chars_block_platform_instructions": len("Platform rules."),
+        "chars_block_platform_prompt": 0,
+        "chars_block_tools": len("Use search."),
+        "chars_block_agent_instructions": len(SECRET_QUESTION),
+        "chars_turn_context": len(f"Document scope: {SECRET_ARG_VALUE}"),
+    }
+    spans: list[Mock] = []
+
+    def start_span(**kwargs: Any) -> Mock:
+        spans.append(Mock())
+        return spans[-1]
+
+    telemetry = TracingKpiMiddleware(
+        tracer=cast(
+            Any, SimpleNamespace(captures_content=False, start_span=start_span)
+        ),
+        kpi=None,
+        binding=cast(
+            Any,
+            SimpleNamespace(
+                portable_context=SimpleNamespace(agent_id="test", agent_name="test")
+            ),
+        ),
+    )
+    request = ModelRequest(
+        model=_RecordingModel(),
+        messages=[HumanMessage(content="hi")],
+        system_prompt=prompt,
+        state={"messages": []},
+    )
+
+    async def _handler(req: ModelRequest) -> ModelResponse:
+        messages = [cast(BaseMessage, req.system_message), *req.messages]
+        return ModelResponse(result=[await req.model.ainvoke(messages)])
+
+    with caplog.at_level(logging.INFO, logger=tracing_kpi_module.__name__):
+        asyncio.run(telemetry.awrap_model_call(request, _handler))
+
+    attrs = {
+        call.args[0]: call.args[1] for call in spans[0].set_attribute.call_args_list
+    }
+    assert expected.items() <= attrs.items()
+    started = [r for r in caplog.records if "event=llm_call_started" in r.getMessage()]
+    assert len(started) == 1
+    assert expected.items() <= vars(started[0]).items()
+    emitted = repr([{**vars(r), "message": r.getMessage()} for r in caplog.records])
+    for secret in (SECRET_QUESTION, SECRET_ARG_VALUE, "Use search."):
+        assert secret not in emitted
+        assert secret not in repr(spans[0].mock_calls)
 
 
 def test_llm_role_is_a_closed_set_including_the_title_call() -> None:

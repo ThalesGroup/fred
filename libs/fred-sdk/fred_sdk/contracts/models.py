@@ -886,14 +886,15 @@ class ToolApprovalPolicy(FrozenModel):
     - tool approval answers "when must a human validate a tool call first?"
 
     How to read this policy:
-    - `enabled=False`: no approval pauses
-    - `enabled=True`: apply explicit tool list first, then runtime heuristics
-      for read-only vs mutating tool names
+    - `enabled=False`: this policy adds no approval pauses
+    - `enabled=True`: only the tools named in `always_require_tools` pause;
+      there is no heuristic on tool names
+    - either way, a tool whose capability declares it as requiring approval
+      still pauses
 
     Example:
     - `enabled=True` and `always_require_tools=("delete_ticket",)` means
-      `delete_ticket` always pauses for approval, and mutating tools like
-      `update_*` also pause via heuristic.
+      `delete_ticket` always pauses for approval; `update_ticket` does not.
     """
 
     enabled: bool = Field(

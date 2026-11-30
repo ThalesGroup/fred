@@ -19,12 +19,7 @@ import { handlePlatformAccessResponse } from "../../../common/platformAccess";
 
 import { KeyCloakService } from "../../../security/KeycloakService";
 import { streamUploadOrProcessDocument } from "../../../slices/streamDocumentUpload";
-import {
-  mergeContextPromptText,
-  mergeReasoningActivation,
-  mergeRoutingPolicy,
-  parseSseFrames,
-} from "../../core/utils/runtimeStream";
+import { mergeReasoningActivation, mergeRoutingPolicy, parseSseFrames } from "../../core/utils/runtimeStream";
 import { buildComposerRuntimeContext } from "../../components/pages/ManagedChatPage/runtimeContextBuilder";
 import { runtimeExecuteStreamPath } from "../../core/utils/runtimeExecutionUrl";
 import type { ExecutionPreparation } from "../../../slices/legacyControlPlane/legacyControlPlaneOpenApi";
@@ -139,10 +134,7 @@ export async function streamAgentTurn(
     input: args.question,
     session_id: args.sessionId ?? null,
     runtime_context: mergeReasoningActivation(
-      mergeRoutingPolicy(
-        mergeContextPromptText({ ...runtimeContext, team_id: args.teamId }, prep.context_prompt_text),
-        prep.chat_default_profile_id,
-      ),
+      mergeRoutingPolicy({ ...runtimeContext, team_id: args.teamId }, prep.chat_default_profile_id),
       prep.reasoning_enabled_model_ids,
     ),
   };

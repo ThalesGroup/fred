@@ -358,18 +358,19 @@ async def test_a_succeeded_analysis_gives_the_model_the_templates_catalogue(
         return request
 
     await middleware.awrap_model_call(_Request(), _handler)
-    (update,) = seen
+    fragment, update = seen
     shown = next(t for t in update["tools"] if t.name == BUILD_TOOL_NAME)
     assert "- process (" in shown.description
-    assert "optionally its kind" in update["system_message"].content
-    assert "Build directly" in update["system_message"].content
+    prompt = fragment["system_message"].content
+    assert "optionally its kind" in prompt
+    assert "Build directly" in prompt
     # After a revision the turn must go on with the fixed call, not end on prose.
     assert (
         "If the tool returns needs_revision, nothing was built yet: your very next message "
         "MUST be a new 'build_presentation' call with the fixes applied"
-    ) in update["system_message"].content
+    ) in prompt
     # Models wrote the retry as JSON in the chat instead of calling the tool.
-    assert "never write the call, its JSON" in update["system_message"].content
+    assert "never write the call, its JSON" in prompt
 
     # The registered tool executes with the template's tool, from validated args.
     message = await deferred.ainvoke(

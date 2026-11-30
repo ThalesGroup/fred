@@ -1807,7 +1807,6 @@ describe("useChatSse — send() ordering barrier and prepare-execution failure h
     });
     expect(body.runtime_context.space_id).toBe("space-1");
     expect(body.runtime_context).not.toHaveProperty("team_id");
-    expect(body.runtime_context).not.toHaveProperty("context_prompt_text");
     expect(body.runtime_context).not.toHaveProperty("chat_default_profile_id");
     expect(body.turn_options).toEqual({ document_access: { library_tag_ids: ["lib-1"], document_uids: [] } });
     fetchSpy.mockRestore();

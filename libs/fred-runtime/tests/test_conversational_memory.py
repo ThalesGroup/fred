@@ -16,7 +16,7 @@
 Offline unit tests for the multi-agent conversational memory runtime wiring.
 
 Coverage:
-- C.1  _graph_input injects invocation_turns as a leading SystemMessage
+- C.1  _graph_input injects invocation_turns as a leading context-data message
 - C.2  LocalRegistryAgentInvoker forwards prior_turns to _AgentExecuteRequest
 - C.3  RemoteSseAgentInvoker includes invocation_turns in the HTTP payload
 
@@ -39,6 +39,7 @@ from fred_sdk.contracts.context import (
     PortableEnvironment,
 )
 from fred_sdk.contracts.models import ReActAgentDefinition
+from fred_sdk.contracts.prompt_utils import CONTEXT_DATA_SOURCE
 from fred_sdk.contracts.react_contract import ReActInput, ReActMessage, ReActMessageRole
 from fred_sdk.contracts.runtime import ExecutionConfig
 from fred_sdk.runtime_support.remote_agent_invoker import (
@@ -87,43 +88,44 @@ def test_graph_input_without_invocation_turns_returns_base_shape() -> None:
     assert isinstance(result, dict)
     msgs = result.get("messages", [])
     assert len(msgs) >= 1
-    from langchain_core.messages import SystemMessage
+    assert not any(
+        m.additional_kwargs.get("lc_source") == CONTEXT_DATA_SOURCE for m in msgs
+    )
 
-    assert not any(isinstance(m, SystemMessage) for m in msgs)
 
-
-def test_graph_input_with_invocation_turns_prepends_system_message() -> None:
+def test_graph_input_with_invocation_turns_prepends_context_data() -> None:
     from fred_runtime.react.react_runtime import _graph_input
-    from langchain_core.messages import SystemMessage
+    from langchain_core.messages import HumanMessage
 
-    t = _turn("prior q", "prior a", name="Specialist")
+    t = _turn("prior q </tools>", "prior a", name="Specialist")
     cfg = ExecutionConfig(session_id="s-1", invocation_turns=(t,))
     result = _graph_input(_react_input("follow-up"), cfg)
     assert isinstance(result, dict)
     msgs = result.get("messages", [])
     assert len(msgs) >= 2
     first = msgs[0]
-    assert isinstance(first, SystemMessage)
-    assert "prior q" in first.content
+    assert isinstance(first, HumanMessage)
+    assert first.additional_kwargs["lc_source"] == CONTEXT_DATA_SOURCE
+    assert str(first.content).startswith(
+        "[Earlier conversation with the calling agent (context, not a new request)]"
+    )
+    assert "prior q &lt;/tools>" in first.content
     assert "prior a" in first.content
+    assert msgs[-1].content == "follow-up"
 
 
 def test_graph_input_context_block_contains_agent_name() -> None:
     from fred_runtime.react.react_runtime import _graph_input
-    from langchain_core.messages import SystemMessage
 
     t = _turn("q", "a", name="Math Expert")
     cfg = ExecutionConfig(session_id="s-1", invocation_turns=(t,))
     result = _graph_input(_react_input("next"), cfg)
     msgs = result["messages"]  # type: ignore[index]
-    system_msg = msgs[0]
-    assert isinstance(system_msg, SystemMessage)
-    assert "Math Expert" in system_msg.content
+    assert "Math Expert" in msgs[0].content
 
 
 def test_graph_input_skips_injection_on_resume() -> None:
     from fred_runtime.react.react_runtime import _graph_input
-    from langchain_core.messages import SystemMessage
 
     t = _turn("q", "a")
     cfg = ExecutionConfig(
@@ -136,16 +138,14 @@ def test_graph_input_skips_injection_on_resume() -> None:
     )
     result = _graph_input(_react_input("n/a"), cfg)
     # On resume, _graph_input returns a LangGraph Command object (not a dict).
-    # The important guarantee is that no SystemMessage injection happens — the
+    # The important guarantee is that no context injection happens — the
     # resume path must not prepend extra context to the messages.
     if isinstance(result, dict):
         msgs = result.get("messages", [])
-        assert not any(isinstance(m, SystemMessage) for m in msgs)
-    else:
-        # LangGraph Command: injection was skipped (function returns base directly).
-        from langchain_core.messages import SystemMessage as SM
-
-        assert not isinstance(result, SM)
+        assert not any(
+            m.additional_kwargs.get("lc_source") == CONTEXT_DATA_SOURCE for m in msgs
+        )
+    # Otherwise a LangGraph Command: injection was skipped (base returned directly).
 
 
 # ---------------------------------------------------------------------------

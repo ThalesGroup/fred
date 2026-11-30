@@ -49,6 +49,7 @@ from fred_sdk.contracts.context import (
     ToolFailureCode,
     ToolInvocationResult,
 )
+from fred_sdk.contracts.prompt_utils import CONTEXT_DATA_SOURCE
 from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
 from langchain_core.tools import BaseTool, StructuredTool
 from pydantic import (
@@ -1164,6 +1165,14 @@ def _last_proposal(history: Sequence[BaseMessage]) -> int:
     return proposals[-1] if proposals else -1
 
 
+def _from_user(m: BaseMessage) -> bool:
+    """Written by the user, not context data the platform added in the user role."""
+    return (
+        m.type == "human"
+        and m.additional_kwargs.get("lc_source") != CONTEXT_DATA_SOURCE
+    )
+
+
 def plan_approved(history: Sequence[BaseMessage]) -> bool:
     """Whether the user approved the last plan the tool proposed: its Approve
     button only. Where no question was asked (no ask_user), any reply counts."""
@@ -1178,15 +1187,13 @@ def plan_approved(history: Sequence[BaseMessage]) -> bool:
     )
     if asked:
         return _approval(history, at) == "approved"
-    return any(m.type == "human" for m in history[at + 1 :])
+    return any(_from_user(m) for m in history[at + 1 :])
 
 
 def answer_stage(history: Sequence[BaseMessage]) -> Optional[str]:
     """Where the answer stands since the user's last message: "delivered",
     "proposed" (approval not asked yet), the approval's answer, or None."""
-    last_human = max(
-        (i for i, m in enumerate(history) if m.type == "human"), default=-1
-    )
+    last_human = max((i for i, m in enumerate(history) if _from_user(m)), default=-1)
     builds = {
         i: m
         for i, m in _tool_results(history, BUILD_TOOL_NAME).items()
@@ -1228,7 +1235,7 @@ def quoted_by_user(quote: str, history: Sequence[BaseMessage]) -> bool:
     """Whether `quote` is in the user's last message, word for word: `skip_plan`
     must quote the user, never words the model wrote itself."""
     wanted = _words(quote)
-    last = next((m for m in reversed(history) if m.type == "human"), None)
+    last = next((m for m in reversed(history) if _from_user(m)), None)
     return (
         bool(wanted)
         and last is not None

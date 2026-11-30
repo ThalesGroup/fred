@@ -483,28 +483,26 @@ for one agent turn. Unlike the rest of this reference, it covers the agent runti
 as well as Control Plane's embedded agent.
 
 Texts authored for `platform_prompt` and `agent_instructions` are refused at save
-when they contain a reserved block tag. Attached file names and selected document
-identifiers are escaped so that they cannot open or close a block. The filesystem
-listing shown to ReAct agents, skill identifiers and the text capabilities
-add are not yet escaped.
+when they contain a reserved block tag. Attached file names, selected document
+identifiers, the filesystem listing shown to ReAct agents, skill names, descriptions
+and requested identifiers, and capability fragments are escaped so that they cannot
+open or close a block.
 
-Five capabilities append their own text to the system prompt after the four
-blocks, without escaping:
+Capabilities add their instructions, per model call, as named fragments at the end of
+`tools`, through one SDK entry point:
 
-| Capability | Text added |
+| Capability | Fragment |
 | --- | --- |
-| Team wiki | Its instructions, the team's rules and the page index |
+| Team wiki | Its instructions and the page index; its rules go in `agent_instructions` |
 | Writable document | Its instructions and the list of open documents |
 | HTML artifact, PowerPoint template | Their instructions |
 | Word template | Its instructions, which also carry template and document data |
 
-After the four blocks come, per turn: prompts supplied by a direct API caller of the
-agent runtime (the Weaver UI sends none), the documents the user selected, the
-attached files (names escaped) and the skills the user requested. Each model call
-then adds the filesystem state (ReAct), the capabilities' text and the current date.
+After the four blocks come, per turn: the documents the user selected, the
+attached files and the skills the user requested. Each model call
+then adds the filesystem state (ReAct) and the current date.
 In Deep agents, the native skills mechanism adds the skills catalogue (after the date)
-and a loaded-skill notice after the blocks. This turn context is information, not a fifth
-block.
+and a loaded-skill notice after the blocks.
 
 | Message after the system prompt | Level and form |
 | --- | --- |
@@ -512,22 +510,22 @@ block.
 | User's message | The user's request. |
 | Tool results | Data, in the tool role, with no extra marker |
 | Loaded skills | Procedures |
-| Edited document | After the user edits a writable document by hand, its full current text is added as a system message |
-| Calling agent context | When another agent calls this one, the earlier turns it passes are added as a system message before the turn's input |
+| Edited document | After the user edits a writable document by hand, its full current text is added as a user-role message labelled as context data, not a request |
+| Calling agent context | When another agent calls this one, the earlier turns it passes are added before the turn's input as a user-role message labelled as earlier conversation, not a new request |
 
 | Engine | Model context |
 | --- | --- |
-| Python agent runtime, ReAct and Deep agents | The four blocks, the turn context and the capabilities' text. In Deep agents, the skills catalogue comes from the native skills mechanism after the blocks rather than inside `tools`; Deep sub-agents use the same composition followed by a fixed sub-agent framing; the Deep library also appends its task-tool guidance. |
+| Python agent runtime, ReAct and Deep agents | The four blocks, then the turn context. In Deep agents, the skills catalogue comes from the native skills mechanism after the blocks rather than inside `tools`; Deep sub-agents use the same composition followed by a fixed sub-agent framing; the Deep library also appends its task-tool guidance. |
 | Control Plane embedded Rust agent | Blocks 1 to 3 only, with its single document-search tool: no agent instructions, no capabilities. |
 
 Each model call of the Python runtime records on its trace the sizes, in characters,
-of the system prompt, the messages and the tool definitions. The embedded
+of the system prompt, the messages and the tool definitions. Its trace and its start
+log also record the size of each of the four blocks and of the turn context, never
+their content; capability fragments are counted within their block. The embedded
 Rust agent logs no prompt size.
 
-**Planned changes ([#3731](https://github.com/ThalesGroup/fred/issues/3731))**
-
-- Capability instructions become named fragments at the end of `tools`, added through one SDK entry point with their data escaped; the team wiki rules move inside `agent_instructions`, after the agent's text.
-- Edited-document text and calling-agent context become user-role messages labelled as data.
-- The filesystem listing and skill identifiers are escaped.
-- The model-call log records the presence and size of each block and fragment.
-- Prompts supplied by direct API callers are removed.
+A tool call of the Python runtime pauses for the person's explicit approval when its
+capability declares it (the team wiki's proposal submission, a structural edit, cleanup
+or requested undo of a Word template document, a document summary or extraction while
+its confirmation setting is on, the default) or when the agent's approval policy lists
+the tool; no capability declares approval for the tools of external MCP connections.

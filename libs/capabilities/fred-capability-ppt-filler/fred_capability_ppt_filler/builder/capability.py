@@ -49,13 +49,14 @@ from fred_sdk.contracts.capability.preparation import (
 )
 from fred_sdk.contracts.context import ToolFailureCode
 from fred_sdk.contracts.models import FieldSpec, UIHints
+from fred_sdk.contracts.prompt_utils import add_prompt_fragment
 from fred_sdk.contracts.runtime import (
     CapabilityTeamAuthorizer,
     capability_team_authorizer,
 )
 from langchain.agents.middleware import AgentMiddleware, ToolCallRequest
 from langchain.agents.middleware.types import ModelRequest, ModelResponse
-from langchain_core.messages import BaseMessage, SystemMessage, ToolMessage
+from langchain_core.messages import BaseMessage, ToolMessage
 from langchain_core.tools import BaseTool, StructuredTool
 from pydantic import BaseModel, Field, model_validator
 
@@ -522,9 +523,10 @@ class _PptBuilderMiddleware(AgentMiddleware):
         handler: Callable[[ModelRequest], Awaitable[ModelResponse]],
     ) -> ModelResponse:
         self._history = request.messages
-        base = request.system_prompt or ""
-        merged = f"{base}\n\n{self._fragment}" if base else self._fragment
-        update: dict[str, Any] = {"system_message": SystemMessage(content=merged)}
+        request = add_prompt_fragment(
+            request, block="tools", title="PowerPoint builder", text=self._fragment
+        )
+        update: dict[str, Any] = {}
         tools = await self._resolve()
         if tools is not None and tools is not self.tools:
             # Same name, so the model sees the template's catalogue and enum

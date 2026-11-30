@@ -117,7 +117,7 @@ function TextDetail({ entry }: { entry: TraceEntry }) {
           header + conclusion. */}
       {text && (
         <div className={styles.markdown}>
-          <MarkdownRenderer text={text} streaming={isStreaming} />
+          <MarkdownRenderer text={text} streaming={isStreaming} externalImagesAsLinks />
         </div>
       )}
 
@@ -222,7 +222,7 @@ function SummarizeDocumentDetail({ text }: { text: string }) {
   return (
     <div className={styles.detail}>
       <div className={styles.markdown}>
-        <MarkdownRenderer text={text} />
+        <MarkdownRenderer text={text} externalImagesAsLinks />
       </div>
     </div>
   );

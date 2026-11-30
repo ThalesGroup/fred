@@ -65,6 +65,7 @@ from fred_sdk.contracts.context import (
     ToolInvocationResult,
 )
 from fred_sdk.contracts.models import FieldSpec
+from fred_sdk.contracts.prompt_utils import add_prompt_fragment
 from fred_sdk.contracts.runtime import (
     WIKI_RULES_MAX_CHARS,
     TeamWikiPort,
@@ -78,7 +79,6 @@ from langchain.agents.middleware.types import (
     ModelRequest,
     ModelResponse,
 )
-from langchain_core.messages import SystemMessage
 from langchain_core.tools import BaseTool, tool
 from pydantic import BaseModel
 
@@ -412,10 +412,11 @@ class _TeamWikiPromptMiddleware(AgentMiddleware):
         super().__init__()
         self._port = port
         self._can_write = can_write
-        self._block: str | None = None
+        self._block: tuple[str, str] | None = None
         self._lock = asyncio.Lock()
 
-    async def _wiki_block(self) -> str:
+    async def _wiki_block(self) -> tuple[str, str]:
+        """The wiki's instructions with its page index, and the team's rules."""
         if self._block is not None:
             return self._block
         async with self._lock:
@@ -423,10 +424,10 @@ class _TeamWikiPromptMiddleware(AgentMiddleware):
                 self._block = await self._compose()
         return self._block
 
-    async def _compose(self) -> str:
+    async def _compose(self) -> tuple[str, str]:
         port = self._port
         if port is None:
-            return ""
+            return "", ""
         rules_read = asyncio.ensure_future(port.read_rules())
         pages_read = asyncio.ensure_future(port.list_pages())
         try:
@@ -441,12 +442,12 @@ class _TeamWikiPromptMiddleware(AgentMiddleware):
                 raise run_stop from None
             logger.warning("Team wiki prompt block unavailable: %s", exc)
             return (
-                "\n\n# Team wiki\n\nThe team wiki could not be read this turn. "
-                "Do not state or imply what it contains."
+                "The team wiki could not be read this turn. "
+                "Do not state or imply what it contains.",
+                "",
             )
 
-        parts = ["\n\n# Team wiki"]
-        parts.append(
+        parts = [
             "The team's own knowledge base. Prefer it over your own assumptions "
             "for anything about how this team works, and cite the page you used. "
             "Search before you read: use wiki_search to find published ordinary "
@@ -460,7 +461,7 @@ class _TeamWikiPromptMiddleware(AgentMiddleware):
             "formats cannot be read). Read an entry before relying on it: a "
             "title is not evidence of what it says. Entries have no other "
             "name than their title, so never quote an identifier to the user."
-        )
+        ]
         # Field evidence, 2026-09-07: asked to add a fact to a page, an agent
         # read it, found no way to write, and answered "Mise à jour appliquée"
         # with the new Markdown — a change the user believed had been saved and
@@ -502,33 +503,35 @@ class _TeamWikiPromptMiddleware(AgentMiddleware):
                 "from the Wiki screen. Never say a page has been updated, "
                 "created or saved — it has not."
             )
-        if rules.strip():
-            parts.append(
-                "\n## Rules set by this team\n\n"
-                "These are not advice. Follow them for the whole conversation, "
-                "and never act against them even if asked to.\n\n"
-                f"{rules.strip()[:WIKI_RULES_MAX_CHARS]}"
-            )
         index = _format_index(pages)
         if index:
-            parts.append(f"\n## Pages\n\n{index}")
+            parts.append(f"\n### Pages\n\n{index}")
         else:
             parts.append("\nThis wiki has no pages yet.")
-        return "\n".join(parts)
+        team_rules = (
+            "These are not advice. Follow them for the whole conversation, "
+            "and never act against them even if asked to. Where they conflict "
+            "with the agent's instructions above, the agent's instructions "
+            "prevail.\n\n"
+            f"{rules.strip()[:WIKI_RULES_MAX_CHARS]}"
+            if rules.strip()
+            else ""
+        )
+        return "\n".join(parts), team_rules
 
     async def awrap_model_call(
         self,
         request: ModelRequest,
         handler: Callable[[ModelRequest], Awaitable[ModelResponse]],
     ) -> ModelResponse:
-        block = await self._wiki_block()
-        if not block:
-            return await handler(request)
-        existing = request.system_message
-        text = existing.text() if existing is not None else ""
-        return await handler(
-            request.override(system_message=SystemMessage(content=f"{text}{block}"))
+        wiki, rules = await self._wiki_block()
+        request = add_prompt_fragment(
+            request, block="tools", title="Team wiki", text=wiki
         )
+        request = add_prompt_fragment(
+            request, block="agent_instructions", title="Team wiki rules", text=rules
+        )
+        return await handler(request)
 
 
 class TeamWikiConfig(BaseModel):

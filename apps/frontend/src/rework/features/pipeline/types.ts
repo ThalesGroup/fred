@@ -81,8 +81,7 @@ export interface PipelineDeps {
   deleteContextPrompt(promptId: string): Promise<void>;
   /** Create a chat session bound to an agent instance and return its id. */
   createSession(agentInstanceId: string, runToken?: string): Promise<string>;
-  /** Attach (replace) the set of context prompts on a session — resolved into
-   * `context_prompt_text` at prepare-execution. */
+  /** Attach (replace) the set of context prompts on a session. */
   attachSessionPrompts(sessionId: string, promptIds: string[]): Promise<void>;
   /** Delete a chat session (teardown). */
   deleteSession(sessionId: string): Promise<void>;

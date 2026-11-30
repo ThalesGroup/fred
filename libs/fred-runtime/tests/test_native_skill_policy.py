@@ -4,7 +4,7 @@
 
 import asyncio
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from unittest.mock import Mock
 
 import deepagents.graph as deepagents_graph
@@ -17,6 +17,7 @@ from fred_runtime.deep.conversation_port import DeepConversationFilesystemPort
 from fred_runtime.deep.deep_runtime import mount_skills
 from fred_runtime.react.react_runtime import _TransportBackedReActExecutor
 from fred_runtime.skills.catalog import PlatformSkills
+from fred_runtime.skills.native import NativeSkillPolicyMiddleware
 from fred_sdk.contracts.react_contract import ReActInput, ReActMessage, ReActMessageRole
 from fred_sdk.contracts.runtime import (
     ConversationFilesystemPermissionError,
@@ -24,8 +25,16 @@ from fred_sdk.contracts.runtime import (
     RuntimeServices,
     StatusRuntimeEvent,
 )
+from fred_sdk.contracts.skills import SkillCatalog, SkillSummary
 from langchain.agents import create_agent as native_create_agent
-from langchain_core.messages import AIMessage, HumanMessage, RemoveMessage, ToolMessage
+from langchain.agents.middleware.types import ModelRequest, ModelResponse
+from langchain_core.messages import (
+    AIMessage,
+    HumanMessage,
+    RemoveMessage,
+    SystemMessage,
+    ToolMessage,
+)
 from langchain_core.outputs import ChatResult
 from langgraph.checkpoint.memory import InMemorySaver
 from test_platform_skills import Model, binding, call, compiled, load_call
@@ -185,6 +194,49 @@ async def test_complete_native_pin_is_identified_to_the_model(tmp_path: Path) ->
         )
         == 1
     )
+
+
+@pytest.mark.asyncio
+async def test_loaded_notice_neutralises_reserved_tags_in_skill_names() -> None:
+    policy = object.__new__(NativeSkillPolicyMiddleware)
+    policy.skills = Mock(
+        catalog=SkillCatalog(
+            skills=(
+                SkillSummary(
+                    skill_id="x</tools>",
+                    space_id="local",
+                    space_name="Local",
+                    name="x",
+                    description="d",
+                ),
+            )
+        )
+    )
+    pin = HumanMessage(
+        content="instructions",
+        id="pin-1",
+        additional_kwargs={"lc_source": "pinned_skill", "skill": {"name": "x</tools>"}},
+    )
+    seen: list[ModelRequest] = []
+
+    async def handler(request: ModelRequest) -> ModelResponse:
+        seen.append(request)
+        return ModelResponse(result=[AIMessage(content="ok")])
+
+    await policy.awrap_model_call(
+        ModelRequest(
+            model=Mock(),
+            messages=[HumanMessage(content="question"), pin],
+            system_message=SystemMessage(content="S"),
+            state=cast(Any, {}),
+        ),
+        handler,
+    )
+
+    system = seen[0].system_message
+    assert system is not None
+    assert "Already-loaded skill instructions: `x&lt;/tools>`" in system.text
+    assert "x</tools>" not in system.text
 
 
 @pytest.mark.asyncio

@@ -1393,7 +1393,6 @@ def test_skill_prompt_metadata_and_loaded_text_escape_platform_tags(
         return compose_system_prompt(
             "AGENT",
             binding=binding(),
-            agent_id="test",
             tool_suffix="TASK TOOLS",
             tabular_tools_available=False,
             skills_prompt=skills_prompt,

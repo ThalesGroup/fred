@@ -290,7 +290,6 @@ class DeepAgentRuntime(ReActRuntime):
             return _compose_system_prompt(
                 base_system_prompt,
                 binding=binding,
-                agent_id=self.definition.agent_id,
                 tool_suffix="\n\n".join(
                     part
                     for part in (

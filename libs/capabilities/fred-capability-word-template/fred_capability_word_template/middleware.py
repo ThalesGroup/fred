@@ -30,13 +30,14 @@ from fred_sdk.contracts.capability import (
     CapabilityContext,
     EmptyModel,
 )
+from fred_sdk.contracts.prompt_utils import CONTEXT_DATA_SOURCE, add_prompt_fragment
 from langchain.agents.middleware import AgentMiddleware
 from langchain.agents.middleware.types import (
     ModelRequest,
     ModelResponse,
     ToolCallRequest,
 )
-from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langgraph.types import Command
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -250,13 +251,13 @@ class WordTemplateMiddleware(AgentMiddleware):
         reaches the approval gate, and a final answer is asked again when
         it repeats a tool message or follows an edit that was not applied."""
         overlay = "\n\n".join(await self._fragments(getattr(request, "model", None)))
-        base = request.system_prompt or ""
-        merged = f"{base}\n\n{overlay}" if base else overlay
 
         async def ask(*notes: str) -> ModelResponse:
-            prompt = "\n\n".join((merged, *notes))
+            text = "\n\n".join((overlay, *notes))
             return await handler(
-                request.override(system_message=SystemMessage(content=prompt))
+                add_prompt_fragment(
+                    request, block="tools", title="Word template", text=text
+                )
             )
 
         history = _messages_of(getattr(request, "state", None)) or (
@@ -560,7 +561,7 @@ def _turn_before(state: Any, call_id: str) -> list[Any]:
         len(messages),
     )
     start = max(
-        (i for i, m in enumerate(messages[:end]) if isinstance(m, HumanMessage)),
+        (i for i, m in enumerate(messages[:end]) if _from_collaborator(m)),
         default=-1,
     )
     return messages[start + 1 : end]
@@ -689,7 +690,7 @@ def _unsaved_edit(messages: Sequence[Any]) -> str | None:
         for c in m.tool_calls or []
     }
     for message in reversed(messages):
-        if isinstance(message, HumanMessage):
+        if _from_collaborator(message):
             return None
         if not isinstance(message, ToolMessage):
             continue
@@ -783,6 +784,14 @@ _FRENCH_WORDS = frozenset(_FRENCH.split())
 _ENGLISH_WORDS = frozenset(_ENGLISH.split())
 
 
+def _from_collaborator(message: Any) -> bool:
+    """Written by the collaborator, not context data the platform added."""
+    return (
+        isinstance(message, HumanMessage)
+        and message.additional_kwargs.get("lc_source") != CONTEXT_DATA_SOURCE
+    )
+
+
 def _message_text(message: Any) -> str:
     content = getattr(message, "content", "")
     if isinstance(content, str):
@@ -836,7 +845,7 @@ def _with_answer(response: Any, text: str) -> Any:
 def _collaborator_language(messages: Sequence[Any]) -> str:
     """French ("fr") when the collaborator's last message reads so, else "en":
     English is the default when the language cannot be determined."""
-    last = next((m for m in reversed(messages) if isinstance(m, HumanMessage)), None)
+    last = next((m for m in reversed(messages) if _from_collaborator(m)), None)
     words = re.findall(r"[a-zà-ÿ']+", _message_text(last).lower()) if last else []
     french = sum(w in _FRENCH_WORDS for w in words) + sum(
         any(c in "éèêàçùâîôûœ" for c in w) for w in words

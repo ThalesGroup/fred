@@ -689,16 +689,57 @@ def test_a_missing_port_fails_loud() -> None:
 
 def test_the_prompt_block_carries_the_rules_and_the_index() -> None:
     port = _FakePort(pages=(_page("onboarding", "Onboarding"),), rules="Never guess.")
-    block = asyncio.run(_TeamWikiPromptMiddleware(port, can_write=False)._compose())
+    block, rules = asyncio.run(
+        _TeamWikiPromptMiddleware(port, can_write=False)._compose()
+    )
 
-    assert "Never guess." in block
+    assert "Never guess." in rules
     assert "- Onboarding" in block
-    assert "never act against them" in block
+    assert "never act against them" in rules
+    assert "the agent's instructions prevail" in rules
     # The block used to tell the model the index carried titles only, which
     # stopped being true when slugs went into it — and a model that believes
     # it has no slug builds one out of the title.
     assert "titles only" not in block
     assert "path in the index" in block
+
+
+def test_the_rules_follow_the_agent_text_and_the_index_stays_in_tools() -> None:
+    """The team's rules are instructions below the agent's own text; the wiki's
+    page index is tool knowledge."""
+
+    from langchain_core.messages import AIMessage, SystemMessage
+
+    port = _FakePort(pages=(_page("onboarding", "Onboarding"),), rules="R")
+    middleware = _TeamWikiPromptMiddleware(port, can_write=False)
+    prompt = (
+        "<platform_instructions>\nP\n</platform_instructions>\n\n"
+        "<platform_prompt>\nO\n</platform_prompt>\n\n"
+        "<tools>\nTOOL-LIST\n</tools>\n\n"
+        "<agent_instructions>\nAGENT-TEXT\n</agent_instructions>"
+    )
+    request = ModelRequest(
+        model=FakeMessagesListChatModel(responses=[]),
+        messages=[],
+        system_message=SystemMessage(content=prompt),
+    )
+    seen: list[str] = []
+
+    async def _model(sent: ModelRequest) -> ModelResponse:
+        seen.append(sent.system_prompt or "")
+        return ModelResponse(result=[AIMessage(content="ok")])
+
+    asyncio.run(middleware.awrap_model_call(request, _model))
+
+    (sent,) = seen
+    tools = sent[sent.index("<tools>") : sent.index("</tools>")]
+    agent = sent[
+        sent.index("<agent_instructions>") : sent.index("</agent_instructions>")
+    ]
+    assert "- Onboarding" in tools
+    assert "## Team wiki rules" not in tools
+    assert agent.index("AGENT-TEXT") < agent.index("## Team wiki rules")
+    assert agent.endswith("\n\nR\n")
 
 
 def test_the_prompt_block_is_fetched_once_per_turn() -> None:
@@ -727,7 +768,7 @@ def test_an_unreachable_wiki_does_not_take_the_turn_down() -> None:
     the wiki could not be read, and the tools report the same failure."""
 
     port = _FakePort(raises=TeamWikiPortError("boom", status_code=503))
-    block = asyncio.run(_TeamWikiPromptMiddleware(port, can_write=False)._compose())
+    block, _ = asyncio.run(_TeamWikiPromptMiddleware(port, can_write=False)._compose())
 
     assert "could not be read this turn" in block
     assert "Do not state or imply what it contains" in block
@@ -748,7 +789,7 @@ def test_the_prompt_block_says_the_wiki_cannot_be_written() -> None:
     will narrate the edit as done. The block has to close that off."""
 
     port = _FakePort(pages=(_page("a", "A"),))
-    block = asyncio.run(_TeamWikiPromptMiddleware(port, can_write=False)._compose())
+    block, _ = asyncio.run(_TeamWikiPromptMiddleware(port, can_write=False)._compose())
 
     assert "You cannot change it" in block
     assert "Never say a page has been updated" in block
@@ -932,7 +973,7 @@ def test_the_write_prompt_refuses_moving_and_orders_parent_before_child() -> Non
     page would move it, and one that named a parent it had not published."""
 
     port = _FakePort(pages=(_page("s1", "S"),), rules="r")
-    block = asyncio.run(_TeamWikiPromptMiddleware(port, can_write=True)._compose())
+    block, _ = asyncio.run(_TeamWikiPromptMiddleware(port, can_write=True)._compose())
 
     assert "editing its text will not move it" in block
     assert "parent published first" in block
@@ -1104,7 +1145,7 @@ def test_a_new_version_names_the_wiki_file_it_replaces() -> None:
 
 def test_the_write_mode_prompt_describes_the_two_steps() -> None:
     port = _FakePort(pages=(_page("a", "A"),))
-    block = asyncio.run(_TeamWikiPromptMiddleware(port, can_write=True)._compose())
+    block, _ = asyncio.run(_TeamWikiPromptMiddleware(port, can_write=True)._compose())
 
     assert "wiki_submit_proposal" in block
     assert "replaces it whole" in block
@@ -1555,7 +1596,7 @@ def test_search_refusals_remain_actionable(status: int) -> None:
 def test_search_and_direct_confirmation_guidance() -> None:
     port = _FakePort()
     for can_write in (False, True):
-        block = asyncio.run(
+        block, _ = asyncio.run(
             _TeamWikiPromptMiddleware(port, can_write=can_write)._wiki_block()
         )
         assert "Search before you read" in block
