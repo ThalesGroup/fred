@@ -138,15 +138,21 @@ export default function ConversationTraceListPage() {
   const searchOutcomes = search
     ? outcomes.filter((outcome) => t(`outcome.${outcome}`).toLocaleLowerCase().includes(search.toLocaleLowerCase()))
     : [];
+  const technicalSearchOutcomes = searchOutcomes.filter((outcome) => outcome !== "content_policy_blocked");
   const teams = useListConversationTraceTeamsQuery(undefined, { refetchOnMountOrArgChange: true });
+  const status = quickStatus(statusOutcomes);
+  const technicalStatusOutcomes = statusOutcomes.filter((outcome) => outcome !== "content_policy_blocked");
   const catalog = useListConversationTracesQuery(
     {
-      failedOnly: false,
-      outcomes: statusOutcomes.length ? statusOutcomes : undefined,
+      failedOnly: status === "failed",
+      outcomes: status !== "failed" && technicalStatusOutcomes.length ? technicalStatusOutcomes : undefined,
+      includeContentPolicyBlocked:
+        (status !== "failed" && statusOutcomes.includes("content_policy_blocked")) || undefined,
       teamIds: teamIds.length ? teamIds : undefined,
       consent,
       query: search || undefined,
-      queryOutcomes: searchOutcomes.length ? searchOutcomes : undefined,
+      queryOutcomes: technicalSearchOutcomes.length ? technicalSearchOutcomes : undefined,
+      queryContentPolicyBlocked: searchOutcomes.includes("content_policy_blocked") || undefined,
       since: period.since,
       until: period.presetKey && !period.offset ? undefined : period.until,
       sort: sort.field,
@@ -165,7 +171,6 @@ export default function ConversationTraceListPage() {
   const date = new Intl.DateTimeFormat(i18n.language, { dateStyle: "short", timeStyle: "medium" });
   const rows = catalog.currentData?.conversations ?? [];
   const picked = rows.map(({ session_id }) => session_id).filter((id) => selected.has(id));
-  const status = quickStatus(statusOutcomes);
   const inspectorOrigin: TraceInspectorOrigin = { listSearch: location.search, listSteps: 1 };
   const sortLabels: Record<TraceCatalogSort, string> = {
     title: t("conversation"),

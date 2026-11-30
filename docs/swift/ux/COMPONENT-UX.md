@@ -538,6 +538,15 @@ control" below).
 
 ---
 
+### `ContentPolicyNotice`
+
+Managed chat renders a single inline alert for a blocked request, interrupted
+response, or structured refusal. The alert shows the confirmed origin and
+reported categories when available. Its context disclosure lists the inputs
+present and fetches the titles of readable documents on demand. A separate
+technical alert handles ordinary turn failures. The composer remains available.
+An optional model explanation updates the existing content alert.
+
 ### `AgentTodoPanel`
 
 **Location:** `src/rework/components/shared/molecules/AgentTodoPanel/AgentTodoPanel.tsx`

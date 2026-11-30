@@ -5612,6 +5612,11 @@ returning the artifact. The exposed HTTP references use the same gated
 
 ### Conversation trace limits and expiry (2026-11-19)
 
+The trace catalog and turn detail use `content_policy_blocked` when the runtime
+has reported a confirmed content stop. The tag takes precedence over the
+technical failure category for the same support reference and can be filtered
+in the catalog. Provider HTTP statuses remain part of the model call evidence.
+
 Trace operators can update the global activation, conversation sample percentage,
 retention days, and storage cap. Admission reads shared settings and hashes the
 conversation ID, so replicas make the same decision under a given threshold.

@@ -275,7 +275,7 @@ export type ChatSseCallbacks = {
   onSessionTitle?: (title: string, sessionId: string) => void;
   onHitlUnavailable?: (sessionId: string) => void;
   onAwaitingHuman?: (event: RuntimeAwaitingHumanEvent) => void;
-  onError?: (message: string) => void;
+  onError?: (message: string, inline?: boolean) => void;
   /**
    * Fires the instant this turn actually starts — right before the
    * optimistic user message is created and streaming begins, once
@@ -869,6 +869,21 @@ export function useChatSse(
         case "execution_error": {
           turn.completed = false;
           turn.awaitingInput = false;
+          if (event.content_notice) {
+            writeTurnMessages(
+              turn,
+              readTurnMessages(turn).filter(
+                (message) =>
+                  !(
+                    message.exchange_id === exchangeId &&
+                    message.role === "assistant" &&
+                    message.channel === "final" &&
+                    message.metadata?.extras?.streaming_delta
+                  ),
+              ),
+            );
+            deltaRankRef.current = null;
+          }
           console.error(`[useChatSse] execution_error received — ${event.message ?? "unknown error"}`);
           // Close any thoughts that are still open so they don't blink forever.
           for (const [thoughtId, buf] of thoughts.entries()) {
@@ -904,9 +919,15 @@ export function useChatSse(
             role: "system",
             channel: "error",
             parts: [{ type: "text", text: event.message ?? "Agent execution error" }],
-            metadata: { support_error_ref: event.support_error_ref },
+            metadata: {
+              support_error_ref: event.support_error_ref,
+              trace_failure_category: event.trace_failure_category,
+              content_notice: event.content_notice,
+              content_context: event.content_context,
+            },
           });
-          onError?.(event.message ?? "Agent execution error");
+          if (!event.content_notice)
+            onError?.(event.message ?? "Agent execution error", Boolean(event.support_error_ref));
           break;
         }
 
@@ -954,7 +975,7 @@ export function useChatSse(
       const url = runtimeExecuteStreamPath(executeStreamUrl);
       const { signal } = turn.controller;
       console.debug(`[useChatSse] streamToMessages — resolved URL="${url}" signal.aborted=${signal.aborted}`);
-      const response = await fetch(url, {
+      const response = await fetch(`${url}?content_context=1`, {
         method: "POST",
         redirect: "error",
         headers: {

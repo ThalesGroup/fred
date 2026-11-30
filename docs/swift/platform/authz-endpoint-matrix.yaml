@@ -253,6 +253,11 @@ operations:
     required_permission: history_owner_and_own_credential
   - service: agent-pod
     method: GET
+    path: /pod/v1/agents/sessions/{session_id}/content-notices/{rank}/{support_error_ref}
+    review_status: approved
+    required_permission: history_owner_and_own_credential
+  - service: agent-pod
+    method: GET
     path: /pod/v1/agents/sessions/{session_id}/trace-history-turns
     review_status: approved
     required_permission: can_manage_conversation_traces_and_own_credential_and_bound_runtime

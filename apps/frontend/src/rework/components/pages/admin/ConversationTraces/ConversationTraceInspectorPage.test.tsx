@@ -75,7 +75,8 @@ vi.mock("../../../../../common/dynamicBaseQuery", () => ({
                 user_display_name: "Support user",
                 team_name: "Team",
                 agent_display_name: "Deep",
-                outcome: "completed",
+                outcome: "failed",
+                failure_category: "content_policy_blocked",
                 availability: "captured",
                 access: "shared",
                 latest_started_at: "2026-11-19T12:00:00Z",
@@ -320,6 +321,10 @@ it("restores catalog filters, sort, search and page through either return path",
     await settleCatalog();
     expect(button("quickStatus.failed")?.getAttribute("aria-pressed")).toBe("true");
     expect(button("consentOptions.shared")?.getAttribute("aria-pressed")).toBe("true");
+    expect(host.querySelector('[data-outcome="content_policy_blocked"]')?.textContent).toBe(
+      "outcome.content_policy_blocked",
+    );
+    expect(catalogRequest).toHaveBeenCalledWith(expect.objectContaining({ failed_only: true }));
     await click(button("quickStatus.all"));
     await click(button("consentOptions.all"));
     await click(button("conversation"));

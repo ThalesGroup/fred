@@ -1647,6 +1647,68 @@
     "updateSuccess": "Mis à jour"
   },
   "rework": {
+    "contentPolicy": {
+      "prompt_blocked": {
+        "title": "Demande bloquée",
+        "description": "Le filtre de contenu du fournisseur a bloqué cette demande."
+      },
+      "output_filtered": {
+        "title": "Réponse interrompue",
+        "description": "Le filtre du fournisseur s'est déclenché pendant la génération de la réponse."
+      },
+      "model_refusal": {
+        "title": "Réponse refusée",
+        "description": "Le modèle a refusé de répondre à cette demande."
+      },
+      "content_blocked": {
+        "title": "Contenu bloqué",
+        "description": "Le fournisseur a bloqué du contenu dans cet échange."
+      },
+      "origin": {
+        "unknown": "L'origine exacte du blocage reste indéterminée.",
+        "user_message": "Le blocage concerne votre message.",
+        "system_instructions": "Le blocage concerne les instructions de l'assistant."
+      },
+      "filtersLabel": "Filtres signalés",
+      "toolDescription": "Un outil a bloqué du contenu pendant cet échange.",
+      "toolDescriptionNamed": "L'outil {{name}} a signalé un blocage pendant cet échange.",
+      "context": {
+        "title": "Voir le contexte de l'appel",
+        "inputs": {
+          "system_instructions": "Instructions de l'assistant",
+          "current_message": "Votre message",
+          "conversation_history": "Historique de la conversation",
+          "tool_results": "Résultats d'outils",
+          "model_input": "Messages transmis au modèle"
+        },
+        "blockedDocuments": "Documents signalés par l'outil",
+        "relatedDocuments": "Documents présents dans le contexte du modèle",
+        "documentAccess": "Les titres sont affichés selon vos droits d'accès."
+      },
+      "technical": {
+        "title": "La réponse n'a pas abouti",
+        "description": "Une erreur technique a interrompu cet échange.",
+        "badRequest": "Un service a rejeté la requête (HTTP 400)."
+      },
+      "explanation": "L'analyse a relevé le filtre {{category}}.",
+      "categories": {
+        "hate": "Discours haineux",
+        "harassment": "Harcèlement",
+        "self_harm": "Automutilation",
+        "sexual": "Contenu sexuel",
+        "violence": "Violence",
+        "dangerous": "Contenu dangereux",
+        "protected_material_code": "Code protégé",
+        "protected_material_text": "Texte protégé",
+        "privacy": "Données personnelles",
+        "prompt_attack": "Manipulation des instructions",
+        "blocklist": "Liste de blocage",
+        "illicit": "Activité illicite",
+        "health": "Santé",
+        "financial": "Finance",
+        "legal": "Questions juridiques"
+      }
+    },
     "admin": {
       "conversationTraces": {
         "filtersLabel": "Filtres des traces",
@@ -1839,6 +1901,7 @@
           "http_5xx": "HTTP 5xx en amont",
           "http_429": "HTTP 429 limite de débit",
           "http_400": "HTTP 400",
+          "content_policy_blocked": "Contenu bloqué",
           "http_other_4xx": "Autres HTTP 4xx",
           "stream_interrupted": "Flux interrompu",
           "timeout_or_connection": "Délai ou connexion",
@@ -3332,7 +3395,8 @@
       "documents_one": "{{count}} document",
       "documents_other": "{{count}} documents",
       "executionTime": "Temps d'exécution : {{duration}}",
-      "turnFailed": "Le tour a échoué — ouvrir pour le détail",
+      "turnErrorLabel": "Erreur d'exécution",
+      "turnFailed": "Voir le détail technique",
       "hide": "Masquer le raisonnement et les appels d'outils",
       "matches_one": "{{count}} correspondance",
       "matches_other": "{{count}} correspondances",

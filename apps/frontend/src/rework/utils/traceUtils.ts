@@ -681,7 +681,7 @@ export function entryLabel(entry: TraceEntry, translate?: (key: string) => strin
         ? translate(skillLoadOf(entry.message)?.partial ? "chatbot.skills.partiallyLoaded" : "chatbot.skills.loaded")
         : "System";
     case "error":
-      return "Error";
+      return translate ? translate("rework.chatTrace.turnErrorLabel") : "Error";
     default:
       return channel;
   }

@@ -52,6 +52,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fred_core import KeycloakUser, OrganizationPermission
 from fred_core.common import TeamId
 from fred_core.conversation_trace import (
+    TRACE_CONTENT_POLICY_HEADER,
     OtlpTraceSpan,
     TraceAdmissionRequest,
     TraceFinalization,
@@ -252,8 +253,10 @@ async def test_export_slots_follow_delivery_and_release_on_cancel_or_deadline(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("category", ["http_400", "content_policy_blocked"])
 async def test_catalog_admission_finalization_and_erasure_through_api(
     control_plane_sql_engine: AsyncEngine,
+    category: str,
 ):
     engine = control_plane_sql_engine
     owner_id = uuid4()
@@ -467,7 +470,13 @@ async def test_catalog_admission_finalization_and_erasure_through_api(
             await client.put(f"{_INGEST}/{capture_id}", headers=_READER, json=failed)
         ).status_code == 403
         assert (
-            await client.put(f"{_INGEST}/{capture_id}", headers=_AGENT, json=failed)
+            await client.put(
+                f"{_INGEST}/{capture_id}",
+                headers={**_AGENT, TRACE_CONTENT_POLICY_HEADER: "true"}
+                if category == "content_policy_blocked"
+                else _AGENT,
+                json=failed,
+            )
         ).status_code == 204
         spans_path = f"{_ADMIN}/session/spans/{admission['exchange_id']}"
         assert (await client.get(spans_path)).status_code == 403
@@ -542,7 +551,7 @@ async def test_catalog_admission_finalization_and_erasure_through_api(
         ).json()["conversations"]
         assert [row["outcome"] for row in failure_page] == ["failed"]
         assert [row["outcome"] for row in all_page] == ["failed"]
-        assert failure_page[0]["failure_category"] == "http_400"
+        assert failure_page[0]["failure_category"] == category
         assert failure_page[0]["support_error_ref"] == "a" * 32
         assert failure_page[0]["user_display_name"] == "Camille Durand"
         assert "user_email" not in failure_page[0]
@@ -555,7 +564,7 @@ async def test_catalog_admission_finalization_and_erasure_through_api(
             "agent",
             "Synthetic",
             "session",
-            "http_400",
+            category,
         ):
             matches = await client.get(
                 _ADMIN, headers=_READER, params={"query": search}
@@ -564,14 +573,16 @@ async def test_catalog_admission_finalization_and_erasure_through_api(
         localized = await client.get(
             _ADMIN,
             headers=_READER,
-            params={"query": "Requête incorrecte", "query_outcomes": "http_400"},
+            params={"query": "Contenu bloqué", "query_content_policy_blocked": True}
+            if category == "content_policy_blocked"
+            else {"query": "Requête incorrecte", "query_outcomes": category},
         )
         assert localized.json()["conversations"] == failure_page
         assert (
             len(
                 (
                     await client.get(
-                        f"{_ADMIN}?outcomes=http_400&team_ids=team", headers=_READER
+                        f"{_ADMIN}?outcomes={category}&team_ids=team", headers=_READER
                     )
                 ).json()["conversations"]
             )
@@ -581,7 +592,7 @@ async def test_catalog_admission_finalization_and_erasure_through_api(
             len(
                 (
                     await client.get(
-                        f"{_ADMIN}?outcomes=http_5xx&outcomes=http_400&team_ids=other&team_ids=team",
+                        f"{_ADMIN}?outcomes=http_5xx&outcomes={category}&team_ids=other&team_ids=team",
                         headers=_READER,
                     )
                 ).json()["conversations"]
@@ -1073,6 +1084,7 @@ async def test_owner_share_catalog_extension_and_revocation(
                 "cutoff": turns[0],
                 "support_error_ref": error_ref,
                 "failure_category": "http_400",
+                "content_policy_blocked": True,
             }
             if request.url.path.endswith(error_ref):
                 return httpx.Response(200, json=incident)
@@ -1288,7 +1300,7 @@ async def test_owner_share_catalog_extension_and_revocation(
             for row in rows
         ] == [("history_only", "failed", error_ref)]
         assert rows[0]["title"] is None
-        assert rows[0]["failure_category"] == "http_400"
+        assert rows[0]["failure_category"] == "content_policy_blocked"
         assert (
             await client.get(
                 f"{_ADMIN}/shared-session/history/exchange-2", headers=reader
@@ -1400,10 +1412,13 @@ async def test_owner_share_catalog_extension_and_revocation(
         assert latest_row["failure_category"] == "http_429"
         assert latest_row["support_error_ref"] == second_error_ref
         earlier_category = await client.get(
-            _ADMIN, headers=reader, params={"query": "http_400"}
+            _ADMIN, headers=reader, params={"query": "content_policy_blocked"}
         )
         assert earlier_category.json()["conversations"] == [latest_row]
-        for ref, category in ((error_ref, "http_400"), (second_error_ref, "http_429")):
+        for ref, category in (
+            (error_ref, "content_policy_blocked"),
+            (second_error_ref, "http_429"),
+        ):
             search = await client.get(
                 _ADMIN, headers=reader, params={"query": ref, "outcomes": category}
             )

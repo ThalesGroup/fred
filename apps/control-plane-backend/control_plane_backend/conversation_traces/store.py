@@ -219,6 +219,18 @@ def _replace_receipt(
         row.capture_activity_at = None
 
 
+def _record_content_policy(
+    row: ConversationTraceTurnRow, result: TraceFinalizationFacts
+) -> None:
+    if (
+        result.content_policy_blocked
+        and result.outcome == row.outcome == TraceOutcome.FAILED
+        and result.support_error_ref is not None
+        and row.support_error_ref == result.support_error_ref
+    ):
+        row.content_policy_blocked = True
+
+
 def _record_segment_facts(
     row: ConversationTraceTurnRow,
     result: TraceFinalizationFacts,
@@ -631,8 +643,10 @@ class ConversationTraceStore:
             if receipt["discarded"]:
                 return False
             if receipt["facts"] or receipt["published"]:
+                _record_content_policy(row, report.facts)
                 return receipt["facts"]
             _record_segment_facts(row, report.facts, receipt)
+            _record_content_policy(row, report.facts)
             _replace_receipt(row, receipt, published=True)
             row.http_availability = TraceAvailability.PARTIAL
             return True
@@ -867,6 +881,10 @@ class ConversationTraceStore:
                 return False
             if storage is not None and storage.due_at is None:
                 # A paused segment can also be retried after its result committed.
+                if not result.discarded and (
+                    receipt is None or not receipt["discarded"]
+                ):
+                    _record_content_policy(row, result)
                 return True
             if receipt is None and row.outcome in _TERMINAL_OUTCOMES:
                 # A network retry for the same accepted refs must stay idempotent.
@@ -883,6 +901,8 @@ class ConversationTraceStore:
                 if storage is not None:
                     capacity.abandon(storage)
                     return False
+                if already_published and not result.discarded:
+                    _record_content_policy(row, result)
                 return already_published
             if result.discarded:
                 if storage is not None:
@@ -894,6 +914,7 @@ class ConversationTraceStore:
                 return False
             if receipt is None or not receipt["facts"]:
                 _record_segment_facts(row, result, receipt)
+            _record_content_policy(row, result)
             row.turn_number = row.turn_number or result.turn_number
             if receipt is not None:
                 if receipt["published"] or (
@@ -1527,6 +1548,7 @@ class ConversationTraceStore:
                         session_id=session_id,
                         support_error_ref=incident.support_error_ref,
                         failure_category=incident.failure_category,
+                        content_policy_blocked=incident.content_policy_blocked,
                         **incident.cutoff.model_dump(),
                     )
                 )
@@ -1598,6 +1620,7 @@ class ConversationTraceStore:
             failure_category=TraceFailureCategory(report.failure_category)
             if report.failure_category is not None
             else None,
+            content_policy_blocked=report.content_policy_blocked,
         ).model_dump(mode="json")
 
     async def incident_reported(
@@ -1756,7 +1779,9 @@ class ConversationTraceStore:
                     checkpoint_status=TraceCheckpointStatus(
                         row.checkpoint_status or TraceCheckpointStatus.UNKNOWN
                     ),
-                    failure_category=TraceFailureCategory(row.failure_category)
+                    failure_category=TraceFailureCategory.CONTENT_POLICY_BLOCKED
+                    if row.content_policy_blocked
+                    else TraceFailureCategory(row.failure_category)
                     if row.failure_category is not None
                     else None,
                     support_error_ref=row.support_error_ref,
@@ -1803,7 +1828,14 @@ class ConversationTraceStore:
                 point = (incident.first_rank, item)
             failure = TraceReportedFailure(
                 support_error_ref=incident.support_error_ref,
-                failure_category=TraceFailureCategory(incident.failure_category)
+                failure_category=TraceFailureCategory.CONTENT_POLICY_BLOCKED
+                if incident.content_policy_blocked
+                or (
+                    item.support_error_ref == incident.support_error_ref
+                    and item.failure_category
+                    == TraceFailureCategory.CONTENT_POLICY_BLOCKED
+                )
+                else TraceFailureCategory(incident.failure_category)
                 if incident.failure_category is not None
                 else None,
             )

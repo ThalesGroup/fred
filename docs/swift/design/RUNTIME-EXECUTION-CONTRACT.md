@@ -683,6 +683,69 @@ This event is a full member of the `RuntimeEvent` union. SSE clients that
 dispatch on `kind` will receive it correctly. Treat it as a terminal event:
 no `final` will follow.
 
+### Provider content decisions
+
+An explicit provider filter or structured model refusal terminates the turn with
+`execution_error.content_notice`. The public notice carries
+`code=content_policy_blocked`, a kind (`prompt_blocked`, `output_filtered`,
+`model_refusal`, or `content_blocked`), optional origin, and confirmed
+categories. Managed conversation traces use `content_policy_blocked` as the
+failure category for a confirmed notice, including failures shared after the
+turn. The terminal event and the chat history retain the technical
+`trace_failure_category`. For example, an Azure APIM rejection has upstream
+HTTP 400 in the model call evidence and the `Contenu bloqué` badge in the trace
+catalog, even when Fred has already opened the conversation's HTTP 200 stream.
+The runtime sends the policy marker in an optional authenticated trace header
+and includes it on the incident receipt used for a user's support report.
+Trace storage keeps the marker separate from the technical category so mixed
+versions can still write and read trace receipts. Previously classified catalog
+rows retain their original category until they have a trusted policy marker.
+
+`runtime_support/content_policy.py` owns the model rules for ReAct, native Deep
+and Graph. Recognized refusals require a provider-owned structured marker.
+Generic HTTP failures, token limits, and annotation-only filter results follow
+their existing paths. A blocked turn has no assistant-final history row.
+The browser removes provisional assistant output on receipt. Provider-side
+buffering is required when provisional exposure must be prevented entirely.
+
+The direct Mistral Chat Completions API uses the OpenAI-compatible client.
+Fred recognizes its HTTP 403 `guardrail_violation` when the official endpoint
+returns a blocking `moderation_llm_v2` decision in `guardrails[]`. It maps the
+confirmed category flags to a `prompt_blocked` notice. The Model Garden route
+also accepts its existing `guardrails.results` envelope. This classification
+does not enable guardrails on outbound calls. Direct Mistral does not support
+the `guardrails` request option with upstream token streaming.
+
+The terminal history row stores the notice and optional `content_context`.
+A whole-prompt verdict identifies the source only when the sole effective
+input is one plain user or system message. Mixed requests report the input
+types present in the blocked call, including earlier exchanges and tool results.
+Up to five document UIDs can be included from typed tool results passed to the
+model. These are context references. An authored Fred tool can explicitly report
+blocked documents via `ToolContentPolicyBlocked(blocked_document_uids=...)`.
+The chat resolves document titles on demand under the viewer's current document
+permissions, using the authorized session attachment list for attached files.
+Authored Graph messages may come from the node itself, so the notice presents them
+as model input unless a stronger source is available. The analysis worker still
+receives only the structured filter codes.
+
+Managed chat requests the policy notice and its optional context on the terminal
+SSE event with `?content_context=1`. Clients using the original SSE URL or the
+non-streaming `/execute` endpoint receive the existing event shape. The context
+is stored beside the strict `content_notice` so older runtime replicas can
+still read history written by newer replicas.
+
+Managed chat can enable `platform.content_policy_analysis` on the runtime. It
+queues eligible incidents in the existing terminal history row and uses the
+application's default chat binding, or the runtime default when the platform
+binding is unset. The model receives only allowlisted categories and local
+evidence IDs. It cannot change the decision or infer a new category or origin.
+PostgreSQL leases bound execution to one analysis per runtime ID across replicas.
+The owner-scoped read
+`GET /agents/sessions/{session_id}/content-notices/{rank}/{support_error_ref}`
+returns the current notice or null. It uses the session history access rules
+and does not send the private job data.
+
 ### `TurnPersistedEvent` — schema defined, not emitted over SSE
 
 `TurnPersistedEvent` (`kind: "turn_persisted"`) exists in `RuntimeEventKind`
@@ -7738,3 +7801,10 @@ operation finishes at the storage client, including when the request is
 canceled. The purge runs after those operations drain, and the closed fence
 rejects new managed writes. An ordinary cloud storage timeout can leave the
 remote result unknown.
+
+### Content filter provenance (2026-11-30)
+
+Terminal content failures can carry bounded provenance with the call input
+types, the tool that explicitly reported a block, and document references.
+See [Provider content decisions](#provider-content-decisions) for the SSE opt-in,
+history compatibility, and how the chat resolves document titles.

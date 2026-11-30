@@ -1647,6 +1647,68 @@
     "updateSuccess": "Updated"
   },
   "rework": {
+    "contentPolicy": {
+      "prompt_blocked": {
+        "title": "Request blocked",
+        "description": "The provider's content filter blocked this request."
+      },
+      "output_filtered": {
+        "title": "Response interrupted",
+        "description": "The provider's filter triggered while the response was being generated."
+      },
+      "model_refusal": {
+        "title": "Response declined",
+        "description": "The model declined to answer this request."
+      },
+      "content_blocked": {
+        "title": "Content blocked",
+        "description": "The provider blocked content in this turn."
+      },
+      "origin": {
+        "unknown": "The exact source of the block is unknown.",
+        "user_message": "The block applies to your message.",
+        "system_instructions": "The block applies to the assistant's instructions."
+      },
+      "filtersLabel": "Reported filters",
+      "toolDescription": "A tool blocked content during this turn.",
+      "toolDescriptionNamed": "The {{name}} tool reported a block during this turn.",
+      "context": {
+        "title": "View the request context",
+        "inputs": {
+          "system_instructions": "Assistant instructions",
+          "current_message": "Your message",
+          "conversation_history": "Conversation history",
+          "tool_results": "Tool results",
+          "model_input": "Messages sent to the model"
+        },
+        "blockedDocuments": "Documents reported by the tool",
+        "relatedDocuments": "Documents in the model context",
+        "documentAccess": "Titles are shown according to your access permissions."
+      },
+      "technical": {
+        "title": "The response could not be completed",
+        "description": "A technical error interrupted this turn.",
+        "badRequest": "A service rejected the request (HTTP 400)."
+      },
+      "explanation": "The analysis highlighted the {{category}} filter.",
+      "categories": {
+        "hate": "Hate speech",
+        "harassment": "Harassment",
+        "self_harm": "Self-harm",
+        "sexual": "Sexual content",
+        "violence": "Violence",
+        "dangerous": "Dangerous content",
+        "protected_material_code": "Protected code",
+        "protected_material_text": "Protected text",
+        "privacy": "Personal data",
+        "prompt_attack": "Prompt manipulation",
+        "blocklist": "Blocklist",
+        "illicit": "Illicit activity",
+        "health": "Health",
+        "financial": "Finance",
+        "legal": "Legal matters"
+      }
+    },
     "admin": {
       "conversationTraces": {
         "filtersLabel": "Trace filters",
@@ -1839,6 +1901,7 @@
           "http_5xx": "Upstream HTTP 5xx",
           "http_429": "HTTP 429 rate limit",
           "http_400": "HTTP 400",
+          "content_policy_blocked": "Content blocked",
           "http_other_4xx": "Other HTTP 4xx",
           "stream_interrupted": "Stream interrupted",
           "timeout_or_connection": "Timeout or connection",
@@ -3332,7 +3395,8 @@
       "documents_one": "{{count}} document",
       "documents_other": "{{count}} documents",
       "executionTime": "Execution time: {{duration}}",
-      "turnFailed": "The turn failed — open for details",
+      "turnErrorLabel": "Execution error",
+      "turnFailed": "View technical details",
       "hide": "Hide the agent's reasoning and tool calls",
       "matches_one": "{{count}} match",
       "matches_other": "{{count}} matches",

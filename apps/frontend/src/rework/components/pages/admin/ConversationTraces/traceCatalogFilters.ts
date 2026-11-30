@@ -17,6 +17,7 @@ export const quickOutcomes: Record<QuickStatus, OutcomeFilter[]> = {
   all: [],
   completed: ["completed"],
   failed: [
+    "content_policy_blocked",
     "http_5xx",
     "http_429",
     "http_400",

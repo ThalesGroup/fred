@@ -109,7 +109,13 @@ def _catalog_events(owners):
             Turn.capture_id.label("entry_id"),
             Turn.history_rank,
             Turn.outcome,
-            Turn.failure_category,
+            case(
+                (
+                    Turn.content_policy_blocked,
+                    TraceFailureCategory.CONTENT_POLICY_BLOCKED.value,
+                ),
+                else_=Turn.failure_category,
+            ).label("failure_category"),
             Turn.completed_at,
             Turn.http_availability,
             literal(False).label("history_only"),
@@ -146,7 +152,19 @@ def _catalog_events(owners):
             Incident.support_error_ref,
             Incident.first_rank,
             literal(TraceOutcome.FAILED.value),
-            func.coalesce(Incident.failure_category, Turn.failure_category),
+            case(
+                (
+                    or_(
+                        Incident.content_policy_blocked,
+                        and_(
+                            Turn.content_policy_blocked,
+                            Turn.support_error_ref == Incident.support_error_ref,
+                        ),
+                    ),
+                    TraceFailureCategory.CONTENT_POLICY_BLOCKED.value,
+                ),
+                else_=func.coalesce(Incident.failure_category, Turn.failure_category),
+            ),
             case(
                 (Turn.capture_id.is_(None), Grant.granted_at), else_=Turn.completed_at
             ),
@@ -206,6 +224,8 @@ def _matching_failure(events, filters: TraceCatalogFilters):
         for outcome in outcomes
         if isinstance(outcome, TraceFailureCategory)
     ]
+    if filters.include_content_policy_blocked:
+        categories.append(TraceFailureCategory.CONTENT_POLICY_BLOCKED.value)
     kinds = [events.c.failure_category.in_(categories)]
     if TraceOutcome.FAILED in outcomes:
         kinds.append(events.c.failure_category.is_(None))
@@ -278,9 +298,12 @@ async def catalog_rows(
     )
     if search:
         event_outcome = func.coalesce(events.c.failure_category, events.c.outcome)
+        query_outcomes = [item.value for item in filters.query_outcomes]
+        if filters.query_content_policy_blocked:
+            query_outcomes.append(TraceFailureCategory.CONTENT_POLICY_BLOCKED.value)
         outcome_matches = or_(
             func.lower(event_outcome).contains(search, autoescape=True),
-            event_outcome.in_([item.value for item in filters.query_outcomes]),
+            event_outcome.in_(query_outcomes),
         )
         ranked_query = ranked_query.add_columns(
             outcome_matches.label("matches_outcome_query"),
@@ -373,7 +396,7 @@ async def catalog_rows(
         filtered = filtered.where(is_shared)
     elif filters.consent == TraceConsentFilter.MASKED:
         filtered = filtered.where(access == TraceContentAccess.MASKED.value)
-    if filters.outcomes:
+    if filters.outcomes or filters.include_content_policy_blocked:
         states = [
             outcome.value
             for outcome in filters.outcomes

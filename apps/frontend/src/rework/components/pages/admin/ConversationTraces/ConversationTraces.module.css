@@ -164,7 +164,8 @@
   overflow-wrap: anywhere;
 }
 
-.outcome[data-outcome="http_400"] {
+.outcome[data-outcome="http_400"],
+.outcome[data-outcome="content_policy_blocked"] {
   --outcome-border: var(--error);
   --outcome-background: var(--error-container);
   --outcome-text: var(--on-error-container);

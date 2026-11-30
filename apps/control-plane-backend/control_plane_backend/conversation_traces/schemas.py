@@ -133,6 +133,7 @@ TraceOutcomeFilter = TraceOutcome | TraceFailureCategory
 class TraceCatalogFilters(BaseModel):
     failed_only: bool = True
     outcomes: list[TraceOutcomeFilter] = Field(default_factory=list, max_length=20)
+    include_content_policy_blocked: bool = False
     team_ids: list[TraceIdentifier] = Field(default_factory=list, max_length=500)
     user_id: TraceIdentifier | None = None
     consent: TraceConsentFilter = TraceConsentFilter.ALL
@@ -140,6 +141,7 @@ class TraceCatalogFilters(BaseModel):
     query_outcomes: list[TraceOutcomeFilter] = Field(
         default_factory=list, max_length=20
     )
+    query_content_policy_blocked: bool = False
     since: datetime | None = None
     until: datetime | None = None
     sort: TraceCatalogSort = TraceCatalogSort.LATEST

@@ -686,6 +686,11 @@
           ],
           "default": null,
           "title": "Control Plane Url"
+        },
+        "content_policy_analysis": {
+          "default": false,
+          "title": "Content Policy Analysis",
+          "type": "boolean"
         }
       },
       "title": "PodPlatformConfig",
