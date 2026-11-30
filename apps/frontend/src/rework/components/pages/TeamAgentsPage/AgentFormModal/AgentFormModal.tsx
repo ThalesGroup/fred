@@ -14,7 +14,7 @@
 
 import Button from "@shared/atoms/Button/Button.tsx";
 import SettingsModal from "@shared/organisms/SettingsModal/SettingsModal.tsx";
-import { useEffect, useState } from "react";
+import { useCallback, useLayoutEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useFrontendProperties } from "../../../../../hooks/useFrontendProperties.ts";
 import {
@@ -40,6 +40,7 @@ import { applyDocumentAccessConfigChange, normalizeDocumentAccessConfig } from "
 import { CAP_DOCUMENT_ACCESS } from "./toolPacks.ts";
 import { reservedTagInPromptField } from "@rework/utils/promptValidation";
 import { isAgentNameTaken } from "../agentNames.ts";
+import type { StagedAssetFile } from "../../../../features/capabilities/types.ts";
 
 export type AgentFormPayload = {
   templateId: string;
@@ -60,7 +61,7 @@ export type AgentFormPayload = {
    * `with-assets` save endpoints so the files travel INSIDE the atomic save.
    * Only files for ACTIVE capabilities are included.
    */
-  capabilityAssetFiles: Record<string, Record<string, File>>;
+  capabilityAssetFiles: Record<string, Record<string, StagedAssetFile>>;
   /**
    * True when the chosen template advertises at least one capability. When false
    * the caller omits capability fields from the request so a plain edit of a
@@ -95,8 +96,8 @@ type FormState = {
   tuningValues: Record<string, unknown>;
   selectedCapabilityIds: string[];
   capabilityConfigValues: Record<string, Record<string, unknown>>;
-  /** Pending capability asset files (capability id → AssetSlot.key → File, #1903). */
-  capabilityAssetFiles: Record<string, Record<string, File | undefined>>;
+  /** Pending capability asset files (capability id -> AssetSlot.key -> File(s)). */
+  capabilityAssetFiles: Record<string, Record<string, StagedAssetFile | undefined>>;
   /** Save-blocking problems reported by capability config widgets (null = none). */
   capabilityBlockingErrors: Record<string, string | null>;
 };
@@ -210,14 +211,16 @@ export function buildAgentFormSubmitPayload(
   const effectiveCapabilityConfig = Object.fromEntries(
     Object.entries(form.capabilityConfigValues).filter(([id]) => effectiveCapabilityIds.includes(id)),
   );
-  // Asset files only travel for ACTIVE capabilities, with undefined slots
-  // dropped, so a deselected capability's staged upload never reaches the pod.
+  // Asset files only travel for ACTIVE capabilities, with undefined and empty
+  // slots dropped, so a deselected capability's staged upload never reaches the pod.
   const effectiveAssetFiles = Object.fromEntries(
     Object.entries(form.capabilityAssetFiles)
       .filter(([id]) => effectiveCapabilityIds.includes(id))
       .map(([id, slots]) => [
         id,
-        Object.fromEntries(Object.entries(slots).filter(([, file]) => file instanceof File)) as Record<string, File>,
+        Object.fromEntries(
+          Object.entries(slots).filter(([, file]) => file instanceof File || (Array.isArray(file) && file.length > 0)),
+        ) as Record<string, StagedAssetFile>,
       ])
       .filter(([, slots]) => Object.keys(slots).length > 0),
   );
@@ -313,7 +316,7 @@ export default function AgentFormModal({
     { skip: skipModelRead },
   );
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     setNameChecked(isOpen);
     if (!isOpen) {
       setSubmitAttempted(false);
@@ -356,27 +359,36 @@ export default function AgentFormModal({
     }
   }, [isOpen, mode, editInstance]);
 
-  const handleTemplateSelect = (id: string) => {
-    const tpl = templates.find((t) => t.template_id === id);
-    const lang = i18n.language.split("-")[0];
-    setForm({
-      templateId: id,
-      displayName: tpl?.display_name ?? "",
-      role: "",
-      description: tpl?.description_by_lang?.[lang] ?? tpl?.description ?? "",
-      usageStatement: "",
-      recommendedChatProfileId: null,
-      tuningValues: defaultTuningValues(tpl, lang),
-      selectedCapabilityIds: defaultCapabilitySelection(tpl),
-      capabilityConfigValues: {},
-      capabilityAssetFiles: {},
-      capabilityBlockingErrors: {},
-    });
-    setActiveSection("general");
-    setSubmitAttempted(false);
-    setNameChecked(true);
-    setStep(2);
-  };
+  const handleTemplateSelect = useCallback(
+    (id: string) => {
+      const tpl = templates.find((t) => t.template_id === id);
+      const lang = i18n.language.split("-")[0];
+      setForm({
+        templateId: id,
+        displayName: tpl?.display_name ?? "",
+        role: "",
+        description: tpl?.description_by_lang?.[lang] ?? tpl?.description ?? "",
+        usageStatement: "",
+        recommendedChatProfileId: null,
+        tuningValues: defaultTuningValues(tpl, lang),
+        selectedCapabilityIds: defaultCapabilitySelection(tpl),
+        capabilityConfigValues: {},
+        capabilityAssetFiles: {},
+        capabilityBlockingErrors: {},
+      });
+      setActiveSection("general");
+      setSubmitAttempted(false);
+      setNameChecked(true);
+      setStep(2);
+    },
+    [templates, i18n.language],
+  );
+
+  useLayoutEffect(() => {
+    if (isOpen && mode === "create" && step === 1 && templates.length === 1) {
+      handleTemplateSelect(templates[0].template_id);
+    }
+  }, [isOpen, mode, step, templates, handleTemplateSelect]);
 
   const handleTuningChange = (key: string, value: unknown) => {
     setForm((prev) => ({ ...prev, tuningValues: { ...prev.tuningValues, [key]: value } }));
@@ -396,7 +408,7 @@ export default function AgentFormModal({
     }));
   };
 
-  const handleCapabilityAssetFileChange = (capabilityId: string, slotKey: string, file: File | null) => {
+  const handleCapabilityAssetFileChange = (capabilityId: string, slotKey: string, file: StagedAssetFile | null) => {
     setForm((prev) => ({
       ...prev,
       capabilityAssetFiles: {

@@ -40,6 +40,7 @@ from deepagents.backends import CompositeBackend, StateBackend
 from deepagents.middleware.filesystem import FilesystemMiddleware, FilesystemPermission
 from fred_runtime.capabilities.assembly import CapabilityAgentBlock
 from fred_runtime.react.middleware.checkpoint_hygiene import CheckpointHygieneMiddleware
+from fred_runtime.react.middleware.current_date import CurrentDateMiddleware
 from fred_runtime.react.middleware.hitl import (
     DeepChildHitlMiddleware,
     FredHitlMiddleware,
@@ -55,7 +56,7 @@ from fred_runtime.react.middleware.tool_observability import (
 from fred_runtime.react.middleware.tracing_kpi import TracingKpiMiddleware
 from fred_runtime.runtime_support.tool_approval import CapabilityHitlBinding
 from fred_runtime.runtime_support.turn_steering import TurnSteeringMiddleware
-from fred_sdk.contracts.capability import HitlSpec
+from fred_sdk.contracts.capability import HitlSpec, ToolCarrierMiddleware
 from fred_sdk.contracts.context import (
     BoundRuntimeContext,
     PortableContext,
@@ -126,6 +127,7 @@ def test_middleware_keeps_recovery_outside_model_observability() -> None:
         TodoListMiddleware,
         RateLimitRetryMiddleware,
         ToolCallTextRecoveryMiddleware,
+        CurrentDateMiddleware,
         TracingKpiMiddleware,
         ToolObservabilityMiddleware,
         FredHitlMiddleware,
@@ -161,13 +163,14 @@ def test_middleware_keeps_hitl_before_filesystem_guards() -> None:
     assert type(middleware[2]) is TodoListMiddleware
     assert type(middleware[3]) is RateLimitRetryMiddleware
     assert type(middleware[4]) is ToolCallTextRecoveryMiddleware
-    assert type(middleware[5]) is TracingKpiMiddleware
-    assert type(middleware[6]) is ToolObservabilityMiddleware
-    assert type(middleware[7]) is FredHitlMiddleware
-    assert all(type(m) is ToolCallLimitMiddleware for m in middleware[8:])
+    assert type(middleware[5]) is CurrentDateMiddleware
+    assert type(middleware[6]) is TracingKpiMiddleware
+    assert type(middleware[7]) is ToolObservabilityMiddleware
+    assert type(middleware[8]) is FredHitlMiddleware
+    assert all(type(m) is ToolCallLimitMiddleware for m in middleware[9:])
     # One guard per disabled filesystem tool name (ls/read_file/write_file/
     # edit_file/glob/grep/execute).
-    assert len(middleware) == 7 + 7 + 1
+    assert len(middleware) == 8 + 7 + 1
 
 
 @pytest.mark.parametrize("child", [False, True])
@@ -301,9 +304,10 @@ def test_middleware_places_capability_middleware_before_observability() -> None:
     assert middleware[3] is marker
     assert type(middleware[4]) is RateLimitRetryMiddleware
     assert type(middleware[5]) is ToolCallTextRecoveryMiddleware
-    assert type(middleware[6]) is TracingKpiMiddleware
-    assert type(middleware[7]) is ToolObservabilityMiddleware
-    assert type(middleware[8]) is FredHitlMiddleware
+    assert type(middleware[6]) is CurrentDateMiddleware
+    assert type(middleware[7]) is TracingKpiMiddleware
+    assert type(middleware[8]) is ToolObservabilityMiddleware
+    assert type(middleware[9]) is FredHitlMiddleware
 
 
 def test_middleware_threads_capability_hitl_into_fred_hitl_middleware() -> None:
@@ -468,8 +472,9 @@ async def test_deep_build_executor_wires_observability_middleware(
     assert type(wired[2]) is TodoListMiddleware
     assert type(wired[3]) is RateLimitRetryMiddleware
     assert type(wired[4]) is ToolCallTextRecoveryMiddleware
-    assert type(wired[5]) is TracingKpiMiddleware
-    assert type(wired[6]) is ToolObservabilityMiddleware
+    assert type(wired[5]) is CurrentDateMiddleware
+    assert type(wired[6]) is TracingKpiMiddleware
+    assert type(wired[7]) is ToolObservabilityMiddleware
 
 
 @pytest.mark.asyncio
@@ -636,6 +641,56 @@ async def test_deep_build_executor_wires_capability_middleware(
         if isinstance(m, ToolCallTextRecoveryMiddleware)
     )
     assert parent_recovery is not child_recovery
+
+
+@pytest.mark.asyncio
+async def test_deep_child_prompt_and_graph_exclude_parent_only_tool(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: dict[str, Any] = {}
+
+    def _fake_compile(**kwargs: object) -> object:
+        captured.update(kwargs)
+        return object()
+
+    @tool
+    def publish_file(content: str) -> str:
+        """Publish a file for download."""
+        return content
+
+    child_block = CapabilityAgentBlock(middleware=(), hitl={}, tools=())
+    parent_block = CapabilityAgentBlock(
+        middleware=(ToolCarrierMiddleware((publish_file,), capability_id="output"),),
+        hitl={},
+        tools=(publish_file,),
+        subagent_block=child_block,
+    )
+    monkeypatch.setattr(deep_mod, "ReActRuntimeToolResolver", _FakeResolver)
+    monkeypatch.setattr(deep_mod, "ReActToolBinder", _FakeBinder)
+    monkeypatch.setattr(deep_mod, "_TransportBackedReActExecutor", _FakeExecutor)
+    monkeypatch.setattr(deep_mod, "_create_compiled_deep_agent", _fake_compile)
+    runtime = deep_mod.DeepAgentRuntime(
+        definition=_fake_definition(),
+        services=RuntimeServices(),
+        capability_block=parent_block,
+        conversation_filesystem=_fake_conversation_filesystem(),
+    )
+    runtime._model = cast(BaseChatModel, SimpleNamespace())
+
+    executor = await runtime.build_executor(_binding())
+
+    assert "publish_file" in cast(str, captured["system_prompt"])
+    assert "publish_file" not in cast(str, captured["subagent_system_prompt"])
+    assert publish_file not in cast(list[Any], captured["subagent_tools"])
+    assert any(
+        publish_file in getattr(mw, "tools", ())
+        for mw in cast(list[AgentMiddleware], captured["middleware"])
+    )
+    assert all(
+        publish_file not in getattr(mw, "tools", ())
+        for mw in cast(list[AgentMiddleware], captured["subagent_middleware"])
+    )
+    assert cast(_FakeExecutor, executor).kwargs["collect_subgraph_artifacts"] is True
 
 
 @pytest.mark.asyncio

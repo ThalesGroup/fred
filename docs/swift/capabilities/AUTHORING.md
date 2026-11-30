@@ -16,8 +16,8 @@ tier is not misled by machinery that does not exist yet (RFC §6). Unmarked = li
 
 ## Mental model — a capability is manifest + tools
 
-Platform-owned, pure chat rendering helpers such as `geo.render_points` and
-`chart.render` use the SDK's native `LOCAL` built-in catalog instead of a
+Platform-owned, pure chat rendering helpers such as `geo_render_points` and
+`chart_render` use the SDK's native `LOCAL` built-in catalog instead of a
 capability manifest. The catalog owns their argument model, handler, and
 optional typed output part; ReAct, Deep, Graph, and Python-authored tools share
 that declaration. See [the SDK authoring guide](../../../libs/fred-sdk/README.md#native-local-chat-tools)
@@ -72,6 +72,7 @@ chat-control params `DocumentScopeControlParams`, `SearchPolicyControlParams`,
 | `libs/capabilities/fred-capability-platform-ops/` (`PlatformPostgresCapability`, #2458) | **First capability package of the admin-ops family** (same `libs/capabilities/fred-capability-*` packaging as `ppt-filler`): two tools (`postgres_list_tables`, `postgres_run_query`) reaching the platform database through the typed `RuntimeServices.platform_sql` port (`PlatformSqlPort`, fred-sdk) — Tier B credentials never enter the package; transport/server failures rendered as `is_error` tool results via the SDK-typed `PlatformSqlPortError`. Implements `tools()` only — works on ReAct and Graph agents. |
 | `libs/capabilities/fred-capability-team-wiki/` (`TeamWikiCapability`, #2573) | **The `tools()` + `middleware()` combination, worked.** Two tools reaching control-plane through the typed `RuntimeServices.team_wiki` port (`TeamWikiPort`, fred-sdk), PLUS a `middleware()` override contributing a system-prompt fragment `tools()` cannot express. Read its `middleware()`: it returns ONLY the prompt middleware — the assembler already builds the tool carrier from `tools()` and calls this hook separately, so returning a carrier here too registers every tool twice. Declares `execution_models=("react",)` even though it implements `tools()`, because the fragment it injects is non-negotiable and Graph would silently skip it. |
 | `libs/capabilities/fred-capability-documents/` (`document_summarize`, `document_similarity`, `document_label_search`, `document_extract`, `document_verbatim`) | **One package, several entry points.** Five sibling capabilities over the Knowledge Flow document ports, each its own `fred.capabilities` entry point and each admin-gated; four of them share one module (`document_read_common.py`: read config, pagination, error shaping). Extracted from `fred-runtime` so the runtime ships only the capability *framework* (`registry.py`, `assembly.py`). Copy its shape when several small capabilities share plumbing and would otherwise cost one package each. |
+| `libs/capabilities/fred-capability-spreadsheet/` (`SpreadsheetCapability`, #3208) | **Binary file output from `tools()` alone.** One tool builds an `.xlsx` off the event loop (`asyncio.to_thread`), writes it and a JSON preview through `RuntimeServices.workspace_fs`, and returns a `spreadsheet_preview` chat part whose card opens a read-only side panel (falls back to the `LinkPart` download chip when the preview cannot be stored); invalid input comes back as an `is_error` result the model can fix. Owns one table (`cap_spreadsheet_workbook`, the last delivered request per conversation and agent, base of later `changes`) with its own Alembic tree, like writable_document. No config, router or middleware, so it runs on ReAct, Deep and Graph agents. |
 
 ---
 
@@ -263,6 +264,14 @@ as ReAct/Deep. Only an explicit `proceed` executes the tool. A refusal returns a
 `is_error` tool result to the graph node. Deep child agents still cannot open a
 human wait; approval belongs to their parent.
 
+Set `manifest.available_to_subagents=False` for a capability that creates a
+downloadable file or other user-facing deliverable. The default is `True`.
+Deep currently keeps a disabled capability's tools, middleware, HITL bindings
+and tool instructions on the parent; native children cannot invoke those tools
+or see their instructions. Children can return working data and sources through
+other capabilities, and the parent decides whether to publish a deliverable.
+Parent ReAct and Graph agents are unaffected.
+
 Graph tool calls through `invoke_tool` and `invoke_runtime_tool` use native
 LangGraph tasks. Completed results and the exact invocation awaiting approval
 survive node replay. Keep call ordering deterministic across resume. This does
@@ -277,6 +286,23 @@ widget's *default* only: the value the user then picks travels on `RuntimeContex
 in the capability's turn options. Chat parts: extend the `UiPart` union
 by declaring a part with a `Literal` `type` discriminator in `manifest.chat_parts`
 (RFC §3.6). Both are shown in `fred-capability-document-access`.
+
+Needs the bytes of a file the user attaches in chat? The platform keeps none
+(fast-ingest extracts text, then deletes the file). Declare
+`onChatAttachment(file, {capabilityId, baseUrl, teamId, sessionId, dispatch})` on the
+frontend plugin: the chat calls it for every attached file in a session where the
+capability is active, in parallel with ingestion and before the attachment turns
+"ready" — best-effort, a rejection never fails the attachment. It may return a
+"forget" callback, which the chat calls when the user removes that file, so the
+capability's copy goes with it. The hook only fires when
+the composer shows its paperclip, i.e. when some capability on the agent declares the
+`attach_files` chat control — today `document_access` with its attachments source on,
+so an agent using such a hook needs that capability too. Upload what you need
+to your own `manifest.router` route and keep it in an owned table. Contract:
+`features/capabilities/chatAttachmentRegistry.ts` (handler lookup) and
+`ManagedChatPage/useChatAttachments.ts` (call site).
+`word_template` uses this hook for placeable images only; its document base
+always comes from a configured template library.
 
 **Used a `middleware()`-only row above?** Declare `manifest.execution_models =
 ("react",)` — the default is `("react", "graph")`. Skipping this is not a safe default:

@@ -45,6 +45,8 @@ from fred_core.store import VectorSearchHit
 from fred_sdk.contracts.context import (
     BoundRuntimeContext,
     ConversationTurn,
+    LinkKind,
+    LinkPart,
     ToolInvocationResult,
     UiPart,
 )
@@ -108,6 +110,7 @@ from fred_runtime.runtime_support.trace_payloads import (
     to_langfuse_usage,
 )
 from fred_runtime.skills.catalog import PlatformSkills, build_skills_middleware
+from fred_runtime.support.reasoning_replay import with_openai_reasoning
 from fred_runtime.support.thinking import content_to_text
 
 from .middleware.tool_call_recovery import (
@@ -374,6 +377,7 @@ class _TransportBackedReActExecutor(Executor[ReActInput, ReActOutput]):
         available_tool_names: Collection[str] = (),
         model_name: str | None = None,
         preload_selected_skill: bool = True,
+        collect_subgraph_artifacts: bool = False,
     ) -> None:
         self._compiled_agent = compiled_agent
         self._binding = binding
@@ -390,6 +394,7 @@ class _TransportBackedReActExecutor(Executor[ReActInput, ReActOutput]):
         )
         self._model_name = model_name
         self._preload_selected_skill = preload_selected_skill
+        self._collect_subgraph_artifacts = collect_subgraph_artifacts
         # Names the actual runtime class (both ReActRuntime and DeepAgentRuntime
         # construct this same executor) so per-turn logs never say "ReActRuntime"
         # for a Deep turn.
@@ -761,7 +766,7 @@ class _TransportBackedReActExecutor(Executor[ReActInput, ReActOutput]):
                 sequence += 1
             # A steer is promoted only after its graph state is durable.
             durability = self._durability_options()
-            if self._services.skills is None:
+            if self._services.skills is None and not self._collect_subgraph_artifacts:
                 agent_stream = self._compiled_agent.astream(
                     graph_input,
                     config=_to_runnable_config(config),
@@ -896,6 +901,30 @@ class _TransportBackedReActExecutor(Executor[ReActInput, ReActOutput]):
                         assistant_event = _assistant_delta(buffered)
                         if assistant_event is not None:
                             yield assistant_event
+                    continue
+
+                if mode == "subgraph" and self._collect_subgraph_artifacts:
+                    for message in _extract_messages_from_update(update):
+                        if not isinstance(message, ToolMessage):
+                            continue
+                        if message.additional_kwargs.get("fred_tool_approval_rejected"):
+                            continue
+                        artifact = _normalize_tool_artifact(message.artifact)
+                        if artifact is not None:
+                            collected_sources = _merge_sources(
+                                collected_sources, artifact.sources
+                            )
+                            child_parts = tuple(
+                                part
+                                for part in artifact.ui_parts
+                                if not (
+                                    isinstance(part, LinkPart)
+                                    and part.kind == LinkKind.download
+                                )
+                            )
+                            collected_ui_parts = _merge_ui_parts(
+                                collected_ui_parts, child_parts
+                            )
                     continue
 
                 if mode != "updates":
@@ -1282,10 +1311,11 @@ class ReActRuntime(AgentRuntime[ReActAgentDefinition, ReActInput, ReActOutput]):
             raise RuntimeError(
                 "ReActRuntime requires RuntimeServices.chat_model_factory."
             )
-        self._model = cast(
+        model = cast(
             BaseChatModel,
             self.services.chat_model_factory.build(self.definition, binding),
         )
+        self._model = with_openai_reasoning(model)
         if self.services.tool_provider is not None:
             await self.services.tool_provider.activate()
         if delegation_enabled():

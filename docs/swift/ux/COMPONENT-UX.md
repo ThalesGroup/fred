@@ -61,6 +61,14 @@ Spacing and font tokens (`--spacing-*`, `--font-*`, `--radius-*`) are safe to us
 
 ## Components
 
+### Router error page
+
+**Status:** Functional; visually reviewed locally. A routed component or hook
+failure shows a centered Fred error card with a small thread illustration and
+localized copy, a page reload action and a route back to Home. A collapsed
+technical details section keeps the error message and stack trace available
+for diagnosis.
+
 ### Home agent launchers
 
 Home displays up to five distinct usable agents: recent conversation activity
@@ -208,6 +216,8 @@ Tab order but never the opening focus; `dividers` rules off the header and actio
 `initialFocus="dialog"` focuses the dialog itself rather than its first
 control, so a long body opens at its top; `hideConfirm` leaves a text Cancel as
 the only action.
+The body enters the Tab order only when it overflows. Its size is checked when
+the portal mounts, when the dialog renders, and when the window resizes.
 
 Removable Chip controls are named `Remove <label>` unless a caller supplies
 `removeAriaLabel`. `appearance="tonal"` drops the outline and tints the parent
@@ -920,7 +930,7 @@ how `ThoughtTrace` trims the rail when a reasoning row opens or closes the seque
   English result message after row data, including truncation that returns zero
   rows. Historical empty results without a message retain their localized empty
   success text. Result limits are specified in
-  [Tabular Query Safety](../../../openspec/specs/tabular-query-safety/spec.md).
+  [the tabular query output contract](../ops/migrations/3537-bound-read-query-output.md).
 
 - **Tabular MCP result compatibility (2026-10-29)** - discovery and schema panels
   accept both historical arrays and the MCP `{result: [...]}` envelope. The same
@@ -938,13 +948,13 @@ how `ThoughtTrace` trims the rail when a reasoning row opens or closes the seque
   documents; the latest known displayed arrival is identified inside its tooltip.
   A truncated result has only a discreet localized Truncated footer. Historical
   upload dates keep their original meaning and missing dates remain unknown.
-  Timestamp and payload semantics are defined in `openspec/specs/team-resource-spaces/spec.md`.
+
 
 - **First-turn session handoff (2026-10-12)** - first submission owns its newly
   created session while asynchronous router binding commits. Navigation, a new
   conversation or unmount revokes pending submission ownership before it can affect
-  another conversation. Saved-session availability and deletion guards remain defined
-  in `openspec/specs/managed-conversations/spec.md`.
+  another conversation. See the [session contract](../design/CONTROL-PLANE-PRODUCT-CONTRACT.md#35-session-identity-metadata-and-observability) for saved-session
+  availability and deletion.
 
 - **A streamed answer survives in-app navigation (2026-11-02)** - leaving a
   conversation (another session, another agent, another page) detaches its running
@@ -1200,6 +1210,12 @@ the original rows in a semantic table under "View data" / "Voir les données".
 Long labels can wrap in the chart title and the table scrolls horizontally.
 Invalid saved chart parts show a short readable fallback. Plain Markdown
 tables and JSON remain text.
+
+### Geographic maps in chat (2026-11-23)
+
+The bundled Leaflet map follows the current light or dark UI mode. Its basemap,
+point markers, labels, popups, and controls change palette in an open chat map
+without resetting the map's center or zoom. The map remains available offline.
 
 ### `ChatInputBar`
 
@@ -2240,7 +2256,7 @@ _(none yet)_
   This remains a browser-tab notification for live detached turns, not a server
   notification service or a replay of old questions on page reload.
 
-- **Visual refresh, design tokens only (2026-10-10)** — OpenSpec `refresh-hitl-card-visuals`.
+- **Visual refresh, design tokens only (2026-10-10)**
   - **Tokens:** no hard-coded font size, spacing or colour mix remains. Only layout widths stay literal, and the glow shared with `RichInputField`.
   - **Radii:** cards use `--radius-ms`. Inner controls (choices, "Other", free text, recap rows) use `--radius-xs`.
   - **Choices:** full-width rows with left-aligned text, label in `--on-surface`, `--spacing-xs` vertical padding. Border `--outline-muted` at rest, `--outline-variant` on hover; a staged choice uses `--state-primary-selected`.
@@ -3359,7 +3375,12 @@ Complete create / edit modal for managed agent instances, organized as a clean s
 - `TemplateCard/` — single selectable card with category label, name, clamped description
 - `TuningFieldRenderer.tsx` — handles all field types: string, number/integer, boolean (`SwitchRow`), enum (design-system `Select` molecule), secret (password+reveal), url, array (`TagInput` molecule), prompt/multiline (`TextArea`)
 
-Step 1: template browser. Step 2: a full-width `ButtonGroup` tab strip (`variant="radio"`, `size="medium"` — same pattern as the theme/language pickers in `UserSettingsPage.tsx`) with 4 top-level tabs (#2105, 2026-07-24):
+When the current team or personal space has exactly one available template,
+creation opens directly on the form with that template's defaults. The template
+name remains in the subtitle. With multiple templates, step 1 is the template
+browser; step 2 is a full-width `ButtonGroup` tab strip (`variant="radio"`,
+`size="medium"` - same pattern as the theme/language pickers in
+`UserSettingsPage.tsx`) with 4 top-level tabs (#2105, 2026-07-24):
 
 - **Général** — Nom, Rôle, Description, plus every tuning field whose `ui.group` is not `"Prompts"` (the pre-#2105 catch-all "Settings" tab content — `Settings`, `Credentials`, `Document reading`, `Mindmap`, `Grounding`, `Comparison`, `Fallback`, ... — verified against real `fred-agents` templates). No template-side (`ui.group`) changes; purely a frontend regrouping.
 - **Prompts** — every `ui.group == "Prompts"` field, unchanged content.
@@ -3375,10 +3396,10 @@ Header reorg (#2102, 2026-07-24): dropped the agent icon/avatar and the back but
 
 - **Tuning field groups** — flat scroll within the Général tab; no accordion. Decide if needed for agents with many fields.
 - **Template browser on mobile** — grid collapses to single column below ~480px; confirm whether list layout is preferable.
-- **Single-template auto-select** — single available template is auto-selected; browser is still shown. Decide if it should collapse directly to step 2 immediately.
 
 #### Resolved
 
+- **Single-template creation** - the sole template available to the current team is selected automatically, opening the form directly; a later catalog refresh does not replace the person's in-progress form.
 - **Template browser** — replaced raw `<select>` with responsive card grid; selected state uses `--primary` border.
 - **All field types** — secret, url, prompt, number/integer, enum, boolean (`SwitchRow`), multiline all implemented.
 - **Field grouping** — `ui.group` groups fields under labeled sections; ungrouped fields land in Général.
@@ -3441,6 +3462,9 @@ and any personal space (plus personal skills), sees only `PersonalUsage` under a
 with the analytics periods. `PersonalUsage` reads the `self_scoped` `user_token_usage_*` presets;
 `TokenUsageImpact` shows their CO2e/kWh and the euro cost. In-page gating only
 (`FRONTEND-AUTHZ-PATTERN.md`). The sidebar keeps the Team Settings tab list on this route.
+The token chart follows the page-level date range and retains its interval
+badge. Its Y axis and hover values use compact k/M labels, as do the personal
+by-agent and by-model token charts.
 
 #### Open UX issues
 
@@ -3592,6 +3616,8 @@ _(none yet)_
 **Status:** `Functional`
 
 Compact, non-interactive text-only Beta pill: full radius, small emphasized label typography, and paired `--tertiary-container` / `--on-tertiary-container` colors in both themes. The team sidebar aligns it at the right of the Wiki and Knowledge Base menu labels, rather than in the Wiki page header. Knowledge Base navigation requires both team permission and a non-empty list of definitions enabled by administration for the current team; availability that is not yet known stays hidden. An enabled definition is sufficient even before an instance is created. Navigation follows definition enablement even when older instances remain; this does not delete them or change their API access. Availability refreshes every 60 seconds and on window focus, in addition to same-session admin cache invalidation; a failed refresh keeps the last known answer rather than making the entry flap. The Knowledge Base card opens Documents with the existing neutral outlined Button and folder icon; the animated spectrum border remains specific to the agent conversation action.
+
+For agents with selectable capabilities, the editor shows the badge beside `ppt_builder` and `word_template` in both Simple and Advanced views.
 
 #### Open UX issues
 
@@ -4019,7 +4045,8 @@ for agent behavior and conversion limits.
 
 Right-side inline drawer for persisted conversation files. Shows one attachment per row
 with filename, mime/size/timestamp metadata, delete action, and a markdown preview pane
-backed by persisted `summary_md`.
+backed by persisted `summary_md`. The drawer and its badge include ingested files waiting
+in the composer, including after reload; files still ingesting or failed are excluded.
 
 #### Open UX issues
 
@@ -4379,6 +4406,27 @@ remains unchanged.
 
 ### Resources table — columns beside the import panel (2026-10-01)
 
+Long document and folder names, sizes, dates, and uploader names expose their
+complete displayed value through the native hover title. Labeled table columns
+can be widened or narrowed by dragging the subtly marked gray boundary in their
+header with a pointer. The header and rows share the adjusted widths; status and action
+columns have no resize handle. Other tables keep their existing behavior.
+Clicking a row selects it; Ctrl/Cmd-click toggles an additional row. Shift-click
+on a row or its checkbox selects the contiguous visible range from the last
+clicked row, including folders. The range stops at the current page; changing
+pages or clearing the selection resets its anchor.
+Shift-click on a name does not highlight its text. Dragging across a name without
+Shift still selects text for copying, including when its row is selected.
+
+The file browser starts closed for a person without a saved preference. Its
+open/closed choice follows the person's database preferences across devices.
+If saving fails, it remains open or closed as chosen until the page reloads,
+without a user-facing error or browser-storage fallback. The browser-local width
+and expanded folders are unchanged.
+A compact side navigation icon in the table toolbar opens the browser while it is closed.
+When open, the tree header's left panel close icon is the sole close control. Closing returns
+keyboard focus to the toolbar opener. The closed browser occupies no table width.
+
 In the Documents workspace the name column is
 `minmax(8rem, 2fr)`, the actions column keeps its fixed width, and the columns
 between them (size, created, author, status) are `minmax(0, <usual width>)`. They
@@ -4444,9 +4492,9 @@ mirroring the existing `downloadLoading`).
 
 ### `DocumentWorkspace` - resource tree
 
-The resource tree uses the shared `InlineDrawer` in its left-rail layout. It is
-expanded by default, can be resized, and collapses to a persistent file-browser
-launcher. The tree keeps the current folder highlighted across its full row,
+The resource tree uses the shared `InlineDrawer` in its left-rail layout. It
+starts closed without a saved preference, can be resized, and opens from the
+table toolbar button without a collapsed rail. The tree keeps the current folder highlighted across its full row,
 including on hover. Its text matches the table body size. A folder click
 navigates the table; its chevron or a double-click expands the branch.
 Double-clicking a file opens the existing preview. The tree uses compact nesting
@@ -5130,7 +5178,6 @@ _Priority order for the next UX session. Update before each session._
 20. **Session title fallback** — `"abc12345…"` vs `"New conversation"` (PM decision, no code change needed)
 21. **AgentFormModal — tuning field groups** — accordion vs. flat scroll for agents with many fields (UX decision — still open)
 22. **AgentFormModal — template browser on mobile** — single-column grid vs. list layout on narrow viewports (UX decision)
-23. **AgentFormModal — single-template auto-collapse** — when one template available, hide browser or show non-interactive card?
 24. **HitlPrompt — focus management** — closed 2026-10-10 without autofocus; keyboard answers replace it (see component section).
 
 ## Composer model and reasoning control (2026-10-09)
@@ -5880,8 +5927,6 @@ name displays user origin, including child reads; other skill
 reads display model origin. Legacy ReAct attribution remains supported for
 existing history.
 
-The interaction contract is in the platform-agent-skills OpenSpec change.
-
 Initial user-requested parent skill loads appear before the reasoning toggle,
 including while the turn is streaming and when its reasoning is collapsed.
 Later loads, autonomous loads and child loads remain in chronological order
@@ -6082,7 +6127,7 @@ badges and charts remain separate domain components.
 
 `DataTable.onRowClick`, `InlineDrawer.closeLabel` and `KpiStatCard.tone` complete
 the evaluator's SDK integration. Defaults preserve current Fred consumers.
-Behavior and acceptance scenarios: [frontend package specs](../../../openspec/specs/frontend-package-archives/spec.md).
+See the [frontend packaging design](../FRED-FRONTEND-PACKAGING-RFC.md).
 
 ### Evaluation application — built-in UI retired (#2904)
 
@@ -6126,7 +6171,8 @@ restart actions. Title editing, conversation deletion and attachment previews st
 available. Current owned session details drive the execution state; agent-list
 errors never imply deletion. Existing query invalidation, bounded refresh and window
 focus revalidation catch a deletion from the same client or another session.
-See the [managed-conversation lifecycle spec](../../../openspec/specs/managed-conversations/spec.md).
+See the [session contract](../design/CONTROL-PLANE-PRODUCT-CONTRACT.md#35-session-identity-metadata-and-observability).
+
 ## Platform access screens (2026-10-05, condensed, conditions grid and whitelist list 2026-10-13)
 
 The page has one level of navigation, Rules | Users | Teams (2026-10-14), using the shared home-page ButtonGroup with tab semantics; Users and Teams are the two halves of the whitelist and were sub-tabs of a Whitelist tab before, a second navigation row removed to save vertical space. Panels retain local drafts, the user search and pagination. Text uses 14 px (`--font-body-medium`) like the sibling admin pages, with guidance in `on-surface-retreat`; the page is capped at 1080px. Each whitelist tab opens with an `h2` in `--font-title-small`, the style of the Conditions heading ("Utilisateurs de la liste blanche" / "Whitelisted users", "Équipes de la liste blanche" / "Whitelisted teams"), and a one-sentence description in `on-surface-retreat` grouped tightly under it, both above the tab's controls; the description says its entries always have access whatever the rule. Tables use `size="small"` (40px rows) and every control except the header action uses the small tier. A StatusBadge beside the page title states whether filtering is on. The filtering action remains available at the top right of the shared page header across all tabs. Enabling requires at least one saved rule, individual exception or eligible authorized/Free team, then opens a confirmation with counted Allowed and Blocked tabs under the saved configuration. The activation body uses the shared dialog-body gap; the missing-import warning uses the warning container colours and one spinner covers the review refresh. Blocked users appear first when present, otherwise Allowed; empty groups show a short message instead of an empty table. Populated dry-run tables have a bounded height; the shared DataTable scrolls only its rows while its column header and pagination remain fixed. The initial page size is 20, matching the shared selector's supported 20/50/100 options. Accounts that cannot be evaluated appear only in a separate shared Disclosure (Not checked). This indicates missing or unusable review evidence, not a third admission state; a missing field in a verified token is evaluated normally. A circular refresh icon beside the last-check timestamp refreshes the read-only population snapshot, reference policy and import status; stale rows disappear and confirmation stays disabled during loading, errors or revision conflicts. There is no separate Activation tab; the header action opens the reviewed confirmation. Unsaved rule edits are never applied by activation. If the initial import has not completed, this modal explicitly offers Continue without importing or Go to whitelist; the second choice opens the Users tab without activating. Import-status loading or failure prevents activation confirmation and offers retry, while disabling does not require that status.
@@ -6137,7 +6183,7 @@ Users use the team-members table presentation with identifier, first name and la
 
 The platform administration Teams registry owns the Free toggle, labeled Link access (Accès par lien in French), and Manage links action for each team, visible only to platform administrators when admission administration is available. The Link access column reserves at least 9rem so its full label remains visible in both languages. Ordinary team managers do not request admission state or see these controls. Platform access keeps individual and team whitelist controls in its Users and Teams tabs. Free updates preserve that independent flag, and shared query invalidation refreshes both pages. Manage links opens paginated history with Opens (Ouvertures), creation/expiry dates, status and Copy link actions; last-access timestamps stay out of the table. Create link sits at the right of the status filter row; the filter takes a share of the dialog width rather than a fixed one. It opens a separate form with note followed by optional expiration, using the KPI selector's popover presentation and shared date/time input. The expiration panel provides one future timestamp, Apply, future duration shortcuts and No expiration; it stays inside the dialog, and Escape dismisses only the selector. Creation success shows the original URL in Fred's monospace font with Copy link and attempts to copy it automatically. History recovery writes the original URL to the clipboard; success is announced only after writing through the same shared ActionBar and useCopyConfirmation hook as chat turns: a two-second check on the corresponding copy icon and a screen-reader status. The icon button keeps its fixed dimensions and adds no success paragraph or local animation. Rejection retains a selectable URL with a manual-copy fallback. URLs and reusable mutation payloads are transient and cleared on dismissal. Revocation requires confirmation and stops future enrollment while preserving existing membership. Free suspension disables creation but retains history, copying and revocation.
 
-`PlatformAccessDeniedPage` and `FreeEnrollmentPage` render outside the protected shell and its bootstrap/CGU guards, in one page-local card (`PlatformAccessCard`): the configured `siteDisplayName` as brand line, a single `h1` labelling the card, a body and an optional footer behind a divider, 28rem wide on `surface-container-high`, with account and team blocks on `surface-container-highest`. No error icon and no `PageError`. Admission refusal greets the person by first name (plain greeting when unknown), shows the signed-in account from the session token (shared UserAvatar, name, copyable email; the block is omitted when neither is known), two numbered steps, a text-link sign-out at the footer's left, an outlined "Check my access" and a filled "Request access" opening `contactSupportLink` in a new tab; that last action is hidden when no link is configured, and the first step drops its reference to the address when no email is shown. Enrollment announces an invitation, shows the shared TeamInitials tile and team name in an inner surface, no support link and a single filled "Join the team" action without icon; required terms still go through the common terms page first. A preview answered `404 free_enrollment_link_invalid` (also when it comes back from accepting terms or joining) shows "link no longer valid" with one sentence only, without support, retry or team name. Any other preview failure and a failed join show a temporary-problem card (`PlatformAccessError`) with a retry, no sign-out and no support link. The page scrolls within the application shell on small screens. Enrollment preserves the path through OIDC and reloads protected state after successful membership. Only the specific admission refusal triggers the denial route; service outages and unrelated authorization errors retain their own handling. Behavioral requirements: `openspec/specs/platform-access-control/spec.md`.
+`PlatformAccessDeniedPage` and `FreeEnrollmentPage` render outside the protected shell and its bootstrap/CGU guards, in one page-local card (`PlatformAccessCard`): the configured `siteDisplayName` as brand line, a single `h1` labelling the card, a body and an optional footer behind a divider, 28rem wide on `surface-container-high`, with account and team blocks on `surface-container-highest`. No error icon and no `PageError`. Admission refusal greets the person by first name (plain greeting when unknown), shows the signed-in account from the session token (shared UserAvatar, name, copyable email; the block is omitted when neither is known), two numbered steps, a text-link sign-out at the footer's left, an outlined "Check my access" and a filled "Request access" opening `contactSupportLink` in a new tab; that last action is hidden when no link is configured, and the first step drops its reference to the address when no email is shown. Enrollment announces an invitation, shows the shared TeamInitials tile and team name in an inner surface, no support link and a single filled "Join the team" action without icon; required terms still go through the common terms page first. A preview answered `404 free_enrollment_link_invalid` (also when it comes back from accepting terms or joining) shows "link no longer valid" with one sentence only, without support, retry or team name. Any other preview failure and a failed join show a temporary-problem card (`PlatformAccessError`) with a retry, no sign-out and no support link. The page scrolls within the application shell on small screens. Enrollment preserves the path through OIDC and reloads protected state after successful membership. Only the specific admission refusal triggers the denial route; service outages and unrelated authorization errors retain their own handling. See the [platform admission contract](../design/CONTROL-PLANE-PRODUCT-CONTRACT.md#platform-admission-control-2026-10-05).
 
 
 Admission denial, every enrollment state and the transient admission-verification failure of `PlatformAdmissionGuard` share the card described above instead of PageError; sign-out appears on admission denial and on the guard's failure, never on the enrollment route. Ordinary error pages retain their home action. Picker values disappear on dismissal, unsupported numeric/boolean fields stay unselectable, and selecting a key only changes the draft.
@@ -6185,6 +6231,34 @@ note for distinct counts.
 - Mockup sizes without a token (36px figures, 18px titles, 6/10/20 radii, the mockup's indigo,
   a sequential ramp for cohort cells) wait for the design-system update.
 
+### Platform access whitelist cleanup and shared fixes — 2026-11-13
+
+Whitelist > Users: "Add" with an attached `more` menu (`IconButtonMenu`, "Add all
+existing accounts", always confirmed) on the left; filter chips (All, Admitted by
+the rule, Whitelist only, To check, Pending), each with a count and a tooltip,
+then a narrow search on the right, right above a full-height table. Checking a
+row shows a right-aligned selection bar on its own line; the header checkbox
+selects every matching row across pages. Empty listings use `PageEmptyState`.
+Teams follows the same toolbar layout.
+
+Shared changes made for it, kept for every consumer:
+
+- `FilterChips`: optional `tooltip` per option and `allTooltip`; the active chip
+  is `primary-container` / `on-primary-container`.
+- `Tooltip`: a string `content` wraps at 250px. The limit is now applied inline
+  while measuring and kept when placing; before, the measured height came from a
+  narrower panel than the one rendered, and wrapping hints floated far above
+  their trigger.
+- `IconButtonMenu`: opt-in `align="start"` opens the menu from the trigger's
+  left edge (used by the whitelist toolbar); every other menu keeps its
+  right-edge alignment.
+- `DataTable`: optional `headerSelection` overrides the page-scoped header
+  checkbox, for selections spanning a server-paginated list.
+
+#### Open UX issues
+
+_(none)_
+
 ## Conversation traces in Admin (2026-11-19)
 
 The catalog opens with Failed and Shared selected by default. All, Done, and
@@ -6206,10 +6280,28 @@ the available content area and scrolls its rows. The capture status badge
 appears beside the Capture settings button in both states. The user column
 shows the person's name when available.
 
-The inspector retains the main navigation rail. Its turn and call tree opens
+The inspector retains the main navigation rail. A compact card above the
+inspector columns puts the name allowed by title consent and conversation ID
+above three groups for the owner, team, and agent. The owner and team show
+their pictures when available. The agent uses the same icon convention as
+the agent card and shows its role, description, and template key.
+Operators can copy each identifier or the link to the owner's chat.
+The chat link follows ordinary owner access and is available while the
+conversation is still in the owner's history. Long metadata values stay on
+one line and show their full text on hover. The card also shows the owner's
+email where available. For a chat with a recorded failure whose owner has never granted consent,
+the inspector toolbar opens a French or English contact draft that the operator
+can copy or open in their mail app.
+
+The turn and call tree opens
 one call in the evidence pane, with saved history available under each turn.
-Turn outcomes and evidence availability have separate labels. Operators can
-copy the conversation, exchange, and available trace, span, and call IDs. The
+The tree pages long call lists and opens the page containing a linked call.
+Failed turns with an identified model failure open its latest failed attempt.
+The tree displays the failure stage alongside the HTTP status and offers a
+shortcut back to the failed call. Turn outcomes and evidence availability
+have separate labels. The inspector identifies traces still saving and shows
+available reasons for partial capture. Operators can copy the conversation,
+exchange, and available trace, span, and call IDs. The
 return link restores the originating catalog entry, including after navigating
 between turns or calls. From a direct inspector link it opens the default catalog.
 
@@ -6233,20 +6325,23 @@ header shows the selected attempt's status and duration. The summary includes
 the failure stage, release, capture completeness, checkpoint, and copyable
 IDs. With consent, the HTTP tab shows stacked request and response panels
 with headers, foldable JSON, and downloads of the original body bytes.
-The panels distinguish empty, unavailable, and truncated bodies. The HTTP
+Large captured bodies load in pages, with the byte range and download scope
+shown for each page. A decoded provider body is labeled as such. The panels
+distinguish empty, unavailable, and truncated bodies. An encoded body page
+offers a download of the recorded bytes and explains why the preview is
+unavailable. The HTTP
 request and LangChain invocation initially fold the top-level tools and
 use alternating blue and amber tints for message objects.
 
 The provider request panel's **Copy as** menu offers Python, curl, and curl
-for PowerShell for complete OpenAI-compatible JSON POST requests. A toast
-reports the clipboard result. The snippet uses the selected attempt's
+for PowerShell for complete OpenAI-compatible JSON POST requests available
+on one page. A toast reports the clipboard result. The snippet uses the selected attempt's
 captured method, URL and body, and prints the HTTP status and response body.
 Python reads `OPENAI_API_KEY` from a `.env` file next to the script when its
 `API_KEY` override is unset. The curl versions read `OPENAI_API_KEY` from the
 shell environment. The copy actions use the same consent as the request panel.
 Replay requires standard headers. Requests with custom routing headers or
 query strings remain available for inspection.
-Older captures support replay for standard OpenAI and Mistral API URLs.
 
 The SSE tab aligns the selected provider attempt with Fred's outgoing events
 between provider request starts on the turn clock. Overlapping requests can
@@ -6257,10 +6352,13 @@ resizing and middle panning with pointer or keyboard controls. The event list
 and payload sit below the chart and scroll independently. Selecting an
 event centers it in the list without changing the page scroll position.
 Left and right arrows select along the current lane. Up and down select
-across both lanes in list order. Masked readers see the timeline
-and categories. An authorized reader can expand a lane's header timing to
-inspect the captured header values, or view or download a selected original
-frame. An early provider rejection can expose headers before any frame arrives.
+across both lanes in list order. The inspector loads authorized event indexes
+for both lanes and merges them in the event list by time. Zoom filters the
+markers and list together. Selecting an event loads its original frame.
+Masked readers see the timeline summary. An authorized reader can
+expand a lane's header timing to inspect the captured header values, or view
+or download a selected original frame. An early provider rejection can expose
+headers before any frame arrives.
 
 The LangChain tab shows the messages and tools handed to the model, the
 parsed or partial response, and any matching saved tool results in foldable
