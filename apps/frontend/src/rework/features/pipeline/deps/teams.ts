@@ -18,7 +18,8 @@ import { knowledgeFlowApi } from "../../../../slices/knowledgeFlow/knowledgeFlow
 import { KeyCloakService } from "../../../../security/KeycloakService";
 import { personalTeamId } from "../../../components/shared/utils/teamId";
 import type { TeamsDeps } from "../scenarios/teamsScenario";
-import { FRESH, useApiDispatch } from "./api";
+import { useApiDispatch } from "./api";
+import { readOnce } from "../../../core/utils/readOnce";
 
 export function useTeamsDeps(): TeamsDeps {
   const dispatch = useApiDispatch();
@@ -31,13 +32,13 @@ export function useTeamsDeps(): TeamsDeps {
       personalTeamId: personalTeamId(userId),
       // With the charter off, a new team's admin is effective at once.
       charterAccepted: async () => {
-        const bootstrap = await dispatch(
-          cp.getFrontendBootstrapControlPlaneV1FrontendBootstrapGet.initiate(undefined, FRESH),
-        ).unwrap();
+        const bootstrap = await readOnce((o) =>
+          dispatch(cp.getFrontendBootstrapControlPlaneV1FrontendBootstrapGet.initiate(undefined, o)),
+        );
         if (!bootstrap.team_admin_charter_enabled) return true;
-        const acceptance = await dispatch(
-          cp.getTeamAdminCharterAcceptanceControlPlaneV1TeamAdminCharterGet.initiate(undefined, FRESH),
-        ).unwrap();
+        const acceptance = await readOnce((o) =>
+          dispatch(cp.getTeamAdminCharterAcceptanceControlPlaneV1TeamAdminCharterGet.initiate(undefined, o)),
+        );
         return acceptance != null;
       },
       createTeam: async (name, description, adminId) => {
@@ -50,7 +51,7 @@ export function useTeamsDeps(): TeamsDeps {
         return { id: team.id, relations };
       },
       readTeam: async (teamId) => {
-        const team = await dispatch(cp.getTeamControlPlaneV1TeamsTeamIdGet.initiate({ teamId }, FRESH)).unwrap();
+        const team = await readOnce((o) => dispatch(cp.getTeamControlPlaneV1TeamsTeamIdGet.initiate({ teamId }, o)));
         return { permissions: team.permissions ?? [] };
       },
       grantRole: async (teamId, memberId, relation) => {
@@ -81,9 +82,9 @@ export function useTeamsDeps(): TeamsDeps {
           ).unwrap()
         ).id,
       readPrompt: async (teamId, promptId) => {
-        await dispatch(
-          cp.getTeamPromptControlPlaneV1TeamsTeamIdPromptsPromptIdGet.initiate({ teamId, promptId }, FRESH),
-        ).unwrap();
+        await readOnce((o) =>
+          dispatch(cp.getTeamPromptControlPlaneV1TeamsTeamIdPromptsPromptIdGet.initiate({ teamId, promptId }, o)),
+        );
       },
       deletePrompt: async (teamId, promptId) => {
         await dispatch(
@@ -94,23 +95,27 @@ export function useTeamsDeps(): TeamsDeps {
         (await dispatch(kf.createTag.initiate({ tagCreate: { name, type: "document", team_id: teamId } })).unwrap()).id,
       listLibraryIds: async (teamId) =>
         (
-          await dispatch(
-            kf.listTags.initiate(
-              teamId ? { type: "document", ownerFilter: "team", teamId } : { type: "document" },
-              FRESH,
+          await readOnce((o) =>
+            dispatch(
+              kf.listTags.initiate(
+                teamId ? { type: "document", ownerFilter: "team", teamId } : { type: "document" },
+                o,
+              ),
             ),
-          ).unwrap()
+          )
         ).map((t) => t.id),
       deleteLibrary: async (tagId) => {
         await dispatch(kf.deleteTag.initiate({ tagId })).unwrap();
       },
       provisionAgent: async (teamId, sourceAgentId, name) => {
-        const templates = await dispatch(
-          cp.getTeamAgentTemplatesControlPlaneV1TeamsTeamIdAgentTemplatesGet.initiate(
-            { teamId, includeNonPublic: true },
-            FRESH,
+        const templates = await readOnce((o) =>
+          dispatch(
+            cp.getTeamAgentTemplatesControlPlaneV1TeamsTeamIdAgentTemplatesGet.initiate(
+              { teamId, includeNonPublic: true },
+              o,
+            ),
           ),
-        ).unwrap();
+        );
         const template = templates.find((t) => t.source_agent_id === sourceAgentId && t.status !== "unavailable");
         if (!template) return null;
         const created = await dispatch(
@@ -127,9 +132,9 @@ export function useTeamsDeps(): TeamsDeps {
       },
       listAgentIds: async (teamId) =>
         (
-          await dispatch(
-            cp.getTeamAgentInstancesControlPlaneV1TeamsTeamIdAgentInstancesGet.initiate({ teamId }, FRESH),
-          ).unwrap()
+          await readOnce((o) =>
+            dispatch(cp.getTeamAgentInstancesControlPlaneV1TeamsTeamIdAgentInstancesGet.initiate({ teamId }, o)),
+          )
         ).map((a) => a.agent_instance_id),
       copyAgent: async (teamId, agentInstanceId, targetTeamId) => {
         const response = await dispatch(
@@ -151,9 +156,9 @@ export function useTeamsDeps(): TeamsDeps {
       },
       wikiEnabled: async (teamId) =>
         (
-          await dispatch(
-            cp.wikiAvailabilityControlPlaneV1TeamsTeamIdWikiAvailabilityGet.initiate({ teamId }, FRESH),
-          ).unwrap()
+          await readOnce((o) =>
+            dispatch(cp.wikiAvailabilityControlPlaneV1TeamsTeamIdWikiAvailabilityGet.initiate({ teamId }, o)),
+          )
         ).enabled,
       createWikiPage: async (teamId, title, content) => {
         const page = await dispatch(
@@ -175,9 +180,11 @@ export function useTeamsDeps(): TeamsDeps {
       },
       wikiRevisions: async (teamId, pageId) =>
         (
-          await dispatch(
-            cp.listRevisionsControlPlaneV1TeamsTeamIdWikiPagesPageIdRevisionsGet.initiate({ teamId, pageId }, FRESH),
-          ).unwrap()
+          await readOnce((o) =>
+            dispatch(
+              cp.listRevisionsControlPlaneV1TeamsTeamIdWikiPagesPageIdRevisionsGet.initiate({ teamId, pageId }, o),
+            ),
+          )
         ).revisions?.map((r) => r.revision_id) ?? [],
       restoreWikiRevision: async (teamId, pageId, revisionId) => {
         await dispatch(
@@ -190,9 +197,9 @@ export function useTeamsDeps(): TeamsDeps {
       },
       readWikiPage: async (teamId, slug) =>
         (
-          await dispatch(
-            cp.readPageControlPlaneV1TeamsTeamIdWikiPagesSlugGet.initiate({ teamId, slug }, FRESH),
-          ).unwrap()
+          await readOnce((o) =>
+            dispatch(cp.readPageControlPlaneV1TeamsTeamIdWikiPagesSlugGet.initiate({ teamId, slug }, o)),
+          )
         ).content_md ?? "",
       deleteWikiPage: async (teamId, pageId) => {
         await dispatch(
@@ -213,17 +220,19 @@ export function useTeamsDeps(): TeamsDeps {
         ).token ?? null,
       modelProfileCount: async (teamId) =>
         (
-          await dispatch(
-            cp.getAvailableModelProfilesControlPlaneV1TeamsTeamIdRoutingPolicyAvailableModelsGet.initiate(
-              { teamId },
-              FRESH,
+          await readOnce((o) =>
+            dispatch(
+              cp.getAvailableModelProfilesControlPlaneV1TeamsTeamIdRoutingPolicyAvailableModelsGet.initiate(
+                { teamId },
+                o,
+              ),
             ),
-          ).unwrap()
+          )
         ).profiles?.length ?? 0,
       readRoutingPolicy: async (teamId) => {
-        await dispatch(
-          cp.getTeamRoutingPolicyControlPlaneV1TeamsTeamIdRoutingPolicyGet.initiate({ teamId }, FRESH),
-        ).unwrap();
+        await readOnce((o) =>
+          dispatch(cp.getTeamRoutingPolicyControlPlaneV1TeamsTeamIdRoutingPolicyGet.initiate({ teamId }, o)),
+        );
       },
       deleteTeam: async (teamId) => {
         await dispatch(cp.deleteTeamControlPlaneV1TeamsTeamIdDelete.initiate({ teamId })).unwrap();

@@ -16,7 +16,8 @@ import { useTranslation } from "react-i18next";
 import { controlPlaneApi } from "../../../../slices/controlPlane/controlPlaneOpenApi";
 import type { AgentsDeps } from "../scenarios/agentsScenario";
 import type { PipelineDeps } from "../types";
-import { FRESH, useApiDispatch } from "./api";
+import { useApiDispatch } from "./api";
+import { readOnce } from "../../../core/utils/readOnce";
 
 /** Extends the shared base deps, so the page keeps one set of product hooks. */
 export function useAgentsDeps(base: PipelineDeps): AgentsDeps {
@@ -42,27 +43,31 @@ export function useAgentsDeps(base: PipelineDeps): AgentsDeps {
       },
       listAgents: async () =>
         (
-          await dispatch(
-            cp.getTeamAgentInstancesControlPlaneV1TeamsTeamIdAgentInstancesGet.initiate({ teamId }, FRESH),
-          ).unwrap()
+          await readOnce((o) =>
+            dispatch(cp.getTeamAgentInstancesControlPlaneV1TeamsTeamIdAgentInstancesGet.initiate({ teamId }, o)),
+          )
         ).map((a) => ({ id: a.agent_instance_id, name: a.display_name })),
       effectiveModel: async (agentInstanceId) => {
-        const model = await dispatch(
-          cp.getEffectiveChatModelControlPlaneV1TeamsTeamIdRoutingPolicyEffectiveChatModelGet.initiate(
-            { teamId, agentInstanceId },
-            FRESH,
+        const model = await readOnce((o) =>
+          dispatch(
+            cp.getEffectiveChatModelControlPlaneV1TeamsTeamIdRoutingPolicyEffectiveChatModelGet.initiate(
+              { teamId, agentInstanceId },
+              o,
+            ),
           ),
-        ).unwrap();
+        );
         return { name: model.display_name ?? model.name ?? null, usable: model.enabled_for_team ?? false };
       },
       copyTargets: async (agentInstanceId) =>
         (
-          await dispatch(
-            cp.getAgentInstanceCopyTargetsControlPlaneV1TeamsTeamIdAgentInstancesAgentInstanceIdCopyTargetsGet.initiate(
-              { teamId, agentInstanceId },
-              FRESH,
+          await readOnce((o) =>
+            dispatch(
+              cp.getAgentInstanceCopyTargetsControlPlaneV1TeamsTeamIdAgentInstancesAgentInstanceIdCopyTargetsGet.initiate(
+                { teamId, agentInstanceId },
+                o,
+              ),
             ),
-          ).unwrap()
+          )
         ).targets.map((t) => ({ teamId: t.team_id, templateEnabled: t.template_enabled })),
       duplicate: async (agentInstanceId, name) => {
         const response = await dispatch(
