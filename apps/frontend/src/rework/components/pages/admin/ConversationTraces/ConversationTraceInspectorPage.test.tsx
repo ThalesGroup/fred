@@ -274,12 +274,8 @@ it("nests interleaved Deep calls under the task span that ran them and preserves
     expect(rightBranch?.contains(link(rightAttempt))).toBe(true);
     expect(link(rightAttempt)?.getAttribute("aria-current")).toBe("true");
     const savedHistory = host.querySelector('nav a[href*="view=history"]');
-    expect(savedHistory?.getAttribute("aria-label")).toBe("savedHistory (turnNumber)");
-    const turnHeading = savedHistory?.closest("section")?.querySelector("h4");
-    const actions = turnHeading?.nextElementSibling;
-    expect(actions?.contains(savedHistory)).toBe(true);
-    expect(actions?.querySelector('a[href*="view=sse"]')).toBeTruthy();
-    expect(actions?.nextElementSibling?.tagName).toBe("TIME");
+    expect(savedHistory?.closest("h4")?.textContent).toContain("turnNumber");
+    expect(savedHistory?.closest("h4")?.nextElementSibling?.tagName).toBe("TIME");
   } finally {
     act(() => root.unmount());
     store.dispatch(enhancedControlPlaneApi.util.resetApiState());
@@ -312,15 +308,28 @@ it("opens the last and failed turns by default and groups turns by local date", 
     expect(entries[3]?.textContent).toBe("Monday 23 November");
     const times = [...(tree?.querySelectorAll("time") ?? [])];
     expect(times.map((time) => time.textContent)).toEqual(["12:00:00", "23:00:00", "12:00:00"]);
-    const toggles = [...(tree?.querySelectorAll<HTMLButtonElement>("h4 button") ?? [])];
+    const toggles = [...(tree?.querySelectorAll<HTMLButtonElement>("button[aria-expanded]") ?? [])];
     expect(toggles.map((toggle) => toggle.getAttribute("aria-expanded"))).toEqual(["false", "true", "true"]);
-    expect(toggles.map((toggle) => toggle.disabled)).toEqual([false, false, true]);
+    await act(async () => toggles[2].click());
+    expect(toggles[2].getAttribute("aria-expanded")).toBe("false");
     await act(async () => toggles[1].click());
     expect(toggles[1].getAttribute("aria-expanded")).toBe("false");
     const history = entries[2]?.querySelector<HTMLAnchorElement>('a[href*="view=history"]');
+    expect(history).toBeTruthy();
     await act(async () => history?.click());
-    expect(toggles.map((toggle) => toggle.getAttribute("aria-expanded"))).toEqual(["false", "true", "false"]);
-    expect(toggles[1].disabled).toBe(true);
+    expect(toggles.map((toggle) => toggle.getAttribute("aria-expanded"))).toEqual(["false", "false", "false"]);
+    expect(history?.getAttribute("aria-current")).toBe("true");
+    const tabs = host.querySelector('[aria-label="turnEvidenceTabs"]');
+    const savedHistory = tabs?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]');
+    const timeline = tabs?.querySelector<HTMLButtonElement>('button[aria-pressed="false"]');
+    expect(savedHistory?.textContent).toBe("savedHistory");
+    expect(timeline?.textContent).toBe("sse.turnTimeline");
+    await act(async () => timeline?.click());
+    expect(timeline?.getAttribute("aria-pressed")).toBe("true");
+    expect(history?.getAttribute("aria-current")).toBe("true");
+    await act(async () => toggles[1].click());
+    expect(toggles[1].getAttribute("aria-expanded")).toBe("true");
+    expect(timeline?.getAttribute("aria-pressed")).toBe("true");
   } finally {
     act(() => root.unmount());
     store.dispatch(enhancedControlPlaneApi.util.resetApiState());
