@@ -433,7 +433,7 @@ function ConversationTraceInspector({ sessionId }: { sessionId?: string }) {
               const evidenceState = capturedEvidenceState(item);
               const manuallyExpanded = expandedTurns[item.exchange_id];
               const open = manuallyExpanded ?? (current || isFailedTurn(item));
-              const callsId = treeId + "-" + item.exchange_id;
+              const callsId = treeId + "-" + index;
               const toggleLabel = t("toggleTurnCalls", { turn: turnLabel });
               return (
                 <Fragment key={item.exchange_id}>
@@ -455,7 +455,7 @@ function ConversationTraceInspector({ sessionId }: { sessionId?: string }) {
                         <TraceInspectorLink
                           className={styles.turnLink}
                           search={callSearch(item.exchange_id, undefined, "history").toString()}
-                          aria-current={current && showTurn ? "true" : undefined}
+                          aria-current={current && (showTurn || !open) ? "true" : undefined}
                         >
                           <strong>{turnLabel}</strong>
                           {item.access !== "shared" && item.access !== "local" && (
@@ -500,7 +500,7 @@ function ConversationTraceInspector({ sessionId }: { sessionId?: string }) {
             <p className={styles.evidence} role="status">
               {t("turnUnavailable")}
             </p>
-          ) : !turnView && loadingCalls && !selectedCall ? (
+          ) : !turnView && loadingCalls && (!requestedCall || !selectedCall) ? (
             <p className={styles.evidence} role="status">
               {t("loadingCalls")}
             </p>
