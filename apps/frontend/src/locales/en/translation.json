@@ -1949,6 +1949,7 @@
           },
           "completeness": "HTTP evidence",
           "callId": "Call ID",
+          "traceId": "Trace ID",
           "upstreamId": "Upstream request ID",
           "masked": "Request and response content require consent for this turn.",
           "view": "View HTTP exchange",

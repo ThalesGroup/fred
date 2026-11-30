@@ -1949,6 +1949,7 @@
           },
           "completeness": "Données HTTP",
           "callId": "Identifiant d'appel",
+          "traceId": "Identifiant de trace",
           "upstreamId": "Identifiant de requête du fournisseur",
           "masked": "Le consentement pour ce tour est nécessaire pour lire la requête et la réponse.",
           "view": "Voir l'échange HTTP",
