@@ -17,11 +17,11 @@ import { MaskedConversationTitle } from "./MaskedConversationTitle";
 import { TRACE_TRANSLATION_PREFIX, TraceIdentifier, useTraceChatHref, useTraceCopy } from "./traceControls";
 import styles from "./ConversationTraces.module.css";
 
-function OverviewText({ value }: { value: string }) {
+function OverviewText({ value, displayText = value }: { value: string; displayText?: string }) {
   return (
     <Tooltip content={value} fill interactive>
       <span className={styles.overviewEllipsis} tabIndex={0}>
-        {value}
+        {displayText}
       </span>
     </Tooltip>
   );
@@ -185,7 +185,7 @@ export function ConversationTraceOverview({ conversation }: { conversation: Conv
           )}
           {description && description !== role && description !== agentName && (
             <p>
-              <OverviewText value={description} />
+              <OverviewText value={description} displayText={description.replace(/\s+/g, " ")} />
             </p>
           )}
           {conversation.agent_kind && (

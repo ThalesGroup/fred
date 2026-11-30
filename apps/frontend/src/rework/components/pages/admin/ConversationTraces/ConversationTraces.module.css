@@ -552,71 +552,57 @@
 
 .turnHeader {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: var(--spacing-3xs);
 }
 
-.turnActions {
-  display: grid;
-  grid-template-columns: repeat(2, 1.75rem);
-  gap: var(--spacing-3xs);
-}
-
-.turnAction {
-  display: grid;
-  place-items: center;
-  border: 1px solid var(--outline);
+.turnToggle,
+.turnLink {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2xs);
   border-radius: var(--radius-s);
-  background: var(--surface-main);
-  min-height: 1.75rem;
   color: var(--on-surface);
-  font-size: 1rem;
 }
 
-.turnAction:hover,
-.turnAction[aria-current="true"] {
+.turnToggle {
+  justify-content: center;
+  cursor: pointer;
+  border: 0;
+  background: transparent;
+  inline-size: 1.75rem;
+  block-size: 1.75rem;
+}
+
+.turnLink {
+  padding: var(--spacing-2xs) var(--spacing-xs);
+  font: var(--font-label-large);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.turnToggle:hover,
+.turnLink:hover {
+  background: var(--surface-container-high);
+}
+
+.turnLink[aria-current="true"] {
   background: var(--secondary-container);
   color: var(--on-secondary-container);
 }
 
-.turnAction:focus-visible {
+.turnToggle:focus-visible,
+.turnLink:focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: 2px;
 }
 
-.turnToggle {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-3xs);
-  cursor: pointer;
-  border: 0;
-  border-radius: var(--radius-s);
-  background: transparent;
-  padding: var(--spacing-2xs) var(--spacing-xs);
-  width: 100%;
-  color: var(--on-surface);
-  font: var(--font-label-large);
-  text-align: start;
-}
-
-.turnToggle:disabled {
-  cursor: default;
-}
-
-.turnToggle:not(:disabled):hover {
-  background: var(--surface-container-high);
-  color: var(--on-surface);
-}
-
-.turnToggle strong {
-  overflow-wrap: anywhere;
-}
-
-.turnToggle svg {
+.turnToggle svg,
+.turnLink svg {
+  flex: none;
   width: 0.9rem;
   height: 0.9rem;
-  color: var(--on-surface-retreat);
 }
 
 .turnHeader time {
@@ -705,6 +691,7 @@
 
 .evidence {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--spacing-m);
   container: trace-evidence / inline-size;
   border: 1px solid var(--outline-muted);
@@ -787,6 +774,7 @@
 .httpPayload,
 .frameDetails > section {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
   gap: var(--spacing-xs);
   min-width: 0;
