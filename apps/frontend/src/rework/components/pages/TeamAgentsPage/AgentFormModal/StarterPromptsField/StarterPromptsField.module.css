@@ -51,21 +51,24 @@
   padding: var(--spacing-xs);
 }
 
-/* Read-only card body: the whole text opens the card for editing. */
+/* Closed card: the whole card is the button, so hover covers it edge to edge. */
 .view {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--spacing-xs);
   cursor: pointer;
   border: none;
-  border-radius: var(--radius-s);
-  background: none;
-  padding: var(--spacing-2xs) var(--spacing-xs);
+  border-radius: var(--radius-ms);
+  background: var(--surface-container);
+  padding: var(--spacing-s);
+  width: 100%;
   color: var(--on-surface);
   font: var(--font-body-medium);
   text-align: left;
-  overflow-wrap: anywhere;
 }
 
 .view:hover:not(:disabled) {
-  background: var(--state-on-surface-hover);
+  background-image: linear-gradient(var(--state-on-surface-hover), var(--state-on-surface-hover));
 }
 
 .view:focus-visible {
@@ -75,6 +78,19 @@
 
 .view:disabled {
   cursor: not-allowed;
+}
+
+.viewText {
+  flex: 1;
+  min-width: 0;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.viewIcon {
+  display: inline-flex;
+  flex-shrink: 0;
+  color: var(--on-surface-retreat);
 }
 
 /* Action bar at the bottom of an open card. */

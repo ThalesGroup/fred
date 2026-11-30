@@ -27,9 +27,9 @@ function setup(initial: string[]) {
   const button = (name: string) =>
     [...container.querySelectorAll("button")].find((b) => b.textContent?.endsWith(key(name))) as HTMLButtonElement;
   const type = (text: string) => {
-    const input = container.querySelector("input")!;
+    const input = container.querySelector("textarea")!;
     act(() => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, text);
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(input, text);
       input.dispatchEvent(new Event("input", { bubbles: true }));
     });
   };
@@ -43,15 +43,20 @@ function setup(initial: string[]) {
 it("creates a card in edit mode and commits it only on save", () => {
   const { container, state, button, type, cleanup } = setup([]);
   act(() => button("add").click());
-  const input = container.querySelector("input")!;
+  const input = container.querySelector("textarea")!;
   expect(document.activeElement).toBe(input);
   expect(input.maxLength).toBe(120);
   expect(button("save").disabled).toBe(true);
   type("  Quel temps ?  ");
+  act(() => {
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  });
+  expect(state.value).toEqual([]);
   act(() => button("save").click());
   expect(state.value).toEqual(["Quel temps ?"]);
-  expect(container.querySelector("input")).toBeNull();
-  expect(document.activeElement?.textContent).toBe("Quel temps ?");
+  expect(container.querySelector("textarea")).toBeNull();
+  expect(document.activeElement?.getAttribute("data-starter-card")).toBe("0");
+  expect(document.activeElement?.textContent).toContain("Quel temps ?");
   cleanup();
 });
 

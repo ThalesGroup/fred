@@ -44,6 +44,7 @@
   color: var(--on-surface);
   font: var(--font-body-medium);
   text-align: left;
+  white-space: pre-line;
   overflow-wrap: anywhere;
 }
 

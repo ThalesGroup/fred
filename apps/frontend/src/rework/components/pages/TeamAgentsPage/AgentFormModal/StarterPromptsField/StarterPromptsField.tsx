@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import Button from "@shared/atoms/Button/Button.tsx";
-import TextInput from "@shared/atoms/TextInput/TextInput.tsx";
+import Icon from "@shared/atoms/Icon/Icon.tsx";
+import TextArea from "@shared/atoms/TextArea/TextArea.tsx";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import styles from "./StarterPromptsField.module.css";
@@ -28,7 +29,7 @@ export function StarterPromptsField({ value, onChange, disabled }: StarterPrompt
   const { t } = useTranslation();
   const [editing, setEditing] = useState<Editing>(null);
   const root = useRef<HTMLDivElement>(null);
-  const input = useRef<HTMLInputElement>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
   // Where focus lands once a card closes: that card, or the add button when it is gone.
   const focusAfterClose = useRef<number | "add" | null>(null);
   const isNew = editing?.index === value.length;
@@ -67,18 +68,17 @@ export function StarterPromptsField({ value, onChange, disabled }: StarterPrompt
 
   const renderEditor = (index: number) => (
     <li key={index} className={styles.card}>
-      <TextInput
+      <TextArea
         ref={input}
-        aria-label={t("rework.teams.formAgent.starterPrompts.itemLabel", { index: index + 1 })}
+        label={t("rework.teams.formAgent.starterPrompts.itemLabel", { index: index + 1 })}
+        rows={2}
         placeholder={t("rework.teams.formAgent.starterPrompts.placeholder")}
         value={editing?.draft ?? ""}
         maxLength={MAX_STARTER_PROMPT_CHARS}
         onChange={(event) => setEditing({ index, draft: event.target.value })}
+        // Enter adds a line break; only Save commits the card.
         onKeyDown={(event) => {
-          if (event.key === "Enter") {
-            event.preventDefault();
-            save();
-          } else if (event.key === "Escape") {
+          if (event.key === "Escape") {
             // The card closes, not the whole form dialog.
             event.stopPropagation();
             cancel();
@@ -129,7 +129,7 @@ export function StarterPromptsField({ value, onChange, disabled }: StarterPrompt
             editing?.index === index ? (
               renderEditor(index)
             ) : (
-              <li key={index} className={styles.card}>
+              <li key={index}>
                 <button
                   type="button"
                   data-starter-card={index}
@@ -137,7 +137,10 @@ export function StarterPromptsField({ value, onChange, disabled }: StarterPrompt
                   onClick={() => setEditing({ index, draft: prompt })}
                   disabled={disabled}
                 >
-                  {prompt}
+                  <span className={styles.viewText}>{prompt}</span>
+                  <span className={styles.viewIcon}>
+                    <Icon category="outlined" type="edit" />
+                  </span>
                 </button>
               </li>
             ),
