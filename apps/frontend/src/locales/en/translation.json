@@ -1236,6 +1236,7 @@
     "vectorsColumn": "Vectors"
   },
   "dataTable": {
+    "resizeColumn": "Resize {{column}}: drag or use the left and right arrow keys. Double-click or press Enter to restore the original width.",
     "pagination": {
       "first": "First page",
       "itemsPerPage": "Items per page",

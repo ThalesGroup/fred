@@ -4408,9 +4408,14 @@ remains unchanged.
 
 Long document and folder names, sizes, dates, and uploader names expose their
 complete displayed value through the native hover title. Labeled table columns
-can be widened or narrowed by dragging the subtly marked gray boundary in their
-header with a pointer. The header and rows share the adjusted widths; status and action
-columns have no resize handle. Other tables keep their existing behavior.
+can be widened or narrowed by dragging the visible boundary in their header or
+using the arrow keys on its focused handle. Each short, bold separator transfers
+space between two neighboring labeled columns, keeping their combined width and
+the right edge fixed. Resizing stops at a 96px minimum (or the current width in
+a narrower viewport). Double-clicking it or pressing Enter restores the left
+column's initial proportion, within the same limits. Adjusted proportions adapt
+to the available width. The header and rows share the adjusted widths; the last
+labeled column, status and action columns have no resize handle. Other tables keep their existing behavior.
 Clicking a row selects it; Ctrl/Cmd-click toggles an additional row. Shift-click
 on a row or its checkbox selects the contiguous visible range from the last
 clicked row, including folders. The range stops at the current page; changing
