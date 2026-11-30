@@ -54,8 +54,8 @@ then click **Save**. Click a starter prompt to edit or **Delete** it. Like the
 other settings, they are kept only once the agent is saved.
 
 Starter prompts appear under the message box of a new conversation with the
-agent. Clicking one copies its text into the message box, so people can edit
-it before sending. They disappear after the first message.
+agent. Clicking one replaces the message box content with its text, so people
+can edit it before sending. They disappear after the first message.
 
 ## Let the creation assistant draft your agent
 

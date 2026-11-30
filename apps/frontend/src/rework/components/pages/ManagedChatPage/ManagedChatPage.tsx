@@ -604,9 +604,9 @@ function ManagedChatContent({
     }
   };
 
-  // Same insertion as a library prompt: the text joins any draft and is never sent.
+  // A starter prompt replaces the draft and is never sent.
   const insertStarterPrompt = (text: string) => {
-    chat.setInput((current) => (current.trim().length > 0 ? `${current}\n\n${text}` : text));
+    chat.setInput(text);
     setFocusEndRequestId((n) => n + 1);
   };
 

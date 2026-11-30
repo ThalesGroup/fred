@@ -59,8 +59,8 @@ pour le modifier ou le **Supprimer**. Comme les autres réglages, ils ne sont
 conservés qu'une fois l'agent enregistré.
 
 Les starter prompts apparaissent sous la zone de saisie d'une nouvelle
-conversation avec l'agent. Un clic sur l'un d'eux recopie son texte dans la
-zone de saisie : l'utilisateur peut le modifier avant de l'envoyer. Ils
+conversation avec l'agent. Un clic sur l'un d'eux remplace le contenu de la
+zone de saisie par son texte : l'utilisateur peut le modifier avant de l'envoyer. Ils
 disparaissent dès le premier message.
 
 ## Se faire aider par l'assistant de création
