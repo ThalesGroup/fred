@@ -372,10 +372,18 @@ async def test_compiled_trace_captures_final_model_input(
         assert SECRET_QUESTION not in repr([span.mock_calls for span in spans])
     assert SECRET_QUESTION not in repr([vars(record) for record in caplog.records])
     assert all(span.end.call_count == 1 for span in spans)
+    # The completion log measures the same final prompt as the span.
+    completed = [
+        r for r in caplog.records if "event=llm_call_completed" in r.getMessage()
+    ]
+    assert [vars(r)["chars_turn_context"] for r in completed] == [
+        len("final skill catalogue")
+    ] * 2
 
 
-def test_block_sizes_reach_the_start_log_and_the_span_without_content(
-    caplog: pytest.LogCaptureFixture,
+@pytest.mark.parametrize("traced", [True, False])
+def test_block_sizes_reach_the_completion_log_and_the_span_without_content(
+    caplog: pytest.LogCaptureFixture, traced: bool
 ) -> None:
     prompt = "\n\n".join(
         (
@@ -399,9 +407,9 @@ def test_block_sizes_reach_the_start_log_and_the_span_without_content(
         return spans[-1]
 
     telemetry = TracingKpiMiddleware(
-        tracer=cast(
-            Any, SimpleNamespace(captures_content=False, start_span=start_span)
-        ),
+        tracer=cast(Any, SimpleNamespace(captures_content=False, start_span=start_span))
+        if traced
+        else None,
         kpi=None,
         binding=cast(
             Any,
@@ -424,17 +432,22 @@ def test_block_sizes_reach_the_start_log_and_the_span_without_content(
     with caplog.at_level(logging.INFO, logger=tracing_kpi_module.__name__):
         asyncio.run(telemetry.awrap_model_call(request, _handler))
 
-    attrs = {
-        call.args[0]: call.args[1] for call in spans[0].set_attribute.call_args_list
-    }
-    assert expected.items() <= attrs.items()
-    started = [r for r in caplog.records if "event=llm_call_started" in r.getMessage()]
-    assert len(started) == 1
-    assert expected.items() <= vars(started[0]).items()
+    if traced:
+        attrs = {
+            call.args[0]: call.args[1] for call in spans[0].set_attribute.call_args_list
+        }
+        assert expected.items() <= attrs.items()
+    else:
+        assert spans == []
+    completed = [
+        r for r in caplog.records if "event=llm_call_completed" in r.getMessage()
+    ]
+    assert len(completed) == 1
+    assert expected.items() <= vars(completed[0]).items()
     emitted = repr([{**vars(r), "message": r.getMessage()} for r in caplog.records])
     for secret in (SECRET_QUESTION, SECRET_ARG_VALUE, "Use search."):
         assert secret not in emitted
-        assert secret not in repr(spans[0].mock_calls)
+        assert secret not in repr([span.mock_calls for span in spans])
 
 
 def test_llm_role_is_a_closed_set_including_the_title_call() -> None:

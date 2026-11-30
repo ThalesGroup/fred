@@ -518,11 +518,11 @@ and a loaded-skill notice after the blocks.
 | Python agent runtime, ReAct and Deep agents | The four blocks, then the turn context. In Deep agents, the skills catalogue comes from the native skills mechanism after the blocks rather than inside `tools`; Deep sub-agents use the same composition followed by a fixed sub-agent framing; the Deep library also appends its task-tool guidance. |
 | Control Plane embedded Rust agent | Blocks 1 to 3 only, with its single document-search tool: no agent instructions, no capabilities. |
 
-Each model call of the Python runtime records on its trace the sizes, in characters,
-of the system prompt, the messages and the tool definitions. Its trace and its start
-log also record the size of each of the four blocks and of the turn context, never
-their content; capability fragments are counted within their block. The embedded
-Rust agent logs no prompt size.
+Each model call of the Python runtime records, in its completion log and on its trace,
+the sizes in characters of its final input: the system prompt, the messages, the tool
+definitions, each of the four blocks and the turn context, never their content;
+capability fragments are counted within their block. The embedded Rust agent logs no
+prompt size.
 
 A tool call of the Python runtime pauses for the person's explicit approval when its
 capability declares it (the team wiki's proposal submission, a structural edit, cleanup

