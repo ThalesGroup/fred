@@ -12,66 +12,38 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-from __future__ import annotations
-
-import base64
-import logging
-import mimetypes
 from pathlib import Path
 
-from knowledge_flow_backend.application_context import get_configuration
-from knowledge_flow_backend.core.processors.input.common.image_describer import (
-    IMAGE_DESCRIPTION_UNAVAILABLE,
-    build_image_describer,
+from knowledge_flow_backend.core.processors.input.common.image_description_service import (
+    DESCRIPTION_LIMITS,
+    NO_DESCRIPTION,
+    SUPPORTED_IMAGE_EXTENSIONS,
+    ImageDescriptionService,
 )
+from knowledge_flow_backend.core.processors.input.common.svg_summary import svg_facts
 from knowledge_flow_backend.core.processors.input.fast_text_processor.base_fast_text_processor import (
     BaseFastTextProcessor,
     FastTextOptions,
     FastTextResult,
 )
-from knowledge_flow_backend.core.processors.input.image_processor.image_processor import SUPPORTED_IMAGE_EXTENSIONS
-
-logger = logging.getLogger(__name__)
 
 
 class FastLiteImageProcessor(BaseFastTextProcessor):
-    """
-    Fast-path image processor for chat attachments.
-
-    It prefers a short vision description when a vision model is configured and
-    otherwise falls back to a lightweight textual summary based on filename and
-    basic metadata so the image remains retrievable in session-scoped RAG.
-    """
+    """Format a shared image description as a chat attachment for session retrieval."""
 
     def __init__(self) -> None:
-        self.image_describer = None
-        self._warned_missing_vision_model = False
-
-    def _resolve_image_describer(self):
-        if self.image_describer is not None:
-            return self.image_describer
-        vision_model = get_configuration().vision_model
-        if not vision_model:
-            if not self._warned_missing_vision_model:
-                logger.info("[FAST TEXT][IMAGE] Vision model missing; using filename fallback only.")
-                self._warned_missing_vision_model = True
-            return None
-        self.image_describer = build_image_describer(vision_model)
-        return self.image_describer
+        self._image_description = ImageDescriptionService()
 
     @staticmethod
     def _fallback_text(file_path: Path) -> str:
         stem = file_path.stem.replace("_", " ").replace("-", " ").strip() or file_path.stem
         ext = file_path.suffix.lower().lstrip(".") or "unknown"
-        return f"Image attachment: {file_path.name}\nTitle: {stem}\nFormat: {ext}\nThis image was attached to the conversation and is available for session-scoped retrieval."
+        header = f"Image attachment: {file_path.name}\nTitle: {stem}\nFormat: {ext}\nThis image was attached to the conversation and is available for session-scoped retrieval."
+        # Keep exact SVG facts before the bounded model description.
+        return f"{header}\n\nSVG markup facts (exact):\n{svg_facts(file_path)}" if ext == "svg" else header
 
-    @staticmethod
-    def _to_data_url(file_path: Path) -> str:
-        mime = mimetypes.guess_type(file_path.name)[0] or "image/png"
-        encoded = base64.b64encode(file_path.read_bytes()).decode("utf-8")
-        return f"data:{mime};base64,{encoded}"
-
-    def extract(self, file_path: Path, options: FastTextOptions | None = None) -> FastTextResult:
+    def extract(self, file_path: Path, options: FastTextOptions | None = None, *, use_vision: bool = True) -> FastTextResult:
+        """Extract chat text; skip vision after the SVG admission budget expires."""
         _ = options or FastTextOptions()
         if not file_path.exists():
             raise ValueError(f"Image file does not exist: {file_path}")
@@ -81,11 +53,11 @@ class FastLiteImageProcessor(BaseFastTextProcessor):
             raise ValueError(f"Image file is empty: {file_path}")
 
         text = self._fallback_text(file_path)
-        describer = self._resolve_image_describer()
-        if describer is not None:
-            description = describer.describe(self._to_data_url(file_path)).strip()
-            if description and description != IMAGE_DESCRIPTION_UNAVAILABLE:
-                text = f"{text}\n\nVision summary:\n{description}"
+        description = self._image_description.describe(file_path) if use_vision else None
+        if description:
+            text = f"{text}\n\n{DESCRIPTION_LIMITS}\n\nVision summary:\n{description}"
+        else:
+            text = f"{text}\n\n{NO_DESCRIPTION}"
 
         return FastTextResult(
             document_name=file_path.name,
