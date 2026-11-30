@@ -340,7 +340,8 @@
   flex: none;
 }
 
-.overviewCopyStatus {
+.overviewCopyStatus,
+.visuallyHidden {
   position: absolute;
   clip-path: inset(50%);
 }
@@ -494,8 +495,9 @@
   font: var(--font-label-small);
 }
 
-.catalogMetadata .identifier {
-  font: var(--font-label-small);
+.catalogShared {
+  display: inline-flex;
+  color: var(--success);
 }
 
 .turnOutcome {
@@ -579,7 +581,11 @@
   text-align: start;
 }
 
-.turnToggle:hover {
+.turnToggle:disabled {
+  cursor: default;
+}
+
+.turnToggle:not(:disabled):hover {
   background: var(--surface-container-high);
   color: var(--on-surface);
 }
@@ -605,7 +611,7 @@
   white-space: nowrap;
 }
 
-.tree .treeStatus {
+.treeStatus {
   padding: var(--spacing-2xs) var(--spacing-xs);
 }
 

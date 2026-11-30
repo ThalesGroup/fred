@@ -35,6 +35,7 @@ from control_plane_backend.conversation_traces.api import router
 from control_plane_backend.conversation_traces.schemas import (
     ConversationTraceSettingsUpdate,
     TraceCatalogFilters,
+    TraceCatalogSort,
     TraceConsentGrant,
 )
 from control_plane_backend.conversation_traces.store import (
@@ -829,6 +830,62 @@ async def test_catalog_in_progress_requires_one_unfinished_first_turn(
         TraceCatalogFilters(outcomes=["in_progress"])
     )
     assert [row.session_id for row in filtered.conversations] == ["running"]
+
+
+@pytest.mark.asyncio
+async def test_catalog_sharing_distinguishes_active_consent_from_local_access(
+    control_plane_sql_engine: AsyncEngine,
+) -> None:
+    engine = control_plane_sql_engine
+    async with async_sessionmaker(engine).begin() as session:
+        for session_id in ("a-shared", "z-unshared"):
+            session.add(
+                SessionMetadataRow(
+                    session_id=session_id, team_id="team", user_id="owner"
+                )
+            )
+        await session.flush()
+        for session_id in ("a-shared", "z-unshared"):
+            session.add(
+                ConversationTraceTurnRow(
+                    capture_id=str(uuid4()),
+                    session_id=session_id,
+                    exchange_id="exchange",
+                    runtime_id="fred-agents",
+                    agent_display_name="Agent",
+                    history_rank=0,
+                )
+            )
+    store = ConversationTraceStore(engine)
+    reference = await store.reference("a-shared")
+    assert reference is not None
+    await store.set_consent(
+        reference,
+        TraceHistoryBoundary(
+            exchange_id="exchange",
+            first_rank=0,
+            last_rank=1,
+            turn_number=1,
+            started_at=utcnow(),
+        ),
+    )
+    filters = TraceCatalogFilters(
+        failed_only=False, sort=TraceCatalogSort.CONSENT, direction="asc"
+    )
+    rows = (
+        await store.list_conversations(filters, local_content_access=True)
+    ).conversations
+    assert [
+        (item.session_id, item.access, item.has_active_consent) for item in rows
+    ] == [
+        ("z-unshared", "local", False),
+        ("a-shared", "local", True),
+    ]
+    await store.set_consent(reference, None)
+    rows = (
+        await store.list_conversations(filters, local_content_access=True)
+    ).conversations
+    assert all(not item.has_active_consent for item in rows)
 
 
 @pytest.mark.asyncio

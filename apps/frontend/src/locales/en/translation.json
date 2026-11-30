@@ -1670,10 +1670,10 @@
           "shared": "Shared",
           "masked": "Masked"
         },
-        "catalogAccess": {
-          "shared": "Shared",
-          "masked": "Masked",
-          "local": "Local access"
+        "catalogShared": {
+          "column": "Shared?",
+          "yes": "Shared",
+          "no": "Not shared"
         },
         "outcomePicker": {
           "count_one": "{{count}} outcome",
@@ -2084,6 +2084,7 @@
         "pageCount_one": "{{count}} conversation on this page",
         "pageCount_other": "{{count}} conversations on this page",
         "callTree": "Turns and calls",
+        "selectedTurnExpanded": "The selected turn stays expanded",
         "noneShared": "No turns shared",
         "loadingCalls": "Loading calls...",
         "callsUnavailable": "Some call metadata could not be loaded.",

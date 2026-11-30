@@ -349,7 +349,7 @@ async def catalog_rows(
         TraceCatalogSort.USER: func.lower(func.coalesce(user_name, "")),
         TraceCatalogSort.TEAM: func.lower(team_name),
         TraceCatalogSort.OUTCOME: outcome,
-        TraceCatalogSort.CONSENT: access,
+        TraceCatalogSort.CONSENT: case((is_shared, 1), else_=0),
     }[filters.sort]
     filtered = (
         select(

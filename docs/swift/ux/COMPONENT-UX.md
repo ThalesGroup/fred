@@ -6274,7 +6274,8 @@ An authorized title appears above the agent instance name. Without current
 title consent, the row shows a neutral conversation label. The table fills
 the available content area and scrolls its rows. The capture status badge
 appears beside the Capture settings button in both states. The user column
-shows the person's name when available.
+shows the person's name when available. The Shared? column shows a check
+for active sharing consent. Evidence availability appears below the outcome.
 
 The inspector retains the main navigation rail. A compact card above the
 inspector columns puts the name allowed by title consent and conversation ID
@@ -6289,8 +6290,10 @@ email where available. For a chat with a recorded failure whose owner has never 
 the inspector toolbar opens a French or English contact draft that the operator
 can copy or open in their mail app.
 
-The turn and call tree opens
-one call in the evidence pane, with saved history available under each turn.
+The selected turn stays open. Without a turn in the link, the last turn on
+the page is selected. Other failed turns open by default and load their calls
+as they come into view. Other turns start closed. The operator can toggle any
+unselected turn. Saved history is available under each turn.
 The tree pages long call lists and opens the page containing a linked call.
 Failed turns with an identified model failure open its latest failed attempt.
 The tree displays the failure stage alongside the HTTP status and offers a
@@ -6315,8 +6318,9 @@ Escape and focus belong to the confirmation while it is
 open above the Debug drawer. The inspector labels retained
 uncaptured turns History only, shows which turns remain masked, and loads
 saved messages and tool evidence when the reader opens a shared turn.
-The tree groups turns under shaded local date headings with the weekday, day
-and month. Dates outside the current year include the full year. The outlined
+The tree groups turns under shaded local date headings. Trace dates use
+dd/mm and include a two-digit year outside the current year. Times use a
+24-hour clock in the browser's local timezone. The outlined
 saved history and SSE timeline shortcuts occupy fixed columns between the
 turn number and time. The timeline slot stays empty for history-only turns.
 The catalog refreshes every five minutes by default. The interval

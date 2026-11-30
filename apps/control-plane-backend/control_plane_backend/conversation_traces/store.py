@@ -1654,6 +1654,7 @@ class ConversationTraceStore:
                     team_id=row.team_id,
                     team_name=row.team_name,
                     access=TraceContentAccess(row.access),
+                    has_active_consent=row.grant_id is not None,
                     latest_started_at=_utc(row.latest_started_at),
                     outcome=TraceOutcome(row.outcome),
                     failure_category=TraceFailureCategory(row.failure_category)

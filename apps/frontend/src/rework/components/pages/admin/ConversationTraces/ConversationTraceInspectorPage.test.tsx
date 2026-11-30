@@ -77,8 +77,9 @@ vi.mock("../../../../../common/dynamicBaseQuery", () => ({
                 agent_display_name: "Deep",
                 outcome: "completed",
                 availability: "captured",
-                access: "shared",
-                latest_started_at: "2026-11-19T12:00:00Z",
+                access: "local",
+                has_active_consent: !params?.cursor,
+                latest_started_at: new Date(2026, 10, 19, 21, 8, 30).toISOString(),
               },
             ],
             next_cursor: params?.cursor ? null : "session|first",
@@ -166,7 +167,8 @@ vi.mock("../../../../../common/dynamicBaseQuery", () => ({
                   ...turn,
                   exchange_id: "same-day",
                   turn_number: 2,
-                  started_at: new Date(2025, 10, 19, 13).toISOString(),
+                  started_at: new Date(2025, 10, 19, 23).toISOString(),
+                  outcome: "failed",
                 },
                 {
                   ...turn,
@@ -285,7 +287,7 @@ it("nests interleaved Deep calls under the task span that ran them and preserves
   }
 });
 
-it("groups turns by local date and includes the year only for older groups", async () => {
+it("opens the last and failed turns by default and groups turns by local date", async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date(2026, 10, 24, 12));
   const store = createStore();
@@ -306,12 +308,19 @@ it("groups turns by local date and includes the year only for older groups", asy
     const tree = host.querySelector('nav[aria-label="callTree"]');
     const entries = [...(tree?.children ?? [])].filter((entry) => ["H3", "SECTION"].includes(entry.tagName));
     expect(entries.map((entry) => entry.tagName)).toEqual(["H3", "SECTION", "SECTION", "H3", "SECTION"]);
-    expect(entries[0]?.textContent).toBe("Wednesday, 19 November 2025");
-    expect(entries[3]?.textContent).toBe("Monday 23 November");
+    expect(entries[0]?.textContent).toBe("19/11/25");
+    expect(entries[3]?.textContent).toBe("23/11");
     const times = [...(tree?.querySelectorAll("time") ?? [])];
-    expect(times.map((time) => time.textContent)).toEqual(
-      times.map((time) => new Intl.DateTimeFormat("en", { timeStyle: "medium" }).format(new Date(time.dateTime))),
-    );
+    expect(times.map((time) => time.textContent)).toEqual(["12:00:00", "23:00:00", "12:00:00"]);
+    const toggles = [...(tree?.querySelectorAll<HTMLButtonElement>("h4 button") ?? [])];
+    expect(toggles.map((toggle) => toggle.getAttribute("aria-expanded"))).toEqual(["false", "true", "true"]);
+    expect(toggles.map((toggle) => toggle.disabled)).toEqual([false, false, true]);
+    await act(async () => toggles[1].click());
+    expect(toggles[1].getAttribute("aria-expanded")).toBe("false");
+    const history = entries[2]?.querySelector<HTMLAnchorElement>('a[href*="view=history"]');
+    await act(async () => history?.click());
+    expect(toggles.map((toggle) => toggle.getAttribute("aria-expanded"))).toEqual(["false", "true", "false"]);
+    expect(toggles[1].disabled).toBe(true);
   } finally {
     act(() => root.unmount());
     store.dispatch(enhancedControlPlaneApi.util.resetApiState());
@@ -419,6 +428,8 @@ it("restores catalog filters, sort, search and page through either return path",
       );
     });
     await settleCatalog();
+    expect(host.querySelector('[role="img"][aria-label="catalogShared.yes"]')).toBeTruthy();
+    expect(host.querySelector("time")?.textContent).toMatch(/^19\/11(?:\/26)? 21:08:30$/);
     expect(button("quickStatus.failed")?.getAttribute("aria-pressed")).toBe("true");
     expect(button("consentOptions.shared")?.getAttribute("aria-pressed")).toBe("true");
     await click(button("quickStatus.all"));
@@ -437,6 +448,8 @@ it("restores catalog filters, sort, search and page through either return path",
     await act(async () => router.navigate(-1));
     await settleCatalog();
     expect(catalogLink()?.textContent).toContain("Second page conversation");
+    expect(host.querySelector('[role="img"][aria-label="catalogShared.yes"]')).toBeNull();
+    expect(host.textContent).toContain("catalogShared.no");
 
     await click(catalogLink());
     await click(host.querySelector<HTMLAnchorElement>('nav a[href*="view=history"]'));

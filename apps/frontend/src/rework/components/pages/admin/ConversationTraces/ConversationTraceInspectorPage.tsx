@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { Fragment, type ReactElement, useMemo, useState } from "react";
+import { Fragment, type ReactElement, useEffect, useMemo, useRef, useState } from "react";
 import { skipToken } from "@reduxjs/toolkit/query";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
@@ -21,6 +21,7 @@ import Icon from "@shared/atoms/Icon/Icon";
 import Chip from "@shared/atoms/Chip/Chip";
 import PageEmptyState from "@shared/molecules/PageEmptyState/PageEmptyState";
 import PageHeader from "@shared/molecules/PageHeader/PageHeader";
+import { formatLocalTime } from "@rework/utils/formatDateTime";
 import { enhancedControlPlaneApi } from "../../../../../slices/controlPlane/controlPlaneApiEnhancements";
 import {
   type ConversationTraceTurn,
@@ -38,6 +39,7 @@ import { RecordTraceConsent } from "./RecordTraceConsent";
 import { ContactTraceOwner } from "./ContactTraceOwner";
 import { TraceDeleteButton } from "./TraceDeleteButton";
 import { TraceExportButton } from "./TraceExportButton";
+import { formatTraceDate } from "./traceDateTime";
 import {
   TRACE_LIST_PATH,
   TRACE_TRANSLATION_PREFIX,
@@ -92,6 +94,10 @@ function lastFailedModelCall(calls: Call[]) {
       return call;
     }
   }
+}
+
+function isFailedTurn(turn: ConversationTraceTurn) {
+  return turn.outcome === "failed" || Boolean(turn.failure_category);
 }
 
 function capturedEvidenceState(turn: ConversationTraceTurn) {
@@ -266,7 +272,7 @@ function ConversationTraceInspector({ sessionId }: { sessionId?: string }) {
   const navigate = useNavigate();
   const { state } = useLocation();
   const origin = traceInspectorOrigin(state);
-  const { t, i18n } = useTranslation(undefined, { keyPrefix: TRACE_TRANSLATION_PREFIX });
+  const { t } = useTranslation(undefined, { keyPrefix: TRACE_TRANSLATION_PREFIX });
   const [params, setParams] = useSearchParams();
   const [expandedTurns, setExpandedTurns] = useState<Record<string, boolean>>({});
   const [previousPages, setPreviousPages] = useState(new Map<string, string | undefined>());
@@ -277,14 +283,14 @@ function ConversationTraceInspector({ sessionId }: { sessionId?: string }) {
   );
   useRefetchOnWindowFocus(trace.refetch, !sessionId);
   const conversation = trace.isError ? undefined : trace.currentData;
+  const turns = conversation?.turns;
   const requestedTurn = params.get("turn");
-  const recentTurns = conversation?.turns.slice().reverse();
   const turn = requestedTurn
-    ? conversation?.turns.find(({ exchange_id }) => exchange_id === requestedTurn)
-    : (recentTurns?.find((item) => item.outcome === "failed" || item.failure_category) ?? recentTurns?.[0]);
+    ? turns?.find(({ exchange_id }) => exchange_id === requestedTurn)
+    : turns?.[turns.length - 1];
   const callData = useTurnCalls(sessionId, turn);
   const { calls, loading: loadingCalls } = callData;
-  const failedCall = turn?.outcome === "failed" || turn?.failure_category ? lastFailedModelCall(calls) : undefined;
+  const failedCall = turn && isFailedTurn(turn) ? lastFailedModelCall(calls) : undefined;
   const requestedCall = params.get("call");
   const view = params.get("view");
   const selectedCall = requestedCall
@@ -300,16 +306,6 @@ function ConversationTraceInspector({ sessionId }: { sessionId?: string }) {
   const showTurn = view === "history" || !selectedCall;
   const turnTimeline = view === "sse" && !requestedCall && turn?.availability !== "history_only";
   const cutoff = conversation?.consent_cutoff;
-  const time = new Intl.DateTimeFormat(i18n.language, { timeStyle: "medium" });
-  const turnDateLocale = i18n.language.split("-")[0] === "en" ? "en-GB" : i18n.language;
-  const turnDate = new Intl.DateTimeFormat(turnDateLocale, { weekday: "long", day: "numeric", month: "long" });
-  const turnDateWithYear = new Intl.DateTimeFormat(turnDateLocale, {
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-    year: "numeric",
-  });
-  const currentYear = new Date().getFullYear();
   const missing = trace.isError && "status" in trace.error && trace.error.status === 404;
 
   function callSearch(exchange: string, ref?: string, tab?: string) {
@@ -439,15 +435,11 @@ function ConversationTraceInspector({ sessionId }: { sessionId?: string }) {
                 item.turn_number != null ? t("turnNumber", { number: item.turn_number }) : t("capturedTurn");
               const turnSearch = (tab: string) => callSearch(item.exchange_id, undefined, tab).toString();
               const evidenceState = capturedEvidenceState(item);
-              // Keep the opening fan-out bounded on long conversations.
-              const open = expandedTurns[item.exchange_id] ?? (current || index < 3);
+              const manuallyExpanded = expandedTurns[item.exchange_id];
+              const open = current || (manuallyExpanded ?? isFailedTurn(item));
               return (
                 <Fragment key={item.exchange_id}>
-                  {startsDay && (
-                    <h3 className={styles.turnDate}>
-                      {(startedAt.getFullYear() === currentYear ? turnDate : turnDateWithYear).format(startedAt)}
-                    </h3>
-                  )}
+                  {startsDay && <h3 className={styles.turnDate}>{formatTraceDate(startedAt)}</h3>}
                   <section className={styles.treeTurn}>
                     <div className={styles.turnHeader}>
                       <h4>
@@ -455,6 +447,8 @@ function ConversationTraceInspector({ sessionId }: { sessionId?: string }) {
                           type="button"
                           className={styles.turnToggle}
                           aria-expanded={open}
+                          disabled={current}
+                          title={current ? t("selectedTurnExpanded") : undefined}
                           onClick={() => setExpandedTurns((previous) => ({ ...previous, [item.exchange_id]: !open }))}
                         >
                           <Icon category="outlined" type={open ? "expand_more" : "chevron_right"} />
@@ -486,7 +480,7 @@ function ConversationTraceInspector({ sessionId }: { sessionId?: string }) {
                           </TraceInspectorLink>
                         )}
                       </div>
-                      <time dateTime={item.started_at}>{time.format(startedAt)}</time>
+                      <time dateTime={item.started_at}>{formatLocalTime(startedAt, true)}</time>
                     </div>
                     <div className={styles.turnOutcome}>
                       <TraceOutcomeBadge outcome={item.failure_category ?? item.outcome} />
@@ -503,6 +497,7 @@ function ConversationTraceInspector({ sessionId }: { sessionId?: string }) {
                       <TurnTreeLinks
                         sessionId={conversation.session_id}
                         turn={item}
+                        eager={current || manuallyExpanded === true}
                         metadata={current ? callData : undefined}
                         selectedRef={current && !showTurn && !turnTimeline ? selectedCall?.ref : undefined}
                         failedRef={current ? failedCall?.ref : undefined}
@@ -580,6 +575,7 @@ function ConversationTraceInspector({ sessionId }: { sessionId?: string }) {
 function TurnTreeLinks({
   sessionId,
   turn,
+  eager,
   metadata,
   selectedRef,
   failedRef,
@@ -588,6 +584,7 @@ function TurnTreeLinks({
 }: {
   sessionId: string;
   turn: ConversationTraceTurn;
+  eager: boolean;
   metadata?: ReturnType<typeof useTurnCalls>;
   selectedRef?: string;
   failedRef?: string;
@@ -596,7 +593,20 @@ function TurnTreeLinks({
 }) {
   const { t, i18n } = useTranslation(undefined, { keyPrefix: TRACE_TRANSLATION_PREFIX });
   const elapsed = traceElapsedFormatter(i18n.language);
-  const inactive = useTurnCalls(sessionId, metadata ? undefined : turn);
+  const placeholder = useRef<HTMLDivElement>(null);
+  const [visible, setVisible] = useState(eager);
+  const load = eager || visible || typeof IntersectionObserver === "undefined";
+  useEffect(() => {
+    const node = placeholder.current;
+    if (load || !node) return;
+    // Open failed turns without fetching every offscreen call tree at once.
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) setVisible(true);
+    });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [load]);
+  const inactive = useTurnCalls(sessionId, !metadata && load ? turn : undefined);
   const { roots, loading, failed } = metadata ?? inactive;
   const search = (ref?: string, view?: string) => callSearch(turn.exchange_id, ref, view).toString();
   const [pageChoice, setPageChoice] = useState<{ selectedRef?: string; page: number }>();
@@ -609,6 +619,14 @@ function TurnTreeLinks({
   );
   const visibleRoots = callTreePage(roots, positions, page);
   const selectPage = (page: number) => setPageChoice({ selectedRef, page });
+
+  if (!load && turn.availability !== "history_only") {
+    return (
+      <div ref={placeholder} className={styles.treeStatus}>
+        {t("loadingCalls")}
+      </div>
+    );
+  }
 
   function renderCall({ call, children }: CallNode): ReactElement {
     const model = call.kind === "llm";
@@ -683,7 +701,6 @@ function TurnTreeLinks({
 
 function TurnEvidence({ sessionId, turn }: { sessionId: string; turn: ConversationTraceTurn }) {
   const { t, i18n } = useTranslation(undefined, { keyPrefix: TRACE_TRANSLATION_PREFIX });
-  const date = new Intl.DateTimeFormat(i18n.language, { dateStyle: "medium", timeStyle: "medium" });
   const evidenceState = capturedEvidenceState(turn);
   return (
     <article className={styles.evidence} aria-label={t("turnSummary")}>
@@ -700,7 +717,7 @@ function TurnEvidence({ sessionId, turn }: { sessionId: string; turn: Conversati
       )}
       <dl className={styles.callSummary}>
         <TraceFact label={t("startedAt")}>
-          <time dateTime={turn.started_at}>{date.format(new Date(turn.started_at))}</time>
+          <time dateTime={turn.started_at}>{formatTraceDate(new Date(turn.started_at), true)}</time>
         </TraceFact>
         <TraceFact label={t("duration")}>
           {turn.duration_ms != null ? traceElapsedFormatter(i18n.language)(turn.duration_ms) : t("unavailable")}
