@@ -1967,7 +1967,7 @@
             "maskedSetup": "Complétez l'URL du fournisseur, ajoutez l'authentification requise et remplacez les valeurs masquées nécessaires.",
             "maskedAuthentication": "Ajoutez l'authentification ou les paramètres d'URL requis par le fournisseur et remplacez les valeurs masquées nécessaires.",
             "maskedValues": "Remplacez les valeurs masquées requises avant d'exécuter le script.",
-            "maskedToolSchemas": "Le script utilise des schémas vides pour les paramètres de fonction masqués.",
+            "maskedToolSchemas": "Le script remplace si nécessaire les noms et les schémas masqués par des noms fictifs et des schémas vides.",
             "maskedPath": "Le chemin du fournisseur est masqué.",
             "copyFailed": "Impossible de copier le script de reproduction dans le presse-papiers.",
             "incomplete": "La reproduction nécessite le corps complet de la requête enregistrée.",

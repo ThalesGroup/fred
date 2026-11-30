@@ -110,6 +110,7 @@ it("copies the selected provider request in masked and shared views even when th
     tools: [
       { type: "function", function: { name: "<redacted>" } },
       { type: "function", function: { name: "<redacted>" } },
+      { type: "function", function: { name: "masked_tool_1" } },
     ],
   };
   const maskedData = {
@@ -152,6 +153,9 @@ it("copies the selected provider request in masked and shared views even when th
       expect(snippet).toContain("fixture");
       expect(snippet?.match(/parameters/g)).toHaveLength(1);
       expect(snippet).toContain("properties");
+      for (const name of ["masked_tool_1", "masked_tool_2", "masked_tool_3"]) {
+        expect(snippet?.match(new RegExp(name, "g"))).toHaveLength(1);
+      }
       expect(snippet).not.toContain("never-copy-this");
     }
     await act(async () => toggle.click());

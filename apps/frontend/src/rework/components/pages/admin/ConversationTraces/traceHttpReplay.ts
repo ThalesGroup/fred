@@ -60,6 +60,7 @@ function isObject(value: unknown): value is Record<string, unknown> {
 export function maskedTraceReplayBody(document: TraceMaskedDocument): string | undefined {
   const body: unknown = document.data;
   if (!isObject(body) || !Array.isArray(body.tools)) return;
+  const originalTools: unknown[] = body.tools;
   const maskedSchemas = new Set<number>();
   for (const { parent, key, value_type } of document.annotations ?? []) {
     const [field, index, functionKey] = parent;
@@ -74,26 +75,36 @@ export function maskedTraceReplayBody(document: TraceMaskedDocument): string | u
       maskedSchemas.add(index);
     }
   }
-  if (!maskedSchemas.size) return;
-
-  let filled = false;
-  const tools = body.tools.map((tool: unknown, index: number) => {
+  const usedNames = new Set<string>();
+  for (const tool of originalTools) {
     if (
-      !maskedSchemas.has(index) ||
-      !isObject(tool) ||
-      tool.type !== "function" ||
-      !isObject(tool.function) ||
-      "parameters" in tool.function
+      isObject(tool) &&
+      tool.type === "function" &&
+      isObject(tool.function) &&
+      typeof tool.function.name === "string"
     ) {
-      return tool;
+      usedNames.add(tool.function.name);
     }
-    filled = true;
-    return {
-      ...tool,
-      function: { ...tool.function, parameters: { type: "object", properties: {}, additionalProperties: false } },
-    };
+  }
+
+  let changed = false;
+  let nextAlias = 1;
+  const tools = originalTools.map((tool, index) => {
+    if (!isObject(tool) || tool.type !== "function" || !isObject(tool.function)) return tool;
+    const func = { ...tool.function };
+    if (maskedSchemas.has(index) && !("parameters" in func)) {
+      func.parameters = { type: "object", properties: {}, additionalProperties: false };
+    }
+    if (func.name === "<redacted>") {
+      let alias = `masked_tool_${nextAlias++}`;
+      while (usedNames.has(alias)) alias = `masked_tool_${nextAlias++}`;
+      func.name = alias;
+    }
+    if (func.name === tool.function.name && func.parameters === tool.function.parameters) return tool;
+    changed = true;
+    return { ...tool, function: func };
   });
-  return filled ? JSON.stringify({ ...body, tools }, null, 2) : undefined;
+  return changed ? JSON.stringify({ ...body, tools }, null, 2) : undefined;
 }
 
 function pythonString(value: string): string {

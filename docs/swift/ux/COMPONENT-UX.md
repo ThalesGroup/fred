@@ -6364,7 +6364,8 @@ Operators can add routing headers and query parameters to the snippet.
 The masked request panel offers the same formats using projected JSON and the
 model when it matches the recorded metadata. Snippets include the provider
 origin and any retained path. Operators replace required masked values.
-For Chat Completions replay, Copy as substitutes empty schemas for masked
+For Chat Completions replay, Copy as assigns distinct placeholder names to
+masked function tools and substitutes empty schemas for masked
 `tools[*].function.parameters`. The JSON viewer and its Copy button still
 show the original masked projection.
 
