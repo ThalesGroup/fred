@@ -15,7 +15,7 @@ const MAX_STARTER_PROMPT_CHARS = 200;
 
 type StarterPromptsFieldProps = {
   value: string[];
-  /** A prompt written, edited or removed by the author; it ends the automatic mode. */
+  /** A prompt written, edited or removed by the author, in manual mode. */
   onChange: (value: string[]) => void;
   /** False when the creation assistant cannot write this template's prompts: manual only. */
   assistant: boolean;
@@ -52,6 +52,7 @@ export function StarterPromptsField({
   const input = useRef<HTMLTextAreaElement>(null);
   // Where focus lands once a card closes: that card, or the add button when it is gone.
   const focusAfterClose = useRef<number | "add" | null>(null);
+  const locked = assistant && auto;
   const isNew = editing?.index === value.length;
   const cardCount = value.length + (isNew ? 1 : 0);
 
@@ -179,6 +180,11 @@ export function StarterPromptsField({
           {value.map((prompt, index) =>
             editing?.index === index ? (
               renderEditor(index)
+            ) : locked ? (
+              // Automatic prompts are the assistant's: read only until the mode is turned off.
+              <li key={index} className={`${styles.view} ${styles.locked}`}>
+                <span className={styles.viewText}>{prompt}</span>
+              </li>
             ) : (
               <li key={index}>
                 <button

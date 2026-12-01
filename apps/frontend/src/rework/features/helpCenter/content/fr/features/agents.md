@@ -61,9 +61,8 @@ capacités. Sans instructions, aucun starter prompt n'est créé. Si la créatio
 échoue, un message vous prévient et les starter prompts précédents restent en
 place.
 
-Pour écrire les vôtres, désactivez la **Création automatique**, ou modifiez
-simplement un starter prompt : la création automatique se désactive alors
-d'elle-même. Cliquez sur **Ajouter**, en face du titre, écrivez le prompt
+Pour écrire les vôtres, désactivez la **Création automatique** : tant qu'elle
+est active, les starter prompts ne sont pas modifiables. Cliquez sur **Ajouter**, en face du titre, écrivez le prompt
 (200 caractères au maximum) puis cliquez sur **Enregistrer**. Cliquez sur un
 starter prompt pour le modifier ou le **Supprimer**. **Générer maintenant**
 vous propose 3 starter prompts tout de suite, que vous pouvez retoucher ; s'il

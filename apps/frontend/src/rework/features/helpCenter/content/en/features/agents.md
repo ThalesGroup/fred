@@ -56,8 +56,8 @@ you change the instructions or the capabilities. Without instructions, no
 starter prompt is created. If creating them fails, a message tells you and the
 previous starter prompts stay in place.
 
-To write your own, turn **Automatic creation** off, or simply edit a starter
-prompt: automatic creation then turns itself off. Click **Add**, next to the
+To write your own, turn **Automatic creation** off: while it is on, the
+starter prompts cannot be edited. Click **Add**, next to the
 title, type the prompt (200 characters at most), then click **Save**. Click a
 starter prompt to edit or **Delete** it. **Generate now** suggests 3 starter
 prompts right away, which you can then adjust; if there are some already, you

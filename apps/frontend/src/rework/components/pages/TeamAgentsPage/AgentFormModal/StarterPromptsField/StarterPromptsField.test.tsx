@@ -90,19 +90,17 @@ it("cancels an edit, deletes a card and stops adding at three", () => {
   cleanup();
 });
 
-it("offers generation only in manual mode and leaves auto mode on any edit", () => {
-  const { container, state, button, type, cleanup, onGenerate } = setup(["A"], { auto: true });
+it("locks automatic prompts and offers generation only in manual mode", () => {
+  const { container, state, button, cleanup, onGenerate } = setup(["A"], { auto: true });
   expect(button("generate")).toBeUndefined();
-  act(() => container.querySelector<HTMLButtonElement>('[data-starter-card="0"]')!.click());
-  type("B");
-  act(() => button("save").click());
-  expect(state).toEqual({ value: ["B"], auto: false });
-  act(() => button("generate").click());
-  expect(onGenerate).toHaveBeenCalledOnce();
+  expect(container.querySelector('[data-starter-card="0"]')).toBeNull();
+  expect(container.textContent).toContain("A");
   const toggle = container.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
   act(() => toggle.click());
-  expect(state.auto).toBe(true);
-  expect(button("generate")).toBeUndefined();
+  expect(state.auto).toBe(false);
+  expect(container.querySelector('[data-starter-card="0"]')).not.toBeNull();
+  act(() => button("generate").click());
+  expect(onGenerate).toHaveBeenCalledOnce();
   cleanup();
 });
 

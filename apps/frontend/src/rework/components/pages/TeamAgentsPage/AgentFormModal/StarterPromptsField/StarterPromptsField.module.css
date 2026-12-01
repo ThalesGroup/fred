@@ -80,13 +80,18 @@
   text-align: left;
 }
 
-.view:hover:not(:disabled) {
+.view:hover:not(:disabled, .locked) {
   background-image: linear-gradient(var(--state-on-surface-hover), var(--state-on-surface-hover));
 }
 
 .view:focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: 2px;
+}
+
+/* Automatic prompt: shown like a closed card, but not a button. */
+.locked {
+  cursor: default;
 }
 
 .view:disabled {
