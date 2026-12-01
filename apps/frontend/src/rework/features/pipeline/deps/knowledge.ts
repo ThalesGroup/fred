@@ -15,7 +15,8 @@ import { useMemo } from "react";
 import { knowledgeFlowApi } from "../../../../slices/knowledgeFlow/knowledgeFlowOpenApi";
 import type { KnowledgeDeps } from "../scenarios/knowledgeScenario";
 import type { PipelineDeps } from "../types";
-import { FRESH, useApiDispatch } from "./api";
+import { useApiDispatch } from "./api";
+import { readOnce } from "../../../core/utils/readOnce";
 
 // Fixtures live in the personal space, so every scoped call says so.
 const PERSONAL = "personal" as const;
@@ -26,7 +27,7 @@ export function useKnowledgeDeps(base: PipelineDeps): KnowledgeDeps {
   return useMemo(() => {
     const kf = knowledgeFlowApi.endpoints;
     const setMembers = async (tagId: string, change: (ids: string[]) => string[]) => {
-      const tag = await dispatch(kf.getTag.initiate({ tagId }, FRESH)).unwrap();
+      const tag = await readOnce((o) => dispatch(kf.getTag.initiate({ tagId }, o)));
       await dispatch(
         kf.updateTag.initiate({
           tagId,
@@ -85,12 +86,14 @@ export function useKnowledgeDeps(base: PipelineDeps): KnowledgeDeps {
       },
       tabularRows: async (libraryId, uid, sql) => {
         // The listing carries table aliases for spreadsheets only; the schemas carry them for every kind.
-        const [described] = await dispatch(
-          kf.describeTabularDocuments.initiate(
-            { documentUids: [uid], documentLibraryTagsIds: [libraryId], ownerFilter: PERSONAL },
-            FRESH,
+        const [described] = await readOnce((o) =>
+          dispatch(
+            kf.describeTabularDocuments.initiate(
+              { documentUids: [uid], documentLibraryTagsIds: [libraryId], ownerFilter: PERSONAL },
+              o,
+            ),
           ),
-        ).unwrap();
+        );
         const alias = described?.tables?.[0]?.query_alias;
         if (!alias) throw new Error("the document exposes no queryable table");
         const result = await dispatch(
@@ -108,7 +111,9 @@ export function useKnowledgeDeps(base: PipelineDeps): KnowledgeDeps {
         return result.rows ?? [];
       },
       audit: async () => {
-        const report = await dispatch(kf.auditDocumentsKnowledgeFlowV1DocumentsAuditGet.initiate({}, FRESH)).unwrap();
+        const report = await readOnce((o) =>
+          dispatch(kf.auditDocumentsKnowledgeFlowV1DocumentsAuditGet.initiate({}, o)),
+        );
         return (report.anomalies ?? []).map((a) => ({ uid: a.document_uid, issues: a.issues ?? [] }));
       },
       sleep: (ms) => new Promise((resolve) => window.setTimeout(resolve, ms)),

@@ -20,6 +20,3 @@ export type ApiDispatch = ThunkDispatch<unknown, unknown, UnknownAction>;
 export function useApiDispatch(): ApiDispatch {
   return useDispatch<ApiDispatch>();
 }
-
-/** A one-shot read: never served from cache, never kept subscribed. */
-export const FRESH = { subscribe: false, forceRefetch: true } as const;
