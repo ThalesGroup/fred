@@ -207,6 +207,16 @@ def _require_env(var: str) -> str:
     return v
 
 
+def _resolve_apim_env_settings(settings: Dict[str, Any]) -> None:
+    for field, env_var in (
+        ("azure_tenant_id", "AZURE_TENANT_ID"),
+        ("azure_ad_client_id", "AZURE_AD_CLIENT_ID"),
+        ("azure_ad_client_scope", "AZURE_AD_CLIENT_SCOPE"),
+    ):
+        if settings.get(field) == f"${{{env_var}}}":
+            settings[field] = _require_env(env_var)
+
+
 def _require_settings(
     settings: Dict[str, Any], required: Iterable[str], context: str
 ) -> None:
@@ -399,6 +409,7 @@ def _create_model(
 
     # --- Provider: Azure APIM ---
     if provider == ModelProvider.AZURE_APIM.value:
+        _resolve_apim_env_settings(settings)
         required = [
             "azure_ad_client_id",
             "azure_ad_client_scope",
@@ -439,7 +450,8 @@ def _create_model(
             }
         else:
             endpoint = {
-                "azure_endpoint": f"{base}{path}/deployments/{cfg.name}/chat/completions?api-version={api_version}"
+                "openai_api_base": f"{base}{path}/deployments/{cfg.name}",
+                "model": cfg.name,
             }
         _info_provider(cfg, passthrough)
         logger.info(
@@ -754,6 +766,7 @@ def get_embeddings(
         )
 
     if provider == ModelProvider.AZURE_APIM.value:
+        _resolve_apim_env_settings(settings)
         required = [
             "azure_ad_client_id",
             "azure_ad_client_scope",

@@ -118,12 +118,14 @@ vision_model:
 OpenAI chat profile:
 
 ```yaml
-- profile_id: chat.openai.gpt5
+- profile_id: chat.openai.gpt-6.2-sol
   capability: chat
   model:
     provider: openai
-    name: gpt-5
-    settings: {}
+    name: gpt-6.2-sol
+    settings:
+      temperature: null
+      use_responses_api: true
 ```
 
 OpenAI-compatible Mistral profile:
@@ -141,18 +143,23 @@ OpenAI-compatible Mistral profile:
 Azure APIM chat profile:
 
 ```yaml
-- profile_id: chat.azure-apim.gpt4o
+- profile_id: chat.apim.gpt-6-sol
   capability: chat
   model:
     provider: azure-apim
-    name: gpt-4o
+    name: gpt-6-sol
     settings:
-      azure_apim_base_url: https://trustnest.azure-api.net
-      azure_apim_resource_path: /genai-aoai-inference/v2
+      azure_apim_base_url: https://api.thalesdigital.io
+      azure_apim_resource_path: /ai-models/openai
       azure_openai_api_version: 2024-06-01
-      azure_tenant_id: ${AZURE_TENANT_ID}
-      azure_ad_client_id: ${AZURE_AD_CLIENT_ID}
-      azure_ad_client_scope: ${AZURE_AD_CLIENT_SCOPE}
+      azure_tenant_id: "${AZURE_TENANT_ID}"
+      azure_ad_client_id: "${AZURE_AD_CLIENT_ID}"
+      azure_ad_client_scope: "${AZURE_AD_CLIENT_SCOPE}"
+      request_timeout: 300
+      stream_usage: false
+      temperature: null
+      extra_body:
+        reasoning_effort: none
 ```
 
 Ollama chat profile:

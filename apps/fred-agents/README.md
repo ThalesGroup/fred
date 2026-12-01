@@ -76,6 +76,9 @@ The production image includes the default `models_catalog.yaml`. Deployments
 outside the Fred chart can use that default, mount another file at
 `/app/config/models_catalog.yaml`, or set `FRED_MODELS_CATALOG_FILE` to their
 catalog path.
+The bundled Azure APIM profiles read `AZURE_TENANT_ID`, `AZURE_AD_CLIENT_ID`,
+`AZURE_AD_CLIENT_SCOPE`, `AZURE_AD_CLIENT_SECRET`, and
+`AZURE_APIM_SUBSCRIPTION_KEY` from `config/.env`.
 
 Fred's internal MCP catalog and its instructions are loaded from the installed package
 [`fred-capability-mcp`](../../libs/capabilities/fred-capability-mcp/README.md).

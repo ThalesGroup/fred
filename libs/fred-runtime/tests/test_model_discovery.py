@@ -150,9 +150,11 @@ def test_azure_apim_discovery_uses_oauth_and_routable_provider(monkeypatch) -> N
 
     monkeypatch.setattr(model_factory, "AzureChatOpenAI", lambda **kwargs: kwargs)
     model = cast(dict[str, Any], model_factory.get_model(profile.model))
-    assert model["azure_endpoint"].endswith(
-        "/ai-models/openai/deployments/gpt-chat/chat/completions?api-version=2024-06-01"
+    assert (
+        model["openai_api_base"]
+        == "https://api.example/ai-models/openai/deployments/gpt-chat"
     )
+    assert model["api_version"] == "2024-06-01"
     assert callable(model["azure_ad_token_provider"])
     assert (
         model["default_headers"]["TrustNest-Apim-Subscription-Key"]

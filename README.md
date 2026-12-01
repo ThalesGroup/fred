@@ -290,14 +290,14 @@ Model configuration for agent pods lives in **`apps/fred-agents/config/models_ca
 
 ```yaml
 default_profile_by_capability:
-  chat: default.chat.openai.prod
+  chat: chat.mistral.small
 ```
 
 **Static overrides** let a pod operator select a different chat profile for a specific agent:
 
 ```yaml
 agent_profile_overrides:
-  internal.graph.g1: chat.azure_apim.gpt4o
+  internal.graph.g1: chat.apim.gpt-6-sol
 ```
 
 Platform-wide and team choices are configured through control-plane. The V1
