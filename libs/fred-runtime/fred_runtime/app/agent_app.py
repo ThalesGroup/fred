@@ -124,6 +124,8 @@ from fred_core.technical_tracing import technical_span, trace_async, trace_heade
 from fred_sdk.contracts.agent_draft import (
     AgentDraftPodRequest,
     AgentDraftResult,
+    StarterPromptsPodRequest,
+    StarterPromptsResult,
 )
 from fred_sdk.contracts.capability import (
     CapabilityCatalogEntry,
@@ -346,7 +348,7 @@ from ..runtime_support.run_scope import (
     reset_owner_execution,
     set_owner_execution,
 )
-from . import creation_assistant
+from . import creation_assistant, starter_prompts
 from .chat_input_limit import validate_runtime_request
 from .config import AgentPodConfig, ConversationFilesystemQuotaConfig
 from .container import build_pod_container
@@ -6048,6 +6050,32 @@ def _build_agent_router(
         )
         try:
             return await creation_assistant.handle_draft_request(
+                body,
+                caller=caller,
+                credentials=credentials,
+                template_keys=registry.keys(),
+            )
+        finally:
+            _mark_run_terminal(credentials)
+            _discard_run_record(credentials)
+
+    @router.post("/creation-assistant/starter-prompts")
+    async def suggest_starter_prompts(
+        body: StarterPromptsPodRequest,
+        container: PodApplicationContext = Depends(get_pod_container),
+        caller: KeycloakUser | None = Depends(_authenticated_user),
+    ) -> StarterPromptsResult:
+        """
+        Suggest an agent's three most likely first messages from its
+        instructions and capabilities (`starter_prompts.py`).
+        """
+        if caller is None or is_service_agent(caller):
+            raise HTTPException(403, "An authenticated person is required")
+        credentials = _admit_run_credentials(
+            container, caller, agent_id=str(body.template_id), agent_instance_id=None
+        )
+        try:
+            return await starter_prompts.handle_starter_prompts_request(
                 body,
                 caller=caller,
                 credentials=credentials,

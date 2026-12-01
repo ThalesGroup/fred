@@ -103,7 +103,7 @@ pub(crate) const MAX_STARTER_PROMPTS: usize = 3;
 pub(crate) const MAX_STARTER_PROMPT_CHARS: usize = 200;
 
 /// Trim each prompt and drop blank ones before enforcing the count and length limits.
-fn normalize_starter_prompts(prompts: &mut Vec<String>) -> AppResult<()> {
+pub(crate) fn normalize_starter_prompts(prompts: &mut Vec<String>) -> AppResult<()> {
     *prompts = prompts
         .iter()
         .map(|prompt| prompt.trim().to_owned())
@@ -152,10 +152,12 @@ pub(super) async fn enroll(
         ),
     );
     object.insert("usage_statement".into(), json!(body.usage_statement));
+    let prompts = body.starter_prompts.clone().unwrap_or_default();
     object.insert(
-        "starter_prompts".into(),
-        json!(body.starter_prompts.clone().unwrap_or_default()),
+        "starter_prompts_auto".into(),
+        json!(body.starter_prompts_auto.unwrap_or(prompts.is_empty())),
     );
+    object.insert("starter_prompts".into(), json!(prompts));
     object.insert("recommended_model".into(), json!(body.recommended_model));
     object.insert(
         "model_options".into(),
@@ -539,6 +541,9 @@ pub(super) fn apply_update(
     }
     if let Some(prompts) = &body.starter_prompts {
         object.insert("starter_prompts".into(), json!(prompts));
+    }
+    if let Some(auto) = body.starter_prompts_auto {
+        object.insert("starter_prompts_auto".into(), json!(auto));
     }
     if let Some(recommendation) = &body.recommended_model {
         object.insert("recommended_model".into(), json!(recommendation));

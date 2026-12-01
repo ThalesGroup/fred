@@ -59,6 +59,9 @@ pub struct CreateAgentInstanceRequest {
     /// Each is trimmed, empty entries are dropped, and each keeps at most 200 characters.
     #[schema(max_items = 3)]
     pub starter_prompts: Option<Vec<String>>,
+    /// Starter prompts written by the creation assistant from the agent's
+    /// instructions. Omitted means on when no starter prompt is given.
+    pub starter_prompts_auto: Option<bool>,
     /// All values must match TuningValue before unknown keys are ignored.
     /// Known values must also match the pod's FieldSpecs.
     pub tuning_field_values: Option<BTreeMap<String, TuningValue>>,
@@ -406,6 +409,7 @@ pub async fn selecting_in_organization<'e>(
 /// Callers must reread and patch under the existing space mutation lock.
 /// The database trigger owns update timestamps and no-op attribution; this
 /// statement owns the execution revision used to reject stale conversations.
+/// Starter prompts never reach a turn, so their edits keep the revision.
 pub async fn update<'e>(
     ex: impl sqlx::PgExecutor<'e>,
     instance: &AgentInstance,
@@ -414,8 +418,10 @@ pub async fn update<'e>(
     sqlx::query_as(
         "update agent_instance set
             display_name = $3, description = $4, enabled = $5, tuning = $6,
-            configuration_revision = case when (display_name, description, enabled, tuning)
-                is distinct from ($3, $4, $5, $6) then configuration_revision + 1 else configuration_revision end,
+            configuration_revision = case when
+                (display_name, description, enabled, tuning - 'starter_prompts' - 'starter_prompts_auto')
+                is distinct from ($3, $4, $5, $6::jsonb - 'starter_prompts' - 'starter_prompts_auto')
+                then configuration_revision + 1 else configuration_revision end,
             updated_by = $7, discoverable = $8
         where space_id = $1 and agent_instance_id = $2
         returning agent_instance_id, space_id, template_id, source_runtime_id, source_agent_id,

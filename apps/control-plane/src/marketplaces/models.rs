@@ -73,6 +73,9 @@ pub struct AgentPackage {
     /// Absent in packages exported before starter prompts existed.
     #[serde(default)]
     pub starter_prompts: Vec<String>,
+    /// Absent in older packages: on when they carry no starter prompt.
+    #[serde(default)]
+    pub starter_prompts_auto: Option<bool>,
     /// Only fields certified exportable by the owning pod, never opaque saved tuning.
     pub tuning_field_values: BTreeMap<String, serde_json::Value>,
     pub capabilities: BTreeMap<String, ExportedCapability>,

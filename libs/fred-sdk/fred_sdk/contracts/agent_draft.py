@@ -104,3 +104,46 @@ class AgentDraftResult(BaseModel):
         default_factory=list,
         description="Recommended capabilities, always a subset of the request's.",
     )
+
+
+# Same limits as the Control Plane's agent form.
+MAX_STARTER_PROMPTS = 3
+MAX_STARTER_PROMPT_CHARS = 200
+MAX_STARTER_PROMPTS_INSTRUCTIONS_CHARS = 60_000
+
+
+class StarterPromptsRequest(BaseModel):
+    """An agent's instructions and configuration, to suggest its starter prompts."""
+
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+
+    system_prompt: str = Field(
+        min_length=1, max_length=MAX_STARTER_PROMPTS_INSTRUCTIONS_CHARS
+    )
+    language: str = Field(
+        default="en",
+        min_length=2,
+        max_length=35,
+        pattern=r"^[A-Za-z]{2,3}(?:[-_][A-Za-z0-9]{2,8})*$",
+        description="The author's UI language (BCP 47); the prompts are written in it.",
+    )
+    agent_name: str | None = Field(default=None, max_length=200)
+    agent_description: str | None = Field(default=None, max_length=1000)
+    capabilities: list[AgentDraftCapabilityCandidate] = Field(
+        default_factory=list,
+        max_length=MAX_DRAFT_CAPABILITIES,
+        description="The capabilities the agent has turned on.",
+    )
+
+
+class StarterPromptsPodRequest(StarterPromptsRequest):
+    """Requested destination and template, verified by private Control Plane admission."""
+
+    space_id: UUID
+    template_id: UUID
+
+
+class StarterPromptsResult(BaseModel):
+    """Up to three suggested first messages."""
+
+    starter_prompts: list[str] = Field(max_length=MAX_STARTER_PROMPTS)

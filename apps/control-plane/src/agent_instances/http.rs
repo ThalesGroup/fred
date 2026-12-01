@@ -55,6 +55,8 @@ pub struct UpdateAgentInstanceRequest {
     /// Omitted keeps the saved list; [] clears it; same rules as on creation.
     #[schema(max_items = 3)]
     pub starter_prompts: Option<Vec<String>>,
+    /// Omitted keeps the saved mode.
+    pub starter_prompts_auto: Option<bool>,
     pub status: Option<AgentInstanceStatus>,
     /// Omitted keeps values; null/{} clears them; an object replaces known values.
     #[serde(default, deserialize_with = "present")]
@@ -91,6 +93,8 @@ pub struct ManagedAgentInstanceSummary {
     pub role: String,
     pub usage_statement: String,
     pub starter_prompts: Vec<String>,
+    /// The creation assistant rewrites the starter prompts when the agent is saved.
+    pub starter_prompts_auto: bool,
     pub recommended_model: Option<ModelOfferKey>,
     /// Absent on pre-M3 records means no overrides, just like {}.
     pub model_options: Option<ModelOptions>,
@@ -150,6 +154,7 @@ fn record_to_summary(
         usage_statement: String,
         #[serde(default)]
         starter_prompts: Vec<String>,
+        starter_prompts_auto: Option<bool>,
         recommended_model: Option<ModelOfferKey>,
         model_options: Option<ModelOptions>,
         #[serde(default)]
@@ -194,6 +199,10 @@ fn record_to_summary(
         description: record.description,
         role: tuning.role,
         usage_statement: tuning.usage_statement,
+        // Agents saved before the mode existed: those without prompts get them generated.
+        starter_prompts_auto: tuning
+            .starter_prompts_auto
+            .unwrap_or(tuning.starter_prompts.is_empty()),
         starter_prompts: tuning.starter_prompts,
         recommended_model: tuning.recommended_model,
         model_options: tuning.model_options,

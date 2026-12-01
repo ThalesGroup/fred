@@ -1656,7 +1656,6 @@ async fn conversations_pin_configuration_and_keep_history_after_agent_edits() {
         json!({"description":"Changed"}),
         json!({"role":"Another role"}),
         json!({"usage_statement":"Another use"}),
-        json!({"starter_prompts":["  Quel temps fait-il ?  ", " "]}),
         json!({"tuning_field_values":{"count":2}}),
         json!({"status":"disabled"}),
         json!({"status":"enabled"}),
@@ -1691,9 +1690,22 @@ async fn conversations_pin_configuration_and_keep_history_after_agent_edits() {
             revision
         );
     }
+    // Starter prompts never reach a turn: open conversations keep their revision.
+    let read = request(&app, &identity, Some("alice"), "GET", &base, Value::Null).await;
+    assert_eq!(read.1["starter_prompts_auto"], true, "{read:?}");
+    let revision = saved(&e, team.id, &instance).await.configuration_revision;
+    let patch =
+        json!({"starter_prompts":["  Quel temps fait-il ?  ", " "], "starter_prompts_auto": false});
+    let changed = request(&app, &identity, Some("alice"), "PATCH", &base, patch).await;
+    assert_eq!(changed.0, 200, "{changed:?}");
+    assert_eq!(
+        saved(&e, team.id, &instance).await.configuration_revision,
+        revision
+    );
     let read = request(&app, &identity, Some("alice"), "GET", &base, Value::Null).await;
     assert_eq!(read.0, 200, "{read:?}");
     assert_eq!(read.1["starter_prompts"], json!(["Quel temps fait-il ?"]));
+    assert_eq!(read.1["starter_prompts_auto"], false);
     let too_many = json!({"starter_prompts":["a", "b", "c", "d"]});
     let refused = request(&app, &identity, Some("alice"), "PATCH", &base, too_many).await;
     assert_eq!(refused.0, 422, "{refused:?}");
