@@ -1697,7 +1697,7 @@ async fn conversations_pin_configuration_and_keep_history_after_agent_edits() {
     let too_many = json!({"starter_prompts":["a", "b", "c", "d"]});
     let refused = request(&app, &identity, Some("alice"), "PATCH", &base, too_many).await;
     assert_eq!(refused.0, 422, "{refused:?}");
-    let too_long = json!({"starter_prompts":["x".repeat(121)]});
+    let too_long = json!({"starter_prompts":["x".repeat(201)]});
     let refused = request(&app, &identity, Some("alice"), "PATCH", &base, too_long).await;
     assert_eq!(refused.0, 422, "{refused:?}");
 }

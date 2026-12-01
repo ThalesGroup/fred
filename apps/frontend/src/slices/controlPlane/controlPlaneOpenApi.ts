@@ -6267,7 +6267,7 @@ export type CreateAgentInstanceRequest = {
   recommended_model?: ModelOfferKey | null;
   role?: string | null;
   /** Up to 3 suggestions shown under a new conversation's composer.
-    Each is trimmed, empty entries are dropped, and each keeps at most 120 characters. */
+    Each is trimmed, empty entries are dropped, and each keeps at most 200 characters. */
   starter_prompts?: string[] | null;
   /** Canonical UUID returned by this space's template catalog. */
   template_id: string;

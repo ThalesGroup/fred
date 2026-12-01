@@ -45,7 +45,7 @@ it("creates a card in edit mode and commits it only on save", () => {
   act(() => button("add").click());
   const input = container.querySelector("textarea")!;
   expect(document.activeElement).toBe(input);
-  expect(input.maxLength).toBe(120);
+  expect(input.maxLength).toBe(200);
   expect(button("save").disabled).toBe(true);
   type("  Quel temps ?  ");
   act(() => {

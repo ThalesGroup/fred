@@ -10,7 +10,7 @@ import styles from "./StarterPromptsField.module.css";
 
 /** Same limits as the Control Plane, which trims and drops blank entries. */
 export const MAX_STARTER_PROMPTS = 3;
-export const MAX_STARTER_PROMPT_CHARS = 120;
+export const MAX_STARTER_PROMPT_CHARS = 200;
 
 type StarterPromptsFieldProps = {
   value: string[];

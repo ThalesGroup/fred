@@ -100,7 +100,7 @@ fn validate_metadata(
 }
 
 pub(crate) const MAX_STARTER_PROMPTS: usize = 3;
-pub(crate) const MAX_STARTER_PROMPT_CHARS: usize = 120;
+pub(crate) const MAX_STARTER_PROMPT_CHARS: usize = 200;
 
 /// Trim each prompt and drop blank ones before enforcing the count and length limits.
 fn normalize_starter_prompts(prompts: &mut Vec<String>) -> AppResult<()> {

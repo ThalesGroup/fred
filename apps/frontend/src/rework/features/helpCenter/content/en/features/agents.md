@@ -49,7 +49,7 @@ In the **Prompts** section, below the instructions, you can add up to
 **3 starter prompts**: the questions people are most likely to ask this agent
 first. For example, for a weather agent: "What's the weather like today?".
 
-Click **Add**, next to the title, type the prompt (120 characters at most),
+Click **Add**, next to the title, type the prompt (200 characters at most),
 then click **Save**. Click a starter prompt to edit or **Delete** it. Like the
 other settings, they are kept only once the agent is saved.
 
