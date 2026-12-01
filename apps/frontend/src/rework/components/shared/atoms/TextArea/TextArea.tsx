@@ -17,6 +17,8 @@ import styles from "./TextArea.module.scss";
 
 export interface TextAreaProps extends ComponentPropsWithRef<"textarea"> {
   label: string;
+  /** Keeps the label for assistive technologies only, when the placeholder already names the field. */
+  hideLabel?: boolean;
   /** What the field is for, shown between the label and the field. Use it for a
    *  sentence or more: `explanation` is a one-line hint and gets cut off. */
   description?: string;
@@ -26,6 +28,7 @@ export interface TextAreaProps extends ComponentPropsWithRef<"textarea"> {
 
 export default function TextArea({
   label,
+  hideLabel = false,
   description,
   explanation,
   error,
@@ -51,7 +54,7 @@ export default function TextArea({
     <div
       className={`${styles.input} ${props.disabled ? styles.disabled : ""} ${!props.disabled && error ? styles.error : ""}`}
     >
-      <label className={styles.label} htmlFor={id}>
+      <label className={hideLabel ? styles.visuallyHidden : styles.label} htmlFor={id}>
         {required ? `${label} *` : label}
       </label>
 

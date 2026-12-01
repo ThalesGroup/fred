@@ -71,8 +71,9 @@ export function StarterPromptsField({ value, onChange, disabled }: StarterPrompt
       <TextArea
         ref={input}
         label={t("rework.teams.formAgent.starterPrompts.itemLabel", { index: index + 1 })}
+        hideLabel
         rows={2}
-        placeholder={t("rework.teams.formAgent.starterPrompts.placeholder")}
+        placeholder={t("rework.teams.formAgent.starterPrompts.itemLabel", { index: index + 1 })}
         value={editing?.draft ?? ""}
         maxLength={MAX_STARTER_PROMPT_CHARS}
         onChange={(event) => setEditing({ index, draft: event.target.value })}

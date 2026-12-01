@@ -5135,8 +5135,7 @@
           "title": "Starter prompts",
           "add": "Ajouter",
           "remove": "Supprimer",
-          "itemLabel": "Starter prompt {{index}}",
-          "placeholder": "Ex. : Quel temps fera-t-il demain ?",
+          "itemLabel": "Prompt de démarrage {{index}}",
           "save": "Enregistrer",
           "cancel": "Annuler",
           "edit": "Modifier"
