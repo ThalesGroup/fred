@@ -208,6 +208,8 @@
    with the same insets as the form's banners. */
 .authorship {
   display: block;
+  /* Same air above as the name row keeps below it (section gap + its own top margin). */
+  margin-top: var(--spacing-xs);
   border-radius: var(--radius-s);
   background: var(--surface-container);
   padding: var(--spacing-s) var(--spacing-m);
