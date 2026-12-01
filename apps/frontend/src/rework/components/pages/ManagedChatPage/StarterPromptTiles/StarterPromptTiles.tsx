@@ -21,7 +21,8 @@ export function StarterPromptTiles({ prompts, onPick, disabled }: StarterPromptT
         {prompts.map((prompt, index) => (
           <li key={index}>
             <button type="button" className={styles.tile} onClick={() => onPick(prompt)} disabled={disabled}>
-              {prompt}
+              <span className={styles.label}>{t("chatbot.starterPrompts.label")}</span>
+              <span className={styles.text}>{prompt}</span>
             </button>
           </li>
         ))}

@@ -34,6 +34,8 @@
 
 .tile {
   display: flex;
+  flex-direction: column;
+  gap: var(--spacing-2xs);
   transition: background 0.15s ease;
   cursor: pointer;
   border: none;
@@ -43,8 +45,17 @@
   width: 100%;
   height: 100%;
   color: var(--on-surface);
-  font: var(--font-body-medium);
   text-align: left;
+}
+
+/* Names the tile so it does not read as a past message. */
+.label {
+  color: var(--on-surface-retreat);
+  font: var(--font-label-small);
+}
+
+.text {
+  font: var(--font-body-small);
   white-space: pre-line;
   overflow-wrap: anywhere;
 }

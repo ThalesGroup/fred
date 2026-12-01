@@ -1252,7 +1252,8 @@
       "ambiguous": "Several skills have this name. Choose their space in the command menu."
     },
     "starterPrompts": {
-      "ariaLabel": "Suggested prompts"
+      "ariaLabel": "Suggested prompts",
+      "label": "Starter prompt"
     }
   },
   "mermaid": {

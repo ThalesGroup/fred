@@ -1252,7 +1252,8 @@
       "ambiguous": "Plusieurs skills portent ce nom. Choisissez leur espace dans le menu des commandes."
     },
     "starterPrompts": {
-      "ariaLabel": "Prompts suggérés"
+      "ariaLabel": "Prompts suggérés",
+      "label": "Prompt de démarrage"
     }
   },
   "mermaid": {

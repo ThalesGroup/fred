@@ -15,7 +15,7 @@ it("renders one tile per starter prompt and hands its text back on click", () =>
   const onPick = vi.fn();
   act(() => root.render(<StarterPromptTiles prompts={["Quel temps ?", "Et demain ?"]} onPick={onPick} />));
   const tiles = container.querySelectorAll("button");
-  expect([...tiles].map((tile) => tile.textContent)).toEqual(["Quel temps ?", "Et demain ?"]);
+  expect([...tiles].map((tile) => tile.lastElementChild?.textContent)).toEqual(["Quel temps ?", "Et demain ?"]);
   act(() => tiles[1].click());
   expect(onPick).toHaveBeenCalledWith("Et demain ?");
 
