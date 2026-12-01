@@ -154,7 +154,9 @@ def _detect_replay_auth(
         and authorization[0][:7].lower() == "bearer "
         and _BEARER_TOKEN.fullmatch(authorization[0][7:].lstrip(" ")) is not None
     )
-    apim = [header for header in _APIM_KEY_HEADERS if header in headers]
+    apim: list[TraceApimKeyHeader] = [
+        header for header in _APIM_KEY_HEADERS if header in headers
+    ]
     if apim:
         if len(apim) == 1 and (bearer or not authorization):
             key = headers.get_list(apim[0])

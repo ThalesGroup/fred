@@ -350,7 +350,7 @@ async def test_http_offsets_cross_missing_blocks_without_renumbering(
             False,
         ),
         (
-            "https://test-user:test-password@example.com/v1/chat/completions?key=test-query#test-fragment",
+            "https://test-user:test-password@example.com/v1/chat/completions?key=test-query#test-fragment",  # pragma: allowlist secret - synthetic URL fixture
             "https://example.com/v1/chat/completions",
             "application/json",
             False,
