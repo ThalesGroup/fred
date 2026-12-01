@@ -6339,7 +6339,7 @@
         },
         "general": {
           "title": "The essentials",
-          "body": "Name, role and description: this is what the agent's users will see. Copy our suggestions, then open the Prompts tab.",
+          "body": "Name, role and description: this is what the agent's users will see. After filling in these fields, click the Prompts tab above to continue the tutorial.",
           "suggest": {
             "name": {
               "label": "Name",
@@ -6565,7 +6565,7 @@
         },
         "general": {
           "title": "The essentials",
-          "body": "Copy our suggestions for a document agent, then open the Prompts tab.",
+          "body": "After filling in these fields, click the Prompts tab above to continue the tutorial.",
           "suggest": {
             "name": {
               "label": "Name",

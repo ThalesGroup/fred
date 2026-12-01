@@ -6339,7 +6339,7 @@
         },
         "general": {
           "title": "L'essentiel",
-          "body": "Nom, rôle et description : c'est ce que verront les utilisateurs de l'agent. Copiez nos propositions, puis ouvrez l'onglet Prompts.",
+          "body": "Nom, rôle et description : c'est ce que verront les utilisateurs de l'agent. Après avoir rempli ces champs, cliquez sur l'onglet Prompts en haut pour continuer le tutoriel.",
           "suggest": {
             "name": {
               "label": "Nom",
@@ -6565,7 +6565,7 @@
         },
         "general": {
           "title": "L'essentiel",
-          "body": "Copiez nos propositions pour un agent documentaire, puis ouvrez l'onglet Prompts.",
+          "body": "Après avoir rempli ces champs, cliquez sur l'onglet Prompts en haut pour continuer le tutoriel.",
           "suggest": {
             "name": {
               "label": "Nom",
