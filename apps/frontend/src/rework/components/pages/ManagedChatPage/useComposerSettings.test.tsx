@@ -254,6 +254,16 @@ it("lets an untouched draft follow an agent edited meanwhile", () => {
   expect(latest.agentConfigurationRevision).toBe(5);
 });
 
+it("lets a draft only visited before the agent edit follow it after navigation", () => {
+  render(null);
+  act(() => latest.acceptPreparation(4, []));
+  act(() => root.unmount());
+  root = createRoot(container);
+  render(null);
+  act(() => latest.acceptPreparation(5, []));
+  expect(latest.agentConfigurationRevision).toBe(5);
+});
+
 it("starts a new draft from current defaults without restoring prior choices", () => {
   render(null);
   act(() => latest.acceptPreparation(4, []));
