@@ -49,6 +49,7 @@ const probe = vi.hoisted(() => ({
   fetching: false,
   creates: [] as Record<string, unknown>[],
   deletes: [] as string[],
+  folderDeleteError: undefined as unknown,
   deleteDocument: vi.fn().mockResolvedValue({}),
   showSuccess: vi.fn(),
   showError: vi.fn(),
@@ -121,6 +122,7 @@ vi.mock("../../../../../slices/controlPlane/controlPlaneApiEnhancements", () => 
     (args: { id: string }) => ({
       unwrap: () => {
         probe.deletes.push(args.id);
+        if (probe.folderDeleteError !== undefined) return Promise.reject(probe.folderDeleteError);
         return probe.deferDelete
           ? new Promise<void>((resolve) => probe.deleteResolves.push(resolve))
           : Promise.resolve();
@@ -276,6 +278,7 @@ beforeEach(async () => {
   probe.creates = [];
   probe.renames = [];
   probe.deletes = [];
+  probe.folderDeleteError = undefined;
   probe.legacyRequests = [];
   probe.drawerProps = [];
   probe.confirm = undefined;
@@ -751,6 +754,22 @@ it("attempts every selected manager document and reports a processing conflict a
     detail: "rework.resources.confirm.deleteManagerPartial",
   });
   expect(probe.showSuccess).not.toHaveBeenCalled();
+});
+
+it("explains why a single selected folder could not be deleted", async () => {
+  probe.folderDeleteError = { status: 409, data: { code: "conflict", detail: "folder is not empty" } };
+  await act(async () => {
+    (container.querySelectorAll('input[type="checkbox"]')[0] as HTMLInputElement).click();
+  });
+  await click(action("bulkActions.delete"));
+  await act(async () => {
+    await probe.confirm!.onConfirm();
+  });
+  expect(probe.deletes).toEqual(["root-id"]);
+  expect(probe.showError).toHaveBeenCalledWith({
+    summary: "validation.error",
+    detail: "rework.resources.toast.deleteFolderNotEmpty",
+  });
 });
 
 it("shows the backend detail when a manager document deletion fails", async () => {

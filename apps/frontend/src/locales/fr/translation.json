@@ -4231,6 +4231,7 @@
         "bulkExcludeNothing": "Les éléments sélectionnés sont déjà exclus de la recherche",
         "bulkExcludedFromSearch": "{{count}} document(s) exclu(s) de la recherche",
         "deleteFolderError": "Impossible de supprimer le dossier",
+        "deleteFolderNotEmpty": "Ce dossier ou ses sous-dossiers contiennent encore des documents. Retirez-les avant de réessayer.",
         "deleteFolderSuccess": "Dossier supprimé",
         "downloadEmpty": "Les dossiers sélectionnés ne contiennent aucun document à télécharger",
         "downloadError": "Impossible de télécharger les fichiers sélectionnés",
