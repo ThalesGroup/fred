@@ -5752,3 +5752,10 @@ assemble or deliver concurrently. Assembly uses batched index reads, at most
 four concurrent Runtime reads per archive, and a 90-second deadline. Delivery
 uses bounded chunks with a 60-second deadline. A disconnected or stalled
 download releases its slot when transmission stops.
+
+## 76. Contract Notes - guided tutorial switch (2026-12-01)
+
+`platform_ui_settings.onboarding_tour_enabled` controls automatic starter tours.
+It defaults to false in storage, admin settings and public `/frontend/config`.
+Administrators can enable it from the Interface page. User-initiated tours
+remain available from the profile menu regardless of the switch.

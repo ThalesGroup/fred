@@ -39,7 +39,7 @@ class PlatformUiSettings(BaseModel):
         description="Theme ids withdrawn from the users' choice.",
     )
     onboarding_tour_enabled: bool = Field(
-        default=True,
+        default=False,
         description="Whether the guided tutorial starts on its own at a user's first sign-in; it stays available from the profile menu either way.",
     )
     updated_by: str | None = None
@@ -57,7 +57,7 @@ class SetPlatformUiSettingsRequest(BaseModel):
     hidden_themes: list[UiThemeId] = Field(
         default_factory=list, max_length=MAX_HIDDEN_THEMES
     )
-    onboarding_tour_enabled: bool = True
+    onboarding_tour_enabled: bool = False
 
     @model_validator(mode="after")
     def _check_consistency(self) -> SetPlatformUiSettingsRequest:

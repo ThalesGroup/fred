@@ -93,7 +93,7 @@ class PlatformUiSettingsStore:
         default_theme: str | None,
         hidden_themes: list[str],
         updated_by: str | None,
-        onboarding_tour_enabled: bool = True,
+        onboarding_tour_enabled: bool = False,
         session: AsyncSession | None = None,
     ) -> StoredPlatformUiSettings:
         async with use_session(self._sessions, session) as s:

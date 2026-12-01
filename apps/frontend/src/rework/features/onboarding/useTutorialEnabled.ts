@@ -17,5 +17,5 @@ import { useFrontendConfigQuery } from "../../../slices/controlPlane/controlPlan
 /** Platform switch (admin "Interface" page): does the tutorial start on its own at first sign-in? */
 export function useTutorialEnabled(): boolean {
   const { data } = useFrontendConfigQuery();
-  return data?.onboarding_tour_enabled ?? true;
+  return data?.onboarding_tour_enabled ?? false;
 }

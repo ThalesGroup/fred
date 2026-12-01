@@ -65,13 +65,13 @@ export default function UiSettingsPage() {
 
   const [defaultTheme, setDefaultTheme] = useState<string>(availableUiThemes()[0]);
   const [hidden, setHidden] = useState<string[]>([]);
-  const [tourEnabled, setTourEnabled] = useState(true);
+  const [tourEnabled, setTourEnabled] = useState(false);
   const [serverError, setServerError] = useState<string | undefined>();
   useEffect(() => {
     if (!data) return;
     setDefaultTheme(storedDefault(data));
     setHidden(storedHidden(data));
-    setTourEnabled(data.onboarding_tour_enabled ?? true);
+    setTourEnabled(data.onboarding_tour_enabled ?? false);
   }, [data]);
 
   // Ids stored by another frontend version: kept as they are on save.
@@ -98,7 +98,7 @@ export default function UiSettingsPage() {
       if (data) {
         setDefaultTheme(storedDefault(data));
         setHidden(storedHidden(data));
-        setTourEnabled(data.onboarding_tour_enabled ?? true);
+        setTourEnabled(data.onboarding_tour_enabled ?? false);
       }
       setServerError(normalizeApiError(error).detail);
       showError({ summary: t("rework.uiSettings.saveFailed") });

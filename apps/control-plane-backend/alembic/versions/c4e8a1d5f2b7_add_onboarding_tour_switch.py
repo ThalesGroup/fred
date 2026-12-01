@@ -20,7 +20,7 @@ def upgrade() -> None:
             "onboarding_tour_enabled",
             sa.Boolean(),
             nullable=False,
-            server_default=sa.true(),
+            server_default=sa.false(),
         ),
     )
 

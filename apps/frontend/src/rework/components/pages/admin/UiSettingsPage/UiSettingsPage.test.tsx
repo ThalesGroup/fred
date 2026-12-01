@@ -124,7 +124,7 @@ describe("UiSettingsPage", () => {
     shippedStyle.remove();
     await act(async () => defaultButton("Acme").click());
     expect(h.save).toHaveBeenCalledWith({
-      setPlatformUiSettingsRequest: { default_theme: "acme", hidden_themes: [], onboarding_tour_enabled: true },
+      setPlatformUiSettingsRequest: { default_theme: "acme", hidden_themes: [], onboarding_tour_enabled: false },
     });
   });
   it("saves the tutorial switch with the stored themes", async () => {
@@ -133,13 +133,13 @@ describe("UiSettingsPage", () => {
     const tutorialSwitch = container.querySelector(
       'section[aria-labelledby="tutorial-settings-title"] input[type="checkbox"]',
     ) as HTMLInputElement;
-    expect(tutorialSwitch.checked).toBe(true);
+    expect(tutorialSwitch.checked).toBe(false);
     await act(async () => tutorialSwitch.click());
     expect(h.save).toHaveBeenLastCalledWith({
       setPlatformUiSettingsRequest: {
         default_theme: "cobalt",
         hidden_themes: ["pebble"],
-        onboarding_tour_enabled: false,
+        onboarding_tour_enabled: true,
       },
     });
   });
@@ -169,7 +169,7 @@ describe("UiSettingsPage", () => {
       setPlatformUiSettingsRequest: {
         default_theme: "cobalt",
         hidden_themes: ["pebble"],
-        onboarding_tour_enabled: true,
+        onboarding_tour_enabled: false,
       },
     });
     await act(async () => defaultButton("themeCloud").click());
@@ -177,7 +177,7 @@ describe("UiSettingsPage", () => {
       setPlatformUiSettingsRequest: {
         default_theme: "cloud",
         hidden_themes: ["pebble"],
-        onboarding_tour_enabled: true,
+        onboarding_tour_enabled: false,
       },
     });
   });
@@ -236,7 +236,7 @@ describe("UiSettingsPage", () => {
       setPlatformUiSettingsRequest: {
         default_theme: "pebble",
         hidden_themes: ["aurora", "cloud"],
-        onboarding_tour_enabled: true,
+        onboarding_tour_enabled: false,
       },
     });
   });
@@ -250,7 +250,7 @@ describe("UiSettingsPage", () => {
       setPlatformUiSettingsRequest: {
         default_theme: "pebble",
         hidden_themes: ["aurora", "cloud"],
-        onboarding_tour_enabled: true,
+        onboarding_tour_enabled: false,
       },
     });
   });

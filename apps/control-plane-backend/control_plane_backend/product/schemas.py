@@ -186,7 +186,7 @@ class FrontendConfig(BaseModel):
         ),
     )
     onboarding_tour_enabled: bool = Field(
-        default=True,
+        default=False,
         description="Whether the guided tutorial starts on its own at first sign-in (platform UI setting).",
     )
 
