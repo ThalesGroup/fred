@@ -86,8 +86,3 @@ legend.label {
   flex-direction: column;
   gap: var(--spacing-2xs);
 }
-
-.promptEditingHeader {
-  display: flex;
-  justify-content: flex-end;
-}

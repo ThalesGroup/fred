@@ -5058,7 +5058,6 @@
         "promptField": {
           "closeLibrary": "Fermer la bibliothèque",
           "libraryTitle": "Bibliothèque d'équipe",
-          "pickFromLibrary": "Choisir depuis la bibliothèque",
           "removeTagAria": "Retirer {{tag}}",
           "tagsPlaceholder": "Saisissez puis appuyez sur Entrée pour ajouter des tags..."
         },

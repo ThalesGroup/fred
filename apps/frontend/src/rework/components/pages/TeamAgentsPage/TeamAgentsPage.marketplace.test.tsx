@@ -469,7 +469,7 @@ describe("Weaver agent management and unavailable adjacent actions", () => {
     await menu("rework.agentCard.edit");
     await click("rework.teams.formAgent.sections.prompts");
     expect((document.querySelector('[aria-label="Prompt"]') as HTMLTextAreaElement).value).toBe("SAVED PROMPT");
-    expect(button("rework.teams.formAgent.promptField.pickFromLibrary").disabled).toBe(false);
+    expect(button("rework.teams.formAgent.promptField.pickFromLibrary")).toBeUndefined();
     await input("Prompt", "Edited prompt");
     await click("rework.save");
     expect(writes()[writes().length - 1]?.body).toEqual({
