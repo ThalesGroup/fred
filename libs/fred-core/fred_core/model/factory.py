@@ -450,7 +450,8 @@ def _create_model(
             }
         else:
             endpoint = {
-                "azure_endpoint": f"{base}{path}/deployments/{cfg.name}/chat/completions?api-version={api_version}"
+                "openai_api_base": f"{base}{path}/deployments/{cfg.name}",
+                "model": cfg.name,
             }
         _info_provider(cfg, passthrough)
         logger.info(

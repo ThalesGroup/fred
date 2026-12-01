@@ -32,7 +32,28 @@ def test_azure_apim_selects_endpoint_for_chat_api(
 ) -> None:
     monkeypatch.setenv("AZURE_APIM_SUBSCRIPTION_KEY", "test-subscription")
     monkeypatch.setenv("AZURE_AD_CLIENT_SECRET", "test-secret")
-    sync_client = httpx.Client()
+    requests: list[httpx.Request] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(
+            200,
+            json={
+                "id": "test-response",
+                "object": "chat.completion",
+                "created": 0,
+                "model": "gpt-6-astra",
+                "choices": [
+                    {
+                        "index": 0,
+                        "message": {"role": "assistant", "content": "ok"},
+                        "finish_reason": "stop",
+                    }
+                ],
+            },
+        )
+
+    sync_client = httpx.Client(transport=httpx.MockTransport(respond))
     async_client = httpx.AsyncClient()
     monkeypatch.setattr(
         factory,
@@ -82,8 +103,18 @@ def test_azure_apim_selects_endpoint_for_chat_api(
             assert model.root_client.base_url.path == "/ai-models/openai/v1/"
             assert model.model_name == "gpt-6-astra"
         else:
-            assert "/deployments/gpt-6-astra/chat/completions" in str(
-                model.root_client.base_url
+            assert (
+                model.root_client.base_url.path
+                == "/ai-models/openai/deployments/gpt-6-astra/"
+            )
+            assert model.model_name == "gpt-6-astra"
+            model.root_client.chat.completions.create(
+                model="gpt-6-astra",
+                messages=[{"role": "user", "content": "hello"}],
+            )
+            assert str(requests[0].url) == (
+                "https://apim.example.test/ai-models/openai/deployments/"
+                "gpt-6-astra/chat/completions?api-version=2024-06-01"
             )
         assert model.use_responses_api is use_responses_api
         assert credentials == [("test-tenant", "test-client", "test-secret")]
@@ -120,9 +151,7 @@ def test_azure_apim_embeddings_resolve_environment_settings(
             return SimpleNamespace(token=scope)
 
     monkeypatch.setattr(azure_identity, "ClientSecretCredential", FakeCredential)
-    monkeypatch.setattr(
-        factory, "AzureOpenAIEmbeddings", lambda **kwargs: SimpleNamespace(**kwargs)
-    )
+    monkeypatch.setattr(factory, "AzureOpenAIEmbeddings", SimpleNamespace)
     settings = {
         "azure_tenant_id": "${AZURE_TENANT_ID}",
         "azure_ad_client_id": "${AZURE_AD_CLIENT_ID}",
