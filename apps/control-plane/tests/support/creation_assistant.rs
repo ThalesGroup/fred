@@ -69,6 +69,8 @@ async fn creation_draft_is_authorized_isolated_and_never_creates_an_instance() {
     let received = Arc::new(Mutex::new(Vec::<(HeaderMap, Value)>::new()));
     let catalog_fields = fields.clone();
     let captured = received.clone();
+    let suggested = Arc::new(Mutex::new(Vec::<Value>::new()));
+    let captured_suggestions = suggested.clone();
     let pod = Router::new()
         .route("/agents/templates", get(move || {
             let fields = catalog_fields.clone();
@@ -88,6 +90,13 @@ async fn creation_draft_is_authorized_isolated_and_never_creates_an_instance() {
                 captured.lock().await.push((headers, body));
                 Json(json!({"name":"Draft", "role":"Role", "description":"Description",
                     "system_prompt":"Draft instructions", "capability_ids":["allowed","forbidden","injected"]}))
+            }
+        }))
+        .route("/agents/creation-assistant/starter-prompts", post(move |Json(body): Json<Value>| {
+            let captured = captured_suggestions.clone();
+            async move {
+                captured.lock().await.push(body);
+                Json(json!({"starter_prompts":["  Quel temps ?  ", " ", "Et demain ?"]}))
             }
         }));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -154,6 +163,69 @@ async fn creation_draft_is_authorized_isolated_and_never_creates_an_instance() {
     assert_eq!(requests[0].1["template_id"], json!(template));
     assert_eq!(requests[0].1["capabilities"].as_array().unwrap().len(), 1);
     drop(requests);
+
+    // Starter prompts follow the draft's rules: same authorization, offered capabilities only,
+    // browser fields never carry model authority, and the pod's answer is normalized.
+    let starter =
+        format!("/spaces/{team}/agent-templates/{template}/creation-assistant/starter-prompts");
+    let starter_body = json!({"system_prompt":"Tu es un météorologue.", "language":"fr",
+        "capabilities":[{"id":"allowed","name":"Allowed"},{"id":"forbidden","name":"Forbidden"}]});
+    for user in ["reader", "owner", "stranger"] {
+        assert_eq!(
+            super::support::request(
+                &app,
+                &identity,
+                Some(user),
+                "POST",
+                &starter,
+                starter_body.clone()
+            )
+            .await
+            .0,
+            403
+        );
+    }
+    for field in ["model", "space_id", "inference"] {
+        let mut injected = starter_body.clone();
+        injected[field] = json!("injected");
+        assert_eq!(
+            super::support::request(&app, &identity, Some("editor"), "POST", &starter, injected)
+                .await
+                .0,
+            422
+        );
+    }
+    let mut blank = starter_body.clone();
+    blank["system_prompt"] = json!("   ");
+    assert_eq!(
+        super::support::request(&app, &identity, Some("editor"), "POST", &starter, blank)
+            .await
+            .0,
+        422
+    );
+    let (status, result) = super::support::request(
+        &app,
+        &identity,
+        Some("editor"),
+        "POST",
+        &starter,
+        starter_body,
+    )
+    .await;
+    assert_eq!(status, 200, "{result}");
+    assert_eq!(
+        result["starter_prompts"],
+        json!(["Quel temps ?", "Et demain ?"])
+    );
+    let suggestions = suggested.lock().await;
+    assert_eq!(suggestions.len(), 1);
+    assert_eq!(suggestions[0]["space_id"], json!(team));
+    assert_eq!(suggestions[0]["template_id"], json!(template));
+    assert_eq!(
+        suggestions[0]["capabilities"],
+        json!([{"id":"allowed","name":"Allowed","description":""}])
+    );
+    drop(suggestions);
     let runtime = format!("/spaces/{team}/agent-templates/{template}/creation-assistant/runtime");
     assert_eq!(
         super::support::request(

@@ -556,7 +556,12 @@ async fn update_agent_instance(
         &user,
         &record,
         body.powerpoint.as_ref(),
-        record.configuration_revision == current.configuration_revision && !discovery_changed,
+        // A no-op save retries a failed preparation; starter prompts keep the
+        // revision but are a real change, so they never count as one.
+        record.configuration_revision == current.configuration_revision
+            && !discovery_changed
+            && body.starter_prompts.is_none()
+            && body.starter_prompts_auto.is_none(),
     )
     .await?;
     crate::documents::powerpoint::word::saved_agent(

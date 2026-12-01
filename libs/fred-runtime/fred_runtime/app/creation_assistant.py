@@ -292,12 +292,6 @@ class _GeneratedDraft(BaseModel):
     name: str = Field(description="Short memorable proper name, about 20 chars.")
 
 
-# With reasoning on, the answer can hold thinking blocks beside the JSON text: the
-# OpenAI SDK's own parse of a Pydantic schema rejects them, LangChain's parse of
-# a plain JSON schema reads the text blocks only.
-_DRAFT_JSON_SCHEMA = _GeneratedDraft.model_json_schema()
-
-
 def build_draft_messages(
     request: AgentDraftRequest,
     system_prompt_override: str | None = None,
@@ -365,6 +359,9 @@ async def _invoke_structured(
     output: type[BaseModel] = _GeneratedDraft,
 ) -> dict[str, Any]:
     model = _without_streaming(model)
+    # With reasoning on, the answer can hold thinking blocks beside the JSON text:
+    # the OpenAI SDK's own parse of a Pydantic schema rejects them, LangChain's
+    # parse of a plain JSON schema reads the text blocks only.
     schema: Any = output.model_json_schema() if reasoning else output
     # Many OpenAI-compatible gateways reject json_schema only when called; tool
     # calling is the portable fallback for the same schema, tried once.

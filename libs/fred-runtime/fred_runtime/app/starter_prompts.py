@@ -206,8 +206,16 @@ async def handle_starter_prompts_request(
     async def generate(
         admission: AgentDraftAdmission, model: BaseChatModel, deadline: float
     ) -> StarterPromptsResult:
+        # As for a draft, only capabilities the space may use are described.
+        narrowed = body.model_copy(
+            update={
+                "capabilities": [
+                    c for c in body.capabilities if c.id in admission.capability_ids
+                ]
+            }
+        )
         return await generate_starter_prompts(
-            body,
+            narrowed,
             model,
             admission.inference.selection.key.upstream_model_id,
             reasoning=admission.inference.selection.options.reasoning_effort
