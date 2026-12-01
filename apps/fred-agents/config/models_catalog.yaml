@@ -197,63 +197,6 @@ profiles:
         reasoning:
           effort: low
 
-  - profile_id: default.chat.fred-test-mock
-    capability: chat
-    model_display_name: "Fred test mock (in-process)"
-    model:
-      # Deterministic model served inside this pod (test_assistant/mock_llm.py):
-      # streamed text, schema-valid structured output, tool calls. No server.
-      provider: fred-test-mock
-      name: fred-test-mock
-      settings:
-        chunk_delay_s: 0.03
-
-  - profile_id: default.chat.mock
-    capability: chat
-    model_display_name: "Mock OpenAI Chat"
-    model:
-      provider: openai
-      name: mock-openai-chat
-      settings:
-        base_url: http://localhost:8383/v1
-        api_key: key-1 # pragma: allowlist secret (fake key for the local mock server)
-
-  - profile_id: mock.chat.gpt4o
-    capability: chat
-    model_display_name: "GPT-4o (mock)"
-    model:
-      provider: openai
-      name: gpt-4o
-      settings:
-        base_url: http://localhost:8383/v1
-        api_key: key-1  # pragma: allowlist secret
-
-  - profile_id: mock.chat.latest
-    capability: chat
-    model_display_name: "ChatGPT-4o (mock)"
-    model:
-      provider: openai
-      name: chatgpt-4o-latest
-      settings:
-        base_url: http://localhost:8383/v1
-        api_key: key-1  # pragma: allowlist secret
-
-  - profile_id: chat.anthropic.claude-sonnet
-    capability: chat
-    model_display_name: "Claude Sonnet 4.6"
-    description: "Claude Sonnet 4.6 via Synapse Gateway (Anthropic-native). Set ANTHROPIC_BASE_URL + ANTHROPIC_API_KEY in .env."
-    model:
-      provider: anthropic
-      name: claude-sonnet-4-6
-
-  - profile_id: chat.anthropic.claude-haiku
-    capability: chat
-    model_display_name: "Claude Haiku 3.5"
-    description: "Claude Haiku via Synapse Gateway, fast and cost-efficient. Set ANTHROPIC_BASE_URL + ANTHROPIC_API_KEY in .env."
-    model:
-      provider: anthropic
-      name: claude-haiku-3-5
-
   - profile_id: chat.openai.gpt-6-luna
     capability: chat
     model_display_name: "GPT-6 Luna"
@@ -303,3 +246,60 @@ profiles:
       name: "mistral:latest"
       settings:
         base_url: "http://host.docker.internal:11434"
+
+  - profile_id: chat.anthropic.claude-sonnet
+    capability: chat
+    model_display_name: "Claude Sonnet 4.6"
+    description: "Claude Sonnet 4.6 via Synapse Gateway (Anthropic-native). Set ANTHROPIC_BASE_URL + ANTHROPIC_API_KEY in .env."
+    model:
+      provider: anthropic
+      name: claude-sonnet-4-6
+
+  - profile_id: chat.anthropic.claude-haiku
+    capability: chat
+    model_display_name: "Claude Haiku 3.5"
+    description: "Claude Haiku via Synapse Gateway, fast and cost-efficient. Set ANTHROPIC_BASE_URL + ANTHROPIC_API_KEY in .env."
+    model:
+      provider: anthropic
+      name: claude-haiku-3-5
+
+  - profile_id: default.chat.fred-test-mock
+    capability: chat
+    model_display_name: "Fred test mock (in-process)"
+    model:
+      # Deterministic model served inside this pod (test_assistant/mock_llm.py):
+      # streamed text, schema-valid structured output, tool calls. No server.
+      provider: fred-test-mock
+      name: fred-test-mock
+      settings:
+        chunk_delay_s: 0.03
+
+  - profile_id: default.chat.mock
+    capability: chat
+    model_display_name: "Mock OpenAI Chat"
+    model:
+      provider: openai
+      name: mock-openai-chat
+      settings:
+        base_url: http://localhost:8383/v1
+        api_key: key-1 # pragma: allowlist secret (fake key for the local mock server)
+
+  - profile_id: mock.chat.gpt4o
+    capability: chat
+    model_display_name: "GPT-4o (mock)"
+    model:
+      provider: openai
+      name: gpt-4o
+      settings:
+        base_url: http://localhost:8383/v1
+        api_key: key-1  # pragma: allowlist secret
+
+  - profile_id: mock.chat.latest
+    capability: chat
+    model_display_name: "ChatGPT-4o (mock)"
+    model:
+      provider: openai
+      name: chatgpt-4o-latest
+      settings:
+        base_url: http://localhost:8383/v1
+        api_key: key-1  # pragma: allowlist secret
