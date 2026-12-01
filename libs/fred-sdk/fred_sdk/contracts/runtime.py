@@ -642,6 +642,7 @@ CAPABILITY_TEAM_AUTHORIZER_STATE: Final = "fred_capability_team_authorizer"
 CAPABILITY_PLATFORM_MODEL_STATE: Final = "fred_capability_platform_model"
 CAPABILITY_PREPARATION_READER_STATE: Final = "fred_capability_preparation_reader"
 CAPABILITY_PREPARATION_MANAGER_STATE: Final = "fred_capability_preparation_manager"
+CAPABILITY_WEB_RESEARCH_SETTINGS_STATE: Final = "fred_capability_web_research_settings"
 
 
 class CapabilityTeamAuthorizer(ABC):
@@ -738,6 +739,7 @@ _ROUTE_DEPENDENCIES = (
     "capability_platform_model_optional",
     "capability_preparation_reader",
     "capability_preparation_manager",
+    "capability_web_research_settings",
 )
 
 

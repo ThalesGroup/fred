@@ -2450,6 +2450,19 @@
                       "default": null,
                       "title": "Provider Key Env"
                     },
+                    "provider_url": {
+                      "anyOf": [
+                        {
+                          "maxLength": 2048,
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "title": "Provider Url"
+                    },
                     "fixture_file": {
                       "anyOf": [
                         {
@@ -2564,6 +2577,15 @@
                       "minimum": 1,
                       "title": "Activity Retention Days",
                       "type": "integer"
+                    },
+                    "quota_period": {
+                      "default": "day",
+                      "enum": [
+                        "day",
+                        "month"
+                      ],
+                      "title": "Quota Period",
+                      "type": "string"
                     },
                     "max_searches_per_user_per_day": {
                       "anyOf": [
@@ -5098,6 +5120,19 @@
                       "default": null,
                       "title": "Provider Key Env"
                     },
+                    "provider_url": {
+                      "anyOf": [
+                        {
+                          "maxLength": 2048,
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "title": "Provider Url"
+                    },
                     "fixture_file": {
                       "anyOf": [
                         {
@@ -5212,6 +5247,15 @@
                       "minimum": 1,
                       "title": "Activity Retention Days",
                       "type": "integer"
+                    },
+                    "quota_period": {
+                      "default": "day",
+                      "enum": [
+                        "day",
+                        "month"
+                      ],
+                      "title": "Quota Period",
+                      "type": "string"
                     },
                     "max_searches_per_user_per_day": {
                       "anyOf": [

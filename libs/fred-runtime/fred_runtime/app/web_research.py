@@ -7,6 +7,8 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from datetime import datetime, timedelta, timezone
+from typing import TYPE_CHECKING
 from uuid import uuid4
 
 import httpx
@@ -14,11 +16,15 @@ from fred_core.kpi.kpi_writer_structures import KPIActor
 from fred_sdk.contracts.context import BoundRuntimeContext
 from fred_sdk.contracts.web_research import (
     DailyQuota,
+    QuotaPeriod,
     WebResearchDeploymentConfig,
     WebResearchError,
     WebResearchPort,
     WebResearchRequest,
     WebResearchResult,
+    WebResearchSettings,
+    WebResearchSettingsPort,
+    WebResearchSettingsView,
 )
 from prometheus_client import Counter, Histogram
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -26,8 +32,20 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from fred_runtime.app.web_research_activity import (
     WebResearchActivityStore,
     activity_url,
+    utcnow,
+)
+from fred_core.logs.audit_log import emit_audit_log
+from pydantic import ValidationError
+
+from fred_runtime.app.web_research_settings import (
+    WebResearchSettingsStore,
+    editable,
+    merge,
 )
 from fred_runtime.runtime_context import get_runtime_context_or_none
+
+if TYPE_CHECKING:
+    from fred_runtime.app.web_research_engine import ResearchEngine
 
 logger = logging.getLogger(__name__)
 # Refusals that policy or the target site explain; anything else is worth a warning.
@@ -77,14 +95,112 @@ class WebResearchService:
             )
         from fred_runtime.app.web_research_engine import create_engine
 
+        self.defaults = config
         self.config = config
         self.service_name = service_name
         self.store = WebResearchActivityStore(engine, config.activity_retention_days)
+        self.settings = WebResearchSettingsStore(engine)
+        self._client = client
         self.research = create_engine(config, client)
         self._slots = asyncio.Semaphore(config.max_concurrency)
+        self._version: datetime | None = None
+        self._refresh_lock = asyncio.Lock()
+        self._retiring: set[asyncio.Task[None]] = set()
 
     def bind(self, binding: BoundRuntimeContext) -> WebResearchPort:
         return WebResearchAdapter(self, binding)
+
+    async def refresh(self) -> None:
+        """Apply the Admin > Features overrides; one indexed SELECT per request.
+
+        Read on every call rather than cached so every replica follows a change at once.
+        """
+        from fred_runtime.app.web_research_engine import create_engine
+
+        version = await self.settings.version()
+        if version == self._version:
+            return
+        async with self._refresh_lock:
+            row = await self.settings.get()
+            version = row.updated_at if row else None
+            if version == self._version:
+                return
+            try:
+                config = merge(self.defaults, row.overrides) if row else self.defaults
+                # CA loading and fixture reads block: keep them off the event loop.
+                research = await asyncio.to_thread(create_engine, config, self._client)
+            except Exception:
+                # A stored override the YAML no longer supports: keep serving the defaults.
+                logger.error(
+                    "event=web_research_settings outcome=invalid reason=fallback_to_deployment"
+                )
+                config = self.defaults
+                research = await asyncio.to_thread(create_engine, config, self._client)
+            self._retire(self.research)
+            self.config, self.research = config, research
+            self._slots = asyncio.Semaphore(config.max_concurrency)
+            self.store.retention_days = config.activity_retention_days
+            self._version = version
+
+    async def view(self) -> WebResearchSettingsView:
+        await self.refresh()
+        row = await self.settings.get()
+        return WebResearchSettingsView(
+            defaults=editable(self.defaults),
+            overrides=WebResearchSettings.model_validate(row.overrides if row else {}),
+            effective=editable(self.config),
+            updated_at=row.updated_at if row else None,
+            updated_by=row.updated_by if row else None,
+        )
+
+    async def save(
+        self, settings: WebResearchSettings, updated_by: str | None
+    ) -> WebResearchSettingsView:
+        """Raise ValueError with a readable reason when the overrides are unusable."""
+        from fred_runtime.app.web_research_engine import create_engine
+
+        overrides = settings.model_dump(mode="json", exclude_unset=True)
+        try:
+            config = merge(self.defaults, overrides)
+        except ValidationError as exc:
+            error = exc.errors()[0]
+            field = ".".join(str(part) for part in error["loc"])
+            message = str(error["msg"]).removeprefix("Value error, ")
+            raise ValueError(f"{field}: {message}" if field else message) from None
+        try:
+            # Same checks as startup (provider key present, fixture readable).
+            trial = await asyncio.to_thread(create_engine, config)
+        except Exception as exc:
+            raise ValueError(str(exc)) from None
+        await trial.client.aclose()
+        await self.settings.put(overrides, updated_by)
+        emit_audit_log(
+            "web_research.settings.updated",
+            "info",
+            outcome="succeeded",
+            reason="admin_change",
+            user_id=updated_by,
+            fields=",".join(sorted(overrides)),
+        )
+        return await self.view()
+
+    def _retire(self, old: ResearchEngine) -> None:
+        # In-flight calls on the old engine end within their own deadline.
+        async def close_later() -> None:
+            try:
+                await asyncio.sleep(old.config.timeout_seconds)
+            finally:
+                await self._close_engine(old)
+
+        task = asyncio.create_task(close_later())
+        self._retiring.add(task)
+        task.add_done_callback(self._retiring.discard)
+
+    async def _close_engine(self, research: ResearchEngine) -> None:
+        if research.client is not self._client:
+            await research.client.aclose()
+        if research.pending:
+            await asyncio.gather(*research.pending, return_exceptions=True)
 
     async def quota(self, user_id: str, operation: str) -> DailyQuota | None:
         limit = (
@@ -94,16 +210,47 @@ class WebResearchService:
         )
         if limit is None:
             return None
+        start, resets_at = quota_window(self.config.quota_period, utcnow())
         # The request's own activity row already exists, so concurrent calls never overshoot.
-        used = await self.store.count_today(user_id, operation)
+        used = await self.store.count_since(user_id, operation, start)
         if used > limit:
-            raise WebResearchError("quota_exceeded")
-        return DailyQuota(limit=limit, remaining=limit - used)
+            raise WebResearchError("quota_exceeded", resets_at=resets_at)
+        return DailyQuota(limit=limit, remaining=limit - used, resets_at=resets_at)
 
     async def close(self) -> None:
-        await self.research.client.aclose()
-        if self.research.pending:
-            await asyncio.gather(*self.research.pending, return_exceptions=True)
+        for task in list(self._retiring):
+            task.cancel()
+        await asyncio.gather(*self._retiring, return_exceptions=True)
+        if self._client is not None:
+            await self._client.aclose()
+        await self._close_engine(self.research)
+
+
+def quota_window(period: QuotaPeriod, now: datetime) -> tuple[datetime, datetime]:
+    """Start and end of the UTC calendar day or month containing `now`."""
+    start = now.astimezone(timezone.utc).replace(
+        hour=0, minute=0, second=0, microsecond=0
+    )
+    if period == "day":
+        return start, start + timedelta(days=1)
+    start = start.replace(day=1)
+    if start.month == 12:
+        return start, start.replace(year=start.year + 1, month=1)
+    return start, start.replace(month=start.month + 1)
+
+
+class WebResearchSettingsAdapter(WebResearchSettingsPort):
+    """The settings port a capability route receives, bound to its caller."""
+
+    def __init__(self, service: WebResearchService, user_id: str | None) -> None:
+        self._service = service
+        self._user_id = user_id
+
+    async def read(self) -> WebResearchSettingsView:
+        return await self._service.view()
+
+    async def write(self, overrides: WebResearchSettings) -> WebResearchSettingsView:
+        return await self._service.save(overrides, self._user_id)
 
 
 class WebResearchAdapter(WebResearchPort):
@@ -116,6 +263,7 @@ class WebResearchAdapter(WebResearchPort):
     async def check_ready(self) -> None:
         try:
             await self._service.store.check_ready()
+            await self._service.settings.version()
         except Exception:
             ACTIVITY_FAILURES.labels(
                 service=self._service.service_name, stage="readiness"
@@ -131,6 +279,7 @@ class WebResearchAdapter(WebResearchPort):
         started = time.monotonic()
         try:
             async with asyncio.timeout(5):
+                await service.refresh()
                 await service.store.begin(
                     request_id=request_id,
                     user_id=portable.user_id,

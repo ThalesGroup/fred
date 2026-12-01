@@ -399,7 +399,12 @@ class PodApplicationContext:
                 logger.error(
                     "event=web_activity_purge outcome=failed reason=storage_unavailable"
                 )
-            await asyncio.sleep(self.configuration.web_research.purge_interval_seconds)
+            policy = (
+                self.web_research.config
+                if self.web_research is not None
+                else self.configuration.web_research
+            )
+            await asyncio.sleep(policy.purge_interval_seconds)
 
     def start_metrics_exporter(self) -> None:
         """Start the Prometheus scrape endpoint when configured."""
