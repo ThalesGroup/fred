@@ -13,15 +13,30 @@ vi.mock("react-i18next", () => ({
 
 const key = (name: string) => `rework.teams.formAgent.starterPrompts.${name}`;
 
-function setup(initial: string[]) {
+function setup(initial: string[], { auto = false, canGenerate = true } = {}) {
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
-  const state = { value: initial };
+  const onGenerate = vi.fn();
+  const state = { value: initial, auto };
   function Harness() {
     const [value, setValue] = useState(initial);
+    const [isAuto, setAuto] = useState(auto);
     state.value = value;
-    return <StarterPromptsField value={value} onChange={setValue} />;
+    state.auto = isAuto;
+    return (
+      <StarterPromptsField
+        value={value}
+        onChange={(next) => {
+          setValue(next);
+          setAuto(false);
+        }}
+        auto={isAuto}
+        onAutoChange={setAuto}
+        canGenerate={canGenerate}
+        onGenerate={onGenerate}
+      />
+    );
   }
   act(() => root.render(<Harness />));
   const button = (name: string) =>
@@ -37,7 +52,7 @@ function setup(initial: string[]) {
     act(() => root.unmount());
     container.remove();
   };
-  return { container, state, button, type, cleanup };
+  return { container, state, button, type, cleanup, onGenerate };
 }
 
 it("creates a card in edit mode and commits it only on save", () => {
@@ -72,4 +87,29 @@ it("cancels an edit, deletes a card and stops adding at three", () => {
   expect(state.value).toEqual(["A", "C"]);
   expect(button("add").disabled).toBe(false);
   cleanup();
+});
+
+it("offers generation only in manual mode and leaves auto mode on any edit", () => {
+  const { container, state, button, type, cleanup, onGenerate } = setup(["A"], { auto: true });
+  expect(button("generate")).toBeUndefined();
+  act(() => container.querySelector<HTMLButtonElement>('[data-starter-card="0"]')!.click());
+  type("B");
+  act(() => button("save").click());
+  expect(state).toEqual({ value: ["B"], auto: false });
+  act(() => button("generate").click());
+  expect(onGenerate).toHaveBeenCalledOnce();
+  const toggle = container.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+  act(() => toggle.click());
+  expect(state.auto).toBe(true);
+  expect(button("generate")).toBeUndefined();
+  cleanup();
+});
+
+it("explains auto mode when empty and needs a system prompt to generate", () => {
+  const auto = setup([], { auto: true });
+  expect(auto.container.textContent).toContain(key("autoHint"));
+  auto.cleanup();
+  const manual = setup([], { canGenerate: false });
+  expect(manual.button("generate").disabled).toBe(true);
+  manual.cleanup();
 });

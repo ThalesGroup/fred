@@ -26,6 +26,11 @@ import type { FieldSpec as ManagedAgentFieldSpec } from "../../../../../slices/r
 import { CreationAssistantDialog } from "./CreationAssistantDialog/CreationAssistantDialog";
 import { applyRecommendedCapabilities, type AppliedDraft } from "./CreationAssistantDialog/creationAssistant";
 import { AgentFormBody, type SectionKey } from "./AgentFormBody.tsx";
+import {
+  type StarterPromptsSource,
+  StarterPromptsProgressDialog,
+  useSuggestStarterPrompts,
+} from "./StarterPromptsField/starterPromptsSuggestion";
 
 import ServiceNotice from "@shared/molecules/ServiceNotice/ServiceNotice";
 import styles from "./AgentFormModal.module.css";
@@ -45,6 +50,8 @@ export type AgentFormPayload = {
   description: string;
   usageStatement: string;
   starterPrompts: string[];
+  /** The creation assistant writes the starter prompts when the agent is saved. */
+  starterPromptsAuto: boolean;
   discoverable?: boolean;
   recommendedModel: ModelOfferKey | null;
   tuningFieldValues: Record<string, unknown>;
@@ -92,6 +99,7 @@ type FormState = {
   description: string;
   usageStatement: string;
   starterPrompts: string[];
+  starterPromptsAuto: boolean;
   discoverable?: boolean;
   recommendedModel: ModelOfferKey | null;
   tuningValues: Record<string, unknown>;
@@ -138,6 +146,7 @@ export function buildAgentFormSubmitPayload(
     description: form.description,
     usageStatement: form.usageStatement,
     starterPrompts: form.starterPrompts.map((prompt) => prompt.trim()).filter(Boolean),
+    starterPromptsAuto: form.starterPromptsAuto,
     discoverable: form.discoverable,
     recommendedModel: form.recommendedModel,
     tuningFieldValues: form.tuningValues,
@@ -209,6 +218,7 @@ export default function AgentFormModal({
     description: "",
     usageStatement: "",
     starterPrompts: [],
+    starterPromptsAuto: true,
     recommendedModel: null,
     tuningValues: {},
     selectedCapabilityIds: [],
@@ -244,6 +254,7 @@ export default function AgentFormModal({
         description: editInstance.description ?? "",
         usageStatement: editInstance.usage_statement ?? "",
         starterPrompts: editInstance.starter_prompts ?? [],
+        starterPromptsAuto: editInstance.starter_prompts_auto ?? true,
         discoverable: editInstance.discoverable,
         recommendedModel: editInstance.recommended_model ?? null,
         tuningValues: (editInstance.tuning_field_values as Record<string, unknown>) ?? {},
@@ -263,6 +274,7 @@ export default function AgentFormModal({
         description: "",
         usageStatement: "",
         starterPrompts: [],
+        starterPromptsAuto: true,
         recommendedModel: null,
         tuningValues: {},
         selectedCapabilityIds: [],
@@ -285,6 +297,7 @@ export default function AgentFormModal({
       description: tpl?.description_by_lang?.[lang] ?? tpl?.description ?? "",
       usageStatement: "",
       starterPrompts: [],
+      starterPromptsAuto: true,
       recommendedModel: null,
       tuningValues: defaultTuningValues(tpl, lang),
       selectedCapabilityIds: defaultCapabilitySelection(tpl),
@@ -399,6 +412,31 @@ export default function AgentFormModal({
   };
 
   const promptKey = selectedTemplate?.creation_assistant_prompt_key;
+  const promptValue = promptKey ? form.tuningValues[promptKey] : undefined;
+  const systemPrompt = typeof promptValue === "string" ? promptValue : "";
+  // The creation assistant needs the system prompt to write starter prompts.
+  const starterPromptsSource: StarterPromptsSource | null =
+    teamId && promptKey && selectedTemplate && systemPrompt.trim()
+      ? {
+          spaceId: teamId,
+          templateId: form.templateId,
+          systemPrompt,
+          agentName: form.displayName,
+          agentDescription: form.description,
+          capabilities: selectedTemplate.available_capabilities,
+          selectedCapabilityIds: form.selectedCapabilityIds,
+        }
+      : null;
+  const suggestStarterPrompts = useSuggestStarterPrompts();
+  const [generatingStarterPrompts, setGeneratingStarterPrompts] = useState(false);
+  const generateStarterPrompts = async () => {
+    if (!starterPromptsSource || generatingStarterPrompts) return;
+    setGeneratingStarterPrompts(true);
+    const prompts = await suggestStarterPrompts(starterPromptsSource);
+    setGeneratingStarterPrompts(false);
+    // A failure leaves the cards as they were; the author can try again.
+    if (prompts) setForm((prev) => ({ ...prev, starterPrompts: prompts }));
+  };
   const assistantAvailable = !!teamId && !!promptKey && selectedTemplate?.status !== "dependency_unavailable";
   const applyDraft = (draft: AppliedDraft) => {
     if (!assistantAvailable || isSubmitting || revisionChanged) return;
@@ -528,7 +566,15 @@ export default function AgentFormModal({
             role={form.role}
             description={form.description}
             usageStatement={form.usageStatement}
-            starterPrompts={form.starterPrompts}
+            starterPrompts={{
+              value: form.starterPrompts,
+              // Any prompt the author writes, edits or removes ends the automatic mode.
+              onChange: (v) => setForm((prev) => ({ ...prev, starterPrompts: v, starterPromptsAuto: false })),
+              auto: form.starterPromptsAuto,
+              onAutoChange: (auto) => setForm((prev) => ({ ...prev, starterPromptsAuto: auto })),
+              canGenerate: !!starterPromptsSource,
+              onGenerate: () => void generateStarterPrompts(),
+            }}
             discoverable={mode === "edit" && collectiveSpace ? (form.discoverable ?? false) : undefined}
             onDiscoverableChange={(discoverable) => setForm((prev) => ({ ...prev, discoverable }))}
             recommendedModel={form.recommendedModel}
@@ -553,7 +599,6 @@ export default function AgentFormModal({
             onRoleChange={(v) => setForm((prev) => ({ ...prev, role: v }))}
             onDescriptionChange={(v) => setForm((prev) => ({ ...prev, description: v }))}
             onUsageStatementChange={(v) => setForm((prev) => ({ ...prev, usageStatement: v }))}
-            onStarterPromptsChange={(v) => setForm((prev) => ({ ...prev, starterPrompts: v }))}
             onTuningChange={handleTuningChange}
             onCapabilitySelectionChange={(ids) => setForm((prev) => ({ ...prev, selectedCapabilityIds: ids }))}
             onCapabilitySelectionReplace={(next) =>
@@ -570,6 +615,7 @@ export default function AgentFormModal({
           />
         )}
       </SettingsModal>
+      <StarterPromptsProgressDialog open={isOpen && generatingStarterPrompts} />
       {isOpen && assistantAvailable && !isSubmitting && !revisionChanged && selectedTemplate && teamId && promptKey && (
         <CreationAssistantDialog
           key={`${teamId}/${form.templateId}/${mode}/${editInstance?.agent_instance_id ?? ""}`}

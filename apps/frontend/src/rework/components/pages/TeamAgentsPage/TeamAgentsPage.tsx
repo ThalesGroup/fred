@@ -46,6 +46,11 @@ import { isAgentNameConflict, normalizeAgentName, takenAgentNames } from "./agen
 import { useMediaQuery } from "@core/hooks/useMediaQuery";
 import { useSpaceAccess } from "@core/hooks/useSpaceAccess";
 import { agentErrorText, createAgentRequest, resolveAgentSpace, updateAgentRequest } from "./weaverAgents";
+import {
+  StarterPromptsProgressDialog,
+  starterPromptsOutdated,
+  useSuggestStarterPrompts,
+} from "./AgentFormModal/StarterPromptsField/starterPromptsSuggestion";
 import MarketplaceProposalDialog from "../marketplace/MarketplaceProposalDialog";
 import styles from "./TeamAgentsPage.module.css";
 
@@ -120,6 +125,8 @@ function SpaceAgents({ space }: { space: MySpace }) {
   const editing = detail.currentData;
   const [uploadTemplate, uploadingTemplate] = useUploadPowerpointTemplateMutation();
   const [savingTemplate, setSavingTemplate] = useState(false);
+  const suggestStarterPrompts = useSuggestStarterPrompts();
+  const [writingStarterPrompts, setWritingStarterPrompts] = useState(false);
   const templateFile = useResolvePowerpointTemplateQuery(
     { spaceId, agentInstanceId: editingId ?? "" },
     { skip: !editingId, refetchOnMountOrArgChange: true },
@@ -193,18 +200,60 @@ function SpaceAgents({ space }: { space: MySpace }) {
         : undefined;
       const powerpoint =
         staged || removeTemplate ? { file_id: staged?.id ?? null, expected_file_id: own?.id ?? null } : undefined;
+      const promptKey = template?.creation_assistant_prompt_key;
+      const promptValue = promptKey ? payload.tuningFieldValues[promptKey] : undefined;
+      const systemPrompt = typeof promptValue === "string" ? promptValue : "";
+      // Outdated automatic prompts go with the save; the assistant writes new ones below.
+      const rewritePrompts = starterPromptsOutdated(
+        { auto: payload.starterPromptsAuto, systemPrompt, selectedCapabilityIds: payload.selectedCapabilityIds },
+        editing,
+        promptKey,
+      );
+      let saved;
       if (editing) {
-        await update({
+        saved = await update({
           spaceId,
           agentInstanceId: editing.agent_instance_id,
-          updateAgentInstanceRequest: { ...updateAgentRequest(payload, editing), powerpoint, word_template },
+          updateAgentInstanceRequest: {
+            ...updateAgentRequest(payload, editing),
+            ...(rewritePrompts ? { starter_prompts: [] } : {}),
+            powerpoint,
+            word_template,
+          },
         }).unwrap();
       } else if (isEnrollOpen) {
-        await create({
+        saved = await create({
           spaceId,
           createAgentInstanceRequest: { ...createAgentRequest(payload), powerpoint, word_template },
         }).unwrap();
       } else return;
+      if (!live.current) return;
+      if (rewritePrompts && template) {
+        // The form stays open behind the progress dialog: no conversation starts without them.
+        setWritingStarterPrompts(true);
+        try {
+          const prompts = await suggestStarterPrompts({
+            spaceId,
+            templateId: payload.templateId,
+            systemPrompt,
+            agentName: payload.displayName,
+            agentDescription: payload.description,
+            capabilities: template.available_capabilities,
+            selectedCapabilityIds: payload.selectedCapabilityIds,
+          });
+          // A failure is not retried: the agent stays without starter prompts.
+          if (prompts && live.current)
+            await update({
+              spaceId,
+              agentInstanceId: saved.agent_instance_id,
+              updateAgentInstanceRequest: { starter_prompts: prompts },
+            })
+              .unwrap()
+              .catch(() => undefined);
+        } finally {
+          setWritingStarterPrompts(false);
+        }
+      }
       if (!live.current) return;
       // As on swift: tag invalidation alone has left the list stale after a save.
       void instances.refetch();
@@ -405,6 +454,7 @@ function SpaceAgents({ space }: { space: MySpace }) {
           onDelete={editing && offersManagement ? () => handleDelete(editing) : undefined}
         />
       )}
+      <StarterPromptsProgressDialog open={writingStarterPrompts} />
     </div>
   );
 }

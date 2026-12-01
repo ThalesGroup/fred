@@ -16,6 +16,7 @@ const form = () => ({
   description: INSTANCE.description ?? "",
   usageStatement: INSTANCE.usage_statement,
   starterPrompts: INSTANCE.starter_prompts,
+  starterPromptsAuto: INSTANCE.starter_prompts_auto,
   recommendedModel: INSTANCE.recommended_model ?? null,
   tuningValues: INSTANCE.tuning_field_values,
   selectedCapabilityIds: INSTANCE.selected_capability_ids ?? [],
@@ -57,6 +58,12 @@ describe("Weaver form fidelity", () => {
     expect(updateAgentRequest(payload, INSTANCE)).toEqual({ starter_prompts: ["Quel temps ?"] });
     expect(updateAgentRequest(payload, { ...INSTANCE, starter_prompts: ["Quel temps ?"] })).toEqual({});
     expect(createAgentRequest(payload).starter_prompts).toEqual(["Quel temps ?"]);
+  });
+  it("sends the starter prompts mode only when it changed", () => {
+    const manual = buildAgentFormSubmitPayload({ ...form(), starterPromptsAuto: false }, TEMPLATE);
+    expect(updateAgentRequest(manual, INSTANCE)).toEqual({ starter_prompts_auto: false });
+    expect(updateAgentRequest(manual, { ...INSTANCE, starter_prompts_auto: false })).toEqual({});
+    expect(createAgentRequest(manual).starter_prompts_auto).toBe(false);
   });
   it("sends an explicit empty tuning map only when the user changed tuning", () => {
     const payload = buildAgentFormSubmitPayload({ ...form(), tuningValues: {} }, TEMPLATE);

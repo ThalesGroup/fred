@@ -3,6 +3,7 @@
 
 import Button from "@shared/atoms/Button/Button.tsx";
 import Icon from "@shared/atoms/Icon/Icon.tsx";
+import Switch from "@shared/atoms/Switch/Switch.tsx";
 import TextArea from "@shared/atoms/TextArea/TextArea.tsx";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -14,7 +15,14 @@ export const MAX_STARTER_PROMPT_CHARS = 200;
 
 type StarterPromptsFieldProps = {
   value: string[];
+  /** A prompt written, edited or removed by the author; it ends the automatic mode. */
   onChange: (value: string[]) => void;
+  /** The creation assistant writes the prompts when the agent is saved. */
+  auto: boolean;
+  onAutoChange: (auto: boolean) => void;
+  /** Writes the prompts now, in manual mode; false while the system prompt is empty. */
+  canGenerate: boolean;
+  onGenerate: () => void;
   disabled?: boolean;
 };
 
@@ -25,7 +33,15 @@ type Editing = { index: number; draft: string } | null;
  * Cards are read-only until opened, one at a time. Enregistrer commits the
  * card to the form; the agent itself is still saved by the form's own button.
  */
-export function StarterPromptsField({ value, onChange, disabled }: StarterPromptsFieldProps) {
+export function StarterPromptsField({
+  value,
+  onChange,
+  auto,
+  onAutoChange,
+  canGenerate,
+  onGenerate,
+  disabled,
+}: StarterPromptsFieldProps) {
   const { t } = useTranslation();
   const [editing, setEditing] = useState<Editing>(null);
   const root = useRef<HTMLDivElement>(null);
@@ -112,6 +128,29 @@ export function StarterPromptsField({ value, onChange, disabled }: StarterPrompt
     <div className={styles.root} ref={root}>
       <div className={styles.header}>
         <span className={styles.title}>{t("rework.teams.formAgent.starterPrompts.title")}</span>
+        <span className={styles.autoToggle}>
+          <span aria-hidden="true">{t("rework.teams.formAgent.starterPrompts.auto")}</span>
+          <Switch
+            size="small"
+            aria-label={t("rework.teams.formAgent.starterPrompts.auto")}
+            checked={auto}
+            onChange={(event) => onAutoChange(event.target.checked)}
+            disabled={disabled}
+          />
+        </span>
+        <span className={styles.spacer} />
+        {!auto && (
+          <Button
+            color="primary"
+            variant="outlined"
+            size="small"
+            icon={{ category: "outlined", type: "auto_awesome" }}
+            onClick={onGenerate}
+            disabled={disabled || !canGenerate}
+          >
+            {t("rework.teams.formAgent.starterPrompts.generate")}
+          </Button>
+        )}
         <Button
           data-starter-add
           color="primary"
@@ -124,6 +163,9 @@ export function StarterPromptsField({ value, onChange, disabled }: StarterPrompt
           {t("rework.teams.formAgent.starterPrompts.add")}
         </Button>
       </div>
+      {auto && cardCount === 0 && (
+        <span className={styles.hint}>{t("rework.teams.formAgent.starterPrompts.autoHint")}</span>
+      )}
       {cardCount > 0 && (
         <ul className={styles.list}>
           {value.map((prompt, index) =>

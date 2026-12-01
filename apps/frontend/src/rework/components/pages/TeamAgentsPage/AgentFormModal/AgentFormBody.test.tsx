@@ -53,8 +53,14 @@ it("edits and reopens the same tabular folder restriction in Simple and Advanced
     role: "",
     description: "",
     usageStatement: "",
-    starterPrompts: [],
-    onStarterPromptsChange: vi.fn(),
+    starterPrompts: {
+      value: [],
+      onChange: vi.fn(),
+      auto: true,
+      onAutoChange: vi.fn(),
+      canGenerate: false,
+      onGenerate: vi.fn(),
+    },
     templates: [
       {
         template_id: "template",

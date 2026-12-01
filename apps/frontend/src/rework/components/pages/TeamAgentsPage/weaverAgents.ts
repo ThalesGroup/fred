@@ -40,6 +40,7 @@ export function createAgentRequest(payload: AgentFormPayload): CreateAgentInstan
     description: payload.description,
     usage_statement: payload.usageStatement,
     starter_prompts: payload.starterPrompts,
+    starter_prompts_auto: payload.starterPromptsAuto,
     tuning_field_values: payload.tuningFieldValues as CreateAgentInstanceRequest["tuning_field_values"],
     capability_ids: payload.selectedCapabilityIds,
     capability_config_values: payload.capabilityConfigValues,
@@ -70,6 +71,8 @@ export function updateAgentRequest(
   if (payload.usageStatement !== saved.usage_statement) request.usage_statement = payload.usageStatement;
   if (JSON.stringify(payload.starterPrompts) !== JSON.stringify(saved.starter_prompts ?? []))
     request.starter_prompts = payload.starterPrompts;
+  if (payload.starterPromptsAuto !== saved.starter_prompts_auto)
+    request.starter_prompts_auto = payload.starterPromptsAuto;
   // The form retains the saved objects until edited. Omission preserves opaque values
   // and settings the current backend cannot yet change.
   if (hasTuningChanges(payload.tuningFieldValues, saved.tuning_field_values)) {

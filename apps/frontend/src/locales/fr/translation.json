@@ -5138,7 +5138,14 @@
           "itemLabel": "Prompt de démarrage {{index}}",
           "save": "Enregistrer",
           "cancel": "Annuler",
-          "edit": "Modifier"
+          "edit": "Modifier",
+          "auto": "Création automatique",
+          "autoHint": "Ils seront créés à l'enregistrement de l'agent, à partir de son prompt système.",
+          "generate": "Générer maintenant",
+          "progress": {
+            "title": "Création des starter prompts",
+            "body": "L'assistant rédige les starter prompts de l'agent à partir de son prompt système et de ses capacités. Cela prend quelques secondes."
+          }
         }
       },
       "prompts": {

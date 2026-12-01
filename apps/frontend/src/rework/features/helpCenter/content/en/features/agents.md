@@ -49,9 +49,18 @@ In the **Prompts** section, below the instructions, you can add up to
 **3 starter prompts**: the questions people are most likely to ask this agent
 first. For example, for a weather agent: "What's the weather like today?".
 
-Click **Add**, next to the title, type the prompt (200 characters at most),
-then click **Save**. Click a starter prompt to edit or **Delete** it. Like the
-other settings, they are kept only once the agent is saved.
+**Automatic creation** is on by default: when you save the agent, the
+creation assistant writes its 3 starter prompts from its instructions and
+capabilities. A window asks you to wait a few seconds. It rewrites them when
+you change the instructions or the capabilities. Without instructions, no
+starter prompt is created.
+
+To write your own, turn **Automatic creation** off, or simply edit a starter
+prompt: automatic creation then turns itself off. Click **Add**, next to the
+title, type the prompt (200 characters at most), then click **Save**. Click a
+starter prompt to edit or **Delete** it. **Generate now** suggests 3 starter
+prompts right away, which you can then adjust. Like the other settings, they
+are kept only once the agent is saved.
 
 Starter prompts appear under the message box of a new conversation with the
 agent. Clicking one replaces the message box content with its text, so people

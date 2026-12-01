@@ -30,6 +30,10 @@ declare global {
 }
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
+vi.mock("./StarterPromptsField/starterPromptsSuggestion", () => ({
+  useSuggestStarterPrompts: () => vi.fn(),
+  StarterPromptsProgressDialog: () => null,
+}));
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key, i18n: { language: "en" } }),
 }));

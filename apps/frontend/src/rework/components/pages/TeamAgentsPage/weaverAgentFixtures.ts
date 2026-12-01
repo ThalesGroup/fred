@@ -45,6 +45,7 @@ export const INSTANCE: ManagedAgentInstanceSummary = {
   description: "Saved description",
   usage_statement: "Internal use",
   starter_prompts: [],
+  starter_prompts_auto: true,
   status: "enabled",
   tuning_field_values: { temperature: 0, prompt: "SAVED PROMPT", hidden: { retained: true } },
   selected_capability_ids: null,

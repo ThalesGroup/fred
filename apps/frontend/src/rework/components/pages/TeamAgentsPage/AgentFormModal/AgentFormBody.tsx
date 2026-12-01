@@ -20,7 +20,7 @@ import ButtonGroup from "@shared/atoms/ButtonGroup/ButtonGroup.tsx";
 import { SwitchRow } from "@shared/molecules/SwitchRow/SwitchRow";
 import Switch from "@shared/atoms/Switch/Switch.tsx";
 import { IconType } from "@shared/utils/Type.ts";
-import { useEffect, useState } from "react";
+import { type ComponentProps, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useDispatch } from "react-redux";
 import { Link } from "react-router-dom";
@@ -99,7 +99,8 @@ type AgentFormBodyProps = {
   role: string;
   description: string;
   usageStatement: string;
-  starterPrompts: string[];
+  /** The starter prompts editor, except its disabled state. */
+  starterPrompts: Omit<ComponentProps<typeof StarterPromptsField>, "disabled">;
   discoverable?: boolean;
   onDiscoverableChange?: (value: boolean) => void;
   tuningFieldValues: Record<string, unknown>;
@@ -123,7 +124,6 @@ type AgentFormBodyProps = {
   onRoleChange: (v: string) => void;
   onDescriptionChange: (v: string) => void;
   onUsageStatementChange: (v: string) => void;
-  onStarterPromptsChange: (v: string[]) => void;
   recommendedModel: ModelOfferKey | null;
   onRecommendedModelChange: (value: ModelOfferKey | null) => void;
   onTuningChange: (key: string, value: unknown) => void;
@@ -168,7 +168,6 @@ export function AgentFormBody({
   onRoleChange,
   onDescriptionChange,
   onUsageStatementChange,
-  onStarterPromptsChange,
   onTuningChange,
   onCapabilitySelectionChange,
   onCapabilitySelectionReplace,
@@ -486,7 +485,7 @@ export function AgentFormBody({
             {effectiveSection === "prompts" && (
               <>
                 {renderFieldList(promptFields)}
-                <StarterPromptsField value={starterPrompts} onChange={onStarterPromptsChange} disabled={isSubmitting} />
+                <StarterPromptsField {...starterPrompts} disabled={isSubmitting} />
               </>
             )}
             {effectiveSection === "tools" && (

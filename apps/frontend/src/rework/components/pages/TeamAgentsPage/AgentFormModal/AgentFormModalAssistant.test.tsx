@@ -29,6 +29,10 @@ const h = vi.hoisted(() => ({
   dialog: vi.fn(),
 }));
 
+vi.mock("./StarterPromptsField/starterPromptsSuggestion", () => ({
+  useSuggestStarterPrompts: () => vi.fn(),
+  StarterPromptsProgressDialog: () => null,
+}));
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key, i18n: { language: "en" } }),
 }));

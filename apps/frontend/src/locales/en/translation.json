@@ -5138,7 +5138,14 @@
           "itemLabel": "Starter prompt {{index}}",
           "save": "Save",
           "cancel": "Cancel",
-          "edit": "Edit"
+          "edit": "Edit",
+          "auto": "Automatic creation",
+          "autoHint": "They will be created when the agent is saved, from its system prompt.",
+          "generate": "Generate now",
+          "progress": {
+            "title": "Creating starter prompts",
+            "body": "The assistant is writing the agent's starter prompts from its system prompt and capabilities. This takes a few seconds."
+          }
         }
       },
       "prompts": {

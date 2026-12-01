@@ -22,7 +22,7 @@
 
 .header {
   display: flex;
-  justify-content: space-between;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--spacing-s);
 }
@@ -30,6 +30,19 @@
 .title {
   color: var(--on-surface);
   font: var(--font-title-small);
+}
+
+.autoToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-xs);
+  color: var(--on-surface-retreat);
+  font: var(--font-label-large);
+}
+
+.hint {
+  color: var(--on-surface-retreat);
+  font: var(--font-body-small);
 }
 
 .list {
@@ -102,4 +115,13 @@
 
 .spacer {
   flex: 1;
+}
+
+/* Spinner and the reason of the wait, in the progress dialog. */
+.progress {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-s);
+  color: var(--on-surface);
+  font: var(--font-body-medium);
 }
