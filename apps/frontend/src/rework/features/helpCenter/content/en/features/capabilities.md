@@ -85,38 +85,24 @@ and notes written by the team; it does not replace the document corpus.
 **An example** — a team records its naming conventions in its wiki; the agent
 in charge of writing minutes applies them without being reminded every time.
 
-### Memory
+### Agent notes
 
-**What it does** — the agent keeps short notes from one conversation to the
-next: a choice you made, a preference, a fact you confirmed to it. When it
-keeps something, it tells you, and a small **Remembered** card appears in the
-conversation. Click **Undo** on that card to remove the note right away. If
-you correct something it kept, it updates the note, and the **Memory updated**
-card lets you undo the change.
+Each agent has one Markdown notes document, limited to 4,000 characters. It
+belongs to that agent and is shared with members of its space. It stays
+separate from Wiki pages and search.
 
-**A shared memory** — the memory belongs to the agent, not to one
-conversation: every member of the space who chats with this agent benefits from
-it, and anyone can have it keep a note. So do not entrust it with anything you
-would not share with the space.
+Enable **Agent notes** in the agent’s tools to apply this document
+automatically to future exchanges. It complements the agent’s instructions;
+other agents do not receive these notes.
 
-**Where to manage it** — people who can edit the agent find its notes in the
-**Memory** tab of its settings: they can add notes, remove them, and look at
-the **History** of removed notes (who removed them, and when).
+Open **Notes** on the agent card or in its settings to read and edit the
+document, review proposals and consult its history. A member can propose a
+change; an editor publishes it. History lets an editor restore an older version.
 
-**A confirmation in one specific case** — if the agent wants to keep or change a
-note right after consulting a document or another source, it asks for your
-approval first. Accept only if the note repeats what you yourself said or
-confirmed: this keeps text the agent read from slipping into its memory without
-you knowing. This confirmation can be turned off in the capability's settings.
-
-**Its limits** — a note is at most 500 characters, and an agent keeps at most
-50 notes. The memory adds to the agent's system prompt; it does not replace it.
-If the agent says it keeps something but no **Remembered** card appears,
-nothing was kept: turn on reasoning or choose a more capable model.
-
-**An example** — "For our minutes, always use the short format." The agent
-keeps it and applies it in the following conversations, including those of
-your colleagues.
+In conversation, the agent proposes the updated document. The **Change agent
+notes** card shows a preview and the full diff before confirmation. If you are
+a member, confirmation submits the proposal to an editor; if you are an
+editor, it publishes it. Declining cannot undo an existing publication.
 
 ## Document production
 

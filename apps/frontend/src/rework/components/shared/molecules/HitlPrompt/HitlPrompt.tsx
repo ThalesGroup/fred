@@ -126,7 +126,7 @@ export function HitlPrompt({
   const hasChoiceTextRow = isAgentQuestion && payload.free_text && (payload.choices?.length ?? 0) > 0;
   const [localFreeText, setLocalFreeText] = useState("");
   // What capability renderers do with the choice, keyed by gated call.
-  const decisions = useRef(new Map<string, (choiceId: string) => Promise<boolean>>());
+  const decisions = useRef(new Map<string, (choiceId: string, preflight?: boolean) => Promise<boolean>>());
   const [deciding, setDeciding] = useState(false);
   const busy = resuming || deciding;
   const questionTabsRef = useRef<HTMLDivElement>(null);
@@ -167,7 +167,10 @@ export function HitlPrompt({
     if (busy) return;
     setDeciding(true);
     try {
-      const results = await Promise.all([...decisions.current.values()].map((decide) => decide(id)));
+      const handlers = [...decisions.current.values()];
+      const ready = await Promise.all(handlers.map((decide) => decide(id, true)));
+      if (!ready.every(Boolean)) return;
+      const results = await Promise.all(handlers.map((decide) => decide(id)));
       if (results.every(Boolean)) onAnswer(id);
     } finally {
       setDeciding(false);

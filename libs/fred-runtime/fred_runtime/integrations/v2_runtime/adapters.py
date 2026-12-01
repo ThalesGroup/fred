@@ -78,6 +78,7 @@ from fred_sdk.contracts.context import (
     ToolInvocationResult,
 )
 from fred_sdk.contracts.runtime import (
+    AGENT_NOTES_MAX_CHARS,
     AgentAssetPort,
     ChatModelFactoryPort,
     ConversationFileContent,
@@ -3073,10 +3074,11 @@ class TeamWikiAdapter(TeamWikiPort):
 
     def rebind(self, binding: BoundRuntimeContext) -> None:
         self._binding = binding
+        self._notes_cache: WikiPageContent | None = None
         self._page_cache: dict[str, dict[str, Any]] = {}
         self._page_cache_lock = asyncio.Lock()
 
-    def _base(self) -> str:
+    def _base(self, *, notes: bool = False) -> str:
         if not self._control_plane_url:
             raise TeamWikiPortError(
                 "The team wiki is unavailable: this pod has no control-plane URL "
@@ -3087,10 +3089,20 @@ class TeamWikiAdapter(TeamWikiPort):
             raise TeamWikiPortError(
                 "The team wiki is unavailable: this conversation has no bound space."
             )
-        return f"{self._control_plane_url.rstrip('/')}/spaces/{space_id}/wiki"
+        base = (
+            f"{self._control_plane_url.rstrip('/')}/spaces/{quote(space_id, safe='')}"
+        )
+        if notes:
+            instance_id = self._binding.runtime_context.agent_instance_id
+            if not instance_id:
+                raise TeamWikiPortError("Agent notes require a bound agent instance.")
+            return f"{base}/agent-instances/{quote(instance_id, safe='')}/notes"
+        return f"{base}/wiki"
 
-    async def _prepare(self, path: str) -> tuple[Any, str, dict[str, Any], bool]:
-        url = f"{self._base()}{path}"
+    async def _prepare(
+        self, path: str, *, notes: bool = False
+    ) -> tuple[Any, str, dict[str, Any], bool]:
+        url = f"{self._base(notes=notes)}{path}"
         client = self._http_client
         if client is None:
             raise TeamWikiPortError(
@@ -3133,8 +3145,9 @@ class TeamWikiAdapter(TeamWikiPort):
         *,
         idempotency_key: str | None = None,
         params: Mapping[str, str] | None = None,
+        notes: bool = False,
     ) -> Any:
-        client, url, request_kwargs, delegated = await self._prepare(path)
+        client, url, request_kwargs, delegated = await self._prepare(path, notes=notes)
         if params:
             request_kwargs["params"] = {**params, **request_kwargs["params"]}
         if json is not None:
@@ -3386,6 +3399,53 @@ class TeamWikiAdapter(TeamWikiPort):
             idempotency_key=str(uuid4()),
         )
 
+    async def read_agent_notes(self) -> WikiPageContent:
+        async with self._page_cache_lock:
+            if self._notes_cache is None:
+                payload = await self._request("GET", "", notes=True)
+                page = payload.get("page") or {}
+                content = payload["content_md"]
+                if len(content) > AGENT_NOTES_MAX_CHARS:
+                    raise TeamWikiPortError(
+                        "Published agent notes exceed the size limit."
+                    )
+                context = self._binding.runtime_context
+                self._notes_cache = WikiPageContent(
+                    slug=page.get("slug") or "",
+                    title=page.get("title") or "Agent notes",
+                    href=(
+                        f"/team/{quote(context.space_id or '', safe='')}/agents"
+                        f"?resource={quote(context.agent_instance_id or '', safe='')}"
+                        "&section=notes"
+                    ),
+                    content_md=content,
+                    revision_id=payload["revision_id"],
+                    total_chars=len(content),
+                )
+            return self._notes_cache
+
+    async def propose_agent_notes(
+        self, *, content_md: str, base_revision_id: str | None
+    ) -> WikiProposalRef:
+        try:
+            payload = await self._request(
+                "POST",
+                "",
+                {"content_md": content_md, "base_revision_id": base_revision_id},
+                notes=True,
+            )
+        except TeamWikiPortError as exc:
+            if exc.status_code == 409:
+                async with self._page_cache_lock:
+                    self._notes_cache = None
+            raise
+        return WikiProposalRef(
+            proposal_id=payload["proposal_id"],
+            title=payload.get("title") or "Agent notes",
+            slug=payload.get("slug"),
+            summary="replace this agent's notes",
+        )
+
     async def proposal_status(self, proposal_id: str) -> WikiProposalStatus:
         try:
             payload = await self._get(_wiki_route("proposal", proposal_id=proposal_id))
@@ -3399,6 +3459,8 @@ class TeamWikiAdapter(TeamWikiPort):
             # Accepted: a same-turn re-read must see it, not a cached snapshot.
             async with self._page_cache_lock:
                 self._page_cache.pop(slug or "", None)
+                if payload.get("kind") == "agent_notes":
+                    self._notes_cache = None
         return WikiProposalStatus(
             proposal_id=proposal_id, status=payload.get("status"), slug=slug
         )

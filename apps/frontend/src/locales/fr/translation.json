@@ -816,6 +816,10 @@
         "patternsPdf": "PDF des slides",
         "pdfError": "Le PDF des slides n'a pas pu être téléchargé."
       }
+    },
+    "agent_notes": {
+      "name": "Notes de l’agent",
+      "description": "Un document court propre à cet agent, appliqué à ses conversations lorsque cette capacité est active. Chaque modification proposée dans la conversation demande votre confirmation ; les propositions des membres attendent ensuite un éditeur."
     }
   },
   "chatbot": {
@@ -5542,7 +5546,9 @@
           "question": "Vérifiez le contenu et l’espace destinataire. Votre confirmation publie la proposition si vous êtes éditeur ; sinon, elle est transmise à un éditeur pour validation.",
           "confirm": "Confirmer le partage",
           "decline": "Refuser le partage"
-        }
+        },
+        "alreadyPublished": "Cette proposition a déjà été publiée. Reprenez avec Confirmer ; un refus ne peut pas annuler une publication.",
+        "closed": "Cette proposition a été retirée ou n’est plus disponible. La reprise clôt cet appel sans publier de contenu."
       },
       "newPageDialog": {
         "title": "Nouvelle page de wiki",
@@ -5586,7 +5592,8 @@
         "kind": {
           "page": "Nouvelle page",
           "edit": "Modification de page",
-          "file": "Fichier"
+          "file": "Fichier",
+          "agent_notes": "Notes de l’agent"
         },
         "refused": "Proposition refusée",
         "withdrawn": "Proposition retirée"
@@ -6828,6 +6835,24 @@
       "failed": "Impossible de créer le projet. Réessayez.",
       "avatarFailed": "Le projet est créé, mais son avatar n'a pas pu être enregistré. Vous pourrez l'ajouter dans ses paramètres.",
       "nameRequired": "Saisissez un nom de 180 caractères au plus."
+    },
+    "agentNotes": {
+      "title": "Notes",
+      "description": "Un document partagé avec les membres de l’espace, propre à {{agent}}. Il reste séparé des pages et de la recherche Wiki.",
+      "active": "Ces notes sont automatiquement appliquées aux prochains échanges avec cet agent.",
+      "inactive": "La capacité Notes de l’agent est désactivée. Un éditeur peut l’activer dans les outils de l’agent pour appliquer ce document aux prochains échanges.",
+      "empty": "Aucune note publiée.",
+      "edit": "Modifier les notes",
+      "propose": "Proposer une modification",
+      "editorHint": "Un seul document Markdown, 4 000 caractères maximum. La publication remplace la version courante ; l’historique permet de la restaurer.",
+      "memberHint": "Votre proposition sera visible par les éditeurs. Elle sera appliquée après leur publication.",
+      "audience": "Notes de {{agent}}, partagées dans {{space}}.",
+      "approval": {
+        "title": "Modifier les notes de l’agent",
+        "question": "Vérifiez les changements proposés. Votre confirmation publie les notes si vous êtes éditeur ; sinon, elle les soumet à un éditeur.",
+        "confirm": "Confirmer les notes",
+        "decline": "Refuser les notes"
+      }
     }
   },
   "runtime": {

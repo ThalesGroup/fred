@@ -816,6 +816,10 @@
         "patternsPdf": "Slides PDF",
         "pdfError": "The slides PDF could not be downloaded."
       }
+    },
+    "agent_notes": {
+      "name": "Agent notes",
+      "description": "One short document for this agent, applied in its conversations while this capability is active. Each change proposed in conversation requires your confirmation; member proposals then await an editor."
     }
   },
   "chatbot": {
@@ -5542,7 +5546,9 @@
           "question": "Review the content and destination space. Your confirmation publishes the proposal if you are an editor; otherwise, it sends it to an editor for approval.",
           "confirm": "Confirm sharing",
           "decline": "Decline sharing"
-        }
+        },
+        "alreadyPublished": "This proposal was already published. Continue with Confirm; declining cannot undo a publication.",
+        "closed": "This proposal was withdrawn or is no longer available. Continuing closes this call without publishing content."
       },
       "newPageDialog": {
         "title": "New wiki page",
@@ -5586,7 +5592,8 @@
         "kind": {
           "page": "New page",
           "edit": "Page change",
-          "file": "File"
+          "file": "File",
+          "agent_notes": "Agent notes"
         },
         "refused": "Proposal refused",
         "withdrawn": "Proposal withdrawn"
@@ -6828,6 +6835,24 @@
       "failed": "Could not create the project. Try again.",
       "avatarFailed": "The project was created, but its avatar could not be saved. You can add it from its settings.",
       "nameRequired": "Enter a name of up to 180 characters."
+    },
+    "agentNotes": {
+      "title": "Notes",
+      "description": "One document shared with space members, specific to {{agent}}. It stays separate from Wiki pages and search.",
+      "active": "These notes are automatically applied to the next exchanges with this agent.",
+      "inactive": "The Agent notes capability is off. An editor can enable it in the agent’s tools to apply this document to future exchanges.",
+      "empty": "No published notes.",
+      "edit": "Edit notes",
+      "propose": "Propose a change",
+      "editorHint": "One Markdown document, up to 4,000 characters. Publishing replaces the current version; history lets you restore it.",
+      "memberHint": "Editors will see your proposal. It will apply after they publish it.",
+      "audience": "Notes for {{agent}}, shared in {{space}}.",
+      "approval": {
+        "title": "Change agent notes",
+        "question": "Review the proposed changes. Your confirmation publishes the notes if you are an editor; otherwise it submits them to an editor.",
+        "confirm": "Confirm notes",
+        "decline": "Decline notes"
+      }
     }
   },
   "runtime": {

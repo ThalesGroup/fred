@@ -24,6 +24,7 @@ urls = { Homepage = "https://site.fredlab.dev", Repository = "https://github.com
 # Installing this package IS the registration (AGENT-CAPABILITY-RFC §4/§7).
 [project.entry-points."fred.capabilities"]
 team_wiki = "fred_capability_team_wiki.wiki.capability:TeamWikiCapability"
+agent_notes = "fred_capability_team_wiki.notes:AgentNotesCapability"
 
 [project.optional-dependencies]
 dev = [

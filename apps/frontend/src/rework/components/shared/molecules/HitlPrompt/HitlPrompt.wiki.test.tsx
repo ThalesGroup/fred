@@ -18,11 +18,11 @@ vi.mock("react-i18next", async () => {
   };
   return {
     useTranslation: () => ({
-      t: (key: string, args?: { space?: string }) => {
+      t: (key: string, args?: { space?: string; agent?: string }) => {
         const approval = copies[locale.language];
         const field = key.replace("rework.wiki.proposal.approval.", "") as keyof typeof approval;
         if (key.startsWith("rework.wiki.proposal.approval.")) return approval[field];
-        return args?.space ? `${key}: ${args.space}` : key;
+        return args?.space ? `${key}: ${args.space}${args.agent ? ` / ${args.agent}` : ""}` : key;
       },
       i18n: { language: locale.language },
     }),
@@ -34,15 +34,24 @@ vi.mock("@shared/organisms/ChatMessagesArea/ChatMessagesArea", () => ({
 }));
 vi.mock("@shared/organisms/UserTurn/UserTurn", () => ({ UserTurn: ({ text }: { text: string }) => <div>{text}</div> }));
 vi.mock("@shared/organisms/AssistantTurn/AssistantTurn", () => ({ AssistantTurn: () => null }));
-const proposalState = vi.hoisted(() => ({ data: undefined as Record<string, unknown> | undefined, read: vi.fn() }));
+const proposalState = vi.hoisted(() => ({
+  data: undefined as Record<string, unknown> | undefined,
+  read: vi.fn(),
+  refresh: vi.fn(),
+}));
 const decision = vi.hoisted(() => ({ submit: vi.fn(), withdraw: vi.fn() }));
 vi.mock("../../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
+  useGetAgentInstanceQuery: () => ({ currentData: { display_name: "Target agent" } }),
   useSubmitWikiProposalMutation: () => [(args: unknown) => ({ unwrap: () => decision.submit(args) })],
   useWithdrawWikiProposalMutation: () => [(args: unknown) => ({ unwrap: () => decision.withdraw(args) })],
   useMySpacesQuery: () => ({ currentData: [{ id: "space", kind: "team", name: "Research" }] }),
   useWikiProposalQuery: (args: unknown) => {
     proposalState.read(args);
-    return { currentData: proposalState.data, isFetching: false };
+    return {
+      currentData: proposalState.data,
+      isFetching: false,
+      refetch: () => ({ unwrap: () => proposalState.refresh(args) }),
+    };
   },
 }));
 
@@ -84,6 +93,13 @@ describe("Wiki confirmation restored from history", () => {
   beforeEach(() => {
     locale.language = "fr";
     proposalState.read.mockClear();
+    proposalState.refresh
+      .mockReset()
+      .mockImplementation(() =>
+        proposalState.data
+          ? Promise.resolve(proposalState.data)
+          : Promise.reject({ status: 503, data: { detail: "rework.wiki.proposal.unavailable" } }),
+      );
     proposalState.data = {
       kind: "page",
       status: "draft",
@@ -471,4 +487,108 @@ describe("Wiki confirmation restored from history", () => {
       act(() => root.unmount());
     }
   });
+});
+
+describe("Wiki publication and resume races", () => {
+  it.each(["published", "delete-race", "partial-batch", "withdrawn"])(
+    "reconciles %s with persistent state",
+    async (scenario) => {
+      locale.language = "fr";
+      proposalState.data = {
+        kind: "edit",
+        status: "draft",
+        title: "Notes",
+        content_md: "after",
+        current_content_md: "before",
+      };
+      const states: Record<string, string> = { "isolated-proposal": "draft", second: "draft" };
+      proposalState.refresh.mockReset().mockImplementation(({ proposalId }: { proposalId: string }) => {
+        if (scenario === "withdrawn") return Promise.reject({ status: 404 });
+        return { ...proposalState.data, status: states[proposalId] };
+      });
+      decision.submit.mockReset().mockImplementation(({ proposalId }: { proposalId: string }) => {
+        if (proposalId === "second") return Promise.reject({ status: 503 });
+        states[proposalId] = "published";
+        return { status: "published" };
+      });
+      decision.withdraw.mockReset().mockImplementation(({ proposalId }: { proposalId: string }) => {
+        states[proposalId] = "published";
+        return Promise.reject({ status: 404 });
+      });
+      const event = reconstructPendingHitl([request])!;
+      if (scenario === "partial-batch")
+        event.payload.pending_calls = [
+          ...event.payload.pending_calls!,
+          { tool_call_id: "second", tool_name: "wiki_submit_proposal", args_preview: '{"proposal_id":"second"}' },
+        ];
+      const onAnswer = vi.fn();
+      const container = document.createElement("div");
+      const root = createRoot(container);
+      const choose = (confirm: boolean) =>
+        Array.from(container.querySelectorAll("button")).find((b) =>
+          b.textContent?.includes(
+            scenario === "partial-batch"
+              ? confirm
+                ? "Exécuter"
+                : "Replanifier"
+              : confirm
+                ? "Confirmer le partage"
+                : "Refuser le partage",
+          ),
+        )!;
+      try {
+        act(() => root.render(<HitlPrompt event={event} onAnswer={onAnswer} />));
+        if (scenario === "withdrawn") {
+          await act(async () => choose(true).click());
+          expect(decision.submit).not.toHaveBeenCalled();
+          expect(onAnswer).toHaveBeenCalledWith("proceed");
+          expect(container.textContent).toContain("rework.wiki.proposal.closed");
+          return;
+        }
+        if (scenario !== "delete-race") await act(async () => choose(true).click());
+        if (scenario === "partial-batch") expect(onAnswer).not.toHaveBeenCalled();
+        onAnswer.mockClear(); // Publication may have succeeded while run resume failed.
+        await act(async () => choose(false).click());
+        expect(onAnswer).not.toHaveBeenCalled();
+        expect(container.textContent).toContain("rework.wiki.proposal.alreadyPublished");
+        if (scenario !== "delete-race") expect(decision.withdraw).not.toHaveBeenCalled();
+        decision.submit.mockResolvedValue({ status: "pending" });
+        await act(async () => choose(true).click());
+        expect(onAnswer).toHaveBeenCalledWith("proceed");
+        expect(decision.submit.mock.calls.filter(([arg]) => arg.proposalId === "isolated-proposal")).toHaveLength(
+          scenario === "delete-race" ? 0 : 1,
+        );
+      } finally {
+        act(() => root.unmount());
+      }
+    },
+  );
+});
+
+it("names the notes target rather than the contributing agent", async () => {
+  proposalState.data = {
+    kind: "agent_notes",
+    status: "draft",
+    title: "Notes",
+    content_md: "before\nafter",
+    current_content_md: "before",
+    agent_name: "Contributing agent",
+    owner_agent_instance_id: "target-instance",
+  };
+  proposalState.refresh.mockImplementation(() => proposalState.data);
+  decision.submit.mockReset().mockResolvedValue({ status: "pending" });
+  const event = reconstructPendingHitl([request])!;
+  event.payload.pending_calls = [
+    { tool_call_id: "notes", tool_name: "agent_notes_submit_proposal", args_preview: '{"proposal_id":"notes"}' },
+  ];
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  try {
+    act(() => root.render(<HitlPrompt event={event} onAnswer={vi.fn()} />));
+    expect(container.textContent).toContain("rework.agentNotes.audience: Research / Target agent");
+    expect(container.textContent).not.toContain("Contributing agent");
+    expect(container.textContent).toContain("+ after");
+  } finally {
+    act(() => root.unmount());
+  }
 });

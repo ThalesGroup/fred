@@ -38,3 +38,21 @@ export const teamWikiCapability: CapabilityUiPlugin = {
     },
   },
 };
+
+/** Notes share the Wiki proposal protocol, while keeping their own audience. */
+export const agentNotesCapability: CapabilityUiPlugin = {
+  id: "agent_notes",
+  hitlRenderers: {
+    agent_notes_submit_proposal: {
+      Component: WikiProposalReview,
+      presentation: {
+        titleKey: "rework.agentNotes.approval.title",
+        questionKey: "rework.agentNotes.approval.question",
+        choiceLabelKeys: {
+          proceed: "rework.agentNotes.approval.confirm",
+          cancel: "rework.agentNotes.approval.decline",
+        },
+      },
+    },
+  },
+};

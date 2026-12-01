@@ -25,6 +25,8 @@ use uuid::Uuid;
 pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(wiki_availability))
+        .routes(routes!(agent_notes))
+        .routes(routes!(propose_agent_notes))
         .routes(routes!(wiki_pages))
         .routes(routes!(wiki_search))
         .routes(routes!(prepare_wiki_document))
@@ -75,7 +77,7 @@ async fn person(
     if q.delegation.agent.is_some() {
         return Err(AppError::Forbidden.into());
     }
-    open(s, user, q, space, permission, mutation).await
+    access::open(s, user, q, space, permission, mutation).await
 }
 
 async fn names(
@@ -137,6 +139,50 @@ async fn name_pages(s: &AppState, pages: &mut [WikiPageSummary]) {
             .cloned();
         page.updated_by_name = authors.get(&page.updated_by).cloned();
     }
+}
+
+#[utoipa::path(get,path="/spaces/{space_id}/agent-instances/{agent_instance_id}/notes",operation_id="agent_notes",
+    params(("space_id"=Uuid,Path),("agent_instance_id"=Uuid,Path),
+        ("person"=Option<String>,Query),("run"=Option<String>,Query),("agent"=Option<String>,Query),("session_id"=Option<Uuid>,Query)),
+    responses((status=200,body=WikiPageDetail),(status=401,body=crate::error::ErrorBody),
+        (status=403,body=crate::error::ErrorBody),(status=404,body=crate::error::ErrorBody)))]
+async fn agent_notes(
+    State(s): State<AppState>,
+    RuntimeCaller(user): RuntimeCaller,
+    ApiPath((space, agent)): ApiPath<(Uuid, Uuid)>,
+    ApiQuery(q): ApiQuery<Query>,
+) -> Result<Json<WikiPageDetail>> {
+    let mut access = access::open(&s, &user, &q, space, Permission::Read, false).await?;
+    let page = access.agent_notes(agent).await?;
+    access.tx.commit().await?;
+    Ok(named_page(&s, page, q.delegation.agent.is_some()).await)
+}
+
+/// A member proposes, an editor publishes, and an agent drafts for its bound
+/// conversation. The first notes revision has a null base; text is at most 4000 characters.
+#[utoipa::path(post,path="/spaces/{space_id}/agent-instances/{agent_instance_id}/notes",operation_id="propose_agent_notes",
+    params(("space_id"=Uuid,Path),("agent_instance_id"=Uuid,Path),
+        ("person"=Option<String>,Query),("run"=Option<String>,Query),("agent"=Option<String>,Query),("session_id"=Option<Uuid>,Query)),
+    request_body=UpdateWikiContentRequest,
+    responses((status=201,body=WikiProposal),(status=401,body=crate::error::ErrorBody),
+        (status=403,body=crate::error::ErrorBody),(status=404,body=crate::error::ErrorBody),
+        (status=409,body=WikiConflict),(status=422,body=crate::error::ErrorBody)))]
+async fn propose_agent_notes(
+    State(s): State<AppState>,
+    RuntimeCaller(user): RuntimeCaller,
+    ApiPath((space, agent)): ApiPath<(Uuid, Uuid)>,
+    ApiQuery(q): ApiQuery<Query>,
+    ApiJson(body): ApiJson<UpdateWikiContentRequest>,
+) -> Result<(StatusCode, Json<WikiProposal>)> {
+    let mut access = access::open(&s, &user, &q, space, Permission::Read, true).await?;
+    if let Some(session) = q.session_id
+        && access.own_session(session).await? != agent
+    {
+        return Err(AppError::NotFound.into());
+    }
+    let outcome = access.propose_agent_notes(agent, body).await;
+    let proposal = finish(access, outcome).await?;
+    Ok((StatusCode::CREATED, Json(proposal)))
 }
 
 #[utoipa::path(post,path="/spaces/{space_id}/wiki/format",operation_id="prepare_wiki_document",
@@ -320,7 +366,14 @@ async fn write_wiki_page(
     ApiJson(body): ApiJson<UpdateWikiContentRequest>,
 ) -> Result<Json<WikiPageDetail>> {
     let mut access = open(&s, &user, &q, space, Permission::Write, true).await?;
-    if store::page(&mut access.tx, space, id).await?.page.kind == "rules" {
+    if matches!(
+        store::page(&mut access.tx, space, id)
+            .await?
+            .page
+            .kind
+            .as_str(),
+        "rules" | "agent_notes"
+    ) {
         return Err(AppError::Forbidden.into());
     }
     format::validate(&body.content_md, access.delegated)?;
@@ -384,7 +437,8 @@ async fn wiki_revisions(
     ApiPath((space, id)): ApiPath<(Uuid, Uuid)>,
     ApiQuery(q): ApiQuery<Query>,
 ) -> Result<Json<WikiRevisionList>> {
-    let mut access = open(&s, &user, &q, space, Permission::Read, false).await?;
+    let mut access = access::open(&s, &user, &q, space, Permission::Read, false).await?;
+    access.require_page(id).await?;
     let mut history = access.history(id, q.cursor.as_deref()).await?;
     access.tx.commit().await?;
     let subjects = history
@@ -406,7 +460,8 @@ async fn restore_wiki_revision(
     ApiPath((space, id, revision)): ApiPath<(Uuid, Uuid, Uuid)>,
     ApiQuery(q): ApiQuery<Query>,
 ) -> Result<Json<WikiPageDetail>> {
-    let mut access = open(&s, &user, &q, space, Permission::Write, true).await?;
+    let mut access = access::open(&s, &user, &q, space, Permission::Write, true).await?;
+    access.require_page(id).await?;
     let outcome = access.restore(id, revision, format::revision).await;
     let page = finish(access, outcome).await?;
     Ok(named_page(&s, page, false).await)
@@ -456,7 +511,7 @@ async fn wiki_proposal(
     ApiPath((space, id)): ApiPath<(Uuid, Uuid)>,
     ApiQuery(q): ApiQuery<Query>,
 ) -> Result<Json<WikiProposal>> {
-    let mut access = open(&s, &user, &q, space, Permission::Read, false).await?;
+    let mut access = access::open(&s, &user, &q, space, Permission::Read, false).await?;
     Ok(Json(access.proposal(id).await?))
 }
 
@@ -507,7 +562,7 @@ async fn withdraw_wiki_proposal(
 }
 
 #[utoipa::path(get,path="/spaces/{space_id}/wiki/proposals",operation_id="wiki_proposals",
-    params(("space_id"=Uuid,Path),("cursor"=Option<String>,Query)),
+    params(("space_id"=Uuid,Path),("cursor"=Option<String>,Query),("owner_agent_instance_id"=Option<Uuid>,Query,description="Only this agent's notes proposals; omitted selects the common Wiki")),
     responses((status=401,body=crate::error::ErrorBody),(status=403,body=crate::error::ErrorBody),(status=200,description="Pending proposals: all for an editor, otherwise the caller's",body=WikiProposalList)))]
 async fn wiki_proposals(
     State(s): State<AppState>,
@@ -516,7 +571,9 @@ async fn wiki_proposals(
     ApiQuery(q): ApiQuery<Query>,
 ) -> Result<Json<WikiProposalList>> {
     let mut access = person(&s, &user, &q, space, Permission::Read, false).await?;
-    let mut list = access.proposals(q.cursor.as_deref()).await?;
+    let mut list = access
+        .proposals(q.cursor.as_deref(), q.owner_agent_instance_id)
+        .await?;
     access.tx.commit().await?;
     let subjects = list
         .proposals

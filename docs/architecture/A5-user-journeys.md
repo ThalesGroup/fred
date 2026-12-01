@@ -20,6 +20,16 @@ file downloads use the visible revision's authenticated content route.
 exercise the generated requests, decisions, pagination and conflicts. These checks
 establish frontend integration, not deployed acceptance.
 
+Agent notes reuse these revisions and decisions, with one Markdown document per
+instance, outside the ordinary Wiki tree and search. The direct notes routes in
+the same handlers return the published revision and accept replacements against
+its revision ID. Notes changes do not update agent tuning or configuration
+revision. Deleting the instance removes its notes and history; deleting a source
+conversation removes only its unconfirmed drafts. The
+[capability contract](../../libs/capabilities/fred-capability-team-wiki/README.md)
+describes the direct context load. This is an implementation boundary; deployed
+reception of the notes journey remains separate from automated checks.
+
 ## Tool approval refusal
 
 The [conversation rule](02.3-agent-administration.md#3-work-in-a-conversation)

@@ -31,6 +31,7 @@ import { useParams } from "react-router-dom";
 import { resolveAgentSpace } from "../../../components/pages/TeamAgentsPage/weaverAgents";
 import { useMySpacesQuery } from "../../../../slices/controlPlane/controlPlaneApiEnhancements";
 import {
+  useGetAgentInstanceQuery,
   useSubmitWikiProposalMutation,
   useWikiProposalQuery,
   useWithdrawWikiProposalMutation,
@@ -75,12 +76,22 @@ export function WikiProposalReview({ call, onDecide }: CapabilityHitlRendererPro
   const memberships = useMySpacesQuery();
   const space = resolveAgentSpace(memberships.currentData, teamId);
   const spaceId = space?.id;
+  const isNotes = call.tool_name === "agent_notes_submit_proposal";
   const [open, setOpen] = useState(false);
   const proposalId = proposalIdFrom(call.args_preview);
 
-  const { currentData: proposal, isFetching } = useWikiProposalQuery(
+  const {
+    currentData: proposal,
+    isFetching,
+    refetch,
+  } = useWikiProposalQuery(
     { spaceId: spaceId ?? "", proposalId: proposalId ?? "" },
     { skip: !spaceId || !proposalId, refetchOnMountOrArgChange: true },
+  );
+  const ownerId = proposal?.owner_agent_instance_id;
+  const owner = useGetAgentInstanceQuery(
+    { spaceId: spaceId ?? "", agentInstanceId: ownerId ?? "" },
+    { skip: !isNotes || !spaceId || !ownerId },
   );
   const [submit] = useSubmitWikiProposalMutation();
   const [withdraw] = useWithdrawWikiProposalMutation();
@@ -89,28 +100,60 @@ export function WikiProposalReview({ call, onDecide }: CapabilityHitlRendererPro
 
   useEffect(() => {
     if (!onDecide) return;
-    onDecide(async (choiceId) => {
+    onDecide(async (choiceId, preflight) => {
       setFailure(null);
-      if (!spaceId || !proposalId || (choiceId === "proceed" && !proposal)) {
+      if (!spaceId || !proposalId) {
         setFailure(t("rework.wiki.proposal.unavailable"));
         return false;
       }
       try {
-        // Already submitted when an earlier resume never reached the run.
-        if (choiceId === "proceed" && status !== "pending" && status !== "published")
+        // Refresh before the batch mutates anything, and again at execution.
+        // A previous submit can have succeeded even when resuming the run failed.
+        const current = await refetch().unwrap();
+        if (choiceId === "cancel" && current.status === "published") {
+          setFailure(t("rework.wiki.proposal.alreadyPublished"));
+          return false;
+        }
+        if (isNotes && choiceId === "proceed" && (!owner.currentData || owner.isError)) {
+          setFailure(t("rework.wiki.proposal.unavailable"));
+          return false;
+        }
+        if (preflight) return true;
+        if (choiceId === "proceed" && current.status !== "pending" && current.status !== "published")
           await submit({ spaceId, proposalId }).unwrap();
         if (choiceId === "cancel") await withdraw({ spaceId, proposalId }).unwrap();
         return true;
       } catch (error) {
         const code = (error as { status?: number } | undefined)?.status;
-        // Declining a proposal that no longer exists leaves nothing to undo.
-        if (choiceId === "cancel" && code === 404) return true;
+        if (choiceId === "proceed" && code === 404) {
+          setFailure(t("rework.wiki.proposal.closed"));
+          return true; // The status-only tool closes the withdrawn call without writing.
+        }
+        if (choiceId === "cancel" && code === 404) {
+          // DELETE also returns 404 for a published proposal. Only a fresh GET
+          // that confirms absence can establish that there is nothing to withdraw.
+          try {
+            const current = await refetch().unwrap();
+            setFailure(
+              t(
+                current.status === "published"
+                  ? "rework.wiki.proposal.alreadyPublished"
+                  : "rework.wiki.proposal.unavailable",
+              ),
+            );
+            return false;
+          } catch (readError) {
+            if ((readError as { status?: number })?.status === 404) return true;
+            setFailure(errorText(readError));
+            return false;
+          }
+        }
         setFailure(code === 409 ? t("rework.wiki.proposal.outdated") : errorText(error));
         return false;
       }
     });
     return () => onDecide(undefined);
-  }, [onDecide, spaceId, proposalId, proposal, status, submit, withdraw, t]);
+  }, [onDecide, spaceId, proposalId, refetch, submit, withdraw, t, isNotes, owner.currentData, owner.isError]);
 
   // One pass, on render rather than on open: the summary line needs the
   // added/removed counts before anyone opens anything. What keeps that
@@ -122,8 +165,10 @@ export function WikiProposalReview({ call, onDecide }: CapabilityHitlRendererPro
   const stat = useMemo(() => diffStat(lines), [lines]);
 
   const { preview, metadataChanged } = useMemo(() => {
-    const before = displayParts(proposal?.current_content_md ?? "");
-    const after = displayParts(proposal?.content_md ?? "");
+    const before = isNotes
+      ? { header: "", body: proposal?.current_content_md ?? "" }
+      : displayParts(proposal?.current_content_md ?? "");
+    const after = isNotes ? { header: "", body: proposal?.content_md ?? "" } : displayParts(proposal?.content_md ?? "");
     const changes = lineDiff(before.body, after.body);
     // Each side gets its own budget, including its end: a long removal must
     // not hide the addition, especially a fact appended to a long paragraph.
@@ -146,15 +191,22 @@ export function WikiProposalReview({ call, onDecide }: CapabilityHitlRendererPro
       preview,
       metadataChanged: before.header !== after.header,
     };
-  }, [proposal]);
+  }, [proposal, isNotes]);
 
   return (
     <div className={styles.review}>
       <span className={styles.icon} aria-hidden>
-        <Icon category="outlined" type="book_2" />
+        <Icon category="outlined" type={isNotes ? "edit" : "book_2"} />
       </span>
       <div className={styles.content}>
-        {space && <span className={styles.summary}>{t("rework.wiki.proposal.audience", { space: space.name })}</span>}
+        {space && (
+          <span className={styles.summary}>
+            {t(isNotes ? "rework.agentNotes.audience" : "rework.wiki.proposal.audience", {
+              space: space.name,
+              agent: owner.currentData?.display_name ?? t("rework.wiki.proposal.unavailable"),
+            })}
+          </span>
+        )}
         <span className={styles.summary}>
           {isFetching && !proposal ? (
             <Spinner size={16} />

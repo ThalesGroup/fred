@@ -59,17 +59,19 @@ import { helpPagePath } from "@rework/features/helpCenter/content";
 import { isHelpLang } from "@rework/features/helpCenter/manifest";
 import styles from "./AgentFormBody.module.css";
 import type { StagedAssetFile } from "../../../../features/capabilities/types.ts";
+import { AgentNotes } from "./AgentNotes";
 import { BetaBadge } from "@shared/atoms/BetaBadge/BetaBadge";
 
-export type SectionKey = "general" | "prompts" | "tools" | "commitments";
+export type SectionKey = "general" | "prompts" | "tools" | "notes" | "commitments";
 
-const SECTION_ORDER: SectionKey[] = ["general", "prompts", "tools", "commitments"];
+const SECTION_ORDER: SectionKey[] = ["general", "prompts", "tools", "notes", "commitments"];
 
 const SECTION_LABEL_KEYS: Record<SectionKey, string> = {
   general: "rework.teams.formAgent.sections.general",
   prompts: "rework.teams.formAgent.sections.prompts",
   tools: "rework.teams.formAgent.sections.tools",
   commitments: "rework.teams.formAgent.sections.commitments",
+  notes: "rework.agentNotes.title",
 };
 
 const SECTION_ICONS: Record<SectionKey, { category: "outlined"; type: IconType }> = {
@@ -77,6 +79,7 @@ const SECTION_ICONS: Record<SectionKey, { category: "outlined"; type: IconType }
   prompts: { category: "outlined", type: "chat" },
   tools: { category: "outlined", type: "build" },
   commitments: { category: "outlined", type: "shield" },
+  notes: { category: "outlined", type: "edit" },
 };
 
 /**
@@ -220,6 +223,7 @@ export function AgentFormBody({
 
   const visibleSections = SECTION_ORDER.filter((s) => {
     if (s === "prompts") return promptFields.length > 0;
+    if (s === "notes") return mode === "edit" && !!teamId && !!editInstance;
     return true; // general, tools and commitments always have content
   });
 
@@ -430,6 +434,9 @@ export function AgentFormBody({
           </div>
 
           <div className={styles.sectionContent}>
+            {effectiveSection === "notes" && teamId && editInstance && (
+              <AgentNotes key={editInstance.agent_instance_id} spaceId={teamId} instance={editInstance} />
+            )}
             {effectiveSection === "general" && (
               <>
                 {discoverable !== undefined && onDiscoverableChange && (

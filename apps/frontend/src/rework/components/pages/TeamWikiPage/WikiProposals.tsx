@@ -24,12 +24,13 @@ import styles from "./WikiProposals.module.css";
 interface WikiProposalsProps {
   spaceId: string;
   canEdit: boolean;
+  ownerAgentInstanceId?: string;
   pages: readonly WikiPageSummary[];
   onClose: () => void;
 }
 
 /** Mounted per opening and space: neither cursor nor selection survives a space change. */
-export function WikiProposals({ spaceId, canEdit, pages, onClose }: WikiProposalsProps) {
+export function WikiProposals({ spaceId, canEdit, pages, onClose, ownerAgentInstanceId }: WikiProposalsProps) {
   const { t } = useTranslation();
   const { showSuccess } = useToast();
   const mounted = useRef(true);
@@ -45,7 +46,7 @@ export function WikiProposals({ spaceId, canEdit, pages, onClose }: WikiProposal
   const [conflicted, setConflicted] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const list = useWikiProposalsQuery(
-    { spaceId, cursor: cursors[cursors.length - 1] },
+    { spaceId, cursor: cursors[cursors.length - 1], ownerAgentInstanceId },
     { refetchOnMountOrArgChange: true },
   );
   const detail = useWikiProposalQuery(
@@ -174,7 +175,9 @@ export function WikiProposals({ spaceId, canEdit, pages, onClose }: WikiProposal
           proposal && (
             <>
               {metadata(proposal)}
-              <p className={styles.metadata}>{t("rework.wiki.proposals.destination", { destination })}</p>
+              {!ownerAgentInstanceId && (
+                <p className={styles.metadata}>{t("rework.wiki.proposals.destination", { destination })}</p>
+              )}
               {proposal.outdated && <p role="alert">{t("rework.wiki.proposal.outdated")}</p>}
               {!pending && <p role="status">{t("rework.wiki.proposals.noLongerPending")}</p>}
               {proposal.kind === "file" ? (
