@@ -21,7 +21,7 @@
 // choice submits or deletes the draft with their own token before the run
 // resumes; the tool then only reads what became of it.
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import Button from "@shared/atoms/Button/Button";
 import Icon from "@shared/atoms/Icon/Icon";
@@ -96,21 +96,28 @@ export function WikiProposalReview({ call, onDecide }: CapabilityHitlRendererPro
   const [submit] = useSubmitWikiProposalMutation();
   const [withdraw] = useWithdrawWikiProposalMutation();
   const [failure, setFailure] = useState<string | null>(null);
+  const [outdated, setOutdated] = useState(false);
+  const [working, setWorking] = useState(false);
+  const deciding = useRef(false);
   const status = proposal?.status;
 
-  useEffect(() => {
-    if (!onDecide) return;
-    onDecide(async (choiceId, preflight) => {
+  const decide = useCallback(
+    async (choiceId: string, preflight?: boolean) => {
+      // A local withdrawal and the batch decision must not run this call together.
+      if (deciding.current) return false;
       setFailure(null);
       if (!spaceId || !proposalId) {
         setFailure(t("rework.wiki.proposal.unavailable"));
         return false;
       }
+      deciding.current = true;
+      setWorking(true);
       try {
         // Refresh before the batch mutates anything, and again at execution.
         // A previous submit can have succeeded even when resuming the run failed.
         const current = await refetch().unwrap();
         if (choiceId === "cancel" && current.status === "published") {
+          setOutdated(false);
           setFailure(t("rework.wiki.proposal.alreadyPublished"));
           return false;
         }
@@ -121,11 +128,16 @@ export function WikiProposalReview({ call, onDecide }: CapabilityHitlRendererPro
         if (preflight) return true;
         if (choiceId === "proceed" && current.status !== "pending" && current.status !== "published")
           await submit({ spaceId, proposalId }).unwrap();
-        if (choiceId === "cancel") await withdraw({ spaceId, proposalId }).unwrap();
+        if (choiceId === "cancel") {
+          await withdraw({ spaceId, proposalId }).unwrap();
+          setFailure(t("rework.wiki.proposal.closed"));
+        }
+        setOutdated(false);
         return true;
       } catch (error) {
         const code = (error as { status?: number } | undefined)?.status;
         if (choiceId === "proceed" && code === 404) {
+          setOutdated(false);
           setFailure(t("rework.wiki.proposal.closed"));
           return true; // The status-only tool closes the withdrawn call without writing.
         }
@@ -134,6 +146,7 @@ export function WikiProposalReview({ call, onDecide }: CapabilityHitlRendererPro
           // that confirms absence can establish that there is nothing to withdraw.
           try {
             const current = await refetch().unwrap();
+            if (current.status === "published") setOutdated(false);
             setFailure(
               t(
                 current.status === "published"
@@ -143,17 +156,31 @@ export function WikiProposalReview({ call, onDecide }: CapabilityHitlRendererPro
             );
             return false;
           } catch (readError) {
-            if ((readError as { status?: number })?.status === 404) return true;
+            if ((readError as { status?: number })?.status === 404) {
+              setOutdated(false);
+              setFailure(t("rework.wiki.proposal.closed"));
+              return true;
+            }
             setFailure(errorText(readError));
             return false;
           }
         }
+        if (code === 409) setOutdated(true);
         setFailure(code === 409 ? t("rework.wiki.proposal.outdated") : errorText(error));
         return false;
+      } finally {
+        deciding.current = false;
+        setWorking(false);
       }
-    });
+    },
+    [spaceId, proposalId, refetch, submit, withdraw, t, isNotes, owner.currentData, owner.isError],
+  );
+
+  useEffect(() => {
+    if (!onDecide) return;
+    onDecide(decide);
     return () => onDecide(undefined);
-  }, [onDecide, spaceId, proposalId, refetch, submit, withdraw, t, isNotes, owner.currentData, owner.isError]);
+  }, [onDecide, decide]);
 
   // One pass, on render rather than on open: the summary line needs the
   // added/removed counts before anyone opens anything. What keeps that
@@ -238,6 +265,11 @@ export function WikiProposalReview({ call, onDecide }: CapabilityHitlRendererPro
           <span className={styles.summary} role="alert">
             {failure}
           </span>
+        )}
+        {outdated && onDecide && (
+          <Button color="primary" variant="text" size="small" disabled={working} onClick={() => void decide("cancel")}>
+            {t("rework.wiki.proposal.withdrawOutdated")}
+          </Button>
         )}
         {proposal && proposal.kind !== "file" && (
           <Button color="primary" variant="text" size="small" onClick={() => setOpen(true)}>

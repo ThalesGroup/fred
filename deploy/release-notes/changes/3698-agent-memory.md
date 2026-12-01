@@ -36,7 +36,8 @@ an editor publish it; an editor's own confirmation publishes immediately.
 Verify that a new conversation with that agent receives the published notes,
 while another agent in the same space does not. Pending and refused changes
 must not enter either agent's instructions. Check direct editing, clearing,
-history, stale-write conflicts and recovery after publication succeeds but chat
+history, stale-write conflicts (including withdrawing one conflicting proposal
+after another in the same batch was published) and recovery after publication succeeds but chat
 resume fails. Deleting the agent removes its notes and revisions. Also check the
 ordinary Wiki contribution and search journey with both capabilities selected.
 

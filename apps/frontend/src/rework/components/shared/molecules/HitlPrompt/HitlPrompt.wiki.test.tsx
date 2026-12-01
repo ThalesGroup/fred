@@ -490,6 +490,91 @@ describe("Wiki confirmation restored from history", () => {
 });
 
 describe("Wiki publication and resume races", () => {
+  it.each(["wiki_submit_proposal", "agent_notes_submit_proposal"])(
+    "recovers a partial %s batch by withdrawing only the conflicting proposal",
+    async (toolName) => {
+      locale.language = "fr";
+      proposalState.data = {
+        kind: toolName === "wiki_submit_proposal" ? "edit" : "agent_notes",
+        status: "draft",
+        title: "Notes",
+        content_md: "after",
+        current_content_md: "before",
+        owner_agent_instance_id: toolName === "agent_notes_submit_proposal" ? "target-instance" : undefined,
+      };
+      const states: Record<string, string> = { "isolated-proposal": "draft", second: "draft" };
+      proposalState.refresh.mockReset().mockImplementation(({ proposalId }: { proposalId: string }) => {
+        if (!states[proposalId]) return Promise.reject({ status: 404 });
+        return { ...proposalState.data, status: states[proposalId] };
+      });
+      // Both replacements read the same base. The first publication invalidates the second.
+      decision.submit.mockReset().mockImplementation(({ proposalId }: { proposalId: string }) => {
+        if (proposalId === "second") return Promise.reject({ status: 409 });
+        states[proposalId] = "published";
+        return { status: "published" };
+      });
+      decision.withdraw.mockReset().mockRejectedValueOnce({ status: 503 });
+      const event = reconstructPendingHitl([request])!;
+      event.payload.pending_calls = ["isolated-proposal", "second"].map((id) => ({
+        tool_call_id: id,
+        tool_name: toolName,
+        args_preview: JSON.stringify({ proposal_id: id }),
+      }));
+      const onAnswer = vi.fn();
+      const container = document.createElement("div");
+      const root = createRoot(container);
+      const button = (text: string) =>
+        Array.from(container.querySelectorAll("button")).find((b) => b.textContent?.includes(text))!;
+      try {
+        act(() => root.render(<HitlPrompt event={event} onAnswer={onAnswer} />));
+        await act(async () => button("Exécuter").click());
+        expect(states).toEqual({ "isolated-proposal": "published", second: "draft" });
+        expect(onAnswer).not.toHaveBeenCalled();
+        expect(container.textContent).toContain("rework.wiki.proposal.outdated");
+
+        // A global refusal still cannot report the published change as cancelled.
+        await act(async () => button("Replanifier").click());
+        expect(decision.withdraw).not.toHaveBeenCalled();
+        expect(onAnswer).not.toHaveBeenCalled();
+        expect(container.textContent).toContain("rework.wiki.proposal.alreadyPublished");
+
+        // A failed targeted withdrawal remains retryable and never resumes the run.
+        await act(async () => button("rework.wiki.proposal.withdrawOutdated").click());
+        expect(decision.withdraw).toHaveBeenLastCalledWith({ spaceId: "space", proposalId: "second" });
+        expect(states.second).toBe("draft");
+        expect(onAnswer).not.toHaveBeenCalled();
+
+        let finishWithdrawal!: () => void;
+        decision.withdraw.mockImplementation(
+          ({ proposalId }: { proposalId: string }) =>
+            new Promise<void>((resolve) => {
+              finishWithdrawal = () => {
+                delete states[proposalId];
+                resolve();
+              };
+            }),
+        );
+        await act(async () => button("rework.wiki.proposal.withdrawOutdated").click());
+        expect(button("rework.wiki.proposal.withdrawOutdated").disabled).toBe(true);
+        // A simultaneous batch confirmation cannot run past the pending withdrawal.
+        await act(async () => button("Exécuter").click());
+        expect(decision.submit).toHaveBeenCalledTimes(2);
+        expect(onAnswer).not.toHaveBeenCalled();
+        await act(async () => finishWithdrawal());
+        expect(states).toEqual({ "isolated-proposal": "published" });
+        expect(button("rework.wiki.proposal.withdrawOutdated")).toBeUndefined();
+        expect(container.textContent).toContain("rework.wiki.proposal.closed");
+
+        await act(async () => button("Exécuter").click());
+        expect(onAnswer).toHaveBeenCalledExactlyOnceWith("proceed");
+        expect(decision.submit).toHaveBeenCalledTimes(2);
+        expect(decision.withdraw.mock.calls.every(([args]) => args.proposalId === "second")).toBe(true);
+      } finally {
+        act(() => root.unmount());
+      }
+    },
+  );
+
   it.each(["published", "delete-race", "partial-batch", "withdrawn"])(
     "reconciles %s with persistent state",
     async (scenario) => {

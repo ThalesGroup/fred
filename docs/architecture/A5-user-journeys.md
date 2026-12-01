@@ -20,6 +20,10 @@ file downloads use the visible revision's authenticated content route.
 exercise the generated requests, decisions, pagination and conflicts. These checks
 establish frontend integration, not deployed acceptance.
 
+When a batch is partly published and another proposal conflicts, the chat card
+allows withdrawing that proposal alone before continuing. Published changes stay
+published; the resumed tool reads each proposal's outcome without writing again.
+
 Agent notes reuse these revisions and decisions, with one Markdown document per
 instance, outside the ordinary Wiki tree and search. The direct notes routes in
 the same handlers return the published revision and accept replacements against
