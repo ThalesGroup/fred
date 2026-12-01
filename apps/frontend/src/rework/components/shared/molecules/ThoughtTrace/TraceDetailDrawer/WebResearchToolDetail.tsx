@@ -20,6 +20,7 @@ import type {
   WebResearchTraceResult,
 } from "../../../../../utils/webResearchTrace";
 import { hostOf, safeHttpUrl } from "../../../../../utils/externalUrl";
+import { formatDateTime } from "../../../../../utils/formatDateTime";
 import styles from "./TraceDetailDrawer.module.css";
 import webStyles from "./WebResearchToolDetail.module.css";
 
@@ -99,6 +100,8 @@ export function WebResearchToolDetail({ kind, target, result }: WebResearchToolD
           {errorText(
             result.errorCode === "quota_exceeded" && kind === "fetchUrl" ? "quota_exceeded_fetch" : result.errorCode,
           )}
+          {result.resetsAt &&
+            ` ${t("rework.chatTrace.webResearch.quotaResets", { date: formatDateTime(result.resetsAt) })}`}
         </div>
       )}
       {result?.kind === "pages" && (
@@ -112,6 +115,8 @@ export function WebResearchToolDetail({ kind, target, result }: WebResearchToolD
                   : "rework.chatTrace.webResearch.quotaSearches",
                 result.dailyQuota,
               )}
+              {result.dailyQuota.resetsAt &&
+                ` - ${t("rework.chatTrace.webResearch.quotaResets", { date: formatDateTime(result.dailyQuota.resetsAt) })}`}
             </p>
           )}
           {result.pages.length === 0 ? (

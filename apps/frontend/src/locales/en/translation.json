@@ -135,7 +135,97 @@
     "panelLoadFailed": "This panel could not load. Reload the page.",
     "web_research": {
       "name": "Search the web",
-      "description": "Search public sources and read web pages through controlled external access."
+      "description": "Search public sources and read web pages through controlled external access.",
+      "platform": {
+        "intro": "Values come from the deployment configuration. A filled field replaces it for the whole platform; an empty field uses the deployment value. The provider key and the proxy stay in the deployment configuration.",
+        "loading": "Loading web research settings...",
+        "loadError": "Web research settings could not be loaded.",
+        "disabled": "Web research is disabled in the deployment configuration (web_research.enabled).",
+        "default": "Deployment value: {{value}}",
+        "useDefault": "Deployment value ({{value}})",
+        "none": "none",
+        "unlimited": "unlimited",
+        "save": "Save",
+        "resetAll": "Use deployment values",
+        "saved": "Web research settings saved.",
+        "saveError": "Settings not saved",
+        "groups": {
+          "search": "Search",
+          "quota": "User quotas",
+          "limits": "Limits"
+        },
+        "options": {
+          "provider": {
+            "duckduckgo": "DuckDuckGo (keyless, no SLA)",
+            "brave": "Brave Search API",
+            "fixture": "Offline fixture (tests)"
+          },
+          "safesearch": {
+            "on": "Strict",
+            "moderate": "Moderate",
+            "off": "Off"
+          },
+          "quota_period": {
+            "day": "Per day (resets at midnight UTC)",
+            "month": "Per month (resets on the 1st, UTC)"
+          }
+        },
+        "fields": {
+          "provider": {
+            "label": "Search engine"
+          },
+          "provider_url": {
+            "label": "Search engine URL",
+            "help": "HTTPS only; the provider key is sent to this address. Empty: the engine's built-in address."
+          },
+          "fixture_file": {
+            "label": "Fixture file"
+          },
+          "safesearch": {
+            "label": "Minimum safe search"
+          },
+          "max_results": {
+            "label": "Results sent to the model per search"
+          },
+          "cost_per_1000_searches": {
+            "label": "Cost per 1,000 searches (USD)",
+            "help": "Used only for the cost estimate in Analytics."
+          },
+          "quota_period": {
+            "label": "Quota period"
+          },
+          "max_searches_per_user_per_day": {
+            "label": "Searches per user and period",
+            "help": "0 = unlimited."
+          },
+          "max_fetches_per_user_per_day": {
+            "label": "Page reads per user and period",
+            "help": "0 = unlimited."
+          },
+          "activity_retention_days": {
+            "label": "Activity retention (days)",
+            "help": "At least 31 for a monthly quota."
+          },
+          "max_chars_per_page": {
+            "label": "Characters sent to the model per page"
+          },
+          "max_bytes": {
+            "label": "Maximum page size (bytes)"
+          },
+          "timeout_seconds": {
+            "label": "Request timeout (seconds)"
+          },
+          "max_concurrency": {
+            "label": "Concurrent requests"
+          },
+          "retries": {
+            "label": "Retries"
+          },
+          "purge_interval_seconds": {
+            "label": "Activity purge interval (seconds)"
+          }
+        }
+      }
     },
     "document_access": {
       "name": "Documents",
@@ -3571,8 +3661,9 @@
         "extractedText_one": "Extracted text ({{count}} character)",
         "extractedText_other": "Extracted text ({{count}} characters)",
         "truncated": "truncated",
-        "quotaSearches": "Searches left today: {{remaining}} / {{limit}}",
-        "quotaFetches": "Page reads left today: {{remaining}} / {{limit}}",
+        "quotaSearches": "Searches left: {{remaining}} / {{limit}}",
+        "quotaFetches": "Page reads left: {{remaining}} / {{limit}}",
+        "quotaResets": "Resets on {{date}}.",
         "errors": {
           "unavailable": "The site or the Internet could not be reached (network, DNS or proxy).",
           "timed_out": "The request timed out.",
@@ -3587,8 +3678,8 @@
           "busy": "Web research is busy, try again shortly.",
           "http_error": "The site returned an HTTP error (missing page or access denied).",
           "proxy_refused": "The network proxy refused this site (blocked by security policy).",
-          "quota_exceeded": "Daily web search quota reached, try again after midnight UTC.",
-          "quota_exceeded_fetch": "Daily page-read quota reached, try again after midnight UTC."
+          "quota_exceeded": "Web search quota reached.",
+          "quota_exceeded_fetch": "Page-read quota reached."
         }
       },
       "emptyQuerySuccess": "Query executed successfully: 0 rows matched the conditions.",

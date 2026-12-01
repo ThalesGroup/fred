@@ -843,6 +843,26 @@ describe("TraceDetailDrawer web research", () => {
       "quotaSearches",
     );
   });
+
+  it("tells when the quota resets, on the remaining count and on the refusal", () => {
+    const resetsAt = "2027-01-01T00:00:00+00:00";
+    const capped = webEntry(
+      "web_search",
+      { query: "python" },
+      { results: [], daily_quota: { limit: 10, remaining: 7, resets_at: resetsAt }, untrusted_content: true },
+    );
+    const refused = webEntry(
+      "web_search",
+      { query: "python" },
+      { error_code: "quota_exceeded", resets_at: resetsAt },
+      false,
+    );
+    for (const entry of [capped, refused]) {
+      expect(renderToStaticMarkup(<TraceDetailDrawer entry={entry} onClose={() => undefined} />)).toContain(
+        "rework.chatTrace.webResearch.quotaResets",
+      );
+    }
+  });
 });
 
 describe("TraceDetailDrawer SQL result limits", () => {
