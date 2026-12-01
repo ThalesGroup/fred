@@ -17,7 +17,8 @@ import { knowledgeFlowApi } from "../../../../slices/knowledgeFlow/knowledgeFlow
 import { KeyCloakService } from "../../../../security/KeycloakService";
 import { personalTeamId } from "../../../components/shared/utils/teamId";
 import type { PlatformDeps } from "../scenarios/platformScenario";
-import { FRESH, useApiDispatch } from "./api";
+import { useApiDispatch } from "./api";
+import { readOnce } from "../../../core/utils/readOnce";
 
 export function usePlatformDeps(): PlatformDeps {
   const dispatch = useApiDispatch();
@@ -27,21 +28,21 @@ export function usePlatformDeps(): PlatformDeps {
     const kf = knowledgeFlowApi.endpoints;
     return {
       controlPlaneHealth: async () => {
-        await dispatch(cp.healthzControlPlaneV1HealthzGet.initiate(undefined, FRESH)).unwrap();
-        await dispatch(cp.readyControlPlaneV1ReadyGet.initiate(undefined, FRESH)).unwrap();
+        await readOnce((o) => dispatch(cp.healthzControlPlaneV1HealthzGet.initiate(undefined, o)));
+        await readOnce((o) => dispatch(cp.readyControlPlaneV1ReadyGet.initiate(undefined, o)));
       },
       knowledgeFlowHealth: async () => {
-        await dispatch(kf.healthzKnowledgeFlowV1HealthzGet.initiate(undefined, FRESH)).unwrap();
-        await dispatch(kf.readyKnowledgeFlowV1ReadyGet.initiate(undefined, FRESH)).unwrap();
+        await readOnce((o) => dispatch(kf.healthzKnowledgeFlowV1HealthzGet.initiate(undefined, o)));
+        await readOnce((o) => dispatch(kf.readyKnowledgeFlowV1ReadyGet.initiate(undefined, o)));
       },
       platformRoles: async () => {
-        const bootstrap = await dispatch(
-          cp.getFrontendBootstrapControlPlaneV1FrontendBootstrapGet.initiate(undefined, FRESH),
-        ).unwrap();
+        const bootstrap = await readOnce((o) =>
+          dispatch(cp.getFrontendBootstrapControlPlaneV1FrontendBootstrapGet.initiate(undefined, o)),
+        );
         return bootstrap.permissions?.platform_roles ?? [];
       },
       frontendConfig: () =>
-        dispatch(cp.getFrontendConfigControlPlaneV1FrontendConfigGet.initiate(undefined, FRESH)).unwrap(),
+        readOnce((o) => dispatch(cp.getFrontendConfigControlPlaneV1FrontendConfigGet.initiate(undefined, o))),
       tokenClaims: () => KeyCloakService.GetTokenParsed() ?? null,
       // A response header is beyond what the generated client exposes; the route is public.
       serverDate: async () => {
@@ -50,30 +51,37 @@ export function usePlatformDeps(): PlatformDeps {
         return header ? new Date(header) : null;
       },
       templates: () =>
-        dispatch(
-          cp.getTeamAgentTemplatesControlPlaneV1TeamsTeamIdAgentTemplatesGet.initiate(
-            { teamId, includeNonPublic: true },
-            FRESH,
+        readOnce((o) =>
+          dispatch(
+            cp.getTeamAgentTemplatesControlPlaneV1TeamsTeamIdAgentTemplatesGet.initiate(
+              { teamId, includeNonPublic: true },
+              o,
+            ),
           ),
-        ).unwrap(),
+        ),
       modelProfiles: () =>
-        dispatch(
-          cp.getAvailableModelProfilesControlPlaneV1TeamsTeamIdRoutingPolicyAvailableModelsGet.initiate(
-            { teamId },
-            FRESH,
+        readOnce((o) =>
+          dispatch(
+            cp.getAvailableModelProfilesControlPlaneV1TeamsTeamIdRoutingPolicyAvailableModelsGet.initiate(
+              { teamId },
+              o,
+            ),
           ),
-        ).unwrap(),
+        ),
       capabilities: async () =>
-        (await dispatch(cp.getAdminCapabilitiesControlPlaneV1AdminCapabilitiesGet.initiate(undefined, FRESH)).unwrap())
-          .items ?? [],
+        (
+          await readOnce((o) =>
+            dispatch(cp.getAdminCapabilitiesControlPlaneV1AdminCapabilitiesGet.initiate(undefined, o)),
+          )
+        ).items ?? [],
       reads: [
         {
           id: "model-binding",
           title: "The platform model binding can be read",
           read: async () => {
-            const binding = await dispatch(
-              cp.getPlatformModelBindingControlPlaneV1AdminPlatformModelBindingsGet.initiate(undefined, FRESH),
-            ).unwrap();
+            const binding = await readOnce((o) =>
+              dispatch(cp.getPlatformModelBindingControlPlaneV1AdminPlatformModelBindingsGet.initiate(undefined, o)),
+            );
             return binding.binding ? "a platform binding fixes the chat model" : "no platform binding";
           },
         },
@@ -81,9 +89,11 @@ export function usePlatformDeps(): PlatformDeps {
           id: "knowledge-bases",
           title: "Knowledge base definitions can be read",
           read: async () => {
-            const list = await dispatch(
-              cp.listKnowledgeBaseDefinitionsControlPlaneV1KnowledgeBasesDefinitionsGet.initiate({ teamId }, FRESH),
-            ).unwrap();
+            const list = await readOnce((o) =>
+              dispatch(
+                cp.listKnowledgeBaseDefinitionsControlPlaneV1KnowledgeBasesDefinitionsGet.initiate({ teamId }, o),
+              ),
+            );
             return `${list.length} definition(s)`;
           },
         },
@@ -91,9 +101,9 @@ export function usePlatformDeps(): PlatformDeps {
           id: "ui-settings",
           title: "Interface settings can be read",
           read: async () => {
-            await dispatch(
-              cp.getPlatformUiSettingsControlPlaneV1AdminPlatformUiSettingsGet.initiate(undefined, FRESH),
-            ).unwrap();
+            await readOnce((o) =>
+              dispatch(cp.getPlatformUiSettingsControlPlaneV1AdminPlatformUiSettingsGet.initiate(undefined, o)),
+            );
             return "read";
           },
         },
@@ -101,9 +111,9 @@ export function usePlatformDeps(): PlatformDeps {
           id: "announcements",
           title: "Announcements can be read",
           read: async () => {
-            const list = await dispatch(
-              cp.listAnnouncementsControlPlaneV1AdminPlatformAnnouncementsGet.initiate(undefined, FRESH),
-            ).unwrap();
+            const list = await readOnce((o) =>
+              dispatch(cp.listAnnouncementsControlPlaneV1AdminPlatformAnnouncementsGet.initiate(undefined, o)),
+            );
             return `${list.length} announcement(s)`;
           },
         },
@@ -111,7 +121,9 @@ export function usePlatformDeps(): PlatformDeps {
           id: "purge-policy",
           title: "The data retention policy can be read",
           read: async () => {
-            await dispatch(cp.getPurgePolicySummaryControlPlaneV1PoliciesPurgeGet.initiate(undefined, FRESH)).unwrap();
+            await readOnce((o) =>
+              dispatch(cp.getPurgePolicySummaryControlPlaneV1PoliciesPurgeGet.initiate(undefined, o)),
+            );
             return "read";
           },
         },

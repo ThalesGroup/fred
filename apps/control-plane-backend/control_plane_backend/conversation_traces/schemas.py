@@ -62,6 +62,7 @@ class DeleteConversationTracesResult(BaseModel):
 
 class TraceExportMode(StrEnum):
     METADATA_ONLY = "metadata_only"
+    MASKED_CONTENT = "masked_content"
     SHARED_CONTENT = "shared_content"
 
 
@@ -127,7 +128,7 @@ class TraceCatalogSort(StrEnum):
     CONSENT = "consent"
 
 
-TraceOutcomeFilter = TraceOutcome | TraceFailureCategory
+TraceOutcomeFilter = TraceOutcome | TraceFailureCategory | Literal["in_progress"]
 
 
 class TraceCatalogFilters(BaseModel):
@@ -163,9 +164,11 @@ class ConversationTraceSummary(BaseModel):
     team_id: str
     team_name: str
     access: TraceContentAccess
+    has_active_consent: bool = False
     latest_started_at: datetime
     outcome: TraceOutcome
     failure_category: TraceFailureCategory | None = None
+    outcomes: list[TraceOutcomeFilter] = Field(default_factory=list)
     availability: TraceAvailability
     support_error_ref: TraceId | None = None
 

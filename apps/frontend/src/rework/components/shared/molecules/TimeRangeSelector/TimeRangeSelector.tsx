@@ -31,18 +31,28 @@ import {
 } from "./timeRange.types";
 import styles from "./TimeRangeSelector.module.scss";
 
+type FormatBoundary = (date: Date, withTime: boolean) => string;
+
 interface TimeRangeSelectorProps {
   value: TimeRange;
   onChange: (range: TimeRange) => void;
   /** Presets offered in the dropdown, in this order. */
   presetKeys?: TimePresetKey[];
+  formatBoundary?: FormatBoundary;
 }
 
 const TWO_DAYS_MS = 2 * 24 * 60 * 60 * 1000;
 const isMidnight = (d: Date) => d.getHours() === 0 && d.getMinutes() === 0;
 
 /** "Aug 17 – Sep 16", with the year only once the span leaves the current year. */
-function formatSpan(start: Date, end: Date, withTime: boolean, locale: string): string {
+function formatSpan(
+  start: Date,
+  end: Date,
+  withTime: boolean,
+  locale: string,
+  formatBoundary?: FormatBoundary,
+): string {
+  if (formatBoundary) return `${formatBoundary(start, withTime)} - ${formatBoundary(end, withTime)}`;
   const thisYear = new Date().getFullYear();
   const withYear = start.getFullYear() !== thisYear || end.getFullYear() !== thisYear;
   const options: Intl.DateTimeFormatOptions = {
@@ -54,7 +64,17 @@ function formatSpan(start: Date, end: Date, withTime: boolean, locale: string): 
   return `${start.toLocaleString(locale, options)} – ${end.toLocaleString(locale, options)}`;
 }
 
-function formatCalendarPeriod(unit: CalendarUnit, since: Date, until: Date, locale: string): string {
+function formatCalendarPeriod(
+  unit: CalendarUnit,
+  since: Date,
+  until: Date,
+  locale: string,
+  formatBoundary?: FormatBoundary,
+): string {
+  if (formatBoundary && unit === "day") return formatBoundary(since, false);
+  if (formatBoundary && unit === "month") {
+    return formatSpan(since, new Date(until.getTime() - 1), false, locale, formatBoundary);
+  }
   if (unit === "month") {
     const label = since.toLocaleDateString(locale, { month: "long", year: "numeric" });
     return label.charAt(0).toUpperCase() + label.slice(1);
@@ -69,27 +89,33 @@ function formatCalendarPeriod(unit: CalendarUnit, since: Date, until: Date, loca
     });
   }
   // A past week's `until` is the next Monday at midnight: name the Sunday it ends on.
-  return formatSpan(since, new Date(until.getTime() - 1), false, locale);
+  return formatSpan(since, new Date(until.getTime() - 1), false, locale, formatBoundary);
 }
 
 /** A preset reads as its name while current; once shifted, as the period it now covers. Times
  *  are shown only where they carry information: short windows and custom hours. */
-function formatRangeLabel(range: TimeRange, t: (k: string) => string, locale: string): string {
+function formatRangeLabel(
+  range: TimeRange,
+  t: (k: string) => string,
+  locale: string,
+  formatBoundary?: FormatBoundary,
+): string {
   const since = new Date(range.since);
   const until = new Date(range.until);
   if (!range.presetKey) {
-    return formatSpan(since, until, !(isMidnight(since) && isMidnight(until)), locale);
+    return formatSpan(since, until, !(isMidnight(since) && isMidnight(until)), locale, formatBoundary);
   }
   const { labelKey, period } = getPreset(range.presetKey);
   if (!range.offset) return t(labelKey);
-  if (period.kind === "calendar") return formatCalendarPeriod(period.unit, since, until, locale);
-  return formatSpan(since, until, period.kind === "rolling" && period.durationMs < TWO_DAYS_MS, locale);
+  if (period.kind === "calendar") return formatCalendarPeriod(period.unit, since, until, locale, formatBoundary);
+  return formatSpan(since, until, period.kind === "rolling" && period.durationMs < TWO_DAYS_MS, locale, formatBoundary);
 }
 
 export default function TimeRangeSelector({
   value,
   onChange,
   presetKeys = DEFAULT_PRESET_KEYS,
+  formatBoundary,
 }: TimeRangeSelectorProps) {
   const { t, i18n } = useTranslation();
   const [isOpen, setIsOpen] = useState(false);
@@ -130,7 +156,7 @@ export default function TimeRangeSelector({
 
   const applyCustom = (since: string, until: string) => applyAndClose({ since, until });
 
-  const label = formatRangeLabel(value, t, i18n.language);
+  const label = formatRangeLabel(value, t, i18n.language, formatBoundary);
   const selectedMonthOffset = value.presetKey === "thisMonth" ? (value.offset ?? 0) : null;
 
   return (

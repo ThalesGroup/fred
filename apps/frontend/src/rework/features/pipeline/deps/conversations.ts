@@ -17,7 +17,8 @@ import { controlPlaneApi } from "../../../../slices/controlPlane/controlPlaneOpe
 import { knowledgeFlowApi } from "../../../../slices/knowledgeFlow/knowledgeFlowOpenApi";
 import type { ConversationsDeps } from "../scenarios/conversationsScenario";
 import type { PipelineDeps } from "../types";
-import { FRESH, useApiDispatch } from "./api";
+import { useApiDispatch } from "./api";
+import { readOnce } from "../../../core/utils/readOnce";
 
 /** Extends the shared base deps, so the page keeps one set of product hooks. */
 export function useConversationsDeps(base: PipelineDeps): ConversationsDeps {
@@ -30,12 +31,14 @@ export function useConversationsDeps(base: PipelineDeps): ConversationsDeps {
       ...base,
       listSessions: async () =>
         (
-          await dispatch(cp.getTeamSessionsControlPlaneV1TeamsTeamIdSessionsGet.initiate({ teamId }, FRESH)).unwrap()
+          await readOnce((o) =>
+            dispatch(cp.getTeamSessionsControlPlaneV1TeamsTeamIdSessionsGet.initiate({ teamId }, o)),
+          )
         ).map((s) => ({ id: s.session_id, title: s.title ?? null })),
       readSession: async (sessionId) => {
-        const s = await dispatch(
-          cp.getTeamSessionControlPlaneV1TeamsTeamIdSessionsSessionIdGet.initiate({ teamId, sessionId }, FRESH),
-        ).unwrap();
+        const s = await readOnce((o) =>
+          dispatch(cp.getTeamSessionControlPlaneV1TeamsTeamIdSessionsSessionIdGet.initiate({ teamId, sessionId }, o)),
+        );
         return { title: s.title ?? null, agentId: s.agent_instance_id ?? null };
       },
       renameSession: async (sessionId, title) => {
@@ -78,12 +81,14 @@ export function useConversationsDeps(base: PipelineDeps): ConversationsDeps {
       },
       listAttachments: async (sessionId) =>
         (
-          await dispatch(
-            cp.getTeamSessionAttachmentsControlPlaneV1TeamsTeamIdSessionsSessionIdAttachmentsGet.initiate(
-              { teamId, sessionId },
-              FRESH,
+          await readOnce((o) =>
+            dispatch(
+              cp.getTeamSessionAttachmentsControlPlaneV1TeamsTeamIdSessionsSessionIdAttachmentsGet.initiate(
+                { teamId, sessionId },
+                o,
+              ),
             ),
-          ).unwrap()
+          )
         ).map((a) => a.attachment_id),
       deleteAttachment: async (sessionId, attachmentId) => {
         await dispatch(
@@ -118,9 +123,9 @@ export function useConversationsDeps(base: PipelineDeps): ConversationsDeps {
           }),
         ).unwrap(),
       inactiveCount: async () => {
-        const response = await dispatch(
-          cp.getMyInactiveSessionsControlPlaneV1MeInactiveSessionsGet.initiate({}, FRESH),
-        ).unwrap();
+        const response = await readOnce((o) =>
+          dispatch(cp.getMyInactiveSessionsControlPlaneV1MeInactiveSessionsGet.initiate({}, o)),
+        );
         return response.sessions?.length ?? 0;
       },
       sleep: (ms) => new Promise((resolve) => window.setTimeout(resolve, ms)),

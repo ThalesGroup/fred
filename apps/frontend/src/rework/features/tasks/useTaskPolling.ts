@@ -112,7 +112,7 @@ async function readBatch(
   dispatch: PollDispatch,
 ): Promise<TaskSummary[] | null> {
   const args = { scope: "user", taskId };
-  const options = { subscribe: false, forceRefetch: true };
+  const options = { forceRefetch: true };
   const request =
     backend === "control-plane"
       ? dispatch(controlPlaneApi.endpoints.listTasksControlPlaneV1TasksGet.initiate(args, options))
@@ -125,6 +125,7 @@ async function readBatch(
     return result.isSuccess ? result.data.tasks : null;
   } finally {
     clearTimeout(timer);
+    request.unsubscribe();
     loop.abort = () => {};
   }
 }

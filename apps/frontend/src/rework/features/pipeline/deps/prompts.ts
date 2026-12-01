@@ -16,7 +16,8 @@ import { useMemo } from "react";
 import { controlPlaneApi } from "../../../../slices/controlPlane/controlPlaneOpenApi";
 import type { PromptsDeps } from "../scenarios/promptsScenario";
 import type { PipelineDeps } from "../types";
-import { FRESH, useApiDispatch } from "./api";
+import { useApiDispatch } from "./api";
+import { readOnce } from "../../../core/utils/readOnce";
 
 /** Extends the shared base deps, so the page keeps one set of product hooks. */
 export function usePromptsDeps(base: PipelineDeps): PromptsDeps {
@@ -48,9 +49,9 @@ export function usePromptsDeps(base: PipelineDeps): PromptsDeps {
         ).unwrap();
       },
       readPrompt: async (promptId) => {
-        const prompt = await dispatch(
-          cp.getTeamPromptControlPlaneV1TeamsTeamIdPromptsPromptIdGet.initiate({ teamId, promptId }, FRESH),
-        ).unwrap();
+        const prompt = await readOnce((o) =>
+          dispatch(cp.getTeamPromptControlPlaneV1TeamsTeamIdPromptsPromptIdGet.initiate({ teamId, promptId }, o)),
+        );
         return { text: prompt.text, categoryId: prompt.category_id ?? null, favorite: prompt.is_favorite ?? false };
       },
       setFavorite: async (promptId, favorite) => {
@@ -60,14 +61,14 @@ export function usePromptsDeps(base: PipelineDeps): PromptsDeps {
         await dispatch(endpoint.initiate({ teamId, promptId })).unwrap();
       },
       listFavorites: async () =>
-        (await dispatch(cp.getTeamPromptsControlPlaneV1TeamsTeamIdPromptsGet.initiate({ teamId }, FRESH)).unwrap())
+        (await readOnce((o) => dispatch(cp.getTeamPromptsControlPlaneV1TeamsTeamIdPromptsGet.initiate({ teamId }, o))))
           .filter((p) => p.is_favorite)
           .map((p) => p.id),
       listCommands: async () =>
         (
-          await dispatch(
-            cp.getTeamPromptCommandsControlPlaneV1TeamsTeamIdPromptCommandsGet.initiate({ teamId }, FRESH),
-          ).unwrap()
+          await readOnce((o) =>
+            dispatch(cp.getTeamPromptCommandsControlPlaneV1TeamsTeamIdPromptCommandsGet.initiate({ teamId }, o)),
+          )
         ).map((c) => ({ promptId: c.prompt_id, command: c.command })),
       createCategory: async (name) =>
         (
@@ -89,9 +90,9 @@ export function usePromptsDeps(base: PipelineDeps): PromptsDeps {
       },
       listCategories: async () =>
         (
-          await dispatch(
-            cp.getTeamPromptCategoriesControlPlaneV1TeamsTeamIdPromptCategoriesGet.initiate({ teamId }, FRESH),
-          ).unwrap()
+          await readOnce((o) =>
+            dispatch(cp.getTeamPromptCategoriesControlPlaneV1TeamsTeamIdPromptCategoriesGet.initiate({ teamId }, o)),
+          )
         ).map((c) => ({ id: c.id, name: c.name })),
       deleteCategory: async (categoryId) => {
         await dispatch(
@@ -103,9 +104,9 @@ export function usePromptsDeps(base: PipelineDeps): PromptsDeps {
       },
       marketplaceCount: async () =>
         (
-          await dispatch(
-            cp.getMarketplacePromptsControlPlaneV1MarketplacePromptsGet.initiate(undefined, FRESH),
-          ).unwrap()
+          await readOnce((o) =>
+            dispatch(cp.getMarketplacePromptsControlPlaneV1MarketplacePromptsGet.initiate(undefined, o)),
+          )
         ).length,
     };
   }, [base, dispatch]);

@@ -17,7 +17,8 @@ import { controlPlaneApi } from "../../../../slices/controlPlane/controlPlaneOpe
 import { knowledgeFlowApi } from "../../../../slices/knowledgeFlow/knowledgeFlowOpenApi";
 import type { ObservabilityDeps } from "../scenarios/observabilityScenario";
 import { statusOf } from "../scenarios/runScope";
-import { FRESH, useApiDispatch } from "./api";
+import { useApiDispatch } from "./api";
+import { readOnce } from "../../../core/utils/readOnce";
 
 // A backend the deployment does not run answers one of these; anything else is a real failure.
 const ABSENT = new Set([404, 501, 503]);
@@ -50,9 +51,9 @@ export function useObservabilityDeps(): ObservabilityDeps {
             orAbsent(
               async () =>
                 (
-                  await dispatch(
-                    cp.handlerControlPlaneV1KpiPresetsSessionsOverTimeGet.initiate(lastDay(), FRESH),
-                  ).unwrap()
+                  await readOnce((o) =>
+                    dispatch(cp.handlerControlPlaneV1KpiPresetsSessionsOverTimeGet.initiate(lastDay(), o)),
+                  )
                 ).rows.length,
             ),
         },
@@ -63,9 +64,9 @@ export function useObservabilityDeps(): ObservabilityDeps {
             orAbsent(
               async () =>
                 (
-                  await dispatch(
-                    cp.handlerControlPlaneV1KpiPresetsAnalyticsActivityOverTimeGet.initiate(lastDay(), FRESH),
-                  ).unwrap()
+                  await readOnce((o) =>
+                    dispatch(cp.handlerControlPlaneV1KpiPresetsAnalyticsActivityOverTimeGet.initiate(lastDay(), o)),
+                  )
                 ).points.length,
             ),
         },
@@ -76,21 +77,21 @@ export function useObservabilityDeps(): ObservabilityDeps {
             orAbsent(
               async () =>
                 (
-                  await dispatch(
-                    cp.handlerControlPlaneV1KpiPresetsAnalyticsQualityCostGet.initiate(lastDay(), FRESH),
-                  ).unwrap()
+                  await readOnce((o) =>
+                    dispatch(cp.handlerControlPlaneV1KpiPresetsAnalyticsQualityCostGet.initiate(lastDay(), o)),
+                  )
                 ).models.length,
             ),
         },
       ],
       searchHealth: () =>
         orAbsent(async () => {
-          const health = (await dispatch(kf.osHealth.initiate({}, FRESH)).unwrap()) as { status?: string } | null;
+          const health = (await readOnce((o) => dispatch(kf.osHealth.initiate({}, o)))) as { status?: string } | null;
           return String(health?.status ?? "unknown");
         }),
       metricsTargets: () =>
         orAbsent(async () => {
-          const response = (await dispatch(kf.prometheusTargets.initiate({}, FRESH)).unwrap()) as PrometheusTargets;
+          const response = (await readOnce((o) => dispatch(kf.prometheusTargets.initiate({}, o)))) as PrometheusTargets;
           return (response.data?.activeTargets ?? []).map((t) => ({
             job: t.labels?.job ?? "unknown",
             up: t.health === "up",
