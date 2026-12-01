@@ -449,15 +449,6 @@ export function AgentFormBody({
             {effectiveSection === "general" && (
               <>
                 {authorship && <span className={styles.authorship}>{authorship}</span>}
-                {discoverable !== undefined && onDiscoverableChange && (
-                  <SwitchRow
-                    label={t("rework.resourceDiscovery.visible")}
-                    description={t("rework.resourceDiscovery.visibilityHint")}
-                    checked={discoverable}
-                    disabled={isSubmitting}
-                    onChange={onDiscoverableChange}
-                  />
-                )}
                 <div className={styles.fieldRow}>
                   <TextInput
                     label={t("rework.teams.formAgent.fields.name.label")}
@@ -489,6 +480,15 @@ export function AgentFormBody({
                   maxLength={500}
                   disabled={isSubmitting}
                 />
+                {discoverable !== undefined && onDiscoverableChange && (
+                  <SwitchRow
+                    label={t("rework.resourceDiscovery.visible")}
+                    description={t("rework.resourceDiscovery.visibilityHint")}
+                    checked={discoverable}
+                    disabled={isSubmitting}
+                    onChange={onDiscoverableChange}
+                  />
+                )}
                 <RecommendedModelField
                   teamId={teamId}
                   value={recommendedModel}
