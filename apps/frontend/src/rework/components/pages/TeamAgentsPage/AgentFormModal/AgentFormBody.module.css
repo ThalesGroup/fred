@@ -209,10 +209,13 @@
 .authorship {
   display: block;
   /* Same air above as the name row keeps below it (section gap + its own top margin). */
+  flex-shrink: 0;
   margin-top: var(--spacing-xs);
   border-radius: var(--radius-s);
   background: var(--surface-container);
   padding: var(--spacing-s) var(--spacing-m);
+  /* Clips the cut line only; flex-shrink 0 keeps the section's flex column from
+     squeezing the card, which overflow would otherwise allow, down into its padding. */
   overflow: hidden;
   color: var(--on-surface-retreat);
   font: var(--font-body-small);
