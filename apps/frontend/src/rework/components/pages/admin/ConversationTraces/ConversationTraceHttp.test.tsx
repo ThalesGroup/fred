@@ -12,10 +12,13 @@ import type {
   TraceHttpAttempt,
   TraceHttpEvidence,
 } from "../../../../../slices/controlPlane/controlPlaneOpenApi";
-import { ConversationTraceModelCall } from "./ConversationTraceHttp";
+import { ConversationTraceModelCall, TraceHttpAttemptEvidence } from "./ConversationTraceHttp";
+import { ConversationTraceModel } from "./ConversationTraceModel";
 
-const { httpEvidenceQuery, writeRichClipboard } = vi.hoisted(() => ({
+const { httpEvidenceQuery, maskedEvidenceQuery, modelEvidenceQuery, writeRichClipboard } = vi.hoisted(() => ({
   httpEvidenceQuery: vi.fn(),
+  maskedEvidenceQuery: vi.fn(),
+  modelEvidenceQuery: vi.fn(),
   writeRichClipboard: vi.fn(),
 }));
 
@@ -24,12 +27,16 @@ vi.mock("react-i18next", () => ({
 }));
 vi.mock("@rework/utils/clipboardUtils", () => ({ writeRichClipboard }));
 vi.mock("../../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
-  enhancedControlPlaneApi: { useGetConversationTraceHttpEvidenceQuery: httpEvidenceQuery },
+  enhancedControlPlaneApi: {
+    useGetConversationTraceHttpEvidenceQuery: httpEvidenceQuery,
+    useGetConversationTraceMaskedEvidenceQuery: maskedEvidenceQuery,
+    useGetConversationTraceModelEvidenceQuery: modelEvidenceQuery,
+  },
 }));
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
-it("copies only the selected shared provider request and keeps replay available for a partial response", async () => {
+it("copies the selected provider request in masked and shared views even when the response is partial", async () => {
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
@@ -66,6 +73,20 @@ it("copies only the selected shared provider request and keeps replay available 
   };
   const copyButton = () => host.querySelector<HTMLButtonElement>('button[aria-haspopup="listbox"]');
   const copyOptions = () => Array.from(document.querySelectorAll<HTMLElement>('[role="listbox"] [role="option"]'));
+  const formats = [
+    ["python", "API_KEY = None"],
+    ["curl", "--data-binary @-"],
+    ["powershell", "curl.exe"],
+  ];
+  async function copyReplay(format: string, expected: string) {
+    act(() => copyButton()!.click());
+    expect(copyOptions()).toHaveLength(3);
+    const option = copyOptions().find((item) => item.textContent?.endsWith("replay." + format))!;
+    await act(async () => option.click());
+    expect(copyOptions()).toHaveLength(0);
+    expect(writeRichClipboard).toHaveBeenLastCalledWith("", expect.stringContaining(expected));
+    return writeRichClipboard.mock.lastCall?.[1];
+  }
   const render = (cutoffRank: number) =>
     act(async () =>
       root.render(
@@ -83,10 +104,111 @@ it("copies only the selected shared provider request and keeps replay available 
     );
 
   httpEvidenceQuery.mockReturnValue({ currentData: exchange });
+  const maskedRequest = {
+    model: "fixture",
+    messages: [{ role: "user", content: "<redacted>" }],
+    tools: [
+      { type: "function", function: { name: "<redacted>" } },
+      { type: "function", function: { name: "<redacted>" } },
+      { type: "function", function: { name: "masked_tool_1" } },
+    ],
+  };
+  const maskedData = {
+    http_endpoint: { method: exchange.method, target: exchange.target, bearer_replay: true },
+    documents: {
+      request: {
+        data: maskedRequest,
+        annotations: [
+          { parent: ["messages", 0], position: 1, key: "new_field", value_type: "object" },
+          { parent: ["tools", 0, "function"], position: 1, key: "parameters", value_type: "object" },
+        ],
+      },
+      response: { data: { error: "separate response evidence" } },
+    },
+  };
+  maskedEvidenceQuery.mockReturnValue({ currentData: maskedData });
   writeRichClipboard.mockResolvedValue(true);
   try {
     await render(1);
     expect(httpEvidenceQuery).toHaveBeenLastCalledWith(skipToken, expect.anything());
+    expect(copyButton()?.textContent).toContain("replay.copyAs");
+    expect(host.textContent).toContain("replay.maskedValues");
+    expect(host.textContent).toContain(exchange.target);
+    expect(maskedEvidenceQuery).toHaveBeenLastCalledWith(
+      { sessionId: "session", exchangeId: "exchange", ref: attempt.ref, kind: "http" },
+      expect.anything(),
+    );
+    expect(host.textContent).toContain("masking.field");
+    const toggle = host.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+    expect(toggle.checked).toBe(true);
+    const copy = host.querySelector<HTMLButtonElement>('button[aria-label="common.copyCode"]')!;
+    await act(async () => copy.click());
+    expect(JSON.parse(writeRichClipboard.mock.lastCall?.[1])).toEqual(maskedRequest);
+    for (const [format, expected] of formats) {
+      const snippet = await copyReplay(format, expected);
+      expect(snippet).toContain("<redacted>");
+      expect(snippet).not.toContain("new_field");
+      expect(snippet).not.toContain("separate response evidence");
+      expect(snippet).toContain(exchange.target);
+      expect(snippet).toContain("fixture");
+      expect(snippet?.match(/parameters/g)).toHaveLength(1);
+      expect(snippet).toContain("properties");
+      for (const name of ["masked_tool_1", "masked_tool_2", "masked_tool_3"]) {
+        expect(snippet?.match(new RegExp(name, "g"))).toHaveLength(1);
+      }
+      expect(snippet).not.toContain("never-copy-this");
+    }
+    await act(async () => toggle.click());
+    expect(host.textContent).not.toContain("masking.field");
+
+    maskedEvidenceQuery.mockReturnValue({
+      currentData: { ...maskedData, http_endpoint: { ...maskedData.http_endpoint, bearer_replay: false } },
+      isFetching: true,
+    });
+    await render(1);
+    expect(host.textContent).toContain(exchange.target);
+    expect(host.textContent).toContain("replay.maskedAuthentication");
+    expect(host.querySelector('input[type="checkbox"]')).toBe(toggle);
+    for (const [format] of formats) {
+      const snippet = await copyReplay(format, exchange.target);
+      if (format === "python") {
+        expect(snippet).toContain('with_name(".env")');
+        expect(snippet).toContain("AUTH_HEADER = None");
+        expect(snippet).toContain('AUTH_PREFIX = ""');
+        expect(snippet).toContain("API_KEY_ENV = None");
+        expect(snippet).toContain("if AUTH_HEADER:");
+      } else {
+        expect(snippet).not.toContain("OPENAI_API_KEY");
+        expect(snippet).not.toContain("Authorization: Bearer");
+      }
+    }
+
+    const apimAuth = {
+      scheme: "azure_apim",
+      subscription_header: "TrustNest-Apim-Subscription-Key",
+      requires_bearer: true,
+    } as const;
+    maskedEvidenceQuery.mockReturnValue({
+      currentData: {
+        ...maskedData,
+        http_endpoint: { ...maskedData.http_endpoint, bearer_replay: false, replay_auth: apimAuth, path_masked: true },
+      },
+    });
+    await render(1);
+    expect(host.textContent).toContain("replay.apimSetup");
+    expect(host.textContent).toContain("replay.urlSetup");
+    const apimPython = await copyReplay("python", 'AUTH_HEADER = "TrustNest-Apim-Subscription-Key"');
+    expect(apimPython).toContain('API_KEY_ENV = "AZURE_APIM_SUBSCRIPTION_KEY"');
+    expect(apimPython).toContain('urlsplit(require_env("FRED_REPLAY_URL"))');
+    expect(apimPython).toContain('read_env("AZURE_APIM_BEARER_TOKEN") or entra_access_token()');
+    const apimCurl = await copyReplay("curl", "TrustNest-Apim-Subscription-Key:");
+    expect(apimCurl).toContain("AZURE_APIM_BEARER_TOKEN");
+    expect(apimCurl).toContain("FRED_REPLAY_URL");
+    expect(apimCurl).toContain(exchange.target);
+
+    await act(async () =>
+      root.render(<TraceHttpAttemptEvidence sessionId="session" turn={turn} attempt={attempt} cutoffRank={1} />),
+    );
     expect(copyButton()).toBeNull();
 
     await render(2);
@@ -95,19 +217,13 @@ it("copies only the selected shared provider request and keeps replay available 
       expect.anything(),
     );
     expect(copyButton()?.textContent).toContain("replay.copyAs");
+    const firstSharedCopy = copyButton();
+    httpEvidenceQuery.mockReturnValue({ currentData: exchange, isFetching: true });
+    await render(2);
+    expect(copyButton()).toBe(firstSharedCopy);
     expect(copyOptions()).toHaveLength(0);
-    for (const [format, expected] of [
-      ["python", "API_KEY = None"],
-      ["curl", "--data-binary @-"],
-      ["powershell", "curl.exe"],
-    ]) {
-      act(() => copyButton()!.click());
-      expect(copyOptions()).toHaveLength(3);
-      const option = copyOptions().find((item) => item.textContent?.endsWith("replay." + format))!;
-      await act(async () => option.click());
-      expect(copyOptions()).toHaveLength(0);
-      expect(writeRichClipboard).toHaveBeenLastCalledWith("", expect.stringContaining(expected));
-      const snippet = writeRichClipboard.mock.lastCall?.[1];
+    for (const [format, expected] of formats) {
+      const snippet = await copyReplay(format, expected);
       expect(snippet).toContain(exchange.target);
       expect(snippet).toContain("fixture");
       expect(snippet).not.toContain("never-copy-this");
@@ -127,7 +243,38 @@ it("copies only the selected shared provider request and keeps replay available 
     expect(host.querySelector('[role="alert"][data-severity="error"]')?.textContent).toContain("replay.copyFailed");
     expect(document.activeElement).toBe(copyButton());
 
-    httpEvidenceQuery.mockReturnValue({ currentData: { ...exchange, bearer_replay: false } });
+    httpEvidenceQuery.mockReturnValue({
+      currentData: {
+        ...exchange,
+        bearer_replay: false,
+        replay_auth: { scheme: "azure_apim", subscription_header: "Ocp-Apim-Subscription-Key" },
+      },
+    });
+    await render(2);
+    const apimKeyOnly = await copyReplay("python", 'AUTH_HEADER = "Ocp-Apim-Subscription-Key"');
+    expect(apimKeyOnly).toContain('API_KEY_ENV = "AZURE_APIM_SUBSCRIPTION_KEY"');
+    expect(apimKeyOnly).not.toContain("entra_access_token");
+
+    httpEvidenceQuery.mockReturnValue({
+      currentData: {
+        ...exchange,
+        bearer_replay: false,
+        request_headers: { ...exchange.request_headers, "ocp-apim-subscription-key": "captured-apim-key" },
+      },
+    });
+    await render(2);
+    expect(host.textContent).toContain("replay.manualSetup");
+    for (const [format] of formats) {
+      const snippet = await copyReplay(format, exchange.target);
+      expect(snippet).toContain("fixture");
+      expect(snippet).not.toContain("captured-apim-key");
+      expect(snippet).not.toContain("never-copy-this");
+      expect(snippet).not.toContain("Authorization: Bearer");
+    }
+
+    httpEvidenceQuery.mockReturnValue({
+      currentData: { ...exchange, request_headers: { "content-encoding": "gzip" } },
+    });
     await render(2);
     expect(copyButton()).toBeNull();
     expect(host.textContent).toContain("replay.unsupported");
@@ -187,6 +334,69 @@ it("copies only the selected shared provider request and keeps replay available 
     expect(responseButton("downloadPage")?.disabled).toBe(false);
   } finally {
     await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+it("colors masked LangChain input messages and initially folds their tool definitions", async () => {
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  const model = {
+    ref: "2".repeat(32),
+    call_id: "call",
+    model: "fixture",
+    observed_through_rank: 2,
+    completeness: "complete",
+  } as const;
+  modelEvidenceQuery.mockReturnValue({});
+  maskedEvidenceQuery.mockReturnValue({
+    currentData: {
+      documents: {
+        model: {
+          data: {
+            input: {
+              tools: [{ name: "<redacted>" }],
+              messages: [{ role: "user" }, { role: "assistant" }],
+            },
+          },
+          annotations: [{ parent: ["input", "messages", 0], position: 1, key: "args", value_type: "object" }],
+        },
+      },
+    },
+  });
+  try {
+    await act(async () =>
+      root.render(
+        <ConversationTraceModel
+          sessionId="session"
+          turn={{
+            exchange_id: "exchange",
+            turn_number: 1,
+            started_at: "2026-11-19T12:00:00Z",
+            duration_ms: 1,
+            outcome: "failed",
+            availability: "captured",
+            call_ids: [model.call_id],
+            trace_id: null,
+            span_id: null,
+            access: "masked",
+          }}
+          model={model}
+        />,
+      ),
+    );
+    expect(modelEvidenceQuery).toHaveBeenLastCalledWith(skipToken, expect.anything());
+    expect(host.querySelector(".cm-foldPlaceholder")).toBeTruthy();
+    expect(host.querySelector(".cm-content")?.textContent).not.toContain("<redacted>");
+    expect([...host.querySelectorAll(".trace-message-even")].map((line) => line.textContent).join(" ")).toContain(
+      '"user"',
+    );
+    expect([...host.querySelectorAll(".trace-message-odd")].map((line) => line.textContent).join(" ")).toContain(
+      '"assistant"',
+    );
+    expect(host.querySelector(".cm-content")?.textContent).toContain("masking.field");
+  } finally {
+    act(() => root.unmount());
     host.remove();
   }
 });

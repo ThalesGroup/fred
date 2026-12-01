@@ -826,22 +826,96 @@
   margin: 0;
 }
 
-.traceJson {
+.traceViewer {
+  contain: inline-size;
   border: 1px solid var(--outline-muted);
   border-radius: var(--radius-s);
   min-width: 0;
   overflow: hidden;
 }
 
-.jsonToolbar {
+.traceViewerToolbar {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
+  gap: var(--spacing-xs);
   border-bottom: 1px solid var(--outline-muted);
   background: var(--surface-container);
   padding: var(--spacing-3xs) var(--spacing-xs);
   color: var(--on-surface);
   font: var(--font-label-medium);
+}
+
+.traceViewerActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-xs);
+  margin-inline-start: auto;
+}
+
+.traceText {
+  margin: 0;
+  background: var(--surface-container-low);
+  padding: var(--spacing-s);
+  max-height: var(--trace-code-max-height, 32lh);
+  overflow: auto;
+  color: var(--on-surface);
+  font-size: 0.8125rem;
+  line-height: 1.6;
+  font-family: var(--font-family-mono);
+  user-select: text;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.traceFullscreen {
+  --trace-code-max-height: none;
+
+  position: fixed;
+  margin: 0;
+  inset: 0;
+  border: 0;
+  background: var(--surface-container-low);
+  padding: 0;
+  inline-size: 100%;
+  max-inline-size: none;
+  block-size: 100%;
+  max-block-size: none;
+  color: var(--on-surface);
+}
+
+.traceFullscreen .traceViewer {
+  display: flex;
+  flex-direction: column;
+  border: 0;
+  border-radius: 0;
+  block-size: 100%;
+}
+
+.traceFullscreen > *,
+.traceFullscreen .traceViewerBody > *,
+.traceFullscreen .traceViewerBody :global(.cm-editor) {
+  box-sizing: border-box;
+  block-size: 100%;
+}
+
+.traceFullscreen .traceViewerBody {
+  flex: 1;
+  min-height: 0;
+}
+
+.annotationToggle {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-3xs);
+}
+
+.jsonAnnotation {
+  color: var(--on-surface-retreat);
+  font: inherit;
+  user-select: none;
 }
 
 .masked {
@@ -1179,24 +1253,55 @@ button.frameRow {
 
 .exportOptions {
   display: grid;
-  gap: var(--spacing-xs);
-  margin: 0;
-  border: 0;
-  padding: 0;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: var(--spacing-m);
 }
 
-.exportOptions label {
-  display: flex;
-  align-items: baseline;
-  gap: var(--spacing-xs);
+.exportOption {
+  display: grid;
+  align-content: start;
+  gap: var(--spacing-2xs);
+  cursor: pointer;
+  border: 1px solid var(--outline);
+  border-radius: var(--radius-s);
+  background: var(--surface-main);
+  padding: var(--spacing-m);
+  min-width: 0;
+  color: var(--on-surface);
+  text-align: start;
+  overflow-wrap: anywhere;
 }
 
-.exportOptions input {
-  accent-color: var(--primary);
+.exportOption:hover:not(:disabled) {
+  border-color: var(--primary);
+  background: var(--surface-container-high);
+  color: var(--on-surface);
 }
 
-.exportOptions label span {
+.exportOption:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.exportOption:disabled {
+  cursor: default;
+  border-color: var(--outline-muted);
+  background: var(--surface-container-low);
+  color: var(--on-surface-retreat);
+}
+
+.exportOptionIcon {
+  font-size: 1.5rem;
+}
+
+.exportOptionLabel {
+  font: var(--font-title-small);
+}
+
+.exportOptionReason {
   display: block;
+  margin-top: var(--spacing-2xs);
+  font: var(--font-label-medium);
 }
 
 .history {
@@ -1218,13 +1323,8 @@ button.frameRow {
   cursor: pointer;
 }
 
-.historyMessages pre,
-.historyText {
-  max-height: 32lh;
-  overflow: auto;
-  user-select: text;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
+.historyMessages .traceViewer {
+  margin-block-start: var(--spacing-xs);
 }
 
 .historyPaging {
@@ -1292,11 +1392,6 @@ button.frameRow {
   display: flex;
   flex-wrap: wrap;
   gap: var(--spacing-3xs);
-}
-
-.rawBody pre {
-  max-height: var(--trace-code-max-height, 32lh);
-  overflow: auto;
 }
 
 .sseStats > details[open] {

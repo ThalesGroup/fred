@@ -5564,9 +5564,21 @@ bytes are visible as gaps. A decoded provider body keeps the original response
 headers and labels its stored representation explicitly. Older, uncompressed
 payloads become unavailable and follow normal diagnostic retention.
 
-The protected per-attempt response can include a bearer replay indicator
-based on the captured request's authentication and transport headers.
-Credentials are excluded from the evidence.
+The per-attempt response reports the captured replay authentication scheme
+when it is known: bearer or Azure APIM subscription key. For Azure APIM it
+identifies the recognized subscription header and whether the request also
+carried a bearer token. Credentials are excluded from the evidence.
+Older artifacts can use their legacy bearer replay indicator; other older
+artifacts need manual configuration. When capture omits URL credentials, a
+query string, or part of the target, the script requires a complete replay URL.
+
+The masked provider HTTP response can include `http_endpoint` with the
+captured method and provider origin. The response retains known provider paths
+and omits user information, query strings, fragments, and custom paths. It
+includes the same replay authentication metadata. The projected
+request preserves the model when it matches the recorded model identifier.
+Tool endpoints, headers, and arbitrary payload values remain protected by the
+existing projection.
 
 The turn summary and ZIP manifest expose the bounded root checkpoint status
 observed during the exchange. Existing captures and history-only evidence
@@ -5712,8 +5724,10 @@ Trace operators post selected conversation IDs and a mode to
 `manifest.json` with safe conversation and per-turn metadata. History,
 HTTP, SSE, model, and tool evidence report availability and list their
 files when included. Conversation-level `history_status` reports whether the
-runtime could enumerate its history. The metadata-only mode omits titles and all payloads.
-Both modes exclude restricted consent source notes.
+runtime could enumerate its history. The operator dialog offers Masked export
+and Full export as direct actions. Full export is disabled for a single
+conversation without access to shared content. The metadata-only API mode omits
+titles and all payloads. All modes exclude restricted consent source notes.
 The download filename includes a UTC export timestamp and includes the
 conversation identifier for a single-conversation archive.
 
@@ -5722,8 +5736,10 @@ body can list parts with their logical byte offsets and decoded representation.
 A provider SSE lane points to the HTTP response artifact for original bytes.
 Its frame pages contain the corresponding offsets and arrival timestamps.
 
-The shared-content mode follows each conversation's current grant and each
-artifact's observed rank. It uses the authenticated Runtime read paths.
+Masked export includes projected evidence where available. Full export uses the
+shared-content mode, which follows each conversation's current grant and each
+artifact's observed rank. It includes masked evidence outside that coverage.
+Both use the authenticated Runtime read paths.
 Control Plane rechecks the credential, operator permission, active grants,
 and indexed capture identities at delivery. If access or the selected
 captures change during assembly, the endpoint returns 409. The archive is

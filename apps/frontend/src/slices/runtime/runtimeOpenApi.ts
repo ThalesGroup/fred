@@ -278,6 +278,17 @@ const injectedRtkApi = api.injectEndpoints({
         },
       }),
     }),
+    getTraceMaskedEvidence: build.query<GetTraceMaskedEvidenceApiResponse, GetTraceMaskedEvidenceApiArg>({
+      query: (queryArg) => ({
+        url: `/pod/v1/agents/sessions/${queryArg.sessionId}/trace-masked/${queryArg.exchangeId}/${queryArg.kind}`,
+        params: {
+          ref: queryArg.ref,
+          index: queryArg.index,
+          after_rank: queryArg.afterRank,
+          batch: queryArg.batch,
+        },
+      }),
+    }),
     getTraceModelEvidence: build.query<GetTraceModelEvidenceApiResponse, GetTraceModelEvidenceApiArg>({
       query: (queryArg) => ({
         url: `/pod/v1/agents/sessions/${queryArg.sessionId}/trace-model/${queryArg.exchangeId}/${queryArg.ref}`,
@@ -582,6 +593,16 @@ export type GetTraceHttpEvidenceApiArg = {
   ref: string;
   requestOffset?: number;
   responseOffset?: number;
+};
+export type GetTraceMaskedEvidenceApiResponse = /** status 200 Successful Response */ TraceMaskedEvidence;
+export type GetTraceMaskedEvidenceApiArg = {
+  sessionId: string;
+  exchangeId: string;
+  kind: TraceMaskedKind;
+  ref?: string | null;
+  index?: number;
+  afterRank?: number;
+  batch?: boolean;
 };
 export type GetTraceModelEvidenceApiResponse = /** status 200 Successful Response */ TraceModelEvidence;
 export type GetTraceModelEvidenceApiArg = {
@@ -1604,6 +1625,11 @@ export type TraceHistoryTranscript = {
   messages: ChatMessage[];
   next_rank?: number | null;
 };
+export type TraceHttpReplayAuth = {
+  requires_bearer?: boolean;
+  scheme: "bearer" | "azure_apim" | "unknown";
+  subscription_header?: ("Ocp-Apim-Subscription-Key" | "TrustNest-Apim-Subscription-Key") | null;
+};
 export type TraceHttpBody = {
   complete: boolean;
   data: string;
@@ -1616,6 +1642,8 @@ export type TraceHttpBody = {
 export type TraceHttpEvidence = {
   bearer_replay?: boolean | null;
   method: string;
+  replay_auth?: TraceHttpReplayAuth | null;
+  replay_requires_url?: boolean;
   request_body?: TraceHttpBody | null;
   request_headers: {
     [key: string]: string;
@@ -1627,6 +1655,35 @@ export type TraceHttpEvidence = {
   target: string;
   version?: 1;
 };
+export type TraceMaskedField = {
+  invalid_json?: boolean | null;
+  key: string;
+  parent: (string | number)[];
+  position: number;
+  value_type: "object" | "array" | "string" | "boolean" | "number" | "null";
+};
+export type JsonValue = any;
+export type TraceMaskedDocument = {
+  annotations?: TraceMaskedField[];
+  data: JsonValue;
+  unavailable?: boolean;
+};
+export type TraceMaskedHttpEndpoint = {
+  bearer_replay?: boolean;
+  method: string;
+  path_masked?: boolean;
+  replay_auth?: TraceHttpReplayAuth | null;
+  replay_requires_url?: boolean;
+  target: string;
+};
+export type TraceMaskedEvidence = {
+  documents: {
+    [key: string]: TraceMaskedDocument;
+  };
+  http_endpoint?: TraceMaskedHttpEndpoint | null;
+  next_rank?: number | null;
+};
+export type TraceMaskedKind = "http" | "model" | "sse" | "sse-headers" | "tool" | "history";
 export type TraceModelSnapshot = {
   messages: {
     [key: string]: any;
@@ -1989,6 +2046,8 @@ export const {
   useLazyGetTraceHistoryTranscriptQuery,
   useGetTraceHttpEvidenceQuery,
   useLazyGetTraceHttpEvidenceQuery,
+  useGetTraceMaskedEvidenceQuery,
+  useLazyGetTraceMaskedEvidenceQuery,
   useGetTraceModelEvidenceQuery,
   useLazyGetTraceModelEvidenceQuery,
   useGetTraceSseFramePageQuery,

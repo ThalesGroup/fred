@@ -6295,6 +6295,9 @@ above three groups for the owner, team, and agent. The owner and team show
 their pictures when available. The agent uses the same icon convention as
 the agent card and shows its role, one-line description, and template key.
 The full description appears on hover or keyboard focus.
+When the inspector regains focus, it refreshes the current evidence in the
+background. Loaded views stay mounted while requests complete. If the refresh
+removes access, the affected content is hidden or masked.
 Operators can copy each identifier or the link to the owner's chat.
 The chat link follows ordinary owner access and is available while the
 conversation is still in the owner's history. Long metadata values stay on
@@ -6354,16 +6357,38 @@ offers a download of the recorded bytes and explains why the preview is
 unavailable. The HTTP
 request and LangChain invocation initially fold the top-level tools and
 use alternating blue and amber tints for message objects.
+Text and JSON evidence blocks have a fullscreen control beside Copy. The
+same viewer stays mounted and keeps its folds. Escape returns to the inspector.
 
 The provider request panel's **Copy as** menu offers Python, curl, and curl
-for PowerShell for complete OpenAI-compatible JSON POST requests available
-on one page. A toast reports the clipboard result. The snippet uses the selected attempt's
-captured method, URL and body, and prints the HTTP status and response body.
-Python reads `OPENAI_API_KEY` from a `.env` file next to the script when its
-`API_KEY` override is unset. The curl versions read `OPENAI_API_KEY` from the
-shell environment. The copy actions use the same consent as the request panel.
-Replay requires standard headers. Requests with custom routing headers or
-query strings remain available for inspection.
+for PowerShell when the complete UTF-8 request body fits on one page. A toast
+reports the clipboard result. The snippet uses the selected method, URL, and
+body, and prints the HTTP status and response body. For Python, put the replay
+settings in a `.env` file in the same directory as the script:
+
+- Bearer replay uses `OPENAI_API_KEY`.
+- Azure APIM replay uses `AZURE_APIM_SUBSCRIPTION_KEY`. If the captured request
+  also used bearer authentication, Python uses `AZURE_APIM_BEARER_TOKEN` if
+  present. Otherwise it requests an Entra token using `AZURE_AD_TENANT_ID`,
+  `AZURE_AD_CLIENT_ID`, `AZURE_AD_CLIENT_SECRET`, and `AZURE_AD_CLIENT_SCOPE`.
+  The curl versions use shell variables and require a pre-acquired
+  `AZURE_APIM_BEARER_TOKEN` for this case.
+- When the URL is incomplete, use `FRED_REPLAY_URL` for the full endpoint,
+  including any required gateway path and query parameters. In Python,
+  `{model}` in the path is replaced with the request's model identifier so
+  a single deployment URL template can be reused across captures.
+- For an unknown scheme, set `AUTH_HEADER` and `API_KEY_ENV` to select the
+  header and named key, or set `API_KEY` directly after setting the header.
+
+Captured credentials are excluded. Existing captures can use their legacy
+bearer flag; APIM detection applies to new captures.
+The masked request panel offers the same formats using projected JSON and the
+model when it matches the recorded metadata. Snippets include the provider
+origin and any retained path. Operators replace required masked values.
+For Chat Completions replay, Copy as assigns distinct placeholder names to
+masked function tools and substitutes empty schemas for masked
+`tools[*].function.parameters`. The JSON viewer and its Copy button still
+show the original masked projection.
 
 The SSE tab opens at the selected provider attempt's start and end on the
 turn clock. It shows that attempt's provider events and outgoing events within
@@ -6378,15 +6403,15 @@ Left and right arrows select along the current lane. Up and down select
 across both lanes in list order. The inspector loads authorized event indexes
 for both lanes and merges them in the event list by time. Zoom filters the
 markers and list together. Selecting an authorized event loads its original
-frame. Masked markers and list rows show time and type and are non-interactive.
-An authorized reader can
-expand a lane's header timing to inspect the captured header values, or view
-or download a selected original frame. An early provider rejection can expose
+frame. Masked markers and rows show time and type. Selecting one opens its
+masked projection when available. The masked header section can show a
+recognized content type. With consent, readers can expand a lane's header
+timing to inspect captured header values or download a selected original frame. An early provider rejection can expose
 headers before any frame arrives.
 
 The LangChain tab shows the messages and tools handed to the model, the
 parsed or partial response, and any matching saved tool results in foldable
-JSON. The response status distinguishes a rejection before model output
+JSON. The masked invocation retains the input message colors and tool folding. The response status distinguishes a rejection before model output
 from unavailable evidence. The tab shows the normalization result and
 provides links to the original provider frame and the earliest matching
 retained turn when available.
@@ -6427,8 +6452,9 @@ The inspector identifies a retained chat and omits its consent editor.
 When the catalog page anchor changes, the list returns to the first page
 with the operator's filters and selection still in place.
 
-Export in the inspector and catalog
-open the same ZIP dialog. Metadata only is selected initially. Operators
-can explicitly choose Metadata and shared content to include the
-evidence covered by each selected conversation's current consent.
-The dialog reports a changed selection or grant and prompts for a retry.
+Export in the inspector and catalog opens the same ZIP dialog. Masked export
+and Full export appear side by side when space permits, each with an icon,
+title, and description. Choosing a card starts the export. Full export includes
+original evidence where consent covers it and masked evidence elsewhere. For
+a single unshared conversation, the Full export card is disabled and explains
+why. The dialog reports a changed selection or grant and prompts for a retry.

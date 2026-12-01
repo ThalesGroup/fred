@@ -12,13 +12,13 @@
 // See the License for the specific language governing permissions and
 
 import { skipToken } from "@reduxjs/toolkit/query";
+import { useRefetchOnWindowFocus } from "@core/hooks/crossSessionRefresh";
 import { writeRichClipboard } from "@rework/utils/clipboardUtils";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import Button from "@shared/atoms/Button/Button";
 import Chip from "@shared/atoms/Chip/Chip";
 import Icon from "@shared/atoms/Icon/Icon";
-import { CodeBlock } from "@shared/molecules/CodeBlock/CodeBlock";
 import IconButtonMenu from "@shared/molecules/IconButtonMenu/IconButtonMenu";
 import { useToast } from "@shared/molecules/Toast/ToastProvider";
 import type {
@@ -34,7 +34,6 @@ import {
   TraceEvidenceTabs,
   TraceFact,
   TraceIdentifier,
-  TraceMaskedEvidence,
   TracePageButtons,
   canReadTraceArtifact,
   downloadTraceBytes,
@@ -47,11 +46,14 @@ import { formatTraceJson } from "./formatTraceJson";
 import {
   formatTraceHttpReplay,
   prepareTraceHttpReplay,
+  traceReplayAuth,
   traceReplayFormats,
   type ReplayRequest,
 } from "./traceHttpReplay";
 import TraceJson from "./TraceJson";
+import { TraceText } from "./TraceCodeViewer";
 import styles from "./ConversationTraces.module.css";
+import { MaskedTracePayload } from "./MaskedTracePayload";
 
 const prefix = `${TRACE_TRANSLATION_PREFIX}.http`;
 const previewBytes = 4 * 1024 * 1024;
@@ -123,9 +125,7 @@ function BodyPayload({
   ) : json ? (
     <TraceJson code={json} label={label} copyText={text} modelRequest={modelRequest} />
   ) : (
-    <div className={styles.rawBody} tabIndex={0} aria-label={label}>
-      <CodeBlock code={text} language="text" highlight={false} />
-    </div>
+    <TraceText code={text} label={label} />
   );
 }
 
@@ -210,6 +210,9 @@ function HttpPayload({
         </div>
       </header>
       {replay?.status === "incomplete" && <p>{t("replay.incomplete")}</p>}
+      {replay?.status === "ready" && replay.request.auth.scheme === "unknown" && <p>{t("replay.manualSetup")}</p>}
+      {replay?.status === "ready" && replay.request.auth.scheme === "azure_apim" && <p>{t("replay.apimSetup")}</p>}
+      {replay?.status === "ready" && replay.request.requiresUrl && <p>{t("replay.urlSetup")}</p>}
       {replay?.status === "unsupported" && <p>{t("replay.unsupported")}</p>}
       {!remoteTool && side === "request" && page && <p>{t("replay.paged")}</p>}
       {offset === 0 && Object.keys(headers).length > 0 && (
@@ -266,7 +269,7 @@ function useHttpEvidence(
   const requestOffset = current?.request[current.request.length - 1] ?? 0;
   const responseOffset = current?.response[current.response.length - 1] ?? 0;
   const shared = attempt && canReadTraceArtifact(turn, cutoffRank, attempt.observed_through_rank);
-  const query = enhancedControlPlaneApi.useGetConversationTraceHttpEvidenceQuery(
+  const args =
     attempt && shared && attempt.completeness !== "unavailable"
       ? {
           sessionId,
@@ -275,13 +278,15 @@ function useHttpEvidence(
           ...(requestOffset ? { requestOffset } : {}),
           ...(responseOffset ? { responseOffset } : {}),
         }
-      : skipToken,
-    { refetchOnMountOrArgChange: true, refetchOnFocus: true },
-  );
-  if (!attempt) return { status: "unavailable" } as const;
-  if (!shared) return { status: "masked" } as const;
-  if (query.isError || attempt.completeness === "unavailable") return { status: "unavailable" } as const;
-  if (!query.currentData || query.isFetching) return { status: "loading" } as const;
+      : skipToken;
+  const query = enhancedControlPlaneApi.useGetConversationTraceHttpEvidenceQuery(args, {
+    refetchOnMountOrArgChange: true,
+  });
+  useRefetchOnWindowFocus(query.refetch, args === skipToken);
+  if (!attempt || attempt.completeness === "unavailable") return { status: "unavailable" } as const;
+  if (!shared) return { status: "masked", sessionId, exchangeId: turn.exchange_id, ref: attempt.ref } as const;
+  if (query.error) return { status: "unavailable" } as const;
+  if (!query.currentData) return { status: "loading" } as const;
   const ref = attempt.ref;
   function page(side: HttpSide, next?: number) {
     setPaging((previous) => {
@@ -301,7 +306,32 @@ function HttpEvidence({
   remoteTool?: boolean;
 }) {
   const { t } = useTranslation(undefined, { keyPrefix: prefix });
-  if (evidence.status === "masked") return <TraceMaskedEvidence message={t("masked")} />;
+  if (evidence.status === "masked") {
+    return (
+      <MaskedTracePayload
+        sessionId={evidence.sessionId}
+        exchangeId={evidence.exchangeId}
+        ref={evidence.ref}
+        kind="http"
+        renderHttpRequestAction={
+          remoteTool
+            ? undefined
+            : (body, endpoint) => (
+                <HttpReplayCopyMenu
+                  request={{
+                    url: endpoint?.target ?? "",
+                    method: endpoint?.method ?? "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body,
+                    auth: traceReplayAuth(endpoint?.replay_auth, endpoint?.bearer_replay),
+                    requiresUrl: endpoint?.replay_requires_url || endpoint?.path_masked,
+                  }}
+                />
+              )
+        }
+      />
+    );
+  }
   if (evidence.status === "loading") return <p role="status">{t("loading")}</p>;
   if (evidence.status !== "ready") return <p>{t("unavailable")}</p>;
   const { exchange, requestOffset, responseOffset, page } = evidence;
