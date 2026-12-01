@@ -278,7 +278,10 @@ function SpaceAgents({ space }: { space: MySpace }) {
       <TeamDescriptionReminder space={space} />
       <PageHeader
         title={t(space.kind === "personal" ? "rework.teams.agents.titlePersonal" : "rework.teams.agents.title")}
-        subtitle={space.description ?? undefined}
+        subtitle={t(
+          space.kind === "personal" ? "rework.teams.agents.subtitlePersonal" : "rework.teams.agents.subtitle",
+          { agentsNicknamePlural: agentsNicknamePlural.toLocaleLowerCase() },
+        )}
         actions={
           <>
             {offersManagement && (
