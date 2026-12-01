@@ -6279,17 +6279,22 @@ outcomes with the same query.
 The catalog URL carries search text, filters, and sort order for sharing.
 Pagination is restored from the browser history entry.
 
-An authorized title appears above the agent instance name. Without current
-title consent, the row shows a neutral conversation label. The table fills
-the available content area and scrolls its rows. The capture status badge
-appears beside the Capture settings button in both states. The user column
-shows the person's name when available.
+An authorized title appears above the agent instance name on one line, with
+an ellipsis when needed and the full title on hover. When Control Plane
+withholds the title, both the row and the inspector heading show a blurred,
+synthetic title. The localized "Masked conversation" label is available on
+hover and to screen readers. Operators can filter by sharing consent. The
+table fills the available content area and scrolls its rows. The capture
+status badge appears beside the Capture settings button in both states. The
+user column shows the person's name when available. Evidence availability
+appears below the outcome.
 
 The inspector retains the main navigation rail. A compact card above the
 inspector columns puts the name allowed by title consent and conversation ID
 above three groups for the owner, team, and agent. The owner and team show
 their pictures when available. The agent uses the same icon convention as
-the agent card and shows its role, description, and template key.
+the agent card and shows its role, one-line description, and template key.
+The full description appears on hover or keyboard focus.
 Operators can copy each identifier or the link to the owner's chat.
 The chat link follows ordinary owner access and is available while the
 conversation is still in the owner's history. Long metadata values stay on
@@ -6298,8 +6303,12 @@ email where available. For a chat with a recorded failure whose owner has never 
 the inspector toolbar opens a French or English contact draft that the operator
 can copy or open in their mail app.
 
-The turn and call tree opens
-one call in the evidence pane, with saved history available under each turn.
+The selected turn starts open. Without a turn in the link, the last turn on
+the page is selected. Other failed turns open by default and load their calls
+as they come into view. Other turns start closed. Use the arrow to expand or
+collapse any turn, including the current one. Select the turn title to open
+its summary, with tabs for saved history and the full-turn SSE timeline when
+SSE evidence can be available.
 The tree pages long call lists and opens the page containing a linked call.
 Failed turns with an identified model failure open its latest failed attempt.
 The tree displays the failure stage alongside the HTTP status and offers a
@@ -6324,6 +6333,14 @@ Escape and focus belong to the confirmation while it is
 open above the Debug drawer. The inspector labels retained
 uncaptured turns History only, shows which turns remain masked, and loads
 saved messages and tool evidence when the reader opens a shared turn.
+The tree groups turns under shaded local date headings showing the weekday,
+day, and month, with the full year outside the current year. Numeric trace
+dates use dd/mm and add a two-digit year outside the current year. Times use
+a 24-hour clock in the browser's local timezone. The catalog shows hours and
+minutes. History-only turns offer saved history.
+The catalog refreshes every five minutes by default. The interval
+selector follows Refresh now, with both controls grouped separately from
+export and delete.
 
 The call tree shows individual HTTP attempts under each turn. The evidence
 header shows the selected attempt's status and duration. The summary includes
@@ -6348,8 +6365,9 @@ shell environment. The copy actions use the same consent as the request panel.
 Replay requires standard headers. Requests with custom routing headers or
 query strings remain available for inspection.
 
-The SSE tab aligns the selected provider attempt with Fred's outgoing events
-between provider request starts on the turn clock. Overlapping requests can
+The SSE tab opens at the selected provider attempt's start and end on the
+turn clock. It shows that attempt's provider events and outgoing events within
+that range. Overlapping requests can
 leave events attributable only to the full turn, available in the turn SSE
 timeline. Reasoning markers use amber squares and text markers use green
 circles. The common zoom window supports independent edge
@@ -6359,8 +6377,9 @@ event centers it in the list without changing the page scroll position.
 Left and right arrows select along the current lane. Up and down select
 across both lanes in list order. The inspector loads authorized event indexes
 for both lanes and merges them in the event list by time. Zoom filters the
-markers and list together. Selecting an event loads its original frame.
-Masked readers see the timeline summary. An authorized reader can
+markers and list together. Selecting an authorized event loads its original
+frame. Masked markers and list rows show time and type and are non-interactive.
+An authorized reader can
 expand a lane's header timing to inspect the captured header values, or view
 or download a selected original frame. An early provider rejection can expose
 headers before any frame arrives.
