@@ -89,10 +89,13 @@ offers a sample file shipped under `apps/frontend/public/tutorial/` (English onl
 for the RAG tour), `textFrom` reuses another tour's texts,
 `continueWhenShown` moves on once the user's action makes an anchor appear, and
 `continueWhenGone` once the user completes and closes it (a form validated). Action
-steps normally hide Next; agent creation sections use `nextClick` to offer it as an
-alternative to the form tabs, with the last Next submitting the form. Their optional
-sections use `onlyWhenShown` with `lazy` to skip tabs absent from a template;
-reopening an earlier tab brings the tour back to that section.
+steps normally hide Next; agent creation sections offer it as an alternative to
+the form tabs. On Commitments, Next highlights Create and Previous returns to
+the editable form; only the form's Create button submits the agent. Clicking
+Create directly also advances the tour after the form closes. Cancel closes the
+tour without marking it done and is unavailable while saving. Optional sections
+use lazy steps to skip tabs absent from a template; reopening an earlier tab
+brings the tour back to that section.
 
 A user faster than the tour is followed, not fought: a watched target gone for 0.6 s
 (a dialog closed by its own button or Enter, a tab switched) moves on to the first

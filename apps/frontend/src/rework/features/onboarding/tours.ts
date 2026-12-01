@@ -45,9 +45,11 @@ export interface TourStep {
   lookOnly?: boolean;
   /** Moves on once the user closes the anchor by completing it (a form validated): no Next. */
   continueWhenGone?: boolean;
+  /** Lets the user return to the preceding step while an action step is highlighted. */
+  showPrevious?: boolean;
   /** Moves on once one of these anchors appears after a section change. */
   continueWhenShown?: TourAnchor | TourAnchor[];
-  /** Next clicks the visible tab after the selected one, or a single action button. */
+  /** Next clicks the visible tab after the selected one. */
   nextClick?: TourAnchor | TourAnchor[];
   /** A lazy step only appears while this section is open. */
   onlyWhenShown?: TourAnchor;
@@ -277,7 +279,7 @@ const AGENT_SECTION_TABS: TourAnchor[] = [
 
 /**
  * Agent creation, from the agents page: the user fills each section of the form and
- * moves on by opening the next tab, then creates the agent. `own` is the tour whose
+ * moves on by opening the next tab, then clicks Create. `own` is the tour whose
  * texts and example values fill the form (a document agent for the RAG tour).
  */
 function agentCreationSteps(own: string, { withAssistant = true } = {}): TourStep[] {
@@ -355,8 +357,16 @@ function agentCreationSteps(own: string, { withAssistant = true } = {}): TourSte
       side: "left",
       waitFor: true,
       suggestions: ["usage"],
+    },
+    {
+      key: "submit",
+      textFrom: shared,
+      anchor: TOUR_ANCHORS.agentSubmit,
+      section: TOUR_ANCHORS.agentCommitments,
+      side: "bottom",
+      lazy: true,
       continueWhenGone: true,
-      nextClick: TOUR_ANCHORS.agentSubmit,
+      showPrevious: true,
     },
   ];
 }
@@ -364,7 +374,7 @@ function agentCreationSteps(own: string, { withAssistant = true } = {}): TourSte
 /** A whole path, from anywhere, to a first agent in the personal space. */
 export const CREATE_AGENT_TOUR: TourDefinition = {
   id: "create-agent",
-  version: 5,
+  version: 6,
   group: "discover",
   icon: "smart_toy",
   spansPages: true,
@@ -441,7 +451,7 @@ const notInAFolder = (onScreen: OnScreen) => !onScreen(TOUR_ANCHORS.resourcesUpl
  */
 export const RAG_TOUR: TourDefinition = {
   id: "rag",
-  version: 6,
+  version: 7,
   group: "discover",
   icon: "description",
   // The "Team documents" pack needs both: reading documents and searching them.

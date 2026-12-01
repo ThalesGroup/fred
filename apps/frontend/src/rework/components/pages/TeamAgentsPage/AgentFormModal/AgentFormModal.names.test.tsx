@@ -42,8 +42,17 @@ vi.mock("../../../../../hooks/useFrontendProperties.ts", () => ({
   useFrontendProperties: () => ({ agentsNicknameSingular: "Agent" }),
 }));
 vi.mock("@shared/organisms/SettingsModal/SettingsModal.tsx", () => ({
-  default: ({ children, actions }: { children: React.ReactNode; actions: React.ReactNode }) => (
+  default: ({
+    children,
+    actions,
+    onClose,
+  }: {
+    children: React.ReactNode;
+    actions: React.ReactNode;
+    onClose: () => void;
+  }) => (
     <div>
+      <button data-testid="modal-close" onClick={onClose} />
       {children}
       <footer>{actions}</footer>
     </div>
@@ -98,6 +107,9 @@ function render(props: {
   mode: "create" | "edit";
   takenNames: Set<string>;
   editInstance?: ManagedAgentInstanceSummary;
+  onClose?: () => void;
+  onSubmit?: () => Promise<void>;
+  isSubmitting?: boolean;
 }) {
   act(() => {
     root.render(
@@ -147,6 +159,34 @@ function leaveField() {
 }
 
 describe("agent form name check", () => {
+  it("keeps Cancel and modal close unavailable while creation is pending", async () => {
+    let resolveSubmit: () => void = () => undefined;
+    const pending = new Promise<void>((resolve) => {
+      resolveSubmit = resolve;
+    });
+    const onClose = vi.fn();
+    const submit = vi.fn(() => pending);
+    render({ mode: "create", takenNames: new Set(), onClose, onSubmit: submit });
+    fillUsage();
+
+    act(() => submitButton().click());
+    expect(submit).toHaveBeenCalledOnce();
+    const cancel = [...container.querySelectorAll("footer button")].find(
+      (button) => button.textContent === "rework.cancel",
+    ) as HTMLButtonElement;
+    expect(cancel.disabled).toBe(true);
+    act(() => {
+      cancel.click();
+      (container.querySelector('[data-testid="modal-close"]') as HTMLButtonElement).click();
+    });
+    expect(onClose).not.toHaveBeenCalled();
+
+    await act(async () => resolveSubmit());
+    expect(cancel.disabled).toBe(false);
+    act(() => cancel.click());
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
   it("warns on leaving the field, not while typing, and keeps Create disabled", () => {
     render({ mode: "create", takenNames: new Set(["writer"]) });
     fillUsage();

@@ -6388,13 +6388,17 @@
         },
         "commitments": {
           "title": "Le cas d'usage, puis Créer",
-          "body": "Obligatoire : la finalité de l'agent, ses utilisateurs, les données qu'il exploite et l'impact d'une erreur. Collez notre exemple dans l'onglet Engagement, puis cliquez sur Suivant ou Créer pour créer l'agent.",
+          "body": "Obligatoire : la finalité de l'agent, ses utilisateurs, les données qu'il exploite et l'impact d'une erreur. Collez notre exemple dans l'onglet Engagement. Cliquez sur Suivant pour mettre Créer en surbrillance, ou directement sur Créer pour créer l'agent.",
           "suggest": {
             "usage": {
               "label": "Cas d'usage",
               "value": "Finalité : aider à rédiger, résumer et reformuler des textes du quotidien.\nUtilisateurs : moi seul, dans mon espace personnel.\nDonnées exploitées : uniquement les textes et fichiers fournis dans la conversation.\nProductions : des propositions de texte, relues avant tout usage.\nImpact d'une erreur : faible ; une formulation inexacte est corrigée à la relecture."
             }
           }
+        },
+        "submit": {
+          "title": "Créez votre agent",
+          "body": "Cliquez sur Créer pour créer l'agent. Pour corriger un champ, cliquez d'abord sur Précédent afin de revenir au formulaire."
         }
       },
       "prompts": {
@@ -6594,7 +6598,7 @@
         },
         "commitments": {
           "title": "Le cas d'usage, puis Créer",
-          "body": "Obligatoire avant de créer l'agent. Collez notre exemple dans l'onglet Engagement, puis cliquez sur Suivant ou Créer pour créer l'agent.",
+          "body": "Obligatoire avant de créer l'agent. Collez notre exemple dans l'onglet Engagement. Cliquez sur Suivant pour mettre Créer en surbrillance, ou directement sur Créer pour créer l'agent.",
           "suggest": {
             "usage": {
               "label": "Cas d'usage",

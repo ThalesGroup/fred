@@ -14,7 +14,7 @@
 
 import Button from "@shared/atoms/Button/Button.tsx";
 import SettingsModal from "@shared/organisms/SettingsModal/SettingsModal.tsx";
-import { useCallback, useLayoutEffect, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useFrontendProperties } from "../../../../../hooks/useFrontendProperties.ts";
 import {
@@ -301,6 +301,8 @@ export default function AgentFormModal({
     capabilityBlockingErrors: {},
   });
   const [submitAttempted, setSubmitAttempted] = useState(false);
+  const [submissionInFlight, setSubmissionInFlight] = useState(false);
+  const submittingRef = useRef(false);
   const [activeSection, setActiveSection] = useState<SectionKey>("general");
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [draftRevision, setDraftRevision] = useState(0);
@@ -466,7 +468,7 @@ export default function AgentFormModal({
     !capabilityBlocked &&
     !nameTaken &&
     !recommendationReadPending;
-  const canSave = isFormValid && !isSubmitting;
+  const canSave = isFormValid && !isSubmitting && !submissionInFlight;
 
   // Every section holding a blocking problem, computed once: the tab badges
   // (after a submit attempt) and the tab the failed submit jumps to read it.
@@ -480,6 +482,7 @@ export default function AgentFormModal({
   const errorSections = submitAttempted ? sectionsWithErrors : new Set<SectionKey>();
 
   const handleSubmit = async () => {
+    if (submittingRef.current) return;
     setSubmitAttempted(true);
     if (!canSave) {
       const firstErrorSection = (["general", "prompts", "tools", "commitments"] as const).find((s) =>
@@ -488,7 +491,19 @@ export default function AgentFormModal({
       if (firstErrorSection) setActiveSection(firstErrorSection);
       return;
     }
-    await onSubmit(buildAgentFormSubmitPayload({ ...form, recommendedChatProfileId }, selectedTemplate));
+    submittingRef.current = true;
+    setSubmissionInFlight(true);
+    try {
+      await onSubmit(buildAgentFormSubmitPayload({ ...form, recommendedChatProfileId }, selectedTemplate));
+    } finally {
+      submittingRef.current = false;
+      setSubmissionInFlight(false);
+    }
+  };
+
+  const handleClose = () => {
+    if (submittingRef.current || isSubmitting) return;
+    onClose();
   };
 
   // The assistant drafts the template's main prompt field and picks among the
@@ -556,7 +571,7 @@ export default function AgentFormModal({
   return (
     <SettingsModal
       isOpen={isOpen}
-      onClose={onClose}
+      onClose={handleClose}
       id="agent-form-modal"
       tourAnchor={TOUR_ANCHORS.agentModal}
       cardClassName={styles.card}
@@ -566,7 +581,13 @@ export default function AgentFormModal({
         <>
           {/* Not on the template step: the assistant cannot pick a template from a description yet. */}
           {step === 2 && selectedTemplate && assistantButton}
-          <Button color="primary" variant="outlined" size="medium" onClick={onClose}>
+          <Button
+            color="primary"
+            variant="outlined"
+            size="medium"
+            disabled={isSubmitting || submissionInFlight}
+            onClick={handleClose}
+          >
             {t("rework.cancel")}
           </Button>
           {step === 2 && (
@@ -575,7 +596,7 @@ export default function AgentFormModal({
               color={submitAttempted && !isFormValid ? "warning" : "primary"}
               variant="filled"
               size="medium"
-              disabled={nameTaken || recommendationReadPending}
+              disabled={nameTaken || recommendationReadPending || isSubmitting || submissionInFlight}
               onClick={handleSubmit}
             >
               {mode === "edit" ? t("rework.save") : t("rework.create")}

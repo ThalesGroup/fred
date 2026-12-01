@@ -371,7 +371,7 @@ export function buildTourSteps(
             },
           }
         : waitsForUser
-          ? { showButtons: ["close" as const] }
+          ? { showButtons: step.showPrevious ? ["previous" as const, "close" as const] : ["close" as const] }
           : step.waitFor
             ? { showButtons: ["next" as const, "close" as const] }
             : {}),
@@ -422,7 +422,10 @@ export function buildTourSteps(
   return steps.map((step, index) => {
     const forward = step.onHighlighted;
     const gone = watcherOf(step, steps).onHighlighted;
-    const earlier = (step.data as StepData).section ? sections.filter((section) => section.index < index) : [];
+    const currentSection = (step.data as StepData).section;
+    const earlier = currentSection
+      ? sections.filter((section) => section.index < index && section.anchor !== currentSection)
+      : [];
     const back = earlier.length ? moveBackWhenShown(earlier) : undefined;
     return {
       ...step,

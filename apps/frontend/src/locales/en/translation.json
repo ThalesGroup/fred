@@ -6388,13 +6388,17 @@
         },
         "commitments": {
           "title": "The use case, then Create",
-          "body": "Required: the agent's purpose, its users, the data it uses and the impact of a mistake. Paste our example in the Commitments tab, then click Next or Create to create the agent.",
+          "body": "Required: the agent's purpose, its users, the data it uses and the impact of a mistake. Paste our example in the Commitments tab. Click Next to highlight Create, or click Create directly to create the agent.",
           "suggest": {
             "usage": {
               "label": "Use case",
               "value": "Purpose: help write, summarize and rephrase everyday texts.\nUsers: only me, in my personal space.\nData used: only the texts and files provided in the conversation.\nOutputs: text suggestions, reviewed before any use.\nImpact of a mistake: low; an inaccurate wording is fixed on review."
             }
           }
+        },
+        "submit": {
+          "title": "Create your agent",
+          "body": "Click Create to create the agent. To correct a field first, click Previous to return to the form."
         }
       },
       "prompts": {
@@ -6594,7 +6598,7 @@
         },
         "commitments": {
           "title": "The use case, then Create",
-          "body": "Required before creating the agent. Paste our example in the Commitments tab, then click Next or Create to create the agent.",
+          "body": "Required before creating the agent. Paste our example in the Commitments tab. Click Next to highlight Create, or click Create directly to create the agent.",
           "suggest": {
             "usage": {
               "label": "Use case",

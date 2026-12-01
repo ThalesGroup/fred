@@ -86,7 +86,7 @@ describe("guided steps", () => {
     id: "create-agent",
     version: 1,
     steps: CREATE_AGENT_TOUR.steps.filter((step) =>
-      ["general", "instructions", "capabilities", "commitments"].includes(step.key),
+      ["general", "instructions", "capabilities", "commitments", "submit"].includes(step.key),
     ),
   };
   const guided: TourDefinition = {
@@ -169,7 +169,7 @@ describe("guided steps", () => {
     expect(steps.map((step) => step.popover?.title)).toEqual(["rework.onboarding.guided.after.title"]);
   });
 
-  it("moves each agent form section with Next, including form submission", () => {
+  it("moves each agent form section with Next, then highlights Create without submitting", () => {
     const formBody = place(TOUR_ANCHORS.agentFormBody, true);
     place(TOUR_ANCHORS.agentModal, true);
     const prompts = place(TOUR_ANCHORS.agentPromptsTab, true);
@@ -177,20 +177,24 @@ describe("guided steps", () => {
     const commitments = place(TOUR_ANCHORS.agentCommitmentsTab, true);
     const submit = place(TOUR_ANCHORS.agentSubmit, true);
     const steps = buildTourSteps(agentFormTour, { t });
-    expect(steps).toHaveLength(4);
+    expect(steps).toHaveLength(5);
     expect(steps.map((step) => step.popover?.showButtons)).toEqual([
       ["next", "close"],
       ["next", "close"],
       ["next", "close"],
       ["next", "close"],
+      ["previous", "close"],
     ]);
     expect(steps[3].popover?.doneBtnText).toBe("rework.onboarding.next");
+    expect(steps[3].popover?.onNextClick).toBeUndefined();
+    expect((steps[4].element as () => Element)()).toBe(submit);
     expect(steps[1].skipMissingElement).toBe(true);
     expect((steps[1].element as () => Element)()).toBeUndefined();
     place(TOUR_ANCHORS.agentInstructions, true);
     expect((steps[1].element as () => Element)()).toBe(formBody);
 
-    const clicks = [prompts, capabilities, commitments, submit].map((element) => vi.spyOn(element, "click"));
+    const clicks = [prompts, capabilities, commitments].map((element) => vi.spyOn(element, "click"));
+    const submitClick = vi.spyOn(submit, "click");
     const nudge = vi.fn();
     const next = (index: number) =>
       steps[index].popover?.onNextClick?.(undefined, steps[index], { driver: { nudge } } as never);
@@ -200,8 +204,8 @@ describe("guided steps", () => {
     prompts.setAttribute("aria-checked", "false");
     capabilities.setAttribute("aria-checked", "true");
     next(2);
-    next(3);
     clicks.forEach((click) => expect(click).toHaveBeenCalledTimes(1));
+    expect(submitClick).not.toHaveBeenCalled();
 
     capabilities.setAttribute("aria-checked", "false");
     prompts.setAttribute("aria-checked", "true");
@@ -212,10 +216,44 @@ describe("guided steps", () => {
     next(0);
     expect(clicks[1]).toHaveBeenCalledTimes(3);
 
-    submit.setAttribute("disabled", "");
-    next(3);
-    expect(clicks[3]).toHaveBeenCalledTimes(1);
-    expect(nudge).toHaveBeenCalledWith("rework.onboarding.nextUnavailable");
+    expect(nudge).not.toHaveBeenCalled();
+  });
+
+  it("finishes the Create step only after the form closes", () => {
+    vi.useFakeTimers();
+    place(TOUR_ANCHORS.agentFormBody, true);
+    place(TOUR_ANCHORS.agentModal, true);
+    const submit = place(TOUR_ANCHORS.agentSubmit, true);
+    const steps = buildTourSteps(agentFormTour, { t });
+    const moveNext = vi.fn();
+    const instance = { isActive: () => true, getActiveIndex: () => 4, moveNext, moveTo: vi.fn() };
+
+    steps[4].onHighlighted?.(submit, steps[4], { driver: instance, index: 4 } as never);
+    vi.advanceTimersByTime(600);
+    expect(moveNext).not.toHaveBeenCalled();
+    submit.remove();
+    vi.advanceTimersByTime(600);
+    expect(moveNext).toHaveBeenCalledOnce();
+    vi.useRealTimers();
+  });
+
+  it("advances when Create is clicked directly from Commitments", () => {
+    vi.useFakeTimers();
+    const modal = place(TOUR_ANCHORS.agentModal, true);
+    place(TOUR_ANCHORS.agentFormBody, true);
+    const submit = place(TOUR_ANCHORS.agentSubmit, true);
+    const steps = buildTourSteps(agentFormTour, { t });
+    const moveNext = vi.fn();
+    const instance = { isActive: () => true, getActiveIndex: () => 3, moveNext, moveTo: vi.fn() };
+
+    steps[3].onHighlighted?.(modal, steps[3], { driver: instance, index: 3 } as never);
+    submit.remove();
+    modal.remove();
+    vi.advanceTimersByTime(600);
+    expect(moveNext).toHaveBeenCalledOnce();
+    expect((steps[4].element as () => Element)()).toBeUndefined();
+    expect(steps[4].skipMissingElement).toBe(true);
+    vi.useRealTimers();
   });
 
   it("returns the tour to an earlier agent form section when its tab is reopened", () => {
@@ -407,6 +445,65 @@ describe("startTour", () => {
     const onFinish = vi.fn();
 
     expect(startTour(onlyAnchored, { t, onFinish })).toBe(false);
+    expect(onFinish).not.toHaveBeenCalled();
+  });
+
+  it.each(["next", "direct"])("completes agent creation after Create via %s", async (path) => {
+    const modal = place(TOUR_ANCHORS.agentModal, true);
+    const submit = place(TOUR_ANCHORS.agentSubmit, true);
+    const onFinish = vi.fn();
+    const completionTour: TourDefinition = {
+      id: "create-agent",
+      version: 1,
+      steps: CREATE_AGENT_TOUR.steps.filter((step) => ["commitments", "submit"].includes(step.key)),
+    };
+
+    expect(startTour(completionTour, { t, onFinish })).toBe(true);
+    await vi.waitFor(() =>
+      expect(document.querySelector(".driver-popover-title")?.textContent).toBe(
+        "rework.onboarding.create-agent.commitments.title",
+      ),
+    );
+    if (path === "next") {
+      (document.querySelector(".driver-popover-next-btn") as HTMLButtonElement).click();
+      await vi.waitFor(() =>
+        expect(document.querySelector(".driver-popover-title")?.textContent).toBe(
+          "rework.onboarding.create-agent.submit.title",
+        ),
+      );
+      expect(onFinish).not.toHaveBeenCalled();
+      (document.querySelector(".driver-popover-prev-btn") as HTMLButtonElement).click();
+      await vi.waitFor(() =>
+        expect(document.querySelector(".driver-popover-title")?.textContent).toBe(
+          "rework.onboarding.create-agent.commitments.title",
+        ),
+      );
+      (document.querySelector(".driver-popover-next-btn") as HTMLButtonElement).click();
+      await vi.waitFor(() =>
+        expect(document.querySelector(".driver-popover-title")?.textContent).toBe(
+          "rework.onboarding.create-agent.submit.title",
+        ),
+      );
+    }
+
+    submit.remove();
+    modal.remove();
+    await vi.waitFor(() => expect(onFinish).toHaveBeenCalledWith(true), { timeout: 4_000 });
+  });
+
+  it("leaves agent creation incomplete when the form is cancelled", async () => {
+    place(TOUR_ANCHORS.agentModal, true);
+    place(TOUR_ANCHORS.agentSubmit, true);
+    const onFinish = vi.fn();
+    const completionTour: TourDefinition = {
+      id: "create-agent",
+      version: 1,
+      steps: CREATE_AGENT_TOUR.steps.filter((step) => ["commitments", "submit"].includes(step.key)),
+    };
+
+    expect(startTour(completionTour, { t, onFinish })).toBe(true);
+    await vi.waitFor(() => expect(document.querySelector(".driver-popover-title")).not.toBeNull());
+    stopTour("create-agent");
     expect(onFinish).not.toHaveBeenCalled();
   });
 });

@@ -81,6 +81,9 @@ import { useMediaQuery } from "@core/hooks/useMediaQuery";
 import styles from "./TeamAgentsPage.module.css";
 import type { StagedAssetFile } from "../../../features/capabilities/types.ts";
 import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
+import { isTourRunning, stopTour } from "@rework/features/onboarding/runTour";
+import { CREATE_AGENT_TOUR, RAG_TOUR } from "@rework/features/onboarding/tours";
+import { clearTourRequest } from "@rework/features/onboarding/tutorialStore";
 
 type AgentRequestTuningFieldValues = NonNullable<CreateAgentInstanceRequest["tuning_field_values"]>;
 type AgentRequestCapabilityConfigValues = NonNullable<CreateAgentInstanceRequest["capability_config_values"]>;
@@ -727,6 +730,11 @@ export default function TeamAgentsPage() {
         teamId={teamId}
         templates={availableTemplates}
         onClose={() => {
+          const cancelledTour = [CREATE_AGENT_TOUR.id, RAG_TOUR.id].find(isTourRunning);
+          if (cancelledTour) {
+            stopTour(cancelledTour);
+            clearTourRequest();
+          }
           setIsEnrollOpen(false);
           setEditingInstance(null);
         }}
