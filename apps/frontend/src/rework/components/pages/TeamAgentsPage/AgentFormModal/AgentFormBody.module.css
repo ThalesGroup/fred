@@ -219,3 +219,10 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* An agent-wide option set apart from the fields, with the authorship card's insets. */
+.optionCard {
+  border-radius: var(--radius-s);
+  background: var(--surface-container);
+  padding: var(--spacing-s) var(--spacing-m);
+}

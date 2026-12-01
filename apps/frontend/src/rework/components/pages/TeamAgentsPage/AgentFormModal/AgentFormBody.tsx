@@ -481,13 +481,15 @@ export function AgentFormBody({
                   disabled={isSubmitting}
                 />
                 {discoverable !== undefined && onDiscoverableChange && (
-                  <SwitchRow
-                    label={t("rework.resourceDiscovery.visible")}
-                    description={t("rework.resourceDiscovery.visibilityHint")}
-                    checked={discoverable}
-                    disabled={isSubmitting}
-                    onChange={onDiscoverableChange}
-                  />
+                  <div className={styles.optionCard}>
+                    <SwitchRow
+                      label={t("rework.resourceDiscovery.visible")}
+                      description={t("rework.resourceDiscovery.visibilityHint")}
+                      checked={discoverable}
+                      disabled={isSubmitting}
+                      onChange={onDiscoverableChange}
+                    />
+                  </div>
                 )}
                 <RecommendedModelField
                   teamId={teamId}
