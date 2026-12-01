@@ -6344,6 +6344,21 @@ minutes. History-only turns offer saved history.
 The catalog refreshes every five minutes by default. The interval
 selector follows Refresh now, with both controls grouped separately from
 export and delete.
+**Export all** in the page header downloads trace evidence for every
+conversation matching the current time range, search, team, outcome, and
+consent filters across all pages. The dialog offers the same **Masked
+export** and **Full export** choices as a selection export. Full export
+includes full evidence where consent covers it and masked evidence elsewhere.
+Control Plane checks consent before delivering each batch to the browser.
+Use **Failed** and **Masked export** to collect diagnostic evidence for failure
+analysis. Choose **All** under Consent to include conversations regardless of
+sharing status. The dialog reports progress and can cancel preparation. When
+multiple batches are needed, the download contains one ordinary trace ZIP per
+batch. If the combined batches exceed 128 MiB, use a shorter time range or
+more specific filters.
+The export reads the live catalog. Concurrent changes to its entries can
+affect the matches while the export finds them. If a catalog cursor becomes
+stale, refresh the list and retry.
 
 The call tree shows individual HTTP attempts under each turn. The evidence
 header shows the selected attempt's status and duration. The summary includes
