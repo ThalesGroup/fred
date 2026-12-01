@@ -108,6 +108,7 @@ it("offers generation only in manual mode and leaves auto mode on any edit", () 
 it("explains auto mode when empty and needs a system prompt to generate", () => {
   const auto = setup([], { auto: true });
   expect(auto.container.textContent).toContain(key("autoHint"));
+  expect(auto.button("add").disabled).toBe(true);
   auto.cleanup();
   const manual = setup([], { canGenerate: false });
   expect(manual.button("generate").disabled).toBe(true);

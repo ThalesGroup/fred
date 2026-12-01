@@ -158,7 +158,7 @@ export function StarterPromptsField({
           size="small"
           icon={{ category: "outlined", type: "add" }}
           onClick={() => setEditing({ index: value.length, draft: "" })}
-          disabled={disabled || cardCount >= MAX_STARTER_PROMPTS}
+          disabled={disabled || auto || cardCount >= MAX_STARTER_PROMPTS}
         >
           {t("rework.teams.formAgent.starterPrompts.add")}
         </Button>
