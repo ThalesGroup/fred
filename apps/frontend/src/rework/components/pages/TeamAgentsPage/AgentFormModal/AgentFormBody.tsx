@@ -448,6 +448,7 @@ export function AgentFormBody({
           <div className={styles.sectionContent}>
             {effectiveSection === "general" && (
               <>
+                {authorship && <span className={styles.authorship}>{authorship}</span>}
                 {discoverable !== undefined && onDiscoverableChange && (
                   <SwitchRow
                     label={t("rework.resourceDiscovery.visible")}
@@ -495,7 +496,6 @@ export function AgentFormBody({
                   disabled={isSubmitting}
                 />
                 {renderFieldList(generalFields)}
-                {authorship && <span className={styles.authorship}>{authorship}</span>}
               </>
             )}
             {effectiveSection === "prompts" && (

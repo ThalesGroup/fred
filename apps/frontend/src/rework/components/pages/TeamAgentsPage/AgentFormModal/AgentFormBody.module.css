@@ -204,11 +204,13 @@
   font: var(--font-body-small);
 }
 
-/* Who created and last edited the agent: one line on a card, cut when too long. */
+/* Who created and last edited the agent: one line on a card, cut when too long,
+   with the same insets as the form's banners. */
 .authorship {
-  border-radius: var(--radius-ms);
+  display: block;
+  border-radius: var(--radius-s);
   background: var(--surface-container);
-  padding: var(--spacing-s);
+  padding: var(--spacing-s) var(--spacing-m);
   overflow: hidden;
   color: var(--on-surface-retreat);
   font: var(--font-body-small);
