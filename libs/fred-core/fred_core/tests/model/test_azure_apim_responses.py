@@ -19,14 +19,16 @@ from types import SimpleNamespace
 
 import httpx
 import pytest
+from azure import identity as azure_identity
 from fred_core.common import ModelConfiguration
 from fred_core.model import factory
 from langchain_openai import AzureChatOpenAI
 
 
 @pytest.mark.parametrize("use_responses_api", [False, True])
+@pytest.mark.parametrize("use_env", [False, True])
 def test_azure_apim_selects_endpoint_for_chat_api(
-    monkeypatch: pytest.MonkeyPatch, use_responses_api: bool
+    monkeypatch: pytest.MonkeyPatch, use_responses_api: bool, use_env: bool
 ) -> None:
     monkeypatch.setenv("AZURE_APIM_SUBSCRIPTION_KEY", "test-subscription")
     monkeypatch.setenv("AZURE_AD_CLIENT_SECRET", "test-secret")
@@ -42,9 +44,11 @@ def test_azure_apim_selects_endpoint_for_chat_api(
         ),
     )
     settings = {
-        "azure_tenant_id": "00000000-0000-0000-0000-000000000001",
-        "azure_ad_client_id": "00000000-0000-0000-0000-000000000002",
-        "azure_ad_client_scope": "api://test/.default",
+        "azure_tenant_id": "${AZURE_TENANT_ID}" if use_env else "test-tenant",
+        "azure_ad_client_id": "${AZURE_AD_CLIENT_ID}" if use_env else "test-client",
+        "azure_ad_client_scope": "${AZURE_AD_CLIENT_SCOPE}"
+        if use_env
+        else "api://test/.default",
         "azure_apim_base_url": "https://apim.example.test",
         "azure_apim_resource_path": "/ai-models/openai",
         "azure_openai_api_version": "2024-06-01",
@@ -52,6 +56,20 @@ def test_azure_apim_selects_endpoint_for_chat_api(
         "stream_usage": False,
         "temperature": None,
     }
+    monkeypatch.setenv("AZURE_TENANT_ID", "test-tenant")
+    monkeypatch.setenv("AZURE_AD_CLIENT_ID", "test-client")
+    monkeypatch.setenv("AZURE_AD_CLIENT_SCOPE", "api://test/.default")
+    credentials = []
+
+    class FakeCredential:
+        def __init__(self, *, tenant_id: str, client_id: str, client_secret: str):
+            credentials.append((tenant_id, client_id, client_secret))
+
+        def get_token(self, scope: str) -> SimpleNamespace:
+            assert scope == "api://test/.default"
+            return SimpleNamespace(token=scope)
+
+    monkeypatch.setattr(azure_identity, "ClientSecretCredential", FakeCredential)
 
     try:
         model = factory.get_model(
@@ -68,6 +86,58 @@ def test_azure_apim_selects_endpoint_for_chat_api(
                 model.root_client.base_url
             )
         assert model.use_responses_api is use_responses_api
+        assert credentials == [("test-tenant", "test-client", "test-secret")]
     finally:
         sync_client.close()
         asyncio.run(async_client.aclose())
+
+
+def test_azure_apim_embeddings_resolve_environment_settings(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("AZURE_APIM_SUBSCRIPTION_KEY", "test-subscription")
+    monkeypatch.setenv("AZURE_AD_CLIENT_SECRET", "test-secret")
+    monkeypatch.setenv("AZURE_TENANT_ID", "test-tenant")
+    monkeypatch.setenv("AZURE_AD_CLIENT_ID", "test-client")
+    monkeypatch.setenv("AZURE_AD_CLIENT_SCOPE", "api://test/.default")
+    monkeypatch.setattr(
+        factory,
+        "get_shared_stack",
+        lambda *_args, **_kwargs: (
+            SimpleNamespace(timeout=httpx.Timeout(30)),
+            object(),
+            object(),
+        ),
+    )
+    credentials = []
+
+    class FakeCredential:
+        def __init__(self, *, tenant_id: str, client_id: str, client_secret: str):
+            credentials.append((tenant_id, client_id, client_secret))
+
+        def get_token(self, scope: str) -> SimpleNamespace:
+            assert scope == "api://test/.default"
+            return SimpleNamespace(token=scope)
+
+    monkeypatch.setattr(azure_identity, "ClientSecretCredential", FakeCredential)
+    monkeypatch.setattr(
+        factory, "AzureOpenAIEmbeddings", lambda **kwargs: SimpleNamespace(**kwargs)
+    )
+    settings = {
+        "azure_tenant_id": "${AZURE_TENANT_ID}",
+        "azure_ad_client_id": "${AZURE_AD_CLIENT_ID}",
+        "azure_ad_client_scope": "${AZURE_AD_CLIENT_SCOPE}",
+        "azure_apim_base_url": "https://apim.example.test",
+        "azure_apim_resource_path": "/ai-models/openai",
+        "azure_openai_api_version": "2024-06-01",
+    }
+
+    result = factory.get_embeddings(
+        ModelConfiguration(
+            provider="azure-apim", name="test-embeddings", settings=settings
+        )
+    )
+
+    assert credentials == [("test-tenant", "test-client", "test-secret")]
+    assert getattr(result, "azure_endpoint").startswith("https://apim.example.test/")
+    assert getattr(result, "azure_ad_token_provider")() == "api://test/.default"

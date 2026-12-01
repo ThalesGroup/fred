@@ -62,6 +62,7 @@ profiles:
         reasoning_effort: high
         # Greedy sampling at temperature 0 requires top_p=1 on Mistral Medium.
         top_p: 1.0
+
   - profile_id: chat.mistral.small
     capability: chat
     model_display_name: "Mistral Small 4"
@@ -101,111 +102,100 @@ profiles:
         # extra_body:
         #   prompt_cache_key: "fred-chat-mistral-small"
 
-  - profile_id: default.chat.openai.prod
+  - profile_id: chat.apim.gpt-6-sol
     capability: chat
-    model_display_name: "GPT-5.1"
-    description: "Default balanced chat model for production conversations."
-    # Selectable reasoning effort (optional): list the levels the provider
-    # really accepts, e.g. for GPT-5.1 (with supports_thinking: true):
-    #   reasoning_efforts: [low, medium, high]
-    # Absent or one level means on/off only: "on" sends settings.reasoning_effort,
-    # else the single listed level (neither: the assistant cannot reason with it).
-    # Never declare levels Mistral rejects: its models take only `high` (or none).
-    model:
-      provider: openai
-      name: gpt-5.1
-      settings: {}
-
-  - profile_id: default.chat.local
-    capability: chat
-    model_display_name: "GPT-5.1"
-    description: "Local default chat profile with retries and shorter timeout."
-    model:
-      provider: openai
-      name: gpt-5.1
-      settings:
-        max_retries: 2
-        request_timeout: 90
-        temperature: 0.0
-
-  - profile_id: chat.openai.gpt52
-    capability: chat
-    model_display_name: "GPT-5.2"
-    description: "Highest-quality GPT-5.2 profile for complex reasoning and synthesis."
-    model:
-      provider: openai
-      name: gpt-5.2
-      settings: {}
-
-  - profile_id: chat.openai.gpt5
-    capability: chat
-    model_display_name: "GPT-5"
-    description: "Strong general-purpose GPT-5 profile, balanced quality and latency."
-    model:
-      provider: openai
-      name: gpt-5
-      settings: {}
-
-  - profile_id: chat.openai.gpt5mini
-    capability: chat
-    model_display_name: "GPT-5 mini"
-    description: "Faster and lower-cost GPT-5 Mini profile for everyday chat tasks."
-    model:
-      provider: openai
-      name: gpt-5-mini
-      settings: {}
-
-  - profile_id: chat.openai.gpt5nano
-    capability: chat
-    model_display_name: "GPT-5 nano"
-    description: "Ultra-fast, budget-oriented GPT-5 Nano profile for simple prompts."
-    model:
-      provider: openai
-      name: gpt-5-nano
-      settings: {}
-
-  - profile_id: chat.openai.gpt41
-    capability: chat
-    model_display_name: "GPT-4.1"
-    description: "Reliable GPT-4.1 profile for broad compatibility and stable outputs."
-    model:
-      provider: openai
-      name: gpt-4.1
-      settings: {}
-
-  - profile_id: chat.openai.gpt41mini
-    capability: chat
-    model_display_name: "GPT-4.1 mini"
-    description: "Cost-efficient GPT-4.1 Mini profile for quick conversational responses."
-    model:
-      provider: openai
-      name: gpt-4.1-mini
-      settings: {}
-
-  - profile_id: chat.azure_apim.gpt4o
-    capability: chat
-    model_display_name: "GPT-4o (Azure)"
-    description: "GPT-4o served via Azure APIM endpoint for enterprise integration."
+    model_display_name: "GPT-6 Sol (APIM)"
+    description: "gpt-6-sol via APIM TrustNest for chat"
+    supports_vision: true
     model:
       provider: azure-apim
-      name: gpt-4o
+      name: gpt-6-sol
       settings:
-        azure_apim_base_url: "https://trustnest.azure-api.net"
-        azure_apim_resource_path: "/genai-aoai-inference/v2"
-        azure_openai_api_version: "2024-06-01"
         azure_tenant_id: "${AZURE_TENANT_ID}"
         azure_ad_client_id: "${AZURE_AD_CLIENT_ID}"
         azure_ad_client_scope: "${AZURE_AD_CLIENT_SCOPE}"
+        azure_apim_base_url: "https://api.thalesdigital.io"
+        azure_apim_resource_path: "/ai-models/openai"
+        azure_openai_api_version: "2024-06-01"
+        timeout:
+          connect: 10.0
+          read: 300.0
+        request_timeout: 300
+        stream_usage: false
+        temperature: null
+        extra_body:
+          reasoning_effort: "none"
 
-  - profile_id: chat.ollama.mistral
+  - profile_id: chat.apim.gpt-6-luna
     capability: chat
-    model_display_name: "Mistral (Ollama)"
-    description: "Local Ollama Mistral profile for private/offline chat experimentation."
+    model_display_name: "GPT-6 Luna (APIM)"
+    description: "gpt-6-luna via APIM TrustNest for chat"
+    supports_vision: true
     model:
-      provider: ollama
-      name: "mistral:latest"
+      provider: azure-apim
+      name: gpt-6-luna
       settings:
-        base_url: "http://host.docker.internal:11434"
+        azure_tenant_id: "${AZURE_TENANT_ID}"
+        azure_ad_client_id: "${AZURE_AD_CLIENT_ID}"
+        azure_ad_client_scope: "${AZURE_AD_CLIENT_SCOPE}"
+        azure_apim_base_url: "https://api.thalesdigital.io"
+        azure_apim_resource_path: "/ai-models/openai"
+        azure_openai_api_version: "2024-06-01"
+        timeout:
+          connect: 10.0
+          read: 300.0
+        request_timeout: 300
+        stream_usage: false
+        temperature: null
+        extra_body:
+          reasoning_effort: "none"
+
+  - profile_id: chat.apim.gemini-3.5-flash
+    capability: chat
+    model_display_name: "Gemini 3.5 Flash (APIM)"
+    description: "gemini-3.5-flash via APIM TrustNest for chat"
+    supports_vision: true
+    model:
+      provider: azure-apim
+      name: gemini-3.5-flash
+      settings:
+        azure_tenant_id: "${AZURE_TENANT_ID}"
+        azure_ad_client_id: "${AZURE_AD_CLIENT_ID}"
+        azure_ad_client_scope: "${AZURE_AD_CLIENT_SCOPE}"
+        azure_apim_base_url: "https://api.thalesdigital.io"
+        azure_apim_resource_path: "/ai-models/openai"
+        azure_openai_api_version: "2024-06-01"
+        timeout:
+          connect: 10.0
+          read: 300.0
+        request_timeout: 300
+        stream_usage: false
+        temperature: null
+
+  - profile_id: chat.apim.gpt-6-astra
+    capability: chat
+    model_display_name: "GPT-6 Astra (APIM)"
+    description: "gpt-6-astra via APIM TrustNest for chat"
+    supports_vision: true
+    model:
+      provider: azure-apim
+      name: gpt-6-astra
+      settings:
+        azure_tenant_id: "${AZURE_TENANT_ID}"
+        azure_ad_client_id: "${AZURE_AD_CLIENT_ID}"
+        azure_ad_client_scope: "${AZURE_AD_CLIENT_SCOPE}"
+        azure_apim_base_url: "https://api.thalesdigital.io"
+        azure_apim_resource_path: "/ai-models/openai"
+        azure_openai_api_version: "2024-06-01"
+        timeout:
+          connect: 10.0
+          read: 300.0
+        request_timeout: 300
+        stream_usage: false
+        temperature: null
+        use_responses_api: true
+        reasoning:
+          effort: low
 
   - profile_id: default.chat.fred-test-mock
     capability: chat
@@ -263,3 +253,53 @@ profiles:
     model:
       provider: anthropic
       name: claude-haiku-3-5
+
+  - profile_id: chat.openai.gpt-6-luna
+    capability: chat
+    model_display_name: "GPT-6 Luna"
+    model:
+      provider: openai
+      name: gpt-6-luna
+      settings:
+        temperature: null
+        use_responses_api: true
+
+  - profile_id: chat.openai.gpt-6.1-terra
+    capability: chat
+    model_display_name: "GPT-6.1 Terra"
+    model:
+      provider: openai
+      name: gpt-6.1-terra
+      settings:
+        temperature: null
+        use_responses_api: true
+
+  - profile_id: chat.openai.gpt-6.2-sol
+    capability: chat
+    model_display_name: "GPT-6.2 Sol"
+    model:
+      provider: openai
+      name: gpt-6.2-sol
+      settings:
+        temperature: null
+        use_responses_api: true
+
+  - profile_id: chat.openai.gpt-6.2-astra
+    capability: chat
+    model_display_name: "GPT-6.2 Astra"
+    model:
+      provider: openai
+      name: gpt-6.2-astra
+      settings:
+        temperature: null
+        use_responses_api: true
+
+  - profile_id: chat.ollama.mistral
+    capability: chat
+    model_display_name: "Mistral (Ollama)"
+    description: "Local Ollama Mistral profile for private/offline chat experimentation."
+    model:
+      provider: ollama
+      name: "mistral:latest"
+      settings:
+        base_url: "http://host.docker.internal:11434"
