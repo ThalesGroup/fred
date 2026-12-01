@@ -308,6 +308,10 @@ export default function ConversationTraceListPage() {
                 {t("settings")}
               </Button>
             </div>
+            <FilteredTraceExportButton
+              filters={catalogFilters}
+              disabled={catalog.isFetching || catalog.isError || queryUpdating || rows.length === 0}
+            />
           </>
         }
       />
@@ -413,10 +417,6 @@ export default function ConversationTraceListPage() {
                 sessionIds={picked}
                 hasSharedContent={pickedRows.some(({ access }) => access === "shared" || access === "local")}
                 disabled={catalog.isFetching || queryUpdating}
-              />
-              <FilteredTraceExportButton
-                filters={catalogFilters}
-                disabled={catalog.isFetching || catalog.isError || queryUpdating || rows.length === 0}
               />
               <TraceDeleteButton
                 mode="selected"

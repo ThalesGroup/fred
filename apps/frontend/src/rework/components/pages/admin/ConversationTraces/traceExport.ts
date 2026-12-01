@@ -7,6 +7,7 @@ import type {
   ExportConversationTracesApiResponse,
   ExportConversationTracesRequest,
   ListConversationTracesApiResponse,
+  TraceExportMode,
 } from "../../../../../slices/controlPlane/controlPlaneOpenApi";
 import { downloadManyAsZip, filenameFromDisposition, type DownloadableFile } from "../../../../../utils/downloadUtils";
 
@@ -14,6 +15,12 @@ const batchSize = 100;
 // ZIP assembly uses browser memory for both the batch archives and the final ZIP.
 export const traceExportBundleLimitMiB = 128;
 const fallbackFilename = "conversation-traces.zip";
+
+export const traceContentExportModes = [
+  "masked_content",
+  "shared_content",
+] as const satisfies readonly TraceExportMode[];
+export type TraceContentExportMode = (typeof traceContentExportModes)[number];
 
 type ExportErrorKey =
   | "exportChanged"
@@ -80,9 +87,10 @@ export async function requestTraceArchive(request: ExportConversationTracesReque
   };
 }
 
-/** Collect all matching IDs, then download only after every masked batch is ready. */
+/** Collect all matching IDs, then download only after every batch is ready. */
 export async function downloadFilteredTraceArchive(
   readPage: (cursor: string | undefined, limit: number) => Promise<ListConversationTracesApiResponse>,
+  mode: TraceContentExportMode,
   reportProgress: (done: number, total: number) => void,
   signal: AbortSignal,
 ) {
@@ -108,14 +116,14 @@ export async function downloadFilteredTraceArchive(
   let totalBytes = 0;
   let done = 0;
   const timestamp = new Date().toISOString().replaceAll(/[-:]|\.\d{3}/g, "");
-  const filename = `conversation-traces-masked-${timestamp}`;
+  const filename = `conversation-traces-${mode === "masked_content" ? "masked" : "full"}-${timestamp}`;
   reportProgress(done, sessionIds.size);
 
   async function collectBatch(ids: string[]) {
     signal.throwIfAborted();
     let archive: Awaited<ReturnType<typeof requestTraceArchive>>;
     try {
-      archive = await requestTraceArchive({ session_ids: ids, mode: "masked_content" }, signal);
+      archive = await requestTraceArchive({ session_ids: ids, mode }, signal);
     } catch (error) {
       const key = exportErrorKey(error);
       if (key !== "exportTooLarge" && key !== "exportTimeout") throw error;

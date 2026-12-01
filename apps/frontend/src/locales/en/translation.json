@@ -1691,7 +1691,7 @@
         "exportSelected": "Export selected",
         "exportAll": "Export all",
         "exportAllTitle": "Export all matching conversations",
-        "exportAllHelp": "Download masked trace evidence for every conversation matching the current time range and filters, across all pages.",
+        "exportAllHelp": "Download trace evidence for every conversation matching the current time range and filters, across all pages.",
         "exportAllFinding": "Finding matching conversations...",
         "exportAllProgress": "{{done, number}} of {{total, number}} conversations prepared...",
         "exportAllEmpty": "No conversations currently match these filters. Refresh the list and try again.",
@@ -1704,7 +1704,7 @@
         "exportMode": {
           "masked_content": {
             "label": "Masked export",
-            "help": "Includes masked copies of available evidence for every selected turn."
+            "help": "Includes masked copies of available evidence for every exported turn."
           },
           "shared_content": {
             "label": "Full export",

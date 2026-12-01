@@ -1691,7 +1691,7 @@
         "exportSelected": "Exporter la sélection",
         "exportAll": "Tout exporter",
         "exportAllTitle": "Exporter toutes les conversations correspondantes",
-        "exportAllHelp": "Téléchargez les traces masquées de toutes les conversations correspondant à la période et aux filtres actuels, sur toutes les pages.",
+        "exportAllHelp": "Téléchargez les traces de toutes les conversations correspondant à la période et aux filtres actuels, sur toutes les pages.",
         "exportAllFinding": "Recherche des conversations correspondantes...",
         "exportAllProgress": "{{done, number}} conversations préparées sur {{total, number}}...",
         "exportAllEmpty": "Aucune conversation ne correspond actuellement à ces filtres. Actualisez la liste et réessayez.",
@@ -1704,7 +1704,7 @@
         "exportMode": {
           "masked_content": {
             "label": "Export masqué",
-            "help": "Inclut une copie masquée des éléments disponibles pour chaque tour sélectionné."
+            "help": "Inclut une copie masquée des éléments disponibles pour chaque tour exporté."
           },
           "shared_content": {
             "label": "Export complet",

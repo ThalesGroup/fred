@@ -1,6 +1,6 @@
 ---
 schema: 1
-title: "Export all matching conversations as masked traces"
+title: "Export conversation traces across all matching pages"
 impact: none
 configuration: none
 configuration_reason: "The conversation trace catalog reuses the existing list and export endpoints."
@@ -24,7 +24,7 @@ Deploy Fred normally.
 
 ## Validation
 
-Filter the catalog to failed conversations across multiple pages, open **Export all**, and select **Masked export**. Verify that the ZIP includes matches from each page.
+Filter the catalog to failed conversations across multiple pages, open **Export all** in the page header, and select **Masked export**. Verify that the ZIP includes matches from each page. Repeat with **Full export** and check that original content appears only where consent covers it.
 
 ## Rollback
 

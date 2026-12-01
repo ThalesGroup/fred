@@ -5,18 +5,18 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useDispatch } from "react-redux";
 import Button from "@shared/atoms/Button/Button";
-import { Dialog } from "@shared/molecules/Dialog/Dialog";
 import type { store } from "../../../../../common/store";
 import { enhancedControlPlaneApi } from "../../../../../slices/controlPlane/controlPlaneApiEnhancements";
 import type { ListConversationTracesApiArg } from "../../../../../slices/controlPlane/controlPlaneOpenApi";
 import { readOnce } from "../../../../core/utils/readOnce";
-import styles from "./ConversationTraces.module.css";
+import { TraceExportDialog } from "./TraceExportDialog";
 import { TRACE_TRANSLATION_PREFIX } from "./traceControls";
 import {
   downloadFilteredTraceArchive,
   exportErrorKey,
   TraceExportError,
   traceExportBundleLimitMiB,
+  type TraceContentExportMode,
 } from "./traceExport";
 
 type ExportFilters = Omit<ListConversationTracesApiArg, "cursor" | "limit">;
@@ -37,7 +37,7 @@ export function FilteredTraceExportButton({ filters, disabled }: { filters: Expo
     setPhase(undefined);
   }
 
-  async function startExport() {
+  async function startExport(mode: TraceContentExportMode) {
     if (!scope || exportRequest.current) return;
     const request = new AbortController();
     exportRequest.current = request;
@@ -48,6 +48,7 @@ export function FilteredTraceExportButton({ filters, disabled }: { filters: Expo
       await downloadFilteredTraceArchive(
         (cursor, limit) =>
           readOnce((options) => dispatch(listConversationTraces.initiate({ ...scope, cursor, limit }, options))),
+        mode,
         (done, total) => {
           if (!request.signal.aborted) setPhase({ done, total });
         },
@@ -69,6 +70,11 @@ export function FilteredTraceExportButton({ filters, disabled }: { filters: Expo
     }
   }
 
+  const status =
+    phase === "catalog"
+      ? t("exportAllFinding")
+      : phase && (phase.done === phase.total ? t("exportPreparing") : t("exportAllProgress", phase));
+
   return (
     <>
       <Button
@@ -86,35 +92,16 @@ export function FilteredTraceExportButton({ filters, disabled }: { filters: Expo
       >
         {t("exportAll")}
       </Button>
-      <Dialog
+      <TraceExportDialog
         open={scope !== null}
         title={t("exportAllTitle")}
-        maxWidth={520}
-        initialFocus="dialog"
-        confirmLabel={t("exportMode.masked_content.label")}
-        confirmIcon={{ category: "outlined", type: "download" }}
-        confirmDisabled={Boolean(phase)}
-        onConfirm={() => void startExport()}
-        cancelLabel={t("cancel")}
-        dismissible={!phase}
-        onCancel={close}
-      >
-        <p>{t("exportAllHelp")}</p>
-        {phase && (
-          <p role="status">
-            {phase === "catalog"
-              ? t("exportAllFinding")
-              : phase.done === phase.total
-                ? t("exportPreparing")
-                : t("exportAllProgress", phase)}
-          </p>
-        )}
-        {error && (
-          <p className={styles.error} role="alert">
-            {t(error.key, { limit: traceExportBundleLimitMiB, sessionId: error.sessionId })}
-          </p>
-        )}
-      </Dialog>
+        help={t("exportAllHelp")}
+        status={status}
+        error={error ? t(error.key, { limit: traceExportBundleLimitMiB, sessionId: error.sessionId }) : undefined}
+        cancelWhilePreparing
+        onChoose={(mode) => void startExport(mode)}
+        onClose={close}
+      />
     </>
   );
 }
