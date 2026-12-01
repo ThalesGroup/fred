@@ -6800,8 +6800,8 @@
       "translationsHint": "Facultatif. Si ce champ est vide, Fred utilise le nom ou la description de l'onglet Général."
     },
     "resourceDiscovery": {
-      "visible": "Visible dans la recherche",
-      "visibilityHint": "Partager le nom et la description dans l’organisation, sans donner accès au contenu.",
+      "visible": "Visible dans la Marketplace",
+      "visibilityHint": "Les autres équipes voient son nom et sa description. Pour l'utiliser, il faut être membre de cette équipe.",
       "metadataOnly": "Ressource découvrable",
       "hint": "Ces ressources partagent leur nom et leur description. L’accès au contenu reste soumis aux droits de l’espace source.",
       "openSource": "Ouvrir dans son espace"

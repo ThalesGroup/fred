@@ -6800,8 +6800,8 @@
       "translationsHint": "Optional. When empty, Fred uses the name or description from the General tab."
     },
     "resourceDiscovery": {
-      "visible": "Visible in search",
-      "visibilityHint": "Share the name and description within the organization, without granting access to the content.",
+      "visible": "Visible in the Marketplace",
+      "visibilityHint": "Other teams see its name and description. Using it requires being a member of this team.",
       "metadataOnly": "Discoverable resource",
       "hint": "These resources share their name and description. Access to their content remains subject to source-space permissions.",
       "openSource": "Open in its space"
