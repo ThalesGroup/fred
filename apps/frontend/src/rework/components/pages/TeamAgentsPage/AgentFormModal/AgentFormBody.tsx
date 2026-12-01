@@ -58,6 +58,7 @@ import { DocumentAccessPackOptions } from "./DocumentAccessPackOptions/DocumentA
 import { helpPagePath } from "@rework/features/helpCenter/content";
 import { isHelpLang } from "@rework/features/helpCenter/manifest";
 import styles from "./AgentFormBody.module.css";
+import { relativeTime } from "@rework/features/tasks/taskLabels";
 import type { StagedAssetFile } from "../../../../features/capabilities/types.ts";
 import { BetaBadge } from "@shared/atoms/BetaBadge/BetaBadge";
 
@@ -220,6 +221,22 @@ export function AgentFormBody({
   );
   const promptFields = visibleFields.filter((f) => routeField(f) === "prompts");
   const generalFields = visibleFields.filter((f) => routeField(f) === "general");
+
+  // Who created and last edited the agent, on one line.
+  const authorship =
+    mode === "edit" && editInstance?.created_by
+      ? [
+          t("rework.teams.formAgent.createdBy", {
+            user: editInstance.created_by_name ?? t("rework.mcp.authorUnavailable"),
+          }) + (editInstance.created_at ? ` · ${relativeTime(Date.parse(editInstance.created_at), t)}` : ""),
+          editInstance.updated_by &&
+            t("rework.teams.formAgent.updatedBy", {
+              user: editInstance.updated_by_name ?? t("rework.mcp.authorUnavailable"),
+            }) + (editInstance.updated_at ? ` · ${relativeTime(Date.parse(editInstance.updated_at), t)}` : ""),
+        ]
+          .filter(Boolean)
+          .join(" — ")
+      : "";
 
   // Every section has content: "prompts" always holds the starter prompts.
   const effectiveSection = activeSection;
@@ -478,6 +495,7 @@ export function AgentFormBody({
                   disabled={isSubmitting}
                 />
                 {renderFieldList(generalFields)}
+                {authorship && <span className={styles.authorship}>{authorship}</span>}
               </>
             )}
             {effectiveSection === "prompts" && (

@@ -41,7 +41,6 @@ import { TemplateBrowser } from "./TemplateBrowser/TemplateBrowser.tsx";
 import { applyDocumentAccessConfigChange } from "./toolPackLogic.ts";
 import { CAP_DOCUMENT_ACCESS } from "./toolPacks.ts";
 import { reservedTagInPromptField } from "@rework/utils/promptValidation";
-import { relativeTime } from "@rework/features/tasks/taskLabels";
 import { hasTuningChanges } from "../weaverAgents";
 import { isAgentNameTaken } from "../agentNames.ts";
 import type { StagedAssetFile } from "../../../../features/capabilities/types.ts";
@@ -486,36 +485,9 @@ export default function AgentFormModal({
       : t("rework.teams.formAgent.titleCreate", { agentsNicknameSingular });
 
   const teamLabel = teamName || t("rework.sidebar.team.userTeam");
-  const subtitleText = selectedTemplate
+  const subtitle = selectedTemplate
     ? t("rework.teams.formAgent.subtitleWithTemplate", { team: teamLabel, template: selectedTemplate.display_name })
     : t("rework.teams.formAgent.subtitle", { team: teamLabel });
-  // Creator and last editor describe the whole agent, so they sit in the form header,
-  // one line each so the header actions never break them mid-sentence.
-  const authorship =
-    mode === "edit" && editInstance?.created_by
-      ? [
-          t("rework.teams.formAgent.createdBy", {
-            user: editInstance.created_by_name ?? t("rework.mcp.authorUnavailable"),
-          }) + (editInstance.created_at ? ` · ${relativeTime(Date.parse(editInstance.created_at), t)}` : ""),
-          editInstance.updated_by &&
-            t("rework.teams.formAgent.updatedBy", {
-              user: editInstance.updated_by_name ?? t("rework.mcp.authorUnavailable"),
-            }) + (editInstance.updated_at ? ` · ${relativeTime(Date.parse(editInstance.updated_at), t)}` : ""),
-        ].filter((line): line is string => !!line)
-      : [];
-  const subtitle = authorship.length ? (
-    <>
-      <span className={styles.subtitleLine}>{subtitleText}</span>
-      {authorship.map((line) => (
-        <span key={line} className={styles.authorship}>
-          {line}
-        </span>
-      ))}
-    </>
-  ) : (
-    subtitleText
-  );
-
   return (
     <>
       <SettingsModal

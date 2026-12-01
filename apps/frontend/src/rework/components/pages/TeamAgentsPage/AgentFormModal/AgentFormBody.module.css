@@ -203,3 +203,15 @@
   color: var(--on-error-container);
   font: var(--font-body-small);
 }
+
+/* Who created and last edited the agent: one line on a card, cut when too long. */
+.authorship {
+  border-radius: var(--radius-ms);
+  background: var(--surface-container);
+  padding: var(--spacing-s);
+  overflow: hidden;
+  color: var(--on-surface-retreat);
+  font: var(--font-body-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

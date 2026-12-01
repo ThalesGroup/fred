@@ -27,14 +27,3 @@
 .assistantButton {
   margin-inline-end: var(--spacing-xs);
 }
-
-.subtitleLine {
-  display: block;
-}
-
-/* Who created and last edited the agent, under the header subtitle. */
-.authorship {
-  display: block;
-  color: var(--on-surface-retreat);
-  font: var(--font-body-small);
-}
