@@ -75,11 +75,6 @@ behavior. If a mechanism is introduced and removed within the same PR, remove
 tests that only cover that intermediate step. This also applies when the PR
 will be squash-merged.
 
-A user-facing feature, page or capability ships with its guided tour, or an
-update of the existing one: see the Guided tutorial entry of
-`docs/swift/ux/COMPONENT-UX.md`. `tours.test.ts` fails on a missing text or
-an anchor the UI no longer places.
-
 ## Author review before readiness
 
 Before declaring implementation ready or requesting final PR review, apply
