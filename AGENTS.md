@@ -126,3 +126,12 @@ comments, documentation, commit messages and GitHub content:
 - Keep normal accented letters for the language being written.
 
 Write GitHub content and commit messages in English.
+
+## Configurable names in user-facing text
+
+Use `siteDisplayName`, `agentsNicknameSingular` and `agentsNicknamePlural`
+for product and agent labels in the UI, tours and Help Center when those
+properties are available. Do not hard-code "Fred", "Agent" or "Agents" as
+product labels. In static Markdown without interpolation, use neutral wording
+such as "the platform" or "la plateforme" instead of a fixed name. Keep
+technical identifiers such as CSS variables, configuration keys and paths exact.
