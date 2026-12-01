@@ -6170,7 +6170,7 @@
         },
         "actions": {
           "title": "Add context",
-          "body": "The + button enriches your message: attach files the agent will read during the conversation, or insert a prompt from the team library. Depending on the agent, a second button tunes its tools: search, document scope, reasoning level."
+          "body": "The + button enriches your message: if the Attachments capability is enabled for this agent, you can attach files it will read during the conversation. You can also insert a prompt from the team library. Depending on the agent, a second button tunes its tools: search, document scope, reasoning level."
         },
         "panels": {
           "title": "Conversation panels",
@@ -6212,7 +6212,7 @@
         "summary": "Use a skill with /, files, tool settings, reasoning and the agent's trace.",
         "attachments": {
           "title": "Files and library",
-          "body": "The + button attaches files to the conversation: the agent reads them to answer you. You can also drag and drop or paste a file straight into the page. The library inserts an existing prompt from your team."
+          "body": "When the Attachments capability is enabled for this agent, use + to attach files to the conversation, or drag and drop or paste them into the page. The agent can read those files to answer you. The library inserts an existing prompt from your team."
         },
         "tools": {
           "title": "Tool settings",

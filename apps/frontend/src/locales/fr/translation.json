@@ -6170,7 +6170,7 @@
         },
         "actions": {
           "title": "Ajouter du contexte",
-          "body": "Le bouton + enrichit votre message : joignez des fichiers que l'agent lira pendant la conversation, ou insérez un prompt de la bibliothèque de l'équipe. Selon l'agent, un second bouton règle ses outils : recherche, périmètre documentaire, niveau de raisonnement."
+          "body": "Le bouton + enrichit votre message : si la capacité Pièces jointes est activée pour cet agent, vous pouvez joindre des fichiers qu'il lira pendant la conversation. Vous pouvez aussi insérer un prompt de la bibliothèque de l'équipe. Selon l'agent, un second bouton règle ses outils : recherche, périmètre documentaire, niveau de raisonnement."
         },
         "panels": {
           "title": "Panneaux de la conversation",
@@ -6212,7 +6212,7 @@
         "summary": "Utiliser un skill avec /, les fichiers, les réglages des outils, le raisonnement et la trace de l'agent.",
         "attachments": {
           "title": "Fichiers et bibliothèque",
-          "body": "Le bouton + joint des fichiers à la conversation : l'agent les lit pour vous répondre. Vous pouvez aussi glisser-déposer ou coller un fichier directement dans la page. La bibliothèque insère un prompt existant de votre équipe."
+          "body": "Si la capacité Pièces jointes est activée pour cet agent, vous pouvez joindre des fichiers avec +, les glisser-déposer ou les coller directement dans la page. L'agent peut les lire pour vous répondre. La bibliothèque insère un prompt existant de votre équipe."
         },
         "tools": {
           "title": "Réglages des outils",
