@@ -70,6 +70,8 @@ for it and says where to go). The dimmed page ignores clicks; skipping a starter
 tour points at the profile menu. Progress is `users_preferences.completed_tours`
 (id -> version); the admin Interface switch only decides whether the starter tours
 start by themselves (off by default) - the profile menu always offers the tutorial.
+Popover descriptions preserve paragraph breaks from translated text, including
+the numbered comparison in the document tour.
 
 Adding a tour: (1) a `TourDefinition` in `tours.ts` listed in `DISCOVER_TOURS`,
 kebab-case id; (2) `data-tour` anchors from `TOUR_ANCHORS` on the page;

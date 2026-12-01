@@ -35,6 +35,7 @@
 
 .fred-tour .driver-popover-description {
   font: var(--font-body-medium);
+  white-space: pre-line;
 }
 
 .fred-tour .fred-tour-help {
