@@ -25,7 +25,10 @@ import {
   useTourBlocksSend,
 } from "./runTour";
 import { TOUR_ANCHORS } from "./tourAnchors";
-import { CREATE_AGENT_TOUR, type TourDefinition } from "./tours";
+import { CREATE_AGENT_TOUR, RAG_TOUR, type TourDefinition } from "./tours";
+
+const writeRichClipboard = vi.hoisted(() => vi.fn());
+vi.mock("@rework/utils/clipboardUtils", () => ({ writeRichClipboard }));
 
 const tour: TourDefinition = {
   id: "demo",
@@ -51,6 +54,7 @@ function place(anchor: string, visible: boolean): HTMLElement {
 
 afterEach(() => {
   document.body.innerHTML = "";
+  writeRichClipboard.mockReset();
 });
 
 describe("buildTourSteps", () => {
@@ -79,6 +83,22 @@ describe("buildTourSteps", () => {
     expect(steps[0].popover?.description).toContain('href="/app/help/en/getting-started/first-steps"');
     expect(steps[0].popover?.description).toContain("rework.onboarding.learnMore");
   });
+
+  it("copies suggested values through the shared clipboard helper", async () => {
+    writeRichClipboard.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    const [step] = buildTourSteps({ id: "form", version: 1, steps: [{ key: "name", suggestions: ["name"] }] }, { t });
+    const description = document.createElement("div");
+    description.innerHTML = step.popover?.description ?? "";
+    step.popover?.onPopoverRender?.({ description } as never, {} as never);
+    const copy = description.querySelector<HTMLButtonElement>("[data-copy-index]")!;
+
+    copy.click();
+    await vi.waitFor(() => expect(copy.textContent).toBe("rework.onboarding.copied"));
+    expect(writeRichClipboard).toHaveBeenCalledWith("", "rework.onboarding.form.name.suggest.name.value");
+
+    copy.click();
+    await vi.waitFor(() => expect(copy.textContent).toBe("rework.onboarding.copyFailed"));
+  });
 });
 
 describe("guided steps", () => {
@@ -99,6 +119,40 @@ describe("guided steps", () => {
       { key: "after", anchor: TOUR_ANCHORS.navHome },
     ],
   };
+
+  it("offers Next after a RAG question is sent, then waits for the complete answer", () => {
+    vi.useFakeTimers();
+    const ragQuestion: TourDefinition = {
+      id: "rag",
+      version: 1,
+      steps: RAG_TOUR.steps.filter((step) => ["ask", "waitAnswer", "answer"].includes(step.key)),
+    };
+    const steps = buildTourSteps(ragQuestion, { t });
+    expect(steps.map((step) => step.popover?.showButtons)).toEqual([["next", "close"], ["close"], ["next", "close"]]);
+    const moveNext = vi.fn();
+    const nudge = vi.fn();
+    const instance = { isActive: () => true, getActiveIndex: () => 0, moveNext, nudge };
+
+    steps[0].popover?.onNextClick?.(undefined, steps[0], { driver: instance } as never);
+    expect(nudge).toHaveBeenCalledWith("rework.onboarding.rag.ask.nextUnavailable");
+    expect(moveNext).not.toHaveBeenCalled();
+
+    steps[0].onHighlighted?.(undefined, steps[0], { driver: instance, index: 0 } as never);
+    place(TOUR_ANCHORS.chatUserMessage, true);
+    vi.advanceTimersByTime(200);
+    expect(moveNext).toHaveBeenCalledOnce();
+    steps[0].popover?.onNextClick?.(undefined, steps[0], { driver: instance } as never);
+    expect(moveNext).toHaveBeenCalledTimes(2);
+
+    const waiting = { ...instance, getActiveIndex: () => 1 };
+    steps[1].onHighlighted?.(undefined, steps[1], { driver: waiting, index: 1 } as never);
+    vi.advanceTimersByTime(200);
+    expect(moveNext).toHaveBeenCalledTimes(2);
+    place(TOUR_ANCHORS.chatAnswer, true);
+    vi.advanceTimersByTime(200);
+    expect(moveNext).toHaveBeenCalledTimes(3);
+    vi.useRealTimers();
+  });
 
   it("waits for what the click opens and moves on when the user clicks", () => {
     place(TOUR_ANCHORS.agentCreate, true);
@@ -446,6 +500,35 @@ describe("startTour", () => {
 
     expect(startTour(onlyAnchored, { t, onFinish })).toBe(false);
     expect(onFinish).not.toHaveBeenCalled();
+  });
+
+  it("moves past the sent RAG question with Next and waits for the complete answer", async () => {
+    place(TOUR_ANCHORS.chatComposer, true);
+    const onFinish = vi.fn();
+    const ragQuestion: TourDefinition = {
+      id: "rag",
+      version: 1,
+      steps: RAG_TOUR.steps.filter((step) => ["ask", "waitAnswer", "answer"].includes(step.key)),
+    };
+
+    expect(startTour(ragQuestion, { t, onFinish })).toBe(true);
+    await vi.waitFor(() =>
+      expect(document.querySelector(".driver-popover-title")?.textContent).toBe("rework.onboarding.rag.ask.title"),
+    );
+    place(TOUR_ANCHORS.chatUserMessage, true);
+    (document.querySelector(".driver-popover-next-btn") as HTMLButtonElement).click();
+    await vi.waitFor(() =>
+      expect(document.querySelector(".driver-popover-title")?.textContent).toBe(
+        "rework.onboarding.rag.waitAnswer.title",
+      ),
+    );
+    expect(onFinish).not.toHaveBeenCalled();
+
+    place(TOUR_ANCHORS.chatAnswer, true);
+    await vi.waitFor(() =>
+      expect(document.querySelector(".driver-popover-title")?.textContent).toBe("rework.onboarding.rag.answer.title"),
+    );
+    stopTour("rag");
   });
 
   it.each(["next", "direct"])("completes agent creation after Create via %s", async (path) => {

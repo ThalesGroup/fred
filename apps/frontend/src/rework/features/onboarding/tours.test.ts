@@ -81,6 +81,7 @@ describe("tutorial tours", () => {
       for (const step of tour.steps) {
         const texts = `rework.onboarding.${step.textFrom ?? tour.id}.${step.key}`;
         keys.push(`${texts}.title`, `${texts}.body`);
+        if (step.showNext) keys.push(`${texts}.nextUnavailable`);
         for (const field of step.suggestions ?? []) {
           const suggest = `${texts}.suggest.${field}`;
           keys.push(`${suggest}.label`, `${suggest}.value`);
@@ -111,5 +112,10 @@ describe("tutorial tours", () => {
       ]),
     ]);
     expect(referenced.filter((anchor) => !declared.has(anchor))).toEqual([]);
+    expect(
+      [...LISTED_TOURS, REPLAY_HINT]
+        .flatMap((tour) => tour.steps)
+        .filter((step) => step.showNext && !step.continueWhenShown),
+    ).toEqual([]);
   });
 });

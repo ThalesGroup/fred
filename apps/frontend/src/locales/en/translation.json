@@ -6612,13 +6612,18 @@
         },
         "ask": {
           "title": "Ask your question",
-          "body": "Copy the question, paste it and send it: the tour resumes as soon as the answer is complete.",
+          "body": "Copy the question, paste it and send it. The tour continues when your message appears. If it stays here after sending, click Next.",
+          "nextUnavailable": "Send the question first, then click Next if the tour does not continue.",
           "suggest": {
             "question": {
               "label": "Question",
               "value": "Who developed the Halden vaccine, when was it first tested, and on how many volunteers?"
             }
           }
+        },
+        "waitAnswer": {
+          "title": "Waiting for the answer",
+          "body": "The tour will continue when the agent finishes answering."
         },
         "capabilities": {
           "title": "Team documents",

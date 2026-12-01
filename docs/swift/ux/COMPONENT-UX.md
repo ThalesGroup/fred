@@ -108,7 +108,10 @@ Steps after a user action resolve their target when reached (the page re-renders
 and are only counted if present at start. While a tour is on screen
 (`useTourBlocksSend`), the chat holds sending back - no send button, Enter only picks
 in the `/` menu - except on a step with `allowSend` (the RAG question), which then
-waits for the complete answer (`chat-answer`) and walks through it.
+advances when the sent user message appears. Next can also advance that step
+after sending; a separate waiting step resumes on the complete answer
+(`chat-answer`) and walks through it. Copyable suggestions use the shared
+frontend clipboard helper.
 
 ### Router error page
 

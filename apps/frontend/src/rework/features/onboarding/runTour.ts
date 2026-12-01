@@ -25,6 +25,7 @@ import {
 } from "driver.js";
 import "driver.js/dist/driver.css";
 import "./onboardingTour.css";
+import { writeRichClipboard } from "@rework/utils/clipboardUtils";
 import { tourAnchorSelector, type TourAnchor } from "./tourAnchors";
 import type { TourDefinition, TourStep } from "./tours";
 
@@ -118,10 +119,7 @@ function wireCopyButtons(dom: PopoverDOM, suggestions: Suggestion[], copied: str
         button.textContent = label;
         window.setTimeout(() => (button.textContent = original), 1500);
       };
-      void navigator.clipboard?.writeText(value).then(
-        () => done(copied),
-        () => done(failed),
-      );
+      void writeRichClipboard("", value).then((success) => done(success ? copied : failed));
     });
   });
 }
@@ -370,11 +368,23 @@ export function buildTourSteps(
               target.click();
             },
           }
-        : waitsForUser
-          ? { showButtons: step.showPrevious ? ["previous" as const, "close" as const] : ["close" as const] }
-          : step.waitFor
-            ? { showButtons: ["next" as const, "close" as const] }
-            : {}),
+        : step.showNext && step.continueWhenShown
+          ? {
+              showButtons: ["next" as const, "close" as const],
+              onNextClick: (_element: Element | undefined, _step: DriveStep, { driver: instance }: HookOpts) => {
+                const anchors = [step.continueWhenShown].flat();
+                if (!anchors.some((anchor) => findAnchor(anchor, document))) {
+                  instance.nudge(t(`${base}.nextUnavailable`));
+                  return;
+                }
+                instance.moveNext();
+              },
+            }
+          : waitsForUser
+            ? { showButtons: step.showPrevious ? ["previous" as const, "close" as const] : ["close" as const] }
+            : step.waitFor
+              ? { showButtons: ["next" as const, "close" as const] }
+              : {}),
       ...(suggestions.length > 0
         ? {
             onPopoverRender: (dom: PopoverDOM) =>

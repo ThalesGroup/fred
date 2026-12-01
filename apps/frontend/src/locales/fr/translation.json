@@ -6612,13 +6612,18 @@
         },
         "ask": {
           "title": "Posez votre question",
-          "body": "Le document est en anglais : posez la question en anglais pour de meilleurs résultats. Copiez-la, collez-la et envoyez-la : la visite reprend dès que la réponse est complète.",
+          "body": "Le document est en anglais : posez la question en anglais pour de meilleurs résultats. Copiez-la, collez-la et envoyez-la. La visite continue quand votre message apparaît. Si elle reste ici après l'envoi, cliquez sur Suivant.",
+          "nextUnavailable": "Envoyez d'abord la question, puis cliquez sur Suivant si la visite ne continue pas.",
           "suggest": {
             "question": {
               "label": "Question",
               "value": "Who developed the Halden vaccine, when was it first tested, and on how many volunteers?"
             }
           }
+        },
+        "waitAnswer": {
+          "title": "En attente de la réponse",
+          "body": "La visite continuera quand l'agent aura terminé sa réponse."
         },
         "capabilities": {
           "title": "Documents de l'équipe",

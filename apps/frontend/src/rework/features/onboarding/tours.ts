@@ -49,6 +49,8 @@ export interface TourStep {
   showPrevious?: boolean;
   /** Moves on once one of these anchors appears after a section change. */
   continueWhenShown?: TourAnchor | TourAnchor[];
+  /** Offers Next as a fallback once the anchor expected by continueWhenShown is visible. */
+  showNext?: boolean;
   /** Next clicks the visible tab after the selected one. */
   nextClick?: TourAnchor | TourAnchor[];
   /** A lazy step only appears while this section is open. */
@@ -451,7 +453,7 @@ const notInAFolder = (onScreen: OnScreen) => !onScreen(TOUR_ANCHORS.resourcesUpl
  */
 export const RAG_TOUR: TourDefinition = {
   id: "rag",
-  version: 7,
+  version: 8,
   group: "discover",
   icon: "description",
   // The "Team documents" pack needs both: reading documents and searching them.
@@ -500,9 +502,10 @@ export const RAG_TOUR: TourDefinition = {
       keepFocus: true,
       allowSend: true,
       suggestions: ["question"],
-      // Resumes on the complete answer, then walks through it.
-      continueWhenShown: TOUR_ANCHORS.chatAnswer,
+      continueWhenShown: TOUR_ANCHORS.chatUserMessage,
+      showNext: true,
     },
+    { key: "waitAnswer", continueWhenShown: TOUR_ANCHORS.chatAnswer },
     // Shown, not usable yet: the walkthrough ends before the user explores the answer.
     { key: "answer", anchor: TOUR_ANCHORS.chatAnswer, side: "top", waitFor: true, lookOnly: true },
     { key: "sources", anchor: TOUR_ANCHORS.chatSources, side: "top", lazy: true, lookOnly: true },
