@@ -96,6 +96,16 @@ const injectedRtkApi = api.injectEndpoints({
         body: queryArg.agentDraftPodRequest,
       }),
     }),
+    suggestStarterPromptsPodV1AgentsCreationAssistantStarterPromptsPost: build.mutation<
+      SuggestStarterPromptsPodV1AgentsCreationAssistantStarterPromptsPostApiResponse,
+      SuggestStarterPromptsPodV1AgentsCreationAssistantStarterPromptsPostApiArg
+    >({
+      query: (queryArg) => ({
+        url: `/pod/v1/agents/creation-assistant/starter-prompts`,
+        method: "POST",
+        body: queryArg.starterPromptsPodRequest,
+      }),
+    }),
     evaluateAgent: build.mutation<EvaluateAgentApiResponse, EvaluateAgentApiArg>({
       query: (queryArg) => ({
         url: `/pod/v1/agents/evaluate`,
@@ -388,6 +398,11 @@ export type DraftAgentPodV1AgentsCreationAssistantDraftPostApiResponse =
   /** status 200 Successful Response */ AgentDraftResult;
 export type DraftAgentPodV1AgentsCreationAssistantDraftPostApiArg = {
   agentDraftPodRequest: AgentDraftPodRequest;
+};
+export type SuggestStarterPromptsPodV1AgentsCreationAssistantStarterPromptsPostApiResponse =
+  /** status 200 Successful Response */ StarterPromptsResult;
+export type SuggestStarterPromptsPodV1AgentsCreationAssistantStarterPromptsPostApiArg = {
+  starterPromptsPodRequest: StarterPromptsPodRequest;
 };
 export type EvaluateAgentApiResponse = /** status 200 Successful Response */ EvalTrace;
 export type EvaluateAgentApiArg = {
@@ -887,6 +902,20 @@ export type AgentDraftPodRequest = {
   /** UI language (BCP 47, e.g. 'fr', 'en'); the prompt is written in it. */
   language?: string;
   space_id: string;
+  template_id: string;
+};
+export type StarterPromptsResult = {
+  starter_prompts: string[];
+};
+export type StarterPromptsPodRequest = {
+  agent_description?: string | null;
+  agent_name?: string | null;
+  /** The capabilities the agent has turned on. */
+  capabilities?: AgentDraftCapabilityCandidate[];
+  /** The author's UI language (BCP 47); the prompts are written in it. */
+  language?: string;
+  space_id: string;
+  system_prompt: string;
   template_id: string;
 };
 export type ModelOfferKey = {
@@ -1879,6 +1908,7 @@ export const {
   useGetCheckpointThreadPodV1AgentsCheckpointsSessionIdGetQuery,
   useLazyGetCheckpointThreadPodV1AgentsCheckpointsSessionIdGetQuery,
   useDraftAgentPodV1AgentsCreationAssistantDraftPostMutation,
+  useSuggestStarterPromptsPodV1AgentsCreationAssistantStarterPromptsPostMutation,
   useEvaluateAgentMutation,
   useExecuteAgentMutation,
   useExecuteAgentStreamMutation,
