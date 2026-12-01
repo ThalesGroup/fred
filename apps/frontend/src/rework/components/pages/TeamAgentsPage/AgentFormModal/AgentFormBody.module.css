@@ -225,7 +225,16 @@
 
 /* An agent-wide option set apart from the fields, with the authorship card's insets. */
 .optionCard {
+  cursor: pointer;
   border-radius: var(--radius-s);
   background: var(--surface-container);
   padding: var(--spacing-s) var(--spacing-m);
+}
+
+.optionCard:hover:not([data-disabled]) {
+  background-image: linear-gradient(var(--state-on-surface-hover), var(--state-on-surface-hover));
+}
+
+.optionCard[data-disabled] {
+  cursor: not-allowed;
 }

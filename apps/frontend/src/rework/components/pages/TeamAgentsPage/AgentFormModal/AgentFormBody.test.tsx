@@ -13,6 +13,7 @@ vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key, i18n: { language: "fr" } }),
 }));
 vi.mock("react-redux", () => ({ useDispatch: () => vi.fn() }));
+vi.mock("./RecommendedModelField/RecommendedModelField", () => ({ RecommendedModelField: () => null }));
 vi.mock("../../../../features/capabilities/configWidgetRegistry", () => ({ configWidgetFor: () => undefined }));
 vi.mock("../../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
   usePromptCatalogQuery: () => ({}),
@@ -39,14 +40,11 @@ vi.mock("@shared/molecules/DocumentLibraryScopePicker/DocumentLibraryScopePicker
   ),
 }));
 
-const bindingKey = "chat_options.libraries_binding";
-const foldersKey = "chat_options.bound_library_ids";
-
-it("edits and reopens the same tabular folder restriction in Simple and Advanced", () => {
-  const container = document.createElement("div");
-  let root = createRoot(container);
-  let config: Record<string, unknown> = {};
-  const props: Omit<ComponentProps<typeof AgentFormBody>, "capabilityConfigValues" | "onCapabilityConfigChange"> = {
+function baseProps(): Omit<
+  ComponentProps<typeof AgentFormBody>,
+  "capabilityConfigValues" | "onCapabilityConfigChange"
+> {
+  return {
     mode: "edit",
     templateId: "template",
     displayName: "Analyst",
@@ -119,6 +117,16 @@ it("edits and reopens the same tabular folder restriction in Simple and Advanced
     onCapabilityAssetFileChange: vi.fn(),
     onCapabilityBlockingErrorChange: vi.fn(),
   };
+}
+
+const bindingKey = "chat_options.libraries_binding";
+const foldersKey = "chat_options.bound_library_ids";
+
+it("edits and reopens the same tabular folder restriction in Simple and Advanced", () => {
+  const container = document.createElement("div");
+  let root = createRoot(container);
+  let config: Record<string, unknown> = {};
+  const props = baseProps();
   const render = () =>
     root.render(
       <MemoryRouter>
@@ -159,5 +167,33 @@ it("edits and reopens the same tabular folder restriction in Simple and Advanced
   expect(config[bindingKey]).toBe(false);
   expect(container.querySelector('[data-testid="folders"]')).toBeNull();
   expect(config[foldersKey]).toEqual(["folder-a"]);
+  act(() => root.unmount());
+});
+
+it("toggles Marketplace visibility from anywhere on its card, once", () => {
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const onDiscoverableChange = vi.fn();
+  act(() =>
+    root.render(
+      <MemoryRouter>
+        <AgentFormBody
+          {...baseProps()}
+          activeSection="general"
+          discoverable={false}
+          onDiscoverableChange={onDiscoverableChange}
+          capabilityConfigValues={{}}
+          onCapabilityConfigChange={vi.fn()}
+        />
+      </MemoryRouter>,
+    ),
+  );
+  const description = [...container.querySelectorAll("span")].find(
+    (span) => span.textContent === "rework.resourceDiscovery.visibilityHint",
+  )!;
+  act(() => description.click());
+  expect(onDiscoverableChange).toHaveBeenLastCalledWith(true);
+  act(() => container.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click());
+  expect(onDiscoverableChange).toHaveBeenCalledTimes(2);
   act(() => root.unmount());
 });

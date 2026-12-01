@@ -481,7 +481,15 @@ export function AgentFormBody({
                   disabled={isSubmitting}
                 />
                 {discoverable !== undefined && onDiscoverableChange && (
-                  <div className={styles.optionCard}>
+                  // The whole card toggles; clicks on the switch or its label already do.
+                  <div
+                    className={styles.optionCard}
+                    data-disabled={isSubmitting || undefined}
+                    onClick={(event) => {
+                      if (isSubmitting || (event.target as HTMLElement).closest("label, input")) return;
+                      onDiscoverableChange(!discoverable);
+                    }}
+                  >
                     <SwitchRow
                       label={t("rework.resourceDiscovery.visible")}
                       description={t("rework.resourceDiscovery.visibilityHint")}
