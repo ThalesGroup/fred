@@ -1252,7 +1252,7 @@
       "ambiguous": "Several skills have this name. Choose their space in the command menu."
     },
     "starterPrompts": {
-      "ariaLabel": "Suggested prompts",
+      "ariaLabel": "Starter prompts",
       "label": "Starter prompt"
     }
   },
@@ -5138,10 +5138,16 @@
           "itemLabel": "Starter prompt {{index}}",
           "save": "Save",
           "cancel": "Cancel",
-          "edit": "Edit",
+          "edit": "Edit: {{prompt}}",
           "auto": "Automatic creation",
           "autoHint": "They will be created when the agent is saved, from its system prompt.",
           "generate": "Generate now",
+          "failed": "The starter prompts could not be created.",
+          "replace": {
+            "title": "Replace the starter prompts?",
+            "body": "The current starter prompts will be replaced by the assistant's.",
+            "confirm": "Replace"
+          },
           "progress": {
             "title": "Creating starter prompts",
             "body": "The assistant is writing the agent's starter prompts from its system prompt and capabilities. This takes a few seconds."

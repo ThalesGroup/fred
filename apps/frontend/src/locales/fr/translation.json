@@ -1252,7 +1252,7 @@
       "ambiguous": "Plusieurs skills portent ce nom. Choisissez leur espace dans le menu des commandes."
     },
     "starterPrompts": {
-      "ariaLabel": "Prompts suggérés",
+      "ariaLabel": "Prompts de démarrage",
       "label": "Prompt de démarrage"
     }
   },
@@ -5138,10 +5138,16 @@
           "itemLabel": "Prompt de démarrage {{index}}",
           "save": "Enregistrer",
           "cancel": "Annuler",
-          "edit": "Modifier",
+          "edit": "Modifier : {{prompt}}",
           "auto": "Création automatique",
           "autoHint": "Ils seront créés à l'enregistrement de l'agent, à partir de son prompt système.",
           "generate": "Générer maintenant",
+          "failed": "Les starter prompts n'ont pas pu être créés.",
+          "replace": {
+            "title": "Remplacer les starter prompts ?",
+            "body": "Les starter prompts actuels seront remplacés par ceux de l'assistant.",
+            "confirm": "Remplacer"
+          },
           "progress": {
             "title": "Création des starter prompts",
             "body": "L'assistant rédige les starter prompts de l'agent à partir de son prompt système et de ses capacités. Cela prend quelques secondes."

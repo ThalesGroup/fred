@@ -48,7 +48,9 @@ import { useSpaceAccess } from "@core/hooks/useSpaceAccess";
 import { agentErrorText, createAgentRequest, resolveAgentSpace, updateAgentRequest } from "./weaverAgents";
 import {
   StarterPromptsProgressDialog,
+  rewriteStarterPrompts,
   starterPromptsOutdated,
+  starterPromptsSource,
   useSuggestStarterPrompts,
 } from "./AgentFormModal/StarterPromptsField/starterPromptsSuggestion";
 import MarketplaceProposalDialog from "../marketplace/MarketplaceProposalDialog";
@@ -73,7 +75,7 @@ function AgentNotice({ error }: { error: unknown }) {
 
 function SpaceAgents({ space }: { space: MySpace }) {
   const { t } = useTranslation();
-  const { showError, showSuccess } = useToast();
+  const { showError, showSuccess, showWarn } = useToast();
   const { showConfirmationDialog } = useConfirmationDialog();
   const { agentsNicknamePlural, agentsNicknameSingular } = useFrontendProperties();
   // Search ready on arrival with a mouse or trackpad; never on touch, where it would pop the keyboard.
@@ -200,26 +202,20 @@ function SpaceAgents({ space }: { space: MySpace }) {
         : undefined;
       const powerpoint =
         staged || removeTemplate ? { file_id: staged?.id ?? null, expected_file_id: own?.id ?? null } : undefined;
-      const promptKey = template?.creation_assistant_prompt_key;
-      const promptValue = promptKey ? payload.tuningFieldValues[promptKey] : undefined;
-      const systemPrompt = typeof promptValue === "string" ? promptValue : "";
-      // Outdated automatic prompts go with the save; the assistant writes new ones below.
-      const rewritePrompts = starterPromptsOutdated(
-        { auto: payload.starterPromptsAuto, systemPrompt, selectedCapabilityIds: payload.selectedCapabilityIds },
-        editing,
-        promptKey,
-      );
+      const promptsSource = starterPromptsSource(spaceId, template, {
+        displayName: payload.displayName,
+        description: payload.description,
+        tuningValues: payload.tuningFieldValues,
+        selectedCapabilityIds: payload.selectedCapabilityIds,
+      });
+      // Automatic prompts the save made outdated are rewritten below.
+      const rewritePrompts = starterPromptsOutdated(payload.starterPromptsAuto, promptsSource, editing);
       let saved;
       if (editing) {
         saved = await update({
           spaceId,
           agentInstanceId: editing.agent_instance_id,
-          updateAgentInstanceRequest: {
-            ...updateAgentRequest(payload, editing),
-            ...(rewritePrompts ? { starter_prompts: [] } : {}),
-            powerpoint,
-            word_template,
-          },
+          updateAgentInstanceRequest: { ...updateAgentRequest(payload, editing), powerpoint, word_template },
         }).unwrap();
       } else if (isEnrollOpen) {
         saved = await create({
@@ -228,31 +224,16 @@ function SpaceAgents({ space }: { space: MySpace }) {
         }).unwrap();
       } else return;
       if (!live.current) return;
-      if (rewritePrompts && template) {
+      if (rewritePrompts && promptsSource) {
         // The form stays open behind the progress dialog: no conversation starts without them.
         setWritingStarterPrompts(true);
-        try {
-          const prompts = await suggestStarterPrompts({
-            spaceId,
-            templateId: payload.templateId,
-            systemPrompt,
-            agentName: payload.displayName,
-            agentDescription: payload.description,
-            capabilities: template.available_capabilities,
-            selectedCapabilityIds: payload.selectedCapabilityIds,
-          });
-          // A failure is not retried: the agent stays without starter prompts.
-          if (prompts && live.current)
-            await update({
-              spaceId,
-              agentInstanceId: saved.agent_instance_id,
-              updateAgentInstanceRequest: { starter_prompts: prompts },
-            })
-              .unwrap()
-              .catch(() => undefined);
-        } finally {
-          setWritingStarterPrompts(false);
-        }
+        const agentInstanceId = saved.agent_instance_id;
+        const written = await rewriteStarterPrompts(
+          () => suggestStarterPrompts(promptsSource),
+          (prompts) =>
+            update({ spaceId, agentInstanceId, updateAgentInstanceRequest: { starter_prompts: prompts } }).unwrap(),
+        ).finally(() => setWritingStarterPrompts(false));
+        if (!written && live.current) showWarn({ summary: t("rework.teams.formAgent.starterPrompts.failed") });
       }
       if (!live.current) return;
       // As on swift: tag invalidation alone has left the list stale after a save.

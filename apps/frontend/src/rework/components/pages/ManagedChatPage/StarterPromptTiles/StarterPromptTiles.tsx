@@ -16,6 +16,7 @@ export function StarterPromptTiles({ prompts, onPick, disabled }: StarterPromptT
   const { t } = useTranslation();
   if (!prompts?.length) return null;
   return (
+    // The chat's initial composer stretches its children: the wrapper keeps the list's own width.
     <div>
       <ul className={styles.tiles} aria-label={t("chatbot.starterPrompts.ariaLabel")}>
         {prompts.map((prompt, index) => (

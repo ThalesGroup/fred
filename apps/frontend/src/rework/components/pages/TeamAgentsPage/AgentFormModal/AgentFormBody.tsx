@@ -222,10 +222,8 @@ export function AgentFormBody({
   const generalFields = visibleFields.filter((f) => routeField(f) === "general");
 
   // Every section has content: "prompts" always holds the starter prompts.
-  const visibleSections = SECTION_ORDER;
-
-  const effectiveSection = visibleSections.includes(activeSection) ? activeSection : (visibleSections[0] ?? "general");
-  const activeSectionIndex = Math.max(0, visibleSections.indexOf(effectiveSection));
+  const effectiveSection = activeSection;
+  const activeSectionIndex = Math.max(0, SECTION_ORDER.indexOf(activeSection));
 
   const nameError = nameTaken
     ? t("rework.teams.formAgent.fields.name.taken")
@@ -412,15 +410,15 @@ export function AgentFormBody({
           <div className={styles.tabStrip}>
             <div className={styles.tabGroup}>
               <ButtonGroup
-                key={visibleSections.join(",")}
+                key={SECTION_ORDER.join(",")}
                 size="small"
                 color="secondary"
                 variant="radio"
                 fullWidth
                 aria-label={t("rework.teams.formAgent.sections.aria")}
                 selectedIndex={activeSectionIndex}
-                onSelectedIndexChange={(i) => onSectionChange(visibleSections[i] as SectionKey)}
-                items={visibleSections.map((s) => ({
+                onSelectedIndexChange={(i) => onSectionChange(SECTION_ORDER[i] as SectionKey)}
+                items={SECTION_ORDER.map((s) => ({
                   label: t(SECTION_LABEL_KEYS[s]),
                   icon: SECTION_ICONS[s],
                   hasError: errorSections.has(s),

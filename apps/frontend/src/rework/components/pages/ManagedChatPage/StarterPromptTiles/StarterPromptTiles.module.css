@@ -36,7 +36,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--spacing-2xs);
-  transition: background 0.15s ease;
+  transition: background-image var(--duration-short-3) var(--easing-standard);
   cursor: pointer;
   border: none;
   border-radius: var(--radius-m);
@@ -61,7 +61,7 @@
 }
 
 .tile:hover:not(:disabled) {
-  background: var(--surface-container);
+  background-image: linear-gradient(var(--state-on-surface-hover), var(--state-on-surface-hover));
 }
 
 .tile:focus-visible {
@@ -72,4 +72,15 @@
 .tile:disabled {
   opacity: 0.5;
   cursor: not-allowed;
+}
+
+/* On a phone, three columns are too narrow to read: one tile per row. */
+@media (max-width: 600px) {
+  .tiles {
+    flex-direction: column;
+  }
+
+  .tiles > li {
+    max-width: none;
+  }
 }

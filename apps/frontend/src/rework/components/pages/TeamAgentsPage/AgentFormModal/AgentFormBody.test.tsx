@@ -56,6 +56,7 @@ it("edits and reopens the same tabular folder restriction in Simple and Advanced
     starterPrompts: {
       value: [],
       onChange: vi.fn(),
+      assistant: true,
       auto: true,
       onAutoChange: vi.fn(),
       canGenerate: false,

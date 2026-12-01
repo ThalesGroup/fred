@@ -57,14 +57,17 @@ Par défaut, la **Création automatique** est activée : quand vous
 enregistrez l'agent, l'assistant de création rédige ses 3 starter prompts à
 partir de ses instructions et de ses capacités. Une fenêtre vous fait patienter
 quelques secondes. Il les réécrit quand vous modifiez les instructions ou les
-capacités. Sans instructions, aucun starter prompt n'est créé.
+capacités. Sans instructions, aucun starter prompt n'est créé. Si la création
+échoue, un message vous prévient et les starter prompts précédents restent en
+place.
 
 Pour écrire les vôtres, désactivez la **Création automatique**, ou modifiez
 simplement un starter prompt : la création automatique se désactive alors
 d'elle-même. Cliquez sur **Ajouter**, en face du titre, écrivez le prompt
 (200 caractères au maximum) puis cliquez sur **Enregistrer**. Cliquez sur un
 starter prompt pour le modifier ou le **Supprimer**. **Générer maintenant**
-vous propose 3 starter prompts tout de suite, que vous pouvez retoucher. Comme
+vous propose 3 starter prompts tout de suite, que vous pouvez retoucher ; s'il
+y en a déjà, une confirmation vous est demandée avant de les remplacer. Comme
 les autres réglages, ils ne sont conservés qu'une fois l'agent enregistré.
 
 Les starter prompts apparaissent sous la zone de saisie d'une nouvelle

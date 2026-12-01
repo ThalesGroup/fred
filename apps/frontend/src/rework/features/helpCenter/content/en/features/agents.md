@@ -53,13 +53,15 @@ first. For example, for a weather agent: "What's the weather like today?".
 creation assistant writes its 3 starter prompts from its instructions and
 capabilities. A window asks you to wait a few seconds. It rewrites them when
 you change the instructions or the capabilities. Without instructions, no
-starter prompt is created.
+starter prompt is created. If creating them fails, a message tells you and the
+previous starter prompts stay in place.
 
 To write your own, turn **Automatic creation** off, or simply edit a starter
 prompt: automatic creation then turns itself off. Click **Add**, next to the
 title, type the prompt (200 characters at most), then click **Save**. Click a
 starter prompt to edit or **Delete** it. **Generate now** suggests 3 starter
-prompts right away, which you can then adjust. Like the other settings, they
+prompts right away, which you can then adjust; if there are some already, you
+are asked to confirm before they are replaced. Like the other settings, they
 are kept only once the agent is saved.
 
 Starter prompts appear under the message box of a new conversation with the

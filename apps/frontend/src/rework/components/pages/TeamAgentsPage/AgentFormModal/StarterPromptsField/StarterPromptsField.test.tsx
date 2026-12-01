@@ -13,7 +13,7 @@ vi.mock("react-i18next", () => ({
 
 const key = (name: string) => `rework.teams.formAgent.starterPrompts.${name}`;
 
-function setup(initial: string[], { auto = false, canGenerate = true } = {}) {
+function setup(initial: string[], { auto = false, canGenerate = true, assistant = true } = {}) {
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
@@ -31,6 +31,7 @@ function setup(initial: string[], { auto = false, canGenerate = true } = {}) {
           setValue(next);
           setAuto(false);
         }}
+        assistant={assistant}
         auto={isAuto}
         onAutoChange={setAuto}
         canGenerate={canGenerate}
@@ -113,4 +114,12 @@ it("explains auto mode when empty and needs a system prompt to generate", () => 
   const manual = setup([], { canGenerate: false });
   expect(manual.button("generate").disabled).toBe(true);
   manual.cleanup();
+});
+
+it("stays manual without the creation assistant", () => {
+  const { container, button, cleanup } = setup([], { assistant: false });
+  expect(container.querySelector('input[type="checkbox"]')).toBeNull();
+  expect(button("generate")).toBeUndefined();
+  expect(button("add").disabled).toBe(false);
+  cleanup();
 });

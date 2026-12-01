@@ -28,10 +28,12 @@ declare global {
 }
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
-vi.mock("./StarterPromptsField/starterPromptsSuggestion", () => ({
+vi.mock("./StarterPromptsField/starterPromptsSuggestion", async (importActual) => ({
+  ...(await importActual<typeof import("./StarterPromptsField/starterPromptsSuggestion")>()),
   useSuggestStarterPrompts: () => vi.fn(),
   StarterPromptsProgressDialog: () => null,
 }));
+vi.mock("@shared/molecules/Toast/ToastProvider", () => ({ useToast: () => ({ showWarn: vi.fn() }) }));
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key, i18n: { language: "en" } }) }));
 vi.mock("../../../../../slices/controlPlane/controlPlaneApiEnhancements.ts", () => ({
   useTeamRoutingPolicyQuery: () => ({ currentData: undefined, isError: false }),
