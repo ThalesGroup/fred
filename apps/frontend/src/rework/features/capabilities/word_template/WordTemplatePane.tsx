@@ -39,7 +39,6 @@ import { WordTemplateEditor } from "./WordTemplateEditor";
 import styles from "./WordTemplatePane.module.css";
 
 const PDF_SCALE = 0.95;
-const DOCX_FILE_NAME = "document.docx";
 
 type PaneTab = "write" | "preview";
 
@@ -89,7 +88,7 @@ export function WordTemplatePane({ onClose }: CapabilitySidePanelProps) {
     if (!baseUrl || !sessionId) return;
     setIsDownloading(true);
     try {
-      await downloadSessionDocx(baseUrl, sessionId, DOCX_FILE_NAME);
+      await downloadSessionDocx(baseUrl, sessionId);
     } catch (err) {
       const e = err as Error & { status?: number; detail?: string };
       showError({

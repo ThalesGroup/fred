@@ -29,12 +29,15 @@ from docx import Document
 from docx.document import Document as DocxDocument
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
+from fred_core import KeycloakUser
+from fred_core.conversion.office_author import set_office_author
 
 from fred_capability_word_template.docmap import build_map_from_document
 
 _TOC_RE = re.compile(r"^\s*TOC\b")
 _LEVELS_RE = re.compile(r'\\o\s+"(\d)-(\d)"')
 _PAGEREF_RE = re.compile(r"PAGEREF\s+\S+")
+_UNSAFE_NAME_RE = re.compile(r'[<>:"/\\|?*]')
 _W14 = "http://schemas.microsoft.com/office/word/2010/wordml"
 _ROMAN = (
     (1000, "m"), (900, "cm"), (500, "d"), (400, "cd"), (100, "c"), (90, "xc"),
@@ -88,10 +91,11 @@ def refresh_table_of_contents(document: DocxDocument) -> None:
         _replace(lines, built)
 
 
-def with_update_fields(docx_bytes: bytes) -> bytes:
-    """The document set to have Word update its fields (the table of
-    contents' page numbers) when it opens it."""
+def prepare_download(docx_bytes: bytes, author: KeycloakUser) -> tuple[bytes, str]:
+    """The outgoing copy, attributed to ``author`` and set to have Word update
+    its fields (the TOC's page numbers) on opening, with its file name."""
     document = Document(io.BytesIO(docx_bytes))
+    set_office_author(document.core_properties, author)
     settings = document.settings.element
     if settings.find(qn("w:updateFields")) is None:
         update = OxmlElement("w:updateFields")
@@ -99,7 +103,25 @@ def with_update_fields(docx_bytes: bytes) -> bytes:
         settings.insert(0, update)
     buffer = io.BytesIO()
     document.save(buffer)
-    return buffer.getvalue()
+    return buffer.getvalue(), f"{_download_stem(document)}.docx"
+
+
+def _download_stem(document: DocxDocument) -> str:
+    """The title paragraph, else the first body heading, as a portable stem."""
+    body = [
+        e
+        for e in build_map_from_document(document).elements
+        if e.story == "body" and not e.container and e.text.strip()
+    ]
+    # Style names, not ids: a localized template's Title style has id "Titre".
+    title = next((e.text for e in body if e.style == "Title"), None) or next(
+        (e.text for e in body if e.heading_level is not None), ""
+    )
+    # Line breaks and tabs become spaces before control characters are dropped.
+    stem = " ".join(_UNSAFE_NAME_RE.sub(" ", title).split())
+    stem = "".join(c for c in stem if c.isprintable())
+    stem = re.sub(r"\.docx$", "", stem, flags=re.IGNORECASE)
+    return stem[:120].strip(" .") or "document"
 
 
 def _drop_stale_lines(document: DocxDocument) -> None:

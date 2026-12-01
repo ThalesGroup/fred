@@ -7738,3 +7738,10 @@ operation finishes at the storage client, including when the request is
 canceled. The purge runs after those operations drain, and the closed fence
 rejects new managed writes. An ordinary cloud storage timeout can leave the
 remote result unknown.
+
+### Download file names readable across origins (2026-12-01)
+
+When the runtime installs CORS (an authorized origin is configured), it also
+exposes `Content-Disposition`, so the browser can read the file name a
+capability route sets on a download. Routes, payloads and other headers are
+unchanged.

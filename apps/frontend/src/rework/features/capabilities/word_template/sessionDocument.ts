@@ -20,6 +20,7 @@
 // The JSON route (`getWordTemplateSession`) goes through the generated hook.
 
 import { KeyCloakService } from "../../../../security/KeycloakService";
+import { downloadFile, filenameFromDisposition } from "../../../../utils/downloadUtils";
 import type { WordTemplateSessionResponse } from "./api/wordTemplateCapabilityOpenApi";
 
 /** A failed binary fetch: HTTP status + the backend's FastAPI `detail`. */
@@ -64,12 +65,12 @@ export function previewVersionKey(session: WordTemplateSessionResponse | undefin
 
 /** GET one of the session's binary routes with the live bearer. Throws a
  *  `WordTemplateFetchError`-shaped Error on a non-OK response. */
-export async function fetchSessionBinary(params: {
+async function fetchSessionResponse(params: {
   baseUrl: string;
   sessionId: string;
   file: "document.docx" | "preview.pdf";
   signal?: AbortSignal;
-}): Promise<Blob> {
+}): Promise<Response> {
   const { baseUrl, sessionId, file, signal } = params;
   const res = await fetch(`${baseUrl}/sessions/${encodeURIComponent(sessionId)}/${file}`, {
     cache: "no-store",
@@ -81,21 +82,21 @@ export async function fetchSessionBinary(params: {
     const detail = typeof body?.detail === "string" ? body.detail : undefined;
     throw Object.assign(new Error(`HTTP ${res.status}`), { status: res.status, detail });
   }
-  return res.blob();
+  return res;
 }
 
-/** Download the session's .docx (client-side blob save). */
-export async function downloadSessionDocx(baseUrl: string, sessionId: string, fileName: string): Promise<void> {
-  const blob = await fetchSessionBinary({ baseUrl, sessionId, file: "document.docx" });
-  const objectUrl = URL.createObjectURL(blob);
-  try {
-    const link = document.createElement("a");
-    link.href = objectUrl;
-    link.download = fileName;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-  } finally {
-    URL.revokeObjectURL(objectUrl);
-  }
+export async function fetchSessionBinary(params: {
+  baseUrl: string;
+  sessionId: string;
+  file: "document.docx" | "preview.pdf";
+  signal?: AbortSignal;
+}): Promise<Blob> {
+  return (await fetchSessionResponse(params)).blob();
+}
+
+/** Download the session's .docx under the name the server derives from its title. */
+export async function downloadSessionDocx(baseUrl: string, sessionId: string): Promise<void> {
+  const response = await fetchSessionResponse({ baseUrl, sessionId, file: "document.docx" });
+  const fileName = filenameFromDisposition(response.headers.get("Content-Disposition")) ?? "document.docx";
+  downloadFile(await response.blob(), fileName);
 }

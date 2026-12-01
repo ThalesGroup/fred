@@ -92,6 +92,11 @@ Mounted under `/capabilities/word_template`, all under
 | `GET` | `/content` | "Rédaction" view |
 | `POST` | `/edits`, `/undo` | Collaborator edit, undo the last edit |
 
+The Word download is named after the document's Title paragraph, else its first
+body heading, falling back to `document.docx`; the name is sent as an RFC 6266
+`filename*` so accented titles survive. Its author and last modifier are the
+user who downloads it; the stored template and snapshots are not changed.
+
 ## Tables
 
 `cap_word_template_sessions`, `_batches`, `_analyses`, `_snapshots`,

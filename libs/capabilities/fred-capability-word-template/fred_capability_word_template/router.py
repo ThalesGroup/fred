@@ -30,6 +30,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Annotated, Literal
+from urllib.parse import quote
 
 from fastapi import (
     APIRouter,
@@ -91,13 +92,12 @@ from fred_capability_word_template.store import (
     describe_batch,
     get_word_template_store,
 )
-from fred_capability_word_template.toc import with_update_fields
+from fred_capability_word_template.toc import prepare_download
 
 logger = logging.getLogger(__name__)
 
 _DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 _PDF_MIME = "application/pdf"
-_FILENAME = "document"
 
 
 class WordTemplateSessionResponse(BaseModel):
@@ -518,13 +518,14 @@ def build_router() -> APIRouter:
     )
     async def download_word_template_document(
         session_id: str,
-        _user: Owner,
+        user: Owner,
         access_token: str | None = Security(oauth2_scheme),
     ) -> StreamingResponse:
         data = await _render_or_409(session_id, access_token)
-        # Word recomputes the table of contents' page numbers on opening.
-        data = await asyncio.to_thread(with_update_fields, data)
-        headers = {"Content-Disposition": f'attachment; filename="{_FILENAME}.docx"'}
+        data, filename = await asyncio.to_thread(prepare_download, data, user)
+        headers = {
+            "Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename, safe='')}"
+        }
         return StreamingResponse(iter([data]), media_type=_DOCX_MIME, headers=headers)
 
     @router.get(

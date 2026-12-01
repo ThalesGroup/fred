@@ -25,7 +25,8 @@ from docx.oxml import parse_xml
 from docx.oxml.ns import nsdecls, qn
 from fred_capability_word_template import apply_batch, build_map, replay
 from fred_capability_word_template.docmap import is_toc
-from fred_capability_word_template.toc import with_update_fields
+from fred_capability_word_template.toc import prepare_download
+from fred_core import KeycloakUser
 
 _RUN = f"<w:r {nsdecls('w')}>{{}}</w:r>"
 
@@ -116,6 +117,7 @@ def test_a_replayed_log_matches_the_document_edited_live():
 
 
 def test_the_download_asks_word_to_update_its_fields():
-    updated = Document(io.BytesIO(with_update_fields(_toc_document())))
+    user = KeycloakUser(uid="u-1", username="u-1", roles=[])
+    updated = Document(io.BytesIO(prepare_download(_toc_document(), user)[0]))
     setting = updated.settings.element.find(qn("w:updateFields"))
     assert setting is not None and setting.get(qn("w:val")) == "true"

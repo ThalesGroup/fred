@@ -23,7 +23,7 @@
 
 import JSZip from "jszip";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { downloadManyAsZip, fetchAuthedBlob } from "./downloadUtils.tsx";
+import { downloadManyAsZip, fetchAuthedBlob, filenameFromDisposition } from "./downloadUtils.tsx";
 
 let createdUrls: Blob[] = [];
 let clickedDownloads: string[] = [];
@@ -125,4 +125,12 @@ it("clears protected state and redirects on admission denial from a download", a
   );
   await expect(fetchAuthedBlob("/knowledge-flow/v1/fs/download/file")).rejects.toThrow("Download failed (403)");
   expect(clear).toHaveBeenCalledOnce();
+});
+
+describe("filenameFromDisposition", () => {
+  it("prefers the UTF-8 encoded name and keeps the plain one as fallback", () => {
+    expect(filenameFromDisposition("attachment; filename*=UTF-8''Bilan%20%C3%A9t%C3%A9.docx")).toBe("Bilan été.docx");
+    expect(filenameFromDisposition('attachment; filename="report.zip"')).toBe("report.zip");
+    expect(filenameFromDisposition("attachment; filename*=UTF-8''%E0%A4%A")).toBeNull();
+  });
 });

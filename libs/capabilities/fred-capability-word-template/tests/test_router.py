@@ -87,7 +87,10 @@ def test_download_replays_the_log_on_the_pinned_template(client):
     _seed(fake)
     response = http.get(f"{_PREFIX}/sessions/s-1/document.docx", headers=_AUTH)
     assert response.status_code == 200
-    assert response.headers["content-disposition"].endswith('.docx"')
+    assert response.headers["content-disposition"].startswith(
+        "attachment; filename*=UTF-8''"
+    )
+    assert response.headers["content-disposition"].endswith(".docx")
     document = load(response.content)
     assert document.tables[0].cell(0, 1).text == "Week 41"
     assert fetched == [

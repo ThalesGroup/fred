@@ -8733,7 +8733,7 @@ def create_agent_app(
             allow_origins=authorized_origins,
             allow_methods=["GET", "POST"],
             allow_headers=["Content-Type", "Authorization"],
-            expose_headers=REFERENCE_HEADERS,
+            expose_headers=[*REFERENCE_HEADERS, "Content-Disposition"],
         )
         logger.debug("[fred-runtime] CORS allow_origins=%s", authorized_origins)
 
