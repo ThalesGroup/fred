@@ -1416,6 +1416,28 @@ gated on it.
 
 ---
 
+### `WebResearchPlatformPanel` - web research policy (2026-12-01)
+
+**Location:** `src/rework/features/capabilities/web_research/WebResearchPlatformPanel.tsx`,
+hosted by `FeaturesPage/CapabilityPlatformDrawer.tsx`
+
+**Status:** `Functional`
+
+Same `settings` entry and 480px `InlineDrawer` as the other platform panels.
+An intro line says values come from the deployment and that the provider key
+and proxy stay there. Three outlined cards (Search, User quotas, Limits) hold
+one small `TextInput` (number or text) or `Select` per field; each field shows
+"Deployment value: X" and an empty field (or the "Deployment value (X)" option)
+inherits it. Quotas: 0 means unlimited. The fixture file field appears only for
+the fixture provider. Footer: text "Use deployment values" (clears the draft)
+and filled primary "Save"; a 422 shows its backend reason in an error toast.
+Without `feature_manager`/`platform_admin` the fields are disabled and the
+footer hidden; a deployment with web research off shows a single hint line.
+The trace drawer shows "Searches left: n / m - Resets on {date}" (local time)
+and the same date after a quota refusal.
+
+---
+
 ### `DeckSummaryButton` — "What was built" (2026-10-07)
 
 **Location:** `src/rework/features/capabilities/ppt_filler/DeckSummaryButton.tsx`

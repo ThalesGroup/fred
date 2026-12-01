@@ -6776,6 +6776,27 @@ package holds only the tools, and the runtime imports no capability package.
 The deployment is default-off. See the [activity contract](../platform/OBSERVABILITY-AND-AUDIT.md#restricted-web-research-activity)
 and [migration guide](../ops/migrations/2980-native-web-research.md).
 
+### 2026-12-01 - Web research platform settings and quota period
+
+The `web_research` capability now declares a router: `GET/PUT
+{base}/capabilities/web_research/platform/settings` (`require_capability_manager()`,
+409 `web_research_disabled` when the YAML leaves it off) return `WebResearchSettingsView`.
+The routes reach the runtime-owned engine through the new SDK route dependency
+`capability_web_research_settings` (`WebResearchSettingsPort`, bound by the pod like
+`capability_platform_model`), so the package still imports no runtime code. The view holds
+the YAML `defaults`, stored `overrides` and the `effective` policy. Every
+`web_research` field is editable except `enabled`, `provider_key_env` and the
+`proxy_*` fields. An absent override inherits the YAML; an explicit null means
+"none". A PUT is merged, validated by `WebResearchDeploymentConfig` and by building
+the engine, then rejected with a readable 422. Overrides live in the single-row
+`runtime_web_research_settings` table; each call reads its timestamp and the pod
+rebuilds its engine on change, so every replica follows without restart. An
+override the YAML no longer supports falls back to the YAML and logs an error.
+New config: `quota_period` (`day`, default, or `month`, UTC calendar; a monthly quota
+requires `activity_retention_days >= 31`) and `provider_url` (HTTPS only: the provider
+key is sent there). `DailyQuota.resets_at` and the `quota_exceeded` tool payload's
+`resets_at` give the reset date. See the [migration note](../ops/migrations/web-research-platform-settings.md).
+
 ### Structured request and journey diagnostics (2026-10-01)
 
 Runtime logging binds ingress request/correlation references into PortableContext
