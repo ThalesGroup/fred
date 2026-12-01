@@ -13,6 +13,7 @@ from fred_runtime.app.web_research_activity import (
     WebResearchActivityRow,
     utcnow,
 )
+from fred_runtime.app.web_research_settings import merge
 from fred_sdk.contracts.context import (
     BoundRuntimeContext,
     PortableContext,
@@ -25,7 +26,6 @@ from fred_sdk.contracts.web_research import (
     WebResearchError,
     WebSearchRequest,
 )
-from fred_runtime.app.web_research_settings import merge
 from pydantic import ValidationError
 from sqlalchemy import update
 from sqlalchemy.ext.asyncio import create_async_engine
@@ -303,7 +303,8 @@ def test_overrides_are_validated_against_the_deployment_policy():
         == "month"
     )
     # The provider key is sent to provider_url: HTTPS only, no embedded credentials.
-    for url in ("http://search.example", "https://user:pw@search.example"):
+    with_credentials = "https://user:pw@search.example"  # pragma: allowlist secret
+    for url in ("http://search.example", with_credentials):
         with pytest.raises(ValidationError, match="HTTPS"):
             merge(defaults, {"provider_url": url})
     with pytest.raises(ValidationError, match="brave provider requires"):

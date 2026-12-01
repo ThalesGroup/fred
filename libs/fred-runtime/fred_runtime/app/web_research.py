@@ -13,6 +13,7 @@ from uuid import uuid4
 
 import httpx
 from fred_core.kpi.kpi_writer_structures import KPIActor
+from fred_core.logs.audit_log import emit_audit_log
 from fred_sdk.contracts.context import BoundRuntimeContext
 from fred_sdk.contracts.web_research import (
     DailyQuota,
@@ -27,6 +28,7 @@ from fred_sdk.contracts.web_research import (
     WebResearchSettingsView,
 )
 from prometheus_client import Counter, Histogram
+from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from fred_runtime.app.web_research_activity import (
@@ -34,9 +36,6 @@ from fred_runtime.app.web_research_activity import (
     activity_url,
     utcnow,
 )
-from fred_core.logs.audit_log import emit_audit_log
-from pydantic import ValidationError
-
 from fred_runtime.app.web_research_settings import (
     WebResearchSettingsStore,
     editable,
