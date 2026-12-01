@@ -25,7 +25,7 @@ import {
   useTourBlocksSend,
 } from "./runTour";
 import { TOUR_ANCHORS } from "./tourAnchors";
-import type { TourDefinition } from "./tours";
+import { CREATE_AGENT_TOUR, type TourDefinition } from "./tours";
 
 const tour: TourDefinition = {
   id: "demo",
@@ -82,6 +82,13 @@ describe("buildTourSteps", () => {
 });
 
 describe("guided steps", () => {
+  const agentFormTour: TourDefinition = {
+    id: "create-agent",
+    version: 1,
+    steps: CREATE_AGENT_TOUR.steps.filter((step) =>
+      ["general", "instructions", "capabilities", "commitments"].includes(step.key),
+    ),
+  };
   const guided: TourDefinition = {
     id: "guided",
     version: 1,
@@ -160,6 +167,72 @@ describe("guided steps", () => {
     const steps = buildTourSteps(guided, { t });
 
     expect(steps.map((step) => step.popover?.title)).toEqual(["rework.onboarding.guided.after.title"]);
+  });
+
+  it("moves each agent form section with Next, including form submission", () => {
+    const formBody = place(TOUR_ANCHORS.agentFormBody, true);
+    place(TOUR_ANCHORS.agentModal, true);
+    const prompts = place(TOUR_ANCHORS.agentPromptsTab, true);
+    const capabilities = place(TOUR_ANCHORS.agentCapabilitiesTab, true);
+    const commitments = place(TOUR_ANCHORS.agentCommitmentsTab, true);
+    const submit = place(TOUR_ANCHORS.agentSubmit, true);
+    const steps = buildTourSteps(agentFormTour, { t });
+    expect(steps).toHaveLength(4);
+    expect(steps.map((step) => step.popover?.showButtons)).toEqual([
+      ["next", "close"],
+      ["next", "close"],
+      ["next", "close"],
+      ["next", "close"],
+    ]);
+    expect(steps[3].popover?.doneBtnText).toBe("rework.onboarding.next");
+    expect(steps[1].skipMissingElement).toBe(true);
+    expect((steps[1].element as () => Element)()).toBeUndefined();
+    place(TOUR_ANCHORS.agentInstructions, true);
+    expect((steps[1].element as () => Element)()).toBe(formBody);
+
+    const clicks = [prompts, capabilities, commitments, submit].map((element) => vi.spyOn(element, "click"));
+    const nudge = vi.fn();
+    const next = (index: number) =>
+      steps[index].popover?.onNextClick?.(undefined, steps[index], { driver: { nudge } } as never);
+    next(0);
+    prompts.setAttribute("aria-checked", "true");
+    next(1);
+    prompts.setAttribute("aria-checked", "false");
+    capabilities.setAttribute("aria-checked", "true");
+    next(2);
+    next(3);
+    clicks.forEach((click) => expect(click).toHaveBeenCalledTimes(1));
+
+    capabilities.setAttribute("aria-checked", "false");
+    prompts.setAttribute("aria-checked", "true");
+    next(2);
+    expect(clicks[1]).toHaveBeenCalledTimes(2);
+
+    prompts.remove();
+    next(0);
+    expect(clicks[1]).toHaveBeenCalledTimes(3);
+
+    submit.setAttribute("disabled", "");
+    next(3);
+    expect(clicks[3]).toHaveBeenCalledTimes(1);
+    expect(nudge).toHaveBeenCalledWith("rework.onboarding.nextUnavailable");
+  });
+
+  it("returns the tour to an earlier agent form section when its tab is reopened", () => {
+    vi.useFakeTimers();
+    const formBody = place(TOUR_ANCHORS.agentFormBody, true);
+    place(TOUR_ANCHORS.agentGeneral, true);
+    const steps = buildTourSteps(agentFormTour, { t });
+    const moveTo = vi.fn();
+    let activeIndex = 2;
+    const instance = { isActive: () => true, getActiveIndex: () => activeIndex, moveTo, moveNext: vi.fn() };
+
+    steps[2].onHighlighted?.(formBody, steps[2], { driver: instance, index: 2 } as never);
+    vi.advanceTimersByTime(250);
+    expect(moveTo).toHaveBeenCalledWith(0);
+    activeIndex = 0;
+    vi.advanceTimersByTime(250);
+    vi.useRealTimers();
   });
 });
 

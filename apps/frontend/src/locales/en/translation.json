@@ -6131,6 +6131,7 @@
     },
     "onboarding": {
       "next": "Next",
+      "nextUnavailable": "The next action is unavailable. Check the form fields or wait for them to finish loading, then try again.",
       "previous": "Previous",
       "done": "Done",
       "skip": "Skip the tutorial",
@@ -6339,7 +6340,7 @@
         },
         "general": {
           "title": "The essentials",
-          "body": "Name, role and description: this is what the agent's users will see. After filling in these fields, click the Prompts tab above to continue the tutorial.",
+          "body": "Name, role and description: this is what the agent's users will see. Fill in these fields, then click Next to open the next section, or choose its tab above.",
           "suggest": {
             "name": {
               "label": "Name",
@@ -6357,7 +6358,7 @@
         },
         "capabilities": {
           "title": "Basic capabilities",
-          "body": "Turn on only what the agent needs: Attachments to read the conversation's files, Team documents to search its resources... A greyed-out capability is not enabled for your space. Can't find a capability? \"Advanced\" lists them all. Then open the Commitments tab."
+          "body": "Turn on only what the agent needs: Attachments to read the conversation's files, Team documents to search its resources... A greyed-out capability is not enabled for your space. Can't find a capability? \"Advanced\" lists them all. Then click Next or open the Commitments tab."
         },
         "goHome": {
           "title": "Head home",
@@ -6377,7 +6378,7 @@
         },
         "instructions": {
           "title": "The agent's instructions",
-          "body": "They set its role, tone and limits. Paste our suggestion into the instructions field, then open the Capabilities tab.",
+          "body": "They set its role, tone and limits. Paste our suggestion into the instructions field, then click Next or open the Capabilities tab.",
           "suggest": {
             "instructions": {
               "label": "Instructions",
@@ -6387,7 +6388,7 @@
         },
         "commitments": {
           "title": "The use case, then Create",
-          "body": "Required: the agent's purpose, its users, the data it uses and the impact of a mistake. Paste our example in the Commitments tab, then click Create.",
+          "body": "Required: the agent's purpose, its users, the data it uses and the impact of a mistake. Paste our example in the Commitments tab, then click Next or Create to create the agent.",
           "suggest": {
             "usage": {
               "label": "Use case",
@@ -6565,7 +6566,7 @@
         },
         "general": {
           "title": "The essentials",
-          "body": "After filling in these fields, click the Prompts tab above to continue the tutorial.",
+          "body": "Fill in these fields, then click Next to open the next section, or choose its tab above.",
           "suggest": {
             "name": {
               "label": "Name",
@@ -6583,7 +6584,7 @@
         },
         "instructions": {
           "title": "The agent's instructions",
-          "body": "Ask it to rely on the documents and cite its sources. Paste our suggestion, then open the Capabilities tab.",
+          "body": "Ask it to rely on the documents and cite its sources. Paste our suggestion, then click Next or open the Capabilities tab.",
           "suggest": {
             "instructions": {
               "label": "Instructions",
@@ -6593,7 +6594,7 @@
         },
         "commitments": {
           "title": "The use case, then Create",
-          "body": "Required before creating the agent. Paste our example in the Commitments tab, then click Create.",
+          "body": "Required before creating the agent. Paste our example in the Commitments tab, then click Next or Create to create the agent.",
           "suggest": {
             "usage": {
               "label": "Use case",
@@ -6617,7 +6618,7 @@
         },
         "capabilities": {
           "title": "Team documents",
-          "body": "Turn on \"Team documents\": the agent will search the documents of your space, including the one you just uploaded. Then open the Commitments tab."
+          "body": "Turn on \"Team documents\": the agent will search the documents of your space, including the one you just uploaded. Then click Next or open the Commitments tab."
         },
         "answer": {
           "title": "The answer",

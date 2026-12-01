@@ -6131,6 +6131,7 @@
     },
     "onboarding": {
       "next": "Suivant",
+      "nextUnavailable": "L'action suivante est indisponible. Vérifiez les champs du formulaire ou attendez la fin de leur chargement, puis réessayez.",
       "previous": "Précédent",
       "done": "Terminer",
       "skip": "Passer le tutoriel",
@@ -6339,7 +6340,7 @@
         },
         "general": {
           "title": "L'essentiel",
-          "body": "Nom, rôle et description : c'est ce que verront les utilisateurs de l'agent. Après avoir rempli ces champs, cliquez sur l'onglet Prompts en haut pour continuer le tutoriel.",
+          "body": "Nom, rôle et description : c'est ce que verront les utilisateurs de l'agent. Remplissez ces champs, puis cliquez sur Suivant pour ouvrir la section suivante, ou choisissez son onglet en haut.",
           "suggest": {
             "name": {
               "label": "Nom",
@@ -6357,7 +6358,7 @@
         },
         "capabilities": {
           "title": "Capacités de base",
-          "body": "Activez seulement ce dont l'agent a besoin : Pièces jointes pour lire les fichiers de la conversation, Documents de l'équipe pour chercher dans ses ressources... Une capacité grisée n'est pas activée pour votre espace. Vous ne trouvez pas une capacité ? Le mode \"Avancé\" les liste toutes. Ouvrez ensuite l'onglet Engagement."
+          "body": "Activez seulement ce dont l'agent a besoin : Pièces jointes pour lire les fichiers de la conversation, Documents de l'équipe pour chercher dans ses ressources... Une capacité grisée n'est pas activée pour votre espace. Vous ne trouvez pas une capacité ? Le mode \"Avancé\" les liste toutes. Cliquez ensuite sur Suivant ou ouvrez l'onglet Engagement."
         },
         "goHome": {
           "title": "Direction l'accueil",
@@ -6377,7 +6378,7 @@
         },
         "instructions": {
           "title": "Les instructions de l'agent",
-          "body": "Elles fixent son rôle, son ton et ses limites. Collez notre proposition dans le champ d'instructions, puis ouvrez l'onglet Capacités.",
+          "body": "Elles fixent son rôle, son ton et ses limites. Collez notre proposition dans le champ d'instructions, puis cliquez sur Suivant ou ouvrez l'onglet Capacités.",
           "suggest": {
             "instructions": {
               "label": "Instructions",
@@ -6387,7 +6388,7 @@
         },
         "commitments": {
           "title": "Le cas d'usage, puis Créer",
-          "body": "Obligatoire : la finalité de l'agent, ses utilisateurs, les données qu'il exploite et l'impact d'une erreur. Collez notre exemple dans l'onglet Engagement, puis cliquez sur Créer.",
+          "body": "Obligatoire : la finalité de l'agent, ses utilisateurs, les données qu'il exploite et l'impact d'une erreur. Collez notre exemple dans l'onglet Engagement, puis cliquez sur Suivant ou Créer pour créer l'agent.",
           "suggest": {
             "usage": {
               "label": "Cas d'usage",
@@ -6565,7 +6566,7 @@
         },
         "general": {
           "title": "L'essentiel",
-          "body": "Après avoir rempli ces champs, cliquez sur l'onglet Prompts en haut pour continuer le tutoriel.",
+          "body": "Remplissez ces champs, puis cliquez sur Suivant pour ouvrir la section suivante, ou choisissez son onglet en haut.",
           "suggest": {
             "name": {
               "label": "Nom",
@@ -6583,7 +6584,7 @@
         },
         "instructions": {
           "title": "Les instructions de l'agent",
-          "body": "Demandez-lui de s'appuyer sur les documents et de citer ses sources. Collez notre proposition, puis ouvrez l'onglet Capacités.",
+          "body": "Demandez-lui de s'appuyer sur les documents et de citer ses sources. Collez notre proposition, puis cliquez sur Suivant ou ouvrez l'onglet Capacités.",
           "suggest": {
             "instructions": {
               "label": "Instructions",
@@ -6593,7 +6594,7 @@
         },
         "commitments": {
           "title": "Le cas d'usage, puis Créer",
-          "body": "Obligatoire avant de créer l'agent. Collez notre exemple dans l'onglet Engagement, puis cliquez sur Créer.",
+          "body": "Obligatoire avant de créer l'agent. Collez notre exemple dans l'onglet Engagement, puis cliquez sur Suivant ou Créer pour créer l'agent.",
           "suggest": {
             "usage": {
               "label": "Cas d'usage",
@@ -6617,7 +6618,7 @@
         },
         "capabilities": {
           "title": "Documents de l'équipe",
-          "body": "Activez \"Documents de l'équipe\" : l'agent pourra chercher dans les documents de votre espace, dont celui que vous venez d'importer. Ouvrez ensuite l'onglet Engagement."
+          "body": "Activez \"Documents de l'équipe\" : l'agent pourra chercher dans les documents de votre espace, dont celui que vous venez d'importer. Cliquez ensuite sur Suivant ou ouvrez l'onglet Engagement."
         },
         "answer": {
           "title": "La réponse",

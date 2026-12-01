@@ -571,6 +571,7 @@ export default function AgentFormModal({
           </Button>
           {step === 2 && (
             <Button
+              data-tour={TOUR_ANCHORS.agentSubmit}
               color={submitAttempted && !isFormValid ? "warning" : "primary"}
               variant="filled"
               size="medium"

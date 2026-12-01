@@ -88,8 +88,11 @@ offers a sample file shipped under `apps/frontend/public/tutorial/` (English onl
 `aurora-station-discoveries.md`, invented so answers must come from the document,
 for the RAG tour), `textFrom` reuses another tour's texts,
 `continueWhenShown` moves on once the user's action makes an anchor appear, and
-`continueWhenGone` once the user completes and closes it (a form validated) - steps
-that ask the user to act never offer Next.
+`continueWhenGone` once the user completes and closes it (a form validated). Action
+steps normally hide Next; agent creation sections use `nextClick` to offer it as an
+alternative to the form tabs, with the last Next submitting the form. Their optional
+sections use `onlyWhenShown` with `lazy` to skip tabs absent from a template;
+reopening an earlier tab brings the tour back to that section.
 
 A user faster than the tour is followed, not fought: a watched target gone for 0.6 s
 (a dialog closed by its own button or Enter, a tab switched) moves on to the first

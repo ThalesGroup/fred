@@ -138,6 +138,7 @@ const GONE_POLL_MS = 200;
 
 interface StepData {
   anchor?: TourAnchor;
+  section?: TourAnchor;
   /** Anchor whose disappearance moves the tour on (see moveOnWhenGone). */
   watched?: TourAnchor;
   /** The chat may send while this step is on screen. */
@@ -200,6 +201,22 @@ function moveOnWhenShown(shown: TourAnchor | TourAnchor[]) {
   };
 }
 
+function moveBackWhenShown(earlier: { anchor: TourAnchor; index: number }[]) {
+  return (_target: Element | undefined, _step: DriveStep, { driver: instance, index }: HookOpts): void => {
+    const timer = window.setInterval(() => {
+      if (!instance.isActive() || instance.getActiveIndex() !== index) {
+        window.clearInterval(timer);
+        return;
+      }
+      const destination = earlier.find(({ anchor }) => findAnchor(anchor, document));
+      if (destination) {
+        window.clearInterval(timer);
+        instance.moveTo(destination.index);
+      }
+    }, GONE_POLL_MS);
+  };
+}
+
 /**
  * Moves the tour on as soon as nothing on screen carries `anchor` any more. Checked by
  * anchor, not by node: a re-render that swaps the node must not end the step.
@@ -256,7 +273,11 @@ function targetOf(step: TourStep, lazy: boolean, element: Element | undefined): 
   const anchor = step.anchor;
   if (!anchor) return undefined;
   if (step.waitFor) return tourAnchorSelector(anchor);
-  if (lazy) return () => findAnchor(anchor, document) as Element;
+  if (lazy)
+    return () =>
+      (step.onlyWhenShown && !findAnchor(step.onlyWhenShown, document)
+        ? undefined
+        : findAnchor(anchor, document)) as Element;
   return element;
 }
 
@@ -298,7 +319,7 @@ export function buildTourSteps(
     if (lookUpLater && step.anchor && !findAnchor(step.anchor, root)) return [];
     const lazy = Boolean(step.lazy || lookUpLater);
     const deferred = step.waitFor || lazy;
-    if (step.clickToContinue || step.typeToContinue) userActed = true;
+    if (step.clickToContinue || step.typeToContinue || step.nextClick) userActed = true;
     if (!step.waitFor) clickUnavailable = false;
     if (step.waitFor && clickUnavailable) return [];
     const element = step.anchor && !deferred ? findAnchor(step.anchor, root) : undefined;
@@ -331,11 +352,29 @@ export function buildTourSteps(
       align: "start" as const,
       // A step the user moves on by acting has nothing but the close cross; going back
       // from a waiting step would point at what the opened dialog now covers.
-      ...(waitsForUser
-        ? { showButtons: ["close" as const] }
-        : step.waitFor
-          ? { showButtons: ["next" as const, "close" as const] }
-          : {}),
+      ...(step.nextClick
+        ? {
+            showButtons: ["next" as const, "close" as const],
+            doneBtnText: t("rework.onboarding.next"),
+            onNextClick: (_element: Element | undefined, _step: DriveStep, { driver: instance }: HookOpts) => {
+              const anchors = [step.nextClick].flat();
+              const targets = anchors
+                .map((anchor) => findAnchor(anchor, document))
+                .filter((element): element is HTMLElement => element instanceof HTMLElement);
+              const selectedIndex = targets.findIndex((element) => element.getAttribute("aria-checked") === "true");
+              const target = targets[selectedIndex + 1];
+              if (!target || target.matches(":disabled")) {
+                instance.nudge(t("rework.onboarding.nextUnavailable"));
+                return;
+              }
+              target.click();
+            },
+          }
+        : waitsForUser
+          ? { showButtons: ["close" as const] }
+          : step.waitFor
+            ? { showButtons: ["next" as const, "close" as const] }
+            : {}),
       ...(suggestions.length > 0
         ? {
             onPopoverRender: (dom: PopoverDOM) =>
@@ -368,6 +407,7 @@ export function buildTourSteps(
         popover,
         data: {
           anchor: step.anchor,
+          section: step.section,
           action: waitsForUser,
           watched: watchedAnchor,
           allowSend: step.allowSend,
@@ -375,16 +415,34 @@ export function buildTourSteps(
       },
     ];
   });
-  return steps.map((step, index) => ({
-    ...step,
-    ...(step.waitForElement ? { onWaitingForElement: catchUpFrom(steps) } : {}),
-    ...watcherOf(step, steps),
-    // The last step's button says "Done"; every other one says "Next", whatever driver.js
-    // guesses from targets that are not on screen yet.
-    ...(index === steps.length - 1 || !step.popover
-      ? {}
-      : { popover: { ...step.popover, doneBtnText: t("rework.onboarding.next") } }),
-  }));
+  const sections = steps.flatMap((step, index) => {
+    const anchor = (step.data as StepData).section;
+    return anchor ? [{ anchor, index }] : [];
+  });
+  return steps.map((step, index) => {
+    const forward = step.onHighlighted;
+    const gone = watcherOf(step, steps).onHighlighted;
+    const earlier = (step.data as StepData).section ? sections.filter((section) => section.index < index) : [];
+    const back = earlier.length ? moveBackWhenShown(earlier) : undefined;
+    return {
+      ...step,
+      ...(step.waitForElement ? { onWaitingForElement: catchUpFrom(steps) } : {}),
+      ...(forward || gone || back
+        ? {
+            onHighlighted: (...args: Parameters<NonNullable<DriveStep["onHighlighted"]>>) => {
+              forward?.(...args);
+              gone?.(...args);
+              back?.(...args);
+            },
+          }
+        : {}),
+      // The last step's button says "Done"; every other one says "Next", whatever driver.js
+      // guesses from targets that are not on screen yet.
+      ...(index === steps.length - 1 || !step.popover
+        ? {}
+        : { popover: { ...step.popover, doneBtnText: t("rework.onboarding.next") } }),
+    };
+  });
 }
 
 /**

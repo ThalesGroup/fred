@@ -45,8 +45,14 @@ export interface TourStep {
   lookOnly?: boolean;
   /** Moves on once the user closes the anchor by completing it (a form validated): no Next. */
   continueWhenGone?: boolean;
-  /** Moves on once one of these anchors appears, which the user's own action causes (no Next). */
+  /** Moves on once one of these anchors appears after a section change. */
   continueWhenShown?: TourAnchor | TourAnchor[];
+  /** Next clicks the visible tab after the selected one, or a single action button. */
+  nextClick?: TourAnchor | TourAnchor[];
+  /** A lazy step only appears while this section is open. */
+  onlyWhenShown?: TourAnchor;
+  /** Section content that keeps this step in sync when the user returns to an earlier tab. */
+  section?: TourAnchor;
   /** A sample file under `public/tutorial/`, offered as a download button in the popover. */
   download?: string;
   /** Reads this step's texts from another tour (`rework.onboarding.<textFrom>.<key>`). */
@@ -263,6 +269,11 @@ export const PERSONAL_SPACE_TOUR: TourDefinition = {
 
 // Shared with the agent-creation tour: same screens, same words.
 const AGENT_TEXTS = "create-agent";
+const AGENT_SECTION_TABS: TourAnchor[] = [
+  TOUR_ANCHORS.agentPromptsTab,
+  TOUR_ANCHORS.agentCapabilitiesTab,
+  TOUR_ANCHORS.agentCommitmentsTab,
+];
 
 /**
  * Agent creation, from the agents page: the user fills each section of the form and
@@ -291,6 +302,7 @@ function agentCreationSteps(own: string, { withAssistant = true } = {}): TourSte
     {
       key: "general",
       anchor: TOUR_ANCHORS.agentFormBody,
+      section: TOUR_ANCHORS.agentGeneral,
       side: "left",
       waitFor: true,
       suggestions: ["name", "role", "description"],
@@ -300,22 +312,29 @@ function agentCreationSteps(own: string, { withAssistant = true } = {}): TourSte
         TOUR_ANCHORS.agentCapabilities,
         TOUR_ANCHORS.agentCommitments,
       ],
+      nextClick: AGENT_SECTION_TABS,
     },
     {
       key: "instructions",
       anchor: TOUR_ANCHORS.agentFormBody,
+      section: TOUR_ANCHORS.agentInstructions,
       side: "left",
-      waitFor: true,
+      lazy: true,
+      onlyWhenShown: TOUR_ANCHORS.agentInstructions,
       suggestions: ["instructions"],
       continueWhenShown: [TOUR_ANCHORS.agentCapabilities, TOUR_ANCHORS.agentCommitments],
+      nextClick: AGENT_SECTION_TABS,
     },
     {
       key: "capabilities",
       anchor: TOUR_ANCHORS.agentFormBody,
+      section: TOUR_ANCHORS.agentCapabilities,
       helpPage: "features/capabilities",
       side: "left",
-      waitFor: true,
+      lazy: true,
+      onlyWhenShown: TOUR_ANCHORS.agentCapabilities,
       continueWhenShown: TOUR_ANCHORS.agentCommitments,
+      nextClick: AGENT_SECTION_TABS,
     },
     ...(withAssistant
       ? [
@@ -332,10 +351,12 @@ function agentCreationSteps(own: string, { withAssistant = true } = {}): TourSte
     {
       key: "commitments",
       anchor: TOUR_ANCHORS.agentModal,
+      section: TOUR_ANCHORS.agentCommitments,
       side: "left",
       waitFor: true,
       suggestions: ["usage"],
       continueWhenGone: true,
+      nextClick: TOUR_ANCHORS.agentSubmit,
     },
   ];
 }
@@ -343,7 +364,7 @@ function agentCreationSteps(own: string, { withAssistant = true } = {}): TourSte
 /** A whole path, from anywhere, to a first agent in the personal space. */
 export const CREATE_AGENT_TOUR: TourDefinition = {
   id: "create-agent",
-  version: 4,
+  version: 5,
   group: "discover",
   icon: "smart_toy",
   spansPages: true,
@@ -420,7 +441,7 @@ const notInAFolder = (onScreen: OnScreen) => !onScreen(TOUR_ANCHORS.resourcesUpl
  */
 export const RAG_TOUR: TourDefinition = {
   id: "rag",
-  version: 5,
+  version: 6,
   group: "discover",
   icon: "description",
   // The "Team documents" pack needs both: reading documents and searching them.

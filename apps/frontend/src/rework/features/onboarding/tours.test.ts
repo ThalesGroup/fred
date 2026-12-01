@@ -47,6 +47,7 @@ describe("tutorial tours", () => {
   ])("have every text in %s", (_lang, bundle) => {
     const keys = [
       "next",
+      "nextUnavailable",
       "previous",
       "done",
       "skip",
@@ -104,6 +105,8 @@ describe("tutorial tours", () => {
       ...(tour.page ? [tour.page] : []),
       ...tour.steps.flatMap((step) => [
         ...(step.anchor ? [step.anchor] : []),
+        ...(step.section ? [step.section] : []),
+        ...(step.onlyWhenShown ? [step.onlyWhenShown] : []),
         ...[step.continueWhenShown ?? []].flat(),
       ]),
     ]);
