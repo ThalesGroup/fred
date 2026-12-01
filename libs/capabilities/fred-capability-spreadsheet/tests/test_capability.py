@@ -347,7 +347,7 @@ async def test_concurrent_builds_are_bounded_and_fail_fast(monkeypatch):
     entered = threading.Semaphore(0)
     release = threading.Event()
 
-    def blocking_build(request):
+    def blocking_build(request, *, author=""):
         entered.release()
         assert release.wait(timeout=5)
         return b"xlsx"
@@ -445,12 +445,12 @@ async def test_cancelled_builds_hold_capacity_until_workers_finish(
     old_handler = loop.get_exception_handler()
     loop.set_exception_handler(lambda loop, context: unhandled.append(context))
 
-    def blocking_build(request):
+    def blocking_build(request, author):
         entered.release()
         assert release.wait(timeout=5)
         if worker_fails:
             raise RuntimeError("worker failed after cancellation")
-        return original(request)
+        return original(request, author)
 
     monkeypatch.setattr(capability, "_build_outputs", blocking_build)
     workspace = FakeWorkspace()

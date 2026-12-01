@@ -47,6 +47,8 @@ Design discussion: [issue #3208](https://github.com/ThalesGroup/fred/issues/3208
 - Each call writes a new file and a new card; nothing is overwritten. Revisions
   are named `-v2`, `-v3`, and the chat marks the latest version. Files and
   stored bases are not yet removed when the conversation is erased.
+- The workbook records the requesting user's display name as its author and
+  last modifier, falling back to their user ID when no display name is available.
 - The file and a JSON preview (first 500 rows per sheet, totals computed for
   display) are written through `RuntimeServices.workspace_fs`; the chat shows a
   `spreadsheet_preview` card that opens a read-only side panel, or a download
