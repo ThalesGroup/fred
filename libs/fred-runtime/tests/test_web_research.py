@@ -207,9 +207,7 @@ async def test_only_a_proxy_403_is_a_refusal(
 @pytest.mark.asyncio
 async def test_daily_quota_refuses_before_dispatch_per_operation(service):
     backend, _ = service
-    backend.config = backend.config.model_copy(
-        update={"max_searches_per_user_per_day": 2}
-    )
+    backend.config = backend.config.model_copy(update={"max_searches_per_user": 2})
     port = backend.bind(binding())
     remaining = []
     for _ in range(2):
@@ -310,13 +308,8 @@ def test_overrides_are_validated_against_the_deployment_policy():
     with pytest.raises(ValidationError, match="brave provider requires"):
         merge(defaults, {"provider": "brave"})
     # An explicit null overrides a YAML quota with "no quota".
-    capped = defaults.model_copy(update={"max_searches_per_user_per_day": 5})
-    assert (
-        merge(
-            capped, {"max_searches_per_user_per_day": None}
-        ).max_searches_per_user_per_day
-        is None
-    )
+    capped = defaults.model_copy(update={"max_searches_per_user": 5})
+    assert merge(capped, {"max_searches_per_user": None}).max_searches_per_user is None
 
 
 @pytest.mark.asyncio
@@ -327,7 +320,7 @@ async def test_saved_settings_apply_on_the_next_call_with_reset_date(service):
         {
             "quota_period": "month",
             "activity_retention_days": 31,
-            "max_searches_per_user_per_day": 1,
+            "max_searches_per_user": 1,
         },
         "admin",
     )
@@ -348,7 +341,7 @@ async def test_unusable_stored_settings_fall_back_to_the_deployment_policy(servi
     backend, _ = service
     # Valid when saved, unusable once the deployment no longer provides the key.
     await backend.settings.put(
-        {"provider": "brave", "max_searches_per_user_per_day": 1}, "admin"
+        {"provider": "brave", "max_searches_per_user": 1}, "admin"
     )
     backend.defaults = backend.defaults.model_copy(
         update={"provider_key_env": "WEB_RESEARCH_MISSING_KEY"}

@@ -6794,7 +6794,8 @@ rebuilds its engine on change, so every replica follows without restart. An
 override the YAML no longer supports falls back to the YAML and logs an error.
 New config: `quota_period` (`day`, default, or `month`, UTC calendar; a monthly quota
 requires `activity_retention_days >= 31`) and `provider_url` (HTTPS only: the provider
-key is sent there). `DailyQuota.resets_at` and the `quota_exceeded` tool payload's
+key is sent there). The caps `max_searches_per_user_per_day` / `max_fetches_per_user_per_day`
+are renamed `max_searches_per_user` / `max_fetches_per_user`, without alias. `DailyQuota.resets_at` and the `quota_exceeded` tool payload's
 `resets_at` give the reset date. See the [migration note](../ops/migrations/web-research-platform-settings.md).
 
 ### Structured request and journey diagnostics (2026-10-01)

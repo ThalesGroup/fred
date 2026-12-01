@@ -930,8 +930,8 @@ applications:
         max_concurrency: 4
         activity_retention_days: 30
         quota_period: day # day or month (UTC calendar); month requires activity_retention_days >= 31
-        max_searches_per_user_per_day: null # Cap per user and quota_period; null = no quota
-        max_fetches_per_user_per_day: null # Cap on page reads per user and quota_period; null = no quota
+        max_searches_per_user: null # Cap per user and quota_period; null = no quota
+        max_fetches_per_user: null # Cap on page reads per user and quota_period; null = no quota
         purge_interval_seconds: 60
 
       storage:

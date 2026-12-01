@@ -194,11 +194,11 @@
           "quota_period": {
             "label": "Période du quota"
           },
-          "max_searches_per_user_per_day": {
+          "max_searches_per_user": {
             "label": "Recherches par utilisateur et par période",
             "help": "0 = illimité."
           },
-          "max_fetches_per_user_per_day": {
+          "max_fetches_per_user": {
             "label": "Lectures de pages par utilisateur et par période",
             "help": "0 = illimité."
           },

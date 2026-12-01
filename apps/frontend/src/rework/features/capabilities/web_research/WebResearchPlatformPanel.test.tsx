@@ -35,9 +35,9 @@ const capability = {
   route_base_url: "/fred/agents/v2/capabilities/web_research",
 } as CapabilityEnablementItem;
 const view: WebResearchSettingsView = {
-  defaults: { provider: "duckduckgo", quota_period: "day", max_searches_per_user_per_day: 50 },
-  overrides: { quota_period: "month", max_searches_per_user_per_day: null },
-  effective: { provider: "duckduckgo", quota_period: "month", max_searches_per_user_per_day: null },
+  defaults: { provider: "duckduckgo", quota_period: "day", max_searches_per_user: 50 },
+  overrides: { quota_period: "month", max_searches_per_user: null },
+  effective: { provider: "duckduckgo", quota_period: "month", max_searches_per_user: null },
 };
 let container: HTMLDivElement;
 let root: Root;
@@ -65,10 +65,10 @@ afterEach(() => {
 describe("web research settings", () => {
   it("round-trips overrides, with 0 as the UI spelling of no quota", () => {
     const draft = toDraft(view.overrides);
-    expect(draft).toEqual({ quota_period: "month", max_searches_per_user_per_day: "0" });
+    expect(draft).toEqual({ quota_period: "month", max_searches_per_user: "0" });
     expect(toOverrides({ ...draft, max_results: "7", provider_url: " ", timeout_seconds: "" })).toEqual({
       quota_period: "month",
-      max_searches_per_user_per_day: null,
+      max_searches_per_user: null,
       max_results: 7,
     });
   });
@@ -77,7 +77,7 @@ describe("web research settings", () => {
     await render();
     await act(async () => saveButton()?.click());
     expect(h.put).toHaveBeenCalledWith({
-      webResearchSettings: { quota_period: "month", max_searches_per_user_per_day: null },
+      webResearchSettings: { quota_period: "month", max_searches_per_user: null },
     });
     expect(h.showSuccess).toHaveBeenCalled();
   });

@@ -203,9 +203,9 @@ class WebResearchService:
 
     async def quota(self, user_id: str, operation: str) -> DailyQuota | None:
         limit = (
-            self.config.max_searches_per_user_per_day
+            self.config.max_searches_per_user
             if operation == "web_search"
-            else self.config.max_fetches_per_user_per_day
+            else self.config.max_fetches_per_user
         )
         if limit is None:
             return None

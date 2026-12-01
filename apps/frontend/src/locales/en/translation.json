@@ -194,11 +194,11 @@
           "quota_period": {
             "label": "Quota period"
           },
-          "max_searches_per_user_per_day": {
+          "max_searches_per_user": {
             "label": "Searches per user and period",
             "help": "0 = unlimited."
           },
-          "max_fetches_per_user_per_day": {
+          "max_fetches_per_user": {
             "label": "Page reads per user and period",
             "help": "0 = unlimited."
           },

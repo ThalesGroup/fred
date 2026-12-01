@@ -36,8 +36,8 @@ export type WebResearchSettings = {
   timeout_seconds?: number | null;
   max_concurrency?: number | null;
   quota_period?: ("day" | "month") | null;
-  max_searches_per_user_per_day?: number | null;
-  max_fetches_per_user_per_day?: number | null;
+  max_searches_per_user?: number | null;
+  max_fetches_per_user?: number | null;
   activity_retention_days?: number | null;
   purge_interval_seconds?: number | null;
 };

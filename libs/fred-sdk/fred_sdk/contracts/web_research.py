@@ -189,8 +189,8 @@ class WebResearchSettings(BaseModel):
     timeout_seconds: float | None = None
     max_concurrency: int | None = None
     quota_period: QuotaPeriod | None = None
-    max_searches_per_user_per_day: int | None = None
-    max_fetches_per_user_per_day: int | None = None
+    max_searches_per_user: int | None = None
+    max_fetches_per_user: int | None = None
     activity_retention_days: int | None = None
     purge_interval_seconds: int | None = None
 
@@ -243,8 +243,8 @@ class WebResearchDeploymentConfig(BaseModel):
     activity_retention_days: int = Field(default=30, ge=1, le=365)
     # Per-user caps per UTC calendar period (quota_period); None means no quota.
     quota_period: QuotaPeriod = "day"
-    max_searches_per_user_per_day: int | None = Field(default=None, ge=1, le=100_000)
-    max_fetches_per_user_per_day: int | None = Field(default=None, ge=1, le=100_000)
+    max_searches_per_user: int | None = Field(default=None, ge=1, le=100_000)
+    max_fetches_per_user: int | None = Field(default=None, ge=1, le=100_000)
     purge_interval_seconds: int = Field(default=60, ge=5, le=3600)
 
     @field_validator("proxy_url")

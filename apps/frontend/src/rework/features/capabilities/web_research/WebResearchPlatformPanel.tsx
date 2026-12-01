@@ -44,7 +44,7 @@ const CHOICES: Partial<Record<Field, readonly string[]>> = {
 };
 const TEXT: readonly Field[] = ["provider_url", "fixture_file"];
 // 0 is the UI spelling of "no quota" (null): the backend accepts only caps >= 1.
-const QUOTAS: readonly Field[] = ["max_searches_per_user_per_day", "max_fetches_per_user_per_day"];
+const QUOTAS: readonly Field[] = ["max_searches_per_user", "max_fetches_per_user"];
 
 const GROUPS: readonly { id: string; fields: readonly Field[] }[] = [
   {
@@ -53,12 +53,7 @@ const GROUPS: readonly { id: string; fields: readonly Field[] }[] = [
   },
   {
     id: "quota",
-    fields: [
-      "quota_period",
-      "max_searches_per_user_per_day",
-      "max_fetches_per_user_per_day",
-      "activity_retention_days",
-    ],
+    fields: ["quota_period", "max_searches_per_user", "max_fetches_per_user", "activity_retention_days"],
   },
   {
     id: "limits",

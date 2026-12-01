@@ -3,7 +3,7 @@ schema: 1
 title: "Edit web research settings in Admin > Features and choose a daily or monthly quota"
 impact: minor
 configuration: production
-configuration_reason: "Adds the optional web_research.quota_period (default day) and web_research.provider_url (default null) chart values; omitted, behaviour is unchanged."
+configuration_reason: "Adds web_research.quota_period (default day) and web_research.provider_url (default null), and renames the per-user caps to max_searches_per_user and max_fetches_per_user in the chart values."
 ---
 ## Applicability
 
@@ -23,7 +23,13 @@ Under `applications.fred-agents.configuration.web_research`:
 ```yaml
 quota_period: day # day (default) or month, UTC calendar
 provider_url: null # optional HTTPS endpoint replacing the provider's built-in one
+max_searches_per_user: null # renamed from max_searches_per_user_per_day
+max_fetches_per_user: null # renamed from max_fetches_per_user_per_day
 ```
+
+The per-user caps now apply per `quota_period`, so they lose their `_per_day`
+suffix. The old names are rejected: a deployment that set them must rename them
+before upgrading, or Fred Agents fails at startup.
 
 A monthly quota requires `activity_retention_days` of at least 31: quotas count
 the retained activity records. The YAML stays the source of the defaults. Platform
@@ -35,8 +41,9 @@ provider key: allow only endpoints you trust.
 
 ## Upgrade
 
-Deploy Fred normally; the migration job creates the table before the pods roll.
-No setting has to change.
+Rename `max_searches_per_user_per_day` and `max_fetches_per_user_per_day` in
+your values if you set them, then deploy Fred normally; the migration job
+creates the table before the pods roll.
 
 ## Validation
 
@@ -46,8 +53,8 @@ chat: the second is refused and the trace shows the reset date.
 
 ## Rollback
 
-The previous release ignores the new table and the new keys must be removed from
-the values first (the previous schema rejects them). Settings saved from
+The previous release ignores the new table. Remove the new keys from the values
+and restore the `_per_day` cap names first (the previous schema rejects the new ones). Settings saved from
 Admin > Features stop applying: the YAML values apply again. Downgrading the
 table is optional (`fred_runtime` selected-tree downgrade to `d37ac41af81b`).
 
