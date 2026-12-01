@@ -234,7 +234,9 @@ it("refreshes a current calendar preset after five minutes and lets operators tu
     expect(selector?.textContent).toContain("5 min");
     const interval = selector?.closest('[title="autoRefresh"]');
     expect(interval?.previousElementSibling?.getAttribute("aria-label")).toBe("refresh");
-    expect(interval?.parentElement?.previousElementSibling?.textContent).toContain("exportShort");
+    const exportActions = interval?.parentElement?.previousElementSibling;
+    expect(exportActions?.textContent).toContain("exportSelected");
+    expect(exportActions?.textContent).toContain("exportAll");
     await act(async () => vi.advanceTimersByTimeAsync(300_000));
     expect(catalogRequest).toHaveBeenCalledTimes(2);
     expect(catalogRequest).toHaveBeenLastCalledWith(first);

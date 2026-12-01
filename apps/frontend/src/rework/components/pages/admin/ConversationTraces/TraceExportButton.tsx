@@ -6,33 +6,14 @@ import { useTranslation } from "react-i18next";
 import Button from "@shared/atoms/Button/Button";
 import Icon from "@shared/atoms/Icon/Icon";
 import { Dialog } from "@shared/molecules/Dialog/Dialog";
-import { handlePlatformAccessResponse } from "../../../../../common/platformAccess";
-import { KeyCloakService } from "../../../../../security/KeycloakService";
-import type {
-  ExportConversationTracesApiResponse,
-  ExportConversationTracesRequest,
-  TraceExportMode,
-} from "../../../../../slices/controlPlane/controlPlaneOpenApi";
-import { downloadFile, filenameFromDisposition } from "../../../../../utils/downloadUtils";
+import type { TraceExportMode } from "../../../../../slices/controlPlane/controlPlaneOpenApi";
+import { downloadFile } from "../../../../../utils/downloadUtils";
 import styles from "./ConversationTraces.module.css";
 import { TRACE_TRANSLATION_PREFIX } from "./traceControls";
+import { exportErrorKey, requestTraceArchive } from "./traceExport";
 
 const modes = ["masked_content", "shared_content"] as const satisfies readonly TraceExportMode[];
 type ExportMode = (typeof modes)[number];
-
-function errorMessage(status: number) {
-  switch (status) {
-    case 404:
-    case 409:
-      return "exportChanged";
-    case 413:
-      return "exportTooLarge";
-    case 429:
-      return "exportBusy";
-    default:
-      return "exportError";
-  }
-}
 
 export function TraceExportButton({
   sessionIds,
@@ -49,35 +30,18 @@ export function TraceExportButton({
   const optionId = useId();
   const [targets, setTargets] = useState<{ sessionIds: string[]; canExportFull: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<ReturnType<typeof errorMessage>>();
+  const [error, setError] = useState<ReturnType<typeof exportErrorKey>>();
 
   async function startExport(mode: ExportMode) {
     if (busy || !targets || (mode === "shared_content" && !targets.canExportFull)) return;
     setBusy(true);
     setError(undefined);
     try {
-      const request: ExportConversationTracesRequest = { session_ids: targets.sessionIds, mode };
-      // Binary downloads use a Blob outside the RTK Query cache.
-      const response = await fetch("/control-plane/v1/admin/conversation-traces/export", {
-        method: "POST",
-        headers: {
-          Authorization: "Bearer " + (KeyCloakService.GetToken() ?? ""),
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(request),
-      });
-      await handlePlatformAccessResponse(response);
-      if (!response.ok) {
-        setError(errorMessage(response.status));
-        return;
-      }
-      const blob: ExportConversationTracesApiResponse = await response.blob();
-      const filename =
-        filenameFromDisposition(response.headers.get("Content-Disposition")) ?? "conversation-traces.zip";
+      const { blob, filename } = await requestTraceArchive({ session_ids: targets.sessionIds, mode });
       downloadFile(blob, filename);
       setTargets(null);
-    } catch {
-      setError("exportError");
+    } catch (error) {
+      setError(exportErrorKey(error));
     } finally {
       setBusy(false);
     }
@@ -98,7 +62,7 @@ export function TraceExportButton({
           setTargets({ sessionIds, canExportFull: sessionIds.length > 1 || hasSharedContent });
         }}
       >
-        {t("exportShort")}
+        {t(single ? "exportShort" : "exportSelected")}
       </Button>
       <Dialog
         open={targets !== null}

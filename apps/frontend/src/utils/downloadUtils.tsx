@@ -96,10 +96,17 @@ function uniqueName(filename: string, used: Set<string>): string {
  * streaming-zip endpoint if usage shows many/large files being
  * bulk-downloaded regularly (RFC `KNOWLEDGE-WORKSPACE-REWORK-RFC.md` §13.13).
  */
-export async function downloadManyAsZip(files: DownloadableFile[], zipFilename: string): Promise<void> {
+export async function downloadManyAsZip(
+  files: DownloadableFile[],
+  zipFilename: string,
+  signal?: AbortSignal,
+): Promise<void> {
   if (files.length === 0) return;
+  signal?.throwIfAborted();
   if (files.length === 1) {
-    downloadFile(await files[0].fetchBlob(), files[0].filename);
+    const blob = await files[0].fetchBlob();
+    signal?.throwIfAborted();
+    downloadFile(blob, files[0].filename);
     return;
   }
   const zip = new JSZip();
@@ -114,5 +121,8 @@ export async function downloadManyAsZip(files: DownloadableFile[], zipFilename: 
     usedNames.add(name);
     zip.file(name, buffers[i]);
   });
-  downloadFile(await zip.generateAsync({ type: "blob" }), zipFilename);
+  signal?.throwIfAborted();
+  const blob = await zip.generateAsync({ type: "blob" });
+  signal?.throwIfAborted();
+  downloadFile(blob, zipFilename);
 }

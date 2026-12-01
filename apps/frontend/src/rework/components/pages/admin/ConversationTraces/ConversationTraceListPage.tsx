@@ -32,6 +32,7 @@ import { ANALYTICS_PRESETS } from "../AnalyticsPage/analyticsQuery";
 import { formatTraceDate } from "./traceDateTime";
 import {
   type ConversationTraceSummary,
+  type ListConversationTracesApiArg,
   type TraceConsentFilter,
   useGetConversationTraceSettingsQuery,
   useListConversationTracesQuery,
@@ -60,6 +61,7 @@ import ConversationTraceSettings from "./ConversationTraceSettings";
 import { MaskedConversationTitle } from "./MaskedConversationTitle";
 import { TraceDeleteButton } from "./TraceDeleteButton";
 import { TraceExportButton } from "./TraceExportButton";
+import { FilteredTraceExportButton } from "./FilteredTraceExportButton";
 
 type CatalogHistory = {
   pages: readonly string[];
@@ -147,21 +149,20 @@ export default function ConversationTraceListPage() {
     ? outcomes.filter((outcome) => t(`outcome.${outcome}`).toLocaleLowerCase().includes(search.toLocaleLowerCase()))
     : [];
   const teams = useListConversationTraceTeamsQuery(undefined, { refetchOnMountOrArgChange: true });
+  const catalogFilters = {
+    failedOnly: false,
+    outcomes: statusOutcomes.length ? statusOutcomes : undefined,
+    teamIds: teamIds.length ? teamIds : undefined,
+    consent,
+    query: search || undefined,
+    queryOutcomes: searchOutcomes.length ? searchOutcomes : undefined,
+    since: period.since,
+    until: period.presetKey && !period.offset ? undefined : period.until,
+    sort: sort.field,
+    direction: sort.direction,
+  } satisfies ListConversationTracesApiArg;
   const catalog = useListConversationTracesQuery(
-    {
-      failedOnly: false,
-      outcomes: statusOutcomes.length ? statusOutcomes : undefined,
-      teamIds: teamIds.length ? teamIds : undefined,
-      consent,
-      query: search || undefined,
-      queryOutcomes: searchOutcomes.length ? searchOutcomes : undefined,
-      since: period.since,
-      until: period.presetKey && !period.offset ? undefined : period.until,
-      sort: sort.field,
-      direction: sort.direction,
-      cursor,
-      limit: 20,
-    },
+    { ...catalogFilters, cursor, limit: 20 },
     { refetchOnMountOrArgChange: true },
   );
   const staleCursor = Boolean(cursor) && catalog.error && "status" in catalog.error && catalog.error.status === 409;
@@ -412,6 +413,10 @@ export default function ConversationTraceListPage() {
                 sessionIds={picked}
                 hasSharedContent={pickedRows.some(({ access }) => access === "shared" || access === "local")}
                 disabled={catalog.isFetching || queryUpdating}
+              />
+              <FilteredTraceExportButton
+                filters={catalogFilters}
+                disabled={catalog.isFetching || catalog.isError || queryUpdating || rows.length === 0}
               />
               <TraceDeleteButton
                 mode="selected"
