@@ -550,8 +550,17 @@ async def accept_free_enrollment_cgu(
     access: Access,
     config: Config,
     user: OwnUser,
+    deps: UserDeps,
 ) -> None:
-    await service.accept_cgu(access, user, token, body.version, config.app.gcu_version)
+    await service.accept_cgu(
+        access,
+        user,
+        token,
+        body.version,
+        config.app.gcu_version,
+        onboarding_enabled=body.onboarding_enabled,
+        admin_factory=deps.create_keycloak_admin_client,
+    )
 
 
 @router.post("/platform-access/free/{token}/enroll", response_model=EnrollmentResult)

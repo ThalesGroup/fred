@@ -5256,8 +5256,8 @@
         "unsaved": "Modifications non enregistrées"
       },
       "tutorial": {
-        "title": "Lancer le tutoriel à la première connexion",
-        "hint": "Activé, la visite guidée démarre d'elle-même à la première connexion de chaque utilisateur. Désactivé, elle ne démarre plus seule. Dans les deux cas, chacun peut l'ouvrir à tout moment depuis son menu profil, entrée \"Tutoriel\"."
+        "title": "Proposer automatiquement le tutoriel",
+        "hint": "Les changements s'appliquent à l'ouverture ou à l'actualisation de la page. Pour un nouvel utilisateur, le parcours de démarrage peut se lancer après sa première acceptation des CGU. Les autres utilisateurs voient Découvrir une seule fois. Tout le monde peut ouvrir Tutoriel depuis son profil."
       }
     },
     "platformPrompt": {

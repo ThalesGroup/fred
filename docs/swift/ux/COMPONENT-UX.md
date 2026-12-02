@@ -63,15 +63,18 @@ Spacing and font tokens (`--spacing-*`, `--font-*`, `--radius-*`) are safe to us
 
 ### Guided tutorial (`features/onboarding`) - `Functional`
 
-driver.js tours dressed with theme tokens. "Starter" tours (welcome, chat) play
-in order when enabled, after user preferences and startup patch notes are ready.
-"Discover" tours start from the profile menu's
-**Tutorial** dialog (two tabs, every row clickable - a tour off its page waits
-for it and says where to go). The dimmed page ignores clicks; skipping a starter
-tour points at the profile menu. Progress is `users_preferences.completed_tours`
-(id -> version). The admin Interface switch controls automatic start and defaults
-to off. Existing users are also eligible if they still have a starter tour
-pending. The profile menu always offers the tutorial.
+driver.js tours dressed with theme tokens. The admin Interface switch controls
+automatic offers and defaults to off. Each browser page reads it at startup,
+so changing it affects users when they open or reload the page. After the
+startup patch notes, a verified new user who first accepted the terms while the
+switch was on starts **Getting started** (welcome, chat). An interrupted start
+resumes at the first unfinished tour. Completing it offers **Discover**, and
+skipping it ends the automatic welcome. Existing accounts and accounts whose
+first use cannot be verified see **Discover** once, including users who
+first accepted the terms while the switch was off. The profile menu always
+offers both tabs in **Tutorial**. A manually selected tour waits for its page
+and tells the user where to go. The dimmed page ignores clicks. Progress is
+`users_preferences.completed_tours` (id -> version).
 Popover descriptions preserve paragraph breaks from translated text, including
 the numbered comparison in the document tour.
 

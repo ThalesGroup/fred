@@ -213,30 +213,37 @@ class PostgresUserStore(BaseUserStore):
         user_id: UUID,
         gcu_version: str,
         session: AsyncSession | None = None,
-    ) -> None:
-        """Record the configured string version, preserving other user state."""
-        accepted_at = datetime.now(timezone.utc)
+    ) -> bool:
+        values = {
+            "gcuVersionAccepted": gcu_version,
+            "gcuAcceptedAt": datetime.now(timezone.utc),
+        }
         async with use_session(self._sessions, session) as s:
             insert = (
                 pg_insert
                 if s.get_bind().dialect.name == "postgresql"
                 else sqlite_insert
             )
-            await s.execute(
+            created = await s.scalar(
                 insert(UserRow)
-                .values(
-                    id=user_id,
-                    gcuVersionAccepted=gcu_version,
-                    gcuAcceptedAt=accepted_at,
-                )
-                .on_conflict_do_update(
-                    index_elements=["id"],
-                    set_={
-                        "gcuVersionAccepted": gcu_version,
-                        "gcuAcceptedAt": accepted_at,
-                    },
+                .values(id=user_id, **values)
+                .on_conflict_do_nothing(index_elements=["id"])
+                .returning(UserRow.id)
+            )
+            if created is not None:
+                return True
+            update_acceptance = (
+                update(UserRow).where(UserRow.id == user_id).values(**values)
+            )
+            first = await s.scalar(
+                update_acceptance.where(UserRow.gcuVersionAccepted.is_(None)).returning(
+                    UserRow.id
                 )
             )
+            if first is not None:
+                return True
+            await s.execute(update_acceptance)
+            return False
 
     async def increment_current_storage_size(
         self,

@@ -2,18 +2,212 @@
 
 from __future__ import annotations
 
+import asyncio
+from datetime import datetime, timezone
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+from uuid import uuid4
+
 import pytest
+from control_plane_backend.models.platform_ui_settings_models import (
+    PlatformUiSettingsRow,
+)
 from control_plane_backend.users import api as users_api
 from control_plane_backend.users.preferences import (
     PatchUserPreferences,
     UserPreferencesStore,
 )
 from fastapi import FastAPI
-from fred_core import KeycloakUser
+from fred_core import KeycloakUser, get_current_user
+from fred_core.security import oidc
+from fred_core.security.delegation import AssertedUser
 from fred_core.security.oidc import get_current_user_before_gcu
+from fred_core.sql import make_session_factory, use_session
+from fred_core.users.store.postgres_user_store import PostgresUserStore, get_user_store
 from httpx import ASGITransport, AsyncClient
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncEngine
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("profile_created", "switch_at_acceptance", "previously_used", "offer"),
+    [
+        ("2026-12-02", True, False, "starter"),
+        ("2026-11-30", True, False, "discover"),
+        (None, True, False, "discover"),
+        ("2026-12-02", True, True, "discover"),
+        ("2026-12-02", False, False, "discover"),
+    ],
+)
+async def test_standard_terms_onboarding(
+    control_plane_sql_engine: AsyncEngine,
+    monkeypatch: pytest.MonkeyPatch,
+    profile_created: str | None,
+    switch_at_acceptance: bool,
+    previously_used: bool,
+    offer: str,
+) -> None:
+    preferences = UserPreferencesStore(control_plane_sql_engine)
+    users = PostgresUserStore(control_plane_sql_engine)
+    user_id = uuid4()
+    user = KeycloakUser(uid=str(user_id), username="alice", roles=[])
+    await users.upsert_identity(user_id, user.username, None, None, None)
+    if previously_used:
+        assert await preferences.begin_onboarding(user.uid, automatic=False) == "none"
+    cutover = datetime(2026, 12, 1, tzinfo=timezone.utc)
+    async with use_session(make_session_factory(control_plane_sql_engine)) as session:
+        session.add(PlatformUiSettingsRow(onboarding_cutover_at=cutover))
+    timestamp = (
+        int(
+            datetime.fromisoformat(profile_created)
+            .replace(tzinfo=timezone.utc)
+            .timestamp()
+            * 1_000
+        )
+        if profile_created is not None
+        else None
+    )
+    profile = AsyncMock(return_value={"createdTimestamp": timestamp})
+    config = SimpleNamespace(
+        app=SimpleNamespace(gcu_version="v1"),
+        security=SimpleNamespace(user=SimpleNamespace(enabled=True)),
+    )
+    user_deps = SimpleNamespace(
+        configuration=config,
+        create_keycloak_admin_client=lambda: SimpleNamespace(a_get_user=profile),
+    )
+    monkeypatch.setattr(users_api, "join_default_teams_for_new_user", AsyncMock())
+    app = FastAPI()
+    app.include_router(users_api.router)
+    app.dependency_overrides.update(
+        {
+            get_current_user_before_gcu: lambda: user,
+            get_current_user: lambda: user,
+            get_user_store: lambda: users,
+            users_api._get_user_preferences_store: lambda: preferences,
+            users_api.get_user_service_dependencies: lambda: user_deps,
+            users_api.get_team_service_dependencies: lambda: None,
+        }
+    )
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        kwargs = {"json": {"onboarding_enabled": True}} if switch_at_acceptance else {}
+        assert (await client.post("/gcu", **kwargs)).status_code == 200
+        assert (
+            await client.post("/users/me/onboarding", json={"automatic": False})
+        ).json() == {"offer": "none"}
+        assert (
+            await client.post("/users/me/onboarding", json={"automatic": True})
+        ).json() == {"offer": offer}
+        if offer == "starter":
+            assert (
+                await client.post("/users/me/onboarding", json={"automatic": True})
+            ).json() == {"offer": "starter"}
+            assert (
+                await client.post(
+                    "/users/me/onboarding/complete", json={"skipped": False}
+                )
+            ).json() == {"offer": "discover"}
+        config.app.gcu_version = "v2"
+        assert (
+            await client.post("/gcu", json={"onboarding_enabled": True})
+        ).status_code == 200
+        assert (
+            await client.post("/users/me/onboarding", json={"automatic": True})
+        ).json() == {"offer": "none"}
+    assert profile.await_count == int(switch_at_acceptance)
+
+
+@pytest.mark.asyncio
+async def test_onboarding_discover_and_skip_are_terminal_across_writers(
+    control_plane_sql_engine: AsyncEngine,
+) -> None:
+    first = UserPreferencesStore(control_plane_sql_engine)
+    second = UserPreferencesStore(control_plane_sql_engine)
+    claims = await asyncio.gather(
+        first.begin_onboarding("existing", automatic=True),
+        second.begin_onboarding("existing", automatic=True),
+    )
+    assert sorted(claims) == ["discover", "none"]
+
+    users = PostgresUserStore(control_plane_sql_engine)
+    newcomer = uuid4()
+    await first.accept_new_account_gcu(str(newcomer), newcomer, "v1", users)
+    race = await asyncio.gather(
+        first.complete_onboarding(
+            str(newcomer), skipped=True, completed_tours={"welcome": 1}
+        ),
+        second.complete_onboarding(str(newcomer), skipped=False),
+    )
+    assert race in (["none", "none"], ["none", "discover"])
+    assert (await first.get(str(newcomer))).completed_tours == {"welcome": 1}
+    assert await second.complete_onboarding(str(newcomer), skipped=False) == "none"
+    assert await first.begin_onboarding(str(newcomer), automatic=True) == "none"
+
+
+@pytest.mark.asyncio
+async def test_manual_skip_preserves_discover_and_bounds_progress(
+    control_plane_sql_engine: AsyncEngine,
+) -> None:
+    store = UserPreferencesStore(control_plane_sql_engine)
+    assert (
+        await store.complete_onboarding(
+            "alice",
+            skipped=True,
+            completed_tours={"welcome": 2},
+        )
+        == "none"
+    )
+    assert (await store.get("alice")).completed_tours == {"welcome": 2}
+    progress = {"welcome": 2, **{f"tour-{i}": 1 for i in range(49)}}
+    await store.patch("alice", PatchUserPreferences(completed_tours=progress))
+    assert (
+        await store.complete_onboarding(
+            "alice",
+            skipped=True,
+            completed_tours={"welcome": 3, "chat": 1},
+        )
+        == "none"
+    )
+    assert (await store.get("alice")).completed_tours == {**progress, "welcome": 3}
+    assert await store.begin_onboarding("alice", automatic=True) == "discover"
+    assert await store.begin_onboarding("alice", automatic=True) == "none"
+
+
+@pytest.mark.asyncio
+async def test_onboarding_requires_an_own_user_credential(
+    control_plane_sql_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = UserPreferencesStore(control_plane_sql_engine)
+    app = FastAPI()
+    app.include_router(users_api.router)
+    app.dependency_overrides[users_api._get_user_preferences_store] = lambda: store
+    app.dependency_overrides[get_user_store] = lambda: PostgresUserStore(
+        control_plane_sql_engine
+    )
+    app.dependency_overrides[oidc.get_config] = lambda: SimpleNamespace()
+    monkeypatch.setattr(oidc, "KEYCLOAK_ENABLED", True)
+    cases = (
+        ("/users/me/onboarding", {"automatic": True}),
+        ("/users/me/onboarding/complete", {"skipped": False}),
+    )
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        for path, body in cases:
+            assert (await client.post(path, json=body)).status_code == 401
+        app.dependency_overrides[get_current_user] = lambda: AssertedUser(
+            uid="alice",
+            client_id="runtime",
+            run_id="run",
+            agent_id="agent",
+        )
+        for path, body in cases:
+            assert (await client.post(path, json=body)).status_code == 403
+    assert (await store.get("alice")).initialized is False
 
 
 @pytest.mark.asyncio

@@ -8,6 +8,7 @@ import { GcuPageContent } from "../GcuPage/GcuPage";
 import { normalizeApiError } from "@core/errors/normalizeApiError";
 import { useFrontendProperties } from "../../../../hooks/useFrontendProperties";
 import { platformPath } from "../../../../common/platformAccess";
+import { isAutomaticOnboardingEnabled } from "../../../../common/config";
 import {
   useFreeEnrollmentPreviewQuery,
   useAcceptFreeCguMutation,
@@ -62,7 +63,10 @@ export default function FreeEnrollmentPage() {
   const acceptTerms = async () => {
     if (!gcuVersion) return;
     try {
-      await accept({ token, acceptFreeEnrollmentCgu: { version: gcuVersion } }).unwrap();
+      await accept({
+        token,
+        acceptFreeEnrollmentCgu: { version: gcuVersion, onboarding_enabled: isAutomaticOnboardingEnabled() },
+      }).unwrap();
       await preview.refetch().unwrap();
     } catch (error) {
       if (isPlatformAccessDenied(error)) showRefusal();

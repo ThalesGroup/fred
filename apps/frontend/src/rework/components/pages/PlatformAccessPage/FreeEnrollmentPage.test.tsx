@@ -26,6 +26,7 @@ vi.mock("../../../../hooks/useFrontendProperties", () => ({
 vi.mock("../../../../common/platformAccess", () => ({
   platformPath: (path: string) => `/${path.replace(/^\//, "")}`,
 }));
+vi.mock("../../../../common/config", () => ({ isAutomaticOnboardingEnabled: () => true }));
 vi.mock("../../../../security/KeycloakService", () => ({ KeyCloakService: { CallLogout: vi.fn() } }));
 vi.mock("../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
   useFreeEnrollmentPreviewQuery: () => ({
@@ -97,7 +98,10 @@ it("uses the common terms page before offering explicit team enrollment", async 
   act(() => reachBottom());
   expect(button("rework.gcu.validate")!.disabled).toBe(false);
   await act(async () => button("rework.gcu.validate")!.click());
-  expect(state.accept).toHaveBeenCalledWith({ token: "opaque-token", acceptFreeEnrollmentCgu: { version: "v1" } });
+  expect(state.accept).toHaveBeenCalledWith({
+    token: "opaque-token",
+    acceptFreeEnrollmentCgu: { version: "v1", onboarding_enabled: true },
+  });
   expect(state.refetch).toHaveBeenCalledTimes(1);
   expect(state.enroll).not.toHaveBeenCalled();
   act(() => root.render(<FreeEnrollmentPage />));

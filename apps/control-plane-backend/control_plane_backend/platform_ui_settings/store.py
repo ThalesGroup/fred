@@ -77,7 +77,7 @@ class PlatformUiSettingsStore:
                     )
                 )
             ).scalar_one_or_none()
-            if row is None:
+            if row is None or row.last_saved_at is None:
                 return None
             return StoredPlatformUiSettings(
                 default_theme=row.default_theme,
@@ -158,7 +158,7 @@ class PlatformUiSettingsStore:
                     else None
                 ),
                 updated_by=settings.updated_by if settings is not None else None,
-                updated_at=settings.updated_at if settings is not None else None,
+                updated_at=settings.last_saved_at if settings is not None else None,
             )
 
     async def set_home(

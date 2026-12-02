@@ -5256,8 +5256,8 @@
         "unsaved": "Unsaved changes"
       },
       "tutorial": {
-        "title": "Start the tutorial at first sign-in",
-        "hint": "On, the guided tour starts by itself at each user's first sign-in. Off, it no longer starts by itself. Either way, everyone can open it anytime from their profile menu, under \"Tutorial\"."
+        "title": "Offer the tutorial automatically",
+        "hint": "Changes take effect when users open or reload the page. New users can start Getting started after accepting the terms for the first time. Other users see Discover once. Everyone can open Tutorial from their profile menu."
       }
     },
     "platformPrompt": {

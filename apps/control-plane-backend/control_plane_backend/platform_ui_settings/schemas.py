@@ -40,7 +40,10 @@ class PlatformUiSettings(BaseModel):
     )
     onboarding_tour_enabled: bool = Field(
         default=False,
-        description="Whether the guided tutorial starts on its own at a user's first sign-in; it stays available from the profile menu either way.",
+        description=(
+            "Whether new documents can offer the tutorial automatically. "
+            "Users can open it from the profile menu either way."
+        ),
     )
     updated_by: str | None = None
     updated_at: datetime | None = Field(

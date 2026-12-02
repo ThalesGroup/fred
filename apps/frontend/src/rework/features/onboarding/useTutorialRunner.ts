@@ -12,25 +12,42 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { useContext, useEffect, useMemo, useRef } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useHref, useLocation } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { useCurrentUserPreference } from "../../../app/userPreferences";
+import {
+  getCurrentUserPreferences,
+  queueUserPreferenceWrite,
+  updateCurrentUserPreference,
+  useCurrentUserPreference,
+} from "../../../app/userPreferences";
 import { useFrontendProperties } from "../../../hooks/useFrontendProperties";
 import { ApplicationContext } from "../../../app/ApplicationContextProvider";
 import { uiThemeSiteName } from "../../../app/uiThemes";
+import { getGcuVersion, isAutomaticOnboardingEnabled } from "../../../common/config";
+import {
+  useBeginOnboardingControlPlaneV1UsersMeOnboardingPostMutation,
+  useCompleteOnboardingControlPlaneV1UsersMeOnboardingCompletePostMutation,
+  type OnboardingResponse,
+} from "../../../slices/controlPlane/controlPlaneOpenApi";
 import { usePatchNoteSettled } from "../announcements/patchNoteSettled";
 import { isTourAvailable, isTourRunning, showNotice, startTour, stopTour, type TourTextOptions } from "./runTour";
 import type { TourSuggestionsContent } from "./TourSuggestions";
-import { markTourDone, nextTutorialTour, skipTutorial, type CompletedTours } from "./tourProgress";
-import { CHAT_TOUR, REPLAY_HINT, findTour } from "./tours";
+import {
+  completedTourProgress,
+  markTourDone,
+  nextTutorialTour,
+  skipTutorial,
+  type CompletedTours,
+} from "./tourProgress";
+import { CHAT_TOUR, REPLAY_HINT, STARTER_TOURS, findTour } from "./tours";
 import { clearTourRequest, openTutorialDialog, useTutorialState } from "./tutorialStore";
-import { useTutorialEnabled } from "./useTutorialEnabled";
 
 // Waits for the tour's first anchor (the page may still be loading), then gives up quietly.
 const POLL_MS = 250;
 const MAX_POLLS = 20;
 const NO_TOURS: CompletedTours = {};
+const STARTER_VERSIONS = Object.fromEntries(STARTER_TOURS.map(({ id, version }) => [id, version]));
 
 /** Texts every tour shares: translations, the platform's name, Help Center links. */
 export function useTourTexts(): TourTextOptions {
@@ -57,29 +74,95 @@ export function useTourTexts(): TourTextOptions {
 export function useTutorialRunner(onSuggestionsChange: (content: TourSuggestionsContent | null) => void): void {
   const texts = useTourTexts();
   const { pathname } = useLocation();
-  const { requestedTourId, requestCount } = useTutorialState();
-  // The admin switch only governs starting on its own; a tour picked in the dialog always plays.
-  const tutorialEnabled = useTutorialEnabled();
+  const { dialogTab, requestedTourId, requestCount } = useTutorialState();
   const patchNoteSettled = usePatchNoteSettled();
+  const [automatic] = useState(isAutomaticOnboardingEnabled);
+  const hasTerms = getGcuVersion() !== null;
   const initialized = useCurrentUserPreference("initialized", undefined);
   const completed = useCurrentUserPreference("completed_tours", NO_TOURS);
-  const autoTour =
-    tutorialEnabled && patchNoteSettled && initialized !== undefined ? nextTutorialTour(completed) : undefined;
+  const [offer, setOffer] = useState<OnboardingResponse["offer"]>("none");
+  const [beginOnboarding] = useBeginOnboardingControlPlaneV1UsersMeOnboardingPostMutation();
+  const [completeOnboarding] = useCompleteOnboardingControlPlaneV1UsersMeOnboardingCompletePostMutation();
+  const startupOffer = useRef<Promise<OnboardingResponse> | null>(null);
+  const visitRecorded = useRef(false);
+  const finishingStarter = useRef(false);
+  const pendingStarter = initialized === undefined ? undefined : nextTutorialTour(completed);
+  const autoTour = offer === "starter" && dialogTab === null ? pendingStarter : undefined;
   const tour = (requestedTourId ? findTour(requestedTourId) : undefined) ?? autoTour;
   const requested = tour !== undefined && tour.id === requestedTourId;
-  // The pick whose "where to go" notice was already shown.
-  const noticeFor = useRef<number | null>(null);
+  const noticeFor = useRef<string | number | null>(null);
+
+  useEffect(() => {
+    if ((!automatic || (!hasTerms && !patchNoteSettled)) && !visitRecorded.current) {
+      visitRecorded.current = true;
+      void beginOnboarding({ onboardingRequest: { automatic: false } })
+        .unwrap()
+        .catch(() => undefined);
+    }
+    if (!automatic || !patchNoteSettled) return;
+    // Keep the claim across React's effect replay: Discover is granted once per account.
+    const request = (startupOffer.current ??= beginOnboarding({
+      onboardingRequest: { automatic: true },
+    }).unwrap());
+    let active = true;
+    void request.then(
+      ({ offer }) => {
+        if (active && (offer !== "starter" || !finishingStarter.current)) setOffer(offer);
+      },
+      () => undefined,
+    );
+    return () => {
+      active = false;
+    };
+  }, [automatic, beginOnboarding, hasTerms, patchNoteSettled]);
+
+  const finishStarter = useCallback(
+    (skipped: boolean) => {
+      if (finishingStarter.current) return;
+      finishingStarter.current = true;
+      setOffer((current) => (current === "starter" ? "none" : current));
+      const progressAtFinish = getCurrentUserPreferences().completed_tours;
+      const request = () =>
+        completeOnboarding({
+          completeOnboardingRequest: skipped ? { skipped, completed_tours: STARTER_VERSIONS } : { skipped },
+        }).unwrap();
+      const completion = queueUserPreferenceWrite(() => (skipped ? request().catch(request) : request()));
+      void completion.then(
+        ({ offer }) => {
+          if (skipped && getCurrentUserPreferences().completed_tours === progressAtFinish) {
+            updateCurrentUserPreference({ completed_tours: completedTourProgress() });
+          }
+          if (offer === "discover") setOffer(offer);
+        },
+        () => undefined,
+      );
+    },
+    [completeOnboarding],
+  );
+
+  useEffect(() => {
+    if (offer === "discover") {
+      if (dialogTab === "discover") setOffer("none");
+      else if (dialogTab === null && !requestedTourId) {
+        openTutorialDialog("discover");
+        setOffer("none");
+      }
+    } else if (offer === "starter" && initialized !== undefined && !pendingStarter) {
+      finishStarter(false);
+    }
+  }, [dialogTab, finishStarter, initialized, offer, pendingStarter, requestedTourId]);
 
   useEffect(() => {
     if (!tour || isTourRunning(tour.id)) return;
     const { t } = texts;
+    const noticeKey = requested ? requestCount : tour.id;
     let polls = 0;
     const timer = window.setInterval(() => {
       polls += 1;
       const ready = isTourAvailable(tour);
-      // A picked tour off its page waits, across navigation, until the user gets there.
-      if (!ready && requested && tour.whereKey && noticeFor.current !== requestCount) {
-        noticeFor.current = requestCount;
+      // The first conversation may still need the user to open a chat.
+      if (!ready && tour.whereKey && noticeFor.current !== noticeKey) {
+        noticeFor.current = noticeKey;
         showNotice(t("rework.onboarding.pending.title"), t(tour.whereKey), t("rework.onboarding.gotIt"));
       }
       if (!ready && polls < MAX_POLLS) return;
@@ -93,18 +176,22 @@ export function useTutorialRunner(onSuggestionsChange: (content: TourSuggestions
           if (done) {
             markTourDone(tour);
             // The end of the starter tutorial opens what is left to discover.
-            if (tour.id === CHAT_TOUR.id) openTutorialDialog("discover");
+            if (tour.id === CHAT_TOUR.id) {
+              if (!requested) finishStarter(false);
+              else openTutorialDialog("discover");
+            }
             return;
           }
           if (tour.group !== "starter") return;
-          skipTutorial();
+          if (automatic && !finishingStarter.current) finishStarter(true);
+          else skipTutorial();
           // Once driver.js has torn the skipped tour down: show where to replay it.
           window.setTimeout(() => startTour(REPLAY_HINT, { ...texts, onFinish: () => undefined }), 0);
         },
       });
     }, POLL_MS);
     return () => window.clearInterval(timer);
-  }, [tour, requested, requestCount, pathname, texts, onSuggestionsChange]);
+  }, [tour, requested, requestCount, pathname, texts, onSuggestionsChange, automatic, finishStarter]);
 
   // Leaving the page ends a tour bound to it; a tour that guides across pages goes on.
   useEffect(() => {

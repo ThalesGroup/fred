@@ -187,7 +187,10 @@ class FrontendConfig(BaseModel):
     )
     onboarding_tour_enabled: bool = Field(
         default=False,
-        description="Whether the guided tutorial starts on its own at first sign-in (platform UI setting).",
+        description=(
+            "Document-start setting for automatic tutorial offers. Eligible first-time "
+            "terms acceptance offers Getting started; other accounts receive Discover once."
+        ),
     )
 
 

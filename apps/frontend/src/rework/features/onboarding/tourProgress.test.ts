@@ -65,4 +65,13 @@ describe("tour progress", () => {
 
     expect(persistMock).toHaveBeenCalledWith({ completed_tours: { first: 5, second: 1 } });
   });
+
+  it("keeps the existing progress within the preference limit when skipping", () => {
+    const completed = Object.fromEntries(Array.from({ length: 49 }, (_, index) => [`tour-${index}`, 1]));
+    preferences = { completed_tours: { ...completed, first: 1 } };
+
+    skipTutorial([first, second]);
+
+    expect(persistMock).toHaveBeenCalledWith({ completed_tours: { ...completed, first: 2 } });
+  });
 });

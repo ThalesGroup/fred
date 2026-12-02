@@ -96,10 +96,16 @@ function isTransientPreferenceError(error: unknown): boolean {
   return status === "FETCH_ERROR" || status === "TIMEOUT_ERROR" || (typeof status === "number" && status >= 500);
 }
 
+export function queueUserPreferenceWrite<T>(write: () => Promise<T>): Promise<T> {
+  const operation = pendingSave.then(write);
+  pendingSave = operation.catch(() => undefined);
+  return operation;
+}
+
 export async function saveUserPreference(patch: PatchUserPreferences, retryTransient = false): Promise<void> {
   if (!activeUserId) return;
   const userId = activeUserId;
-  const save = pendingSave.then(async () => {
+  const save = queueUserPreferenceWrite(async () => {
     if (activeUserId !== userId) return;
     const store = preferenceStore;
     const controlPlaneApi = preferenceApi;
@@ -123,9 +129,7 @@ export async function saveUserPreference(patch: PatchUserPreferences, retryTrans
       }
     }
   });
-  const safeSave = save.catch((error) => console.warn("Could not save user preferences", error));
-  pendingSave = safeSave;
-  await safeSave;
+  await save.catch((error) => console.warn("Could not save user preferences", error));
 }
 
 export function persistUserPreference(patch: PatchUserPreferences): void {

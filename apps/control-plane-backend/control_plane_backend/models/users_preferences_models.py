@@ -45,6 +45,7 @@ class UserPreferencesRow(Base):
     completed_tours: Mapped[dict[str, int]] = mapped_column(
         JSON, nullable=False, default=dict
     )
+    onboarding_state: Mapped[str | None] = mapped_column(String(8))
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
     )

@@ -5755,7 +5755,23 @@ download releases its slot when transmission stops.
 
 ## 76. Contract Notes - guided tutorial switch (2026-12-01)
 
-`platform_ui_settings.onboarding_tour_enabled` controls automatic starter tours.
-It defaults to false in storage, admin settings and public `/frontend/config`.
-Administrators can enable it from the Interface page. User-initiated tours
-remain available from the profile menu regardless of the switch.
+`platform_ui_settings.onboarding_tour_enabled` controls automatic tutorial
+offers. It defaults to false in storage, admin settings and public
+`/frontend/config`. The browser uses the value from its initial config load.
+The profile menu always offers the manual tours.
+
+The standard and invitation terms acceptance requests accept an optional
+`onboarding_enabled` snapshot, which defaults to false. An eligible account
+can enter the starter flow only on its first acceptance. The platform uses
+verifiable account creation and past-use evidence to identify new accounts.
+An earlier terms acceptance, known past use, or missing proof of account
+origin keeps the account on the discovery path. Repeat acceptance preserves the
+existing onboarding state.
+
+`POST /control-plane/v1/users/me/onboarding` records an admitted browser visit
+and resolves the caller's automatic offer for the document's setting. It
+returns a pending `starter` for eligible users and grants `discover` at most
+once per account. `POST /control-plane/v1/users/me/onboarding/complete`
+atomically closes the pending starter. It grants `discover` on completion and
+closes the offer on skip. It merges any submitted `completed_tours` into the
+same preference row in that transaction, keeping the highest version per tour.

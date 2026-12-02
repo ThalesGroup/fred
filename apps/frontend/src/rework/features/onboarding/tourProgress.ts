@@ -17,6 +17,8 @@ import { STARTER_TOURS, type TourDefinition } from "./tours";
 import { openTutorialDialog } from "./tutorialStore";
 
 export type CompletedTours = Record<string, number>;
+// Matches the preference API's bound for the version map.
+const MAX_COMPLETED_TOURS = 50;
 
 export function isTourDone(completed: CompletedTours | null | undefined, tour: TourDefinition): boolean {
   return (completed?.[tour.id] ?? 0) >= tour.version;
@@ -31,15 +33,22 @@ export function nextTutorialTour(
 }
 
 export function markTourDone(tour: TourDefinition): void {
-  const completed = getCurrentUserPreferences().completed_tours ?? {};
-  persistUserPreference({ completed_tours: { ...completed, [tour.id]: tour.version } });
+  persistUserPreference({ completed_tours: completedTourProgress([tour]) });
+}
+
+export function completedTourProgress(tutorial: readonly TourDefinition[] = STARTER_TOURS): CompletedTours {
+  const completed = { ...(getCurrentUserPreferences().completed_tours ?? {}) };
+  for (const tour of tutorial) {
+    if (tour.id in completed || Object.keys(completed).length < MAX_COMPLETED_TOURS) {
+      completed[tour.id] = Math.max(completed[tour.id] ?? 0, tour.version);
+    }
+  }
+  return completed;
 }
 
 /** "Skip the tutorial": every starter tour counts as seen, until the user replays it. */
 export function skipTutorial(tutorial: readonly TourDefinition[] = STARTER_TOURS): void {
-  const completed = { ...(getCurrentUserPreferences().completed_tours ?? {}) };
-  for (const tour of tutorial) completed[tour.id] = Math.max(completed[tour.id] ?? 0, tour.version);
-  persistUserPreference({ completed_tours: completed });
+  persistUserPreference({ completed_tours: completedTourProgress(tutorial) });
 }
 
 export function restartTutorial(): void {

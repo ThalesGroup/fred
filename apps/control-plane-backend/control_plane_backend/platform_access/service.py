@@ -40,6 +40,7 @@ from fred_core.security.rebac.rebac_engine import (
 )
 from fred_core.sql.accent_folding import fold_text
 from fred_core.teams.team_metatada_models import TeamMetadataRow
+from fred_core.users.store.postgres_user_store import PostgresUserStore
 from fred_core.users.user_models import UserRow
 from fred_pod.security.platform_access import PlatformAccessPolicy
 from fred_pod.security.structure import KeycloakUser, is_service_agent
@@ -80,6 +81,8 @@ from control_plane_backend.platform_access.schemas import (
 from control_plane_backend.platform_access.t0 import run_t0
 from control_plane_backend.teams.schemas import UserTeamRelation
 from control_plane_backend.teams.service import _add_team_member_relation
+from control_plane_backend.users.dependencies import KeycloakAdminFactory
+from control_plane_backend.users.preferences import UserPreferencesStore
 from control_plane_backend.users.schemas import UserSummary
 
 
@@ -1299,18 +1302,33 @@ async def accept_cgu(
     token: str,
     version: str,
     current: str | None,
+    *,
+    onboarding_enabled: bool = False,
+    admin_factory: KeycloakAdminFactory | None = None,
 ) -> None:
-    await access.observe(user)
+    previous = await access.observe(user)
     await require_link_caller(access, user, token)
+    preferences = UserPreferencesStore(access.store.engine)
+    starter = (
+        onboarding_enabled
+        and version == current
+        and previous.gcuVersionAccepted is None
+        and admin_factory is not None
+        and await preferences.account_created_after_cutover(user.uid, admin_factory)
+    )
     async with access.store.mutation() as session:
         await access.state(session)
         await require_link(access, token, session)
         if version != current:
             raise HTTPException(409, "gcu_version_changed")
-        row = await access.store.user(UUID(user.uid), session)
-        assert row is not None
-        row.gcuVersionAccepted = version
-        row.gcuAcceptedAt = datetime.now(timezone.utc)
+        user_uuid = UUID(user.uid)
+        user_store = PostgresUserStore(access.store.engine)
+        if starter:
+            await preferences.accept_new_account_gcu(
+                user.uid, user_uuid, version, user_store, session
+            )
+        else:
+            await user_store.update_gcu_version(user_uuid, version, session)
 
 
 async def enroll(
