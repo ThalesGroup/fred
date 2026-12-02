@@ -6440,7 +6440,7 @@
         },
         "form": {
           "title": "Your first prompt",
-          "body": "Copy our suggestions into the form, then click Create. The command is optional: a short lowercase word without accents or spaces that starts the prompt with /.",
+          "body": "Fill in the form, then click Create or use Next to find the button. The command is optional: a short lowercase word without accents or spaces that starts the prompt with /.",
           "suggest": {
             "name": {
               "label": "Name",
@@ -6459,6 +6459,10 @@
               "value": "Proofread the text below. Fix spelling, grammar and punctuation mistakes, then suggest a clearer version without changing its meaning. Give the corrected version first, then the list of main changes.\n\nText:"
             }
           }
+        },
+        "submit": {
+          "title": "Create your prompt",
+          "body": "Click Create to save the prompt. If the button is unavailable or you need to change a field, click Previous to return to the form."
         }
       },
       "wiki": {

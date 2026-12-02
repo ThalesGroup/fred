@@ -6440,7 +6440,7 @@
         },
         "form": {
           "title": "Votre premier prompt",
-          "body": "Copiez nos propositions dans le formulaire, puis cliquez sur Créer. La commande est facultative : un mot court en minuscules, sans accent ni espace, qui lancera le prompt avec /.",
+          "body": "Remplissez le formulaire, puis cliquez sur Créer ou sur Suivant pour repérer le bouton. La commande est facultative : un mot court en minuscules, sans accent ni espace, qui lancera le prompt avec /.",
           "suggest": {
             "name": {
               "label": "Nom",
@@ -6459,6 +6459,10 @@
               "value": "Relis le texte ci-dessous. Corrige les fautes d'orthographe, de grammaire et de ponctuation, puis propose une version plus claire sans en changer le sens. Donne d'abord la version corrigée, puis la liste des principales modifications.\n\nTexte :"
             }
           }
+        },
+        "submit": {
+          "title": "Créez votre prompt",
+          "body": "Cliquez sur Créer pour enregistrer le prompt. Si le bouton est désactivé ou si vous souhaitez modifier un champ, cliquez sur Précédent pour revenir au formulaire."
         }
       },
       "wiki": {

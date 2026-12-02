@@ -52,7 +52,10 @@ import {
   usePutTeamPromptControlPlaneV1TeamsTeamIdPromptsPromptIdPutMutation,
 } from "../../../../slices/controlPlane/controlPlaneOpenApi";
 import styles from "./PromptsPage.module.scss";
+import { isTourRunning, stopTour } from "@rework/features/onboarding/runTour";
 import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
+import { PROMPTS_TOUR } from "@rework/features/onboarding/tours";
+import { clearTourRequest } from "@rework/features/onboarding/tutorialStore";
 
 type FormState = {
   name: string;
@@ -217,6 +220,14 @@ export default function PromptsPage() {
     setForm(emptyForm);
     setSeededForId(null);
     setCommandError(null);
+  };
+
+  const dismissModal = () => {
+    if (isCreateOpen && isTourRunning(PROMPTS_TOUR.id)) {
+      stopTour(PROMPTS_TOUR.id);
+      clearTourRequest();
+    }
+    closeModal();
   };
 
   const performSave = async () => {
@@ -536,7 +547,7 @@ export default function PromptsPage() {
       {/* ── Create / Edit modal ── */}
       <FullPageModal
         isOpen={isCreateOpen || !!editingPrompt}
-        onClose={closeModal}
+        onClose={dismissModal}
         id="prompt-form-modal"
         background="container"
       >
@@ -600,10 +611,11 @@ export default function PromptsPage() {
               </Button>
             )}
             <div className={styles.modalFooterActions}>
-              <Button color="on-surface" variant="text" size="medium" onClick={closeModal}>
+              <Button color="on-surface" variant="text" size="medium" onClick={dismissModal}>
                 {t("rework.cancel")}
               </Button>
               <Button
+                data-tour={isCreateOpen ? TOUR_ANCHORS.promptSubmit : undefined}
                 color="primary"
                 variant="filled"
                 size="medium"

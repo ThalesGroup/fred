@@ -40,8 +40,10 @@
   white-space: pre-line;
 }
 
-/* Commitments highlights the whole card so its Create action stays available. */
-.driver-active-element-parent-no-scroll:has(> [data-tour="agent-modal"].driver-active-element) {
+/* Keep the form scrollable when the tour highlights the whole card. */
+.driver-active-element-parent-no-scroll:has(
+    > :is([data-tour="agent-modal"], [data-tour="prompt-modal"]).driver-active-element
+  ) {
   overflow-y: auto !important;
 }
 

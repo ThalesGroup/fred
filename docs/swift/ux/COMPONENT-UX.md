@@ -98,6 +98,10 @@ Create directly also advances the tour after the form closes. Cancel closes the
 tour without marking it done and is unavailable while saving. Optional sections
 use lazy steps to skip tabs absent from a template; reopening an earlier tab
 brings the tour back to that section.
+The prompt creation tour also offers Next to scroll to and highlight Create,
+and Previous to return to the form. It continues to the test instructions
+once the prompt is saved, including when Create is clicked directly. Cancelling
+the form leaves the tour incomplete.
 
 A user faster than the tour is followed, not fought: a watched target gone for 0.6 s
 (a dialog closed by its own button or Enter, a tab switched) moves on to the first

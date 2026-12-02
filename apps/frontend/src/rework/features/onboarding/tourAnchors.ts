@@ -62,6 +62,7 @@ export const TOUR_ANCHORS = {
   agentCommitmentsTab: "agent-commitments-tab",
   agentSubmit: "agent-submit",
   promptModal: "prompt-modal",
+  promptSubmit: "prompt-submit",
   wikiNewPageDialog: "wiki-new-page-dialog",
   wikiEditor: "wiki-editor",
   uploadDrawer: "upload-drawer",

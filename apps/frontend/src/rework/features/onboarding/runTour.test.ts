@@ -26,7 +26,7 @@ import {
   useTourBlocksSend,
 } from "./runTour";
 import { TOUR_ANCHORS } from "./tourAnchors";
-import { CREATE_AGENT_TOUR, RAG_TOUR, type TourDefinition } from "./tours";
+import { CREATE_AGENT_TOUR, PROMPTS_TOUR, RAG_TOUR, type TourDefinition } from "./tours";
 
 const writeRichClipboard = vi.hoisted(() => vi.fn());
 vi.mock("@rework/utils/clipboardUtils", () => ({ writeRichClipboard }));
@@ -44,8 +44,8 @@ const tour: TourDefinition = {
 
 const t = (key: string, values?: Record<string, string>) => (values?.site ? `${key}<${values.site}>` : key);
 
-function place(anchor: string, visible: boolean): HTMLElement {
-  const element = document.createElement("button");
+function place(anchor: string, visible: boolean, tag = "button"): HTMLElement {
+  const element = document.createElement(tag);
   element.dataset.tour = anchor;
   // jsdom lays nothing out: a visible element is one with a client rect.
   element.getClientRects = () => (visible ? [new DOMRect(0, 0, 10, 10)] : []) as unknown as DOMRectList;
@@ -603,6 +603,50 @@ describe("startTour", () => {
     await vi.waitFor(() => expect(document.querySelector(".driver-popover-title")).not.toBeNull());
     stopTour("create-agent");
     expect(onFinish).not.toHaveBeenCalled();
+  });
+
+  it.each(["next", "direct"])("reaches the prompt test only after Create via %s", async (path) => {
+    const modal = place(TOUR_ANCHORS.promptModal, true, "div");
+    const submit = place(TOUR_ANCHORS.promptSubmit, true) as HTMLButtonElement;
+    modal.appendChild(submit);
+    const save = vi.fn(() => modal.remove());
+    submit.addEventListener("click", save);
+    const tour = {
+      ...PROMPTS_TOUR,
+      steps: PROMPTS_TOUR.steps.filter((step) => ["form", "submit", "test"].includes(step.key)),
+    };
+    const waitForStep = (key: string) =>
+      vi.waitFor(
+        () =>
+          expect(document.querySelector(".driver-popover-title")?.textContent).toBe(
+            `rework.onboarding.prompts.${key}.title`,
+          ),
+        { timeout: 4_000 },
+      );
+    const clickTourButton = (key: string) =>
+      document.querySelector<HTMLButtonElement>(`.driver-popover-${key}-btn`)!.click();
+
+    try {
+      expect(startTour(tour, { t, onFinish: vi.fn() })).toBe(true);
+      await waitForStep("form");
+      if (path === "next") {
+        submit.disabled = true;
+        clickTourButton("next");
+        await waitForStep("submit");
+        expect(save).not.toHaveBeenCalled();
+        clickTourButton("prev");
+        await waitForStep("form");
+        submit.disabled = false;
+        clickTourButton("next");
+        await waitForStep("submit");
+      }
+
+      submit.click();
+      await waitForStep("test");
+      expect(save).toHaveBeenCalledOnce();
+    } finally {
+      stopTour(tour.id);
+    }
   });
 });
 
