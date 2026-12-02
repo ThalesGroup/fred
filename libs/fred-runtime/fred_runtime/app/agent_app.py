@@ -3488,8 +3488,8 @@ def _ran_no_turn(payloads: list[dict[str, Any]]) -> bool:
     )
 
 
-def _fork_composer_settings(context: dict[str, Any]) -> dict[str, JsonValue] | None:
-    settings = {
+def _fork_composer_settings(context: dict[str, Any]) -> dict[str, JsonValue]:
+    return {
         key: context[key]
         for key in (
             "ask_user",
@@ -3502,9 +3502,6 @@ def _fork_composer_settings(context: dict[str, Any]) -> dict[str, JsonValue] | N
         )
         if key in context
     }
-    if len(json.dumps(settings)) > 64 * 1024:
-        return None
-    return settings
 
 
 def _opening_history_count(

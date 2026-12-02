@@ -34,7 +34,8 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, Index, Integer, String
+from sqlalchemy import JSON, Boolean, DateTime, Index, Integer, String
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from fred_core.models.base import Base, JsonColumn
@@ -107,7 +108,10 @@ class SessionHistoryRow(Base):
     message_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     delivery_state: Mapped[str | None] = mapped_column(String(16), nullable=True)
     fork_checkpoint_id: Mapped[str | None] = mapped_column(String, nullable=True)
-    fork_settings_json: Mapped[dict | None] = mapped_column(JsonColumn, nullable=True)
+    fork_settings_json: Mapped[dict | None] = mapped_column(
+        JSONB(none_as_null=True).with_variant(JSON(none_as_null=True), "sqlite"),
+        nullable=True,
+    )
 
 
 class SessionTraceIncidentRow(Base):

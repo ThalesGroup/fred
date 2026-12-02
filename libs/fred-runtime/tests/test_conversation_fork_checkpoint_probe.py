@@ -25,6 +25,7 @@ from fred_core.history.postgres_history_store import (
 from fred_runtime.app import agent_app
 from fred_runtime.app.context import PodApplicationContext
 from fred_runtime.graph.graph_runtime import GraphRuntime
+from fred_runtime.runtime_support import conversation_fork
 from fred_runtime.runtime_support.checkpoints import graph_thread_id
 from fred_runtime.runtime_support.conversation_fork import (
     ConversationForkUnavailable,
@@ -208,7 +209,10 @@ async def savers(
 @pytest.mark.asyncio
 @pytest.mark.parametrize("deep", [False, True], ids=["react", "deep"])
 async def test_resume_earlier_reply_after_source_erasure(
-    savers: tuple[FredSqlCheckpointer, FredSqlCheckpointer], tmp_path: Path, deep: bool
+    savers: tuple[FredSqlCheckpointer, FredSqlCheckpointer],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    deep: bool,
 ) -> None:
     writer, reader = savers
     source, target = f"source-{uuid4().hex}", f"branch-{uuid4().hex}"
@@ -295,6 +299,21 @@ async def test_resume_earlier_reply_after_source_erasure(
     await history.submit_steered_message(
         session_id=source, **owner, message_id="queued", content="queued question"
     )
+    with monkeypatch.context() as limited:
+        limited.setattr(conversation_fork, "_MAX_CHECKPOINTS", 1)
+        with pytest.raises(
+            ConversationForkUnavailable, match="checkpoint_chain_missing_or_too_large"
+        ):
+            await copy_managed_runtime_fork(
+                reader,
+                source=source,
+                target=target,
+                exchange_id="selected",
+                graph=False,
+                **owner,
+            )
+    assert not await history.get(target, "owner")
+    assert await reader.aget_tuple(_config(target)) is None
     await copy_managed_runtime_fork(
         reader,
         source=source,
@@ -443,14 +462,28 @@ async def test_graph_fork_isolates_agent_scoped_carry_state(
     assert await _run_graph(writer, source, "clean") == "clean"
     saved = await writer.aget_tuple(_config(thread_id))
     assert saved is not None
+    await history.save(
+        source, [make_user_text(source, "selected", 0, "legacy question")], "owner"
+    )
     await history.save_managed_turn(
         session_id=source,
         user_id="owner",
         team_id="team",
         agent_instance_id="instance",
         fork_checkpoint_id=saved.checkpoint["id"],
-        messages=[make_assistant_final(source, "selected", 0, "clean")],
+        fork_settings={"chat_profile_id": "invalid\0profile"},
+        messages=[make_assistant_final(source, "selected", 1, "clean")],
     )
+    async with writer.store.begin() as conn:
+        h = SessionHistoryRow.__table__.c
+        assert (
+            await conn.scalar(
+                select(h.fork_settings_json.is_(None)).where(
+                    h.session_id == source, h.rank == 1
+                )
+            )
+            is True
+        )
     assert await _run_graph(writer, source, "polluted") == "polluted"
     with pytest.raises(ConversationForkUnavailable, match="reply_unavailable"):
         await copy_managed_runtime_fork(
@@ -475,12 +508,21 @@ async def test_graph_fork_isolates_agent_scoped_carry_state(
     )
     assert await writer.adelete_thread(thread_id) > 0
     assert await reader.aget_tuple(_config(thread_id)) is None
+    assert [row.rank for row in await history.get(target, "owner")] == [0, 1]
     assert await _run_graph(reader, target, "read") == "clean"
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "outcome", ["completed", "paused", "failed", "disconnected", "graph_failed"]
+    "outcome",
+    [
+        "completed",
+        "invalid_settings",
+        "paused",
+        "failed",
+        "disconnected",
+        "graph_failed",
+    ],
 )
 async def test_managed_stream_records_only_its_completed_checkpoint(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, outcome: str
@@ -536,7 +578,9 @@ async def test_managed_stream_records_only_its_completed_checkpoint(
                 context={
                     "session_id": "session",
                     "user_id": "owner",
-                    "chat_profile_id": "profile",
+                    "chat_profile_id": "bad\0profile"
+                    if outcome == "invalid_settings"
+                    else "profile",
                     "access_token": "synthetic-token",
                 },
             ),
@@ -570,7 +614,7 @@ async def test_managed_stream_records_only_its_completed_checkpoint(
             ).one()
         assert saved == (
             "exchange",
-            final["id"] if outcome == "completed" else None,
+            final["id"] if outcome in ("completed", "invalid_settings") else None,
             {"chat_profile_id": "profile"} if outcome == "completed" else None,
         )
         if outcome == "graph_failed":

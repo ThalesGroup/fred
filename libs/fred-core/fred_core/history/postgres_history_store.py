@@ -43,6 +43,7 @@ Example:
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import time
 from collections.abc import Awaitable, Callable, Sequence
@@ -215,6 +216,20 @@ def _serialize_history_payload(
             "count": count,
         }
     return serialized_parts, serialized_metadata
+
+
+def _safe_fork_settings(
+    settings: dict[str, JsonValue] | None,
+) -> dict[str, JsonValue] | None:
+    if settings is None:
+        return None
+    try:
+        json.dumps(settings, ensure_ascii=False, allow_nan=False).encode("utf-8")
+    except (TypeError, ValueError):
+        return None
+    if len(json.dumps(settings)) > 64 * 1024 or _normalize_history_text(settings)[1]:
+        return None
+    return settings
 
 
 def history_metadata() -> MetaData:
@@ -451,7 +466,7 @@ class PostgresHistoryStore(BaseHistoryStore):
                 team_id,
                 agent_instance_id,
                 fork_checkpoint_id=fork_checkpoint_id,
-                fork_settings=fork_settings,
+                fork_settings=_safe_fork_settings(fork_settings),
             )
             pool_wait_start = time.monotonic()
             async with self._sessions.begin() as session:
