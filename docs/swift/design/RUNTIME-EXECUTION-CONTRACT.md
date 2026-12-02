@@ -7243,7 +7243,7 @@ and legacy HTTP peers to use the same catalog entries.
 Plain-text updates submitted during an active managed ReAct or Deep turn are
 stored directly in `session_history`, with a stable message ID and a fixed
 negative provisional rank. The browser shows them at the end of the thread with
-a clock until delivery; an HTTP acknowledgement does not change their displayed
+a clock until delivery; the HTTP acknowledgement supplies their fixed server
 rank.
 The first managed turn's opening user message is persisted during admission, so
 the session has an agent instance identity before an update can be submitted.
@@ -7269,6 +7269,26 @@ original text. This is model guidance; the Stop button cancels the stream.
 Cancellation completes generator teardown and stops lease renewal. See the
 [session contract](CONTROL-PLANE-PRODUCT-CONTRACT.md#35-session-identity-metadata-and-observability)
 for the conversation lifecycle.
+
+### Queued message changes (2026-12-02)
+
+A server-accepted update can be deleted or opened for editing until a runtime
+claims it. The history row retains its message ID and provisional rank during
+editing. An editing row is visible in history but unavailable to runtime turns;
+cancel restores its original text, while save replaces its text at the same
+rank. If later updates are claimed while the first is being edited, the saved
+message is offered before the remaining unclaimed updates. A claimed update
+rejects edit and delete, even after its lease expires or is released. The
+persistent `steering_taken` marker separates that decision from the lease. The
+lease is stored in Postgres, renewed while the turn runs, and released when the
+turn ends; expiry lets another replica recover after a failed worker. Delivery
+checks claim ownership before promotion.
+Deleted rows remain as hidden tombstones so a delayed retry of the original
+submission cannot restore the message.
+
+Roll out the migration and all runtime replicas before exposing Edit and
+Delete in the frontend. Older replicas do not write `steering_taken` when they
+consume a queued message.
 
 ### 8.119 Generated conversation title (2026-10-29)
 

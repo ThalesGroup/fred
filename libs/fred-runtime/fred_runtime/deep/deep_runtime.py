@@ -636,6 +636,7 @@ def _build_deepagent_runtime_middleware(
                     binding.portable_context.baggage.get("exchange_id"),
                     binding.runtime_context.user_id,
                     binding.portable_context.baggage.get("agent_instance_id"),
+                    binding.portable_context.request_id,
                 ),
             )
             if not child
