@@ -67,7 +67,6 @@
 }
 
 .citationFavicon {
-  --on-surface-retreat: var(--on-surface);
   display: inline-grid;
   flex: none;
   place-items: center;
@@ -91,6 +90,9 @@
 }
 
 :global([data-theme="dark"]) .citationFavicon {
+  background: var(--on-surface-retreat);
+}
+
+:global([data-theme="dark"]) .citationFavicon > span {
   --on-surface-retreat: var(--surface-container-lowest);
-  background: var(--outline);
 }
