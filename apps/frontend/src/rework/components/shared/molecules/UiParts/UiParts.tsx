@@ -72,7 +72,7 @@ export function UiParts({ parts }: UiPartsProps) {
           <ul className={styles.citationList}>
             {citations.map((link, index) => (
               <li key={index}>
-                <CitationLinkChip link={link} />
+                <CitationLinkChip link={link} showDomain />
               </li>
             ))}
           </ul>

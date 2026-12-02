@@ -22,7 +22,13 @@ import styles from "./ArtifactLinks.module.css";
  * A public source cited by the answer. Unlike ArtifactLinkChip it is a plain
  * anchor: the target is a third-party site, so no Fred token may reach it.
  */
-export function CitationLinkChip({ link }: { link: Pick<LinkPart, "href" | "title"> }) {
+export function CitationLinkChip({
+  link,
+  showDomain = false,
+}: {
+  link: Pick<LinkPart, "href" | "title">;
+  showDomain?: boolean;
+}) {
   const { t } = useTranslation();
   const href = link.href ? safeHttpUrl(link.href) : null;
   if (!href) return null;
@@ -31,7 +37,7 @@ export function CitationLinkChip({ link }: { link: Pick<LinkPart, "href" | "titl
   const name = link.title || host;
   return (
     <a
-      className={styles.chip}
+      className={showDomain ? styles.citationRow : styles.chip}
       href={href}
       target="_blank"
       rel="noopener noreferrer"
@@ -41,7 +47,10 @@ export function CitationLinkChip({ link }: { link: Pick<LinkPart, "href" | "titl
       <span className={styles.icon} aria-hidden>
         <Icon category="outlined" type="travel_explore" />
       </span>
-      <span className={styles.name}>{name}</span>
+      <span className={styles.citationText}>
+        <span className={styles.name}>{name}</span>
+        {showDomain && name !== host && <span className={styles.citationDomain}>{host}</span>}
+      </span>
     </a>
   );
 }

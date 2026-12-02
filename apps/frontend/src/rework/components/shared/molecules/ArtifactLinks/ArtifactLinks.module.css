@@ -57,3 +57,24 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+.citationRow {
+  composes: chip;
+  display: flex;
+  border-color: transparent;
+  background: transparent;
+  max-width: 100%;
+}
+
+.citationText {
+  display: grid;
+  min-width: 0;
+}
+
+.citationDomain {
+  overflow: hidden;
+  color: var(--on-surface-retreat);
+  font: var(--font-label-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
