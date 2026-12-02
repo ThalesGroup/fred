@@ -99,7 +99,10 @@ from fred_core.history.history_schema import (
     TextPart,
     TraceFailureCategory,
 )
-from fred_core.history.managed_session_erasure import SESSION_ERASURE_HEADER
+from fred_core.history.managed_session_erasure import (
+    SESSION_ERASURE_HEADER,
+    ManagedSessionWriteBusy,
+)
 from fred_core.history.postgres_history_store import PostgresHistoryStore
 from fred_core.kpi import KPIMiddleware
 from fred_core.kpi.kpi_runtime_stage_metric import runtime_stage_timer
@@ -216,6 +219,7 @@ from pydantic import (
     ValidationError,
     model_validator,
 )
+from sqlalchemy.exc import DBAPIError
 from starlette.background import BackgroundTask
 from starlette.datastructures import UploadFile as StarletteUploadFile
 from starlette.requests import ClientDisconnect
@@ -298,6 +302,11 @@ from fred_runtime.runtime_support.checkpoints import (
 )
 from fred_runtime.runtime_support.content_policy import (
     content_policy_error_from_exception,
+)
+from fred_runtime.runtime_support.conversation_fork import (
+    ConversationForkUnavailable,
+    RuntimeForkReceipt,
+    copy_managed_runtime_fork,
 )
 from fred_runtime.runtime_support.hitl_batch import (
     BatchedHumanAnswer,
@@ -1484,6 +1493,16 @@ class _AgentTemplateSummary(BaseModel):
     # Pod-scoped deployment policy mirrored per template so control-plane can
     # publish it to the managed-chat composer without another runtime endpoint.
     max_chat_input_chars: int
+
+
+class _ConversationForkCopyRequest(BaseModel):
+    source_session_id: str = Field(min_length=1, max_length=255)
+    target_session_id: str = Field(min_length=1, max_length=255)
+    exchange_id: str = Field(min_length=1, max_length=255)
+    owner_user_id: str = Field(min_length=1, max_length=255)
+    team_id: str = Field(min_length=1, max_length=255)
+    agent_instance_id: str = Field(min_length=1, max_length=255)
+    template_id: str = Field(min_length=1, max_length=255)
 
 
 class _ReadinessRequestItem(BaseModel):
@@ -7746,6 +7765,52 @@ def _build_agent_router(
                 detail="No checkpointer configured — storage is unavailable.",
             )
         return cp
+
+    @router.post("/internal/conversation-forks", include_in_schema=False)
+    async def copy_conversation_fork(
+        request: _ConversationForkCopyRequest,
+        caller: KeycloakUser = Depends(require_own_credential_or_service),
+    ) -> RuntimeForkReceipt:
+        """Prepare a target reserved for this owner by the Control Plane."""
+        if not (caller.service_account and await _caller_can_manage_platform(caller)):
+            raise HTTPException(status_code=403, detail="fork_service_required")
+        _refuse_reserved_session_id(request.source_session_id)
+        _refuse_reserved_session_id(request.target_session_id)
+        definition = registry.get(request.template_id)
+        if definition is None:
+            raise HTTPException(status_code=409, detail="fork_agent_unavailable")
+        checkpointer = _get_checkpointer()
+        if not isinstance(checkpointer, FredSqlCheckpointer):
+            raise HTTPException(status_code=503, detail="fork_storage_unavailable")
+        try:
+            return await copy_managed_runtime_fork(
+                checkpointer,
+                source=request.source_session_id,
+                target=request.target_session_id,
+                exchange_id=request.exchange_id,
+                user_id=request.owner_user_id,
+                team_id=request.team_id,
+                agent_instance_id=request.agent_instance_id,
+                graph=isinstance(definition, GraphAgentDefinition),
+            )
+        except ConversationForkUnavailable as exc:
+            error = str(exc)
+            raise HTTPException(
+                status_code=503 if error == "target_busy" else 409, detail=error
+            ) from exc
+        except (ManagedSessionWriteBusy, TimeoutError) as exc:
+            raise HTTPException(status_code=503, detail="fork_copy_retryable") from exc
+        except DBAPIError as exc:
+            if getattr(exc.orig, "sqlstate", None) in {
+                "40001",
+                "40P01",
+                "55P03",
+                "57014",
+            }:
+                raise HTTPException(
+                    status_code=503, detail="fork_copy_retryable"
+                ) from exc
+            raise
 
     def _get_history_store_for_owned_access(
         caller: KeycloakUser | None,

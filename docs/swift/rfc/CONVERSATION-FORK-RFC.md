@@ -83,7 +83,9 @@ target's resource scope.
 
 The scoped SQL copy verifies owner, team and agent, fences both sessions,
 and commits target history, checkpoint dependencies, and ownership
-together. The same target and anchor can be retried while the source is
+together. The private Runtime endpoint admits an authenticated platform
+workload and returns the copied terminal rank and composer settings. The
+same target and anchor can be retried while the source is
 retained. Deep continuation requires the selected root's ancestor chain,
 historical writes in LangGraph task-path order, and relevant descendant
 namespaces. The selected root's later writes and live HITL claims stay
