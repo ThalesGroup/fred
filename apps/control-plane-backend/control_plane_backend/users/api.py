@@ -45,12 +45,15 @@ from fred_core.security.platform_access.access_control import (
 )
 from fred_core.security.platform_access.store import PlatformAccessStore
 from fred_core.users.store.postgres_user_store import get_user_store
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from control_plane_backend.announcements.store import AnnouncementStore
 from control_plane_backend.app.dependencies import get_application_container
 from control_plane_backend.bootstrap.store import PlatformBootstrapStore
-from control_plane_backend.platform_access.service import mark_user_join_history_deleted
+from control_plane_backend.platform_access.service import (
+    mark_user_join_history_deleted,
+    require_own_credential,
+)
 from control_plane_backend.prompts.store import PromptStore
 from control_plane_backend.teams.dependencies import (
     TeamServiceDependencies,
@@ -77,6 +80,9 @@ from control_plane_backend.users.platform_roles import (
     revoke_platform_role as revoke_platform_role_from_service,
 )
 from control_plane_backend.users.preferences import (
+    CompleteOnboardingRequest,
+    OnboardingRequest,
+    OnboardingResponse,
     PatchUserPreferences,
     UserPreferences,
     UserPreferencesStore,
@@ -541,6 +547,37 @@ async def patch_my_preferences(
     return await store.patch(user.uid, patch)
 
 
+@router.post("/users/me/onboarding", response_model=OnboardingResponse)
+async def begin_onboarding(
+    body: OnboardingRequest,
+    user: KeycloakUser = Depends(get_current_user),
+    store: UserPreferencesStore = Depends(_get_user_preferences_store),
+) -> OnboardingResponse:
+    require_own_credential(user)
+    offer = await store.begin_onboarding(
+        user.uid,
+        automatic=body.automatic,
+        discover_tour_ids=body.discover_tour_ids,
+    )
+    return OnboardingResponse(offer=offer)
+
+
+@router.post("/users/me/onboarding/complete", response_model=OnboardingResponse)
+async def complete_onboarding(
+    body: CompleteOnboardingRequest,
+    user: KeycloakUser = Depends(get_current_user),
+    store: UserPreferencesStore = Depends(_get_user_preferences_store),
+) -> OnboardingResponse:
+    require_own_credential(user)
+    return OnboardingResponse(
+        offer=await store.complete_onboarding(
+            user.uid,
+            skipped=body.skipped,
+            completed_tours=body.completed_tours,
+        )
+    )
+
+
 class UserDetails(BaseModel):
     cguValidated: str | None
     personalTeam: TeamWithPermissions
@@ -579,12 +616,22 @@ async def get_user_details(
     )
 
 
+class AcceptGcuRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    onboarding_enabled: bool = False
+
+
 @router.post("/gcu")
 async def validate_gcu(
     deps: UserDependencies,
     team_deps: TeamDependencies,
     user: KeycloakUser = Depends(get_current_user_before_gcu),
     user_store: BaseUserStore = Depends(get_user_store),
+    body: AcceptGcuRequest | None = None,
+    preferences: Annotated[
+        UserPreferencesStore | None, Depends(_get_user_preferences_store)
+    ] = None,
 ) -> None:
     """
     Persist the current user's accepted GCU version.
@@ -600,10 +647,22 @@ async def validate_gcu(
     - `POST /control-plane/v1/gcu`
     """
     user_uuid = _parse_user_uuid(user)
-    if deps.configuration.app.gcu_version is not None:
+    version = deps.configuration.app.gcu_version
+    if version is not None:
         previous = await find_user_details_by_id(user_uuid, user_store)
         # Membership first: a failed grant fails the call, so the retry still
         # counts as a first acceptance.
         if previous is None or previous.gcuVersionAccepted is None:
             await join_default_teams_for_new_user(user.uid, team_deps)
+            if (
+                body is not None
+                and body.onboarding_enabled
+                and preferences is not None
+                and isinstance(user, KeycloakUser)
+                and deps.configuration.security.user.enabled
+            ):
+                await preferences.accept_new_account_gcu(
+                    user.uid, user_uuid, version, user_store
+                )
+                return
     await update_gcu_validation(user_uuid, user_store, deps)

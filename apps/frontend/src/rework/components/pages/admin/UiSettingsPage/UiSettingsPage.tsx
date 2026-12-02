@@ -29,6 +29,7 @@ import {
   useSetPlatformUiSettingsMutation,
   useUsersByIdsQuery,
 } from "../../../../../slices/controlPlane/controlPlaneApiEnhancements";
+import type { SetPlatformUiSettingsRequest } from "../../../../../slices/controlPlane/controlPlaneOpenApi";
 import styles from "./UiSettingsPage.module.css";
 
 const SWATCHES = ["primary", "secondary", "tertiary"] as const;
@@ -65,11 +66,13 @@ export default function UiSettingsPage() {
 
   const [defaultTheme, setDefaultTheme] = useState<string>(availableUiThemes()[0]);
   const [hidden, setHidden] = useState<string[]>([]);
+  const [tourEnabled, setTourEnabled] = useState(false);
   const [serverError, setServerError] = useState<string | undefined>();
   useEffect(() => {
     if (!data) return;
     setDefaultTheme(storedDefault(data));
     setHidden(storedHidden(data));
+    setTourEnabled(data.onboarding_tour_enabled ?? false);
   }, [data]);
 
   // Ids stored by another frontend version: kept as they are on save.
@@ -79,18 +82,18 @@ export default function UiSettingsPage() {
   const locked = isLoading || isFetching || isSaving || isError;
 
   // Saved at once; on failure the tiles go back to what the server holds.
-  const persist = async (nextDefault: string, nextHidden: string[]) => {
+  const persist = async (request: SetPlatformUiSettingsRequest) => {
     setServerError(undefined);
-    setDefaultTheme(nextDefault);
-    setHidden(nextHidden);
+    if (request.default_theme != null) setDefaultTheme(request.default_theme);
+    if (request.hidden_themes) setHidden(request.hidden_themes);
+    if (request.onboarding_tour_enabled !== undefined) setTourEnabled(request.onboarding_tour_enabled);
     try {
-      await save({
-        setPlatformUiSettingsRequest: { default_theme: nextDefault, hidden_themes: nextHidden },
-      }).unwrap();
+      await save({ setPlatformUiSettingsRequest: request }).unwrap();
     } catch (error: unknown) {
       if (data) {
         setDefaultTheme(storedDefault(data));
         setHidden(storedHidden(data));
+        setTourEnabled(data.onboarding_tour_enabled ?? false);
       }
       setServerError(normalizeApiError(error).detail);
       showError({ summary: t("rework.uiSettings.saveFailed") });
@@ -128,10 +131,10 @@ export default function UiSettingsPage() {
                     // The default and the last offered theme cannot be withdrawn.
                     disabled={locked || isDefault || (isOffered && offered.length === 1)}
                     onChange={(event) =>
-                      persist(
-                        defaultTheme,
-                        event.target.checked ? hidden.filter((id) => id !== theme) : [...hidden, theme],
-                      )
+                      persist({
+                        default_theme: defaultTheme,
+                        hidden_themes: event.target.checked ? hidden.filter((id) => id !== theme) : [...hidden, theme],
+                      })
                     }
                     aria-label={t("rework.uiSettings.offeredLabel", { theme: label })}
                   />
@@ -170,7 +173,7 @@ export default function UiSettingsPage() {
                   variant="outlined"
                   size="small"
                   disabled={locked || !isOffered}
-                  onClick={() => persist(theme, hidden)}
+                  onClick={() => persist({ default_theme: theme, hidden_themes: hidden })}
                 >
                   {t("rework.uiSettings.setDefault")}
                 </Button>
@@ -203,6 +206,21 @@ export default function UiSettingsPage() {
           })}
         </p>
       )}
+
+      <section className={styles.section} aria-labelledby="tutorial-settings-title">
+        <div className={styles.sectionText}>
+          <h2 id="tutorial-settings-title" className={styles.sectionTitle}>
+            {t("rework.uiSettings.tutorial.title")}
+          </h2>
+          <p className={styles.hint}>{t("rework.uiSettings.tutorial.hint")}</p>
+        </div>
+        <Switch
+          checked={tourEnabled}
+          disabled={locked}
+          onChange={(event) => persist({ onboarding_tour_enabled: event.target.checked })}
+          aria-label={t("rework.uiSettings.tutorial.title")}
+        />
+      </section>
 
       <HomeSettingsSection />
     </div>

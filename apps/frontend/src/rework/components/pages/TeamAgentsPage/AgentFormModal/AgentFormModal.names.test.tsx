@@ -19,6 +19,9 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { startTour, stopTour } from "@rework/features/onboarding/runTour";
+import { RAG_TOUR } from "@rework/features/onboarding/tours";
+import type { CapabilitySelectionState } from "./toolPackLogic";
 import type {
   AgentTemplateSummary,
   ManagedAgentInstanceSummary,
@@ -42,8 +45,17 @@ vi.mock("../../../../../hooks/useFrontendProperties.ts", () => ({
   useFrontendProperties: () => ({ agentsNicknameSingular: "Agent" }),
 }));
 vi.mock("@shared/organisms/SettingsModal/SettingsModal.tsx", () => ({
-  default: ({ children, actions }: { children: React.ReactNode; actions: React.ReactNode }) => (
+  default: ({
+    children,
+    actions,
+    onClose,
+  }: {
+    children: React.ReactNode;
+    actions: React.ReactNode;
+    onClose: () => void;
+  }) => (
     <div>
+      <button data-testid="modal-close" onClick={onClose} />
       {children}
       <footer>{actions}</footer>
     </div>
@@ -63,6 +75,7 @@ vi.mock("./AgentFormBody.tsx", () => ({
     nameTaken?: boolean;
     onDisplayNameChange: (v: string) => void;
     onDisplayNameBlur?: () => void;
+    onCapabilitySelectionReplace: (next: CapabilitySelectionState) => void;
   }) => (
     <div>
       <input
@@ -76,6 +89,24 @@ vi.mock("./AgentFormBody.tsx", () => ({
         value={props.usageStatement}
         onChange={(e) => props.onUsageStatementChange(e.target.value)}
       />
+      <button
+        data-testid="team-documents-on"
+        onClick={() =>
+          props.onCapabilitySelectionReplace({
+            selectedCapabilityIds: ["document_access"],
+            capabilityConfigValues: { document_access: { team_documents: true } },
+          })
+        }
+      />
+      <button
+        data-testid="team-documents-off"
+        onClick={() =>
+          props.onCapabilitySelectionReplace({
+            selectedCapabilityIds: ["document_access"],
+            capabilityConfigValues: { document_access: { team_documents: false } },
+          })
+        }
+      />
       {props.nameTaken && <p data-testid="taken">taken</p>}
     </div>
   ),
@@ -87,7 +118,7 @@ const TEMPLATE = {
   template_id: "tpl",
   display_name: "Analyst",
   default_tuning_fields: [],
-  available_capabilities: [],
+  available_capabilities: [{ id: "document_access" }],
 } as unknown as AgentTemplateSummary;
 
 const onSubmit = vi.fn(async () => undefined);
@@ -98,6 +129,9 @@ function render(props: {
   mode: "create" | "edit";
   takenNames: Set<string>;
   editInstance?: ManagedAgentInstanceSummary;
+  onClose?: () => void;
+  onSubmit?: () => Promise<void>;
+  isSubmitting?: boolean;
 }) {
   act(() => {
     root.render(
@@ -147,6 +181,34 @@ function leaveField() {
 }
 
 describe("agent form name check", () => {
+  it("keeps Cancel and modal close unavailable while creation is pending", async () => {
+    let resolveSubmit: () => void = () => undefined;
+    const pending = new Promise<void>((resolve) => {
+      resolveSubmit = resolve;
+    });
+    const onClose = vi.fn();
+    const submit = vi.fn(() => pending);
+    render({ mode: "create", takenNames: new Set(), onClose, onSubmit: submit });
+    fillUsage();
+
+    act(() => submitButton().click());
+    expect(submit).toHaveBeenCalledOnce();
+    const cancel = [...container.querySelectorAll("footer button")].find(
+      (button) => button.textContent === "rework.cancel",
+    ) as HTMLButtonElement;
+    expect(cancel.disabled).toBe(true);
+    act(() => {
+      cancel.click();
+      (container.querySelector('[data-testid="modal-close"]') as HTMLButtonElement).click();
+    });
+    expect(onClose).not.toHaveBeenCalled();
+
+    await act(async () => resolveSubmit());
+    expect(cancel.disabled).toBe(false);
+    act(() => cancel.click());
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
   it("warns on leaving the field, not while typing, and keeps Create disabled", () => {
     render({ mode: "create", takenNames: new Set(["writer"]) });
     fillUsage();
@@ -183,4 +245,35 @@ describe("agent form name check", () => {
     expect(isTaken()).toBe(true);
     expect(nameInput().value).toBe("Analyst");
   });
+});
+
+it("blocks creating an agent in the RAG tour while Team documents is off", async () => {
+  const tour = { ...RAG_TOUR, steps: RAG_TOUR.steps.slice(0, 1) };
+  const selectTeamDocuments = (enabled: boolean) =>
+    act(() =>
+      container.querySelector<HTMLButtonElement>(`[data-testid="team-documents-${enabled ? "on" : "off"}"]`)?.click(),
+    );
+
+  render({ mode: "create", takenNames: new Set() });
+  fillUsage();
+  expect(submitButton().disabled).toBe(false);
+  try {
+    act(() => {
+      startTour(tour, { t: (key) => key, onFinish: vi.fn() });
+    });
+    expect(submitButton().disabled).toBe(true);
+
+    selectTeamDocuments(true);
+    expect(submitButton().disabled).toBe(false);
+    selectTeamDocuments(false);
+    expect(submitButton().disabled).toBe(true);
+    act(() => submitButton().click());
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    selectTeamDocuments(true);
+    await act(async () => submitButton().click());
+    expect(onSubmit).toHaveBeenCalledOnce();
+  } finally {
+    act(() => stopTour(RAG_TOUR.id));
+  }
 });

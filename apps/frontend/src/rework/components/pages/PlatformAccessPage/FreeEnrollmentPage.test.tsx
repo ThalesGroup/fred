@@ -26,6 +26,7 @@ vi.mock("../../../../hooks/useFrontendProperties", () => ({
 vi.mock("../../../../common/platformAccess", () => ({
   platformPath: (path: string) => `/${path.replace(/^\//, "")}`,
 }));
+vi.mock("../../../../common/config", () => ({ isAutomaticOnboardingEnabled: () => true }));
 vi.mock("../../../../security/KeycloakService", () => ({ KeyCloakService: { CallLogout: vi.fn() } }));
 vi.mock("../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
   useFreeEnrollmentPreviewQuery: () => ({
@@ -97,7 +98,10 @@ it("uses the common terms page before offering explicit team enrollment", async 
   act(() => reachBottom());
   expect(button("rework.gcu.validate")!.disabled).toBe(false);
   await act(async () => button("rework.gcu.validate")!.click());
-  expect(state.accept).toHaveBeenCalledWith({ token: "opaque-token", acceptFreeEnrollmentCgu: { version: "v1" } });
+  expect(state.accept).toHaveBeenCalledWith({
+    token: "opaque-token",
+    acceptFreeEnrollmentCgu: { version: "v1", onboarding_enabled: true },
+  });
   expect(state.refetch).toHaveBeenCalledTimes(1);
   expect(state.enroll).not.toHaveBeenCalled();
   act(() => root.render(<FreeEnrollmentPage />));
@@ -108,6 +112,23 @@ it("uses the common terms page before offering explicit team enrollment", async 
   expect(state.enroll).toHaveBeenCalledWith({ token: "opaque-token" });
   expect(state.accept).toHaveBeenCalledTimes(1);
 });
+it("accepts terms from an open tab after the Control Plane is rolled back", async () => {
+  state.accept.mockReturnValueOnce({
+    unwrap: async () => {
+      throw { status: 422, data: { detail: [{ type: "extra_forbidden", loc: ["body", "onboarding_enabled"] }] } };
+    },
+  });
+  act(() => root.render(<FreeEnrollmentPage />));
+  act(() => reachBottom());
+  await act(async () => button("rework.gcu.validate")!.click());
+  expect(state.accept).toHaveBeenLastCalledWith({
+    token: "opaque-token",
+    acceptFreeEnrollmentCgu: { version: "v1" },
+  });
+  expect(state.accept).toHaveBeenCalledTimes(2);
+  expect(state.refetch).toHaveBeenCalledOnce();
+});
+
 it("skips the legal page when current terms are already accepted", async () => {
   state.required = false;
   act(() => root.render(<FreeEnrollmentPage />));

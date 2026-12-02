@@ -61,6 +61,87 @@ Spacing and font tokens (`--spacing-*`, `--font-*`, `--radius-*`) are safe to us
 
 ## Components
 
+### Guided tutorial (`features/onboarding`) - `Functional`
+
+driver.js tours dressed with theme tokens. The admin Interface switch controls
+automatic offers and defaults to off. Each browser page reads it at startup,
+so changing it affects users when they open or reload the page. After the
+startup patch notes, a new user who first accepted the terms while the
+switch was on starts **Getting started** (welcome, chat). An interrupted start
+resumes at the first unfinished tour. Completing it offers **Discover**, and
+skipping it ends the automatic welcome. Activating the switch leaves existing
+accounts undisturbed. A newly published tour opens **Discover** once per
+account at the next page load if the tour is available to the user. The dialog
+lists every available Discover tour and keeps the checks on completed tours.
+The profile menu always
+offers both tabs in **Tutorial**. A manually selected tour waits for its page
+and tells the user where to go. The dimmed page ignores clicks. Progress is
+`users_preferences.completed_tours` (id -> version).
+Popover descriptions preserve paragraph breaks from translated text, including
+the numbered comparison in the document tour.
+
+Adding a tour: (1) a `TourDefinition` in `tours.ts` listed in `NEW_DISCOVER_TOURS`,
+kebab-case id; (2) `data-tour` anchors from `TOUR_ANCHORS` on the page;
+(3) FR/EN texts under `rework.onboarding.<id>`. The preference API supports up
+to 50 tours. Bumping `version` makes a changed tour playable as incomplete and
+keeps its existing announcement history. `tours.test.ts`
+fails on a missing text or an anchor no UI code places. A tour sets its
+`page` anchor (where it can start) and, when it needs a feature, `requiresFeature`
+(a capability id the personal space must offer - `usePersonalSpaceFeatures` reads
+its templates' granted capabilities and its wiki switch). Guided steps: `clickToContinue` / `typeToContinue` move on when the user acts (the
+popover then offers only the close cross); `waitFor` waits for what that action
+opens, `lazy` is skipped at once when absent, and `lookOnly` highlights content
+that can be scrolled while clicks are blocked. A clicked target that disappears, or a
+waited one that never comes, moves the tour on. `when` drops steps from the page the
+tour starts on, `spansPages` keeps a cross-page path alive, `keepFocus` leaves the focus
+in the composer (a typed `/` keeps its menu open, nothing scrolls), `suggestions` adds copyable values (`<step>.suggest.<field>.{label,value}`). `download`
+offers a sample file shipped under `apps/frontend/public/tutorial/` (English only, e.g.
+`aurora-station-discoveries.md`, invented so answers must come from the document,
+for the RAG tour), `textFrom` reuses another tour's texts,
+`continueWhenShown` moves on once the user's action makes an anchor appear, and
+`continueWhenGone` once the user completes and closes it (a form validated). Action
+steps normally hide Next; agent creation sections offer it as an alternative to
+the form tabs. The RAG tour offers templates with document access. The creation
+modal uses the same Team documents check for Next on Capabilities and for
+creating the agent from any tab. On Commitments, Next highlights Create
+and Previous returns to the editable form. Clicking Create directly also
+advances the tour after the form closes. Cancel closes the
+tour without marking it done and is unavailable while saving. Optional sections
+use lazy steps to skip tabs absent from a template; reopening an earlier tab
+brings the tour back to that section.
+The prompt creation tour also offers Next to scroll to and highlight Create,
+and Previous to return to the form. After saving, the tour guides the user to
+open a conversation from any available card in their personal space. The user
+opens the command menu with `/` and selects a prompt. The example appears on
+selection and can also be opened with Next. The menu highlights the newly saved
+prompt alongside the composer. As the prompt preview opens or closes, the
+spotlight follows the composer. The preview remains dismissible on narrow
+screens. The tour requires a command in the creation form so the
+prompt can appear in the menu. Cancelling leaves the tour incomplete.
+
+A user faster than the tour is followed, not fought: a watched target gone for 0.6 s
+(a dialog closed by its own button or Enter, a tab switched) moves on to the first
+explanation already on screen, past at most the action just done; a step waiting for
+an absent target jumps to a later step already on screen, never past the next action.
+
+Steps after a user action resolve their target when reached (the page re-renders)
+and are only counted if present at start. While a tour is on screen
+(`useTourBlocksSend`), the chat holds sending back - no send button, Enter only picks
+in the `/` menu - except when a step with `allowSend` asks the user to send. In
+the proofreading demo, sending requires a selected prompt and text after it.
+In both demos, Next highlights Send and Previous returns to the composer.
+Sending directly advances to the same waiting step. The conversation remains
+highlighted and interactive while it streams, including tool details and citations. The
+waiting card sits beside the messages, or above them when there is no room at
+the sides. The tour resumes on the complete answer (`chat-answer`) after any
+pending confirmation. The agent list stays scrollable while the tour waits
+for the conversation to open, and creating an agent during this tour
+clears the agent filter. In Resources, the folder step keeps the explorer
+scroll areas and search available. The command list stays scrollable while the
+tutorial points out the platform skills. Long popover descriptions and the commitments
+form can also scroll. Copyable suggestions use the same icon button,
+checkmark and clipboard helper as chat, so confirmation leaves their size fixed.
+
 ### Router error page
 
 **Status:** Functional; visually reviewed locally. A routed component or hook
@@ -3344,6 +3425,7 @@ high-information-density, zero decoration, color used only as a semantic signal 
 **What the component does:**
 
 - A 340px card anchored `bottom-right`, stacking newest-closest-to-corner (`flex-direction: column-reverse`).
+- During a guided tour, error toasts remain readable and dismissible above the page veil.
 - The **only** colored element is a `3px solid border-left` in the severity color. Background and text are always neutral surface tokens.
 - Detail text (the `detail` field) renders in `monospace`, 0.75rem — intentionally log-line aesthetic. Error details read like a console, not a UI message.
 - Animation: 140ms opacity fade + 4px vertical lift on enter; 110ms fade-out on exit. Nothing slides or bounces.

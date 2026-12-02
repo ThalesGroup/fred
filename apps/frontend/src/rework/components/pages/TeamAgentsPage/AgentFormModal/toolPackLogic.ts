@@ -88,14 +88,16 @@ export function derivePackChecked(
   state: CapabilitySelectionState,
   availableIds: ReadonlySet<string>,
 ): boolean {
-  if (pack.documentSource) {
-    return (
-      state.selectedCapabilityIds.includes(CAP_DOCUMENT_ACCESS) &&
-      sourceOn(state.capabilityConfigValues[CAP_DOCUMENT_ACCESS], pack.documentSource)
-    );
-  }
+  if (pack.documentSource) return isDocumentSourceSelected(state, pack.documentSource);
   const selectable = pack.enablesCapabilityIds.filter((id) => availableIds.has(id));
   return selectable.length > 0 && selectable.every((id) => state.selectedCapabilityIds.includes(id));
+}
+
+export function isDocumentSourceSelected(state: CapabilitySelectionState, source: DocumentSource): boolean {
+  return (
+    state.selectedCapabilityIds.includes(CAP_DOCUMENT_ACCESS) &&
+    sourceOn(state.capabilityConfigValues[CAP_DOCUMENT_ACCESS], source)
+  );
 }
 
 /** Toggle a pack's available members while preserving unrelated selections. */

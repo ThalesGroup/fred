@@ -8,6 +8,7 @@ import { GcuPageContent } from "../GcuPage/GcuPage";
 import { normalizeApiError } from "@core/errors/normalizeApiError";
 import { useFrontendProperties } from "../../../../hooks/useFrontendProperties";
 import { platformPath } from "../../../../common/platformAccess";
+import { isAutomaticOnboardingEnabled } from "../../../../common/config";
 import {
   useFreeEnrollmentPreviewQuery,
   useAcceptFreeCguMutation,
@@ -30,6 +31,15 @@ const isPlatformAccessDenied = (error: unknown) => {
   return status === 403 && detail === "team_link_requires_platform_access";
 };
 const showRefusal = () => window.location.replace(platformPath("platform-access-denied"));
+
+function rejectsOnboardingFlag(error: unknown): boolean {
+  const detail = (error as { data?: { detail?: unknown } } | undefined)?.data?.detail;
+  if (normalizeApiError(error).status !== 422 || !Array.isArray(detail) || detail.length !== 1) return false;
+  const field = detail[0] as { type?: string; loc?: unknown } | null;
+  return (
+    field?.type === "extra_forbidden" && Array.isArray(field.loc) && field.loc.join(".") === "body.onboarding_enabled"
+  );
+}
 
 export default function FreeEnrollmentPage() {
   const { token = "" } = useParams();
@@ -61,8 +71,18 @@ export default function FreeEnrollmentPage() {
   const busy = acceptance.isLoading || enrollment.isLoading || preview.isFetching;
   const acceptTerms = async () => {
     if (!gcuVersion) return;
+    const request = { token, acceptFreeEnrollmentCgu: { version: gcuVersion } };
+    const automatic = isAutomaticOnboardingEnabled();
     try {
-      await accept({ token, acceptFreeEnrollmentCgu: { version: gcuVersion } }).unwrap();
+      await accept(
+        automatic ? { token, acceptFreeEnrollmentCgu: { version: gcuVersion, onboarding_enabled: true } } : request,
+      )
+        .unwrap()
+        .catch((error: unknown) => {
+          // A tab opened before a Control Plane rollback can still have the switch enabled.
+          if (automatic && rejectsOnboardingFlag(error)) return accept(request).unwrap();
+          throw error;
+        });
       await preview.refetch().unwrap();
     } catch (error) {
       if (isPlatformAccessDenied(error)) showRefusal();

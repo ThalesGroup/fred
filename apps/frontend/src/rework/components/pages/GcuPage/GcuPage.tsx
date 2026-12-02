@@ -16,6 +16,7 @@ import Button from "@shared/atoms/Button/Button.tsx";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { platformPath } from "../../../../common/platformAccess";
+import { isAutomaticOnboardingEnabled } from "../../../../common/config";
 import { useFrontendProperties } from "../../../../hooks/useFrontendProperties.ts";
 import {
   useGetUserDetailsControlPlaneV1UserGetQuery,
@@ -35,7 +36,7 @@ export default function GcuPage() {
       accepted={!gcuVersion || userDetails?.cguValidated?.toString() === gcuVersion}
       isLoading={isLoading}
       onAccept={async () => {
-        await trigger().unwrap();
+        await trigger({ body: { onboarding_enabled: isAutomaticOnboardingEnabled() } }).unwrap();
         await refetch().unwrap();
       }}
     />
