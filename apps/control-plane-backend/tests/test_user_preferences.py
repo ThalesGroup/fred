@@ -17,6 +17,7 @@ from control_plane_backend.users.preferences import (
 )
 from fastapi import FastAPI
 from fred_core import KeycloakUser, get_current_user
+from fred_core.common import get_config
 from fred_core.security import oidc
 from fred_core.security.delegation import AssertedUser
 from fred_core.security.oidc import get_current_user_before_gcu
@@ -90,8 +91,8 @@ async def test_standard_terms_onboarding(
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test"
     ) as client:
-        kwargs = {"json": {"onboarding_enabled": True}} if switch_at_acceptance else {}
-        assert (await client.post("/gcu", **kwargs)).status_code == 200
+        body = {"onboarding_enabled": True} if switch_at_acceptance else None
+        assert (await client.post("/gcu", json=body)).status_code == 200
         assert (
             await client.post("/users/me/onboarding", json={"automatic": False})
         ).json() == {"offer": "none"}
@@ -222,7 +223,7 @@ async def test_onboarding_requires_an_own_user_credential(
     def mock_config() -> SimpleNamespace:
         return SimpleNamespace()
 
-    app.dependency_overrides[oidc.get_config] = mock_config
+    app.dependency_overrides[get_config] = mock_config
     monkeypatch.setattr(oidc, "KEYCLOAK_ENABLED", True)
     cases = (
         ("/users/me/onboarding", {"automatic": True}),
