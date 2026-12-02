@@ -20,6 +20,8 @@ import type { RawUiPart } from "@rework/types/parts";
 import { latestPartPerObject, rendererForPartKind } from "../../../../features/capabilities/partRendererRegistry";
 import styles from "./UiParts.module.css";
 
+const MAX_SOURCE_FAVICONS = 5;
+
 interface UiPartsProps {
   parts: RawUiPart[];
 }
@@ -42,7 +44,7 @@ export function UiParts({ parts }: UiPartsProps) {
   for (const { href } of citations) {
     const host = hostOf(href);
     if (!domains.has(host)) domains.set(host, href);
-    if (domains.size === 4) break;
+    if (domains.size === MAX_SOURCE_FAVICONS) break;
   }
 
   const renderable = latestPartPerObject(parts)
@@ -50,6 +52,9 @@ export function UiParts({ parts }: UiPartsProps) {
     .map((part, index) => ({ part, index, Renderer: rendererForPartKind(part.type) }))
     .filter((entry) => entry.Renderer !== undefined);
   if (renderable.length === 0 && citations.length === 0) return null;
+
+  const sourceLabel = t("rework.chatTrace.sources", { count: citations.length });
+  const showSourceCount = citations.length > MAX_SOURCE_FAVICONS;
 
   return (
     <div className={styles.parts} aria-label={t("chatbot.uiParts.ariaLabel")}>
@@ -59,7 +64,7 @@ export function UiParts({ parts }: UiPartsProps) {
       })}
       {citations.length > 0 && (
         <details className={styles.citations}>
-          <summary className={styles.citationSummary}>
+          <summary className={styles.citationSummary} aria-label={showSourceCount ? undefined : sourceLabel}>
             <span className={styles.favicons} aria-hidden="true">
               {[...domains].map(([host, href]) => (
                 <span key={host} className={styles.favicon}>
@@ -67,7 +72,7 @@ export function UiParts({ parts }: UiPartsProps) {
                 </span>
               ))}
             </span>
-            {t("rework.chatTrace.sources", { count: citations.length })}
+            {showSourceCount && sourceLabel}
           </summary>
           <ul className={styles.citationList}>
             {citations.map((link, index) => (

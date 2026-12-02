@@ -141,8 +141,8 @@ describe("UiParts", () => {
     expect(html).toContain("other.pdf");
   });
 
-  it("groups citations under one collapsed list with up to four distinct domain icons", () => {
-    const otherSites = ["one", "two", "three", "four"].map((host) => ({
+  it("groups citations under one collapsed list with up to five distinct domain icons", () => {
+    const otherSites = ["one", "two", "three", "four", "five"].map((host) => ({
       ...CITATION,
       href: `https://${host}.test/paper`,
     }));
@@ -156,13 +156,20 @@ describe("UiParts", () => {
     const summary = html.match(/<summary[^>]*>(.*?)<\/summary>/)?.[1];
     expect(html).toMatch(/<details class="[^"]+">/);
     expect(summary).toContain("rework.chatTrace.sources");
-    expect(summary?.match(/<img /g)).toHaveLength(4);
+    expect(summary?.match(/<img /g)).toHaveLength(5);
     expect(summary?.match(/https:\/\/example.test\/favicon.ico/g)).toHaveLength(1);
-    expect(summary).not.toContain("four.test");
-    expect(html.match(/chatbot\.artifactLinks\.citationAria/g)).toHaveLength(6);
+    expect(summary).not.toContain("five.test");
+    expect(html.match(/chatbot\.artifactLinks\.citationAria/g)).toHaveLength(7);
     expect(html).toContain("Paper, section 2");
     expect(html).toContain("chatbot.artifactLinks.downloadAria");
     expect(html).not.toContain("Unsafe source");
+  });
+
+  it("uses an accessible label without a visible count for five sources", () => {
+    const html = render(Array.from({ length: 5 }, () => CITATION));
+    const summary = html.match(/<summary[^>]*>(.*?)<\/summary>/)?.[1];
+    expect(html).toMatch(/<summary[^>]*aria-label="rework.chatTrace.sources"/);
+    expect(summary).not.toContain("rework.chatTrace.sources");
   });
 
   it("keeps a repeated link that is not a download", () => {
