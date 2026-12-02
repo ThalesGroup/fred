@@ -1,6 +1,6 @@
 # Conversation Fork RFC
 
-**Status:** Proposed - product behavior agreed, technical design pending proof
+**Status:** Proposed - product behavior agreed, checkpoint feasibility measured
 **Tracking:** [#3769](https://github.com/ThalesGroup/fred/issues/3769)
 **Date:** 2026-12-02
 
@@ -133,15 +133,98 @@ long transcript or a Deep filesystem into one process.
 - Update the managed-chat guided tour and existing session/runtime/UX
   contracts when behavior ships.
 
-## Proof required before implementation
+## Feasibility results
+
+The [checkpoint probe](../../../libs/fred-runtime/tests/test_conversation_fork_checkpoint_probe.py)
+uses Fred's SQL saver, the runtime's ReAct and native Deep graph builders, and
+the Graph executor. It uses deterministic model responses and two independent
+database engines. PostgreSQL 15, LangGraph 1.2.16, and Deep Agents 0.7.30 were
+used for the first run.
+
+| Case | Observed result |
+| --- | --- |
+| ReAct and Graph | Copying the selected root row and its channel versions allows a new turn after erasing the source thread. The state from a later source turn stays out of the copy. |
+| Deep with a completed native child | Copying only the selected root row silently loses the parent messages. Including the root ancestor chain and its historical writes restores the messages and completed child result. Another fork from the resumed target survives erasure of that target. |
+| Deep root chain cost | A single small child scenario required 17 root checkpoints, 21 SQL statements to copy, and 54 to read the copied state with the current saver. Two database engines exercise independent pools, within one process. |
+
+Separate local measurements used synthetic data. PostgreSQL copied 10,000
+history rows with 1 KB of text each in 20 `INSERT ... SELECT` batches in
+131 ms. It excluded a pending negative rank and 2,001 later rows. The runtime's
+existing text API used a 128 MiB peak in Python allocations to copy a 64 MiB
+Deep text file on the local filesystem in 207 ms. These are single-run baseline
+numbers. The file result rules out using that whole-file API to clone large
+resources under concurrent load. Use server-side object copy where available,
+or a byte-bounded transfer with per-worker and aggregate concurrency limits.
+
+A local exercise with the actual writable document store and scratchpad
+confirmed that editing the document and deleting the file discarded their
+earlier versions from the live stores. Materializing previously retained
+content in the target kept both items usable after purging the source
+scratchpad. This exercise supplied the retained content itself. The
+cross-store protocol that retains it at the selected reply remains to be
+tested.
+
+Deep's message channel uses LangGraph's `DeltaChannel`. Its state can depend
+on ancestor writes stored in the pending-writes table. Preserve those
+historical writes while excluding live interruptions, claims, and writes from
+later turns. The root-only ancestor copy retained the completed native child
+result through the parent's messages in this test. It did not establish that
+all supported child or custom graph state is independent of its own namespace.
+Trace checkpoint-map references and persisted child state before treating
+individual namespaces as disposable. Use a bounded dependency query or a
+verified materialized snapshot rather than the probe's row-by-row walk.
+Also verify LangGraph's required pending-write order with concurrent tools.
+The existing Fred saver sorts by task ID and index, while LangGraph 1.2.16's
+delta reconstruction expects task path before task ID and index.
+
+Run the probe from `libs/fred-runtime` with
+`uv run pytest -q tests/test_conversation_fork_checkpoint_probe.py`. The default
+database is a temporary SQLite file. Set `FRED_TEST_POSTGRES_URL` to a disposable
+database and pass `-m integration_postgres` to select the PostgreSQL cases.
+The test only creates its own prefixed tables.
+
+## Proposed implementation constraints
+
+- Record the committed root checkpoint ID from the turn's own saver calls.
+  The existing write observation is tied to optional tracing and records only
+  a boolean. Eligibility must work independently of tracing. Seal an anchor
+  only after successful runtime completion and successful history persistence.
+  Store the anchor with the terminal history write under the managed session's
+  erasure fence. A pause, cancelled execution, or failed history write must
+  never publish a usable anchor. Resolve the last committed checkpoint for
+  the same invocation rather than consulting the latest checkpoint in the
+  database.
+- Give each session-local asset mutation an immutable version or deletion
+  marker. Serialize publication of the current version pointers with manifest
+  sealing for that session, after all turn-owned writes have completed. Store
+  the version map or its revision and effective composer choices in the sealed
+  record. Stage large bytes before publication and collect abandoned versions
+  after a bounded grace period. A late write publishes after the seal and
+  cannot mutate the versions it names. Validate this protocol against current
+  readers and out-of-turn edits across services before choosing a storage
+  schema. The existing runtime write fence covers local writes and erasure,
+  but is not a transaction spanning the control plane and Knowledge Flow.
+- Retain referenced versions only for live anchors or in-progress copies.
+  Pin source revisions during authorized cloning and release the pin on
+  completion or bounded expiry. Preserve target-owned copies independently.
+  The existing PostgreSQL session fence made erasure wait for a short copy
+  transaction using a second pool. Use it for bounded runtime SQL work, and
+  keep durable pins for longer copies that cross service boundaries. Register
+  the target session's write fence before starting the copy so a retry cannot
+  recreate erased data. Register checkpoint ownership and age before readiness
+  so idle cleanup and per-user erasure can find the fork before its first turn.
+  Set history and artifact limits in terms of actual retained bytes and work
+  per job before enabling capture. If the full manifest cannot be retained,
+  leave that reply ineligible with an explicit reason available to operators.
+
+## Remaining proofs
 
 1. Capture the precise final checkpoint ID at the checkpointer write boundary
    and associate it with the persisted final history exchange. Prove this
    remains correct with concurrent later turns, streaming, HITL, and failures.
-2. Clone and resume an isolated checkpoint for ReAct, Graph, and Deep. Verify
-   all referenced channel versions and Deep subgraph namespaces, and test
-   continuation after deleting the source. Do not copy pending writes or HITL
-   claims from a completed reply unless a test shows they are required. Prove
+2. Verify checkpoint dependencies beyond the tested cases, including all
+   referenced channel versions, ordering of concurrent task writes, and
+   persistent subgraph namespaces. Prove
    that references to source-scoped attachment/document IDs in history,
    citations, tool state, and checkpoint state resolve to the copied target
    artifacts. Preserve visible message text while remapping internal IDs or
@@ -152,11 +235,12 @@ long transcript or a Deep filesystem into one process.
    edit/delete cannot change an already published anchor. Capture effective
    composer choices from the execution request and verify branch hydration
    after opening it in another tab or device.
-4. Measure retained version bytes, clone latency, SQL reads/writes, and peak
-   memory for long transcripts and large Deep files. Define a bounded storage
-   policy and a clear no-anchor outcome when capture cannot be completed.
+4. Measure retained version bytes and bounded transfer under representative
+   concurrency. Set a storage budget and define the no-anchor outcome when
+   capture cannot be completed.
 5. Exercise a fork and its retry on separate replicas, concurrent source
-   deletion, recursive fork, and independent erasure of source and target.
+   deletion during a cross-store copy, and independent service-level erasure
+   of source and target.
    Copied replies that remain forkable in the target need target-owned anchors
    and asset versions; they cannot depend on the source's retained snapshots.
 
