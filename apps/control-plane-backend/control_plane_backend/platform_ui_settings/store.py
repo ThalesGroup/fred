@@ -94,6 +94,7 @@ class PlatformUiSettingsStore:
         hidden_themes: list[str],
         updated_by: str | None,
         onboarding_tour_enabled: bool | None = None,
+        update_themes: bool = True,
         session: AsyncSession | None = None,
     ) -> StoredPlatformUiSettings:
         async with use_session(self._sessions, session) as s:
@@ -107,23 +108,22 @@ class PlatformUiSettingsStore:
             if row is None:
                 row = PlatformUiSettingsRow(id=PLATFORM_UI_SETTINGS_SINGLETON_ID)
                 s.add(row)
-            row.default_theme = default_theme
-            row.hidden_themes = list(hidden_themes)
+            if update_themes:
+                row.default_theme = default_theme
+                row.hidden_themes = list(hidden_themes)
             if onboarding_tour_enabled is not None:
                 row.onboarding_tour_enabled = onboarding_tour_enabled
             row.updated_by = updated_by
             # Explicit, as in PlatformPromptStore: onupdate only fires on a dirty row.
             row.updated_at = utcnow()
             await s.flush()
-            updated_at = row.updated_at
-            enabled = row.onboarding_tour_enabled
-        return StoredPlatformUiSettings(
-            default_theme=default_theme,
-            hidden_themes=list(hidden_themes),
-            onboarding_tour_enabled=enabled,
-            updated_by=updated_by,
-            updated_at=updated_at,
-        )
+            return StoredPlatformUiSettings(
+                default_theme=row.default_theme,
+                hidden_themes=list(row.hidden_themes),
+                onboarding_tour_enabled=row.onboarding_tour_enabled,
+                updated_by=row.updated_by,
+                updated_at=row.updated_at,
+            )
 
     async def get_home(
         self, *, session: AsyncSession | None = None

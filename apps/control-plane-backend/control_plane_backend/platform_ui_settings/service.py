@@ -85,12 +85,13 @@ async def set_platform_ui_settings(
             else None
         ),
         updated_by=user.uid,
+        update_themes=request.model_fields_set != {"onboarding_tour_enabled"},
     )
     emit_audit_log(
         "platform.ui_settings.updated",
         actor_uid=user.uid,
-        default_theme=request.default_theme,
-        hidden_themes=request.hidden_themes,
+        default_theme=stored.default_theme,
+        hidden_themes=stored.hidden_themes,
         onboarding_tour_enabled=stored.onboarding_tour_enabled,
     )
     return _to_settings(stored)

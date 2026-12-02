@@ -52,7 +52,7 @@ class PlatformUiSettings(BaseModel):
 
 
 class SetPlatformUiSettingsRequest(BaseModel):
-    """Replaces every setting at once."""
+    """Set the themes, the tutorial switch, or both."""
 
     model_config = ConfigDict(extra="forbid")
 

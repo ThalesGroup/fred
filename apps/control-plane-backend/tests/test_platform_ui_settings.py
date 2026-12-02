@@ -84,6 +84,15 @@ async def test_store_round_trips_and_overwrites_the_single_row(
         default_theme="cobalt", hidden_themes=[], updated_by="d"
     )
     assert legacy_save.onboarding_tour_enabled is True
+    switch_only = await store.set(
+        default_theme=None,
+        hidden_themes=[],
+        updated_by="e",
+        onboarding_tour_enabled=False,
+        update_themes=False,
+    )
+    assert switch_only.default_theme == "cobalt"
+    assert switch_only.onboarding_tour_enabled is False
     assert second.updated_at is not None
 
 
@@ -141,7 +150,13 @@ class _MemoryStore:
         return None
 
     async def set(
-        self, *, default_theme, hidden_themes, updated_by, onboarding_tour_enabled
+        self,
+        *,
+        default_theme,
+        hidden_themes,
+        updated_by,
+        onboarding_tour_enabled,
+        update_themes,
     ):
         self.writes += 1
         return SimpleNamespace(

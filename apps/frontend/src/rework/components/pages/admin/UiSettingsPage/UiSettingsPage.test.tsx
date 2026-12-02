@@ -124,10 +124,10 @@ describe("UiSettingsPage", () => {
     shippedStyle.remove();
     await act(async () => defaultButton("Acme").click());
     expect(h.save).toHaveBeenCalledWith({
-      setPlatformUiSettingsRequest: { default_theme: "acme", hidden_themes: [], onboarding_tour_enabled: false },
+      setPlatformUiSettingsRequest: { default_theme: "acme", hidden_themes: [] },
     });
   });
-  it("saves the tutorial switch with the stored themes", async () => {
+  it("saves the tutorial switch independently of the themes", async () => {
     h.settings.data = { default_theme: "cobalt", hidden_themes: ["pebble"], updated_by: null, updated_at: null };
     render();
     const tutorialSwitch = container.querySelector(
@@ -137,8 +137,6 @@ describe("UiSettingsPage", () => {
     await act(async () => tutorialSwitch.click());
     expect(h.save).toHaveBeenLastCalledWith({
       setPlatformUiSettingsRequest: {
-        default_theme: "cobalt",
-        hidden_themes: ["pebble"],
         onboarding_tour_enabled: true,
       },
     });
@@ -169,7 +167,6 @@ describe("UiSettingsPage", () => {
       setPlatformUiSettingsRequest: {
         default_theme: "cobalt",
         hidden_themes: ["pebble"],
-        onboarding_tour_enabled: false,
       },
     });
     await act(async () => defaultButton("themeCloud").click());
@@ -177,7 +174,6 @@ describe("UiSettingsPage", () => {
       setPlatformUiSettingsRequest: {
         default_theme: "cloud",
         hidden_themes: ["pebble"],
-        onboarding_tour_enabled: false,
       },
     });
   });
@@ -236,7 +232,6 @@ describe("UiSettingsPage", () => {
       setPlatformUiSettingsRequest: {
         default_theme: "pebble",
         hidden_themes: ["aurora", "cloud"],
-        onboarding_tour_enabled: false,
       },
     });
   });
@@ -250,7 +245,6 @@ describe("UiSettingsPage", () => {
       setPlatformUiSettingsRequest: {
         default_theme: "pebble",
         hidden_themes: ["aurora", "cloud"],
-        onboarding_tour_enabled: false,
       },
     });
   });
