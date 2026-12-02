@@ -26,6 +26,9 @@
 }
 
 .citationSummary {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2xs);
   cursor: pointer;
   border: 1px solid var(--outline-muted);
   border-radius: var(--radius-m);
@@ -35,6 +38,26 @@
   max-width: 100%;
   color: var(--on-surface);
   font: var(--font-label-medium);
+  list-style: none;
+}
+
+.citationSummary::-webkit-details-marker {
+  display: none;
+}
+
+.citationSummary::after {
+  flex: none;
+  transform: translateY(-2px) rotate(45deg);
+  margin-inline: var(--spacing-3xs);
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  width: 6px;
+  height: 6px;
+  content: "";
+}
+
+.citations[open] > .citationSummary::after {
+  transform: translateY(2px) rotate(225deg);
 }
 
 .citationSummary:hover {
@@ -49,8 +72,6 @@
 .favicons {
   display: inline-flex;
   flex-direction: row-reverse;
-  vertical-align: middle;
-  margin-inline: var(--spacing-3xs) var(--spacing-2xs);
   isolation: isolate;
 }
 
@@ -75,4 +96,20 @@
   margin: var(--spacing-2xs) 0 0;
   padding: 0;
   list-style: none;
+}
+
+:global([data-theme="dark"]) .citationSummary {
+  border-color: color-mix(in srgb, var(--primary) 55%, var(--outline-muted));
+  background: var(--primary-container);
+  color: var(--on-primary-container);
+}
+
+:global([data-theme="dark"]) .citationSummary:hover {
+  background: color-mix(in srgb, var(--primary) 18%, var(--primary-container));
+}
+
+:global([data-theme="dark"]) .favicon {
+  --on-surface-retreat: #414755;
+  border-color: var(--primary-container);
+  background: #e8ebf3;
 }
