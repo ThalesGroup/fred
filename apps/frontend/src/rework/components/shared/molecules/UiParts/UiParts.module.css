@@ -47,7 +47,7 @@
 }
 
 .citationOverflow {
-  margin-inline-end: var(--spacing-2xs);
+  margin-inline: calc(-1 * var(--spacing-2xs)) var(--spacing-2xs);
   color: var(--on-surface-retreat);
   font: var(--font-label-medium);
 }
