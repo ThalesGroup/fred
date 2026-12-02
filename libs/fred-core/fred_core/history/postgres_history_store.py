@@ -1317,6 +1317,7 @@ class PostgresHistoryStore(BaseHistoryStore):
         agent_instance_id: str,
         claim_token: str,
         message_id: str | None = None,
+        expected_content: str | None = None,
     ) -> list[ChatMessage]:
         """Fence withdrawal before pending text enters a runtime turn."""
         async with runtime_stage_timer(self._kpi, "history_steering_claim"):
@@ -1337,6 +1338,28 @@ class PostgresHistoryStore(BaseHistoryStore):
                 if message_id is not None:
                     query = query.where(SessionHistoryRow.message_id == message_id)
                 rows = (await session.execute(query)).scalars().all()
+                if message_id is not None and rows:
+                    oldest_id = await session.scalar(
+                        select(SessionHistoryRow.message_id)
+                        .where(
+                            SessionHistoryRow.session_id == session_id,
+                            SessionHistoryRow.user_id == user_id,
+                            SessionHistoryRow.delivery_state == "pending",
+                        )
+                        .order_by(SessionHistoryRow.rank.desc())
+                        .limit(1)
+                    )
+                    if oldest_id != message_id:
+                        raise ValueError("pending_message_no_longer_available")
+                if expected_content is not None:
+                    parts = rows[0].parts_json if len(rows) == 1 else None
+                    first = parts[0] if parts else None
+                    if (
+                        not isinstance(first, dict)
+                        or first.get("type") != "text"
+                        or first.get("text") != expected_content
+                    ):
+                        raise ValueError("pending_message_no_longer_available")
                 now = await self._steered_now(session)
                 if any(
                     self._live_steered_claim(row, now)

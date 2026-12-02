@@ -5938,21 +5938,14 @@ async def _iterate_runtime_event_payloads_inner(
             and claim_session_id
         ):
             history = turn_messages.require_history()
-            opening = await history.claim_pending_steered_messages(
+            await history.claim_pending_steered_messages(
                 session_id=claim_session_id,
                 user_id=ctx.get("user_id") or "unknown",
                 agent_instance_id=request.agent_instance_id,
                 claim_token=request_id,
                 message_id=request.pending_message_id,
+                expected_content=request.message,
             )
-            part = opening[0].parts[0] if opening and opening[0].parts else None
-            if not isinstance(part, TextPart) or part.text != request.message:
-                await history.release_steered_claims(
-                    session_id=claim_session_id,
-                    user_id=ctx.get("user_id") or "unknown",
-                    claim_token=request_id,
-                )
-                raise ValueError("pending_message_no_longer_available")
             opening_claimed = True
         if (
             claim_session_id
