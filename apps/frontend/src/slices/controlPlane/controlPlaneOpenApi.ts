@@ -5503,10 +5503,11 @@ export type PatchUserPreferences = {
   } | null;
 };
 export type OnboardingResponse = {
-  offer: "starter" | "discover" | "none";
+  offer: "starter" | "discover" | "tutorial-menu" | "none";
 };
 export type OnboardingRequest = {
   automatic: boolean;
+  tutorial_menu_hint?: boolean;
   discover_tour_ids?: string[];
 };
 export type CompleteOnboardingRequest = {

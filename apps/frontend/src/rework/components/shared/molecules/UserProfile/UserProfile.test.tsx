@@ -22,7 +22,10 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const queryMock = vi.fn();
-const openTutorialMock = vi.fn();
+const { openTutorialMock, useTourIsRunningMock } = vi.hoisted(() => ({
+  openTutorialMock: vi.fn(),
+  useTourIsRunningMock: vi.fn(),
+}));
 
 vi.mock("../../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
   usePatchNoteHistoryQuery: () => queryMock(),
@@ -33,7 +36,8 @@ vi.mock("../../../../../security/KeycloakService.ts", () => ({
 vi.mock("../../../../../hooks/useFrontendProperties.ts", () => ({ useFrontendProperties: () => ({}) }));
 vi.mock("../../../../../hooks/useFrontendBootstrap.ts", () => ({ useFrontendBootstrap: () => ({ bootstrap: null }) }));
 vi.mock("react-router-dom", () => ({ useNavigate: () => vi.fn() }));
-vi.mock("../../../../features/onboarding/tourProgress.ts", () => ({ openTutorial: () => openTutorialMock() }));
+vi.mock("../../../../features/onboarding/tourProgress.ts", () => ({ openTutorial: openTutorialMock }));
+vi.mock("../../../../features/onboarding/runTour.ts", () => ({ useTourIsRunning: useTourIsRunningMock }));
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key, i18n: { language: "en" } }),
 }));
@@ -66,6 +70,8 @@ const whatsNew = () =>
   [...document.body.querySelectorAll("button")].find((b) => b.textContent?.includes("rework.profileMenu.whatsNew"));
 
 afterEach(() => {
+  openTutorialMock.mockClear();
+  useTourIsRunningMock.mockReset();
   act(() => root?.unmount());
   container?.remove();
   container = null;
@@ -103,5 +109,14 @@ describe("UserProfile tutorial entry", () => {
 
     expect(openTutorialMock).toHaveBeenCalledTimes(1);
     expect(document.body.textContent).not.toContain("rework.profileMenu.tutorial");
+  });
+
+  it("opens Discover from the highlighted Tutorial item during the menu guide", () => {
+    useTourIsRunningMock.mockReturnValue(true);
+    mountWith([]);
+
+    act(() => document.querySelector<HTMLButtonElement>('[data-tour="profile-tutorial"]')!.click());
+
+    expect(openTutorialMock).toHaveBeenCalledExactlyOnceWith("discover");
   });
 });

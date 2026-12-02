@@ -56,6 +56,7 @@ export interface MenuPopoverItemProps {
   "aria-haspopup"?: "menu" | "dialog" | "listbox" | "true";
   "aria-expanded"?: boolean;
   "aria-label"?: string;
+  "data-tour"?: string;
 }
 
 /**
@@ -80,6 +81,7 @@ export default function MenuPopoverItem({
   ref,
   tabIndex,
   onKeyDown,
+  "data-tour": tourAnchor,
   ...aria
 }: MenuPopoverItemProps) {
   const effectiveRole = trailingToggle ? "menuitemcheckbox" : role;
@@ -95,6 +97,7 @@ export default function MenuPopoverItem({
       // as a selection. `aria-checked` carries the state instead.
       data-selected={trailingToggle ? undefined : selected}
       data-accent-selected={accentSelected ? "true" : undefined}
+      data-tour={tourAnchor}
       aria-selected={role === "option" && !trailingToggle ? selected : undefined}
       aria-checked={trailingToggle ? selected : undefined}
       onClick={onClick}

@@ -20,7 +20,9 @@ import { describe, expect, it } from "vitest";
 import en from "../../../locales/en/translation.json";
 import fr from "../../../locales/fr/translation.json";
 import { TOUR_ANCHORS } from "./tourAnchors";
-import { LISTED_TOURS, REPLAY_HINT } from "./tours";
+import { LISTED_TOURS, REPLAY_HINT, TUTORIAL_MENU_HINT } from "./tours";
+
+const ALL_TOURS = [...LISTED_TOURS, REPLAY_HINT, TUTORIAL_MENU_HINT];
 
 const sources = import.meta.glob(["../../**/*.tsx", "!../../**/*.test.tsx", "!./**"], {
   query: "?raw",
@@ -33,10 +35,10 @@ const lookup = (bundle: unknown, path: string): unknown =>
 
 describe("tutorial tours", () => {
   it("use unique ids the preference API accepts", () => {
-    const ids = [...LISTED_TOURS, REPLAY_HINT].map((tour) => tour.id);
+    const ids = ALL_TOURS.map((tour) => tour.id);
     expect(new Set(ids).size).toBe(ids.length);
     expect(LISTED_TOURS.length).toBeLessThanOrEqual(50);
-    for (const tour of [...LISTED_TOURS, REPLAY_HINT]) {
+    for (const tour of ALL_TOURS) {
       expect(tour.id).toMatch(/^[a-z][a-z0-9-]{0,39}$/);
       expect(tour.version).toBeGreaterThanOrEqual(1);
     }
@@ -79,7 +81,7 @@ describe("tutorial tours", () => {
       if (tour.doneKey) keys.push(tour.doneKey);
     }
     keys.push("rework.onboarding.prompts.commandHelp", "rework.onboarding.rag.capabilities.requiredToCreate");
-    for (const tour of [...LISTED_TOURS, REPLAY_HINT]) {
+    for (const tour of ALL_TOURS) {
       for (const step of tour.steps) {
         const texts = `rework.onboarding.${step.textFrom ?? tour.id}.${step.key}`;
         keys.push(`${texts}.title`, `${texts}.body`);
@@ -104,7 +106,7 @@ describe("tutorial tours", () => {
 
   it("point every tour at declared anchors only", () => {
     const declared = new Set<string>(Object.values(TOUR_ANCHORS));
-    const referenced = [...LISTED_TOURS, REPLAY_HINT].flatMap((tour) => [
+    const referenced = ALL_TOURS.flatMap((tour) => [
       ...(tour.page ? [tour.page] : []),
       ...tour.steps.flatMap((step) => [
         ...(step.anchor ? [step.anchor] : []),
@@ -116,10 +118,8 @@ describe("tutorial tours", () => {
       ]),
     ]);
     expect(referenced.filter((anchor) => !declared.has(anchor))).toEqual([]);
-    expect(
-      [...LISTED_TOURS, REPLAY_HINT]
-        .flatMap((tour) => tour.steps)
-        .filter((step) => step.showNext && !step.continueWhenShown),
-    ).toEqual([]);
+    expect(ALL_TOURS.flatMap((tour) => tour.steps).filter((step) => step.showNext && !step.continueWhenShown)).toEqual(
+      [],
+    );
   });
 });

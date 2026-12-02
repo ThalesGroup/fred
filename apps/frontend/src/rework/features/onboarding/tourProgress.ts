@@ -18,7 +18,7 @@ import {
   saveUserPreference,
   updateCurrentUserPreference,
 } from "../../../app/userPreferences";
-import { STARTER_TOURS, type TourDefinition } from "./tours";
+import { STARTER_TOURS, type TourDefinition, type TourGroup } from "./tours";
 import { openTutorialDialog } from "./tutorialStore";
 
 export type CompletedTours = Record<string, number>;
@@ -68,6 +68,6 @@ export function restartTutorial(): void {
 }
 
 /** Profile menu "Tutorial": the starter tab while it has tours left, else what is left to discover. */
-export function openTutorial(): void {
-  openTutorialDialog(nextTutorialTour(getCurrentUserPreferences().completed_tours) ? "starter" : "discover");
+export function openTutorial(tab?: TourGroup): void {
+  openTutorialDialog(tab ?? (nextTutorialTour(getCurrentUserPreferences().completed_tours) ? "starter" : "discover"));
 }

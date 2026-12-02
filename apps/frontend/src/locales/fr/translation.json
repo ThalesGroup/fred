@@ -6283,6 +6283,16 @@
         "summary": "Poser une question, ajouter du contexte et retrouver les panneaux de la conversation."
       },
       "gotIt": "Compris",
+      "tutorial-menu": {
+        "profile": {
+          "title": "Le tutoriel est disponible",
+          "body": "Ouvrez votre profil pour découvrir les parcours guidés. De nouveaux parcours seront ajoutés prochainement."
+        },
+        "tutorial": {
+          "title": "Découvrez les parcours",
+          "body": "Cliquez sur Tutoriel pour voir les parcours disponibles."
+        }
+      },
       "replay-hint": {
         "profile": {
           "title": "Tutoriel mis de côté",

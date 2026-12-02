@@ -74,7 +74,7 @@ vi.mock("./runTour", () => ({
   showNotice: state.notice,
 }));
 
-import { CHAT_TOUR, REPLAY_HINT, WELCOME_TOUR, WIKI_TOUR } from "./tours";
+import { CHAT_TOUR, REPLAY_HINT, TUTORIAL_MENU_HINT, WELCOME_TOUR, WIKI_TOUR } from "./tours";
 import { restartTutorial } from "./tourProgress";
 import {
   clearTourRequest,
@@ -107,7 +107,9 @@ async function render() {
   });
 }
 
-const returnedOffer = (offer: "starter" | "discover" | "none") => ({ unwrap: async () => ({ offer }) });
+const returnedOffer = (offer: "starter" | "discover" | "tutorial-menu" | "none") => ({
+  unwrap: async () => ({ offer }),
+});
 const advanceTour = () => act(() => vi.advanceTimersByTime(250));
 
 beforeEach(() => {
@@ -146,7 +148,7 @@ it("offers Discover once after the startup notes, without starting a tour", asyn
   state.settled = true;
   await render();
   expect(state.begin).toHaveBeenCalledExactlyOnceWith({
-    onboardingRequest: { automatic: true, discover_tour_ids: [newTour.id] },
+    onboardingRequest: { automatic: true, tutorial_menu_hint: true, discover_tour_ids: [newTour.id] },
   });
   expect(dialog).toBe("discover");
   expect(state.start).not.toHaveBeenCalled();
@@ -167,7 +169,7 @@ it("claims only new tours that are available in the user's space", async () => {
   state.featuresLoaded = true;
   await render();
   expect(state.begin).toHaveBeenCalledExactlyOnceWith({
-    onboardingRequest: { automatic: true, discover_tour_ids: ["another-new-tour"] },
+    onboardingRequest: { automatic: true, tutorial_menu_hint: true, discover_tour_ids: ["another-new-tour"] },
   });
   expect(dialog).toBeNull();
 });
@@ -198,8 +200,42 @@ it("records a visit without terms while startup notes are still pending", async 
 
   state.settled = true;
   await render();
-  expect(state.begin).toHaveBeenNthCalledWith(2, { onboardingRequest: { automatic: true } });
+  expect(state.begin).toHaveBeenNthCalledWith(2, {
+    onboardingRequest: { automatic: true, tutorial_menu_hint: true },
+  });
   expect(dialog).toBeNull();
+});
+
+it("offers the menu guide after startup notes and leaves tour progress alone on dismissal", async () => {
+  state.settled = false;
+  state.begin.mockReturnValue(returnedOffer("tutorial-menu"));
+  await render();
+  advanceTour();
+  expect(state.start).not.toHaveBeenCalled();
+
+  state.settled = true;
+  await render();
+  advanceTour();
+  expect(state.start).toHaveBeenCalledExactlyOnceWith(TUTORIAL_MENU_HINT, expect.anything());
+  expect(dialog).toBeNull();
+
+  await act(async () => state.start.mock.calls[0][1].onFinish(false));
+  state.page = "/chat";
+  await render();
+  advanceTour();
+  expect(state.start).toHaveBeenCalledTimes(1);
+  expect(state.persist).not.toHaveBeenCalled();
+  expect(state.complete).not.toHaveBeenCalled();
+});
+
+it("keeps the existing startup offer when a control-plane pod rejects the new option", async () => {
+  state.begin
+    .mockReturnValueOnce({ unwrap: async () => Promise.reject({ status: 422 }) })
+    .mockReturnValueOnce(returnedOffer("starter"));
+  await render();
+  advanceTour();
+  expect(state.begin).toHaveBeenNthCalledWith(2, { onboardingRequest: { automatic: true } });
+  expect(state.start).toHaveBeenCalledExactlyOnceWith(WELCOME_TOUR, expect.anything());
 });
 
 it("keeps the Discover offer while the user is in the manual starter dialog", async () => {

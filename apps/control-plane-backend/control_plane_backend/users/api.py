@@ -557,6 +557,7 @@ async def begin_onboarding(
     offer = await store.begin_onboarding(
         user.uid,
         automatic=body.automatic,
+        tutorial_menu_hint=body.tutorial_menu_hint,
         discover_tour_ids=body.discover_tour_ids,
     )
     return OnboardingResponse(offer=offer)

@@ -94,6 +94,10 @@ export interface TourDefinition {
   whereKey?: string;
   /** i18n key of the last step's button; defaults to `rework.onboarding.done`. */
   doneKey?: string;
+  /** Hides the counter for simple navigation guidance. */
+  hideProgress?: boolean;
+  /** Focuses highlighted controls so they can be activated by keyboard. */
+  focusTarget?: boolean;
 }
 
 const IN_A_CONVERSATION = "rework.onboarding.where.chat";
@@ -636,6 +640,29 @@ export const REPLAY_HINT: TourDefinition = {
   version: 1,
   doneKey: "rework.onboarding.gotIt",
   steps: [{ key: "profile", anchor: TOUR_ANCHORS.profileMenu, side: "right" }],
+};
+
+export const TUTORIAL_MENU_HINT: TourDefinition = {
+  id: "tutorial-menu",
+  version: 1,
+  page: TOUR_ANCHORS.profileMenu,
+  hideProgress: true,
+  focusTarget: true,
+  steps: [
+    {
+      key: "profile",
+      anchor: TOUR_ANCHORS.profileMenu,
+      side: "right",
+      continueWhenShown: TOUR_ANCHORS.profileTutorial,
+    },
+    {
+      key: "tutorial",
+      anchor: TOUR_ANCHORS.profileTutorial,
+      side: "right",
+      waitFor: true,
+      clickToContinue: true,
+    },
+  ],
 };
 
 /** Played in order at first sign-in: a tour only starts once every tour before it is done. */

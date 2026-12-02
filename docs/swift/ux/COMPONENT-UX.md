@@ -69,9 +69,12 @@ so changing it affects users when they open or reload the page. After the
 startup patch notes, a new user who first accepted the terms while the
 switch was on starts **Getting started** (welcome, chat). An interrupted start
 resumes at the first unfinished tour. Completing it offers **Discover**, and
-skipping it ends the automatic welcome. Activating the switch leaves existing
-accounts undisturbed. A newly published tour opens **Discover** once per
-account at the next page load if the tour is available to the user. The dialog
+skipping it ends the automatic welcome. Existing accounts get a one-time guide
+after page load that highlights their profile, then **Tutorial**. The second
+click opens **Discover**. The guide has no step counter and leaves tour progress
+unchanged. A newly published tour opens **Discover** once per account at the
+next page load if the tour is available to the user, taking precedence over the
+menu guide. The dialog
 lists every available Discover tour and keeps the checks on completed tours.
 The profile menu always
 offers both tabs in **Tutorial**. A manually selected tour waits for its page

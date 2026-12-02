@@ -6283,6 +6283,16 @@
         "summary": "Ask a question, add context and find the conversation panels."
       },
       "gotIt": "Got it",
+      "tutorial-menu": {
+        "profile": {
+          "title": "Tutorials are available",
+          "body": "Open your profile to find the guided tours. More tours will be added soon."
+        },
+        "tutorial": {
+          "title": "Explore the guided tours",
+          "body": "Click Tutorial to see the available tours."
+        }
+      },
       "replay-hint": {
         "profile": {
           "title": "Tutorial set aside",

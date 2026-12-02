@@ -20,6 +20,7 @@ export const TOUR_ANCHORS = {
   navMarketplace: "nav-marketplace",
   navHelp: "nav-help",
   profileMenu: "profile-menu",
+  profileTutorial: "profile-tutorial",
   chatComposer: "chat-composer",
   chatActions: "chat-actions",
   chatPanels: "chat-panels",
