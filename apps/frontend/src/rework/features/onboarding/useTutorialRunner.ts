@@ -40,8 +40,9 @@ import {
   skipTutorial,
   type CompletedTours,
 } from "./tourProgress";
-import { CHAT_TOUR, REPLAY_HINT, STARTER_TOURS, findTour } from "./tours";
+import { CHAT_TOUR, NEW_DISCOVER_TOURS, REPLAY_HINT, STARTER_TOURS, findTour, isOffered } from "./tours";
 import { clearTourRequest, openTutorialDialog, useTutorialState } from "./tutorialStore";
+import { usePersonalSpaceFeatures } from "./usePersonalSpaceFeatures";
 
 // Waits for the tour's first anchor (the page may still be loading), then gives up quietly.
 const POLL_MS = 250;
@@ -77,6 +78,9 @@ export function useTutorialRunner(onSuggestionsChange: (content: TourSuggestions
   const { dialogTab, requestedTourId, requestCount } = useTutorialState();
   const patchNoteSettled = usePatchNoteSettled();
   const [automatic] = useState(isAutomaticOnboardingEnabled);
+  const needsFeatures = NEW_DISCOVER_TOURS.some((tour) => tour.requiresFeature);
+  const { features, loaded } = usePersonalSpaceFeatures(!automatic || !patchNoteSettled || !needsFeatures);
+  const waitingForFeatures = needsFeatures && !loaded;
   const hasTerms = getGcuVersion() !== null;
   const initialized = useCurrentUserPreference("initialized", undefined);
   const completed = useCurrentUserPreference("completed_tours", NO_TOURS);
@@ -84,6 +88,7 @@ export function useTutorialRunner(onSuggestionsChange: (content: TourSuggestions
   const [beginOnboarding] = useBeginOnboardingControlPlaneV1UsersMeOnboardingPostMutation();
   const [completeOnboarding] = useCompleteOnboardingControlPlaneV1UsersMeOnboardingCompletePostMutation();
   const startupOffer = useRef<Promise<OnboardingResponse> | null>(null);
+  const startupOfferHandled = useRef(false);
   const visitRecorded = useRef(false);
   const finishingStarter = useRef(false);
   const pendingStarter = initialized === undefined ? undefined : nextTutorialTour(completed);
@@ -99,22 +104,28 @@ export function useTutorialRunner(onSuggestionsChange: (content: TourSuggestions
         .unwrap()
         .catch(() => undefined);
     }
-    if (!automatic || !patchNoteSettled) return;
-    // Keep the claim across React's effect replay: Discover is granted once per account.
+    if (!automatic || !patchNoteSettled || waitingForFeatures) return;
+    const discoverTourIds = NEW_DISCOVER_TOURS.filter((tour) => isOffered(tour, features, loaded)).map(({ id }) => id);
+    // Keep the claim across React's effect replay.
     const request = (startupOffer.current ??= beginOnboarding({
-      onboardingRequest: { automatic: true },
+      onboardingRequest: {
+        automatic: true,
+        ...(discoverTourIds.length ? { discover_tour_ids: discoverTourIds } : {}),
+      },
     }).unwrap());
     let active = true;
     void request.then(
       ({ offer }) => {
-        if (active && (offer !== "starter" || !finishingStarter.current)) setOffer(offer);
+        if (!active || startupOfferHandled.current) return;
+        startupOfferHandled.current = true;
+        if (offer !== "starter" || !finishingStarter.current) setOffer(offer);
       },
       () => undefined,
     );
     return () => {
       active = false;
     };
-  }, [automatic, beginOnboarding, hasTerms, patchNoteSettled]);
+  }, [automatic, beginOnboarding, features, hasTerms, loaded, patchNoteSettled, waitingForFeatures]);
 
   const finishStarter = useCallback(
     (skipped: boolean) => {

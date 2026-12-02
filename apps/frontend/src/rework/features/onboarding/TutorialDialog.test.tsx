@@ -38,6 +38,11 @@ vi.mock("./tourProgress", async (importOriginal) => ({
   restartTutorial: () => restartMock(),
 }));
 vi.mock("./usePersonalSpaceFeatures", () => ({ usePersonalSpaceFeatures: () => personal }));
+vi.mock("./tours", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./tours")>();
+  const newTour = { ...actual.ADVANCED_CHAT_TOUR, id: "new-tour" };
+  return { ...actual, DISCOVER_TOURS: [...actual.DISCOVER_TOURS, newTour] };
+});
 vi.mock("@shared/molecules/Dialog/Dialog", () => ({
   Dialog: ({ children, footerStart }: { children: ReactNode; footerStart?: ReactNode }) => (
     <div role="dialog">
@@ -47,7 +52,8 @@ vi.mock("@shared/molecules/Dialog/Dialog", () => ({
   ),
 }));
 
-import { TutorialDialog, isOffered } from "./TutorialDialog";
+import { TutorialDialog } from "./TutorialDialog";
+import { isOffered } from "./tours";
 import { closeTutorialDialog, clearTourRequest, openTutorialDialog, useTutorialState } from "./tutorialStore";
 import { TOUR_ANCHORS } from "./tourAnchors";
 
@@ -125,6 +131,17 @@ describe("TutorialDialog", () => {
     expect(advanced.textContent).not.toContain("rework.onboarding.where.chat");
     act(() => advanced.click());
     expect(state.requestedTourId).toBe("advanced-chat");
+  });
+
+  it("shows all available Discover tours with their existing progress", () => {
+    completed = { "advanced-chat": 100 };
+    act(() => openTutorialDialog("discover"));
+    render();
+
+    expect(container.querySelectorAll("li").length).toBeGreaterThan(1);
+    expect(row("rework.onboarding.advanced-chat.label").dataset.done).toBe("true");
+    expect(row("rework.onboarding.team.label").dataset.done).toBeUndefined();
+    expect(row("rework.onboarding.new-tour.label").dataset.done).toBeUndefined();
   });
 
   it("hands a picked tour to the runner and closes", () => {

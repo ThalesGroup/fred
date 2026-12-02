@@ -5762,16 +5762,19 @@ The profile menu always offers the manual tours.
 
 The standard and invitation terms acceptance requests accept an optional
 `onboarding_enabled` snapshot, which defaults to false. An eligible account
-can enter the starter flow only on its first acceptance. The platform uses
-verifiable account creation and past-use evidence to identify new accounts.
-An earlier terms acceptance, known past use, or missing proof of account
-origin keeps the account on the discovery path. Repeat acceptance preserves the
-existing onboarding state.
+can enter the starter flow only on its first acceptance and before any prior
+recorded platform visit. For older accounts without terms acceptance, a
+conversation or an acknowledged patch note also establishes prior use.
+Repeat acceptance preserves the existing onboarding state.
 
 `POST /control-plane/v1/users/me/onboarding` records an admitted browser visit
 and resolves the caller's automatic offer for the document's setting. It
-returns a pending `starter` for eligible users and grants `discover` at most
-once per account. `POST /control-plane/v1/users/me/onboarding/complete`
+returns a pending `starter` for eligible users. The optional
+`discover_tour_ids` contains newly published, available Discover tours.
+An automatic request records each supplied tour ID at most once per account
+and grants `discover` when an announced tour is still incomplete. Announcements
+and completion progress are stored separately so replay does not restore an
+announcement. `POST /control-plane/v1/users/me/onboarding/complete`
 atomically closes the pending starter. It grants `discover` on completion and
 closes the offer on skip. It merges any submitted `completed_tours` into the
 same preference row in that transaction, keeping the highest version per tour.

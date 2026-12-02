@@ -3,16 +3,12 @@ import time
 from datetime import datetime, timezone
 from types import SimpleNamespace
 from typing import cast
-from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
 
 import pytest
 import pytest_asyncio
 from control_plane_backend.app.dependencies import get_application_configuration
 from control_plane_backend.models.base import Base as ControlPlaneBase
-from control_plane_backend.models.platform_ui_settings_models import (
-    PlatformUiSettingsRow,
-)
 from control_plane_backend.platform_access import api, service
 from control_plane_backend.platform_access.directory import PlatformAccessDirectory
 from control_plane_backend.platform_access.schemas import (
@@ -636,14 +632,9 @@ async def test_invite_first_terms_records_starter_across_enrollment(access):
     engine = access.store.engine
     async with engine.begin() as connection:
         await connection.run_sync(ControlPlaneBase.metadata.create_all)
-    cutover = datetime(2026, 12, 1, tzinfo=timezone.utc)
-    async with access.store.mutation() as session:
-        session.add(PlatformUiSettingsRow(onboarding_cutover_at=cutover))
     actor, newcomer = user("accepted"), user()
     await service.set_team(access, actor, "demo", False, True)
     token = await service.generate_link(access, "demo", actor)
-    account_created = int(cutover.timestamp() * 1_000) + 60_000
-    profile = AsyncMock(return_value={"createdTimestamp": account_created})
 
     await service.accept_cgu(
         access,
@@ -652,7 +643,6 @@ async def test_invite_first_terms_records_starter_across_enrollment(access):
         "v1",
         "v1",
         onboarding_enabled=True,
-        admin_factory=lambda: SimpleNamespace(a_get_user=profile),
     )
     assert (await service.enroll(access, newcomer, token, "v1")).admitted
     preferences = UserPreferencesStore(engine)
@@ -680,10 +670,8 @@ async def test_invite_first_terms_records_starter_across_enrollment(access):
         "v2",
         "v2",
         onboarding_enabled=True,
-        admin_factory=lambda: SimpleNamespace(a_get_user=profile),
     )
     assert await preferences.begin_onboarding(newcomer.uid, automatic=True) == "none"
-    profile.assert_awaited_once_with(newcomer.uid)
 
 
 @pytest.mark.asyncio

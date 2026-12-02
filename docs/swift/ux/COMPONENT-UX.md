@@ -66,22 +66,26 @@ Spacing and font tokens (`--spacing-*`, `--font-*`, `--radius-*`) are safe to us
 driver.js tours dressed with theme tokens. The admin Interface switch controls
 automatic offers and defaults to off. Each browser page reads it at startup,
 so changing it affects users when they open or reload the page. After the
-startup patch notes, a verified new user who first accepted the terms while the
+startup patch notes, a new user who first accepted the terms while the
 switch was on starts **Getting started** (welcome, chat). An interrupted start
 resumes at the first unfinished tour. Completing it offers **Discover**, and
-skipping it ends the automatic welcome. Existing accounts and accounts whose
-first use cannot be verified see **Discover** once, including users who
-first accepted the terms while the switch was off. The profile menu always
+skipping it ends the automatic welcome. Activating the switch leaves existing
+accounts undisturbed. A newly published tour opens **Discover** once per
+account at the next page load if the tour is available to the user. The dialog
+lists every available Discover tour and keeps the checks on completed tours.
+The profile menu always
 offers both tabs in **Tutorial**. A manually selected tour waits for its page
 and tells the user where to go. The dimmed page ignores clicks. Progress is
 `users_preferences.completed_tours` (id -> version).
 Popover descriptions preserve paragraph breaks from translated text, including
 the numbered comparison in the document tour.
 
-Adding a tour: (1) a `TourDefinition` in `tours.ts` listed in `DISCOVER_TOURS`,
+Adding a tour: (1) a `TourDefinition` in `tours.ts` listed in `NEW_DISCOVER_TOURS`,
 kebab-case id; (2) `data-tour` anchors from `TOUR_ANCHORS` on the page;
-(3) FR/EN texts under `rework.onboarding.<id>`; bump `version` to re-offer a
-changed tour. `tours.test.ts` fails on a missing text or an anchor no UI code places. A tour sets its
+(3) FR/EN texts under `rework.onboarding.<id>`. The preference API supports up
+to 50 tours. Bumping `version` makes a changed tour playable as incomplete and
+keeps its existing announcement history. `tours.test.ts`
+fails on a missing text or an anchor no UI code places. A tour sets its
 `page` anchor (where it can start) and, when it needs a feature, `requiresFeature`
 (a capability id the personal space must offer - `usePersonalSpaceFeatures` reads
 its templates' granted capabilities and its wiki switch). Guided steps: `clickToContinue` / `typeToContinue` move on when the user acts (the

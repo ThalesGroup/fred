@@ -4,6 +4,7 @@ import { act, StrictMode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { CompletedTours } from "./tourProgress";
+import type { TourDefinition } from "./tours";
 
 const state = vi.hoisted(() => ({
   automatic: true,
@@ -12,6 +13,9 @@ const state = vi.hoisted(() => ({
   page: "/",
   available: true,
   completed: {} as CompletedTours,
+  newTours: [] as TourDefinition[],
+  features: new Set<string>(),
+  featuresLoaded: true,
   begin: vi.fn(),
   complete: vi.fn(),
   start: vi.fn(),
@@ -50,6 +54,13 @@ vi.mock("../../../app/userPreferences", () => ({
   },
 }));
 vi.mock("../announcements/patchNoteSettled", () => ({ usePatchNoteSettled: () => state.settled }));
+vi.mock("./usePersonalSpaceFeatures", () => ({
+  usePersonalSpaceFeatures: () => ({ features: state.features, loaded: state.featuresLoaded }),
+}));
+vi.mock("./tours", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./tours")>()),
+  NEW_DISCOVER_TOURS: state.newTours,
+}));
 vi.mock("../../../slices/controlPlane/controlPlaneOpenApi", () => ({
   useBeginOnboardingControlPlaneV1UsersMeOnboardingPostMutation: () => [state.begin],
   useCompleteOnboardingControlPlaneV1UsersMeOnboardingCompletePostMutation: () => [state.complete],
@@ -62,7 +73,7 @@ vi.mock("./runTour", () => ({
   showNotice: state.notice,
 }));
 
-import { CHAT_TOUR, REPLAY_HINT, WELCOME_TOUR } from "./tours";
+import { CHAT_TOUR, REPLAY_HINT, WELCOME_TOUR, WIKI_TOUR } from "./tours";
 import { restartTutorial } from "./tourProgress";
 import {
   clearTourRequest,
@@ -107,6 +118,9 @@ beforeEach(() => {
   state.page = "/";
   state.available = true;
   state.completed = {};
+  state.newTours.length = 0;
+  state.features = new Set();
+  state.featuresLoaded = true;
   state.begin.mockReturnValue(returnedOffer("none"));
   state.complete.mockReturnValue(returnedOffer("none"));
   host = document.createElement("div");
@@ -122,20 +136,39 @@ afterEach(() => {
 
 it("offers Discover once after the startup notes, without starting a tour", async () => {
   state.settled = false;
+  const newTour = { ...WIKI_TOUR, requiresFeature: undefined };
+  state.newTours.push(newTour);
   state.begin.mockReturnValue(returnedOffer("discover"));
   await render();
   expect(state.begin).not.toHaveBeenCalled();
 
   state.settled = true;
   await render();
-  expect(state.begin).toHaveBeenCalledExactlyOnceWith({ onboardingRequest: { automatic: true } });
+  expect(state.begin).toHaveBeenCalledExactlyOnceWith({
+    onboardingRequest: { automatic: true, discover_tour_ids: [newTour.id] },
+  });
   expect(dialog).toBe("discover");
   expect(state.start).not.toHaveBeenCalled();
 
   act(() => closeTutorialDialog());
+  state.features = new Set(["team_wiki"]);
   await render();
   expect(dialog).toBeNull();
   expect(state.begin).toHaveBeenCalledTimes(1);
+});
+
+it("claims only new tours that are available in the user's space", async () => {
+  state.newTours.push(WIKI_TOUR, { ...WIKI_TOUR, id: "another-new-tour", requiresFeature: undefined });
+  state.featuresLoaded = false;
+  await render();
+  expect(state.begin).not.toHaveBeenCalled();
+
+  state.featuresLoaded = true;
+  await render();
+  expect(state.begin).toHaveBeenCalledExactlyOnceWith({
+    onboardingRequest: { automatic: true, discover_tour_ids: ["another-new-tour"] },
+  });
+  expect(dialog).toBeNull();
 });
 
 it("does not claim again in an open tab and keeps manual tours available", async () => {
@@ -158,7 +191,6 @@ it("does not claim again in an open tab and keeps manual tours available", async
 it("records a visit without terms while startup notes are still pending", async () => {
   state.settled = false;
   state.hasTerms = false;
-  state.begin.mockReturnValueOnce(returnedOffer("none")).mockReturnValueOnce(returnedOffer("discover"));
   await render();
   expect(state.begin).toHaveBeenCalledExactlyOnceWith({ onboardingRequest: { automatic: false } });
   expect(dialog).toBeNull();
@@ -166,7 +198,7 @@ it("records a visit without terms while startup notes are still pending", async 
   state.settled = true;
   await render();
   expect(state.begin).toHaveBeenNthCalledWith(2, { onboardingRequest: { automatic: true } });
-  expect(dialog).toBe("discover");
+  expect(dialog).toBeNull();
 });
 
 it("keeps the Discover offer while the user is in the manual starter dialog", async () => {

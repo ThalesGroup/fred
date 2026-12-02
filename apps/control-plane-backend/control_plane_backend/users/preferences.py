@@ -14,29 +14,23 @@
 
 from __future__ import annotations
 
-import asyncio
-import logging
 import re
-from datetime import timezone
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fred_core import BaseUserStore, KeycloackDisabled
+from fred_core import BaseUserStore
 from fred_core.sql import make_session_factory, use_session
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
-from sqlalchemy import delete, or_, select, update
+from sqlalchemy import delete, exists, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
+from control_plane_backend.models.announcement_models import AnnouncementSeenRow
 from control_plane_backend.models.base import utcnow
-from control_plane_backend.models.platform_ui_settings_models import (
-    PLATFORM_UI_SETTINGS_SINGLETON_ID,
-    PlatformUiSettingsRow,
-)
+from control_plane_backend.models.session_metadata_models import SessionMetadataRow
 from control_plane_backend.models.users_preferences_models import UserPreferencesRow
 from control_plane_backend.platform_ui_settings.schemas import UiThemeId
-from control_plane_backend.users.dependencies import KeycloakAdminFactory
 
 ThemeMode = Literal["light", "dark", "system"]
 Language = Literal["en", "fr"]
@@ -44,7 +38,7 @@ TeamSortMode = Literal["recent", "alpha"]
 AgentSort = Literal["name", "created_at:desc", "updated_at:desc"]
 _TOUR_ID = re.compile(r"^[a-z][a-z0-9-]{0,39}$")
 MAX_COMPLETED_TOURS = 50
-logger = logging.getLogger(__name__)
+MAX_DISCOVER_ANNOUNCEMENTS = 50
 OnboardingOffer = Literal["starter", "discover", "none"]
 
 
@@ -52,6 +46,9 @@ class OnboardingRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     automatic: bool
+    discover_tour_ids: list[Annotated[str, Field(pattern=_TOUR_ID.pattern)]] = Field(
+        default_factory=list, max_length=MAX_DISCOVER_ANNOUNCEMENTS
+    )
 
 
 class OnboardingResponse(BaseModel):
@@ -209,6 +206,16 @@ class UserPreferencesStore:
         async with use_session(self._sessions, session) as active:
             if not await user_store.update_gcu_version(user_uuid, version, active):
                 return
+            # A sign-in before accepting terms also updates the identity's last-seen timestamp.
+            if await active.scalar(
+                select(
+                    or_(
+                        exists().where(SessionMetadataRow.user_id == user_id),
+                        exists().where(AnnouncementSeenRow.user_id == user_id),
+                    )
+                )
+            ):
+                return
             await active.execute(
                 self._insert_preferences(user_id)
                 .values(onboarding_state="starter")
@@ -219,72 +226,52 @@ class UserPreferencesStore:
                 )
             )
 
-    async def account_created_after_cutover(
-        self, user_id: str, admin_factory: KeycloakAdminFactory
-    ) -> bool:
-        async with use_session(self._sessions) as session:
-            cutover = await session.scalar(
-                select(PlatformUiSettingsRow.onboarding_cutover_at).where(
-                    PlatformUiSettingsRow.id == PLATFORM_UI_SETTINGS_SINGLETON_ID
-                )
-            )
-        if cutover is None:
-            return False
-        try:
-            admin = admin_factory()
-            if isinstance(admin, KeycloackDisabled):
-                return False
-            async with asyncio.timeout(2):
-                profile = await admin.a_get_user(user_id)
-            timestamp = profile.get("createdTimestamp")
-        except Exception as error:
-            logger.warning(
-                "Onboarding account age unavailable: %s", type(error).__name__
-            )
-            return False
-        if type(timestamp) is not int:
-            return False
-        if cutover.tzinfo is None:
-            cutover = cutover.replace(tzinfo=timezone.utc)
-        return timestamp >= cutover.timestamp() * 1_000
-
     async def begin_onboarding(
-        self, user_id: str, *, automatic: bool
+        self,
+        user_id: str,
+        *,
+        automatic: bool,
+        discover_tour_ids: list[str] | None = None,
     ) -> OnboardingOffer:
-        state_column = UserPreferencesRow.onboarding_state
-        current_state = select(state_column).where(
-            UserPreferencesRow.user_id == user_id
-        )
+        offered_ids = dict.fromkeys(discover_tour_ids or ()) if automatic else {}
         async with use_session(self._sessions) as session:
-            state = await session.scalar(current_state)
-            if state == "done" or (state is not None and not automatic):
-                return "none"
-            if state == "starter":
-                return "starter"
-
-            next_state = "done" if automatic else "seen"
-            eligible = state_column.is_(None)
-            changed = await session.scalar(
-                self._insert_preferences(user_id)
-                .values(onboarding_state=next_state)
-                .on_conflict_do_update(
-                    index_elements=["user_id"],
-                    set_={"onboarding_state": next_state},
-                    where=or_(eligible, state_column == "seen")
-                    if automatic
-                    else eligible,
+            current = (
+                await session.execute(
+                    select(
+                        UserPreferencesRow.onboarding_state,
+                        UserPreferencesRow.announced_discover_tours,
+                    ).where(UserPreferencesRow.user_id == user_id)
                 )
-                .returning(state_column)
-            )
+            ).one_or_none()
+            if current is not None and current.onboarding_state is not None:
+                announced = set(current.announced_discover_tours)
+                if len(announced) >= MAX_DISCOVER_ANNOUNCEMENTS or announced.issuperset(
+                    offered_ids
+                ):
+                    if automatic and current.onboarding_state == "starter":
+                        return "starter"
+                    return "none"
+
+            row = await self._lock_or_create_preferences(session, user_id)
+            if row.onboarding_state is None:
+                row.onboarding_state = "seen"
             if not automatic:
                 return "none"
-            if changed is not None:
+            announced = set(row.announced_discover_tours)
+            remaining = MAX_DISCOVER_ANNOUNCEMENTS - len(announced)
+            additions = [
+                tour_id for tour_id in offered_ids if tour_id not in announced
+            ][:remaining]
+            if additions:
+                row.announced_discover_tours = [
+                    *row.announced_discover_tours,
+                    *additions,
+                ]
+            if row.onboarding_state == "starter":
+                return "starter"
+            if any(tour_id not in row.completed_tours for tour_id in additions):
                 return "discover"
-            return (
-                "starter"
-                if await session.scalar(current_state) == "starter"
-                else "none"
-            )
+            return "none"
 
     async def complete_onboarding(
         self,

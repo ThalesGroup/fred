@@ -5257,7 +5257,7 @@
       },
       "tutorial": {
         "title": "Proposer automatiquement le tutoriel",
-        "hint": "Les changements s'appliquent à l'ouverture ou à l'actualisation de la page. Pour un nouvel utilisateur, le parcours de démarrage peut se lancer après sa première acceptation des CGU. Les autres utilisateurs voient Découvrir une seule fois. Tout le monde peut ouvrir Tutoriel depuis son profil."
+        "hint": "Les changements s'appliquent à l'ouverture ou à l'actualisation de la page. Pour un nouvel utilisateur, le parcours de démarrage peut se lancer après sa première acceptation des CGU. Pour les utilisateurs existants, Découvrir s'ouvre une seule fois lors de l'ajout de nouveaux parcours. Tout le monde peut ouvrir Tutoriel depuis son profil."
       }
     },
     "platformPrompt": {

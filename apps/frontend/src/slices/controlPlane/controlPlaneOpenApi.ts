@@ -5507,6 +5507,7 @@ export type OnboardingResponse = {
 };
 export type OnboardingRequest = {
   automatic: boolean;
+  discover_tour_ids?: string[];
 };
 export type CompleteOnboardingRequest = {
   skipped: boolean;

@@ -645,8 +645,7 @@ export const REPLAY_HINT: TourDefinition = {
 /** Played in order at first sign-in: a tour only starts once every tour before it is done. */
 export const STARTER_TOURS: readonly TourDefinition[] = [WELCOME_TOUR, CHAT_TOUR];
 
-/** Offered in the tutorial dialog only. Add a tour here to list it. */
-export const DISCOVER_TOURS: readonly TourDefinition[] = [
+const INITIAL_DISCOVER_TOURS: readonly TourDefinition[] = [
   ADVANCED_CHAT_TOUR,
   TEAM_TOUR,
   PERSONAL_SPACE_TOUR,
@@ -655,6 +654,17 @@ export const DISCOVER_TOURS: readonly TourDefinition[] = [
   PROMPTS_TOUR,
   WIKI_TOUR,
 ];
+
+/** Add subsequent tours here so existing accounts get a one-time Discover offer. */
+export const NEW_DISCOVER_TOURS: readonly TourDefinition[] = [];
+
+export const DISCOVER_TOURS: readonly TourDefinition[] = [...INITIAL_DISCOVER_TOURS, ...NEW_DISCOVER_TOURS];
+
+export function isOffered(tour: TourDefinition, features: ReadonlySet<string>, loaded: boolean): boolean {
+  if (!tour.requiresFeature) return true;
+  const required = Array.isArray(tour.requiresFeature) ? tour.requiresFeature : [tour.requiresFeature];
+  return loaded && required.every((feature) => features.has(feature));
+}
 
 export const LISTED_TOURS: readonly TourDefinition[] = [...STARTER_TOURS, ...DISCOVER_TOURS];
 

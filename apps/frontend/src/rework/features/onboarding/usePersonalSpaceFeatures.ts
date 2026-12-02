@@ -17,6 +17,7 @@ import { useFrontendBootstrap } from "../../../hooks/useFrontendBootstrap";
 import { useGetTeamAgentTemplatesControlPlaneV1TeamsTeamIdAgentTemplatesGetQuery } from "../../../slices/controlPlane/controlPlaneOpenApi";
 import { useWikiAvailabilityQuery } from "../../../slices/controlPlane/controlPlaneApiEnhancements";
 import { CAP_TEAM_WIKI } from "@components/pages/TeamAgentsPage/AgentFormModal/toolPacks";
+import { personalTeamId } from "@components/shared/utils/teamId";
 
 export interface PersonalSpaceFeatures {
   /** Capability ids an agent of the personal space can use, plus `team_wiki` when its wiki is on. */
@@ -31,8 +32,8 @@ export interface PersonalSpaceFeatures {
  * admin grants the space); the wiki has its own switch.
  */
 export function usePersonalSpaceFeatures(skip = false): PersonalSpaceFeatures {
-  const { activeTeam } = useFrontendBootstrap();
-  const teamId = activeTeam?.id ?? "";
+  const { bootstrap, isLoading } = useFrontendBootstrap();
+  const teamId = bootstrap ? personalTeamId(bootstrap.current_user.id) : "";
   const templates = useGetTeamAgentTemplatesControlPlaneV1TeamsTeamIdAgentTemplatesGetQuery(
     { teamId },
     { skip: skip || !teamId },
@@ -48,6 +49,6 @@ export function usePersonalSpaceFeatures(skip = false): PersonalSpaceFeatures {
     // A failed answer counts as an answer: the tours needing it stay hidden, the rest show.
     const settled = (query: { isLoading: boolean; isUninitialized: boolean }) =>
       !query.isLoading && !query.isUninitialized;
-    return { features, loaded: settled(templates) && settled(wiki) };
-  }, [templates, wiki]);
+    return { features, loaded: !isLoading && (!teamId || (settled(templates) && settled(wiki))) };
+  }, [isLoading, teamId, templates, wiki]);
 }

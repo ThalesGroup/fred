@@ -3,15 +3,13 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
-from control_plane_backend.models.platform_ui_settings_models import (
-    PlatformUiSettingsRow,
-)
+from control_plane_backend.models.announcement_models import AnnouncementSeenRow
+from control_plane_backend.models.session_metadata_models import SessionMetadataRow
 from control_plane_backend.users import api as users_api
 from control_plane_backend.users.preferences import (
     PatchUserPreferences,
@@ -31,21 +29,20 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("profile_created", "switch_at_acceptance", "previously_used", "offer"),
+    ("switch_at_acceptance", "prior_use", "offer"),
     [
-        ("2026-12-02", True, False, "starter"),
-        ("2026-11-30", True, False, "discover"),
-        (None, True, False, "discover"),
-        ("2026-12-02", True, True, "discover"),
-        ("2026-12-02", False, False, "discover"),
+        (True, None, "starter"),
+        (True, "visit", "none"),
+        (True, "conversation", "none"),
+        (True, "announcement", "none"),
+        (False, None, "none"),
     ],
 )
 async def test_standard_terms_onboarding(
     control_plane_sql_engine: AsyncEngine,
     monkeypatch: pytest.MonkeyPatch,
-    profile_created: str | None,
     switch_at_acceptance: bool,
-    previously_used: bool,
+    prior_use: str | None,
     offer: str,
 ) -> None:
     preferences = UserPreferencesStore(control_plane_sql_engine)
@@ -53,30 +50,29 @@ async def test_standard_terms_onboarding(
     user_id = uuid4()
     user = KeycloakUser(uid=str(user_id), username="alice", roles=[])
     await users.upsert_identity(user_id, user.username, None, None, None)
-    if previously_used:
+    if prior_use == "visit":
         assert await preferences.begin_onboarding(user.uid, automatic=False) == "none"
-    cutover = datetime(2026, 12, 1, tzinfo=timezone.utc)
-    async with use_session(make_session_factory(control_plane_sql_engine)) as session:
-        session.add(PlatformUiSettingsRow(onboarding_cutover_at=cutover))
-    timestamp = (
-        int(
-            datetime.fromisoformat(profile_created)
-            .replace(tzinfo=timezone.utc)
-            .timestamp()
-            * 1_000
-        )
-        if profile_created is not None
-        else None
-    )
-    profile = AsyncMock(return_value={"createdTimestamp": timestamp})
+    elif prior_use == "conversation":
+        async with use_session(
+            make_session_factory(control_plane_sql_engine)
+        ) as session:
+            session.add(
+                SessionMetadataRow(
+                    session_id="previous", team_id="demo", user_id=user.uid
+                )
+            )
+    elif prior_use == "announcement":
+        async with use_session(
+            make_session_factory(control_plane_sql_engine)
+        ) as session:
+            session.add(
+                AnnouncementSeenRow(user_id=user.uid, announcement_id="previous")
+            )
     config = SimpleNamespace(
         app=SimpleNamespace(gcu_version="v1"),
         security=SimpleNamespace(user=SimpleNamespace(enabled=True)),
     )
-    user_deps = SimpleNamespace(
-        configuration=config,
-        create_keycloak_admin_client=lambda: SimpleNamespace(a_get_user=profile),
-    )
+    user_deps = SimpleNamespace(configuration=config)
     monkeypatch.setattr(users_api, "join_default_teams_for_new_user", AsyncMock())
     app = FastAPI()
     app.include_router(users_api.router)
@@ -118,7 +114,6 @@ async def test_standard_terms_onboarding(
         assert (
             await client.post("/users/me/onboarding", json={"automatic": True})
         ).json() == {"offer": "none"}
-    assert profile.await_count == int(switch_at_acceptance)
 
 
 @pytest.mark.asyncio
@@ -127,15 +122,28 @@ async def test_onboarding_discover_and_skip_are_terminal_across_writers(
 ) -> None:
     first = UserPreferencesStore(control_plane_sql_engine)
     second = UserPreferencesStore(control_plane_sql_engine)
+    assert await first.begin_onboarding("existing", automatic=True) == "none"
+    await first.patch("existing", PatchUserPreferences(completed_tours={"wiki": 1}))
+    release = {"automatic": True, "discover_tour_ids": ["new-tour", "wiki"]}
     claims = await asyncio.gather(
-        first.begin_onboarding("existing", automatic=True),
-        second.begin_onboarding("existing", automatic=True),
+        first.begin_onboarding("existing", **release),
+        second.begin_onboarding("existing", **release),
     )
     assert sorted(claims) == ["discover", "none"]
+    assert (await first.get("existing")).completed_tours == {"wiki": 1}
+    await second.patch("existing", PatchUserPreferences(completed_tours={}))
+    assert await first.begin_onboarding("existing", **release) == "none"
+    assert (
+        await second.begin_onboarding(
+            "existing", automatic=True, discover_tour_ids=["new-tour", "another-tour"]
+        )
+        == "discover"
+    )
 
     users = PostgresUserStore(control_plane_sql_engine)
     newcomer = uuid4()
     await first.accept_new_account_gcu(str(newcomer), newcomer, "v1", users)
+    assert await first.begin_onboarding(str(newcomer), **release) == "starter"
     race = await asyncio.gather(
         first.complete_onboarding(
             str(newcomer), skipped=True, completed_tours={"welcome": 1}
@@ -145,7 +153,7 @@ async def test_onboarding_discover_and_skip_are_terminal_across_writers(
     assert race in (["none", "none"], ["none", "discover"])
     assert (await first.get(str(newcomer))).completed_tours == {"welcome": 1}
     assert await second.complete_onboarding(str(newcomer), skipped=False) == "none"
-    assert await first.begin_onboarding(str(newcomer), automatic=True) == "none"
+    assert await first.begin_onboarding(str(newcomer), **release) == "none"
 
 
 @pytest.mark.asyncio
@@ -173,8 +181,30 @@ async def test_manual_skip_preserves_discover_and_bounds_progress(
         == "none"
     )
     assert (await store.get("alice")).completed_tours == {**progress, "welcome": 3}
-    assert await store.begin_onboarding("alice", automatic=True) == "discover"
     assert await store.begin_onboarding("alice", automatic=True) == "none"
+
+
+@pytest.mark.asyncio
+async def test_completed_tour_and_disabled_offer_do_not_open_discover(
+    control_plane_sql_engine: AsyncEngine,
+) -> None:
+    store = UserPreferencesStore(control_plane_sql_engine)
+    await store.patch("alice", PatchUserPreferences(completed_tours={"wiki": 1}))
+    ids = ["wiki", "new-tour"]
+    assert (
+        await store.begin_onboarding("alice", automatic=False, discover_tour_ids=ids)
+        == "none"
+    )
+    assert (
+        await store.begin_onboarding(
+            "alice", automatic=True, discover_tour_ids=["wiki"]
+        )
+        == "none"
+    )
+    assert (
+        await store.begin_onboarding("alice", automatic=True, discover_tour_ids=ids)
+        == "discover"
+    )
 
 
 @pytest.mark.asyncio

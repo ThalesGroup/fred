@@ -35,6 +35,7 @@ describe("tutorial tours", () => {
   it("use unique ids the preference API accepts", () => {
     const ids = [...LISTED_TOURS, REPLAY_HINT].map((tour) => tour.id);
     expect(new Set(ids).size).toBe(ids.length);
+    expect(LISTED_TOURS.length).toBeLessThanOrEqual(50);
     for (const tour of [...LISTED_TOURS, REPLAY_HINT]) {
       expect(tour.id).toMatch(/^[a-z][a-z0-9-]{0,39}$/);
       expect(tour.version).toBeGreaterThanOrEqual(1);

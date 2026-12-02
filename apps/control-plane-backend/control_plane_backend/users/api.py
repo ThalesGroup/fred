@@ -557,6 +557,7 @@ async def begin_onboarding(
     offer = await store.begin_onboarding(
         user.uid,
         automatic=body.automatic,
+        discover_tour_ids=body.discover_tour_ids,
     )
     return OnboardingResponse(offer=offer)
 
@@ -659,9 +660,6 @@ async def validate_gcu(
                 and preferences is not None
                 and isinstance(user, KeycloakUser)
                 and deps.configuration.security.user.enabled
-                and await preferences.account_created_after_cutover(
-                    user.uid, deps.create_keycloak_admin_client
-                )
             ):
                 await preferences.accept_new_account_gcu(
                     user.uid, user_uuid, version, user_store

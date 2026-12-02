@@ -81,7 +81,6 @@ from control_plane_backend.platform_access.schemas import (
 from control_plane_backend.platform_access.t0 import run_t0
 from control_plane_backend.teams.schemas import UserTeamRelation
 from control_plane_backend.teams.service import _add_team_member_relation
-from control_plane_backend.users.dependencies import KeycloakAdminFactory
 from control_plane_backend.users.preferences import UserPreferencesStore
 from control_plane_backend.users.schemas import UserSummary
 
@@ -1304,7 +1303,6 @@ async def accept_cgu(
     current: str | None,
     *,
     onboarding_enabled: bool = False,
-    admin_factory: KeycloakAdminFactory | None = None,
 ) -> None:
     previous = await access.observe(user)
     await require_link_caller(access, user, token)
@@ -1313,8 +1311,6 @@ async def accept_cgu(
         onboarding_enabled
         and version == current
         and previous.gcuVersionAccepted is None
-        and admin_factory is not None
-        and await preferences.account_created_after_cutover(user.uid, admin_factory)
     )
     async with access.store.mutation() as session:
         await access.state(session)

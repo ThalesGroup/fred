@@ -20,20 +20,13 @@ import Icon from "@shared/atoms/Icon/Icon";
 import { useCurrentUserPreference } from "../../../app/userPreferences";
 import { isTourDone, restartTutorial, type CompletedTours } from "./tourProgress";
 import { usePersonalSpaceFeatures } from "./usePersonalSpaceFeatures";
-import { DISCOVER_TOURS, STARTER_TOURS, type TourDefinition, type TourGroup } from "./tours";
+import { DISCOVER_TOURS, STARTER_TOURS, isOffered, type TourGroup } from "./tours";
 import { closeTutorialDialog, openTutorialDialog, requestTour, useTutorialState } from "./tutorialStore";
 import styles from "./TutorialDialog.module.css";
 
 const TABS: readonly TourGroup[] = ["starter", "discover"];
 const TOURS_BY_TAB = { starter: STARTER_TOURS, discover: DISCOVER_TOURS };
 const NO_TOURS: CompletedTours = {};
-
-/** A tour needing a feature is listed once the personal space is known to offer it. */
-export const isOffered = (tour: TourDefinition, features: ReadonlySet<string>, loaded: boolean): boolean => {
-  if (!tour.requiresFeature) return true;
-  const required = Array.isArray(tour.requiresFeature) ? tour.requiresFeature : [tour.requiresFeature];
-  return loaded && required.every((feature) => features.has(feature));
-};
 
 /** The tutorial's table of contents: every tour, done or not, playable where the user is. */
 export function TutorialDialog({ site }: { site: string }) {

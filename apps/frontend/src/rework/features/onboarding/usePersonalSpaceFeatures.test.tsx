@@ -27,7 +27,11 @@ let wiki: Query<{ enabled: boolean }>;
 const queriedTeams: string[] = [];
 
 vi.mock("../../../hooks/useFrontendBootstrap", () => ({
-  useFrontendBootstrap: () => ({ activeTeam: { id: "personal-1" } }),
+  useFrontendBootstrap: () => ({
+    bootstrap: { current_user: { id: "1" } },
+    activeTeam: { id: "shared-team" },
+    isLoading: false,
+  }),
 }));
 vi.mock("../../../slices/controlPlane/controlPlaneOpenApi", () => ({
   useGetTeamAgentTemplatesControlPlaneV1TeamsTeamIdAgentTemplatesGetQuery: ({ teamId }: { teamId: string }) => {
