@@ -41,7 +41,7 @@ export interface TourStep {
   typeToContinue?: string;
   /** Resolved when reached, and skipped at once if its anchor is not there (no waiting). */
   lazy?: boolean;
-  /** Shown but not usable during the tour (a detour the user can take afterwards). */
+  /** Shown and scrollable, with clicks held back until after the tour. */
   lookOnly?: boolean;
   /** Moves on once the user closes the anchor by completing it (a form validated): no Next. */
   continueWhenGone?: boolean;
@@ -151,10 +151,11 @@ export const ADVANCED_CHAT_TOUR: TourDefinition = {
     },
     {
       key: "skill",
-      anchor: TOUR_ANCHORS.chatSkills,
+      anchor: TOUR_ANCHORS.chatCommandMenu,
       side: "right",
       lazy: true,
-      clickToContinue: true,
+      onlyWhenShown: TOUR_ANCHORS.chatSkills,
+      continueWhenGone: true,
       keepFocus: true,
     },
     { key: "send", anchor: TOUR_ANCHORS.chatComposer, side: "top", keepFocus: true },
@@ -493,7 +494,13 @@ export const RAG_TOUR: TourDefinition = {
     { key: "processing" },
     { key: "goAgents", anchor: TOUR_ANCHORS.navAgents, side: "right", waitFor: true, clickToContinue: true },
     ...agentCreationSteps("rag", { withAssistant: false }),
-    { key: "openAgent", anchor: TOUR_ANCHORS.agentList, side: "top", waitFor: true, clickToContinue: true },
+    {
+      key: "openAgent",
+      anchor: TOUR_ANCHORS.agentList,
+      side: "top",
+      waitFor: true,
+      continueWhenShown: TOUR_ANCHORS.chatComposer,
+    },
     {
       key: "ask",
       anchor: TOUR_ANCHORS.chatComposer,

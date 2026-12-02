@@ -6251,7 +6251,7 @@
         },
         "skill": {
           "title": "Use a skill",
-          "body": "A skill is a ready-made procedure the platform gives the agent: write meeting minutes, analyze a document... Click a skill to insert it into your message."
+          "body": "A skill gives the agent a procedure to follow, for example to write meeting minutes or analyze a document. Scroll to Platform skills, then choose one to insert it into your message."
         },
         "send": {
           "title": "Send",
@@ -6560,7 +6560,7 @@
         },
         "openFolder": {
           "title": "Open the folder",
-          "body": "Double-click the Tutorial folder to open it: the tour goes on as soon as it is open."
+          "body": "Scroll through the folders or use search to find Tutorial, then double-click it to continue."
         },
         "upload": {
           "title": "Upload a document",
@@ -6618,7 +6618,7 @@
         },
         "openAgent": {
           "title": "Open your agent",
-          "body": "Click your new agent's card to talk to it."
+          "body": "Scroll through the list if needed, then click Chat on the card you just created."
         },
         "ask": {
           "title": "Ask your question",

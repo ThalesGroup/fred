@@ -6251,7 +6251,7 @@
         },
         "skill": {
           "title": "Utiliser un skill",
-          "body": "Un skill est une marche à suivre toute prête que la plateforme donne à l'agent : rédiger un compte rendu, analyser un document... Cliquez sur un skill pour l'insérer dans votre message."
+          "body": "Un skill donne à l'agent une marche à suivre, par exemple pour rédiger un compte rendu ou analyser un document. Faites défiler la liste jusqu'à Skills plateforme, puis choisissez un skill pour l'insérer dans votre message."
         },
         "send": {
           "title": "Envoyer",
@@ -6560,7 +6560,7 @@
         },
         "openFolder": {
           "title": "Ouvrir le dossier",
-          "body": "Double-cliquez sur le dossier Tutorial pour l'ouvrir : la visite continue dès qu'il est ouvert."
+          "body": "Faites défiler les dossiers ou utilisez la recherche pour trouver Tutorial, puis double-cliquez dessus pour continuer."
         },
         "upload": {
           "title": "Importer un document",
@@ -6618,7 +6618,7 @@
         },
         "openAgent": {
           "title": "Ouvrir votre agent",
-          "body": "Cliquez sur la carte de votre nouvel agent pour lui parler."
+          "body": "Faites défiler la liste si besoin, puis cliquez sur Discuter sur la carte que vous venez de créer."
         },
         "ask": {
           "title": "Posez votre question",

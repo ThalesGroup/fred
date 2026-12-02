@@ -21,6 +21,7 @@ import { ApplicationContext } from "../../../app/ApplicationContextProvider";
 import { uiThemeSiteName } from "../../../app/uiThemes";
 import { usePatchNoteSettled } from "../announcements/patchNoteSettled";
 import { isTourAvailable, isTourRunning, showNotice, startTour, stopTour, type TourTextOptions } from "./runTour";
+import type { TourSuggestionsContent } from "./TourSuggestions";
 import { markTourDone, nextTutorialTour, skipTutorial, type CompletedTours } from "./tourProgress";
 import { CHAT_TOUR, REPLAY_HINT, findTour } from "./tours";
 import { clearTourRequest, openTutorialDialog, useTutorialState } from "./tutorialStore";
@@ -53,7 +54,7 @@ export function useTourTexts(): TourTextOptions {
  * The one place tours start: the tour picked in the tutorial dialog, else the next
  * unfinished starter tour once its page is on screen (after the startup patch notes).
  */
-export function useTutorialRunner(): void {
+export function useTutorialRunner(onSuggestionsChange: (content: TourSuggestionsContent | null) => void): void {
   const texts = useTourTexts();
   const { pathname } = useLocation();
   const { requestedTourId, requestCount } = useTutorialState();
@@ -86,6 +87,7 @@ export function useTutorialRunner(): void {
       if (!ready) return;
       startTour(tour, {
         ...texts,
+        onSuggestionsChange,
         onFinish: (done) => {
           if (requested) clearTourRequest();
           if (done) {
@@ -102,7 +104,7 @@ export function useTutorialRunner(): void {
       });
     }, POLL_MS);
     return () => window.clearInterval(timer);
-  }, [tour, requested, requestCount, pathname, texts]);
+  }, [tour, requested, requestCount, pathname, texts, onSuggestionsChange]);
 
   // Leaving the page ends a tour bound to it; a tour that guides across pages goes on.
   useEffect(() => {

@@ -81,8 +81,8 @@ changed tour. `tours.test.ts` fails on a missing text or an anchor no UI code pl
 (a capability id the personal space must offer - `usePersonalSpaceFeatures` reads
 its templates' granted capabilities and its wiki switch). Guided steps: `clickToContinue` / `typeToContinue` move on when the user acts (the
 popover then offers only the close cross); `waitFor` waits for what that action
-opens, `lazy` is skipped at once when absent, `lookOnly` highlights a control
-without letting the user use it during the tour. A clicked target that disappears, or a
+opens, `lazy` is skipped at once when absent, and `lookOnly` highlights content
+that can be scrolled while clicks are blocked. A clicked target that disappears, or a
 waited one that never comes, moves the tour on. `when` drops steps from the page the
 tour starts on, `spansPages` keeps a cross-page path alive, `keepFocus` leaves the focus
 in the composer (a typed `/` keeps its menu open, nothing scrolls), `suggestions` adds copyable values (`<step>.suggest.<field>.{label,value}`). `download`
@@ -110,8 +110,13 @@ and are only counted if present at start. While a tour is on screen
 in the `/` menu - except on a step with `allowSend` (the RAG question), which then
 advances when the sent user message appears. Next can also advance that step
 after sending; a separate waiting step resumes on the complete answer
-(`chat-answer`) and walks through it. Copyable suggestions use the shared
-frontend clipboard helper.
+(`chat-answer`) and walks through it. The agent list stays scrollable while the
+tour waits for the conversation to open, and creating an agent during this tour
+clears the agent filter. In Resources, the folder step keeps the explorer
+scroll areas and search available. The command list stays scrollable while the
+tutorial points out the platform skills. Long popover descriptions and the commitments
+form can also scroll. Copyable suggestions use the same icon button,
+checkmark and clipboard helper as chat, so confirmation leaves their size fixed.
 
 ### Router error page
 

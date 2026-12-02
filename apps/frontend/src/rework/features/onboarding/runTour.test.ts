@@ -16,6 +16,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
+import { TourSuggestions, type TourSuggestionsContent } from "./TourSuggestions";
 import {
   buildTourSteps,
   explanationOnScreen,
@@ -82,22 +83,6 @@ describe("buildTourSteps", () => {
     expect(steps[0].popover?.title).toBe("rework.onboarding.demo.intro.title&#60;&#60;b&#62;Acme&#60;/b&#62;&#62;");
     expect(steps[0].popover?.description).toContain('href="/app/help/en/getting-started/first-steps"');
     expect(steps[0].popover?.description).toContain("rework.onboarding.learnMore");
-  });
-
-  it("copies suggested values through the shared clipboard helper", async () => {
-    writeRichClipboard.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
-    const [step] = buildTourSteps({ id: "form", version: 1, steps: [{ key: "name", suggestions: ["name"] }] }, { t });
-    const description = document.createElement("div");
-    description.innerHTML = step.popover?.description ?? "";
-    step.popover?.onPopoverRender?.({ description } as never, {} as never);
-    const copy = description.querySelector<HTMLButtonElement>("[data-copy-index]")!;
-
-    copy.click();
-    await vi.waitFor(() => expect(copy.textContent).toBe("rework.onboarding.copied"));
-    expect(writeRichClipboard).toHaveBeenCalledWith("", "rework.onboarding.form.name.suggest.name.value");
-
-    copy.click();
-    await vi.waitFor(() => expect(copy.textContent).toBe("rework.onboarding.copyFailed"));
   });
 });
 
@@ -181,8 +166,7 @@ describe("guided steps", () => {
     };
     const [name, type, submit, optional, look, end] = buildTourSteps(form, { t });
 
-    expect(name.popover?.description).toContain("rework.onboarding.form.name.suggest.name.value");
-    expect(name.popover?.description).toContain('data-copy-index="0"');
+    expect(name.popover?.description).toContain("data-tour-suggestions");
     expect(type.popover?.showButtons).toEqual(["close"]);
     expect(type.advanceOn).toMatchObject({ event: "input" });
     // Typing "/" opens a menu that closes if the popover takes the focus.
@@ -192,7 +176,7 @@ describe("guided steps", () => {
     expect(submit.popover?.showButtons).toEqual(["close"]);
     expect(submit.advanceOn).toBe("click");
     expect(optional.skipMissingElement).toBe(true);
-    expect(look.disableActiveInteraction).toBe(true);
+    expect(look.disableActiveInteraction).toBe("clicks");
     expect(submit.disableActiveInteraction).toBeUndefined();
     // Only the real last step reads "Done": driver.js would guess it from targets not on screen yet.
     expect(name.popover?.doneBtnText).toBe("rework.onboarding.next");
@@ -494,6 +478,37 @@ describe("action steps", () => {
 });
 
 describe("startTour", () => {
+  it("renders the shared copy action and only shows the checkmark when copying succeeds", async () => {
+    writeRichClipboard.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    const root = createRoot(document.createElement("div"));
+    const form: TourDefinition = { id: "form", version: 1, steps: [{ key: "name", suggestions: ["name"] }] };
+    const showSuggestions = (content: TourSuggestionsContent | null) =>
+      root.render(content && createElement(TourSuggestions, { content, t }));
+
+    try {
+      act(() => {
+        startTour(form, { t, onSuggestionsChange: showSuggestions, onFinish: vi.fn() });
+      });
+      const selector = 'button[aria-label="rework.onboarding.copy"]';
+      await vi.waitFor(() => expect(document.querySelector(selector)).not.toBeNull());
+      const copy = document.querySelector<HTMLButtonElement>(selector)!;
+
+      await act(async () => copy.click());
+      expect(copy.getAttribute("aria-label")).toBe("rework.onboarding.copyFailed");
+      expect(copy.textContent).toBe("error");
+
+      await act(async () => copy.click());
+      expect(document.querySelector('button[aria-label="rework.onboarding.copied"]')).toBe(copy);
+      expect(copy.textContent).toBe("check");
+      expect(writeRichClipboard).toHaveBeenLastCalledWith("", "rework.onboarding.form.name.suggest.name.value");
+    } finally {
+      act(() => {
+        stopTour("form");
+        root.unmount();
+      });
+    }
+  });
+
   it("does not start when no step can be shown", () => {
     const onlyAnchored: TourDefinition = { ...tour, steps: tour.steps.slice(1) };
     const onFinish = vi.fn();

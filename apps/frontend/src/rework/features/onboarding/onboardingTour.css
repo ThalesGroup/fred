@@ -34,8 +34,15 @@
 }
 
 .fred-tour .driver-popover-description {
+  max-height: 65dvh;
+  overflow-y: auto;
   font: var(--font-body-medium);
   white-space: pre-line;
+}
+
+/* Commitments highlights the whole card so its Create action stays available. */
+.driver-active-element-parent-no-scroll:has(> [data-tour="agent-modal"].driver-active-element) {
+  overflow-y: auto !important;
 }
 
 .fred-tour .fred-tour-help {
@@ -106,6 +113,7 @@
 .fred-tour .fred-tour-suggestion {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
   gap: var(--spacing-3xs) var(--spacing-xs);
   border: 1px solid var(--outline-muted);
   border-radius: var(--radius-m);
@@ -124,22 +132,6 @@
   overflow-y: auto;
   font: var(--font-body-medium);
   white-space: pre-wrap;
-}
-
-.fred-tour .fred-tour-copy {
-  align-self: start;
-  cursor: pointer;
-  border: 1px solid var(--primary);
-  border-radius: var(--radius-m);
-  background: transparent;
-  padding: var(--spacing-3xs) var(--spacing-xs);
-  color: var(--primary);
-  font: var(--font-label-large);
-}
-
-.fred-tour .fred-tour-copy:focus-visible {
-  outline: 2px solid var(--primary);
-  outline-offset: 2px;
 }
 
 .fred-tour .fred-tour-download {

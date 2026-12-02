@@ -12,12 +12,20 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { useState } from "react";
+import { TourSuggestions, type TourSuggestionsContent } from "./TourSuggestions";
 import { TutorialDialog } from "./TutorialDialog";
 import { useTourTexts, useTutorialRunner } from "./useTutorialRunner";
 
 /** Mounted once in the app shell: runs the tours and owns the tutorial dialog. Pages only carry anchors. */
 export default function TutorialHost() {
-  useTutorialRunner();
-  const { values } = useTourTexts();
-  return <TutorialDialog site={values?.site ?? ""} />;
+  const [suggestions, setSuggestions] = useState<TourSuggestionsContent | null>(null);
+  useTutorialRunner(setSuggestions);
+  const { t, values } = useTourTexts();
+  return (
+    <>
+      <TutorialDialog site={values?.site ?? ""} />
+      {suggestions && <TourSuggestions content={suggestions} t={t} />}
+    </>
+  );
 }

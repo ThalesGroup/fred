@@ -25,9 +25,9 @@ import {
 } from "driver.js";
 import "driver.js/dist/driver.css";
 import "./onboardingTour.css";
-import { writeRichClipboard } from "@rework/utils/clipboardUtils";
 import { tourAnchorSelector, type TourAnchor } from "./tourAnchors";
 import type { TourDefinition, TourStep } from "./tours";
+import type { TourSuggestionsContent } from "./TourSuggestions";
 
 export type Translate = (key: string, options?: Record<string, string>) => string;
 
@@ -93,37 +93,6 @@ export function isTourAvailable(tour: TourDefinition, root: ParentNode = documen
   return !tour.page || findAnchor(tour.page, root) !== undefined;
 }
 
-interface Suggestion {
-  label: string;
-  value: string;
-}
-
-// Values the user can copy into the form the step points at (a ready-made example).
-function suggestionsHtml(suggestions: Suggestion[], copyLabel: string): string {
-  if (suggestions.length === 0) return "";
-  const rows = suggestions.map(
-    ({ label, value }, index) =>
-      `<div class="fred-tour-suggestion"><span class="fred-tour-suggestion-label">${escapeHtml(label)}</span>` +
-      `<span class="fred-tour-suggestion-value">${escapeHtml(value)}</span>` +
-      `<button type="button" class="fred-tour-copy" data-copy-index="${index}">${escapeHtml(copyLabel)}</button></div>`,
-  );
-  return `<div class="fred-tour-suggestions">${rows.join("")}</div>`;
-}
-
-function wireCopyButtons(dom: PopoverDOM, suggestions: Suggestion[], copied: string, failed: string): void {
-  dom.description.querySelectorAll<HTMLButtonElement>("[data-copy-index]").forEach((button) => {
-    const original = button.textContent ?? "";
-    button.addEventListener("click", () => {
-      const value = suggestions[Number(button.dataset.copyIndex)]?.value ?? "";
-      const done = (label: string) => {
-        button.textContent = label;
-        window.setTimeout(() => (button.textContent = original), 1500);
-      };
-      void writeRichClipboard("", value).then((success) => done(success ? copied : failed));
-    });
-  });
-}
-
 // How long a step waits for what the user's action opens (a dialog, its next screen).
 const WAIT_FOR_ELEMENT_MS = 10_000;
 
@@ -143,6 +112,7 @@ interface StepData {
   allowSend?: boolean;
   /** The step waits for the user to act (click, type, open something). */
   action: boolean;
+  suggestions: TourSuggestionsContent["items"];
 }
 
 /**
@@ -332,10 +302,11 @@ export function buildTourSteps(
       description += `<a class="fred-tour-help" href="${href}" target="_blank">${escapeHtml(t("rework.onboarding.learnMore"))}</a>`;
     }
     const suggestions = (step.suggestions ?? []).map((field) => ({
+      field,
       label: t(`${base}.suggest.${field}.label`, values),
       value: t(`${base}.suggest.${field}.value`, values),
     }));
-    description += suggestionsHtml(suggestions, t("rework.onboarding.copy"));
+    if (suggestions.length) description += "<div data-tour-suggestions></div>";
     if (step.download) {
       const href = escapeHtml(tutorialAssetHref(step.download));
       description += `<a class="fred-tour-download" href="${href}" download>${escapeHtml(t("rework.onboarding.download"))}</a>`;
@@ -385,12 +356,6 @@ export function buildTourSteps(
             : step.waitFor
               ? { showButtons: ["next" as const, "close" as const] }
               : {}),
-      ...(suggestions.length > 0
-        ? {
-            onPopoverRender: (dom: PopoverDOM) =>
-              wireCopyButtons(dom, suggestions, t("rework.onboarding.copied"), t("rework.onboarding.copyFailed")),
-          }
-        : {}),
     };
     // A waiting target that never shows up is skipped once the wait is over; a clicked
     // target that goes away (dialog closed by Enter, page changed) means the action
@@ -409,7 +374,7 @@ export function buildTourSteps(
         ...(step.waitFor ? { waitForElement: WAIT_FOR_ELEMENT_MS } : {}),
         ...(lazy ? { skipMissingElement: true } : {}),
         advanceOn: advanceOn(step),
-        ...(step.lookOnly ? { disableActiveInteraction: true } : {}),
+        ...(step.lookOnly ? { disableActiveInteraction: "clicks" as const } : {}),
         // The composer is always on screen: scrolling to it would only shift the chat.
         ...(step.keepFocus ? { focus: "none" as const, scrollIntoView: false } : {}),
         onElementMissing,
@@ -421,6 +386,7 @@ export function buildTourSteps(
           action: waitsForUser,
           watched: watchedAnchor,
           allowSend: step.allowSend,
+          suggestions,
         } satisfies StepData,
       },
     ];
@@ -465,12 +431,15 @@ export function buildTourSteps(
  */
 export function startTour(
   tour: TourDefinition,
-  options: TourTextOptions & { onFinish: (completed: boolean) => void },
+  options: TourTextOptions & {
+    onFinish: (completed: boolean) => void;
+    onSuggestionsChange?: (content: TourSuggestionsContent | null) => void;
+  },
 ): boolean {
   const steps = buildTourSteps(tour, options);
   if (steps.length === 0) return false;
   active?.driver.destroy();
-  const { t } = options;
+  const { t, onSuggestionsChange } = options;
   const instance = driver({
     steps,
     showProgress: steps.length > 1,
@@ -486,10 +455,28 @@ export function startTour(
     stagePadding: 6,
     stageRadius: 8,
     overlayClickBehavior: "none",
+    onPopoverRender: ({ description, wrapper }: PopoverDOM, { index }) => {
+      const step = index === undefined ? undefined : steps[index];
+      const items = (step?.data as StepData | undefined)?.suggestions;
+      const target = description.querySelector<HTMLElement>("[data-tour-suggestions]");
+      onSuggestionsChange?.(
+        items?.length && target
+          ? {
+              target,
+              tooltipRoot: wrapper,
+              items,
+              refresh: instance.refresh,
+            }
+          : null,
+      );
+    },
     onHighlightStarted: (_element, step) =>
       setSendAllowed(Boolean((step.data as Partial<StepData> | undefined)?.allowSend)),
     onDestroyed: (_element, _step, { reason }) => {
-      if (active?.driver === instance) setActive(null);
+      if (active?.driver === instance) {
+        setActive(null);
+        onSuggestionsChange?.(null);
+      }
       if (reason !== "api" && reason !== "replaced") options.onFinish(reason === "done");
     },
   });

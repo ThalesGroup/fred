@@ -376,6 +376,7 @@ export default function TeamAgentsPage() {
         await createManagedInstance({ teamId, createAgentInstanceRequest: request }).unwrap();
       }
       showSuccess({ summary: t("rework.agentCard.createSuccess", { agent: agentsNicknameSingular }) });
+      if (isTourRunning(RAG_TOUR.id)) setSearch("");
       setIsEnrollOpen(false);
       await refetchInstances();
     } catch (error: unknown) {
@@ -680,8 +681,8 @@ export default function TeamAgentsPage() {
       ) : showNoSearchMatch ? (
         <div className={styles.emptySearch}>{t("rework.teams.agents.emptySearch")}</div>
       ) : (
-        <div className={styles.agentListScroll}>
-          <div className={styles.agentList} data-tour={TOUR_ANCHORS.agentList}>
+        <div className={styles.agentListScroll} data-tour={TOUR_ANCHORS.agentList}>
+          <div className={styles.agentList}>
             {searchedInstances.map((instance) => {
               const template = availableTemplates.find((tpl) => tpl.template_id === instance.template_id);
               return (
