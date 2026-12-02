@@ -91,5 +91,6 @@
 }
 
 :global([data-theme="dark"]) .citationFavicon {
-  background: var(--outline-variant);
+  --on-surface-retreat: var(--surface-container-lowest);
+  background: var(--outline);
 }

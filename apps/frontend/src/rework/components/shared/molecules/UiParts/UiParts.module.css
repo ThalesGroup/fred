@@ -119,5 +119,6 @@
 }
 
 :global([data-theme="dark"]) .favicon {
-  background: var(--outline-variant);
+  --on-surface-retreat: var(--surface-container-lowest);
+  background: var(--outline);
 }
