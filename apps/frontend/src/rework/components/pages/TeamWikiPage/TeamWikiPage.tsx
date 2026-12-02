@@ -59,6 +59,8 @@ import { WikiRevisions } from "./WikiRevisions";
 import { WikiTree } from "./WikiTree";
 import styles from "./TeamWikiPage.module.css";
 import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
+import { WIKI_TOUR } from "@rework/features/onboarding/tours";
+import { cancelRequestedTour } from "@rework/features/onboarding/tutorialStore";
 
 export { conflictFrom, isWikiConflictResponse } from "@rework/features/teamWiki/wikiErrors";
 
@@ -458,7 +460,10 @@ export default function TeamWikiPage() {
               conflict={conflict}
               hint={isRules && !editingTarget.revisionId ? t("rework.wiki.rules.templateHint") : undefined}
               onSave={handleSave}
-              onCancel={leaveEditor}
+              onCancel={() => {
+                cancelRequestedTour(WIKI_TOUR.id);
+                leaveEditor();
+              }}
               onTakeTheirs={(current) => {
                 // Remount on the server's text: MDXEditor reads `markdown` only at
                 // mount, so changing the prop alone would leave the user's own text
@@ -539,7 +544,10 @@ export default function TeamWikiPage() {
           tourAnchor={TOUR_ANCHORS.wikiNewPageDialog}
           confirmDisabled={!newTitle.trim() || creatingPage}
           onConfirm={() => void handleCreate()}
-          onCancel={closeCreate}
+          onCancel={() => {
+            cancelRequestedTour(WIKI_TOUR.id);
+            closeCreate();
+          }}
         >
           <TextInput
             label={t("rework.wiki.newPageDialog.label")}

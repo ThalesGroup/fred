@@ -6420,7 +6420,7 @@
         },
         "intro": {
           "title": "Prompts and skills: what are they?",
-          "body": "A prompt is a ready-made request you save to reuse: \"Proofread this text\", \"Summarize in 5 points\"... With a command, you start it by typing / in a conversation. A skill is a procedure the platform gives some agents. Let's create your first prompt."
+          "body": "A prompt is a ready-made request you save to reuse: \"Proofread this text\", \"Summarize in 5 points\"... With a command, you start it by typing / in a conversation. A skill is a procedure the platform gives some agents. Before starting, make sure you can open a conversation from your personal space. Then create your first prompt."
         },
         "goHome": {
           "title": "Head home",
@@ -6448,7 +6448,7 @@
         },
         "selectPrompt": {
           "title": "Select your proofreading prompt",
-          "body": "Choose the highlighted command in the / menu. It is the prompt you just saved. You can also click Next to see the example text."
+          "body": "Choose a prompt from the / menu. Use the highlighted command to try the prompt you just saved. You can also click Next to see the example text."
         },
         "sendExample": {
           "title": "Send a text to proofread",

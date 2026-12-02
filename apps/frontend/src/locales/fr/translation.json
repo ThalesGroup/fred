@@ -6420,7 +6420,7 @@
         },
         "intro": {
           "title": "Prompts et skills : de quoi parle-t-on ?",
-          "body": "Un prompt est une demande toute prête que vous enregistrez pour la réutiliser : \"Relis ce texte et corrige les fautes\", \"Résume en 5 points\"... Avec une commande, vous le lancez en tapant / dans une conversation. Un skill, lui, est une marche à suivre fournie par la plateforme à certains agents. Créons votre premier prompt."
+          "body": "Un prompt est une demande toute prête que vous enregistrez pour la réutiliser : \"Relis ce texte et corrige les fautes\", \"Résume en 5 points\"... Avec une commande, vous le lancez en tapant / dans une conversation. Un skill, lui, est une marche à suivre fournie par la plateforme à certains agents. Avant de commencer, vérifiez que vous pouvez lancer une conversation depuis votre espace personnel. Créez ensuite votre premier prompt."
         },
         "goHome": {
           "title": "Direction l'accueil",
@@ -6448,7 +6448,7 @@
         },
         "selectPrompt": {
           "title": "Sélectionnez votre prompt de relecture",
-          "body": "Choisissez la commande mise en surbrillance dans le menu /. Elle correspond au prompt que vous venez d'enregistrer. Vous pouvez aussi cliquer sur Suivant pour afficher le texte d'exemple."
+          "body": "Choisissez un prompt dans le menu /. Utilisez la commande mise en surbrillance pour essayer le prompt que vous venez d'enregistrer. Vous pouvez aussi cliquer sur Suivant pour afficher le texte d'exemple."
         },
         "sendExample": {
           "title": "Envoyez un texte à relire",

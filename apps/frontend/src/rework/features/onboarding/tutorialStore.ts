@@ -14,6 +14,7 @@
 
 import { useSyncExternalStore } from "react";
 import type { TourGroup } from "./tours";
+import { isTourRunning, stopTour } from "./runTour";
 
 // What the profile menu, the dialog and the tour runner share: one dialog, one requested tour.
 interface TutorialState {
@@ -38,6 +39,12 @@ export const closeTutorialDialog = (): void => update({ dialogTab: null });
 export const requestTour = (tourId: string): void =>
   update({ dialogTab: null, requestedTourId: tourId, requestCount: state.requestCount + 1 });
 export const clearTourRequest = (): void => update({ requestedTourId: null });
+
+export function cancelRequestedTour(tourId: string): void {
+  if (!isTourRunning(tourId)) return;
+  stopTour(tourId);
+  clearTourRequest();
+}
 
 export function useTutorialState(): TutorialState {
   return useSyncExternalStore(

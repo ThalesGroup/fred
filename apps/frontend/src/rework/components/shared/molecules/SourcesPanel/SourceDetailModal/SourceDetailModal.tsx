@@ -49,8 +49,8 @@ export function SourceDetailModal({ source, index, onClose }: SourceDetailModalP
       e.preventDefault();
       onClose();
     };
-    window.addEventListener("keydown", handler);
-    return () => window.removeEventListener("keydown", handler);
+    document.addEventListener("keydown", handler);
+    return () => document.removeEventListener("keydown", handler);
   }, [onClose]);
 
   return (

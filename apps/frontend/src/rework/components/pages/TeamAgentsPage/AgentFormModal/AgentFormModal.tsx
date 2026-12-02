@@ -48,7 +48,7 @@ import { isAgentNameTaken } from "../agentNames.ts";
 import type { StagedAssetFile } from "../../../../features/capabilities/types.ts";
 import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
 import { useTourIsRunning } from "@rework/features/onboarding/runTour";
-import { RAG_TOUR } from "@rework/features/onboarding/tours";
+import { CREATE_AGENT_TOUR, RAG_TOUR } from "@rework/features/onboarding/tours";
 
 export type AgentFormPayload = {
   templateId: string;
@@ -291,6 +291,7 @@ export default function AgentFormModal({
   const { t, i18n } = useTranslation();
   const { agentsNicknameSingular } = useFrontendProperties();
   const isRagTour = useTourIsRunning(RAG_TOUR.id);
+  const isAgentCreationTour = useTourIsRunning(CREATE_AGENT_TOUR.id);
   const isRagCreation = mode === "create" && isRagTour;
   const templateChoices = useMemo(
     () =>
@@ -582,7 +583,7 @@ export default function AgentFormModal({
       className={styles.assistantButton}
       onClick={() => setAssistantOpen(true)}
       data-tour={TOUR_ANCHORS.agentAssistant}
-      disabled={!assistantReady || isSubmitting}
+      disabled={!assistantReady || isSubmitting || isRagCreation || isAgentCreationTour}
     >
       {t("rework.teams.formAgent.creationAssistant.open")}
     </Button>

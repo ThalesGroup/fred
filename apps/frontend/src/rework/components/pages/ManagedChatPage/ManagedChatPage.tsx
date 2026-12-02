@@ -45,7 +45,7 @@ import { MAX_TURN_PROMPTS, usablePromptList } from "@rework/utils/skillInvocatio
 import { isAgentTodoSnapshotSettled, latestAgentTodoSnapshot, presentAgentTodos } from "../../../utils/agentTodo";
 import { ComposerActionsMenu } from "@shared/molecules/ComposerActionsMenu/ComposerActionsMenu";
 import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
-import { isTourDemoPrompt, useTourBlocksSend, useTourLayoutRefresh } from "@rework/features/onboarding/runTour";
+import { useTourBlocksSend, useTourLayoutRefresh } from "@rework/features/onboarding/runTour";
 import { UploadWarningAckDialog } from "@shared/molecules/UploadWarningAckDialog/UploadWarningAckDialog";
 import { CapabilitySidePanelHost } from "../../../features/capabilities/CapabilitySidePanelHost";
 import { rememberPanelClosed, rememberPanelOpen } from "../../../features/capabilities/capabilityPanelMemory";
@@ -768,9 +768,8 @@ export default function ManagedChatPage() {
   // A guided tour shows the composer; sending from it would start a turn mid-tour,
   // unless the tour's step asks for exactly that.
   const selectedPrompt = commands.selectedPrompts[commands.selectedPrompts.length - 1];
-  const demoPrompt = selectedPrompt && isTourDemoPrompt(selectedPrompt.promptId) ? selectedPrompt : undefined;
-  const selectedPromptAnchor = demoPrompt ? TOUR_ANCHORS.chatSelectedPrompt : undefined;
-  const demoPromptReady = !!demoPrompt && commands.composerValue.slice(demoPrompt.to).trim().length > 0;
+  const selectedPromptAnchor = selectedPrompt ? TOUR_ANCHORS.chatSelectedPrompt : undefined;
+  const demoPromptReady = !!selectedPrompt && commands.composerValue.slice(selectedPrompt.to).trim().length > 0;
   const tourBlocksSend = useTourBlocksSend(demoPromptReady);
   const composer = (
     <RichInputField

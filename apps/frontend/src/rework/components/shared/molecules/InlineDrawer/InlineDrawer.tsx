@@ -186,8 +186,8 @@ export function InlineDrawer({
       e.preventDefault();
       handleClose();
     };
-    window.addEventListener("keydown", handleKey);
-    return () => window.removeEventListener("keydown", handleKey);
+    document.addEventListener("keydown", handleKey);
+    return () => document.removeEventListener("keydown", handleKey);
   }, [open, layout, handleClose]);
 
   return (
