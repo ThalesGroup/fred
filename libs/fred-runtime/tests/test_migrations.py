@@ -46,6 +46,7 @@ def test_runtime_migration_tree_is_packaged_and_linear() -> None:
         "a7b8c9d0e1f2_in_thread_steering.py",  # pragma: allowlist secret
         "b34a0d59ef71_add_session_trace_incidents.py",  # pragma: allowlist secret
         "d37ac41af81b_managed_session_write_fence.py",  # pragma: allowlist secret
+        "e4c927d618ab_claim_pending_messages.py",  # pragma: allowlist secret
         "d4e5c6b7a8f9_drop_demo_echo_tables.py",  # pragma: allowlist secret
     }
 
@@ -54,6 +55,7 @@ def test_runtime_migration_tree_is_packaged_and_linear() -> None:
     revisions = list(ScriptDirectory.from_config(config).walk_revisions(base="base"))
 
     assert [(revision.revision, revision.down_revision) for revision in revisions] == [
+        ("e4c927d618ab", "d37ac41af81b"),  # pragma: allowlist secret
         ("d37ac41af81b", "b34a0d59ef71"),  # pragma: allowlist secret
         ("b34a0d59ef71", "a7b8c9d0e1f2"),  # pragma: allowlist secret
         ("a7b8c9d0e1f2", "f6a7b8c9d0e1"),  # pragma: allowlist secret
@@ -107,8 +109,10 @@ def test_upgrade_sqlite_database_applies_packaged_migrations(tmp_path: Path) -> 
         "agent_instance_id",
         "message_id",
         "delivery_state",
+        "claim_token",
+        "claim_expires_at",
     }
-    assert revision == ("d37ac41af81b",)  # pragma: allowlist secret
+    assert revision == ("e4c927d618ab",)  # pragma: allowlist secret
 
 
 def test_upgrade_drops_old_pending_mailbox_entries(
