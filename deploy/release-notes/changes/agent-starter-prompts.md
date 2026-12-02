@@ -33,3 +33,5 @@ Use the normal rollback procedure; this change introduces no data migration. Sav
 ## Limitations
 
 Starter prompts are written only for templates that support the creation assistant and when the system prompt is not empty. A failed generation is not retried until the next save that changes the system prompt or the capabilities.
+
+Automatic starter prompts are written in the language of the author who saved the agent, and every user of the agent sees them in that language. They are written by the agent form only: an agent created through the API or installed from the Marketplace without starter prompts gets them at its next save in the form.
