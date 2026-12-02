@@ -117,6 +117,7 @@ def test_upgrade_sqlite_database_applies_packaged_migrations(tmp_path: Path) -> 
         "delivery_state",
         "fork_checkpoint_id",
         "fork_settings_json",
+        "fork_copy_source_session_id",
     }
     assert revision == ("0a84df19c652",)  # pragma: allowlist secret
 

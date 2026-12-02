@@ -195,6 +195,7 @@ async def copy_managed_runtime_fork(
     team_id: str,
     agent_instance_id: str,
     graph: bool,
+    reconcile_only: bool = False,
 ) -> RuntimeForkReceipt:
     """Prepare a reserved target after product authorization."""
     if source == target:
@@ -204,12 +205,12 @@ async def copy_managed_runtime_fork(
     source_thread = graph_thread_id(source, agent_instance_id) if graph else source
     target_thread = graph_thread_id(target, agent_instance_id) if graph else target
 
-    await checkpointer._ensure_tables()
     sessions = make_session_factory(checkpointer.store.engine)
     history = cast(Table, SessionHistoryRow.__table__)
     h = history.c
     c = checkpointer.checkpoints_table.c
     async with asyncio.timeout(_COPY_TIMEOUT_SECONDS), sessions.begin() as session:
+        await checkpointer._ensure_tables()
         postgres = checkpointer.store.engine.dialect.name == "postgresql"
         conn = await session.connection(
             execution_options={"isolation_level": "REPEATABLE READ"}
@@ -223,14 +224,11 @@ async def copy_managed_runtime_fork(
             )
             if not locked:
                 raise ConversationForkUnavailable("target_busy")
-        if not await open_managed_session_write_fence(session, source):
-            raise ConversationForkUnavailable("source_erased")
         if not await open_managed_session_write_fence(session, target):
             raise ConversationForkUnavailable("target_erased")
 
-        source_history = (
-            (h.session_id == source)
-            & (h.user_id == user_id)
+        scoped = (
+            (h.user_id == user_id)
             & (h.team_id == team_id)
             & (h.agent_instance_id == agent_instance_id)
         )
@@ -240,10 +238,38 @@ async def copy_managed_runtime_fork(
             & (h.channel == "final")
             & (h.rank >= 0)
         )
+        receipt = (
+            await conn.execute(
+                select(h.rank, h.fork_settings_json)
+                .join(
+                    checkpointer.checkpoints_table,
+                    (c.thread_id == target_thread)
+                    & (c.checkpoint_ns == "")
+                    & (c.checkpoint_id == h.fork_checkpoint_id),
+                )
+                .where(
+                    h.session_id == target,
+                    h.fork_copy_source_session_id == source,
+                    scoped,
+                    final,
+                )
+                .limit(2)
+            )
+        ).all()
+        if len(receipt) == 1:
+            return RuntimeForkReceipt(
+                final_rank=receipt[0].rank,
+                composer_settings=receipt[0].fork_settings_json,
+            )
+        if reconcile_only:
+            raise ConversationForkUnavailable("fork_receipt_missing")
+
+        if not await open_managed_session_write_fence(session, source):
+            raise ConversationForkUnavailable("source_erased")
         anchors = (
             await conn.execute(
                 select(h.rank, h.fork_checkpoint_id, h.fork_settings_json)
-                .where(source_history, final)
+                .where(h.session_id == source, scoped, final)
                 .limit(2)
                 .with_for_update(read=True, nowait=True)
             )
@@ -254,32 +280,10 @@ async def copy_managed_runtime_fork(
         result = RuntimeForkReceipt(
             final_rank=rank, composer_settings=composer_settings
         )
-        occupied = await conn.scalar(
-            select(h.rank).where(h.session_id == target).limit(1)
-        )
-        if occupied is not None:
-            previous = await conn.scalar(
-                select(h.fork_checkpoint_id).where(
-                    h.session_id == target,
-                    h.user_id == user_id,
-                    h.team_id == team_id,
-                    h.agent_instance_id == agent_instance_id,
-                    h.rank == rank,
-                    final,
-                )
-            )
-            if (
-                previous == checkpoint_id
-                and await conn.scalar(
-                    select(c.checkpoint_id).where(
-                        c.thread_id == target_thread,
-                        c.checkpoint_ns == "",
-                        c.checkpoint_id == checkpoint_id,
-                    )
-                )
-                is not None
-            ):
-                return result
+        if (
+            await conn.scalar(select(h.rank).where(h.session_id == target).limit(1))
+            is not None
+        ):
             raise ConversationForkUnavailable("target_already_exists")
         if (
             await conn.scalar(
@@ -339,6 +343,7 @@ async def copy_managed_runtime_fork(
                 target,
                 prefix,
                 metadata_json=_fork_history_metadata(history, sqlite=sqlite),
+                fork_copy_source_session_id=case((h.rank == rank, literal(source))),
                 fork_checkpoint_id=case((retained, h.fork_checkpoint_id)),
                 fork_settings_json=case((retained, h.fork_settings_json)),
             )

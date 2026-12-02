@@ -220,6 +220,7 @@ from pydantic import (
     model_validator,
 )
 from sqlalchemy.exc import DBAPIError
+from sqlalchemy.exc import TimeoutError as SQLPoolTimeout
 from starlette.background import BackgroundTask
 from starlette.datastructures import UploadFile as StarletteUploadFile
 from starlette.requests import ClientDisconnect
@@ -1503,6 +1504,7 @@ class _ConversationForkCopyRequest(BaseModel):
     team_id: str = Field(min_length=1, max_length=255)
     agent_instance_id: str = Field(min_length=1, max_length=255)
     template_id: str = Field(min_length=1, max_length=255)
+    reconcile_only: bool = False
 
 
 class _ReadinessRequestItem(BaseModel):
@@ -7772,7 +7774,8 @@ def _build_agent_router(
         caller: KeycloakUser = Depends(require_own_credential_or_service),
     ) -> RuntimeForkReceipt:
         """Prepare a target reserved for this owner by the Control Plane."""
-        if not (caller.service_account and await _caller_can_manage_platform(caller)):
+        workload = caller.service_account or is_service_agent(caller)
+        if not (workload and await _caller_can_manage_platform(caller)):
             raise HTTPException(status_code=403, detail="fork_service_required")
         _refuse_reserved_session_id(request.source_session_id)
         _refuse_reserved_session_id(request.target_session_id)
@@ -7792,16 +7795,17 @@ def _build_agent_router(
                 team_id=request.team_id,
                 agent_instance_id=request.agent_instance_id,
                 graph=isinstance(definition, GraphAgentDefinition),
+                reconcile_only=request.reconcile_only,
             )
         except ConversationForkUnavailable as exc:
             error = str(exc)
             raise HTTPException(
                 status_code=503 if error == "target_busy" else 409, detail=error
             ) from exc
-        except (ManagedSessionWriteBusy, TimeoutError) as exc:
+        except (ManagedSessionWriteBusy, SQLPoolTimeout, TimeoutError) as exc:
             raise HTTPException(status_code=503, detail="fork_copy_retryable") from exc
         except DBAPIError as exc:
-            if getattr(exc.orig, "sqlstate", None) in {
+            if exc.connection_invalidated or getattr(exc.orig, "sqlstate", None) in {
                 "40001",
                 "40P01",
                 "55P03",

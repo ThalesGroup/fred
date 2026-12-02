@@ -7,6 +7,7 @@ Uses a temporary SQLite file by default. Set FRED_TEST_POSTGRES_URL to a
 disposable PostgreSQL database to repeat the tests with the deployment dialect.
 """
 
+import asyncio
 import os
 from collections.abc import AsyncGenerator, AsyncIterator, Mapping
 from pathlib import Path
@@ -466,11 +467,21 @@ async def test_resume_earlier_reply_after_source_erasure(
         ("human", "branch question"),
         ("ai", "branch answer"),
     ]
+    receipt = await copy_managed_runtime_fork(
+        reader,
+        source=source,
+        target=target,
+        exchange_id="selected",
+        graph=False,
+        reconcile_only=True,
+        **owner,
+    )
+    assert receipt.final_rank == 1
     with pytest.raises(ConversationForkUnavailable, match="source_erased"):
         await copy_managed_runtime_fork(
             reader,
             source=source,
-            target=target,
+            target=f"branch-{uuid4().hex}",
             exchange_id="selected",
             graph=False,
             **owner,
@@ -651,8 +662,16 @@ async def test_internal_fork_copy_requires_an_authorized_service(
             await client.post(path, json=body | {"owner_user_id": "other"})
         ).status_code == 409
         assert not await history.get(target, "owner")
-        for _ in range(2):
-            response = await client.post(path, json=body)
+        response = await client.post(path, json=body)
+        assert response.status_code == 200
+        caller = caller.model_copy(
+            update={"service_account": False, "roles": ["service_agent"]}
+        )
+        await history.fence_managed_session_erasure(source)
+        await history.delete_session(source)
+        await writer.adelete_thread(thread_id)
+        for retry in (body, body | {"reconcile_only": True}):
+            response = await client.post(path, json=retry)
             assert response.status_code == 200
             assert response.json() == {
                 "final_rank": 0,
@@ -660,6 +679,34 @@ async def test_internal_fork_copy_requires_an_authorized_service(
             }
     assert [row.rank for row in await history.get(target, "owner")] == [0]
     assert await _run_graph(reader, target, "read") == "keep this state"
+
+
+@pytest.mark.asyncio
+async def test_fork_deadline_includes_cold_checkpointer_initialization(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'cold.sqlite'}")
+
+    async def initialize(_checkpointer: FredSqlCheckpointer) -> None:
+        await asyncio.sleep(10)
+
+    monkeypatch.setattr(FredSqlCheckpointer, "_ensure_tables", initialize)
+    monkeypatch.setattr(conversation_fork, "_COPY_TIMEOUT_SECONDS", 0.01)
+    try:
+        with pytest.raises(TimeoutError):
+            await copy_managed_runtime_fork(
+                FredSqlCheckpointer(engine),
+                source="source",
+                target="target",
+                exchange_id="reply",
+                user_id="owner",
+                team_id="team",
+                agent_instance_id="agent",
+                graph=False,
+            )
+    finally:
+        await engine.dispose()
 
 
 @pytest.mark.asyncio
