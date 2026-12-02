@@ -44,7 +44,7 @@ class Port(WebResearchSettingsPort):
         if overrides.activity_retention_days == 1:
             raise ValueError("activity_retention_days: too short")
         self.written.append(overrides)
-        return VIEW
+        return VIEW.model_copy(update={"overrides": overrides})
 
 
 def client(*, manager: bool = True, port: Port | None = None) -> TestClient:
@@ -63,15 +63,17 @@ def client(*, manager: bool = True, port: Port | None = None) -> TestClient:
 
 def test_capability_managers_read_and_replace_the_overrides():
     port = Port()
-    assert (
-        client(port=port).get("/platform/settings").json()["effective"]["quota_period"]
-        == "day"
-    )
-    response = client(port=port).put(
-        "/platform/settings", json={"quota_period": "month"}
-    )
+    api = client(port=port)
+    initial = api.get("/platform/settings")
+    assert initial.status_code == 200
+    assert initial.json()["effective"]["quota_period"] == "day"
+    assert initial.json()["overrides"] == {}
+
+    overrides = {"quota_period": "month", "max_searches_per_user": None}
+    response = api.put("/platform/settings", json=overrides)
     assert response.status_code == 200
-    assert port.written[0].model_dump(exclude_unset=True) == {"quota_period": "month"}
+    assert response.json()["overrides"] == overrides
+    assert port.written[0].model_dump(exclude_unset=True) == overrides
 
 
 def test_other_callers_are_refused():

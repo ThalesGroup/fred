@@ -29,6 +29,7 @@ def build_router() -> APIRouter:
     @router.get(
         "/platform/settings",
         response_model=WebResearchSettingsView,
+        response_model_exclude_unset=True,
         operation_id="getWebResearchPlatformSettings",
     )
     async def get_settings(
@@ -44,6 +45,7 @@ def build_router() -> APIRouter:
     @router.put(
         "/platform/settings",
         response_model=WebResearchSettingsView,
+        response_model_exclude_unset=True,
         operation_id="putWebResearchPlatformSettings",
     )
     async def put_settings(
