@@ -155,8 +155,7 @@ describe("UiParts", () => {
     ]);
     const summary = html.match(/<summary[^>]*>(.*?)<\/summary>/)?.[1];
     expect(html).toMatch(/<details class="[^"]+">/);
-    expect(summary).toContain("chatbot.uiParts.showSources");
-    expect(summary).toContain("chatbot.uiParts.hideSources");
+    expect(summary).toContain("chatbot.uiParts.sources");
     expect(summary).toContain("+3");
     expect(summary?.match(/<img /g)).toHaveLength(5);
     expect(summary?.match(/https:\/\/example.test\/favicon.ico/g)).toHaveLength(1);
@@ -171,7 +170,7 @@ describe("UiParts", () => {
   it("shows the action label without an overflow indicator for five sources", () => {
     const html = render(Array.from({ length: 5 }, () => CITATION));
     const summary = html.match(/<summary[^>]*>(.*?)<\/summary>/)?.[1];
-    expect(summary).toContain("chatbot.uiParts.showSources");
+    expect(summary).toContain("chatbot.uiParts.sources");
     expect(summary).not.toMatch(/>\+\d+</);
   });
 

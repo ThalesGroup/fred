@@ -38,7 +38,7 @@
   max-width: 100%;
   min-height: 36px;
   color: var(--on-surface);
-  font: var(--font-body-medium-emphasized);
+  font: var(--font-label-medium-emphasized);
   list-style: none;
 }
 
@@ -50,15 +50,6 @@
   margin-inline-end: var(--spacing-2xs);
   color: var(--on-surface-retreat);
   font: var(--font-label-medium);
-}
-
-.citationHide,
-.citations[open] .citationShow {
-  display: none;
-}
-
-.citations[open] .citationHide {
-  display: inline;
 }
 
 .citationCount {
@@ -74,7 +65,7 @@
   background: var(--state-on-surface-hover);
 }
 
-.citationSummary:hover :is(.citationShow, .citationHide) {
+.citationSummary:hover .citationLabel {
   text-decoration: underline;
   text-underline-offset: 0.18em;
 }

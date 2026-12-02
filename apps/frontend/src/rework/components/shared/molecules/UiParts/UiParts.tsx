@@ -76,8 +76,7 @@ export function UiParts({ parts }: UiPartsProps) {
                 +{extraSources}
               </span>
             )}
-            <span className={styles.citationShow}>{t("chatbot.uiParts.showSources")}</span>
-            <span className={styles.citationHide}>{t("chatbot.uiParts.hideSources")}</span>
+            <span className={styles.citationLabel}>{t("chatbot.uiParts.sources")}</span>
             <span className={styles.citationCount}>{t("rework.chatTrace.sources", { count: citations.length })}</span>
           </summary>
           <ul className={styles.citationList}>
