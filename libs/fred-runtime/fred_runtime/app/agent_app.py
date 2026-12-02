@@ -2831,14 +2831,22 @@ async def _authorize_and_resolve(
     # caller-provided user_id / access_token / refresh_token.
     if authenticated_user is not None:
         base_ctx = request.runtime_context or RuntimeContext()
+        user_name, user_email = _person_identity(authenticated_user)
         request.runtime_context = base_ctx.model_copy(
             # F-B: neutralize body-supplied tokens (not secrets — set to None).
             update={
                 "user_id": authenticated_user.uid,
+                "user_name": user_name,
+                "user_email": user_email,
                 "access_token": access_token,
                 "refresh_token": None,  # nosec B105
                 "access_token_expires_at": None,  # nosec B105
             }
+        )
+    elif request.runtime_context is not None:
+        # No verified token: nothing may name the caller to the agent.
+        request.runtime_context = request.runtime_context.model_copy(
+            update={"user_name": None, "user_email": None}
         )
     previously_pending_occurrence_ids = await _validate_session_checkpoint_access(
         request
@@ -5093,6 +5101,29 @@ def _verified_keycloak_user(
     return user if isinstance(user, KeycloakUser) else None
 
 
+def _person_identity(
+    user: KeycloakUser | AssertedUser,
+) -> tuple[str | None, str | None]:
+    """
+    Return the (name, email) the agent may address the caller by.
+
+    Only a person's verified token names them: a service account or a person
+    asserted by a workload yields (None, None), so the agent never greets a
+    client id or an unverified name.
+    """
+
+    if not isinstance(user, KeycloakUser) or user.service_account:
+        return None, None
+    full_name = " ".join(
+        part.strip()
+        for part in (user.first_name, user.last_name)
+        if part and part.strip()
+    )
+    name = full_name or user.username.strip() or None
+    email = user.email.strip() if user.email and user.email.strip() else None
+    return name, email
+
+
 def _build_capability_block(
     capability_registry: CapabilityRegistry | None,
     tuning: AgentTuning | None,
@@ -5745,6 +5776,7 @@ async def _iterate_runtime_event_payloads_inner(
         agent_name=definition.agent_id,
         session_id=ctx.get("session_id"),
         user_id=ctx.get("user_id"),
+        user_name=ctx.get("user_name"),
         team_id=resolved_team_id,
         baggage={
             key: value
@@ -5771,6 +5803,8 @@ async def _iterate_runtime_event_payloads_inner(
         # it for trace/log correlation, the same purpose this would have
         # served.
         user_id=ctx.get("user_id"),
+        user_name=ctx.get("user_name"),
+        user_email=ctx.get("user_email"),
         team_id=resolved_team_id,
         language=ctx.get("language"),
         access_token=access_token,
