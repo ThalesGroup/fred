@@ -17,6 +17,7 @@ from sqlalchemy import (
     LargeBinary,
     Text,
     case,
+    column,
     func,
     insert,
     literal,
@@ -24,6 +25,7 @@ from sqlalchemy import (
     text,
     tuple_,
 )
+from sqlalchemy.dialects.postgresql import JSONB, aggregate_order_by, array
 from sqlalchemy.ext.asyncio import AsyncConnection
 from sqlalchemy.sql import ColumnElement
 from sqlalchemy.sql.dml import Insert
@@ -42,6 +44,13 @@ _MAX_DECODE_BYTES = 8 * 1024 * 1024
 _MAX_VALUE_ROWS = 100_000
 _COPY_TIMEOUT_SECONDS = 15
 _BATCH = 100
+
+_FILE_CARD_TYPES = (
+    "html_artifact",
+    "ppt_preview",
+    "spreadsheet_preview",
+    "writable_document",
+)
 
 T = TypeVar("T")
 
@@ -80,6 +89,83 @@ def _json_bytes(value: ColumnElement, *, sqlite: bool) -> ColumnElement[int]:
     return func.coalesce(length, 0)
 
 
+def _keep_ui_part(part_type: ColumnElement, kind: ColumnElement) -> ColumnElement[bool]:
+    # The built-in renderer treats every non-citation link part as a file action.
+    file_link = (part_type == "link") & kind.is_distinct_from("citation")
+    return ~func.coalesce(part_type.in_(_FILE_CARD_TYPES) | file_link, False)
+
+
+def _fork_history_metadata(history: Table, *, sqlite: bool) -> ColumnElement:
+    """Keep transcript prose and omit controls for files absent from the branch."""
+    metadata = history.c.metadata_json
+    if sqlite:
+        stripped = func.json_remove(metadata, "$.extras.attachments")
+        original_parts = func.json_extract(metadata, "$.ui_parts")
+        part_type = func.json_type(metadata, "$.ui_parts")
+        items = func.json_each(
+            case((part_type == "array", original_parts), else_="[]")
+        ).table_valued("key", "value", "type")
+        obj = case((items.c.type == "object", items.c.value), else_="{}")
+        kept_parts = (
+            select(items.c.value)
+            .where(
+                items.c.type == "object",
+                _keep_ui_part(
+                    func.json_extract(obj, "$.type"),
+                    func.json_extract(obj, "$.kind"),
+                ),
+            )
+            .order_by(items.c.key)
+            .correlate(history)
+            .subquery()
+        )
+        projection = select(
+            func.json_group_array(func.json(kept_parts.c.value))
+        ).scalar_subquery()
+        return case(
+            (
+                part_type == "array",
+                func.json_set(stripped, "$.ui_parts", func.json(projection)),
+            ),
+            else_=stripped,
+        )
+
+    stripped = case(
+        (
+            func.jsonb_typeof(metadata["extras"]) == "object",
+            metadata.op("#-")(array(["extras", "attachments"])),
+        ),
+        else_=metadata,
+    )
+    original_parts = metadata["ui_parts"]
+    part_type = func.jsonb_typeof(original_parts)
+    items = func.jsonb_array_elements(
+        case((part_type == "array", original_parts), else_=func.jsonb_build_array())
+    ).table_valued(column("value", JSONB), with_ordinality="ordinality")
+    obj = items.c.value
+    projection = (
+        select(func.jsonb_agg(aggregate_order_by(obj, items.c.ordinality)))
+        .where(
+            func.jsonb_typeof(obj) == "object",
+            _keep_ui_part(obj["type"].astext, obj["kind"].astext),
+        )
+        .correlate(history)
+        .scalar_subquery()
+    )
+    return case(
+        (func.jsonb_typeof(metadata) != "object", metadata),
+        (
+            part_type == "array",
+            func.jsonb_set(
+                stripped,
+                array(["ui_parts"]),
+                func.coalesce(projection, func.jsonb_build_array()),
+            ),
+        ),
+        else_=stripped,
+    )
+
+
 def _channel_versions(
     cp: FredSqlCheckpointer, rows: Sequence[tuple[str, str, bytes]]
 ) -> set[tuple[str, str, str]]:
@@ -104,7 +190,7 @@ async def copy_managed_runtime_fork(
     agent_instance_id: str,
     graph: bool,
 ) -> None:
-    """Prepare a reserved target after product authorization and resource pinning."""
+    """Prepare a reserved target after product authorization."""
     if source == target:
         raise ConversationForkUnavailable("source_equals_target")
     graph_thread_prefix(source)
@@ -243,6 +329,7 @@ async def copy_managed_runtime_fork(
                 "session_id",
                 target,
                 prefix,
+                metadata_json=_fork_history_metadata(history, sqlite=sqlite),
                 fork_checkpoint_id=case((retained, h.fork_checkpoint_id)),
                 fork_settings_json=case((retained, h.fork_settings_json)),
             )
