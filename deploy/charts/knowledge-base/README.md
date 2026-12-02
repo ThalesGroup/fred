@@ -105,7 +105,7 @@ names, plus whatever the pod's source needs. `secret.existingSecret` mounts a wh
 
 | Value | Default | Meaning |
 | --- | --- | --- |
-| `configuration.observability.kpi.prometheus`, `.temporal.prometheus` | not exposed | the pod's and the workflow engine's metrics: with `enabled: true` and `address: 0.0.0.0`, the chart opens `port` (9000, 9001 by default) and the metrics Service; it refuses a loopback address, the library's default |
+| `configuration.observability.kpi.prometheus`, `.temporal.prometheus` | not exposed | `enabled: true` makes each exporter available on its configured port (9000 and 9001 by default). The chart defaults the bind address to `0.0.0.0` and rejects loopback addresses for scraping. |
 | `metricsService.serviceMonitor.enabled` | `false` | a ServiceMonitor for the Prometheus Operator |
 | `publish.enabled` | `true` | the declaration Job; turn off to declare by other means |
 | `extraVolumes`, `extraVolumeMounts` | `[]` | e.g. a private CA bundle for the source |
