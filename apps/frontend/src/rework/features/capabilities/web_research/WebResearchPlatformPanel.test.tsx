@@ -35,7 +35,7 @@ const capability = {
   route_base_url: "/fred/agents/v2/capabilities/web_research",
 } as CapabilityEnablementItem;
 const view: WebResearchSettingsView = {
-  defaults: { provider: "duckduckgo", quota_period: "day", max_searches_per_user: 50 },
+  defaults: { provider: "duckduckgo", quota_period: "day", max_searches_per_user: 50, max_bytes: 5_242_880 },
   overrides: { quota_period: "month", max_searches_per_user: null },
   effective: { provider: "duckduckgo", quota_period: "month", max_searches_per_user: null },
 };
@@ -71,6 +71,15 @@ describe("web research settings", () => {
       max_searches_per_user: null,
       max_results: 7,
     });
+  });
+
+  it("displays page sizes in megabytes and preserves byte values when saving", async () => {
+    await render();
+    expect(container.querySelector<HTMLInputElement>('input[placeholder="5.24288"]')?.value).toBe("");
+    expect(toDraft({ max_bytes: 5_242_881 })).toEqual({ max_bytes: "5.242881" });
+    expect(toOverrides({ max_bytes: "5.242881" })).toEqual({ max_bytes: 5_242_881 });
+    expect(toOverrides({ max_bytes: "2.5" })).toEqual({ max_bytes: 2_500_000 });
+    expect(toOverrides({ max_bytes: "" })).toEqual({});
   });
 
   it("saves the draft through the capability route and reports success", async () => {

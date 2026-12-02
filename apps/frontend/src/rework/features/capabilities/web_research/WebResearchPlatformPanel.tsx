@@ -33,6 +33,7 @@ import {
 import styles from "./WebResearchPlatformPanel.module.css";
 
 const K = "capability.web_research.platform";
+const BYTES_PER_MEGABYTE = 1_000_000;
 
 type Field = keyof WebResearchSettings;
 type Draft = Partial<Record<Field, string>>;
@@ -68,13 +69,16 @@ const GROUPS: readonly { id: string; fields: readonly Field[] }[] = [
   },
 ];
 
-const shown = (value: unknown): string => (value === null || value === undefined ? "" : String(value));
+const shown = (field: Field, value: WebResearchSettings[Field]): string => {
+  if (value === null || value === undefined) return "";
+  return String(field === "max_bytes" && typeof value === "number" ? value / BYTES_PER_MEGABYTE : value);
+};
 
 export function toDraft(overrides: WebResearchSettings): Draft {
   return Object.fromEntries(
     Object.entries(overrides).map(([field, value]) => [
       field,
-      value === null && QUOTAS.includes(field as Field) ? "0" : shown(value),
+      value === null && QUOTAS.includes(field as Field) ? "0" : shown(field as Field, value),
     ]),
   );
 }
@@ -95,6 +99,7 @@ export function toOverrides(draft: Draft): WebResearchSettings {
     if (!value) continue;
     if (CHOICES[field] || TEXT.includes(field)) overrides[field] = value;
     else if (QUOTAS.includes(field) && Number(value) === 0) overrides[field] = null;
+    else if (field === "max_bytes") overrides[field] = Math.round(Number(value) * BYTES_PER_MEGABYTE);
     else overrides[field] = Number(value);
   }
   return overrides as WebResearchSettings;
@@ -143,7 +148,7 @@ export function WebResearchPlatformPanel({ capability, canManage }: CapabilityPl
   const defaultLabel = (field: Field): string => {
     const value = view.defaults[field];
     if (value === null || value === undefined) return t(QUOTAS.includes(field) ? `${K}.unlimited` : `${K}.none`);
-    return CHOICES[field] ? t(`${K}.options.${field}.${String(value)}`) : String(value);
+    return CHOICES[field] ? t(`${K}.options.${field}.${String(value)}`) : shown(field, value);
   };
   const setField = (field: Field, value: string) => setDraft((current) => ({ ...current, [field]: value }));
   const disabled = !canManage || saving;
@@ -181,6 +186,7 @@ export function WebResearchPlatformPanel({ capability, canManage }: CapabilityPl
           explanation={[t(`${K}.fields.${field}.help`, { defaultValue: "" }), explanation].filter(Boolean).join(" - ")}
           type={TEXT.includes(field) ? "text" : "number"}
           min={TEXT.includes(field) ? undefined : 0}
+          step={field === "max_bytes" ? "any" : undefined}
           placeholder={defaultLabel(field)}
           value={draft[field] ?? ""}
           disabled={disabled}

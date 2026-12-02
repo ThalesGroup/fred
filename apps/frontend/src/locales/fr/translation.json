@@ -206,7 +206,7 @@
             "label": "Caractères envoyés au modèle par page"
           },
           "max_bytes": {
-            "label": "Taille maximale d'une page (octets)"
+            "label": "Taille maximale d'une page (Mo)"
           },
           "timeout_seconds": {
             "label": "Délai maximal d'une requête (secondes)"

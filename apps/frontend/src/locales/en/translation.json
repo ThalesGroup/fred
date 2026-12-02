@@ -206,7 +206,7 @@
             "label": "Characters sent to the model per page"
           },
           "max_bytes": {
-            "label": "Maximum page size (bytes)"
+            "label": "Maximum page size (MB)"
           },
           "timeout_seconds": {
             "label": "Request timeout (seconds)"

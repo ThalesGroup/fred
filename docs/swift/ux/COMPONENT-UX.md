@@ -1428,7 +1428,8 @@ An intro line says values come from the deployment and that the provider URL,
 key and proxy stay there. Three outlined cards (Search, User quotas, Limits) hold
 one small `TextInput` (number or text) or `Select` per field; each field shows
 "Deployment value: X" and an empty field (or the "Deployment value (X)" option)
-inherits it. Quotas: 0 means unlimited. The fixture file field appears only for
+inherits it. Maximum page size is displayed in MB (1,000,000 bytes), while
+the API uses bytes. Quotas: 0 means unlimited. The fixture file field appears only for
 the fixture provider. Footer: text "Use deployment values" (clears the draft)
 and filled primary "Save"; a 422 shows its backend reason in an error toast.
 Without `feature_manager`/`platform_admin` the fields are disabled and the
