@@ -370,7 +370,6 @@ function agentCreationSteps(own: string, { withAssistant = true } = {}): TourSte
     },
     {
       key: "submit",
-      textFrom: shared,
       anchor: TOUR_ANCHORS.agentSubmit,
       section: TOUR_ANCHORS.agentCommitments,
       side: "bottom",

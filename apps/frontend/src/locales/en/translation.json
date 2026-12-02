@@ -6647,6 +6647,10 @@
             }
           }
         },
+        "submit": {
+          "title": "Finish creation",
+          "body": "Click Create. If Team documents is off, click Previous, then open Capabilities to turn it on. Use Previous to correct any highlighted fields."
+        },
         "openAgent": {
           "title": "Open your agent",
           "body": "Scroll through the list if needed, then click Chat on the card you just created."
@@ -6671,7 +6675,8 @@
         },
         "capabilities": {
           "title": "Team documents",
-          "body": "Turn on \"Team documents\" so the agent can search the documents in your space, including the one you just uploaded. Once it's on, click Next or open the Commitments tab."
+          "body": "Turn on \"Team documents\" so the agent can search the documents in your space, including the one you just uploaded. Once it's on, click Next or open the Commitments tab.",
+          "requiredToCreate": "Turn on Team documents in Capabilities to enable Create."
         },
         "answer": {
           "title": "The answer",

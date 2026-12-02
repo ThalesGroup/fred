@@ -35,7 +35,7 @@ import { reservedTagInPromptField } from "@rework/utils/promptValidation";
 import { TuningFieldRenderer } from "./TuningFieldRenderer.tsx";
 import { CapabilityCard, CapabilityConfigForm } from "./CapabilityCard/CapabilityCard.tsx";
 import { SimpleCapabilitiesView } from "./SimpleCapabilitiesView/SimpleCapabilitiesView.tsx";
-import { isDocumentSourceSelected, type CapabilitySelectionState } from "./toolPackLogic.ts";
+import type { CapabilitySelectionState } from "./toolPackLogic.ts";
 import {
   BETA_CAPABILITY_IDS,
   CAP_DOCUMENT_ACCESS,
@@ -131,6 +131,8 @@ type AgentFormBodyProps = {
   selectedCapabilityIds: string[];
   /** Per-capability config values: outer key = capability id, inner key = config_fields[].key. */
   capabilityConfigValues: Record<string, Record<string, unknown>>;
+  teamDocumentsSelected: boolean;
+  missingRequiredTeamDocuments: boolean;
   /** Pending capability asset files: outer key = capability id, inner key = AssetSlot.key (#1903). */
   capabilityAssetFiles: Record<string, Record<string, StagedAssetFile | undefined>>;
   isSubmitting: boolean;
@@ -172,6 +174,8 @@ export function AgentFormBody({
   tuningFieldValues,
   selectedCapabilityIds,
   capabilityConfigValues,
+  teamDocumentsSelected,
+  missingRequiredTeamDocuments,
   capabilityAssetFiles,
   isSubmitting,
   submitAttempted,
@@ -285,13 +289,6 @@ export function AgentFormBody({
 
   const effectiveSection = visibleSections.includes(activeSection) ? activeSection : (visibleSections[0] ?? "general");
   const activeSectionIndex = Math.max(0, visibleSections.indexOf(effectiveSection));
-  const capabilitySelection = {
-    selectedCapabilityIds: supportsCapabilities ? selectedCapabilityIds : [...availableCapabilityIds],
-    capabilityConfigValues,
-  };
-  const teamDocumentsSelected =
-    availableCapabilityIds.has(CAP_DOCUMENT_ACCESS) &&
-    isDocumentSourceSelected(capabilitySelection, DOC_ACCESS_TEAM_DOCUMENTS);
 
   const nameError = nameTaken
     ? t("rework.teams.formAgent.fields.name.taken")
@@ -475,6 +472,11 @@ export function AgentFormBody({
               {t("rework.teams.formAgent.validation.requiredFields")}
             </div>
           )}
+          {missingRequiredTeamDocuments && (
+            <div className={styles.validationBanner} role="status">
+              {t("rework.onboarding.rag.capabilities.requiredToCreate")}
+            </div>
+          )}
 
           <div className={styles.tabStrip}>
             <div className={styles.tabGroup}>
@@ -576,7 +578,7 @@ export function AgentFormBody({
                     supportsCapabilities={supportsCapabilities}
                     includedCapabilities={capabilities}
                     renderIncludedOptions={renderIncludedOptions}
-                    selection={capabilitySelection}
+                    selection={{ selectedCapabilityIds, capabilityConfigValues }}
                     disabled={isSubmitting}
                     onSelectionChange={onCapabilitySelectionReplace}
                     renderPackOptions={renderPackOptions}

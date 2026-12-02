@@ -14,7 +14,7 @@
 
 import Button from "@shared/atoms/Button/Button.tsx";
 import SettingsModal from "@shared/organisms/SettingsModal/SettingsModal.tsx";
-import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useFrontendProperties } from "../../../../../hooks/useFrontendProperties.ts";
 import {
@@ -36,12 +36,18 @@ import {
 } from "./CreationAssistantDialog/creationAssistant.ts";
 import styles from "./AgentFormModal.module.css";
 import { TemplateBrowser } from "./TemplateBrowser/TemplateBrowser.tsx";
-import { applyDocumentAccessConfigChange, normalizeDocumentAccessConfig } from "./toolPackLogic.ts";
-import { CAP_DOCUMENT_ACCESS } from "./toolPacks.ts";
+import {
+  applyDocumentAccessConfigChange,
+  isDocumentSourceSelected,
+  normalizeDocumentAccessConfig,
+} from "./toolPackLogic.ts";
+import { CAP_DOCUMENT_ACCESS, DOC_ACCESS_TEAM_DOCUMENTS } from "./toolPacks.ts";
 import { reservedTagInPromptField } from "@rework/utils/promptValidation";
 import { isAgentNameTaken } from "../agentNames.ts";
 import type { StagedAssetFile } from "../../../../features/capabilities/types.ts";
 import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
+import { useTourIsRunning } from "@rework/features/onboarding/runTour";
+import { RAG_TOUR } from "@rework/features/onboarding/tours";
 
 export type AgentFormPayload = {
   templateId: string;
@@ -283,6 +289,19 @@ export default function AgentFormModal({
 }: AgentFormModalProps) {
   const { t, i18n } = useTranslation();
   const { agentsNicknameSingular } = useFrontendProperties();
+  const isRagTour = useTourIsRunning(RAG_TOUR.id);
+  const isRagCreation = mode === "create" && isRagTour;
+  const templateChoices = useMemo(
+    () =>
+      isRagCreation
+        ? templates.filter(
+            (template) =>
+              template.status !== "unavailable" &&
+              template.available_capabilities?.some((capability) => capability.id === CAP_DOCUMENT_ACCESS),
+          )
+        : templates,
+    [isRagCreation, templates],
+  );
 
   // step 1 = choose template, step 2 = configure. Edit mode always starts at 2.
   const [step, setStep] = useState<1 | 2>(1);
@@ -388,10 +407,10 @@ export default function AgentFormModal({
   );
 
   useLayoutEffect(() => {
-    if (isOpen && mode === "create" && step === 1 && templates.length === 1) {
-      handleTemplateSelect(templates[0].template_id);
+    if (isOpen && mode === "create" && step === 1 && templateChoices.length === 1) {
+      handleTemplateSelect(templateChoices[0].template_id);
     }
-  }, [isOpen, mode, step, templates, handleTemplateSelect]);
+  }, [isOpen, mode, step, templateChoices, handleTemplateSelect]);
 
   const handleTuningChange = (key: string, value: unknown) => {
     setForm((prev) => ({ ...prev, tuningValues: { ...prev.tuningValues, [key]: value } }));
@@ -433,6 +452,14 @@ export default function AgentFormModal({
   };
 
   const selectedTemplate = templates.find((tpl) => tpl.template_id === form.templateId);
+  const teamDocumentsSelected = isDocumentSourceSelected(
+    {
+      selectedCapabilityIds: activeCapabilityIds(form.selectedCapabilityIds, selectedTemplate),
+      capabilityConfigValues: form.capabilityConfigValues,
+    },
+    DOC_ACCESS_TEAM_DOCUMENTS,
+  );
+  const missingRequiredTeamDocuments = isRagCreation && !teamDocumentsSelected;
   const requiredFields = (selectedTemplate?.default_tuning_fields ?? []).filter((f) => f.required && !f.ui?.hide);
   const missingRequired = requiredFields.some((f) => !form.tuningValues[f.key]);
   // Mirrors the backend's 422 on reserved system-prompt tags (AgentFormBody
@@ -466,6 +493,7 @@ export default function AgentFormModal({
     !missingRequired &&
     reservedTagFields.length === 0 &&
     !capabilityBlocked &&
+    !missingRequiredTeamDocuments &&
     !nameTaken &&
     !recommendationReadPending;
   const canSave = isFormValid && !isSubmitting && !submissionInFlight;
@@ -476,7 +504,7 @@ export default function AgentFormModal({
     ...requiredFields.filter((f) => !form.tuningValues[f.key]).map((f) => sectionOfField(f)),
     ...reservedTagFields.map((f) => sectionOfField(f)),
     ...(!form.displayName.trim() || nameTaken ? (["general"] as const) : []),
-    ...(capabilityBlocked ? (["tools"] as const) : []),
+    ...(capabilityBlocked || missingRequiredTeamDocuments ? (["tools"] as const) : []),
     ...(!form.usageStatement.trim() ? (["commitments"] as const) : []),
   ]);
   const errorSections = submitAttempted ? sectionsWithErrors : new Set<SectionKey>();
@@ -596,7 +624,13 @@ export default function AgentFormModal({
               color={submitAttempted && !isFormValid ? "warning" : "primary"}
               variant="filled"
               size="medium"
-              disabled={nameTaken || recommendationReadPending || isSubmitting || submissionInFlight}
+              disabled={
+                missingRequiredTeamDocuments ||
+                nameTaken ||
+                recommendationReadPending ||
+                isSubmitting ||
+                submissionInFlight
+              }
               onClick={handleSubmit}
             >
               {mode === "edit" ? t("rework.save") : t("rework.create")}
@@ -613,7 +647,7 @@ export default function AgentFormModal({
       }
     >
       {step === 1 ? (
-        <TemplateBrowser templates={templates} selectedId={form.templateId} onSelect={handleTemplateSelect} />
+        <TemplateBrowser templates={templateChoices} selectedId={form.templateId} onSelect={handleTemplateSelect} />
       ) : (
         <AgentFormBody
           mode={mode}
@@ -627,6 +661,8 @@ export default function AgentFormModal({
           tuningFieldValues={form.tuningValues}
           selectedCapabilityIds={form.selectedCapabilityIds}
           capabilityConfigValues={form.capabilityConfigValues}
+          teamDocumentsSelected={teamDocumentsSelected}
+          missingRequiredTeamDocuments={missingRequiredTeamDocuments}
           capabilityAssetFiles={form.capabilityAssetFiles}
           isSubmitting={isSubmitting}
           submitAttempted={submitAttempted}

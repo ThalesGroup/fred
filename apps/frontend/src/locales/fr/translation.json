@@ -6647,6 +6647,10 @@
             }
           }
         },
+        "submit": {
+          "title": "Terminez la création",
+          "body": "Cliquez sur Créer. Si Documents de l'équipe est désactivé, cliquez sur Précédent puis ouvrez Capacités pour l'activer. Utilisez aussi Précédent pour corriger les champs signalés."
+        },
         "openAgent": {
           "title": "Ouvrir votre agent",
           "body": "Faites défiler la liste si besoin, puis cliquez sur Discuter sur la carte que vous venez de créer."
@@ -6671,7 +6675,8 @@
         },
         "capabilities": {
           "title": "Documents de l'équipe",
-          "body": "Activez \"Documents de l'équipe\" pour que l'agent puisse chercher dans les documents de votre espace, dont celui que vous venez d'importer. Une fois l'option activée, cliquez sur Suivant ou ouvrez l'onglet Engagement."
+          "body": "Activez \"Documents de l'équipe\" pour que l'agent puisse chercher dans les documents de votre espace, dont celui que vous venez d'importer. Une fois l'option activée, cliquez sur Suivant ou ouvrez l'onglet Engagement.",
+          "requiredToCreate": "Activez Documents de l'équipe dans Capacités pour débloquer Créer."
         },
         "answer": {
           "title": "La réponse",
