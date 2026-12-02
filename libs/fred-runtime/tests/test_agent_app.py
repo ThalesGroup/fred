@@ -7545,6 +7545,8 @@ async def test_identity_is_stamped_from_jwt_and_body_tokens_neutralized(
             "agent_instance_id": "inst-1",
             "runtime_context": {
                 "user_id": "attacker",
+                "user_name": "Mallory",
+                "user_email": "mallory@example.com",
                 "team_id": "fredlab",
                 "access_token": "body-token",
                 "refresh_token": "body-refresh",
@@ -7565,6 +7567,9 @@ async def test_identity_is_stamped_from_jwt_and_body_tokens_neutralized(
 
     assert request.runtime_context is not None
     assert request.runtime_context.user_id == "alice"  # from JWT, not body
+    # The agent names the person from the token only (username fallback).
+    assert request.runtime_context.user_name == "alice"
+    assert request.runtime_context.user_email is None
     assert request.runtime_context.access_token == "header-jwt"
     assert request.runtime_context.refresh_token is None
     assert request.effective_user_id() == "alice"
