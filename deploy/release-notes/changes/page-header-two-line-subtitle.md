@@ -32,4 +32,4 @@ Use the normal rollback procedure; this change introduces no data migration.
 
 ## Limitations
 
-Subtitles longer than two lines are cut; their full text is not shown elsewhere on the page.
+Subtitles longer than two lines are cut; their full text shows on hover.
