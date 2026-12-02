@@ -40,8 +40,8 @@ from fred_sdk.graph.runtime import GraphNodeResult
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.base import empty_checkpoint
-from pydantic import BaseModel
-from sqlalchemy import insert, literal, select, text, tuple_
+from pydantic import BaseModel, JsonValue
+from sqlalchemy import func, insert, literal, select, text, tuple_
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.schema import CreateSchema, DropSchema
 from sqlalchemy.sql import ColumnElement
@@ -276,11 +276,20 @@ async def test_resume_earlier_reply_after_source_erasure(
     saved = await graph.aget_state(_config(source))
     assert not saved.next
     head = saved.config["configurable"]["checkpoint_id"]
+    settings: dict[str, JsonValue] = {
+        "chat_profile_id": "old-profile",
+        "reasoning": True,
+        "ask_user": False,
+        "search_policy": "hybrid",
+        "search_rag_scope": "corpus_only",
+        "selected_document_libraries_ids": ["library-b", "library-a"],
+        "selected_document_uids": ["document-a"],
+    }
     await history.save_managed_turn(
         session_id=source,
         **owner,
         fork_checkpoint_id=head,
-        fork_settings={"chat_profile_id": "old-profile"},
+        fork_settings=settings,
         messages=[
             make_user_text(source, "selected", 0, "clean question"),
             make_assistant_final(source, "selected", 1, "clean answer"),
@@ -357,9 +366,12 @@ async def test_resume_earlier_reply_after_source_erasure(
     assert [message.rank for message in await history.get(target, "owner")] == [0, 1]
     async with reader.store.begin() as conn:
         h = SessionHistoryRow.__table__.c
-        assert await conn.scalar(
-            select(h.fork_settings_json).where(h.session_id == target, h.rank == 1)
-        ) == {"chat_profile_id": "old-profile"}
+        assert (
+            await conn.scalar(
+                select(h.fork_settings_json).where(h.session_id == target, h.rank == 1)
+            )
+            == settings
+        )
         c = reader.checkpoints_table.c
         assert (
             set(
@@ -528,11 +540,223 @@ async def test_graph_fork_isolates_agent_scoped_carry_state(
 
 
 @pytest.mark.asyncio
+async def test_fork_copies_full_legacy_prefix_at_history_limit(
+    savers: tuple[FredSqlCheckpointer, FredSqlCheckpointer],
+) -> None:
+    writer, reader = savers
+    history = PostgresHistoryStore(writer.store.engine)
+    source = f"legacy-{uuid4().hex}"
+    owner: _ForkOwner = {
+        "user_id": "owner",
+        "team_id": "team",
+        "agent_instance_id": "agent",
+    }
+    old, selected, following = "legacy-reply", "selected-reply", "following-reply"
+    limit = 10_000
+    payload = "historical content " * 54
+    for start in range(0, limit - 2, 500):
+        await history.save(
+            source,
+            [
+                make_user_text(source, f"legacy-{rank}", rank, f"{rank} {payload}")
+                for rank in range(start, min(start + 500, limit - 2))
+            ],
+            "owner",
+        )
+    await history.save(
+        source, [make_assistant_final(source, old, limit - 2, "Old answer")], "owner"
+    )
+    first = await writer.aput(_config(source), empty_checkpoint(), {}, {})
+    second = await writer.aput(first, empty_checkpoint(), {}, {})
+    for rank, exchange, checkpoint in (
+        (limit - 1, selected, first),
+        (limit, following, second),
+    ):
+        assert await history.save_managed_turn(
+            session_id=source,
+            **owner,
+            fork_checkpoint_id=checkpoint.get("configurable", {})["checkpoint_id"],
+            messages=[make_assistant_final(source, exchange, rank, exchange)],
+        )
+    await history.submit_steered_message(
+        session_id=source, **owner, message_id="queued", content="Pending question"
+    )
+
+    target = f"branch-{uuid4().hex}"
+    for exchange, error in (
+        (old, "reply_unavailable"),
+        (following, "history_copy_limit"),
+    ):
+        with pytest.raises(ConversationForkUnavailable, match=error):
+            await copy_managed_runtime_fork(
+                reader,
+                source=source,
+                target=target,
+                exchange_id=exchange,
+                graph=False,
+                **owner,
+            )
+    assert not await history.get(target, "owner")
+    assert await reader.aget_tuple(_config(target)) is None
+
+    await copy_managed_runtime_fork(
+        reader, source=source, target=target, exchange_id=selected, graph=False, **owner
+    )
+    h = SessionHistoryRow.__table__.c
+    async with reader.store.begin() as conn:
+        copied = (
+            await conn.execute(
+                select(func.count(), func.min(h.rank), func.max(h.rank)).where(
+                    h.session_id == target
+                )
+            )
+        ).one()
+        assert tuple(copied) == (limit, 0, limit - 1)
+        assert (
+            await conn.scalar(
+                select(h.exchange_id).where(h.session_id == target, h.rank == limit - 1)
+            )
+            == selected
+        )
+        assert f"0 {payload}" in str(
+            await conn.scalar(
+                select(h.parts_json).where(h.session_id == target, h.rank == 0)
+            )
+        )
+
+
+@pytest.mark.asyncio
+@pytest.mark.integration
+@pytest.mark.integration_postgres
+@pytest.mark.parametrize("savers", ["postgres"], indirect=True)
+async def test_fork_rejects_oversized_transcript_by_bytes(
+    savers: tuple[FredSqlCheckpointer, FredSqlCheckpointer],
+) -> None:
+    writer, reader = savers
+    history = PostgresHistoryStore(writer.store.engine)
+    source, target = f"source-{uuid4().hex}", f"branch-{uuid4().hex}"
+    owner: _ForkOwner = {
+        "user_id": "owner",
+        "team_id": "team",
+        "agent_instance_id": "agent",
+    }
+    first = await writer.aput(_config(source), empty_checkpoint(), {}, {})
+    second = await writer.aput(first, empty_checkpoint(), {}, {})
+    table = cast(Table, SessionHistoryRow.__table__)
+    async with writer.store.begin() as conn:
+        for rank, mib in ((0, 64), (1, 63), (3, 2)):
+            await conn.execute(
+                insert(table).values(
+                    session_id=source,
+                    rank=rank,
+                    exchange_id=f"large-{rank}",
+                    timestamp=func.now(),
+                    role="user",
+                    channel="final",
+                    **owner,
+                    parts_json=func.jsonb_build_array(
+                        func.jsonb_build_object(
+                            literal("type"),
+                            literal("text"),
+                            literal("text"),
+                            func.repeat(literal("x"), mib * 1024 * 1024),
+                        )
+                    ),
+                )
+            )
+    for rank, exchange, checkpoint in ((2, "inside", first), (4, "outside", second)):
+        assert await history.save_managed_turn(
+            session_id=source,
+            **owner,
+            fork_checkpoint_id=checkpoint.get("configurable", {})["checkpoint_id"],
+            messages=[make_assistant_final(source, exchange, rank, exchange)],
+        )
+    with pytest.raises(ConversationForkUnavailable, match="history_copy_limit"):
+        await copy_managed_runtime_fork(
+            reader,
+            source=source,
+            target=target,
+            exchange_id="outside",
+            graph=False,
+            **owner,
+        )
+    assert not await history.get(target, "owner")
+    assert await reader.aget_tuple(_config(target)) is None
+    await copy_managed_runtime_fork(
+        reader, source=source, target=target, exchange_id="inside", graph=False, **owner
+    )
+    async with reader.store.begin() as conn:
+        h = table.c
+        assert list(
+            await conn.scalars(
+                select(h.rank).where(h.session_id == target).order_by(h.rank)
+            )
+        ) == [0, 1, 2]
+
+
+@pytest.mark.asyncio
+@pytest.mark.integration
+@pytest.mark.integration_postgres
+@pytest.mark.parametrize("savers", ["postgres"], indirect=True)
+async def test_fork_respects_root_checkpoint_count_limit(
+    savers: tuple[FredSqlCheckpointer, FredSqlCheckpointer],
+) -> None:
+    writer, reader = savers
+    history = PostgresHistoryStore(writer.store.engine)
+    source, target = f"source-{uuid4().hex}", f"branch-{uuid4().hex}"
+    owner: _ForkOwner = {
+        "user_id": "owner",
+        "team_id": "team",
+        "agent_instance_id": "agent",
+    }
+    config = _config(source)
+    for _ in range(2_000):
+        config = await writer.aput(config, empty_checkpoint(), {}, {})
+    next_config = await writer.aput(config, empty_checkpoint(), {}, {})
+    for rank, exchange, checkpoint in (
+        (0, "inside", config),
+        (1, "outside", next_config),
+    ):
+        assert await history.save_managed_turn(
+            session_id=source,
+            **owner,
+            fork_checkpoint_id=checkpoint.get("configurable", {})["checkpoint_id"],
+            messages=[make_assistant_final(source, exchange, rank, exchange)],
+        )
+    with pytest.raises(
+        ConversationForkUnavailable, match="checkpoint_chain_missing_or_too_large"
+    ):
+        await copy_managed_runtime_fork(
+            reader,
+            source=source,
+            target=target,
+            exchange_id="outside",
+            graph=False,
+            **owner,
+        )
+    assert not await history.get(target, "owner")
+    assert await reader.aget_tuple(_config(target)) is None
+    await copy_managed_runtime_fork(
+        reader, source=source, target=target, exchange_id="inside", graph=False, **owner
+    )
+    async with reader.store.begin() as conn:
+        assert (
+            await conn.scalar(
+                select(func.count())
+                .select_from(reader.checkpoints_table)
+                .where(reader.checkpoints_table.c.thread_id == target)
+            )
+            == 2_000
+        )
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     "outcome",
     [
         "completed",
         "invalid_settings",
+        "oversized_settings",
         "paused",
         "failed",
         "disconnected",
@@ -543,6 +767,19 @@ async def test_managed_stream_records_only_its_completed_checkpoint(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, outcome: str
 ) -> None:
     engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'history.sqlite'}")
+    composer = {
+        "chat_profile_id": "profile",
+        "reasoning": False,
+        "ask_user": True,
+        "search_policy": "hybrid",
+        "search_rag_scope": "corpus_only",
+        "selected_document_libraries_ids": ["library-b", "library-a"],
+        "selected_document_uids": ["document-a"],
+    }
+    profile = {
+        "invalid_settings": "bad\0profile",
+        "oversized_settings": "x" * (64 * 1024),
+    }.get(outcome, "profile")
     try:
         await create_history_schema(engine)
         writer = FredSqlCheckpointer(engine)
@@ -593,10 +830,10 @@ async def test_managed_stream_records_only_its_completed_checkpoint(
                 context={
                     "session_id": "session",
                     "user_id": "owner",
-                    "chat_profile_id": "bad\0profile"
-                    if outcome == "invalid_settings"
-                    else "profile",
+                    **composer,
+                    "chat_profile_id": profile,
                     "access_token": "synthetic-token",
+                    "context_prompt_text": "Synthetic resolved prompt",
                 },
             ),
             container=cast(
@@ -629,8 +866,10 @@ async def test_managed_stream_records_only_its_completed_checkpoint(
             ).one()
         assert saved == (
             "exchange",
-            final["id"] if outcome in ("completed", "invalid_settings") else None,
-            {"chat_profile_id": "profile"} if outcome == "completed" else None,
+            final["id"]
+            if outcome in ("completed", "invalid_settings", "oversized_settings")
+            else None,
+            composer if outcome == "completed" else None,
         )
         if outcome == "graph_failed":
             assert (
