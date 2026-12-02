@@ -83,6 +83,7 @@ export const TOUR_ANCHORS = {
   agentCommitments: "agent-commitments",
   wikiEdit: "wiki-edit",
   agentCapabilities: "agent-capabilities",
+  agentTeamDocumentsSelected: "agent-team-documents-selected",
 } as const;
 
 export type TourAnchor = (typeof TOUR_ANCHORS)[keyof typeof TOUR_ANCHORS];

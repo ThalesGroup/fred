@@ -6671,7 +6671,7 @@
         },
         "capabilities": {
           "title": "Documents de l'équipe",
-          "body": "Activez \"Documents de l'équipe\" : l'agent pourra chercher dans les documents de votre espace, dont celui que vous venez d'importer. Cliquez ensuite sur Suivant ou ouvrez l'onglet Engagement."
+          "body": "Activez \"Documents de l'équipe\" pour que l'agent puisse chercher dans les documents de votre espace, dont celui que vous venez d'importer. Une fois l'option activée, cliquez sur Suivant ou ouvrez l'onglet Engagement."
         },
         "answer": {
           "title": "La réponse",

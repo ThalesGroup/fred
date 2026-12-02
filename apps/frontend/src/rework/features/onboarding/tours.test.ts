@@ -109,6 +109,7 @@ describe("tutorial tours", () => {
         ...(step.anchor ? [step.anchor] : []),
         ...(step.section ? [step.section] : []),
         ...(step.onlyWhenShown ? [step.onlyWhenShown] : []),
+        ...(step.nextRequires ? [step.nextRequires] : []),
         ...(step.allowedAnchors ?? []),
         ...[step.continueWhenShown ?? []].flat(),
       ]),

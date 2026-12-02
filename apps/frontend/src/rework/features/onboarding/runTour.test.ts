@@ -522,6 +522,54 @@ describe("startTour", () => {
     expect(onFinish).not.toHaveBeenCalled();
   });
 
+  it("only enables Next on RAG capabilities while Team documents is selected", async () => {
+    const modal = place(TOUR_ANCHORS.agentModal, true, "div");
+    const form = place(TOUR_ANCHORS.agentFormBody, true, "div");
+    const capabilities = place(TOUR_ANCHORS.agentCapabilities, true, "div");
+    const capabilitiesTab = place(TOUR_ANCHORS.agentCapabilitiesTab, true);
+    const commitmentsTab = place(TOUR_ANCHORS.agentCommitmentsTab, true);
+    capabilitiesTab.setAttribute("aria-checked", "true");
+    form.append(capabilities, capabilitiesTab, commitmentsTab);
+    modal.append(form);
+    const openCommitments = vi.fn(() => {
+      capabilities.remove();
+      form.append(place(TOUR_ANCHORS.agentCommitments, true, "div"));
+    });
+    commitmentsTab.addEventListener("click", openCommitments);
+    const ragForm = {
+      ...RAG_TOUR,
+      steps: RAG_TOUR.steps.filter((step) => ["capabilities", "commitments"].includes(step.key)),
+    };
+    const next = () => document.querySelector<HTMLButtonElement>(".driver-popover-next-btn");
+
+    try {
+      expect(startTour(ragForm, { t, onFinish: vi.fn() })).toBe(true);
+      await vi.waitFor(() => expect(next()?.disabled).toBe(true));
+      next()?.click();
+      window.dispatchEvent(new KeyboardEvent("keyup", { key: "ArrowRight" }));
+      expect(openCommitments).not.toHaveBeenCalled();
+
+      const selected = place(TOUR_ANCHORS.agentTeamDocumentsSelected, true, "div");
+      capabilities.append(selected);
+      await vi.waitFor(() => expect(next()?.disabled).toBe(false));
+      selected.remove();
+      await vi.waitFor(() => expect(next()?.disabled).toBe(true));
+      expect(openCommitments).not.toHaveBeenCalled();
+
+      capabilities.append(selected);
+      await vi.waitFor(() => expect(next()?.disabled).toBe(false));
+      next()?.click();
+      expect(openCommitments).toHaveBeenCalledOnce();
+      await vi.waitFor(() =>
+        expect(document.querySelector(".driver-popover-title")?.textContent).toBe(
+          "rework.onboarding.rag.commitments.title",
+        ),
+      );
+    } finally {
+      stopTour(ragForm.id);
+    }
+  });
+
   it("highlights Send for RAG without submitting and keeps the live conversation interactive", async () => {
     place(TOUR_ANCHORS.chatComposer, true);
     const sendButton = place(TOUR_ANCHORS.chatSend, true);

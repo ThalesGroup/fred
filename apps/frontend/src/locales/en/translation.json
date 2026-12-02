@@ -6671,7 +6671,7 @@
         },
         "capabilities": {
           "title": "Team documents",
-          "body": "Turn on \"Team documents\": the agent will search the documents of your space, including the one you just uploaded. Then click Next or open the Commitments tab."
+          "body": "Turn on \"Team documents\" so the agent can search the documents in your space, including the one you just uploaded. Once it's on, click Next or open the Commitments tab."
         },
         "answer": {
           "title": "The answer",

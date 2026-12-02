@@ -35,7 +35,7 @@ import { reservedTagInPromptField } from "@rework/utils/promptValidation";
 import { TuningFieldRenderer } from "./TuningFieldRenderer.tsx";
 import { CapabilityCard, CapabilityConfigForm } from "./CapabilityCard/CapabilityCard.tsx";
 import { SimpleCapabilitiesView } from "./SimpleCapabilitiesView/SimpleCapabilitiesView.tsx";
-import type { CapabilitySelectionState } from "./toolPackLogic.ts";
+import { isDocumentSourceSelected, type CapabilitySelectionState } from "./toolPackLogic.ts";
 import {
   BETA_CAPABILITY_IDS,
   CAP_DOCUMENT_ACCESS,
@@ -285,6 +285,13 @@ export function AgentFormBody({
 
   const effectiveSection = visibleSections.includes(activeSection) ? activeSection : (visibleSections[0] ?? "general");
   const activeSectionIndex = Math.max(0, visibleSections.indexOf(effectiveSection));
+  const capabilitySelection = {
+    selectedCapabilityIds: supportsCapabilities ? selectedCapabilityIds : [...availableCapabilityIds],
+    capabilityConfigValues,
+  };
+  const teamDocumentsSelected =
+    availableCapabilityIds.has(CAP_DOCUMENT_ACCESS) &&
+    isDocumentSourceSelected(capabilitySelection, DOC_ACCESS_TEAM_DOCUMENTS);
 
   const nameError = nameTaken
     ? t("rework.teams.formAgent.fields.name.taken")
@@ -537,7 +544,10 @@ export function AgentFormBody({
             {effectiveSection === "prompts" && renderFieldList(promptFields)}
             {effectiveSection === "tools" && (
               <>
-                <div className={styles.capabilitiesHeader}>
+                <div
+                  className={styles.capabilitiesHeader}
+                  data-tour={teamDocumentsSelected ? TOUR_ANCHORS.agentTeamDocumentsSelected : undefined}
+                >
                   <div className={styles.capabilitiesTitleGroup}>
                     <h2 className={styles.capabilitiesTitle}>{t("rework.teams.formAgent.capabilities.header")}</h2>
                     <Link
@@ -566,7 +576,7 @@ export function AgentFormBody({
                     supportsCapabilities={supportsCapabilities}
                     includedCapabilities={capabilities}
                     renderIncludedOptions={renderIncludedOptions}
-                    selection={{ selectedCapabilityIds, capabilityConfigValues }}
+                    selection={capabilitySelection}
                     disabled={isSubmitting}
                     onSelectionChange={onCapabilitySelectionReplace}
                     renderPackOptions={renderPackOptions}

@@ -55,6 +55,8 @@ export interface TourStep {
   showNext?: boolean | "always";
   /** Next clicks the visible tab after the selected one. */
   nextClick?: TourAnchor | TourAnchor[];
+  /** Keeps Next disabled until this state anchor is present. */
+  nextRequires?: TourAnchor;
   /** A lazy step only appears while this section is open. */
   onlyWhenShown?: TourAnchor;
   /** Section content that keeps this step in sync when the user returns to an earlier tab. */
@@ -344,6 +346,7 @@ function agentCreationSteps(own: string, { withAssistant = true } = {}): TourSte
       onlyWhenShown: TOUR_ANCHORS.agentCapabilities,
       continueWhenShown: TOUR_ANCHORS.agentCommitments,
       nextClick: AGENT_SECTION_TABS,
+      nextRequires: own === "rag" ? TOUR_ANCHORS.agentTeamDocumentsSelected : undefined,
     },
     ...(withAssistant
       ? [
