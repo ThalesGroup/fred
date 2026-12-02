@@ -41,7 +41,7 @@ from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.base import empty_checkpoint
 from pydantic import BaseModel
-from sqlalchemy import insert, literal, select, tuple_
+from sqlalchemy import insert, literal, select, text, tuple_
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.schema import CreateSchema, DropSchema
 from sqlalchemy.sql import ColumnElement
@@ -314,6 +314,21 @@ async def test_resume_earlier_reply_after_source_erasure(
             )
     assert not await history.get(target, "owner")
     assert await reader.aget_tuple(_config(target)) is None
+    if writer.store.engine.dialect.name == "postgresql":
+        async with writer.store.begin() as conn:
+            await conn.execute(
+                text("SELECT pg_advisory_xact_lock(hashtext(:session_id))"),
+                {"session_id": target},
+            )
+            with pytest.raises(ConversationForkUnavailable, match="target_busy"):
+                await copy_managed_runtime_fork(
+                    reader,
+                    source=source,
+                    target=target,
+                    exchange_id="selected",
+                    graph=False,
+                    **owner,
+                )
     await copy_managed_runtime_fork(
         reader,
         source=source,
