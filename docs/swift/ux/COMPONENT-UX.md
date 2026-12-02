@@ -102,7 +102,8 @@ The prompt creation tour also offers Next to scroll to and highlight Create,
 and Previous to return to the form. After saving, the tour guides the user to
 open a conversation from any available card in their personal space. The user
 opens the command menu with `/`, selects the prompt they saved and pastes a
-proofreading example. The tour requires a command in the creation form so the
+proofreading example. While the menu is open, it stays highlighted alongside
+the composer. The tour requires a command in the creation form so the
 prompt can appear in the menu. Cancelling leaves the tour incomplete.
 
 A user faster than the tour is followed, not fought: a watched target gone for 0.6 s

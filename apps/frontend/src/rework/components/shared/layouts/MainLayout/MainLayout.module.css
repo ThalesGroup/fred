@@ -59,6 +59,11 @@
   padding: 0;
 }
 
+/* The allowed command menu must paint above the tour's page overlay. */
+.content:has([data-tour="chat-command-menu"]:global(.driver-allowed-element)) {
+  isolation: auto;
+}
+
 /* A page that draws its own cards. Below 768px the shell card is edge to edge and stays. */
 @media (min-width: 768px) {
   /* No radius either: an invisible rounded corner would still clip what overlaps it,

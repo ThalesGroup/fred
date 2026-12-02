@@ -40,6 +40,11 @@
   white-space: pre-line;
 }
 
+.driver-active [data-tour="chat-command-menu"].driver-allowed-element {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+
 /* Keep the form scrollable when the tour highlights the whole card. */
 .driver-active-element-parent-no-scroll:has(
     > :is([data-tour="agent-modal"], [data-tour="prompt-modal"]).driver-active-element

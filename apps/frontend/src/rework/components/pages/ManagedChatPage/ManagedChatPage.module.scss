@@ -366,6 +366,12 @@
   z-index: 2;
 }
 
+/* Let the tutorial raise the open menu without raising the rest of the chat. */
+.leftStack:has([data-tour="chat-command-menu"]:global(.driver-allowed-element)),
+.inputOverlay:has([data-tour="chat-command-menu"]:global(.driver-allowed-element)) {
+  z-index: auto;
+}
+
 .todoPanelSlot {
   flex-shrink: 0;
   margin-bottom: var(--spacing-xs);
