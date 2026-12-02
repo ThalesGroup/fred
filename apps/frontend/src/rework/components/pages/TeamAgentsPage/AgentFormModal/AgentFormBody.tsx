@@ -131,8 +131,6 @@ type AgentFormBodyProps = {
   selectedCapabilityIds: string[];
   /** Per-capability config values: outer key = capability id, inner key = config_fields[].key. */
   capabilityConfigValues: Record<string, Record<string, unknown>>;
-  teamDocumentsSelected: boolean;
-  missingRequiredTeamDocuments: boolean;
   /** Pending capability asset files: outer key = capability id, inner key = AssetSlot.key (#1903). */
   capabilityAssetFiles: Record<string, Record<string, StagedAssetFile | undefined>>;
   isSubmitting: boolean;
@@ -174,8 +172,6 @@ export function AgentFormBody({
   tuningFieldValues,
   selectedCapabilityIds,
   capabilityConfigValues,
-  teamDocumentsSelected,
-  missingRequiredTeamDocuments,
   capabilityAssetFiles,
   isSubmitting,
   submitAttempted,
@@ -472,11 +468,6 @@ export function AgentFormBody({
               {t("rework.teams.formAgent.validation.requiredFields")}
             </div>
           )}
-          {missingRequiredTeamDocuments && (
-            <div className={styles.validationBanner} role="status">
-              {t("rework.onboarding.rag.capabilities.requiredToCreate")}
-            </div>
-          )}
 
           <div className={styles.tabStrip}>
             <div className={styles.tabGroup}>
@@ -546,10 +537,7 @@ export function AgentFormBody({
             {effectiveSection === "prompts" && renderFieldList(promptFields)}
             {effectiveSection === "tools" && (
               <>
-                <div
-                  className={styles.capabilitiesHeader}
-                  data-tour={teamDocumentsSelected ? TOUR_ANCHORS.agentTeamDocumentsSelected : undefined}
-                >
+                <div className={styles.capabilitiesHeader}>
                   <div className={styles.capabilitiesTitleGroup}>
                     <h2 className={styles.capabilitiesTitle}>{t("rework.teams.formAgent.capabilities.header")}</h2>
                     <Link

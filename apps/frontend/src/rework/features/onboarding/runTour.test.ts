@@ -526,11 +526,12 @@ describe("startTour", () => {
     const modal = place(TOUR_ANCHORS.agentModal, true, "div");
     const form = place(TOUR_ANCHORS.agentFormBody, true, "div");
     const capabilities = place(TOUR_ANCHORS.agentCapabilities, true, "div");
+    const blocker = place(TOUR_ANCHORS.agentTeamDocumentsRequired, true, "div");
     const capabilitiesTab = place(TOUR_ANCHORS.agentCapabilitiesTab, true);
     const commitmentsTab = place(TOUR_ANCHORS.agentCommitmentsTab, true);
     capabilitiesTab.setAttribute("aria-checked", "true");
     form.append(capabilities, capabilitiesTab, commitmentsTab);
-    modal.append(form);
+    modal.append(blocker, form);
     const openCommitments = vi.fn(() => {
       capabilities.remove();
       form.append(place(TOUR_ANCHORS.agentCommitments, true, "div"));
@@ -549,14 +550,13 @@ describe("startTour", () => {
       window.dispatchEvent(new KeyboardEvent("keyup", { key: "ArrowRight" }));
       expect(openCommitments).not.toHaveBeenCalled();
 
-      const selected = place(TOUR_ANCHORS.agentTeamDocumentsSelected, true, "div");
-      capabilities.append(selected);
+      blocker.remove();
       await vi.waitFor(() => expect(next()?.disabled).toBe(false));
-      selected.remove();
+      modal.prepend(blocker);
       await vi.waitFor(() => expect(next()?.disabled).toBe(true));
       expect(openCommitments).not.toHaveBeenCalled();
 
-      capabilities.append(selected);
+      blocker.remove();
       await vi.waitFor(() => expect(next()?.disabled).toBe(false));
       next()?.click();
       expect(openCommitments).toHaveBeenCalledOnce();

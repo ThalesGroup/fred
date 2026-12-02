@@ -13,6 +13,7 @@
 // limitations under the License.
 
 import Button from "@shared/atoms/Button/Button.tsx";
+import ServiceNotice from "@shared/molecules/ServiceNotice/ServiceNotice.tsx";
 import SettingsModal from "@shared/organisms/SettingsModal/SettingsModal.tsx";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -452,14 +453,15 @@ export default function AgentFormModal({
   };
 
   const selectedTemplate = templates.find((tpl) => tpl.template_id === form.templateId);
-  const teamDocumentsSelected = isDocumentSourceSelected(
-    {
-      selectedCapabilityIds: activeCapabilityIds(form.selectedCapabilityIds, selectedTemplate),
-      capabilityConfigValues: form.capabilityConfigValues,
-    },
-    DOC_ACCESS_TEAM_DOCUMENTS,
-  );
-  const missingRequiredTeamDocuments = isRagCreation && !teamDocumentsSelected;
+  const missingRequiredTeamDocuments =
+    isRagCreation &&
+    !isDocumentSourceSelected(
+      {
+        selectedCapabilityIds: activeCapabilityIds(form.selectedCapabilityIds, selectedTemplate),
+        capabilityConfigValues: form.capabilityConfigValues,
+      },
+      DOC_ACCESS_TEAM_DOCUMENTS,
+    );
   const requiredFields = (selectedTemplate?.default_tuning_fields ?? []).filter((f) => f.required && !f.ui?.hide);
   const missingRequired = requiredFields.some((f) => !form.tuningValues[f.key]);
   // Mirrors the backend's 422 on reserved system-prompt tags (AgentFormBody
@@ -646,6 +648,11 @@ export default function AgentFormModal({
         ) : undefined
       }
     >
+      {step === 2 && missingRequiredTeamDocuments && (
+        <div data-tour={TOUR_ANCHORS.agentTeamDocumentsRequired} role="status">
+          <ServiceNotice compact color="info" title={t("rework.onboarding.rag.capabilities.requiredToCreate")} />
+        </div>
+      )}
       {step === 1 ? (
         <TemplateBrowser templates={templateChoices} selectedId={form.templateId} onSelect={handleTemplateSelect} />
       ) : (
@@ -661,8 +668,6 @@ export default function AgentFormModal({
           tuningFieldValues={form.tuningValues}
           selectedCapabilityIds={form.selectedCapabilityIds}
           capabilityConfigValues={form.capabilityConfigValues}
-          teamDocumentsSelected={teamDocumentsSelected}
-          missingRequiredTeamDocuments={missingRequiredTeamDocuments}
           capabilityAssetFiles={form.capabilityAssetFiles}
           isSubmitting={isSubmitting}
           submitAttempted={submitAttempted}

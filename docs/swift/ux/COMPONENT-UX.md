@@ -64,12 +64,14 @@ Spacing and font tokens (`--spacing-*`, `--font-*`, `--radius-*`) are safe to us
 ### Guided tutorial (`features/onboarding`) - `Functional`
 
 driver.js tours dressed with theme tokens. "Starter" tours (welcome, chat) play
-once at first sign-in, in order; "discover" tours only from the profile menu's
+in order when enabled, after user preferences and startup patch notes are ready.
+"Discover" tours start from the profile menu's
 **Tutorial** dialog (two tabs, every row clickable - a tour off its page waits
 for it and says where to go). The dimmed page ignores clicks; skipping a starter
 tour points at the profile menu. Progress is `users_preferences.completed_tours`
-(id -> version); the admin Interface switch only decides whether the starter tours
-start by themselves (off by default) - the profile menu always offers the tutorial.
+(id -> version). The admin Interface switch controls automatic start and defaults
+to off. Existing users are also eligible if they still have a starter tour
+pending. The profile menu always offers the tutorial.
 Popover descriptions preserve paragraph breaks from translated text, including
 the numbered comparison in the document tour.
 
@@ -92,9 +94,9 @@ for the RAG tour), `textFrom` reuses another tour's texts,
 `continueWhenShown` moves on once the user's action makes an anchor appear, and
 `continueWhenGone` once the user completes and closes it (a form validated). Action
 steps normally hide Next; agent creation sections offer it as an alternative to
-the form tabs. The RAG tour offers templates with document access and requires
-Team documents for Next on Capabilities and for creating the agent from any
-tab. On Commitments, Next highlights Create
+the form tabs. The RAG tour offers templates with document access. The creation
+modal uses the same Team documents check for Next on Capabilities and for
+creating the agent from any tab. On Commitments, Next highlights Create
 and Previous returns to the editable form. Clicking Create directly also
 advances the tour after the form closes. Cancel closes the
 tour without marking it done and is unavailable while saving. Optional sections

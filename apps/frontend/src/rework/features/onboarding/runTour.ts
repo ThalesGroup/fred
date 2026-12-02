@@ -206,17 +206,17 @@ export function tutorialAssetHref(file: string): string {
 }
 
 /** Moves the tour on once the user's action makes one of `anchors` appear (e.g. a folder opened). */
-function moveOnWhenShown(shown: TourAnchor | TourAnchor[], nextRequires?: TourAnchor) {
+function moveOnWhenShown(shown: TourAnchor | TourAnchor[], nextBlockedBy?: TourAnchor) {
   const anchors = Array.isArray(shown) ? shown : [shown];
   return (_target: Element | undefined, _step: DriveStep, { driver: instance, index }: HookOpts): void => {
-    let nextDisabled = Boolean(nextRequires);
+    let nextDisabled = Boolean(nextBlockedBy);
     const timer = window.setInterval(() => {
       if (!instance.isActive() || instance.getActiveIndex() !== index) {
         window.clearInterval(timer);
         return;
       }
-      if (nextRequires) {
-        const disabled = !findAnchor(nextRequires, document);
+      if (nextBlockedBy) {
+        const disabled = Boolean(findAnchor(nextBlockedBy, document));
         if (nextDisabled !== disabled) {
           nextDisabled = disabled;
           instance.updatePopover({ disableButtons: disabled ? ["next"] : [] });
@@ -423,10 +423,10 @@ export function buildTourSteps(
       ...(step.nextClick
         ? {
             showButtons: ["next" as const, "close" as const],
-            ...(step.nextRequires ? { disableButtons: ["next" as const] } : {}),
+            ...(step.nextBlockedBy ? { disableButtons: ["next" as const] } : {}),
             doneBtnText: t("rework.onboarding.next"),
             onNextClick: (_element: Element | undefined, _step: DriveStep, { driver: instance }: HookOpts) => {
-              if (step.nextRequires && !findAnchor(step.nextRequires, document)) return;
+              if (step.nextBlockedBy && findAnchor(step.nextBlockedBy, document)) return;
               const anchors = [step.nextClick].flat();
               const targets = anchors
                 .map((anchor) => findAnchor(anchor, document))
@@ -492,7 +492,7 @@ export function buildTourSteps(
             }
           : {}),
         ...(step.continueWhenShown
-          ? { onHighlighted: moveOnWhenShown(step.continueWhenShown, step.nextRequires) }
+          ? { onHighlighted: moveOnWhenShown(step.continueWhenShown, step.nextBlockedBy) }
           : {}),
         popover,
         data: {
