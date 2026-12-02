@@ -1689,13 +1689,22 @@
         "deleteDiagnostics": "Delete diagnostics",
         "exportConversation": "Export conversation",
         "exportSelected": "Export selected",
+        "exportAll": "Export all",
+        "exportAllTitle": "Export all matching conversations",
+        "exportAllHelp": "Download trace evidence for every conversation matching the current time range and filters, across all pages.",
+        "exportAllFinding": "Finding matching conversations...",
+        "exportAllProgress": "{{done, number}} of {{total, number}} conversations prepared...",
+        "exportAllEmpty": "No conversations currently match these filters. Refresh the list and try again.",
+        "exportAllTooLarge": "The export exceeds {{limit, number}} MiB. Choose a shorter time range or add filters and try again.",
+        "exportAllSingleTooLarge": "Conversation {{sessionId}} exceeds the export limit. Narrow the filters to export the other conversations.",
+        "exportAllSingleTimeout": "Exporting conversation {{sessionId}} timed out. Try again or narrow the filters to export the other conversations.",
         "exportTitle": "Export conversation traces",
         "exportHelp_one": "Download a ZIP for one conversation.",
         "exportHelp_other": "Download a ZIP for {{count}} conversations.",
         "exportMode": {
           "masked_content": {
             "label": "Masked export",
-            "help": "Includes masked copies of available evidence for every selected turn."
+            "help": "Includes masked copies of available evidence for every exported turn."
           },
           "shared_content": {
             "label": "Full export",
@@ -1707,6 +1716,7 @@
         "exportChanged": "Conversation access or evidence changed. Refresh and try again.",
         "exportTooLarge": "This ZIP exceeds the export limit.",
         "exportBusy": "Other ZIP exports are in progress. Try again shortly.",
+        "exportTimeout": "The ZIP took too long to prepare. Try again.",
         "exportError": "Could not download the ZIP. Try again.",
         "deleteSelected": "Delete selected diagnostics",
         "deleteTitle": "Delete conversation diagnostics?",
