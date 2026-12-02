@@ -118,7 +118,3 @@
   width: 16px;
   height: 16px;
 }
-
-:global([data-theme="light"]) .favicon + .favicon {
-  margin-inline-end: -4px;
-}
