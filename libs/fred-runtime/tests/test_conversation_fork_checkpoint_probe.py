@@ -285,15 +285,46 @@ async def test_resume_earlier_reply_after_source_erasure(
         "selected_document_libraries_ids": ["library-b", "library-a"],
         "selected_document_uids": ["document-a"],
     }
+    opening = make_user_text(source, "selected", 0, "clean question")
+    opening_extras = {
+        "attachments": [{"attachment_id": "file-one", "name": "data.csv"}],
+        "skill_invocations": [{"name": "analyze-data"}],
+    }
+    opening.metadata = opening.metadata.model_copy(update={"extras": opening_extras})
+    retained_cards = [
+        {
+            "type": "chart",
+            "chart_type": "table",
+            "title": "Summary",
+            "rows": [{"sales": 3}],
+        },
+        {"type": "link", "kind": "citation", "href": "https://example.test/guide"},
+    ]
+    source_cards = [
+        {"type": "writable_document", "document_id": "doc-one"},
+        retained_cards[0],
+        {"type": "spreadsheet_preview", "preview_id": "sheet-one"},
+        {"type": "link", "kind": "download", "href": "/draft.docx"},
+        {"type": "link", "href": "/legacy.docx"},
+        {"type": "html_artifact", "artifact_id": "html-one"},
+        {
+            "type": "link",
+            "kind": "external",
+            "href": "/knowledge-flow/v1/fs/download/file",
+        },
+        retained_cards[1],
+        {"type": "ppt_preview", "preview_id": "deck-one"},
+    ]
+    reply = make_assistant_final(
+        source, "selected", 1, "clean answer", ui_parts=source_cards
+    )
+    reply.metadata = reply.metadata.model_copy(update={"extras": []})
     await history.save_managed_turn(
         session_id=source,
         **owner,
         fork_checkpoint_id=head,
         fork_settings=settings,
-        messages=[
-            make_user_text(source, "selected", 0, "clean question"),
-            make_assistant_final(source, "selected", 1, "clean answer"),
-        ],
+        messages=[opening, reply],
     )
     result = await graph.ainvoke(
         {"messages": [HumanMessage(content="polluted question")]},
@@ -363,7 +394,23 @@ async def test_resume_earlier_reply_after_source_erasure(
             graph=False,
             **owner,
         )
-    assert [message.rank for message in await history.get(target, "owner")] == [0, 1]
+    copied = await history.get(target, "owner")
+    assert [message.rank for message in copied] == [0, 1]
+    original = [
+        message
+        for message in await history.get(source, "owner")
+        if message.exchange_id == "selected"
+    ]
+    assert [message.parts for message in copied] == [
+        message.parts for message in original
+    ]
+    assert copied[0].metadata.model_dump()["extras"] == {
+        "skill_invocations": [{"name": "analyze-data"}],
+    }
+    assert copied[1].metadata.ui_parts == retained_cards
+    assert copied[1].metadata.model_dump()["extras"] == []
+    assert original[0].metadata.model_dump()["extras"] == opening_extras
+    assert original[1].metadata.ui_parts == source_cards
     async with reader.store.begin() as conn:
         h = SessionHistoryRow.__table__.c
         assert (
