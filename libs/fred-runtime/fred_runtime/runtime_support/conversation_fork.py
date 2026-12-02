@@ -13,6 +13,7 @@ from typing import TypeVar, cast
 from fred_core.history.history_models import SessionHistoryRow
 from fred_core.history.managed_session_erasure import open_managed_session_write_fence
 from fred_core.sql.async_session import make_session_factory
+from pydantic import BaseModel, JsonValue
 from sqlalchemy import (
     LargeBinary,
     Text,
@@ -57,6 +58,11 @@ T = TypeVar("T")
 
 class ConversationForkUnavailable(ValueError):
     pass
+
+
+class RuntimeForkReceipt(BaseModel):
+    final_rank: int
+    composer_settings: dict[str, JsonValue] | None = None
 
 
 def _batches(items: Sequence[T]) -> Iterator[tuple[T, ...]]:
@@ -189,7 +195,7 @@ async def copy_managed_runtime_fork(
     team_id: str,
     agent_instance_id: str,
     graph: bool,
-) -> None:
+) -> RuntimeForkReceipt:
     """Prepare a reserved target after product authorization."""
     if source == target:
         raise ConversationForkUnavailable("source_equals_target")
@@ -236,7 +242,7 @@ async def copy_managed_runtime_fork(
         )
         anchors = (
             await conn.execute(
-                select(h.rank, h.fork_checkpoint_id)
+                select(h.rank, h.fork_checkpoint_id, h.fork_settings_json)
                 .where(source_history, final)
                 .limit(2)
                 .with_for_update(read=True, nowait=True)
@@ -244,7 +250,10 @@ async def copy_managed_runtime_fork(
         ).all()
         if len(anchors) != 1 or anchors[0].fork_checkpoint_id is None:
             raise ConversationForkUnavailable("reply_unavailable")
-        rank, checkpoint_id = anchors[0]
+        rank, checkpoint_id, composer_settings = anchors[0]
+        result = RuntimeForkReceipt(
+            final_rank=rank, composer_settings=composer_settings
+        )
         occupied = await conn.scalar(
             select(h.rank).where(h.session_id == target).limit(1)
         )
@@ -270,7 +279,7 @@ async def copy_managed_runtime_fork(
                 )
                 is not None
             ):
-                return
+                return result
             raise ConversationForkUnavailable("target_already_exists")
         if (
             await conn.scalar(
@@ -341,6 +350,7 @@ async def copy_managed_runtime_fork(
             team_id=team_id,
             last_activity_at=func.now(),
         )
+        return result
 
 
 async def _copy_checkpoints(

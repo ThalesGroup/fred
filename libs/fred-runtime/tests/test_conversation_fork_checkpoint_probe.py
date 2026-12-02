@@ -14,14 +14,18 @@ from types import SimpleNamespace
 from typing import TypedDict, cast
 from uuid import uuid4
 
+import httpx
 import pytest
 import pytest_asyncio
+from fastapi import FastAPI
+from fred_core import KeycloakUser
 from fred_core.history.history_models import SessionHistoryRow
 from fred_core.history.history_schema import make_assistant_final, make_user_text
 from fred_core.history.postgres_history_store import (
     PostgresHistoryStore,
     create_history_schema,
 )
+from fred_core.security.oidc import require_own_credential_or_service
 from fred_runtime.app import agent_app
 from fred_runtime.app.context import PodApplicationContext
 from fred_runtime.graph.graph_runtime import GraphRuntime
@@ -584,6 +588,78 @@ async def test_graph_fork_isolates_agent_scoped_carry_state(
     assert await reader.aget_tuple(_config(thread_id)) is None
     assert [row.rank for row in await history.get(target, "owner")] == [0, 1]
     assert await _run_graph(reader, target, "read") == "clean"
+
+
+@pytest.mark.asyncio
+async def test_internal_fork_copy_requires_an_authorized_service(
+    savers: tuple[FredSqlCheckpointer, FredSqlCheckpointer],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    writer, reader = savers
+    source, target = f"source-{uuid4().hex}", f"branch-{uuid4().hex}"
+    thread_id = graph_thread_id(source, "instance")
+    assert await _run_graph(writer, source, "keep this state") == "keep this state"
+    checkpoint = await writer.aget_tuple(_config(thread_id))
+    assert checkpoint is not None
+    history = PostgresHistoryStore(writer.store.engine)
+    await history.save_managed_turn(
+        session_id=source,
+        user_id="owner",
+        team_id="team",
+        agent_instance_id="instance",
+        fork_checkpoint_id=checkpoint.checkpoint["id"],
+        fork_settings={"reasoning": False},
+        messages=[make_assistant_final(source, "completed", 0, "chosen reply")],
+    )
+    app = FastAPI()
+    app.include_router(
+        agent_app._build_agent_router({"template": _ForkGraphAgent()}, True, 100)
+    )
+    caller = KeycloakUser(uid="operator", username="operator", roles=[])
+    operator_permission = True
+
+    async def has_permission(_caller: KeycloakUser) -> bool:
+        return operator_permission
+
+    app.dependency_overrides[require_own_credential_or_service] = lambda: caller
+    monkeypatch.setattr(agent_app, "_caller_can_manage_platform", has_permission)
+    monkeypatch.setattr(
+        agent_app,
+        "get_runtime_context",
+        lambda: SimpleNamespace(config=SimpleNamespace(checkpointer=reader)),
+    )
+    body = {
+        "source_session_id": source,
+        "target_session_id": target,
+        "exchange_id": "completed",
+        "owner_user_id": "owner",
+        "team_id": "team",
+        "agent_instance_id": "instance",
+        "template_id": "template",
+    }
+    path = "/agents/internal/conversation-forks"
+    assert path not in app.openapi()["paths"]
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        assert (await client.post(path, json=body)).status_code == 403
+        caller = caller.model_copy(update={"service_account": True})
+        operator_permission = False
+        assert (await client.post(path, json=body)).status_code == 403
+        operator_permission = True
+        assert (
+            await client.post(path, json=body | {"owner_user_id": "other"})
+        ).status_code == 409
+        assert not await history.get(target, "owner")
+        for _ in range(2):
+            response = await client.post(path, json=body)
+            assert response.status_code == 200
+            assert response.json() == {
+                "final_rank": 0,
+                "composer_settings": {"reasoning": False},
+            }
+    assert [row.rank for row in await history.get(target, "owner")] == [0]
+    assert await _run_graph(reader, target, "read") == "keep this state"
 
 
 @pytest.mark.asyncio
