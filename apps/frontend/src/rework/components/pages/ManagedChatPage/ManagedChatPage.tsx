@@ -774,6 +774,7 @@ export default function ManagedChatPage() {
   const composer = (
     <RichInputField
       tourAnchor={composerTourAnchor}
+      sendTourAnchor={userTurnCount === 0 && !chat.executionDisabled ? TOUR_ANCHORS.chatSend : undefined}
       value={commands.composerValue}
       onChange={commands.onComposerChange}
       onSend={() => {
@@ -1010,7 +1011,11 @@ export default function ManagedChatPage() {
                 {/* Positioning context for the outline rail, scoped to the
                     conversation alone — anchoring it on mainColumn would centre
                     the rail across the composer too. */}
-                <div className={styles.conversationStage}>
+                <div
+                  className={styles.conversationStage}
+                  data-tour-chat-stage
+                  data-tour-chat-busy={chat.waitResponse || chat.pendingHitl != null ? "" : undefined}
+                >
                   <div
                     className={`${styles.chatArea} ${isInitialState ? styles.chatAreaInitial : ""}`}
                     ref={scrollContainerRef}

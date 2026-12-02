@@ -25,7 +25,7 @@ import {
 } from "driver.js";
 import "driver.js/dist/driver.css";
 import "./onboardingTour.css";
-import { tourAnchorSelector, type TourAnchor } from "./tourAnchors";
+import { TOUR_ANCHORS, tourAnchorSelector, type TourAnchor } from "./tourAnchors";
 import type { TourDefinition, TourStep } from "./tours";
 import type { TourSuggestionsContent } from "./TourSuggestions";
 
@@ -136,7 +136,9 @@ function isVisible(element: Element): boolean {
 function findAnchor(anchor: TourAnchor, root: ParentNode): Element | undefined {
   const matches = root.querySelectorAll(tourAnchorSelector(anchor));
   const element = matches[matches.length - 1];
-  return element && isVisible(element) ? element : undefined;
+  if (!element || !isVisible(element)) return undefined;
+  if (anchor === TOUR_ANCHORS.chatAnswer && element.closest("[data-tour-chat-busy]")) return undefined;
+  return element;
 }
 
 /** Whether the tour can play on the current page: it has no page, or its page anchor is on screen. */
@@ -315,6 +317,37 @@ function advanceOn(step: TourStep): DriveStep["advanceOn"] {
   return step.clickToContinue ? "click" : undefined;
 }
 
+function chatStageOf(element: Element | undefined): HTMLElement | null {
+  return element?.closest<HTMLElement>("[data-tour-chat-stage]") ?? null;
+}
+
+function positionChatWait({ wrapper }: PopoverDOM, { driver: instance }: HookOpts): void {
+  const thread = instance.getActiveElement();
+  const stage = chatStageOf(thread);
+  if (!thread || !stage) return;
+
+  const gap = 12;
+  const { left, right } = thread.getBoundingClientRect();
+  const stageRect = stage.getBoundingClientRect();
+  wrapper.style.maxWidth = `${Math.max(0, stageRect.width - 2 * gap)}px`;
+  const { width, height } = wrapper.getBoundingClientRect();
+  const leftSlot = left - width - gap;
+  const rightSlot = right + gap;
+  const fitsLeft = leftSlot >= stageRect.left + gap;
+  const fitsRight = rightSlot + width <= stageRect.right - gap;
+  const docked = !fitsLeft && !fitsRight;
+  const cardLeft = fitsLeft ? leftSlot : fitsRight ? rightSlot : stageRect.right - width - gap;
+  wrapper.classList.toggle("fred-tour-chat-wait-docked", docked);
+  if (docked) stage.style.setProperty("--chat-tour-wait-space", `${Math.ceil(height + 2 * gap)}px`);
+
+  Object.assign(wrapper.style, {
+    left: `${cardLeft}px`,
+    top: `${stageRect.top + gap}px`,
+    right: "auto",
+    bottom: "auto",
+  });
+}
+
 /**
  * Steps whose anchor is absent or hidden are dropped, so a tour never points at nothing.
  * `waitFor` and `lazy` steps are resolved when reached; waiting ones are dropped too when
@@ -370,6 +403,13 @@ export function buildTourSteps(
       description,
       side: step.side,
       align: "start" as const,
+      ...(step.waitBesideChat
+        ? {
+            popoverClass: "fred-tour fred-tour-chat-wait",
+            onPopoverPositioned: positionChatWait,
+            showProgress: false,
+          }
+        : {}),
       // A step the user moves on by acting has nothing but the close cross; going back
       // from a waiting step would point at what the opened dialog now covers.
       ...(step.nextClick
@@ -434,6 +474,13 @@ export function buildTourSteps(
         // The composer is always on screen: scrolling to it would only shift the chat.
         ...(step.keepFocus ? { focus: "none" as const, scrollIntoView: false } : {}),
         onElementMissing,
+        ...(step.waitBesideChat
+          ? {
+              onDeselected: (target: Element | undefined) => {
+                chatStageOf(target)?.style.removeProperty("--chat-tour-wait-space");
+              },
+            }
+          : {}),
         ...(step.continueWhenShown ? { onHighlighted: moveOnWhenShown(step.continueWhenShown) } : {}),
         popover,
         data: {

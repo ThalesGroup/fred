@@ -59,8 +59,12 @@
   padding: 0;
 }
 
-/* The command menu and preview can be raised above the tour's page overlay. */
-.content:has(:is([data-tour="chat-command-menu"], [data-tour="chat-prompt-preview"]):global(.driver-allowed-element)) {
+/* The chat menu and inspection panels can be raised above the tour's page overlay. */
+.content:has(
+    :is([data-tour="chat-command-menu"], [data-tour="chat-prompt-preview"], [data-tour="chat-trace-details"]):global(
+        .driver-allowed-element
+      )
+  ) {
   isolation: auto;
 }
 

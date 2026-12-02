@@ -6452,8 +6452,7 @@
         },
         "sendExample": {
           "title": "Envoyez un texte à relire",
-          "body": "Copiez l'exemple et collez-le après le prompt dans le champ de message. Appuyez sur Entrée ou cliquez sur Envoyer. La visite continue quand votre message apparaît.",
-          "nextUnavailable": "Collez l'exemple après votre prompt et envoyez d'abord le message. Si vous avez supprimé le prompt, cliquez sur Précédent pour le sélectionner à nouveau.",
+          "body": "Copiez l'exemple et collez-le après votre prompt. Cliquez sur Suivant pour repérer Envoyer, ou appuyez sur Entrée pour l'envoyer directement.",
           "suggest": {
             "example": {
               "label": "Texte à relire",
@@ -6654,8 +6653,7 @@
         },
         "ask": {
           "title": "Posez votre question",
-          "body": "Le document est en anglais : posez la question en anglais pour de meilleurs résultats. Copiez-la, collez-la et envoyez-la. La visite continue quand votre message apparaît. Si elle reste ici après l'envoi, cliquez sur Suivant.",
-          "nextUnavailable": "Envoyez d'abord la question, puis cliquez sur Suivant si la visite ne continue pas.",
+          "body": "Copiez et collez la question en anglais. Cliquez sur Suivant pour repérer Envoyer, ou appuyez sur Entrée pour l'envoyer directement.",
           "suggest": {
             "question": {
               "label": "Question",
@@ -6663,9 +6661,13 @@
             }
           }
         },
+        "sendMessage": {
+          "title": "Envoyez votre message",
+          "body": "Cliquez sur le bouton mis en surbrillance. S'il est désactivé, cliquez sur Précédent pour terminer votre message."
+        },
         "waitAnswer": {
           "title": "En attente de la réponse",
-          "body": "La visite continuera quand l'agent aura terminé sa réponse."
+          "body": "Suivez la réponse et les éventuels appels d'outils dans le chat."
         },
         "capabilities": {
           "title": "Documents de l'équipe",

@@ -118,10 +118,13 @@ and are only counted if present at start. While a tour is on screen
 (`useTourBlocksSend`), the chat holds sending back - no send button, Enter only picks
 in the `/` menu - except when a step with `allowSend` asks the user to send. In
 the proofreading demo, sending requires a selected prompt and text after it.
-Both demos advance when the sent user message appears, with Next available
-after sending as a fallback. A separate waiting step resumes on the complete
-answer (`chat-answer`). The agent list stays scrollable while the
-tour waits for the conversation to open, and creating an agent during this tour
+In both demos, Next highlights Send and Previous returns to the composer.
+Sending directly advances to the same waiting step. The conversation remains
+highlighted and interactive while it streams, including tool details and citations. The
+waiting card sits beside the messages, or above them when there is no room at
+the sides. The tour resumes on the complete answer (`chat-answer`) after any
+pending confirmation. The agent list stays scrollable while the tour waits
+for the conversation to open, and creating an agent during this tour
 clears the agent filter. In Resources, the folder step keeps the explorer
 scroll areas and search available. The command list stays scrollable while the
 tutorial points out the platform skills. Long popover descriptions and the commitments

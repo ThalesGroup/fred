@@ -6452,8 +6452,7 @@
         },
         "sendExample": {
           "title": "Send a text to proofread",
-          "body": "Copy the example and paste it after the prompt in the message field. Then press Enter or click Send. The tour continues when your message appears.",
-          "nextUnavailable": "Paste the example after your prompt and send the message first. If you removed the prompt, click Previous to select it again.",
+          "body": "Copy the example and paste it after your prompt. Click Next to find Send, or press Enter to send it directly.",
           "suggest": {
             "example": {
               "label": "Text to proofread",
@@ -6654,8 +6653,7 @@
         },
         "ask": {
           "title": "Ask your question",
-          "body": "Copy the question, paste it and send it. The tour continues when your message appears. If it stays here after sending, click Next.",
-          "nextUnavailable": "Send the question first, then click Next if the tour does not continue.",
+          "body": "Copy and paste the question. Click Next to find Send, or press Enter to send it directly.",
           "suggest": {
             "question": {
               "label": "Question",
@@ -6663,9 +6661,13 @@
             }
           }
         },
+        "sendMessage": {
+          "title": "Send your message",
+          "body": "Click the highlighted button to send. If it's disabled, click Previous to finish your message."
+        },
         "waitAnswer": {
           "title": "Waiting for the answer",
-          "body": "The tour will continue when the agent finishes answering."
+          "body": "Follow the response and any tool calls in the chat."
         },
         "capabilities": {
           "title": "Team documents",

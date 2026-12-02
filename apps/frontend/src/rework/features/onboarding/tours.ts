@@ -65,6 +65,8 @@ export interface TourStep {
   textFrom?: string;
   /** Lets the user send freely or only with the demo prompt and its example text. */
   allowSend?: boolean | "withDemoPrompt";
+  /** Places the waiting card outside the highlighted chat messages. */
+  waitBesideChat?: boolean;
   /** Leaves the keyboard focus where it is (the composer), so what the user is typing
    * keeps its menu open instead of losing focus to the popover; nothing scrolls either. */
   keepFocus?: boolean;
@@ -390,6 +392,38 @@ export const CREATE_AGENT_TOUR: TourDefinition = {
   ],
 };
 
+const CHAT_INSPECTION_PANELS = [
+  TOUR_ANCHORS.chatPromptPreview,
+  TOUR_ANCHORS.chatTraceDetails,
+  TOUR_ANCHORS.chatSourceDetails,
+];
+
+function finishChatDemo(allowSend: NonNullable<TourStep["allowSend"]>): TourStep[] {
+  return [
+    {
+      key: "sendMessage",
+      textFrom: "rag",
+      anchor: TOUR_ANCHORS.chatSend,
+      side: "top",
+      lazy: true,
+      allowSend,
+      allowedAnchors: [TOUR_ANCHORS.chatPromptPreview],
+      continueWhenShown: TOUR_ANCHORS.chatUserMessage,
+      showPrevious: true,
+    },
+    {
+      key: "waitAnswer",
+      textFrom: "rag",
+      anchor: TOUR_ANCHORS.chatConversation,
+      waitFor: true,
+      keepFocus: true,
+      waitBesideChat: true,
+      allowedAnchors: CHAT_INSPECTION_PANELS,
+      continueWhenShown: TOUR_ANCHORS.chatAnswer,
+    },
+  ];
+}
+
 /** A whole path, from anywhere, to a first prompt in the personal space, then a test. */
 export const PROMPTS_TOUR: TourDefinition = {
   id: "prompts",
@@ -454,22 +488,17 @@ export const PROMPTS_TOUR: TourDefinition = {
       allowedAnchors: [TOUR_ANCHORS.chatPromptPreview],
       suggestions: ["example"],
       continueWhenShown: TOUR_ANCHORS.chatUserMessage,
-      showNext: true,
+      showNext: "always",
       showPrevious: true,
     },
-    {
-      key: "waitAnswer",
-      textFrom: "rag",
-      allowedAnchors: [TOUR_ANCHORS.chatPromptPreview],
-      continueWhenShown: TOUR_ANCHORS.chatAnswer,
-    },
+    ...finishChatDemo("withDemoPrompt"),
     {
       key: "answer",
       anchor: TOUR_ANCHORS.chatAnswer,
       side: "top",
       waitFor: true,
       lookOnly: true,
-      allowedAnchors: [TOUR_ANCHORS.chatPromptPreview],
+      allowedAnchors: CHAT_INSPECTION_PANELS,
     },
   ],
 };
@@ -572,13 +601,34 @@ export const RAG_TOUR: TourDefinition = {
       allowSend: true,
       suggestions: ["question"],
       continueWhenShown: TOUR_ANCHORS.chatUserMessage,
-      showNext: true,
+      showNext: "always",
     },
-    { key: "waitAnswer", continueWhenShown: TOUR_ANCHORS.chatAnswer },
+    ...finishChatDemo(true),
     // Shown, not usable yet: the walkthrough ends before the user explores the answer.
-    { key: "answer", anchor: TOUR_ANCHORS.chatAnswer, side: "top", waitFor: true, lookOnly: true },
-    { key: "sources", anchor: TOUR_ANCHORS.chatSources, side: "top", lazy: true, lookOnly: true },
-    { key: "trace", anchor: TOUR_ANCHORS.chatTrace, side: "bottom", lazy: true, lookOnly: true },
+    {
+      key: "answer",
+      anchor: TOUR_ANCHORS.chatAnswer,
+      side: "top",
+      waitFor: true,
+      lookOnly: true,
+      allowedAnchors: CHAT_INSPECTION_PANELS,
+    },
+    {
+      key: "sources",
+      anchor: TOUR_ANCHORS.chatSources,
+      side: "top",
+      lazy: true,
+      lookOnly: true,
+      allowedAnchors: CHAT_INSPECTION_PANELS,
+    },
+    {
+      key: "trace",
+      anchor: TOUR_ANCHORS.chatTrace,
+      side: "bottom",
+      lazy: true,
+      lookOnly: true,
+      allowedAnchors: CHAT_INSPECTION_PANELS,
+    },
   ],
 };
 

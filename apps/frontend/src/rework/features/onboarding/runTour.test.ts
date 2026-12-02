@@ -107,32 +107,35 @@ describe("guided steps", () => {
     ],
   };
 
-  it("offers Next after a RAG question is sent, then waits for the complete answer", () => {
+  it("lets a RAG user advance to Send or send directly from the composer", () => {
     vi.useFakeTimers();
     const ragQuestion: TourDefinition = {
       id: "rag",
       version: 1,
-      steps: RAG_TOUR.steps.filter((step) => ["ask", "waitAnswer", "answer"].includes(step.key)),
+      steps: RAG_TOUR.steps.filter((step) => ["ask", "sendMessage", "waitAnswer", "answer"].includes(step.key)),
     };
     const steps = buildTourSteps(ragQuestion, { t });
-    expect(steps.map((step) => step.popover?.showButtons)).toEqual([["next", "close"], ["close"], ["next", "close"]]);
+    expect(steps.map((step) => step.popover?.showButtons)).toEqual([
+      ["next", "close"],
+      ["previous", "close"],
+      ["close"],
+      ["next", "close"],
+    ]);
     const moveNext = vi.fn();
     const nudge = vi.fn();
     const instance = { isActive: () => true, getActiveIndex: () => 0, moveNext, nudge };
 
     steps[0].popover?.onNextClick?.(undefined, steps[0], { driver: instance } as never);
-    expect(nudge).toHaveBeenCalledWith("rework.onboarding.rag.ask.nextUnavailable");
-    expect(moveNext).not.toHaveBeenCalled();
+    expect(nudge).not.toHaveBeenCalled();
+    expect(moveNext).toHaveBeenCalledOnce();
 
     steps[0].onHighlighted?.(undefined, steps[0], { driver: instance, index: 0 } as never);
     place(TOUR_ANCHORS.chatUserMessage, true);
     vi.advanceTimersByTime(200);
-    expect(moveNext).toHaveBeenCalledOnce();
-    steps[0].popover?.onNextClick?.(undefined, steps[0], { driver: instance } as never);
     expect(moveNext).toHaveBeenCalledTimes(2);
 
-    const waiting = { ...instance, getActiveIndex: () => 1 };
-    steps[1].onHighlighted?.(undefined, steps[1], { driver: waiting, index: 1 } as never);
+    const waiting = { ...instance, getActiveIndex: () => 2 };
+    steps[2].onHighlighted?.(undefined, steps[2], { driver: waiting, index: 2 } as never);
     vi.advanceTimersByTime(200);
     expect(moveNext).toHaveBeenCalledTimes(2);
     place(TOUR_ANCHORS.chatAnswer, true);
@@ -519,29 +522,51 @@ describe("startTour", () => {
     expect(onFinish).not.toHaveBeenCalled();
   });
 
-  it("moves past the sent RAG question with Next and waits for the complete answer", async () => {
+  it("highlights Send for RAG without submitting and keeps the live conversation interactive", async () => {
     place(TOUR_ANCHORS.chatComposer, true);
+    const sendButton = place(TOUR_ANCHORS.chatSend, true);
+    const send = vi.fn(() => {
+      sendButton.remove();
+      place(TOUR_ANCHORS.chatUserMessage, true);
+      place(TOUR_ANCHORS.chatConversation, true, "div");
+    });
+    sendButton.addEventListener("click", send);
     const onFinish = vi.fn();
     const ragQuestion: TourDefinition = {
       id: "rag",
       version: 1,
-      steps: RAG_TOUR.steps.filter((step) => ["ask", "waitAnswer", "answer"].includes(step.key)),
+      steps: RAG_TOUR.steps.filter((step) => ["ask", "sendMessage", "waitAnswer", "answer"].includes(step.key)),
     };
 
     expect(startTour(ragQuestion, { t, onFinish })).toBe(true);
     await vi.waitFor(() =>
       expect(document.querySelector(".driver-popover-title")?.textContent).toBe("rework.onboarding.rag.ask.title"),
     );
-    place(TOUR_ANCHORS.chatUserMessage, true);
     (document.querySelector(".driver-popover-next-btn") as HTMLButtonElement).click();
+    await vi.waitFor(() => expect(sendButton.classList.contains("driver-active-element")).toBe(true));
+    expect(send).not.toHaveBeenCalled();
+    sendButton.click();
     await vi.waitFor(() =>
       expect(document.querySelector(".driver-popover-title")?.textContent).toBe(
         "rework.onboarding.rag.waitAnswer.title",
       ),
     );
+    expect(document.querySelector('[data-tour="chat-conversation"]')?.classList.contains("driver-active-element")).toBe(
+      true,
+    );
+    expect(document.querySelector('[data-tour="chat-conversation"]')?.classList.contains("driver-no-interaction")).toBe(
+      false,
+    );
     expect(onFinish).not.toHaveBeenCalled();
 
-    place(TOUR_ANCHORS.chatAnswer, true);
+    const pausedAnswer = place(TOUR_ANCHORS.chatAnswer, true);
+    const stage = document.createElement("div");
+    stage.setAttribute("data-tour-chat-busy", "");
+    pausedAnswer.replaceWith(stage);
+    stage.append(pausedAnswer);
+    const steps = buildTourSteps(ragQuestion, { t });
+    expect(nextStepOnScreen(steps, steps.length - 2)).toBeUndefined();
+    stage.removeAttribute("data-tour-chat-busy");
     await vi.waitFor(() =>
       expect(document.querySelector(".driver-popover-title")?.textContent).toBe("rework.onboarding.rag.answer.title"),
     );
@@ -659,7 +684,7 @@ describe("startTour", () => {
       const tour = {
         ...PROMPTS_TOUR,
         steps: PROMPTS_TOUR.steps.filter((step) =>
-          ["typeSlash", "selectPrompt", "sendExample", "waitAnswer", "answer"].includes(step.key),
+          ["typeSlash", "selectPrompt", "sendExample", "sendMessage", "waitAnswer", "answer"].includes(step.key),
         ),
       };
       const waitForTitle = (key: string) =>
@@ -691,13 +716,14 @@ describe("startTour", () => {
           }),
         );
 
-        const next = document.querySelector<HTMLButtonElement>(".driver-popover-next-btn")!;
-        next.click();
-        expect(document.querySelector(".driver-popover")?.textContent).toContain(
-          "rework.onboarding.prompts.sendExample.nextUnavailable",
-        );
+        const sendButton = place(TOUR_ANCHORS.chatSend, true);
+        if (via === "next") {
+          document.querySelector<HTMLButtonElement>(".driver-popover-next-btn")!.click();
+          await waitForTitle("rework.onboarding.rag.sendMessage.title");
+        }
+        sendButton.remove();
         place(TOUR_ANCHORS.chatUserMessage, true);
-        next.click();
+        place(TOUR_ANCHORS.chatConversation, true, "div");
         await waitForTitle("rework.onboarding.rag.waitAnswer.title");
         expect(onFinish).not.toHaveBeenCalled();
 
