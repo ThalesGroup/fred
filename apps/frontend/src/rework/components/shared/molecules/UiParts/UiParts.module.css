@@ -99,17 +99,16 @@
 }
 
 :global([data-theme="dark"]) .citationSummary {
-  border-color: color-mix(in srgb, var(--primary) 55%, var(--outline-muted));
-  background: var(--primary-container);
-  color: var(--on-primary-container);
+  border-color: color-mix(in srgb, var(--primary) 25%, var(--outline-muted));
+  background: color-mix(in srgb, var(--primary) 8%, var(--surface-container-low));
 }
 
 :global([data-theme="dark"]) .citationSummary:hover {
-  background: color-mix(in srgb, var(--primary) 18%, var(--primary-container));
+  background: color-mix(in srgb, var(--primary) 14%, var(--surface-container-low));
 }
 
 :global([data-theme="dark"]) .favicon {
   --on-surface-retreat: #414755;
-  border-color: var(--primary-container);
+  border-color: var(--surface-container-low);
   background: #e8ebf3;
 }
