@@ -135,7 +135,93 @@
     "panelLoadFailed": "Ce panneau n'a pas pu se charger. Rechargez la page.",
     "web_research": {
       "name": "Rechercher sur le Web",
-      "description": "Rechercher des sources publiques et lire des pages Web via un accès externe contrôlé."
+      "description": "Rechercher des sources publiques et lire des pages Web via un accès externe contrôlé.",
+      "platform": {
+        "intro": "Les valeurs viennent de la configuration de déploiement. Un champ rempli la remplace pour toute la plateforme ; un champ vide reprend la valeur du déploiement. L'URL et la clé du moteur ainsi que le proxy restent dans la configuration de déploiement.",
+        "loading": "Chargement des réglages de la recherche web...",
+        "loadError": "Impossible de charger les réglages de la recherche web.",
+        "disabled": "La recherche web est désactivée dans la configuration de déploiement (web_research.enabled).",
+        "default": "Valeur du déploiement : {{value}}",
+        "useDefault": "Valeur du déploiement ({{value}})",
+        "none": "aucune",
+        "unlimited": "illimité",
+        "save": "Enregistrer",
+        "resetAll": "Revenir aux valeurs du déploiement",
+        "saved": "Réglages de la recherche web enregistrés.",
+        "saveError": "Réglages non enregistrés",
+        "groups": {
+          "search": "Recherche",
+          "quota": "Quotas par utilisateur",
+          "limits": "Limites"
+        },
+        "options": {
+          "provider": {
+            "duckduckgo": "DuckDuckGo (sans clé, sans SLA)",
+            "brave": "API Brave Search",
+            "fixture": "Fixture hors ligne (tests)"
+          },
+          "safesearch": {
+            "on": "Strict",
+            "moderate": "Modéré",
+            "off": "Désactivé"
+          },
+          "quota_period": {
+            "day": "Par jour (réinitialisé à minuit UTC)",
+            "month": "Par mois (réinitialisé le 1er, UTC)"
+          }
+        },
+        "fields": {
+          "provider": {
+            "label": "Moteur de recherche"
+          },
+          "fixture_file": {
+            "label": "Fichier de fixture"
+          },
+          "safesearch": {
+            "label": "Filtrage minimal (SafeSearch)"
+          },
+          "max_results": {
+            "label": "Résultats envoyés au modèle par recherche"
+          },
+          "cost_per_1000_searches": {
+            "label": "Coût pour 1 000 recherches (USD)",
+            "help": "Sert uniquement à l'estimation de coût dans Analytics."
+          },
+          "quota_period": {
+            "label": "Période du quota"
+          },
+          "max_searches_per_user": {
+            "label": "Recherches par utilisateur et par période",
+            "help": "0 = illimité."
+          },
+          "max_fetches_per_user": {
+            "label": "Lectures de pages par utilisateur et par période",
+            "help": "0 = illimité."
+          },
+          "activity_retention_days": {
+            "label": "Rétention de l'activité (jours)",
+            "help": "Au moins 31 pour un quota mensuel."
+          },
+          "max_chars_per_page": {
+            "label": "Caractères envoyés au modèle par page"
+          },
+          "max_bytes": {
+            "label": "Taille maximale d'une page (Mo)"
+          },
+          "timeout_seconds": {
+            "label": "Délai maximal d'une requête (secondes)"
+          },
+          "max_concurrency": {
+            "label": "Requêtes simultanées"
+          },
+          "retries": {
+            "label": "Nouvelles tentatives"
+          },
+          "purge_interval_seconds": {
+            "label": "Intervalle de purge de l'activité (secondes)"
+          }
+        }
+      }
     },
     "document_access": {
       "name": "Documents",
@@ -862,6 +948,7 @@
     "hideNavPanel": "Masquer le panneau de navigation",
     "showNavPanel": "Afficher le panneau de navigation",
     "uiParts": {
+      "sources": "Sources",
       "ariaLabel": "Cartes de l'agent",
       "geoAria": "Carte",
       "geoEnlarge": "Agrandir la carte",
@@ -3581,8 +3668,9 @@
         "extractedText_one": "Texte extrait ({{count}} caractère)",
         "extractedText_other": "Texte extrait ({{count}} caractères)",
         "truncated": "tronqué",
-        "quotaSearches": "Recherches restantes aujourd'hui : {{remaining}} / {{limit}}",
-        "quotaFetches": "Lectures de pages restantes aujourd'hui : {{remaining}} / {{limit}}",
+        "quotaSearches": "Recherches restantes : {{remaining}} / {{limit}}",
+        "quotaFetches": "Lectures de pages restantes : {{remaining}} / {{limit}}",
+        "quotaResets": "Réinitialisation le {{date}}.",
         "errors": {
           "unavailable": "Site ou Internet injoignable (réseau, DNS ou proxy).",
           "timed_out": "La requête a expiré.",
@@ -3597,8 +3685,8 @@
           "busy": "La recherche web est saturée, réessayez dans un instant.",
           "http_error": "Le site a renvoyé une erreur HTTP (page absente ou accès refusé).",
           "proxy_refused": "Le proxy réseau a refusé ce site (bloqué par la politique de sécurité).",
-          "quota_exceeded": "Quota journalier de recherches web atteint, réessayez après minuit UTC.",
-          "quota_exceeded_fetch": "Quota journalier de lectures de pages atteint, réessayez après minuit UTC."
+          "quota_exceeded": "Quota de recherches web atteint.",
+          "quota_exceeded_fetch": "Quota de lectures de pages atteint."
         }
       },
       "emptyQuerySuccess": "Requête exécutée avec succès : 0 ligne correspondant aux conditions.",

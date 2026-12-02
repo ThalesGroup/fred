@@ -896,9 +896,11 @@ how `ThoughtTrace` trims the rail when a reasoning row opens or closes the seque
   http(s)-only link with host, snippet, collapsible extracted text and localized per-page
   or tool error codes. Query and URL are the step's user-facing subject, so they are the
   one argument exception to the redacted row. Each successful call also emits
-  `LinkPart(kind="citation")` parts; `CitationLinkChip` renders them under the answer as
-  plain http(s) anchors (no Fred token), while every other link kind stays an
-  authenticated `ArtifactLinkChip` download.
+  `LinkPart(kind="citation")` parts. Under the answer, a collapsed Sources list shows up to
+  five overlapping favicons from distinct domains and a Sources label.
+  For more than five sources, an overflow indicator shows the count beyond five.
+  The list expands to plain http(s) links with page titles, domains and favicons.
+  Other link kinds use authenticated `ArtifactLinkChip` downloads.
 
 - **Curated tool-result views for SQL and RAG (2026-07-22)** — tool call/result entries no
   longer always render the blanket-redacted `{action, status, latency}` JSON (from
@@ -1413,6 +1415,29 @@ settings".
 Write actions (upload, vision, re-run, reset, edits) render only for
 `feature_manager` (platform admins hold it too); the page itself is already
 gated on it.
+
+---
+
+### `WebResearchPlatformPanel` - web research policy (2026-12-01)
+
+**Location:** `src/rework/features/capabilities/web_research/WebResearchPlatformPanel.tsx`,
+hosted by `FeaturesPage/CapabilityPlatformDrawer.tsx`
+
+**Status:** `Functional`
+
+Same `settings` entry and 480px `InlineDrawer` as the other platform panels.
+An intro line says values come from the deployment and that the provider URL,
+key and proxy stay there. Three outlined cards (Search, User quotas, Limits) hold
+one small `TextInput` (number or text) or `Select` per field; each field shows
+"Deployment value: X" and an empty field (or the "Deployment value (X)" option)
+inherits it. Maximum page size is displayed in MB (1,000,000 bytes), while
+the API uses bytes. Quotas: 0 means unlimited. The fixture file field appears only for
+the fixture provider. Footer: text "Use deployment values" (clears the draft)
+and filled primary "Save"; a 422 shows its backend reason in an error toast.
+Without `feature_manager`/`platform_admin` the fields are disabled and the
+footer hidden; a deployment with web research off shows a single hint line.
+The trace drawer shows "Searches left: n / m - Resets on {date}" (local time)
+and the same date after a quota refusal.
 
 ---
 
