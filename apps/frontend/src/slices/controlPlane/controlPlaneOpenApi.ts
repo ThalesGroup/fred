@@ -420,6 +420,26 @@ const injectedRtkApi = api.injectEndpoints({
         body: queryArg.patchUserPreferences,
       }),
     }),
+    beginOnboardingControlPlaneV1UsersMeOnboardingPost: build.mutation<
+      BeginOnboardingControlPlaneV1UsersMeOnboardingPostApiResponse,
+      BeginOnboardingControlPlaneV1UsersMeOnboardingPostApiArg
+    >({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/users/me/onboarding`,
+        method: "POST",
+        body: queryArg.onboardingRequest,
+      }),
+    }),
+    completeOnboardingControlPlaneV1UsersMeOnboardingCompletePost: build.mutation<
+      CompleteOnboardingControlPlaneV1UsersMeOnboardingCompletePostApiResponse,
+      CompleteOnboardingControlPlaneV1UsersMeOnboardingCompletePostApiArg
+    >({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/users/me/onboarding/complete`,
+        method: "POST",
+        body: queryArg.completeOnboardingRequest,
+      }),
+    }),
     getUserDetailsControlPlaneV1UserGet: build.query<
       GetUserDetailsControlPlaneV1UserGetApiResponse,
       GetUserDetailsControlPlaneV1UserGetApiArg
@@ -430,7 +450,7 @@ const injectedRtkApi = api.injectEndpoints({
       ValidateGcuControlPlaneV1GcuPostApiResponse,
       ValidateGcuControlPlaneV1GcuPostApiArg
     >({
-      query: () => ({ url: `/control-plane/v1/gcu`, method: "POST" }),
+      query: (queryArg) => ({ url: `/control-plane/v1/gcu`, method: "POST", body: queryArg.body }),
     }),
     listTeamsControlPlaneV1TeamsGet: build.query<
       ListTeamsControlPlaneV1TeamsGetApiResponse,
@@ -3256,10 +3276,22 @@ export type PatchMyPreferencesControlPlaneV1UsersMePreferencesPatchApiResponse =
 export type PatchMyPreferencesControlPlaneV1UsersMePreferencesPatchApiArg = {
   patchUserPreferences: PatchUserPreferences;
 };
+export type BeginOnboardingControlPlaneV1UsersMeOnboardingPostApiResponse =
+  /** status 200 Successful Response */ OnboardingResponse;
+export type BeginOnboardingControlPlaneV1UsersMeOnboardingPostApiArg = {
+  onboardingRequest: OnboardingRequest;
+};
+export type CompleteOnboardingControlPlaneV1UsersMeOnboardingCompletePostApiResponse =
+  /** status 200 Successful Response */ OnboardingResponse;
+export type CompleteOnboardingControlPlaneV1UsersMeOnboardingCompletePostApiArg = {
+  completeOnboardingRequest: CompleteOnboardingRequest;
+};
 export type GetUserDetailsControlPlaneV1UserGetApiResponse = /** status 200 Successful Response */ UserDetails;
 export type GetUserDetailsControlPlaneV1UserGetApiArg = void;
 export type ValidateGcuControlPlaneV1GcuPostApiResponse = /** status 200 Successful Response */ any;
-export type ValidateGcuControlPlaneV1GcuPostApiArg = void;
+export type ValidateGcuControlPlaneV1GcuPostApiArg = {
+  body: AcceptGcuRequest | null;
+};
 export type ListTeamsControlPlaneV1TeamsGetApiResponse = /** status 200 Successful Response */ Team[];
 export type ListTeamsControlPlaneV1TeamsGetApiArg = void;
 export type CreateTeamControlPlaneV1TeamsPostApiResponse = /** status 201 Successful Response */ TeamWithPermissions;
@@ -5398,6 +5430,7 @@ export type FreeEnrollmentPreview = {
 };
 export type AcceptFreeEnrollmentCgu = {
   version: string;
+  onboarding_enabled?: boolean;
 };
 export type EnrollmentResult = {
   admitted: boolean;
@@ -5453,6 +5486,9 @@ export type UserPreferences = {
   team_sort_mode?: "recent" | "alpha";
   agent_sort?: "name" | "created_at:desc" | "updated_at:desc";
   resources_tree_open?: boolean;
+  completed_tours?: {
+    [key: string]: number;
+  };
 };
 export type PatchUserPreferences = {
   ui_theme_id?: string | null;
@@ -5462,6 +5498,22 @@ export type PatchUserPreferences = {
   team_sort_mode?: ("recent" | "alpha") | null;
   agent_sort?: ("name" | "created_at:desc" | "updated_at:desc") | null;
   resources_tree_open?: boolean | null;
+  completed_tours?: {
+    [key: string]: number;
+  } | null;
+};
+export type OnboardingResponse = {
+  offer: "starter" | "discover" | "none";
+};
+export type OnboardingRequest = {
+  automatic: boolean;
+  discover_tour_ids?: string[];
+};
+export type CompleteOnboardingRequest = {
+  skipped: boolean;
+  completed_tours?: {
+    [key: string]: number;
+  } | null;
 };
 export type UserTeamRelation = "team_admin" | "pending_team_admin" | "team_editor" | "team_analyst" | "team_member";
 export type JoiningMode = "open" | "invite_only";
@@ -5526,6 +5578,9 @@ export type UserDetails = {
   cguValidated: string | null;
   personalTeam: TeamWithPermissions;
   currentUser?: UserSummary | null;
+};
+export type AcceptGcuRequest = {
+  onboarding_enabled?: boolean;
 };
 export type Team = {
   id: string;
@@ -5676,6 +5731,8 @@ export type FrontendConfig = {
   root_bootstrap_required: boolean;
   /** Platform UI theme settings, omitted when never saved. Public on purpose: the frontend resolves the theme before its first paint, before authentication. Theme ids only, no admin-authored content. */
   ui_themes?: FrontendUiThemes | null;
+  /** Document-start setting for automatic tutorial offers. Eligible first-time terms acceptance offers Getting started; other accounts receive Discover once. */
+  onboarding_tour_enabled?: boolean;
 };
 export type ManagedAgentUiHints = {
   multiline?: boolean;
@@ -7146,6 +7203,8 @@ export type PlatformUiSettings = {
   default_theme?: string | null;
   /** Theme ids withdrawn from the users' choice. */
   hidden_themes?: string[];
+  /** Whether new documents can offer the tutorial automatically. Users can open it from the profile menu either way. */
+  onboarding_tour_enabled?: boolean;
   updated_by?: string | null;
   /** Null when the settings were never saved. */
   updated_at?: string | null;
@@ -7153,6 +7212,7 @@ export type PlatformUiSettings = {
 export type SetPlatformUiSettingsRequest = {
   default_theme?: string | null;
   hidden_themes?: string[];
+  onboarding_tour_enabled?: boolean;
 };
 export type AdminFeaturedAgent = {
   agent_instance_id: string;
@@ -8702,6 +8762,8 @@ export const {
   useGetMyPreferencesControlPlaneV1UsersMePreferencesGetQuery,
   useLazyGetMyPreferencesControlPlaneV1UsersMePreferencesGetQuery,
   usePatchMyPreferencesControlPlaneV1UsersMePreferencesPatchMutation,
+  useBeginOnboardingControlPlaneV1UsersMeOnboardingPostMutation,
+  useCompleteOnboardingControlPlaneV1UsersMeOnboardingCompletePostMutation,
   useGetUserDetailsControlPlaneV1UserGetQuery,
   useLazyGetUserDetailsControlPlaneV1UserGetQuery,
   useValidateGcuControlPlaneV1GcuPostMutation,

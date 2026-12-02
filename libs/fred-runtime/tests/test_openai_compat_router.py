@@ -648,6 +648,7 @@ def compat_client(
 
     async def _fake_iterate(_definition, _request, **kwargs: Any):
         captured["kwargs"] = kwargs
+        captured["context"] = _request.context
         provider = kwargs.get("credential_provider")
         if provider is not None:
             captured["credentials"] = await provider.credentials()
@@ -752,6 +753,30 @@ def test_a_chat_completion_under_delegation_carries_no_persons_bearer(
     assert len(runtime.records) == 0
     # The person's credential is spent on the one call that verifies them.
     assert captured["resolved_with"] == PERSON_TOKEN
+
+
+def test_a_chat_completion_names_the_person_from_the_token(
+    monkeypatch, compat_pod
+) -> None:
+    """Like the execute surface, /v1 tells the agent who the person is, from
+    the verified token only."""
+    install_delegation()
+    captured: dict[str, Any] = {}
+    person = KeycloakUser(
+        uid="alice",
+        username="alice",
+        roles=["reader"],
+        email="alice@example.com",
+        first_name="Alice",
+        last_name="Martin",
+    )
+
+    with compat_client(monkeypatch, captured, compat_pod, user=person) as client:
+        response = chat_completion(client)
+
+    assert response.status_code == 200
+    assert captured["context"]["user_name"] == "Alice Martin"
+    assert captured["context"]["user_email"] == "alice@example.com"
 
 
 @pytest.mark.parametrize(

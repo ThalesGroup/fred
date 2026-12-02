@@ -52,6 +52,10 @@ import {
   usePutTeamPromptControlPlaneV1TeamsTeamIdPromptsPromptIdPutMutation,
 } from "../../../../slices/controlPlane/controlPlaneOpenApi";
 import styles from "./PromptsPage.module.scss";
+import { captureTourPrompt, isTourRunning, stopTour, useTourIsRunning } from "@rework/features/onboarding/runTour";
+import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
+import { PROMPTS_TOUR } from "@rework/features/onboarding/tours";
+import { clearTourRequest } from "@rework/features/onboarding/tutorialStore";
 
 type FormState = {
   name: string;
@@ -195,6 +199,7 @@ export default function PromptsPage() {
   );
 
   const isSubmitting = isCreating || isUpdating;
+  const commandRequired = useTourIsRunning(PROMPTS_TOUR.id) && isCreateOpen;
 
   const openCreate = () => {
     setForm(emptyForm);
@@ -218,6 +223,14 @@ export default function PromptsPage() {
     setCommandError(null);
   };
 
+  const dismissModal = () => {
+    if (isCreateOpen && isTourRunning(PROMPTS_TOUR.id)) {
+      stopTour(PROMPTS_TOUR.id);
+      clearTourRequest();
+    }
+    closeModal();
+  };
+
   const performSave = async () => {
     if (!teamId) return;
     try {
@@ -236,7 +249,8 @@ export default function PromptsPage() {
         }).unwrap();
         showSuccess({ summary: t("rework.teams.prompts.toasts.updated") });
       } else {
-        await createPrompt({
+        const rememberPrompt = commandRequired ? captureTourPrompt(PROMPTS_TOUR.id) : undefined;
+        const created = await createPrompt({
           teamId,
           createPromptRequest: {
             name: form.name,
@@ -247,6 +261,7 @@ export default function PromptsPage() {
             text: form.text,
           },
         }).unwrap();
+        rememberPrompt?.(created.id);
         showSuccess({ summary: t("rework.teams.prompts.toasts.created") });
       }
       closeModal();
@@ -271,7 +286,7 @@ export default function PromptsPage() {
   };
 
   const handleSubmit = async () => {
-    if (!teamId || !form.name.trim() || !form.text.trim()) return;
+    if (!teamId || !form.name.trim() || !form.text.trim() || (commandRequired && !form.command)) return;
     // Editing a published prompt updates the live marketplace entry too — warn
     // once before saving (spec: confirmation before saving a change to a
     // published prompt).
@@ -408,12 +423,20 @@ export default function PromptsPage() {
   }
 
   return (
-    <div className={styles.pageContainer}>
+    <div className={styles.pageContainer} data-tour={TOUR_ANCHORS.promptsPage}>
       {prompts.length === 0 ? (
         <PageEmptyState
           icon="chat"
           message={t("rework.teams.prompts.noPrompt")}
-          action={canManage ? { label: t("rework.teams.prompts.firstCreate"), onClick: openCreate } : undefined}
+          action={
+            canManage
+              ? {
+                  label: t("rework.teams.prompts.firstCreate"),
+                  onClick: openCreate,
+                  tourAnchor: TOUR_ANCHORS.promptCreate,
+                }
+              : undefined
+          }
         />
       ) : (
         <>
@@ -430,6 +453,7 @@ export default function PromptsPage() {
                     size="small"
                     icon={{ category: "outlined", type: "add" }}
                     onClick={openCreate}
+                    data-tour={TOUR_ANCHORS.promptCreate}
                   >
                     {t("rework.teams.prompts.create")}
                   </Button>
@@ -462,7 +486,7 @@ export default function PromptsPage() {
           />
 
           {/* ── Favorites toggle, then the category chips (radio) ── */}
-          <div className={styles.filterBar}>
+          <div className={styles.filterBar} data-tour={TOUR_ANCHORS.promptFilters}>
             <div className={styles.filterRow}>
               <FavoritesFilterChip
                 label={t("rework.teams.prompts.favorite.filter")}
@@ -526,11 +550,11 @@ export default function PromptsPage() {
       {/* ── Create / Edit modal ── */}
       <FullPageModal
         isOpen={isCreateOpen || !!editingPrompt}
-        onClose={closeModal}
+        onClose={dismissModal}
         id="prompt-form-modal"
         background="container"
       >
-        <div className={styles.modalCard}>
+        <div className={styles.modalCard} data-tour={TOUR_ANCHORS.promptModal}>
           <div className={styles.modalHeader}>
             <span className={styles.modalTitle}>
               {editingPrompt ? t("rework.teams.prompts.modalEdit") : t("rework.teams.prompts.modalCreate")}
@@ -549,7 +573,10 @@ export default function PromptsPage() {
 
             <TextInput
               label={t("rework.teams.prompts.form.command")}
-              explanation={t("rework.teams.prompts.form.commandHelp")}
+              required={commandRequired}
+              explanation={t(
+                commandRequired ? "rework.onboarding.prompts.commandHelp" : "rework.teams.prompts.form.commandHelp",
+              )}
               error={commandError ?? undefined}
               // The `/` is shown, never stored: it is what the user types in the
               // chat, so the field reads as the thing they will type.
@@ -590,15 +617,16 @@ export default function PromptsPage() {
               </Button>
             )}
             <div className={styles.modalFooterActions}>
-              <Button color="on-surface" variant="text" size="medium" onClick={closeModal}>
+              <Button color="on-surface" variant="text" size="medium" onClick={dismissModal}>
                 {t("rework.cancel")}
               </Button>
               <Button
+                data-tour={isCreateOpen ? TOUR_ANCHORS.promptSubmit : undefined}
                 color="primary"
                 variant="filled"
                 size="medium"
                 onClick={handleSubmit}
-                disabled={isSubmitting || !form.name.trim() || !form.text.trim()}
+                disabled={isSubmitting || !form.name.trim() || !form.text.trim() || (commandRequired && !form.command)}
               >
                 {editingPrompt ? t("rework.save") : t("rework.create")}
               </Button>

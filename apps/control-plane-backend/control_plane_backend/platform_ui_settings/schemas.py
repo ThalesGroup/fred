@@ -38,6 +38,13 @@ class PlatformUiSettings(BaseModel):
         default_factory=list,
         description="Theme ids withdrawn from the users' choice.",
     )
+    onboarding_tour_enabled: bool = Field(
+        default=False,
+        description=(
+            "Whether new documents can offer the tutorial automatically. "
+            "Users can open it from the profile menu either way."
+        ),
+    )
     updated_by: str | None = None
     updated_at: datetime | None = Field(
         default=None, description="Null when the settings were never saved."
@@ -45,7 +52,7 @@ class PlatformUiSettings(BaseModel):
 
 
 class SetPlatformUiSettingsRequest(BaseModel):
-    """Replaces both settings at once."""
+    """Set the themes, the tutorial switch, or both."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -53,6 +60,7 @@ class SetPlatformUiSettingsRequest(BaseModel):
     hidden_themes: list[UiThemeId] = Field(
         default_factory=list, max_length=MAX_HIDDEN_THEMES
     )
+    onboarding_tour_enabled: bool = False
 
     @model_validator(mode="after")
     def _check_consistency(self) -> SetPlatformUiSettingsRequest:

@@ -941,7 +941,9 @@ export type RuntimeContext = {
   team_id?: string | null;
   template_agent_id?: string | null;
   trace_id?: string | null;
+  user_email?: string | null;
   user_id?: string | null;
+  user_name?: string | null;
 };
 export type RuntimeExecuteRequest =
   | {

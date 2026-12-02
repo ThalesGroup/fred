@@ -5752,3 +5752,31 @@ assemble or deliver concurrently. Assembly uses batched index reads, at most
 four concurrent Runtime reads per archive, and a 90-second deadline. Delivery
 uses bounded chunks with a 60-second deadline. A disconnected or stalled
 download releases its slot when transmission stops.
+
+## 76. Contract Notes - guided tutorial switch (2026-12-01)
+
+`platform_ui_settings.onboarding_tour_enabled` controls automatic tutorial
+offers. It defaults to false in storage, admin settings and public
+`/frontend/config`. The browser uses the value from its initial config load.
+The profile menu always offers the manual tours.
+
+The standard and invitation terms acceptance requests accept an optional
+`onboarding_enabled` snapshot, which defaults to false. An eligible account
+can enter the starter flow only on its first acceptance and before any prior
+recorded platform visit. For older accounts without terms acceptance, a
+conversation or an acknowledged patch note also establishes prior use.
+Repeat acceptance preserves the existing onboarding state.
+
+`POST /control-plane/v1/users/me/onboarding` records an admitted browser visit
+and resolves the caller's automatic offer for the document's setting. It
+returns a pending `starter` for eligible users. The optional
+`discover_tour_ids` contains newly published, available Discover tours.
+An automatic request records each supplied tour ID at most once per account
+and grants `discover` when an announced tour is still incomplete. Announcements
+and completion progress are stored separately so replay does not restore an
+announcement. `POST /control-plane/v1/users/me/onboarding/complete`
+atomically closes the pending starter. It grants `discover` on completion and
+closes the offer on skip. It merges any submitted `completed_tours` into the
+same preference row in that transaction, keeping the highest version per tour.
+A non-empty `completed_tours` preferences patch also merges by highest version
+to retain completions across tabs. An empty map or null resets progress.

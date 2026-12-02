@@ -439,7 +439,7 @@ async def test_initialize_sql_rejects_the_schema_before_checkpoint_links(
     await asyncio.to_thread(
         downgrade_migration_tree,
         "runtime",
-        "d37ac41af81b",  # pragma: allowlist secret
+        "55f2646c3d14",  # pragma: allowlist secret
     )
     container = PodApplicationContext(config)
     container.initialize_kpi_writer()

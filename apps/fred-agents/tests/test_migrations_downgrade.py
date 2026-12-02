@@ -30,7 +30,7 @@ def _database_state(database_path: Path) -> tuple[set[str], str | None, str | No
 def test_cli_downgrades_only_selected_tree(tmp_path: Path, monkeypatch) -> None:
     database_path = tmp_path / "migrations.db"
     monkeypatch.setenv("DATABASE_URL", f"sqlite+aiosqlite:///{database_path}")
-    runtime_head = "d37ac41af81b"  # pragma: allowlist secret
+    runtime_head = "0a84df19c652"  # pragma: allowlist secret
     trace_tables = {"managed_session_write_fence", "session_trace_incidents"}
 
     assert main(["migrate"]) == 0
@@ -39,6 +39,7 @@ def test_cli_downgrades_only_selected_tree(tmp_path: Path, monkeypatch) -> None:
     assert "runtime_turn_steering" not in tables
     assert "cap_writable_document_docs" in tables
     assert trace_tables <= tables
+    assert "runtime_web_research_settings" in tables
     assert runtime_revision == runtime_head
     assert capability_revision == "w1r2i3t4a5b6"  # pragma: allowlist secret
 
@@ -47,6 +48,7 @@ def test_cli_downgrades_only_selected_tree(tmp_path: Path, monkeypatch) -> None:
     tables, runtime_revision, capability_revision = _database_state(database_path)
     assert "runtime_turn_steering" in tables
     assert trace_tables.isdisjoint(tables)
+    assert "runtime_web_research_settings" not in tables
     assert runtime_revision == "f6a7b8c9d0e1"  # pragma: allowlist secret
     assert capability_revision == "w1r2i3t4a5b6"  # pragma: allowlist secret
 

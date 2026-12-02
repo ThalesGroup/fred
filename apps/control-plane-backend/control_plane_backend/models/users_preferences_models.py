@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, String
+from sqlalchemy import JSON, Boolean, DateTime, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from control_plane_backend.models.base import Base, utcnow
@@ -41,6 +41,14 @@ class UserPreferencesRow(Base):
     resources_tree_open: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False
     )
+    # Guided-tour id -> version the user finished or skipped.
+    completed_tours: Mapped[dict[str, int]] = mapped_column(
+        JSON, nullable=False, default=dict
+    )
+    announced_discover_tours: Mapped[list[str]] = mapped_column(
+        JSON, nullable=False, default=list
+    )
+    onboarding_state: Mapped[str | None] = mapped_column(String(8))
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
     )

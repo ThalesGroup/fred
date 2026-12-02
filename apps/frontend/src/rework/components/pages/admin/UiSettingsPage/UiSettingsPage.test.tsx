@@ -127,6 +127,21 @@ describe("UiSettingsPage", () => {
       setPlatformUiSettingsRequest: { default_theme: "acme", hidden_themes: [] },
     });
   });
+  it("saves the tutorial switch independently of the themes", async () => {
+    h.settings.data = { default_theme: "cobalt", hidden_themes: ["pebble"], updated_by: null, updated_at: null };
+    render();
+    const tutorialSwitch = container.querySelector(
+      'section[aria-labelledby="tutorial-settings-title"] input[type="checkbox"]',
+    ) as HTMLInputElement;
+    expect(tutorialSwitch.checked).toBe(false);
+    await act(async () => tutorialSwitch.click());
+    expect(h.save).toHaveBeenLastCalledWith({
+      setPlatformUiSettingsRequest: {
+        onboarding_tour_enabled: true,
+      },
+    });
+  });
+
   it("shows the stored settings without saving anything", () => {
     render();
     expect(defaultLabel("themeCobalt").textContent).toContain("rework.uiSettings.isDefault");
@@ -149,11 +164,17 @@ describe("UiSettingsPage", () => {
     render();
     await act(async () => offeredSwitch("themePebble").click());
     expect(h.save).toHaveBeenLastCalledWith({
-      setPlatformUiSettingsRequest: { default_theme: "cobalt", hidden_themes: ["pebble"] },
+      setPlatformUiSettingsRequest: {
+        default_theme: "cobalt",
+        hidden_themes: ["pebble"],
+      },
     });
     await act(async () => defaultButton("themeCloud").click());
     expect(h.save).toHaveBeenLastCalledWith({
-      setPlatformUiSettingsRequest: { default_theme: "cloud", hidden_themes: ["pebble"] },
+      setPlatformUiSettingsRequest: {
+        default_theme: "cloud",
+        hidden_themes: ["pebble"],
+      },
     });
   });
 
@@ -208,7 +229,10 @@ describe("UiSettingsPage", () => {
     expect(defaultLabel("themePebble").textContent).toContain("rework.uiSettings.isDefault");
     await act(async () => offeredSwitch("themeCloud").click());
     expect(h.save).toHaveBeenCalledWith({
-      setPlatformUiSettingsRequest: { default_theme: "pebble", hidden_themes: ["aurora", "cloud"] },
+      setPlatformUiSettingsRequest: {
+        default_theme: "pebble",
+        hidden_themes: ["aurora", "cloud"],
+      },
     });
   });
 
@@ -218,7 +242,10 @@ describe("UiSettingsPage", () => {
     expect(container.textContent).toContain("rework.uiSettings.unknown");
     await act(async () => offeredSwitch("themeCloud").click());
     expect(h.save).toHaveBeenCalledWith({
-      setPlatformUiSettingsRequest: { default_theme: "pebble", hidden_themes: ["aurora", "cloud"] },
+      setPlatformUiSettingsRequest: {
+        default_theme: "pebble",
+        hidden_themes: ["aurora", "cloud"],
+      },
     });
   });
 });

@@ -8,7 +8,7 @@ from alembic import op
 from sqlalchemy.dialects.postgresql import JSONB
 
 revision = "0a84df19c652"  # pragma: allowlist secret
-down_revision = "d37ac41af81b"  # pragma: allowlist secret
+down_revision = "55f2646c3d14"  # pragma: allowlist secret
 branch_labels = None
 depends_on = None
 

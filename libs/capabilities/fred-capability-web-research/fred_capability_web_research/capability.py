@@ -34,6 +34,7 @@ from langchain_core.tools import BaseTool, StructuredTool
 from pydantic import BaseModel
 
 from fred_capability_web_research.citations import citation_parts
+from fred_capability_web_research.router import build_router
 
 # What each refusal means and what the model should do next.
 ERROR_GUIDANCE = {
@@ -48,8 +49,8 @@ ERROR_GUIDANCE = {
     "provider_failed": "The search engine failed; retry later or answer without web search and say so.",
     "unavailable": "The site or the Internet could not be reached (network, DNS or proxy); answer without it and say so.",
     "activity_unavailable": "Web research is suspended because its activity log cannot be written; answer without it.",
-    "quota_exceeded": "The user's daily web search quota is reached until midnight UTC; do not search again, answer with what you have and tell the user.",
-    "quota_exceeded.fetch_url": "The user's daily page-read quota is reached until midnight UTC; do not read more pages, answer with what you have and tell the user.",
+    "quota_exceeded": "The user's web search quota is reached until resets_at (UTC); do not search again, answer with what you have and tell the user when it resets.",
+    "quota_exceeded.fetch_url": "The user's page-read quota is reached until resets_at (UTC); do not read more pages, answer with what you have and tell the user when it resets.",
     "rejected": "The request was rejected; do not retry it.",
     "invalid_response": "The response could not be read; try another source.",
 }
@@ -70,6 +71,8 @@ class WebResearchCapability(AgentCapability[EmptyModel, EmptyModel, EmptyModel])
         name="capability.web_research.name",
         description="capability.web_research.description",
         icon="travel_explore",
+        # Platform settings edited from Admin > Features.
+        router=build_router(),
     )
     ConfigModel = EmptyModel
 
@@ -94,22 +97,23 @@ class WebResearchCapability(AgentCapability[EmptyModel, EmptyModel, EmptyModel])
             try:
                 result = await port.execute(request)
             except WebResearchError as exc:
-                content = json.dumps(
-                    {
-                        "error_code": exc.code,
-                        "message": ERROR_GUIDANCE.get(
-                            f"{exc.code}.{request.operation}",
-                            ERROR_GUIDANCE.get(exc.code, ""),
-                        ),
-                    }
-                )
+                payload = {
+                    "error_code": exc.code,
+                    "message": ERROR_GUIDANCE.get(
+                        f"{exc.code}.{request.operation}",
+                        ERROR_GUIDANCE.get(exc.code, ""),
+                    ),
+                }
+                if exc.resets_at is not None:
+                    payload["resets_at"] = exc.resets_at.isoformat()
+                content = json.dumps(payload)
                 return content, ToolInvocationResult(
                     tool_ref=f"web_research.{request.operation}",
                     is_error=True,
                     blocks=(ToolContentBlock(kind=ToolContentKind.TEXT, text=content),),
                 )
             content = json.dumps(
-                result.model_dump(exclude_none=True), ensure_ascii=False
+                result.model_dump(mode="json", exclude_none=True), ensure_ascii=False
             )
             return content, ToolInvocationResult(
                 tool_ref=f"web_research.{request.operation}",

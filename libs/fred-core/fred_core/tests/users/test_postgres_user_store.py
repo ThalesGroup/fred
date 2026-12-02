@@ -86,9 +86,10 @@ async def test_new_versions_replace_acceptance_without_changing_storage(store):
 async def test_concurrent_first_acceptance_persists_one_complete_user(store):
     uid = uuid4()
     versions = ["v1", "v2", "v2", "2026-10"]
-    await asyncio.gather(
+    first_acceptance = await asyncio.gather(
         *(store.update_gcu_version(uid, version) for version in versions)
     )
+    assert first_acceptance.count(True) == 1
     user = await store.find_user_by_id(uid)
     assert user is not None
     assert user.gcuVersionAccepted in versions

@@ -48,6 +48,7 @@ from fred_sdk.contracts.runtime import (
     CAPABILITY_PREPARATION_MANAGER_STATE,
     CAPABILITY_PREPARATION_READER_STATE,
     CAPABILITY_TEAM_AUTHORIZER_STATE,
+    CAPABILITY_WEB_RESEARCH_SETTINGS_STATE,
     CapabilityModelPort,
     CapabilityModelUnavailableError,
     CapabilityTeamAuthorizer,
@@ -304,6 +305,22 @@ def _bind(request: Request, user: KeycloakUser | None, enforce: bool) -> None:
             setattr(
                 request.state, CAPABILITY_PREPARATION_MANAGER_STATE, preparation_port
             )
+    _bind_web_research_settings(request, user)
+
+
+def _bind_web_research_settings(request: Request, user: KeycloakUser | None) -> None:
+    # Only a pod whose YAML enables web research has an engine to configure.
+    from fred_runtime.app.dependencies import get_pod_container_from_app
+    from fred_runtime.app.web_research import WebResearchSettingsAdapter
+
+    app = request.scope.get("app")
+    try:
+        service = get_pod_container_from_app(app).web_research if app else None
+    except AttributeError:  # an app without a pod container (tests, tools)
+        return
+    if service is not None:
+        adapter = WebResearchSettingsAdapter(service, user.uid if user else None)
+        setattr(request.state, CAPABILITY_WEB_RESEARCH_SETTINGS_STATE, adapter)
 
 
 _platform_port: tuple[object, RoutedCapabilityModelPort] | None = None

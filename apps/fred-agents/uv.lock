@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = "==3.12.*"
 
 [[package]]
@@ -1213,6 +1213,7 @@ name = "fred-capability-web-research"
 version = "4.5.1"
 source = { editable = "../../libs/capabilities/fred-capability-web-research" }
 dependencies = [
+    { name = "fastapi" },
     { name = "fred-sdk", extra = ["agents"] },
     { name = "langchain-core" },
     { name = "pydantic" },
@@ -1223,6 +1224,7 @@ requires-dist = [
     { name = "bandit", marker = "extra == 'dev'", specifier = ">=1.8.6" },
     { name = "basedpyright", marker = "extra == 'dev'", specifier = "==1.31.0" },
     { name = "detect-secrets", marker = "extra == 'dev'", specifier = ">=1.5.0" },
+    { name = "fastapi", specifier = ">=0.110" },
     { name = "fred-runtime", extras = ["app"], marker = "extra == 'dev'", editable = "../../libs/fred-runtime" },
     { name = "fred-sdk", extras = ["agents"], editable = "../../libs/fred-sdk" },
     { name = "langchain-core", specifier = ">=1.6.5" },

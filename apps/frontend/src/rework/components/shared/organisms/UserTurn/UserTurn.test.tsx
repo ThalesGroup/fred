@@ -26,6 +26,7 @@ import { assemblePromptTurn, selectedSkillText } from "@rework/utils/skillInvoca
 import { useAssistantCopyInterception } from "@hooks/useAssistantCopyInterception";
 import { UserTurn } from "./UserTurn";
 import { SkillBadge } from "@shared/molecules/SkillBadge/SkillBadge";
+import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
 
 declare global {
   // eslint-disable-next-line no-var
@@ -116,6 +117,19 @@ it("shows no delivery indicator once the message is incorporated", () => {
   render(<UserTurn text="New instruction" />);
   expect(container.querySelector('[role="status"][aria-label="chatbot.steering.pending"]')).toBeNull();
   expect(container.querySelector('button[aria-label="chatbot.steering.retry"]')).toBeNull();
+});
+
+it("anchors real user messages for the guided conversation", () => {
+  render(<UserTurn text="Question" turnId="turn-1" />);
+  expect(container.querySelector(`[data-tour="${TOUR_ANCHORS.chatUserMessage}"]`)).not.toBeNull();
+  act(() =>
+    root.render(
+      <CopyRegion>
+        <UserTurn text="System reply" />
+      </CopyRegion>,
+    ),
+  );
+  expect(container.querySelector(`[data-tour="${TOUR_ANCHORS.chatUserMessage}"]`)).toBeNull();
 });
 
 describe("UserTurn copy affordance (#2359)", () => {
