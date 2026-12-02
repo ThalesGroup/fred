@@ -441,6 +441,7 @@ class PostgresHistoryStore(BaseHistoryStore):
                     (same_reply, stmt.excluded.fork_settings_json),
                     else_=None,
                 ),
+                "fork_copy_source_session_id": None,
             },
         )
 

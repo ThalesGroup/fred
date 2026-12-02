@@ -298,6 +298,7 @@ class PodApplicationContext:
                     SessionHistoryRow.__tablename__: (
                         "fork_checkpoint_id",
                         "fork_settings_json",
+                        "fork_copy_source_session_id",
                     )
                 },
             )

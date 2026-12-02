@@ -21,6 +21,9 @@ def upgrade() -> None:
         "session_history",
         sa.Column("fork_settings_json", sa.JSON().with_variant(JSONB(), "postgresql")),
     )
+    op.add_column(
+        "session_history", sa.Column("fork_copy_source_session_id", sa.String())
+    )
     # Older runtime replicas can overwrite a history row without updating its link.
     if op.get_context().dialect.name == "postgresql":
         op.execute("""
@@ -29,6 +32,7 @@ def upgrade() -> None:
             BEGIN
                 NEW.fork_checkpoint_id := NULL;
                 NEW.fork_settings_json := NULL;
+                NEW.fork_copy_source_session_id := NULL;
                 RETURN NEW;
             END;
             $$
@@ -57,7 +61,8 @@ def upgrade() -> None:
                       OR OLD.team_id IS NOT NEW.team_id
                       OR OLD.agent_instance_id IS NOT NEW.agent_instance_id)
             BEGIN
-                UPDATE session_history SET fork_checkpoint_id = NULL, fork_settings_json = NULL
+                UPDATE session_history
+                SET fork_checkpoint_id = NULL, fork_settings_json = NULL, fork_copy_source_session_id = NULL
                 WHERE session_id = NEW.session_id AND user_id = NEW.user_id AND rank = NEW.rank;
             END
         """)
@@ -69,5 +74,6 @@ def downgrade() -> None:
         op.execute("DROP FUNCTION clear_stale_fork_checkpoint()")
     else:
         op.execute("DROP TRIGGER clear_stale_fork_checkpoint")
+    op.drop_column("session_history", "fork_copy_source_session_id")
     op.drop_column("session_history", "fork_settings_json")
     op.drop_column("session_history", "fork_checkpoint_id")
