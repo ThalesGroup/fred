@@ -18,6 +18,8 @@ import { Decoration, EditorView, keymap, WidgetType } from "@codemirror/view";
 import type { CommandChoice, CommandKeyEvent, CommandTriggerBinding, DraftEdit } from "./RichInputField";
 import { skillPresentation, skillTooltip } from "@rework/utils/skillPresentation";
 import { isCommandTokenAt } from "@rework/utils/skillInvocation";
+import { isTourDemoPrompt } from "@rework/features/onboarding/runTour";
+import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
 import badgeStyles from "../SkillBadge/SkillBadge.module.css";
 import iconStyles from "../../atoms/Icon/Icon.module.scss";
 import styles from "./InlineSkillInput.module.css";
@@ -116,6 +118,7 @@ class PromptWidget extends WidgetType {
     const token = document.createElement(this.onOpen ? "button" : "span");
     token.className = badgeStyles.badge;
     token.dataset.kind = "prompt";
+    if (isTourDemoPrompt(this.target.promptId)) token.dataset.tour = TOUR_ANCHORS.chatDemoPrompt;
     token.title = this.hint;
     if (token instanceof HTMLButtonElement) {
       token.type = "button";

@@ -31,6 +31,8 @@
 import { act, useRef } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { isTourDemoPrompt, startTour, stopTour } from "@rework/features/onboarding/runTour";
+import { PROMPTS_TOUR } from "@rework/features/onboarding/tours";
 
 declare global {
   // eslint-disable-next-line no-var
@@ -154,7 +156,7 @@ vi.mock("../../../../slices/controlPlane/controlPlaneOpenApi", () => ({
       return {
         unwrap: async () => {
           if (createRejectsWith) throw createRejectsWith;
-          return undefined;
+          return { id: "created-prompt" };
         },
       };
     },
@@ -550,6 +552,30 @@ describe("PromptsPage command field", () => {
     expect(createCalls).toHaveLength(1);
     expect((createCalls[0] as { createPromptRequest: { command: string } }).createPromptRequest.command).toBe("weekly");
     expect(toast.showSuccess).toHaveBeenLastCalledWith({ summary: "rework.teams.prompts.toasts.created" });
+  });
+
+  it("requires a command in the tutorial and remembers the saved prompt for the chat demo", async () => {
+    openCreateForm();
+    const tour = { ...PROMPTS_TOUR, steps: [{ key: "form" }] };
+    try {
+      act(() => {
+        startTour(tour, { t: (key) => key, onFinish: vi.fn() });
+      });
+      typeInto(fieldByLabel("form.name")!, "Proofreading");
+      const editor = document.querySelector<HTMLElement>('[role="dialog"] .cm-editor')!;
+      act(() => {
+        EditorView.findFromDOM(editor)?.dispatch({ changes: { from: 0, insert: "Proofread this text:" } });
+      });
+      const create = document.querySelector<HTMLButtonElement>('[data-tour="prompt-submit"]')!;
+      expect(create.disabled).toBe(true);
+
+      typeInto(fieldByLabel("form.command")!, "review-text");
+      expect(create.disabled).toBe(false);
+      await act(async () => create.click());
+      expect(isTourDemoPrompt("created-prompt")).toBe(true);
+    } finally {
+      act(() => stopTour(tour.id));
+    }
   });
 
   it("reports a failed save with a translated toast", async () => {

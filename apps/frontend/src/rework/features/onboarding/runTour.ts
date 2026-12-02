@@ -39,10 +39,14 @@ export interface TourTextOptions {
   helpHref?: (page: string) => string;
 }
 
-let active: { tourId: string; driver: Driver } | null = null;
-// Whether the step on screen lets the user send a chat message (the RAG question).
-let sendAllowed = false;
+let active: { tourId: string; driver: Driver; demoPromptId?: string } | null = null;
+let sendAllowed: TourStep["allowSend"] = false;
 const activeListeners = new Set<() => void>();
+
+function subscribeToTour(listener: () => void): () => void {
+  activeListeners.add(listener);
+  return () => activeListeners.delete(listener);
+}
 
 function notify(): void {
   activeListeners.forEach((listener) => listener());
@@ -54,7 +58,7 @@ function setActive(next: { tourId: string; driver: Driver } | null): void {
   notify();
 }
 
-function setSendAllowed(next: boolean): void {
+function setSendAllowed(next: TourStep["allowSend"]): void {
   if (sendAllowed === next) return;
   sendAllowed = next;
   notify();
@@ -64,16 +68,30 @@ function setSendAllowed(next: boolean): void {
  * True while a tour (or its notice) is on screen and its current step does not ask the
  * user to send a message: the chat holds sending back so a turn never starts mid-tour.
  */
-export function useTourBlocksSend(): boolean {
+export function useTourBlocksSend(demoPromptReady = false): boolean {
   return useSyncExternalStore(
-    (listener) => {
-      activeListeners.add(listener);
-      return () => activeListeners.delete(listener);
-    },
-    () => active !== null && !sendAllowed,
+    subscribeToTour,
+    () => active !== null && !(sendAllowed === true || (sendAllowed === "withDemoPrompt" && demoPromptReady)),
     () => false,
   );
 }
+
+export function useTourIsRunning(tourId: string): boolean {
+  return useSyncExternalStore(
+    subscribeToTour,
+    () => isTourRunning(tourId),
+    () => false,
+  );
+}
+
+export function captureTourPrompt(tourId: string): (promptId: string) => void {
+  const instance = active?.tourId === tourId ? active : null;
+  return (promptId) => {
+    if (instance && active === instance) instance.demoPromptId = promptId;
+  };
+}
+
+export const isTourDemoPrompt = (promptId: string): boolean => active?.demoPromptId === promptId;
 
 const escapeHtml = (text: string): string => text.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
 
@@ -109,7 +127,7 @@ interface StepData {
   /** Anchor whose disappearance moves the tour on (see moveOnWhenGone). */
   watched?: TourAnchor;
   /** The chat may send while this step is on screen. */
-  allowSend?: boolean;
+  allowSend?: TourStep["allowSend"];
   /** The step waits for the user to act (click, type, open something). */
   action: boolean;
   suggestions: TourSuggestionsContent["items"];
@@ -341,7 +359,9 @@ export function buildTourSteps(
           }
         : step.showNext && step.continueWhenShown
           ? {
-              showButtons: ["next" as const, "close" as const],
+              showButtons: step.showPrevious
+                ? ["previous" as const, "next" as const, "close" as const]
+                : ["next" as const, "close" as const],
               onNextClick: (_element: Element | undefined, _step: DriveStep, { driver: instance }: HookOpts) => {
                 const anchors = [step.continueWhenShown].flat();
                 if (!anchors.some((anchor) => findAnchor(anchor, document))) {
@@ -374,6 +394,7 @@ export function buildTourSteps(
         ...(step.waitFor ? { waitForElement: WAIT_FOR_ELEMENT_MS } : {}),
         ...(lazy ? { skipMissingElement: true } : {}),
         advanceOn: advanceOn(step),
+        ...(step.allowedAnchors ? { allowedElements: step.allowedAnchors.map(tourAnchorSelector) } : {}),
         ...(step.lookOnly ? { disableActiveInteraction: "clicks" as const } : {}),
         // The composer is always on screen: scrolling to it would only shift the chat.
         ...(step.keepFocus ? { focus: "none" as const, scrollIntoView: false } : {}),
@@ -470,8 +491,7 @@ export function startTour(
           : null,
       );
     },
-    onHighlightStarted: (_element, step) =>
-      setSendAllowed(Boolean((step.data as Partial<StepData> | undefined)?.allowSend)),
+    onHighlightStarted: (_element, step) => setSendAllowed((step.data as StepData | undefined)?.allowSend),
     onDestroyed: (_element, _step, { reason }) => {
       if (active?.driver === instance) {
         setActive(null);

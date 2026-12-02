@@ -52,7 +52,7 @@ import {
   usePutTeamPromptControlPlaneV1TeamsTeamIdPromptsPromptIdPutMutation,
 } from "../../../../slices/controlPlane/controlPlaneOpenApi";
 import styles from "./PromptsPage.module.scss";
-import { isTourRunning, stopTour } from "@rework/features/onboarding/runTour";
+import { captureTourPrompt, isTourRunning, stopTour, useTourIsRunning } from "@rework/features/onboarding/runTour";
 import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
 import { PROMPTS_TOUR } from "@rework/features/onboarding/tours";
 import { clearTourRequest } from "@rework/features/onboarding/tutorialStore";
@@ -199,6 +199,7 @@ export default function PromptsPage() {
   );
 
   const isSubmitting = isCreating || isUpdating;
+  const commandRequired = useTourIsRunning(PROMPTS_TOUR.id) && isCreateOpen;
 
   const openCreate = () => {
     setForm(emptyForm);
@@ -248,7 +249,8 @@ export default function PromptsPage() {
         }).unwrap();
         showSuccess({ summary: t("rework.teams.prompts.toasts.updated") });
       } else {
-        await createPrompt({
+        const rememberPrompt = commandRequired ? captureTourPrompt(PROMPTS_TOUR.id) : undefined;
+        const created = await createPrompt({
           teamId,
           createPromptRequest: {
             name: form.name,
@@ -259,6 +261,7 @@ export default function PromptsPage() {
             text: form.text,
           },
         }).unwrap();
+        rememberPrompt?.(created.id);
         showSuccess({ summary: t("rework.teams.prompts.toasts.created") });
       }
       closeModal();
@@ -283,7 +286,7 @@ export default function PromptsPage() {
   };
 
   const handleSubmit = async () => {
-    if (!teamId || !form.name.trim() || !form.text.trim()) return;
+    if (!teamId || !form.name.trim() || !form.text.trim() || (commandRequired && !form.command)) return;
     // Editing a published prompt updates the live marketplace entry too — warn
     // once before saving (spec: confirmation before saving a change to a
     // published prompt).
@@ -570,7 +573,10 @@ export default function PromptsPage() {
 
             <TextInput
               label={t("rework.teams.prompts.form.command")}
-              explanation={t("rework.teams.prompts.form.commandHelp")}
+              required={commandRequired}
+              explanation={t(
+                commandRequired ? "rework.onboarding.prompts.commandHelp" : "rework.teams.prompts.form.commandHelp",
+              )}
               error={commandError ?? undefined}
               // The `/` is shown, never stored: it is what the user types in the
               // chat, so the field reads as the thing they will type.
@@ -620,7 +626,7 @@ export default function PromptsPage() {
                 variant="filled"
                 size="medium"
                 onClick={handleSubmit}
-                disabled={isSubmitting || !form.name.trim() || !form.text.trim()}
+                disabled={isSubmitting || !form.name.trim() || !form.text.trim() || (commandRequired && !form.command)}
               >
                 {editingPrompt ? t("rework.save") : t("rework.create")}
               </Button>

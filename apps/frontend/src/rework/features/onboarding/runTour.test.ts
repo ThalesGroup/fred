@@ -19,7 +19,9 @@ import { createRoot } from "react-dom/client";
 import { TourSuggestions, type TourSuggestionsContent } from "./TourSuggestions";
 import {
   buildTourSteps,
+  captureTourPrompt,
   explanationOnScreen,
+  isTourDemoPrompt,
   nextStepOnScreen,
   startTour,
   stopTour,
@@ -605,7 +607,8 @@ describe("startTour", () => {
     expect(onFinish).not.toHaveBeenCalled();
   });
 
-  it.each(["next", "direct"])("reaches the prompt test only after Create via %s", async (path) => {
+  it.each(["next", "direct"])("reaches the prompt demo only after Create via %s", async (path) => {
+    place(TOUR_ANCHORS.navAgents, true);
     const modal = place(TOUR_ANCHORS.promptModal, true, "div");
     const submit = place(TOUR_ANCHORS.promptSubmit, true) as HTMLButtonElement;
     modal.appendChild(submit);
@@ -613,7 +616,7 @@ describe("startTour", () => {
     submit.addEventListener("click", save);
     const tour = {
       ...PROMPTS_TOUR,
-      steps: PROMPTS_TOUR.steps.filter((step) => ["form", "submit", "test"].includes(step.key)),
+      steps: PROMPTS_TOUR.steps.filter((step) => ["form", "submit", "goAgents"].includes(step.key)),
     };
     const waitForStep = (key: string) =>
       vi.waitFor(
@@ -642,8 +645,55 @@ describe("startTour", () => {
       }
 
       submit.click();
-      await waitForStep("test");
+      await waitForStep("goAgents");
       expect(save).toHaveBeenCalledOnce();
+    } finally {
+      stopTour(tour.id);
+    }
+  });
+
+  it("waits for the saved prompt, a sent message, and the complete answer in the proofreading demo", async () => {
+    const composer = place(TOUR_ANCHORS.chatComposer, true, "div");
+    const tour = {
+      ...PROMPTS_TOUR,
+      steps: PROMPTS_TOUR.steps.filter((step) =>
+        ["typeSlash", "selectPrompt", "sendExample", "waitAnswer", "answer"].includes(step.key),
+      ),
+    };
+    const waitForTitle = (key: string) =>
+      vi.waitFor(() => expect(document.querySelector(".driver-popover-title")?.textContent).toBe(key), {
+        timeout: 4_000,
+      });
+    const onFinish = vi.fn();
+
+    try {
+      expect(startTour(tour, { t, onFinish })).toBe(true);
+      captureTourPrompt(tour.id)("proofreading-id");
+      expect(isTourDemoPrompt("proofreading-id")).toBe(true);
+      expect(isTourDemoPrompt("other-id")).toBe(false);
+      await waitForTitle("rework.onboarding.prompts.typeSlash.title");
+      const menu = place(TOUR_ANCHORS.chatCommandMenu, true, "div");
+      composer.appendChild(menu);
+      await waitForTitle("rework.onboarding.prompts.selectPrompt.title");
+      menu.remove();
+      composer.appendChild(place(TOUR_ANCHORS.chatDemoPrompt, true));
+      await waitForTitle("rework.onboarding.prompts.sendExample.title");
+
+      const next = document.querySelector<HTMLButtonElement>(".driver-popover-next-btn")!;
+      next.click();
+      expect(document.querySelector(".driver-popover")?.textContent).toContain(
+        "rework.onboarding.prompts.sendExample.nextUnavailable",
+      );
+      place(TOUR_ANCHORS.chatUserMessage, true);
+      next.click();
+      await waitForTitle("rework.onboarding.rag.waitAnswer.title");
+      expect(onFinish).not.toHaveBeenCalled();
+
+      place(TOUR_ANCHORS.chatAnswer, true);
+      await waitForTitle("rework.onboarding.prompts.answer.title");
+      document.querySelector<HTMLButtonElement>(".driver-popover-next-btn")!.click();
+      expect(onFinish).toHaveBeenCalledWith(true);
+      expect(isTourDemoPrompt("proofreading-id")).toBe(false);
     } finally {
       stopTour(tour.id);
     }
@@ -679,6 +729,22 @@ describe("useTourBlocksSend", () => {
     expect(activeNow).toBe(false);
     act(() => stopTour("ask"));
     expect(activeNow).toBe(false);
+
+    function DemoProbe({ ready }: { ready: boolean }) {
+      activeNow = useTourBlocksSend(ready);
+      return null;
+    }
+    const demo: TourDefinition = { id: "demo", version: 1, steps: [{ key: "send", allowSend: "withDemoPrompt" }] };
+    act(() => {
+      root.render(createElement(DemoProbe, { ready: false }));
+      startTour(demo, { t, onFinish: vi.fn() });
+    });
+    expect(activeNow).toBe(true);
+    act(() => root.render(createElement(DemoProbe, { ready: true })));
+    expect(activeNow).toBe(false);
+    act(() => root.render(createElement(DemoProbe, { ready: false })));
+    expect(activeNow).toBe(true);
+    act(() => stopTour(demo.id));
     act(() => root.unmount());
   });
 });

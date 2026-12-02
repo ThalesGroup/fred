@@ -99,9 +99,11 @@ tour without marking it done and is unavailable while saving. Optional sections
 use lazy steps to skip tabs absent from a template; reopening an earlier tab
 brings the tour back to that section.
 The prompt creation tour also offers Next to scroll to and highlight Create,
-and Previous to return to the form. It continues to the test instructions
-once the prompt is saved, including when Create is clicked directly. Cancelling
-the form leaves the tour incomplete.
+and Previous to return to the form. After saving, the tour guides the user to
+open a conversation from any available card in their personal space. The user
+opens the command menu with `/`, selects the prompt they saved and pastes a
+proofreading example. The tour requires a command in the creation form so the
+prompt can appear in the menu. Cancelling leaves the tour incomplete.
 
 A user faster than the tour is followed, not fought: a watched target gone for 0.6 s
 (a dialog closed by its own button or Enter, a tab switched) moves on to the first
@@ -111,10 +113,11 @@ an absent target jumps to a later step already on screen, never past the next ac
 Steps after a user action resolve their target when reached (the page re-renders)
 and are only counted if present at start. While a tour is on screen
 (`useTourBlocksSend`), the chat holds sending back - no send button, Enter only picks
-in the `/` menu - except on a step with `allowSend` (the RAG question), which then
-advances when the sent user message appears. Next can also advance that step
-after sending; a separate waiting step resumes on the complete answer
-(`chat-answer`) and walks through it. The agent list stays scrollable while the
+in the `/` menu - except when a step with `allowSend` asks the user to send. In
+the proofreading demo, sending requires the saved prompt and text after it.
+Both demos advance when the sent user message appears, with Next available
+after sending as a fallback. A separate waiting step resumes on the complete
+answer (`chat-answer`). The agent list stays scrollable while the
 tour waits for the conversation to open, and creating an agent during this tour
 clears the agent filter. In Resources, the folder step keeps the explorer
 scroll areas and search available. The command list stays scrollable while the

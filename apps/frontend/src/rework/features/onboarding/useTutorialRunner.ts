@@ -35,7 +35,7 @@ const NO_TOURS: CompletedTours = {};
 /** Texts every tour shares: translations, the platform's name, Help Center links. */
 export function useTourTexts(): TourTextOptions {
   const { t, i18n } = useTranslation();
-  const { siteDisplayName } = useFrontendProperties();
+  const { siteDisplayName, agentsNicknamePlural } = useFrontendProperties();
   const { uiTheme } = useContext(ApplicationContext);
   const helpBase = useHref("/help");
   const lang = i18n.language?.startsWith("fr") ? "fr" : "en";
@@ -43,10 +43,10 @@ export function useTourTexts(): TourTextOptions {
   return useMemo(
     () => ({
       t: (key: string, options?: Record<string, string>) => t(key, options),
-      values: { site },
+      values: { site, agentsNicknamePlural },
       helpHref: (page: string) => `${helpBase}/${lang}/${page}`,
     }),
-    [t, site, helpBase, lang],
+    [t, site, agentsNicknamePlural, helpBase, lang],
   );
 }
 

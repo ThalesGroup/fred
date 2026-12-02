@@ -6413,7 +6413,7 @@
       },
       "prompts": {
         "label": "Prompts and skills",
-        "summary": "Understand prompts and skills, then create your first prompt step by step.",
+        "summary": "Create a proofreading prompt and try it in a real conversation.",
         "create": {
           "title": "Create a prompt",
           "body": "Click this button to open the form."
@@ -6434,13 +6434,41 @@
           "title": "Your prompts",
           "body": "Click Prompts to show your prompts."
         },
-        "test": {
-          "title": "Test your prompt",
-          "body": "Open a conversation with an agent and type /proofread (or the command you chose): your prompt is inserted into the message. Paste a text after it, send, and see the result."
+        "goAgents": {
+          "title": "Try your prompt in chat",
+          "body": "In your personal space, open {{agentsNicknamePlural}} to pick who to chat with."
         },
+        "openAgent": {
+          "title": "Open a conversation",
+          "body": "Click Chat on any available card. Scroll through the list if needed."
+        },
+        "typeSlash": {
+          "title": "Open the command menu",
+          "body": "Type / in the message field to see your commands."
+        },
+        "selectPrompt": {
+          "title": "Select your proofreading prompt",
+          "body": "Under Personal space, select /proofread or the command you just saved. Type its name to filter the list, then click it or pick it with the arrow keys and press Enter."
+        },
+        "sendExample": {
+          "title": "Send a text to proofread",
+          "body": "Copy the example and paste it after the prompt in the message field. Then press Enter or click Send. The tour continues when your message appears.",
+          "nextUnavailable": "Paste the example after your prompt and send the message first. If you removed the prompt, click Previous to select it again.",
+          "suggest": {
+            "example": {
+              "label": "Text to proofread",
+              "value": "Yesterday we recieve the first draft of the report. The numbers looks correct but their are two missing sections. Can you send us the final version by friday?"
+            }
+          }
+        },
+        "answer": {
+          "title": "Read the result",
+          "body": "Compare the corrected text with the original. Your saved prompt supplied the proofreading instructions. Use the same command in another conversation to proofread a different text."
+        },
+        "commandHelp": "Enter a command so you can select this prompt from the / menu in the demo.",
         "form": {
           "title": "Your first prompt",
-          "body": "Fill in the form, then click Create or use Next to find the button. The command is optional: a short lowercase word without accents or spaces that starts the prompt with /.",
+          "body": "Fill in the form, then click Create or use Next to find the button. Use proofread as the command, or choose another short name if it is already taken.",
           "suggest": {
             "name": {
               "label": "Name",

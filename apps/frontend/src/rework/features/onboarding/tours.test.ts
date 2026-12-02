@@ -77,6 +77,7 @@ describe("tutorial tours", () => {
       if (tour.whereKey) keys.push(tour.whereKey);
       if (tour.doneKey) keys.push(tour.doneKey);
     }
+    keys.push("rework.onboarding.prompts.commandHelp");
     for (const tour of [...LISTED_TOURS, REPLAY_HINT]) {
       for (const step of tour.steps) {
         const texts = `rework.onboarding.${step.textFrom ?? tour.id}.${step.key}`;
@@ -108,6 +109,7 @@ describe("tutorial tours", () => {
         ...(step.anchor ? [step.anchor] : []),
         ...(step.section ? [step.section] : []),
         ...(step.onlyWhenShown ? [step.onlyWhenShown] : []),
+        ...(step.allowedAnchors ?? []),
         ...[step.continueWhenShown ?? []].flat(),
       ]),
     ]);

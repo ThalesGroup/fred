@@ -6413,7 +6413,7 @@
       },
       "prompts": {
         "label": "Prompts et skills",
-        "summary": "Comprendre prompts et skills, puis créer votre premier prompt pas à pas.",
+        "summary": "Créez un prompt de relecture et essayez-le dans une vraie conversation.",
         "create": {
           "title": "Créer un prompt",
           "body": "Cliquez sur ce bouton pour ouvrir le formulaire."
@@ -6434,13 +6434,41 @@
           "title": "Vos prompts",
           "body": "Cliquez sur Prompts pour afficher vos prompts."
         },
-        "test": {
-          "title": "Testez votre prompt",
-          "body": "Ouvrez une conversation avec un agent et tapez /relecture (ou la commande que vous avez choisie) : votre prompt s'insère dans le message. Collez un texte après, envoyez, et voyez le résultat."
+        "goAgents": {
+          "title": "Essayez votre prompt dans le chat",
+          "body": "Dans votre espace personnel, ouvrez {{agentsNicknamePlural}} pour choisir avec qui discuter."
         },
+        "openAgent": {
+          "title": "Ouvrez une conversation",
+          "body": "Cliquez sur Discuter sur la carte disponible de votre choix. Faites défiler la liste si besoin."
+        },
+        "typeSlash": {
+          "title": "Ouvrez le menu des commandes",
+          "body": "Tapez / dans le champ de message pour afficher vos commandes."
+        },
+        "selectPrompt": {
+          "title": "Sélectionnez votre prompt de relecture",
+          "body": "Sous Espace personnel, sélectionnez /proofread ou la commande que vous venez d'enregistrer. Tapez son nom pour filtrer la liste, puis cliquez dessus ou choisissez-la avec les flèches et appuyez sur Entrée."
+        },
+        "sendExample": {
+          "title": "Envoyez un texte à relire",
+          "body": "Copiez l'exemple et collez-le après le prompt dans le champ de message. Appuyez sur Entrée ou cliquez sur Envoyer. La visite continue quand votre message apparaît.",
+          "nextUnavailable": "Collez l'exemple après votre prompt et envoyez d'abord le message. Si vous avez supprimé le prompt, cliquez sur Précédent pour le sélectionner à nouveau.",
+          "suggest": {
+            "example": {
+              "label": "Texte à relire",
+              "value": "Hier nous avons reçut la première version du rapport. Les chiffres semble correct mais il manque deux section. Est-ce que tu peut nous envoyer la version finale avant vendredi ?"
+            }
+          }
+        },
+        "answer": {
+          "title": "Lisez le résultat",
+          "body": "Comparez le texte corrigé avec l'original. Votre prompt enregistré a fourni les consignes de relecture. Vous pourrez réutiliser la même commande dans une autre conversation pour relire un autre texte."
+        },
+        "commandHelp": "Saisissez une commande pour pouvoir sélectionner ce prompt dans le menu / pendant la démo.",
         "form": {
           "title": "Votre premier prompt",
-          "body": "Remplissez le formulaire, puis cliquez sur Créer ou sur Suivant pour repérer le bouton. La commande est facultative : un mot court en minuscules, sans accent ni espace, qui lancera le prompt avec /.",
+          "body": "Remplissez le formulaire, puis cliquez sur Créer ou sur Suivant pour repérer le bouton. Utilisez proofread comme commande ou choisissez un autre nom court si elle est déjà prise.",
           "suggest": {
             "name": {
               "label": "Nom",
@@ -6448,7 +6476,7 @@
             },
             "command": {
               "label": "Commande",
-              "value": "relecture"
+              "value": "proofread"
             },
             "description": {
               "label": "Description",

@@ -32,6 +32,7 @@ export const TOUR_ANCHORS = {
   chatAnswer: "chat-answer",
   chatSources: "chat-sources",
   chatCommandMenu: "chat-command-menu",
+  chatDemoPrompt: "chat-demo-prompt",
   chatSkills: "chat-skills",
   homeTeamList: "home-team-list",
   teamHeader: "team-header",

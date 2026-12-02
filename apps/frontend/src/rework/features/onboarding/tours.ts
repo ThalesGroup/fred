@@ -43,6 +43,8 @@ export interface TourStep {
   lazy?: boolean;
   /** Shown and scrollable, with clicks held back until after the tour. */
   lookOnly?: boolean;
+  /** Other controls that stay usable alongside the highlighted target. */
+  allowedAnchors?: TourAnchor[];
   /** Moves on once the user closes the anchor by completing it (a form validated): no Next. */
   continueWhenGone?: boolean;
   /** Lets the user return to the preceding step while an action step is highlighted. */
@@ -61,8 +63,8 @@ export interface TourStep {
   download?: string;
   /** Reads this step's texts from another tour (`rework.onboarding.<textFrom>.<key>`). */
   textFrom?: string;
-  /** Lets the user send a chat message while this step is on screen (sending is held back otherwise). */
-  allowSend?: boolean;
+  /** Lets the user send freely or only with the demo prompt and its example text. */
+  allowSend?: boolean | "withDemoPrompt";
   /** Leaves the keyboard focus where it is (the composer), so what the user is typing
    * keeps its menu open instead of losing focus to the popover; nothing scrolls either. */
   keepFocus?: boolean;
@@ -391,7 +393,7 @@ export const CREATE_AGENT_TOUR: TourDefinition = {
 /** A whole path, from anywhere, to a first prompt in the personal space, then a test. */
 export const PROMPTS_TOUR: TourDefinition = {
   id: "prompts",
-  version: 3,
+  version: 4,
   group: "discover",
   icon: "edit_note",
   spansPages: true,
@@ -415,7 +417,46 @@ export const PROMPTS_TOUR: TourDefinition = {
       continueWhenGone: true,
       showPrevious: true,
     },
-    { key: "test" },
+    { key: "goAgents", anchor: TOUR_ANCHORS.navAgents, side: "right", waitFor: true, clickToContinue: true },
+    {
+      key: "openAgent",
+      anchor: TOUR_ANCHORS.agentList,
+      side: "top",
+      waitFor: true,
+      continueWhenShown: TOUR_ANCHORS.chatComposer,
+    },
+    {
+      key: "typeSlash",
+      anchor: TOUR_ANCHORS.chatComposer,
+      side: "bottom",
+      waitFor: true,
+      keepFocus: true,
+      allowedAnchors: [TOUR_ANCHORS.chatCommandMenu],
+      continueWhenShown: [TOUR_ANCHORS.chatCommandMenu, TOUR_ANCHORS.chatDemoPrompt],
+    },
+    {
+      key: "selectPrompt",
+      anchor: TOUR_ANCHORS.chatComposer,
+      side: "bottom",
+      waitFor: true,
+      keepFocus: true,
+      allowedAnchors: [TOUR_ANCHORS.chatCommandMenu],
+      continueWhenShown: TOUR_ANCHORS.chatDemoPrompt,
+    },
+    {
+      key: "sendExample",
+      anchor: TOUR_ANCHORS.chatComposer,
+      side: "top",
+      waitFor: true,
+      keepFocus: true,
+      allowSend: "withDemoPrompt",
+      suggestions: ["example"],
+      continueWhenShown: TOUR_ANCHORS.chatUserMessage,
+      showNext: true,
+      showPrevious: true,
+    },
+    { key: "waitAnswer", textFrom: "rag", continueWhenShown: TOUR_ANCHORS.chatAnswer },
+    { key: "answer", anchor: TOUR_ANCHORS.chatAnswer, side: "top", waitFor: true, lookOnly: true },
   ],
 };
 
