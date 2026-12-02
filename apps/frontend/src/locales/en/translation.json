@@ -856,6 +856,7 @@
       "editing": "Editing a queued message",
       "editPlaceholder": "Edit your queued message",
       "cancelEdit": "Cancel editing",
+      "saveEdit": "Save edited message",
       "delete": "Delete queued message",
       "actionUnavailable": "The agent has already taken this message, or it is no longer available. Your draft is still here.",
       "retry": "Retry pending message",

@@ -80,6 +80,19 @@ describe("RichInputField send gating", () => {
     expect(tag).not.toContain("disabled");
   });
 
+  it("announces the provided action when saving an edited message", () => {
+    const html = renderToStaticMarkup(
+      <RichInputField
+        value="revised"
+        onChange={() => undefined}
+        onSend={() => undefined}
+        showSendButton
+        sendButtonLabel="Save edited message"
+      />,
+    );
+    expect(html).toContain('aria-label="Save edited message"');
+  });
+
   it("keeps a greyed send button while the draft has no text", () => {
     const html = renderToStaticMarkup(
       <RichInputField value="  " onChange={() => undefined} onSend={() => undefined} showSendButton />,

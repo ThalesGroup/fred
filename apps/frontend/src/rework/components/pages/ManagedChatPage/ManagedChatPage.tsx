@@ -770,7 +770,7 @@ export default function ManagedChatPage() {
       value={chat.pendingEdit ? chat.input : commands.composerValue}
       onChange={chat.pendingEdit ? chat.setInput : commands.onComposerChange}
       onSend={chat.pendingEdit ? () => void chat.handleSend() : commands.submit}
-      onInterrupt={chat.waitResponse ? chat.handleAbort : undefined}
+      onInterrupt={!chat.pendingEdit && chat.waitResponse ? chat.handleAbort : undefined}
       placeholder={
         chat.pendingEdit
           ? t("chatbot.steering.editPlaceholder")
@@ -779,9 +779,13 @@ export default function ManagedChatPage() {
             : (commands.selectedSkillArgumentHint ??
               t(commands.selectedSkills.length ? "chatbot.skills.requestPlaceholder" : "chatbot.composerPlaceholder"))
       }
-      accessibleDescription={t(chat.isReadOnly ? "chatbot.deletedAgentTooltip" : "chatbot.composerPlaceholder", {
-        agentsNicknameSingular,
-      })}
+      accessibleDescription={
+        chat.pendingEdit
+          ? t("chatbot.steering.editPlaceholder")
+          : t(chat.isReadOnly ? "chatbot.deletedAgentTooltip" : "chatbot.composerPlaceholder", {
+              agentsNicknameSingular,
+            })
+      }
       commandTrigger={chat.pendingEdit ? undefined : commands.trigger}
       onRecallKeyDown={chat.pendingEdit ? undefined : recallKeyDown}
       aboveFieldSlot={
@@ -791,6 +795,7 @@ export default function ManagedChatPage() {
       }
       disabled={composerInputDisabled}
       sendDisabled={composerInputDisabled || (!chat.pendingEdit && chat.attachmentsUploading) || chat.inputTooLong}
+      sendButtonLabel={chat.pendingEdit ? t("chatbot.steering.saveEdit") : undefined}
       characterCount={chat.inputCharacterCount}
       characterLimit={chat.maxChatInputChars}
       enableVoiceInput={!chat.pendingEdit}
