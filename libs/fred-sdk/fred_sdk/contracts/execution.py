@@ -56,6 +56,7 @@ from __future__ import annotations
 
 from enum import Enum
 from typing import Any
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -201,6 +202,20 @@ class ExecutionGrantAction(str, Enum):
 # The runtime names a graph agent's thread "{session_id}:{agent}". A session
 # id holding ":" could therefore address another session's graph thread.
 SESSION_ID_RESERVED_CHAR = ":"
+MANAGED_FORK_SESSION_PREFIX = "fork-"
+
+
+def is_managed_fork_session_id(session_id: str | None) -> bool:
+    if not isinstance(session_id, str) or not session_id.startswith(
+        MANAGED_FORK_SESSION_PREFIX
+    ):
+        return False
+    raw_id = session_id.removeprefix(MANAGED_FORK_SESSION_PREFIX)
+    try:
+        identity = UUID(raw_id)
+    except ValueError:
+        return False
+    return identity.version == 5 and str(identity) == raw_id
 
 
 def check_session_id(session_id: str | None) -> None:

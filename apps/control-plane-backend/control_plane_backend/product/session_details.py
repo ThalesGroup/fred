@@ -48,6 +48,26 @@ async def get_session(
         else None
     )
     details = SessionDetails.model_validate(record, from_attributes=True)
+    if record.fork is not None:
+        fork = record.fork
+        parent = await deps.get_session_metadata_store().get(fork.source_session_id)
+        if parent is None:
+            details.fork_source_status = "deleted"
+        elif parent.team_id != team_id or parent.user_id != user_id:
+            details.fork_source_status = "unavailable"
+        elif parent.deleted_at is not None or parent.trace_retained_after_delete:
+            details.fork_source_status = "deleted"
+        elif not parent.trace_erasing:
+            details.fork_source_status = "available"
+            details.fork_source_session_id = parent.session_id
+        else:
+            details.fork_source_status = "unavailable"
+        details.fork_error = fork.error
+        details.fork_retryable = fork.retryable
+        if fork.status != "ready":
+            return details
+        details.fork_final_rank = fork.final_rank
+        details.fork_composer_settings = fork.composer_settings
     details.agent_deleted = record.agent_instance_id is not None and instance is None
     if instance is not None:
         details.agent_display_name = instance.display_name

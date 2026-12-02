@@ -106,12 +106,13 @@ continuation after source erasure, exclusion of later work, and two
 independent database pools. This is Runtime evidence. The public flow
 and multi-pod readiness are still unverified.
 
+The Control Plane publishes eligible exchange IDs, stores reservations and
+readiness, and prepares them from leases in shared session metadata.
+Managed execution verifies the target's readiness through the existing
+binding request, and direct template execution refuses reserved fork IDs.
+
 ## Remaining implementation and verification
 
-- Add a durable, idempotent Control Plane reservation and readiness path.
-  Keep checkpoint IDs internal and fail closed on attempts to execute a
-  preparing or failed target, including direct Runtime requests and
-  requests handled by another pod.
 - Reconcile inherited file citations, file links in Markdown, and stored
   retrieval selections against the target's resource scope. Keep message
   wording and valid shared citations. A model or tool must not use a
