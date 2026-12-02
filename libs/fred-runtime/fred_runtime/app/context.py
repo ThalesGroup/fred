@@ -294,6 +294,9 @@ class PodApplicationContext:
                 component="fred-runtime",
                 migrate_command=_MIGRATE_COMMAND,
                 version_table=_RUNTIME_VERSION_TABLE,
+                required_columns={
+                    SessionHistoryRow.__tablename__: ("fork_checkpoint_id",)
+                },
             )
         except Exception:
             # Same leak-on-failure reasoning as the ping path above.

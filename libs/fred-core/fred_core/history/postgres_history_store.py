@@ -364,6 +364,8 @@ class PostgresHistoryStore(BaseHistoryStore):
         user_id: str,
         team_id: str | None,
         agent_instance_id: str | None,
+        *,
+        fork_checkpoint_id: str | None = None,
     ) -> Executable:
         rows = []
         for msg in messages:
@@ -383,20 +385,39 @@ class PostgresHistoryStore(BaseHistoryStore):
                     "agent_instance_id": agent_instance_id,
                     "parts_json": parts,
                     "metadata_json": metadata,
+                    "fork_checkpoint_id": fork_checkpoint_id
+                    if msg is messages[-1]
+                    and msg.role == Role.assistant
+                    and msg.channel == Channel.final
+                    else None,
                 }
             )
         stmt = _dialect_insert(self._engine)(SessionHistoryRow).values(rows)
         return stmt.on_conflict_do_update(
             index_elements=["session_id", "user_id", "rank"],
             set_={
-                k: stmt.excluded[k]
-                for k in [
-                    "parts_json",
-                    "metadata_json",
-                    "timestamp",
-                    "team_id",
-                    "agent_instance_id",
-                ]
+                **{
+                    k: stmt.excluded[k]
+                    for k in [
+                        "parts_json",
+                        "metadata_json",
+                        "timestamp",
+                        "team_id",
+                        "agent_instance_id",
+                    ]
+                },
+                # Rank conflicts preserve the original message identity.
+                "fork_checkpoint_id": case(
+                    (
+                        and_(
+                            SessionHistoryRow.exchange_id == stmt.excluded.exchange_id,
+                            SessionHistoryRow.role == Role.assistant.value,
+                            SessionHistoryRow.channel == Channel.final.value,
+                        ),
+                        stmt.excluded.fork_checkpoint_id,
+                    ),
+                    else_=None,
+                ),
             },
         )
 
@@ -408,13 +429,19 @@ class PostgresHistoryStore(BaseHistoryStore):
         user_id: str,
         team_id: str | None,
         agent_instance_id: str,
+        fork_checkpoint_id: str | None = None,
     ) -> bool:
         """Store a managed result under the same fence as checkpoint writes."""
         if not messages:
             return True
         async with runtime_stage_timer(self._kpi, "history_terminal"):
             upsert = self._prepare_history_upsert(
-                session_id, messages, user_id, team_id, agent_instance_id
+                session_id,
+                messages,
+                user_id,
+                team_id,
+                agent_instance_id,
+                fork_checkpoint_id=fork_checkpoint_id,
             )
             pool_wait_start = time.monotonic()
             async with self._sessions.begin() as session:

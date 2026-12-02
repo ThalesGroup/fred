@@ -425,6 +425,31 @@ async def test_initialize_sql_fails_fast_when_the_schema_was_never_migrated(
 
 
 @pytest.mark.asyncio
+async def test_initialize_sql_rejects_the_schema_before_checkpoint_links(
+    minimal_config, tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from fred_core.sql.schema_guard import SchemaNotMigratedError
+    from fred_runtime.migrations import downgrade_migration_tree
+
+    config = _sqlite_config(minimal_config, tmp_path)
+    _migrate_sqlite(config)
+    monkeypatch.setenv(
+        "DATABASE_URL", f"sqlite+aiosqlite:///{config.storage.postgres.sqlite_path}"
+    )
+    await asyncio.to_thread(
+        downgrade_migration_tree,
+        "runtime",
+        "d37ac41af81b",  # pragma: allowlist secret
+    )
+    container = PodApplicationContext(config)
+    container.initialize_kpi_writer()
+
+    with pytest.raises(SchemaNotMigratedError, match="fork_checkpoint_id"):
+        await container.initialize_sql()
+    assert container.get_history_store() is None
+
+
+@pytest.mark.asyncio
 async def test_initialize_sql_does_not_create_the_history_schema_itself(
     minimal_config, tmp_path
 ) -> None:

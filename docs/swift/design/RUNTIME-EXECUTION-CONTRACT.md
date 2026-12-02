@@ -7740,3 +7740,14 @@ operation finishes at the storage client, including when the request is
 canceled. The purge runs after those operations drain, and the closed fence
 rejects new managed writes. An ordinary cloud storage timeout can leave the
 remote result unknown.
+
+### Internal checkpoint link for completed managed replies
+
+The managed execute, streaming and evaluation routes can record a private
+checkpoint link on the final assistant history row after a completed runtime
+execution. The SQL checkpointer observes commits for the root of that invocation. History
+saves the link in the same fenced write as the final row. Paused, failed and
+incomplete executions leave the link empty. Earlier history is preserved with
+an empty link. The checkpoint link alone does not establish fork eligibility:
+that also requires a retained snapshot of the session's resources. See the
+[conversation fork proposal](../rfc/CONVERSATION-FORK-RFC.md).

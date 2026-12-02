@@ -81,6 +81,22 @@ request, rather than read from the initiating browser tab at fork time. The
 target session must hydrate those choices from the stored anchor on any device;
 its later edits remain independent of the source's `sessionStorage` entry.
 
+## Rollout and existing conversations
+
+Existing conversations remain readable and can continue normally. Replies
+written before the rollout have no historical anchor and stay ineligible.
+New replies in those same conversations can become eligible once their own
+checkpoint and resource manifest are both captured. The turn boundary matters
+during a rolling update: a reply completed after deployment may still have
+been executed by an older replica or have started before resource capture.
+Require the complete anchor before showing the action. A human-input resume
+also needs evidence that the required resource versions were retained for the
+exchange. A deployment timestamp alone cannot establish eligibility.
+
+The runtime migration leaves existing links empty. During a mixed-version
+rollout, a legacy history write that replaces a linked reply clears that
+link. New runtime replicas require the migrated column at startup.
+
 ## Proposed creation flow
 
 1. The frontend submits the source `session_id`, selected final `exchange_id`,
@@ -118,11 +134,11 @@ long transcript or a Deep filesystem into one process.
   normal session access checks. A missing or soft-deleted parent yields a grey,
   non-clickable deleted label; a present but inaccessible parent yields an
   unavailable label.
-- Store per-reply anchors with the runtime history/checkpoint owner and
-  historical manifests with the owner of session-local resources. An anchor
-  has a distinct lifecycle from the session's scalar metadata, so a separate
-  per-reply record is justified. The exact table/API shape depends on the
-  proof below; no checkpoint identifier is added to a public response.
+- Store the checkpoint link on the final runtime history row and retain
+  historical manifests with the owners of the session-local resources. The
+  nullable history column is internal. It shares the final row's commit and
+  erasure lifecycle. The wider manifest and readiness contract still depend
+  on the remaining proofs.
 - Expose a fork operation and target preparation status through the existing
   session product surface, while keeping message content reads on the runtime
   history surface. Do not proxy or cache transcripts in the control plane.
@@ -219,9 +235,11 @@ The test only creates its own prefixed tables.
 
 ## Remaining proofs
 
-1. Capture the precise final checkpoint ID at the checkpointer write boundary
-   and associate it with the persisted final history exchange. Prove this
-   remains correct with concurrent later turns, streaming, HITL, and failures.
+1. Verify checkpoint links for a successful managed HITL resume on another
+   pod and through a rolling update. Focused streaming tests cover a later
+   checkpoint committing before the original history write, pauses, failures
+   and disconnects. The link still needs the durable resource manifest before
+   it can be offered as a fork point.
 2. Verify checkpoint dependencies beyond the tested cases, including all
    referenced channel versions, ordering of concurrent task writes, and
    persistent subgraph namespaces. Prove
