@@ -5776,7 +5776,6 @@ async def _iterate_runtime_event_payloads_inner(
         agent_name=definition.agent_id,
         session_id=ctx.get("session_id"),
         user_id=ctx.get("user_id"),
-        user_name=ctx.get("user_name"),
         team_id=resolved_team_id,
         baggage={
             key: value
