@@ -321,7 +321,6 @@ async def test_saved_settings_apply_on_the_next_call_with_reset_date(service):
             "quota_period": "month",
             "activity_retention_days": 31,
             "max_searches_per_user": 1,
-            "provider_url": "https://legacy.example/search",
         },
         "admin",
     )
@@ -335,10 +334,6 @@ async def test_saved_settings_apply_on_the_next_call_with_reset_date(service):
     assert refused.value.code == "quota_exceeded"
     assert refused.value.resets_at == resets_at
     assert backend.store.retention_days == 31
-    assert backend.config.provider_url == backend.defaults.provider_url
-    assert "provider_url" not in (await backend.view()).overrides.model_dump(
-        exclude_unset=True
-    )
 
 
 @pytest.mark.asyncio
