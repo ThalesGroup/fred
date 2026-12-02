@@ -38,6 +38,8 @@ from fred_runtime.runtime_support.sql_checkpointer import FredSqlCheckpointer
 _MAX_CHECKPOINTS = 2_000
 _MAX_HISTORY_ROWS = 10_000
 _MAX_COPY_BYTES = 128 * 1024 * 1024
+_MAX_DECODE_BYTES = 8 * 1024 * 1024
+_MAX_VALUE_ROWS = 100_000
 _COPY_TIMEOUT_SECONDS = 15
 _BATCH = 100
 
@@ -66,6 +68,29 @@ def _copy_rows(
             predicate
         ),
     )
+
+
+def _json_bytes(value: ColumnElement, *, sqlite: bool) -> ColumnElement[int]:
+    serialized = value.cast(Text)
+    length = (
+        func.length(serialized.cast(LargeBinary))
+        if sqlite
+        else func.octet_length(serialized)
+    )
+    return func.coalesce(length, 0)
+
+
+def _channel_versions(
+    cp: FredSqlCheckpointer, rows: Sequence[tuple[str, str, bytes]]
+) -> set[tuple[str, str, str]]:
+    versions: set[tuple[str, str, str]] = set()
+    for namespace, encoding, data in rows:
+        checkpoint = cp.serde.loads_typed((encoding, data))
+        versions.update(
+            (namespace, str(ch), str(v))
+            for ch, v in checkpoint["channel_versions"].items()
+        )
+    return versions
 
 
 async def copy_managed_runtime_fork(
@@ -172,33 +197,42 @@ async def copy_managed_runtime_fork(
             raise ConversationForkUnavailable("target_already_exists")
 
         prefix = (
-            source_history
+            (h.session_id == source)
+            & (h.user_id == user_id)
             & h.rank.between(0, rank)
             & h.delivery_state.is_distinct_from("pending")
         )
-        parts, metadata = h.parts_json.cast(Text), h.metadata_json.cast(Text)
-
-        def json_bytes(value: ColumnElement) -> ColumnElement[int]:
-            length = (
-                func.length(value.cast(LargeBinary))
-                if conn.dialect.name == "sqlite"
-                else func.octet_length(value)
-            )
-            return func.coalesce(length, 0)
-
+        conflicting_scope = (h.team_id.is_not(None) & (h.team_id != team_id)) | (
+            h.agent_instance_id.is_not(None)
+            & (h.agent_instance_id != agent_instance_id)
+        )
+        sqlite = conn.dialect.name == "sqlite"
         candidate_sizes = (
-            select((json_bytes(parts) + json_bytes(metadata)).label("size"))
+            select(
+                (
+                    _json_bytes(h.parts_json, sqlite=sqlite)
+                    + _json_bytes(h.metadata_json, sqlite=sqlite)
+                    + _json_bytes(h.fork_settings_json, sqlite=sqlite)
+                ).label("size"),
+                case((conflicting_scope, 1), else_=0).label("conflicting_scope"),
+            )
             .where(prefix)
             .limit(_MAX_HISTORY_ROWS + 1)
             .subquery()
         )
-        count, history_bytes = (
+        count, history_bytes, scope_error = (
             await conn.execute(
-                select(func.count(), func.coalesce(func.sum(candidate_sizes.c.size), 0))
+                select(
+                    func.count(),
+                    func.coalesce(func.sum(candidate_sizes.c.size), 0),
+                    func.max(candidate_sizes.c.conflicting_scope),
+                )
             )
         ).one()
         if count > _MAX_HISTORY_ROWS or history_bytes > _MAX_COPY_BYTES:
             raise ConversationForkUnavailable("history_copy_limit")
+        if scope_error:
+            raise ConversationForkUnavailable("history_scope_mismatch")
         roots = await _copy_checkpoints(
             conn, checkpointer, source_thread, target_thread, checkpoint_id
         )
@@ -279,19 +313,24 @@ async def _copy_checkpoints(
 
     versions: set[tuple[str, str, str]] = set()
     remaining = _MAX_COPY_BYTES
+    remaining_writes = _MAX_VALUE_ROWS
     for batch in _batches(keys):
         where = (c.thread_id == source) & tuple_(c.checkpoint_ns, c.checkpoint_id).in_(
             batch
         )
-        remaining -= (
-            await conn.scalar(
+        sqlite = conn.dialect.name == "sqlite"
+        raw_size, json_size = (
+            await conn.execute(
                 select(
-                    func.coalesce(func.sum(func.length(c.checkpoint_blob)), 0)
+                    func.coalesce(func.sum(func.length(c.checkpoint_blob)), 0),
+                    func.coalesce(
+                        func.sum(_json_bytes(c.metadata_json, sqlite=sqlite)), 0
+                    ),
                 ).where(where)
             )
-            or 0
-        )
-        if remaining < 0:
+        ).one()
+        remaining -= raw_size + json_size
+        if remaining < 0 or raw_size > _MAX_DECODE_BYTES:
             raise ConversationForkUnavailable("checkpoint_copy_limit")
         rows = (
             await conn.execute(
@@ -302,14 +341,18 @@ async def _copy_checkpoints(
         ).all()
         if len(rows) != len(batch):
             raise ConversationForkUnavailable("checkpoint_disappeared")
-        for row in rows:
-            checkpoint = cp.serde.loads_typed(
-                (row.checkpoint_type, row.checkpoint_blob)
+        versions.update(
+            await asyncio.to_thread(
+                _channel_versions,
+                cp,
+                [
+                    (row.checkpoint_ns, row.checkpoint_type, bytes(row.checkpoint_blob))
+                    for row in rows
+                ],
             )
-            versions.update(
-                (row.checkpoint_ns, str(ch), str(v))
-                for ch, v in checkpoint["channel_versions"].items()
-            )
+        )
+        if len(versions) > _MAX_VALUE_ROWS:
+            raise ConversationForkUnavailable("checkpoint_copy_limit")
         await conn.execute(_copy_rows(ct, "thread_id", target, where))
         # A later turn can append writes to the selected root after its final reply.
         where_writes = (
@@ -317,15 +360,22 @@ async def _copy_checkpoints(
             & tuple_(w.checkpoint_ns, w.checkpoint_id).in_(batch)
             & ~((w.checkpoint_ns == "") & (w.checkpoint_id == head))
         )
-        remaining -= (
-            await conn.scalar(
-                select(func.coalesce(func.sum(func.length(w.value_blob)), 0)).where(
-                    where_writes
+        candidate_writes = (
+            select(func.length(w.value_blob).label("size"))
+            .where(where_writes)
+            .limit(remaining_writes + 1)
+            .subquery()
+        )
+        count, write_bytes = (
+            await conn.execute(
+                select(
+                    func.count(), func.coalesce(func.sum(candidate_writes.c.size), 0)
                 )
             )
-            or 0
-        )
-        if remaining < 0:
+        ).one()
+        remaining_writes -= count
+        remaining -= write_bytes
+        if remaining < 0 or remaining_writes < 0:
             raise ConversationForkUnavailable("checkpoint_copy_limit")
         await conn.execute(_copy_rows(wt, "thread_id", target, where_writes))
     for batch in _batches(sorted(versions)):

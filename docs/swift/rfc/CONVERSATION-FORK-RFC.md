@@ -216,8 +216,10 @@ ownership together. The same target and anchor can be retried while the source
 is retained. It preserves Deep descendant namespaces linked to the selected
 root ancestry, excludes the selected root's later writes, and retains
 historical writes in LangGraph task-path order. Limits are 10,000 history rows,
-2,000 checkpoints, 128 MiB each of checked history and checkpoint payloads,
-and a 15-second attempt. The caller must keep the target closed for execution
+2,000 checkpoints, 100,000 writes and channel versions each, and 128 MiB each
+of checked history and checkpoint payloads. Decoding runs off the event loop
+in batches up to 8 MiB. The entire attempt has a 15-second deadline. The caller
+must keep the target closed for execution
 until the entire branch is prepared and pin source resources until completion.
 
 This operation prepares the Runtime SQL state. The remaining preparation
