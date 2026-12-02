@@ -7781,3 +7781,10 @@ The Runtime returns the copied terminal rank and composer choices. A private
 target receipt committed with the transcript and checkpoint supports retry
 after a successful copy even if the source disappears. A receipt-only request
 never creates the copy. One timeout includes cold SQL initialization.
+
+The private `POST /agents/internal/conversation-fork-anchors` returns the
+eligible exchange IDs on a scoped source without exposing checkpoint IDs.
+Managed fork targets use a server-assigned UUIDv5 prefixed with `fork-`.
+Native and OpenAI-compatible direct template execution share a resolver
+that refuses those targets. Managed execution looks up readiness and
+ownership through its existing Control Plane binding call.

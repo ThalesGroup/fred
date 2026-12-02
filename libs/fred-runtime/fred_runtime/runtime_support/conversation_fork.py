@@ -11,7 +11,11 @@ from itertools import batched
 from typing import TypeVar, cast
 
 from fred_core.history.history_models import SessionHistoryRow
-from fred_core.history.managed_session_erasure import open_managed_session_write_fence
+from fred_core.history.managed_session_erasure import (
+    managed_session_key,
+    managed_session_writes_allowed,
+    open_managed_session_write_fence,
+)
 from fred_core.sql.async_session import make_session_factory
 from pydantic import BaseModel, JsonValue
 from sqlalchemy import (
@@ -63,6 +67,55 @@ class ConversationForkUnavailable(ValueError):
 class RuntimeForkReceipt(BaseModel):
     final_rank: int
     composer_settings: dict[str, JsonValue] | None = None
+
+
+async def list_runtime_fork_anchors(
+    checkpointer: FredSqlCheckpointer,
+    *,
+    source: str,
+    user_id: str,
+    team_id: str,
+    agent_instance_id: str,
+    graph: bool,
+    exchange_id: str | None = None,
+) -> list[str]:
+    thread_id = graph_thread_id(source, agent_instance_id) if graph else source
+    async with asyncio.timeout(3):
+        await checkpointer._ensure_tables()
+        sessions = make_session_factory(checkpointer.store.engine)
+        h = SessionHistoryRow.__table__.c
+        c = checkpointer.checkpoints_table.c
+        stmt = (
+            select(h.exchange_id)
+            .outerjoin(
+                checkpointer.checkpoints_table,
+                (c.thread_id == thread_id)
+                & (c.checkpoint_ns == "")
+                & (c.checkpoint_id == h.fork_checkpoint_id),
+            )
+            .where(
+                h.session_id == source,
+                h.user_id == user_id,
+                h.team_id == team_id,
+                h.agent_instance_id == agent_instance_id,
+                h.exchange_id.is_not(None),
+                h.role == "assistant",
+                h.channel == "final",
+                h.rank >= 0,
+            )
+            .group_by(h.exchange_id)
+            .having(func.count() == 1, func.count(c.checkpoint_id) == 1)
+            .order_by(func.max(h.rank).desc())
+            .limit(_MAX_HISTORY_ROWS)
+        )
+        if exchange_id is not None:
+            stmt = stmt.where(h.exchange_id == exchange_id)
+        async with sessions.begin() as session:
+            if not await managed_session_writes_allowed(
+                session, managed_session_key(source)
+            ):
+                return []
+            return list(await session.scalars(stmt))
 
 
 def _batches(items: Sequence[T]) -> Iterator[tuple[T, ...]]:
