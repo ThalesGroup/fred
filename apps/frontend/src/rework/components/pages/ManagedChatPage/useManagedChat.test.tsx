@@ -103,6 +103,16 @@ vi.mock("@core/hooks/useApiErrorToast.ts", () => ({
 // an OOM from an actual infinite render loop while writing this test).
 const sendMock = vi.fn(async (..._args: unknown[]) => true);
 const steerActiveTurnMock = vi.fn(async (..._args: unknown[]) => "accepted");
+const changePendingMessageMock = vi.fn(async (_sessionId: string, messageId: string, action: string, input = "") => ({
+  session_id: "session-1",
+  exchange_id: `pending:${messageId}`,
+  rank: -1,
+  timestamp: "2026-11-06T12:00:00Z",
+  role: "user" as const,
+  channel: "final" as const,
+  parts: [{ type: "text" as const, text: input || "original" }],
+  metadata: { extras: { steered_message_id: messageId, steering_state: action === "begin" ? "editing" : "pending" } },
+}));
 let chatSseWaitResponse = false;
 const prepareChatControlsMock = vi.fn(async () => ({}));
 const chatSseResetMock = vi.fn();
@@ -155,6 +165,7 @@ vi.mock("@hooks/useChatSse", () => ({
       maxChatInputChars: chatSseMaxChatInputChars,
       prepareChatControls: prepareChatControlsMock,
       steerActiveTurn: steerActiveTurnMock,
+      changePendingMessage: changePendingMessageMock,
       send: sendMock,
       sendHitlResume: sendHitlResumeMock,
       abort: abortMock,
@@ -354,6 +365,7 @@ describe("useManagedChat — session write reliability", () => {
     postponeNavigation = false;
     commitNavigation = undefined;
     localStorage.clear();
+    sessionStorage.clear();
     composerValue.askUser = true;
     composerValue.reasoning = false;
     composerValue.chatProfileId = null;
@@ -387,6 +399,7 @@ describe("useManagedChat — session write reliability", () => {
     for (const mock of [
       sendMock,
       steerActiveTurnMock,
+      changePendingMessageMock,
       sendHitlResumeMock,
       prepareChatControlsMock,
       chatSseResetMock,
@@ -1963,6 +1976,191 @@ describe("useManagedChat — session write reliability", () => {
     act(() => latest.setInput("try again"));
     await act(async () => latest.handleSend());
     expect(latest.input).toBe("try again");
+  });
+
+  it("edits an accepted queued message at its identity and restores the previous composer draft", async () => {
+    chatSseWaitResponse = true;
+    chatSseMessages = [
+      {
+        session_id: "session-1",
+        exchange_id: "pending:m1",
+        rank: -1,
+        timestamp: "2026-11-06T12:00:00Z",
+        role: "user",
+        channel: "final",
+        parts: [{ type: "text", text: "original" }],
+        metadata: { extras: { steered_message_id: "m1", steering_state: "pending" } },
+      },
+    ];
+    mount();
+    bindSession("session-1");
+    act(() => latest.setInput("separate draft"));
+    await act(async () => latest.beginPendingEdit("m1"));
+    expect(changePendingMessageMock).toHaveBeenCalledWith("session-1", "m1", "begin");
+    expect(latest.input).toBe("original");
+    act(() => latest.setInput("revised"));
+    expect(sessionStorage.getItem("pending-message-edit:session-1")).toContain('"text":"revised"');
+    await act(async () => latest.handleSend());
+    expect(changePendingMessageMock).toHaveBeenCalledWith("session-1", "m1", "save", "revised");
+    expect(latest.input).toBe("separate draft");
+    expect(latest.pendingEdit).toBeNull();
+    expect(steerActiveTurnMock).not.toHaveBeenCalled();
+  });
+
+  it("waits for server history before changing a cached queued message", async () => {
+    sessionHistoryValue.isSettled = false;
+    chatSseMessages = [
+      {
+        session_id: "session-1",
+        exchange_id: "pending:m1",
+        rank: -1,
+        timestamp: "2026-11-06T12:00:00Z",
+        role: "user",
+        channel: "final",
+        parts: [{ type: "text", text: "original" }],
+        metadata: { extras: { steered_message_id: "m1", steering_state: "pending" } },
+      },
+    ];
+    mount();
+    bindSession("session-1");
+    await act(async () => latest.beginPendingEdit("m1"));
+    await act(async () => latest.deletePendingMessage("m1"));
+    expect(changePendingMessageMock).not.toHaveBeenCalled();
+    sessionHistoryValue.isSettled = true;
+    rerender();
+    await act(async () => latest.beginPendingEdit("m1"));
+    expect(changePendingMessageMock).toHaveBeenCalledWith("session-1", "m1", "begin");
+  });
+
+  it("does not send the composer draft while Edit is awaiting the server", async () => {
+    chatSseWaitResponse = true;
+    chatSseMessages = [
+      {
+        session_id: "session-1",
+        exchange_id: "pending:m1",
+        rank: -1,
+        timestamp: "2026-11-06T12:00:00Z",
+        role: "user",
+        channel: "final",
+        parts: [{ type: "text", text: "original" }],
+        metadata: { extras: { steered_message_id: "m1", steering_state: "pending" } },
+      },
+    ];
+    const response = deferred<Awaited<ReturnType<typeof changePendingMessageMock>>>();
+    changePendingMessageMock.mockReturnValueOnce(response.promise);
+    mount();
+    bindSession("session-1");
+    act(() => latest.setInput("separate draft"));
+    let editing!: Promise<void>;
+    act(() => {
+      editing = latest.beginPendingEdit("m1");
+    });
+    expect(latest.pendingEditBusy).toBe(true);
+    await act(async () => latest.handleSend());
+    expect(steerActiveTurnMock).not.toHaveBeenCalled();
+    expect(latest.input).toBe("separate draft");
+    response.resolve({
+      session_id: "session-1",
+      exchange_id: "pending:m1",
+      rank: -1,
+      timestamp: "2026-11-06T12:00:00Z",
+      role: "user",
+      channel: "final",
+      parts: [{ type: "text", text: "original" }],
+      metadata: { extras: { steered_message_id: "m1", steering_state: "editing" } },
+    });
+    await act(async () => editing);
+    expect(latest.input).toBe("original");
+  });
+
+  it("keeps edited text in the composer when saving is refused", async () => {
+    chatSseWaitResponse = true;
+    chatSseMessages = [
+      {
+        session_id: "session-1",
+        exchange_id: "pending:m1",
+        rank: -1,
+        timestamp: "2026-11-06T12:00:00Z",
+        role: "user",
+        channel: "final",
+        parts: [{ type: "text", text: "original" }],
+        metadata: { extras: { steered_message_id: "m1", steering_state: "pending" } },
+      },
+    ];
+    mount();
+    bindSession("session-1");
+    await act(async () => latest.beginPendingEdit("m1"));
+    act(() => latest.setInput("revised"));
+    changePendingMessageMock.mockRejectedValueOnce(new Error("claimed"));
+    await act(async () => latest.handleSend());
+    expect(latest.input).toBe("revised");
+    expect(latest.pendingEdit?.messageId).toBe("m1");
+  });
+
+  it("resumes an unfinished edit from server history and restores the old draft on cancel", async () => {
+    sessionStorage.setItem(
+      "pending-message-edit:session-1",
+      JSON.stringify({ sessionId: "session-1", messageId: "m1", originalDraft: "separate draft", text: "revised" }),
+    );
+    historyToLoad = {
+      sessionId: "session-1",
+      messages: [
+        {
+          session_id: "session-1",
+          exchange_id: "pending:m1",
+          rank: -1,
+          timestamp: "2026-11-06T12:00:00Z",
+          role: "user",
+          channel: "final",
+          parts: [{ type: "text", text: "original" }],
+          metadata: { extras: { steered_message_id: "m1", steering_state: "editing" } },
+        },
+      ],
+    };
+    mount();
+    bindSession("session-1");
+    expect(latest.input).toBe("revised");
+    expect(latest.pendingEdit?.messageId).toBe("m1");
+    await act(async () => latest.cancelPendingEdit());
+    expect(changePendingMessageMock).toHaveBeenCalledWith("session-1", "m1", "cancel");
+    expect(latest.input).toBe("separate draft");
+    expect(sessionStorage.getItem("pending-message-edit:session-1")).toBeNull();
+  });
+
+  it("resumes this tab's edit when another queued message is also being edited", () => {
+    sessionStorage.setItem(
+      "pending-message-edit:session-1",
+      JSON.stringify({ sessionId: "session-1", messageId: "m2", originalDraft: "separate draft", text: "revised m2" }),
+    );
+    historyToLoad = {
+      sessionId: "session-1",
+      messages: [
+        {
+          session_id: "session-1",
+          exchange_id: "pending:m1",
+          rank: -1,
+          timestamp: "2026-11-06T12:00:00Z",
+          role: "user",
+          channel: "final",
+          parts: [{ type: "text", text: "original m1" }],
+          metadata: { extras: { steered_message_id: "m1", steering_state: "editing" } },
+        },
+        {
+          session_id: "session-1",
+          exchange_id: "pending:m2",
+          rank: -2,
+          timestamp: "2026-11-06T12:00:01Z",
+          role: "user",
+          channel: "final",
+          parts: [{ type: "text", text: "original m2" }],
+          metadata: { extras: { steered_message_id: "m2", steering_state: "editing" } },
+        },
+      ] as ChatMessage[],
+    };
+    mount();
+    bindSession("session-1");
+    expect(latest.pendingEdit?.messageId).toBe("m2");
+    expect(latest.input).toBe("revised m2");
   });
 
   it("starts a persisted pending message as the next turn and retries the same identity", async () => {

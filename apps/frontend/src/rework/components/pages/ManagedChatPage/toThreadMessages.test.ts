@@ -71,6 +71,49 @@ it("keeps a provisional user message at the bottom while tool trace advances", (
   expect(rows[1].traceMessages).toHaveLength(2);
 });
 
+it("keeps an editing message ahead of later queued messages", () => {
+  const rows = toThreadMessages(
+    [
+      msg({ role: "user", rank: 0, parts: [{ type: "text", text: "Start" }] }),
+      msg({
+        role: "user",
+        exchange_id: "pending:m2",
+        rank: -2,
+        parts: [{ type: "text", text: "Later" }],
+        metadata: { extras: { steered_message_id: "m2", steering_state: "pending" } },
+      }),
+      msg({
+        role: "user",
+        exchange_id: "pending:m1",
+        rank: -1,
+        parts: [{ type: "text", text: "Original" }],
+        metadata: { extras: { steered_message_id: "m1", steering_state: "editing" } },
+      }),
+    ],
+    true,
+  );
+  expect(rows.filter((row) => row.steeringState).map((row) => [row.text, row.steeringState])).toEqual([
+    ["Original", "editing"],
+    ["Later", "pending"],
+  ]);
+});
+
+it("keeps a claimed pending message visible without edit or delete actions", () => {
+  const [row] = toThreadMessages(
+    [
+      msg({
+        role: "user",
+        exchange_id: "pending:m1",
+        rank: -1,
+        parts: [{ type: "text", text: "Original" }],
+        metadata: { extras: { steered_message_id: "m1", steering_state: "pending", steering_taken: true } },
+      }),
+    ],
+    false,
+  );
+  expect(row).toMatchObject({ text: "Original", steeringState: "pending", pendingMessageAccepted: false });
+});
+
 it("keeps a pending message separate from a legacy exchange with an empty ID", () => {
   const rows = toThreadMessages(
     [

@@ -222,6 +222,33 @@ const injectedRtkApi = api.injectEndpoints({
     >({
       query: (queryArg) => ({ url: `/pod/v1/agents/sessions/${queryArg.sessionId}/messages` }),
     }),
+    retractSteeredMessagePodV1AgentsSessionsSessionIdSteerDelete: build.mutation<
+      RetractSteeredMessagePodV1AgentsSessionsSessionIdSteerDeleteApiResponse,
+      RetractSteeredMessagePodV1AgentsSessionsSessionIdSteerDeleteApiArg
+    >({
+      query: (queryArg) => ({
+        url: `/pod/v1/agents/sessions/${queryArg.sessionId}/steer`,
+        method: "DELETE",
+        body: queryArg.runtimeExecuteRequest,
+        params: {
+          message_id: queryArg.messageId,
+        },
+      }),
+    }),
+    editSteeredMessagePodV1AgentsSessionsSessionIdSteerPatch: build.mutation<
+      EditSteeredMessagePodV1AgentsSessionsSessionIdSteerPatchApiResponse,
+      EditSteeredMessagePodV1AgentsSessionsSessionIdSteerPatchApiArg
+    >({
+      query: (queryArg) => ({
+        url: `/pod/v1/agents/sessions/${queryArg.sessionId}/steer`,
+        method: "PATCH",
+        body: queryArg.runtimeExecuteRequest,
+        params: {
+          message_id: queryArg.messageId,
+          action: queryArg.action,
+        },
+      }),
+    }),
     steerActiveTurnPodV1AgentsSessionsSessionIdSteerPost: build.mutation<
       SteerActiveTurnPodV1AgentsSessionsSessionIdSteerPostApiResponse,
       SteerActiveTurnPodV1AgentsSessionsSessionIdSteerPostApiArg
@@ -552,6 +579,21 @@ export type GetSessionMessagesPodV1AgentsSessionsSessionIdMessagesGetApiResponse
   /** status 200 Successful Response */ ChatMessage[];
 export type GetSessionMessagesPodV1AgentsSessionsSessionIdMessagesGetApiArg = {
   sessionId: string;
+};
+export type RetractSteeredMessagePodV1AgentsSessionsSessionIdSteerDeleteApiResponse =
+  /** status 200 Successful Response */ ChatMessage;
+export type RetractSteeredMessagePodV1AgentsSessionsSessionIdSteerDeleteApiArg = {
+  sessionId: string;
+  messageId: string;
+  runtimeExecuteRequest: RuntimeExecuteRequest;
+};
+export type EditSteeredMessagePodV1AgentsSessionsSessionIdSteerPatchApiResponse =
+  /** status 200 Successful Response */ ChatMessage;
+export type EditSteeredMessagePodV1AgentsSessionsSessionIdSteerPatchApiArg = {
+  sessionId: string;
+  messageId: string;
+  action: string;
+  runtimeExecuteRequest: RuntimeExecuteRequest;
 };
 export type SteerActiveTurnPodV1AgentsSessionsSessionIdSteerPostApiResponse =
   /** status 202 Successful Response */ ChatMessage;
@@ -2035,6 +2077,8 @@ export const {
   useDeleteSessionFilesystemPodV1AgentsSessionsSessionIdFilesystemDeleteMutation,
   useGetSessionMessagesPodV1AgentsSessionsSessionIdMessagesGetQuery,
   useLazyGetSessionMessagesPodV1AgentsSessionsSessionIdMessagesGetQuery,
+  useRetractSteeredMessagePodV1AgentsSessionsSessionIdSteerDeleteMutation,
+  useEditSteeredMessagePodV1AgentsSessionsSessionIdSteerPatchMutation,
   useSteerActiveTurnPodV1AgentsSessionsSessionIdSteerPostMutation,
   useGetTraceHistoryBoundaryQuery,
   useLazyGetTraceHistoryBoundaryQuery,

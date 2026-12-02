@@ -853,6 +853,11 @@
     "composerPlaceholder": "Posez votre question, ou tapez / pour une commande",
     "steering": {
       "pending": "En attente de l'agent",
+      "editing": "Modification d'un message en attente",
+      "editPlaceholder": "Modifiez votre message en attente",
+      "cancelEdit": "Annuler la modification",
+      "delete": "Supprimer le message en attente",
+      "actionUnavailable": "L'agent a déjà pris ce message, ou il n'est plus disponible. Votre brouillon est conservé.",
       "retry": "Réessayer le message en attente",
       "textOnly": "Seul un message texte simple peut être envoyé pendant ce tour",
       "unavailable": "Impossible d'envoyer ce message. Réessayez.",

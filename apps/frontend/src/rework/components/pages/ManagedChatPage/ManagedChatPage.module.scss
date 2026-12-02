@@ -186,6 +186,11 @@
   pointer-events: none;
 }
 
+.pendingEditLabel {
+  color: var(--text-secondary);
+  font-size: 0.875rem;
+}
+
 .topBar:hover .editButtonSlot,
 .editButtonSlot:focus-within {
   opacity: 1;

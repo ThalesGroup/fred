@@ -544,6 +544,56 @@ describe("useChatSse — send() ordering barrier and prepare-execution failure h
     fetchSpy.mockRestore();
   });
 
+  it("edits and deletes an accepted queued message through the prepared runtime URL", async () => {
+    const row = (state: "pending" | "editing" | "cancelled", text: string) => ({
+      session_id: "session-1",
+      exchange_id: "pending:m1",
+      rank: -1,
+      timestamp: "2026-11-06T12:00:00Z",
+      role: "user",
+      channel: "final",
+      parts: [{ type: "text", text }],
+      metadata: { extras: { steered_message_id: "m1", steering_state: state } },
+    });
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation((_url, options) => {
+      const method = options?.method;
+      const action = new URL(String(_url), "http://localhost").searchParams.get("action");
+      const input = JSON.parse(String(options?.body)).input;
+      const response =
+        method === "DELETE"
+          ? row("cancelled", "revised")
+          : action === "begin"
+            ? row("editing", "original")
+            : action === "save"
+              ? row("pending", input)
+              : row("pending", input);
+      return Promise.resolve(new Response(JSON.stringify(response), { status: 200 }));
+    });
+    mount();
+    await act(async () => {
+      expect(await latest.steerActiveTurn("session-1", "m1", "original")).toBe("accepted");
+      await latest.changePendingMessage("session-1", "m1", "begin");
+    });
+    expect(latest.messages.find((message) => message.metadata?.extras?.steered_message_id === "m1")).toMatchObject(
+      row("editing", "original"),
+    );
+    await act(async () => {
+      await latest.changePendingMessage("session-1", "m1", "save", "revised");
+    });
+    expect(latest.messages.find((message) => message.metadata?.extras?.steered_message_id === "m1")).toMatchObject(
+      row("pending", "revised"),
+    );
+    await act(async () => {
+      await latest.changePendingMessage("session-1", "m1", "delete");
+    });
+    expect(latest.messages).toHaveLength(0);
+    expect(fetchSpy.mock.calls.map(([, options]) => options?.method)).toEqual(["POST", "PATCH", "PATCH", "DELETE"]);
+    expect(fetchSpy.mock.calls[2][0]).toBe(
+      "/runtime/agents-v2/agents/sessions/session-1/steer?message_id=m1&action=save",
+    );
+    fetchSpy.mockRestore();
+  });
+
   it("submits steers in send order when the first preparation is delayed", async () => {
     let finishStream!: (response: Response) => void;
     const firstPreparation = deferred<unknown>();

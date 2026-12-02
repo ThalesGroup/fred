@@ -60,6 +60,35 @@ type StagedHitlAnswer = {
   skipped: boolean;
 };
 
+type PendingEdit = { sessionId: string; messageId: string; originalDraft: string; text: string };
+
+const pendingEditKey = (sessionId: string) => `pending-message-edit:${sessionId}`;
+
+function storePendingEdit(edit: PendingEdit | null, sessionId: string): void {
+  try {
+    if (edit) sessionStorage.setItem(pendingEditKey(sessionId), JSON.stringify(edit));
+    else sessionStorage.removeItem(pendingEditKey(sessionId));
+  } catch {
+    // Editing remains available even when browser storage is unavailable.
+  }
+}
+
+function readPendingEdit(sessionId: string): PendingEdit | null {
+  try {
+    const saved = sessionStorage.getItem(pendingEditKey(sessionId));
+    if (!saved) return null;
+    const edit = JSON.parse(saved) as PendingEdit;
+    return edit.sessionId === sessionId &&
+      typeof edit.messageId === "string" &&
+      typeof edit.originalDraft === "string" &&
+      typeof edit.text === "string"
+      ? edit
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 function hitlKey(event: RuntimeAwaitingHumanEvent): string {
   return [
     event.session_id,
@@ -107,6 +136,17 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel }: 
 
   const sessionId = searchParams.get("session");
   const [input, setInput] = useState("");
+  const inputRef = useRef(input);
+  inputRef.current = input;
+  const [pendingEdit, setPendingEdit] = useState<PendingEdit | null>(null);
+  const [pendingEditBusy, setPendingEditBusy] = useState(false);
+  const pendingEditRef = useRef<PendingEdit | null>(null);
+  const pendingEditActionRef = useRef(false);
+  const updatePendingEdit = useCallback((edit: PendingEdit | null, sid: string) => {
+    pendingEditRef.current = edit;
+    setPendingEdit(edit);
+    storePendingEdit(edit, sid);
+  }, []);
   const pendingStartRef = useRef<string | null>(null);
   const executionDisabledRef = useRef(false);
   const locallyCreatedSessionIdRef = useRef<string | null>(null);
@@ -442,6 +482,7 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel }: 
     if (activeSessionIdRef.current !== rejectedSessionId) return;
     const submitted = submittedDraftRef.current;
     if (activeSessionIdRef.current !== rejectedSessionId || submitted?.sessionId !== rejectedSessionId) return;
+    if (submitted.preserveComposer) return;
     setInput(submitted.draft);
   }, []);
   const isTurnCurrent = useCallback((turnSessionId: string) => {
@@ -462,6 +503,7 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel }: 
     maxChatInputChars,
     prepareChatControls,
     steerActiveTurn,
+    changePendingMessage,
     send,
     sendHitlResume,
     abort,
@@ -569,6 +611,8 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel }: 
     hitlDraftOwnerRef.current += 1;
     setHitlFreeText("");
     setInput("");
+    pendingEditRef.current = null;
+    setPendingEdit(null);
     pendingStartRef.current = null;
     setSessionTitle(null);
     titleRenamedRef.current = false;
@@ -620,8 +664,36 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel }: 
   // state, never reconstructed from history) and the gated tool stayed stuck
   // rendering as "running" with no way to answer it.
   const handleHistoryLoaded = useCallback(
-    (msgs: ChatMessage[]) => {
+    (msgs: ChatMessage[], fromCache = false) => {
       replaceAllMessages(msgs);
+      const sid = msgs[0]?.session_id ?? activeSessionIdRef.current;
+      const saved = sid ? readPendingEdit(sid) : null;
+      const preferredId =
+        pendingEditRef.current?.sessionId === sid ? pendingEditRef.current.messageId : saved?.messageId;
+      const editing =
+        msgs.find(
+          (message) =>
+            message.metadata?.extras?.steering_state === "editing" &&
+            message.metadata?.extras?.steered_message_id === preferredId,
+        ) ?? msgs.find((message) => message.metadata?.extras?.steering_state === "editing");
+      const messageId = editing?.metadata?.extras?.steered_message_id;
+      if (sid && typeof messageId === "string") {
+        const existing = pendingEditRef.current;
+        const original = editing?.parts?.[0]?.type === "text" ? editing.parts[0].text : "";
+        const resumed =
+          existing?.sessionId === sid && existing.messageId === messageId
+            ? existing
+            : saved?.messageId === messageId
+              ? saved
+              : { sessionId: sid, messageId, originalDraft: "", text: original };
+        updatePendingEdit(resumed, sid);
+        setInput(resumed.text);
+      } else if (!fromCache && sid && saved) {
+        const wasEditing = pendingEditRef.current?.sessionId === sid;
+        updatePendingEdit(null, sid);
+        if (wasEditing) setInput(saved.originalDraft);
+        else setInput((current) => current || saved.originalDraft);
+      }
       hitlDraftOwnerRef.current += 1;
       submittedBatchKeysRef.current = new Set();
       hitlDraftsRef.current.clear();
@@ -629,12 +701,11 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel }: 
       setHitlFreeText("");
       setSelectedHitlKey(null);
       const pending = reconstructPendingHitls(msgs);
-      const sid = msgs[0]?.session_id;
       if (sid && activeSessionIdRef.current === sid) setSessionAwaitingInput(sid, pending.length > 0);
       lastHitlExchangeRef.current = pending[0]?.exchange_id ?? null;
       replacePendingHitls(pending);
     },
-    [replaceAllMessages, replacePendingHitls, replaceStagedHitlAnswers],
+    [replaceAllMessages, replacePendingHitls, replaceStagedHitlAnswers, updatePendingEdit],
   );
 
   const {
@@ -977,7 +1048,7 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel }: 
           command: turnCommand,
           skills,
           attachments: turnAttachments,
-          preserveComposer: interrupted?.action === "restart",
+          preserveComposer: resumingPending || interrupted?.action === "restart",
         };
         const result = send(
           text,
@@ -1037,10 +1108,32 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel }: 
   );
 
   const handleSend = useCallback(async () => {
-    if (executionDisabledRef.current) return;
-    if (sessionId !== null && (!isHistorySettled || attachments.isHydratingAttachments)) return;
+    if (executionDisabledRef.current || pendingEditActionRef.current) return;
+    if (sessionId !== null && !isHistorySettled) return;
+    if (!pendingEditRef.current && attachments.isHydratingAttachments) return;
     const text = input.trim();
     if (!text || inputTooLong) return;
+    const editing = pendingEditRef.current;
+    if (editing?.sessionId === sessionId) {
+      if (pendingEditActionRef.current) return;
+      pendingEditActionRef.current = true;
+      setPendingEditBusy(true);
+      try {
+        await changePendingMessage(sessionId, editing.messageId, "save", text);
+        if (activeSessionIdRef.current === sessionId) {
+          updatePendingEdit(null, sessionId);
+          setInput(editing.originalDraft);
+        } else {
+          storePendingEdit(null, sessionId);
+        }
+      } catch {
+        showWarn({ summary: t("chatbot.steering.actionUnavailable") });
+      } finally {
+        pendingEditActionRef.current = false;
+        setPendingEditBusy(false);
+      }
+      return;
+    }
     if (waitResponse) {
       if (composerAttachments.length > 0) {
         showWarn({ summary: t("chatbot.steering.textOnly") });
@@ -1066,11 +1159,98 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel }: 
     isHistorySettled,
     attachments.isHydratingAttachments,
     steerActiveTurn,
+    changePendingMessage,
+    updatePendingEdit,
     composerAttachments.length,
     inputTooLong,
     showWarn,
     t,
   ]);
+
+  const beginPendingEdit = useCallback(
+    async (messageId: string): Promise<void> => {
+      if (!sessionId || !isHistorySettled || pendingEditRef.current || pendingEditActionRef.current) return;
+      const message = latestMessagesRef.current.find(
+        (row) => row.metadata?.extras?.steered_message_id === messageId && !row.metadata?.extras?.steering_submission,
+      );
+      if (!message || !["pending", "editing"].includes(String(message.metadata?.extras?.steering_state))) return;
+      pendingEditActionRef.current = true;
+      setPendingEditBusy(true);
+      try {
+        const editing = await changePendingMessage(sessionId, messageId, "begin");
+        const original = editing.parts?.[0]?.type === "text" ? editing.parts[0].text : "";
+        const saved = readPendingEdit(sessionId);
+        const edit = {
+          sessionId,
+          messageId,
+          originalDraft:
+            saved?.messageId === messageId
+              ? saved.originalDraft
+              : activeSessionIdRef.current === sessionId
+                ? inputRef.current
+                : input,
+          text: saved?.messageId === messageId ? saved.text : original,
+        };
+        if (activeSessionIdRef.current === sessionId) {
+          updatePendingEdit(edit, sessionId);
+          setInput(edit.text);
+        } else {
+          storePendingEdit(edit, sessionId);
+        }
+      } catch {
+        showWarn({ summary: t("chatbot.steering.actionUnavailable") });
+        retryHitlAvailability();
+      } finally {
+        pendingEditActionRef.current = false;
+        setPendingEditBusy(false);
+      }
+    },
+    [sessionId, isHistorySettled, changePendingMessage, input, updatePendingEdit, showWarn, t, retryHitlAvailability],
+  );
+
+  const cancelPendingEdit = useCallback(async (): Promise<void> => {
+    const editing = pendingEditRef.current;
+    if (!editing || !isHistorySettled || pendingEditActionRef.current) return;
+    pendingEditActionRef.current = true;
+    setPendingEditBusy(true);
+    try {
+      await changePendingMessage(editing.sessionId, editing.messageId, "cancel");
+      if (activeSessionIdRef.current === editing.sessionId) {
+        updatePendingEdit(null, editing.sessionId);
+        setInput(editing.originalDraft);
+      } else {
+        storePendingEdit(null, editing.sessionId);
+      }
+    } catch {
+      showWarn({ summary: t("chatbot.steering.actionUnavailable") });
+    } finally {
+      pendingEditActionRef.current = false;
+      setPendingEditBusy(false);
+    }
+  }, [isHistorySettled, changePendingMessage, updatePendingEdit, showWarn, t]);
+
+  const deletePendingMessage = useCallback(
+    async (messageId: string): Promise<void> => {
+      if (!sessionId || !isHistorySettled || pendingEditActionRef.current) return;
+      pendingEditActionRef.current = true;
+      setPendingEditBusy(true);
+      try {
+        await changePendingMessage(sessionId, messageId, "delete");
+        const editing = pendingEditRef.current;
+        if (editing?.sessionId === sessionId && editing.messageId === messageId) {
+          updatePendingEdit(null, sessionId);
+          if (activeSessionIdRef.current === sessionId) setInput(editing.originalDraft);
+        }
+      } catch {
+        showWarn({ summary: t("chatbot.steering.actionUnavailable") });
+        retryHitlAvailability();
+      } finally {
+        pendingEditActionRef.current = false;
+        setPendingEditBusy(false);
+      }
+    },
+    [sessionId, isHistorySettled, changePendingMessage, updatePendingEdit, showWarn, t, retryHitlAvailability],
+  );
 
   const retryPendingMessage = useCallback(
     async (messageId: string): Promise<void> => {
@@ -1508,7 +1688,17 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel }: 
       composer.setChatProfileId,
     ],
   );
-  const setComposerInput = useMemo(() => guardChange(setInput), [guardChange]);
+  const setComposerInput = useMemo(
+    () =>
+      guardChange((value: string | ((current: string) => string)) => {
+        const next = typeof value === "function" ? value(inputRef.current) : value;
+        inputRef.current = next;
+        setInput(next);
+        const editing = pendingEditRef.current;
+        if (editing) updatePendingEdit({ ...editing, text: next }, editing.sessionId);
+      }),
+    [guardChange, updatePendingEdit],
+  );
   const removeAttachment = useCallback(
     (id: string) => {
       if (executionDisabledRef.current || (preparingComposerRef.current && !preparingComposerRef.current.cancelled))
@@ -1581,6 +1771,11 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel }: 
     isLoadingHistory,
     isHistorySettled,
     handleSend,
+    pendingEdit: pendingEdit?.sessionId === sessionId ? pendingEdit : null,
+    pendingEditBusy,
+    beginPendingEdit,
+    cancelPendingEdit,
+    deletePendingMessage,
     retryPendingMessage,
     runCommand,
     runSkill,

@@ -27,8 +27,9 @@ import styles from "./UserTurn.module.css";
 
 interface UserTurnProps {
   text: string;
-  steeringState?: "pending";
+  steeringState?: "pending" | "editing";
   onRetryPending?: () => void;
+  onDeletePending?: () => void;
   /** Anchor for the outline rail: its marks scroll to this node, and the
    *  scroll-spy reads its position to say which turn is being read. */
   turnId?: string;
@@ -56,6 +57,7 @@ export const UserTurn = memo(function UserTurn({
   text,
   steeringState,
   onRetryPending,
+  onDeletePending,
   turnId,
   onEdit,
   command,
@@ -102,6 +104,16 @@ export const UserTurn = memo(function UserTurn({
             },
           ]
         : []),
+      ...(onDeletePending
+        ? [
+            {
+              id: "delete",
+              icon: "delete" as const,
+              label: t("chatbot.steering.delete"),
+              onClick: onDeletePending,
+            },
+          ]
+        : []),
       {
         id: "copy",
         icon: copied ? "check" : "content_copy",
@@ -109,7 +121,7 @@ export const UserTurn = memo(function UserTurn({
         onClick: copyAction,
       },
     ],
-    [onEdit, invocationText, copied, copyAction, t],
+    [onEdit, onDeletePending, invocationText, copied, copyAction, t],
   );
 
   return (
@@ -128,7 +140,11 @@ export const UserTurn = memo(function UserTurn({
         onOpenCommand={command && onOpenCommand ? openCommand : undefined}
         attachments={attachments}
       />
-      {steeringState === "pending" && onRetryPending ? (
+      {steeringState === "editing" ? (
+        <span className={styles.delivery} role="status" aria-label={t("chatbot.steering.editing")}>
+          <Icon category="outlined" type="edit" />
+        </span>
+      ) : steeringState === "pending" && onRetryPending ? (
         <button
           type="button"
           className={styles.delivery}

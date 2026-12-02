@@ -112,6 +112,17 @@ it("shows a quiet pending clock that can retry when the turn is idle", async () 
   expect(retry).toHaveBeenCalledTimes(1);
 });
 
+it("offers edit and delete for an accepted queued message", async () => {
+  const edit = vi.fn();
+  const remove = vi.fn();
+  render(<UserTurn text="Queued" steeringState="pending" onEdit={edit} onDeletePending={remove} />);
+  const [editButton, deleteButton] = buttons();
+  await click(editButton);
+  await click(deleteButton);
+  expect(edit).toHaveBeenCalledWith("Queued");
+  expect(remove).toHaveBeenCalledTimes(1);
+});
+
 it("shows no delivery indicator once the message is incorporated", () => {
   render(<UserTurn text="New instruction" />);
   expect(container.querySelector('[role="status"][aria-label="chatbot.steering.pending"]')).toBeNull();

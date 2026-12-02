@@ -33,8 +33,9 @@ export interface ThreadMessage {
   role: "user" | "assistant" | "hitl_request" | "hitl_response";
   text: string;
   isStreaming: boolean;
-  steeringState?: "pending";
+  steeringState?: "pending" | "editing";
   pendingMessageId?: string;
+  pendingMessageAccepted?: boolean;
   traceMessages: ChatMessage[];
   sources: VectorSearchHit[];
   /**
