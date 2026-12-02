@@ -22,7 +22,7 @@ import styles from "./ArtifactLinks.module.css";
  * A public source cited by the answer. Unlike ArtifactLinkChip it is a plain
  * anchor: the target is a third-party site, so no Fred token may reach it.
  */
-export function CitationLinkChip({ link }: { link: LinkPart }) {
+export function CitationLinkChip({ link }: { link: Pick<LinkPart, "href" | "title"> }) {
   const { t } = useTranslation();
   const href = link.href ? safeHttpUrl(link.href) : null;
   if (!href) return null;

@@ -51,6 +51,14 @@ export function FaviconIcon({ pageUrl, faviconUrl, alt = "", size = 16 }: Favico
   }
 
   return (
-    <img src={src} alt={alt} width={size} height={size} className={styles.favicon} onError={() => setFailed(true)} />
+    <img
+      src={src}
+      alt={alt}
+      referrerPolicy="no-referrer"
+      width={size}
+      height={size}
+      className={styles.favicon}
+      onError={() => setFailed(true)}
+    />
   );
 }

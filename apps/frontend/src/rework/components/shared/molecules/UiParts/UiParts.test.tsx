@@ -141,9 +141,28 @@ describe("UiParts", () => {
     expect(html).toContain("other.pdf");
   });
 
-  it("keeps every citation, even two of the same page", () => {
-    const html = render([CITATION, { ...CITATION, title: "Paper, section 2" }]);
-    expect(html.match(/chatbot\.artifactLinks\.citationAria/g)).toHaveLength(2);
+  it("groups citations under one collapsed list with up to four distinct domain icons", () => {
+    const otherSites = ["one", "two", "three", "four"].map((host) => ({
+      ...CITATION,
+      href: `https://${host}.test/paper`,
+    }));
+    const html = render([
+      CITATION,
+      { ...CITATION, title: "Paper, section 2" },
+      ...otherSites,
+      { ...CITATION, href: "file:///private", title: "Unsafe source" },
+      LINK,
+    ]);
+    const summary = html.match(/<summary[^>]*>(.*?)<\/summary>/)?.[1];
+    expect(html).toMatch(/<details class="[^"]+">/);
+    expect(summary).toContain("rework.chatTrace.sources");
+    expect(summary?.match(/<img /g)).toHaveLength(4);
+    expect(summary?.match(/https:\/\/example.test\/favicon.ico/g)).toHaveLength(1);
+    expect(summary).not.toContain("four.test");
+    expect(html.match(/chatbot\.artifactLinks\.citationAria/g)).toHaveLength(6);
+    expect(html).toContain("Paper, section 2");
+    expect(html).toContain("chatbot.artifactLinks.downloadAria");
+    expect(html).not.toContain("Unsafe source");
   });
 
   it("keeps a repeated link that is not a download", () => {

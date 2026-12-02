@@ -20,3 +20,59 @@
   align-items: center;
   gap: var(--spacing-2xs);
 }
+
+.citations {
+  max-width: 100%;
+}
+
+.citationSummary {
+  cursor: pointer;
+  border: 1px solid var(--outline-muted);
+  border-radius: var(--radius-m);
+  background: var(--surface-container-low);
+  padding: var(--spacing-2xs) var(--spacing-xs);
+  width: fit-content;
+  max-width: 100%;
+  color: var(--on-surface);
+  font: var(--font-label-medium);
+}
+
+.citationSummary:hover {
+  background: var(--state-on-surface-hover);
+}
+
+.citationSummary:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.favicons {
+  display: inline-flex;
+  flex-direction: row-reverse;
+  vertical-align: middle;
+  margin-inline: var(--spacing-3xs) var(--spacing-2xs);
+  isolation: isolate;
+}
+
+.favicon {
+  display: inline-grid;
+  place-items: center;
+  border: 2px solid var(--surface-container-low);
+  border-radius: 50%;
+  background: var(--surface-container);
+  width: 22px;
+  height: 22px;
+}
+
+.favicon + .favicon {
+  margin-inline-end: -6px;
+}
+
+.citationList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-2xs);
+  margin: var(--spacing-2xs) 0 0;
+  padding: 0;
+  list-style: none;
+}
