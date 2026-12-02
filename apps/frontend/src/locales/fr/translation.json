@@ -6448,7 +6448,7 @@
         },
         "selectPrompt": {
           "title": "Sélectionnez votre prompt de relecture",
-          "body": "Sous Espace personnel, sélectionnez /proofread ou la commande que vous venez d'enregistrer. Tapez son nom pour filtrer la liste, puis cliquez dessus ou choisissez-la avec les flèches et appuyez sur Entrée."
+          "body": "Choisissez un prompt dans le menu /. La commande mise en surbrillance est celle que vous venez d'enregistrer. La sélection affiche le texte d'exemple. Vous pouvez aussi cliquer sur Suivant pour l'obtenir."
         },
         "sendExample": {
           "title": "Envoyez un texte à relire",

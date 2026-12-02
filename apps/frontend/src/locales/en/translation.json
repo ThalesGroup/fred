@@ -6448,7 +6448,7 @@
         },
         "selectPrompt": {
           "title": "Select your proofreading prompt",
-          "body": "Under Personal space, select /proofread or the command you just saved. Type its name to filter the list, then click it or pick it with the arrow keys and press Enter."
+          "body": "Choose a prompt from the / menu. The highlighted command is the one you just saved. Selecting a prompt shows the example text. You can also click Next to get the text."
         },
         "sendExample": {
           "title": "Send a text to proofread",

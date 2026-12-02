@@ -68,6 +68,7 @@ vi.mock("./useInitialPrompt", () => ({ useInitialPrompt: () => undefined }));
 vi.mock("@rework/features/onboarding/runTour", () => ({
   isTourDemoPrompt: () => false,
   useTourBlocksSend: () => tour.active,
+  useTourLayoutRefresh: () => undefined,
 }));
 // A fresh object per read, like a real selector over changing store state: the
 // page's effect compares the snapshot by reference, so a mutated singleton

@@ -652,52 +652,65 @@ describe("startTour", () => {
     }
   });
 
-  it("waits for the saved prompt, a sent message, and the complete answer in the proofreading demo", async () => {
-    const composer = place(TOUR_ANCHORS.chatComposer, true, "div");
-    const tour = {
-      ...PROMPTS_TOUR,
-      steps: PROMPTS_TOUR.steps.filter((step) =>
-        ["typeSlash", "selectPrompt", "sendExample", "waitAnswer", "answer"].includes(step.key),
-      ),
-    };
-    const waitForTitle = (key: string) =>
-      vi.waitFor(() => expect(document.querySelector(".driver-popover-title")?.textContent).toBe(key), {
-        timeout: 4_000,
-      });
-    const onFinish = vi.fn();
+  it.each(["selection", "next"])(
+    "shows the example via %s and waits for sending and the complete answer",
+    async (via) => {
+      const composer = place(TOUR_ANCHORS.chatComposer, true, "div");
+      const tour = {
+        ...PROMPTS_TOUR,
+        steps: PROMPTS_TOUR.steps.filter((step) =>
+          ["typeSlash", "selectPrompt", "sendExample", "waitAnswer", "answer"].includes(step.key),
+        ),
+      };
+      const waitForTitle = (key: string) =>
+        vi.waitFor(() => expect(document.querySelector(".driver-popover-title")?.textContent).toBe(key), {
+          timeout: 4_000,
+        });
+      const onFinish = vi.fn();
 
-    try {
-      expect(startTour(tour, { t, onFinish })).toBe(true);
-      captureTourPrompt(tour.id)("proofreading-id");
-      expect(isTourDemoPrompt("proofreading-id")).toBe(true);
-      expect(isTourDemoPrompt("other-id")).toBe(false);
-      await waitForTitle("rework.onboarding.prompts.typeSlash.title");
-      const menu = place(TOUR_ANCHORS.chatCommandMenu, true, "div");
-      composer.appendChild(menu);
-      await waitForTitle("rework.onboarding.prompts.selectPrompt.title");
-      menu.remove();
-      composer.appendChild(place(TOUR_ANCHORS.chatDemoPrompt, true));
-      await waitForTitle("rework.onboarding.prompts.sendExample.title");
+      try {
+        const onSuggestionsChange = vi.fn();
+        expect(startTour(tour, { t, onFinish, onSuggestionsChange })).toBe(true);
+        captureTourPrompt(tour.id)("proofreading-id");
+        expect(isTourDemoPrompt("proofreading-id")).toBe(true);
+        expect(isTourDemoPrompt("other-id")).toBe(false);
+        await waitForTitle("rework.onboarding.prompts.typeSlash.title");
+        const menu = place(TOUR_ANCHORS.chatCommandMenu, true, "div");
+        composer.appendChild(menu);
+        await waitForTitle("rework.onboarding.prompts.selectPrompt.title");
+        if (via === "selection") {
+          menu.remove();
+          composer.appendChild(place(TOUR_ANCHORS.chatSelectedPrompt, true));
+        } else {
+          document.querySelector<HTMLButtonElement>(".driver-popover-next-btn")!.click();
+        }
+        await waitForTitle("rework.onboarding.prompts.sendExample.title");
+        expect(onSuggestionsChange).toHaveBeenLastCalledWith(
+          expect.objectContaining({
+            items: [expect.objectContaining({ value: "rework.onboarding.prompts.sendExample.suggest.example.value" })],
+          }),
+        );
 
-      const next = document.querySelector<HTMLButtonElement>(".driver-popover-next-btn")!;
-      next.click();
-      expect(document.querySelector(".driver-popover")?.textContent).toContain(
-        "rework.onboarding.prompts.sendExample.nextUnavailable",
-      );
-      place(TOUR_ANCHORS.chatUserMessage, true);
-      next.click();
-      await waitForTitle("rework.onboarding.rag.waitAnswer.title");
-      expect(onFinish).not.toHaveBeenCalled();
+        const next = document.querySelector<HTMLButtonElement>(".driver-popover-next-btn")!;
+        next.click();
+        expect(document.querySelector(".driver-popover")?.textContent).toContain(
+          "rework.onboarding.prompts.sendExample.nextUnavailable",
+        );
+        place(TOUR_ANCHORS.chatUserMessage, true);
+        next.click();
+        await waitForTitle("rework.onboarding.rag.waitAnswer.title");
+        expect(onFinish).not.toHaveBeenCalled();
 
-      place(TOUR_ANCHORS.chatAnswer, true);
-      await waitForTitle("rework.onboarding.prompts.answer.title");
-      document.querySelector<HTMLButtonElement>(".driver-popover-next-btn")!.click();
-      expect(onFinish).toHaveBeenCalledWith(true);
-      expect(isTourDemoPrompt("proofreading-id")).toBe(false);
-    } finally {
-      stopTour(tour.id);
-    }
-  });
+        place(TOUR_ANCHORS.chatAnswer, true);
+        await waitForTitle("rework.onboarding.prompts.answer.title");
+        document.querySelector<HTMLButtonElement>(".driver-popover-next-btn")!.click();
+        expect(onFinish).toHaveBeenCalledWith(true);
+        expect(isTourDemoPrompt("proofreading-id")).toBe(false);
+      } finally {
+        stopTour(tour.id);
+      }
+    },
+  );
 });
 
 describe("useTourBlocksSend", () => {

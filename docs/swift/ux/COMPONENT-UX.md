@@ -101,9 +101,11 @@ brings the tour back to that section.
 The prompt creation tour also offers Next to scroll to and highlight Create,
 and Previous to return to the form. After saving, the tour guides the user to
 open a conversation from any available card in their personal space. The user
-opens the command menu with `/`, selects the prompt they saved and pastes a
-proofreading example. While the menu is open, it stays highlighted alongside
-the composer. The tour requires a command in the creation form so the
+opens the command menu with `/` and selects a prompt. The example appears on
+selection and can also be opened with Next. The menu highlights the newly saved
+prompt alongside the composer. As the prompt preview opens or closes, the
+spotlight follows the composer. The preview remains dismissible on narrow
+screens. The tour requires a command in the creation form so the
 prompt can appear in the menu. Cancelling leaves the tour incomplete.
 
 A user faster than the tour is followed, not fought: a watched target gone for 0.6 s
@@ -115,7 +117,7 @@ Steps after a user action resolve their target when reached (the page re-renders
 and are only counted if present at start. While a tour is on screen
 (`useTourBlocksSend`), the chat holds sending back - no send button, Enter only picks
 in the `/` menu - except when a step with `allowSend` asks the user to send. In
-the proofreading demo, sending requires the saved prompt and text after it.
+the proofreading demo, sending requires a selected prompt and text after it.
 Both demos advance when the sent user message appears, with Next available
 after sending as a fallback. A separate waiting step resumes on the complete
 answer (`chat-answer`). The agent list stays scrollable while the
@@ -3384,6 +3386,7 @@ high-information-density, zero decoration, color used only as a semantic signal 
 **What the component does:**
 
 - A 340px card anchored `bottom-right`, stacking newest-closest-to-corner (`flex-direction: column-reverse`).
+- During a guided tour, error toasts remain readable and dismissible above the page veil.
 - The **only** colored element is a `3px solid border-left` in the severity color. Background and text are always neutral surface tokens.
 - Detail text (the `detail` field) renders in `monospace`, 0.75rem — intentionally log-line aesthetic. Error details read like a console, not a UI message.
 - Animation: 140ms opacity fade + 4px vertical lift on enter; 110ms fade-out on exit. Nothing slides or bounces.

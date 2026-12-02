@@ -18,6 +18,7 @@ import Icon from "@shared/atoms/Icon/Icon";
 import { skillTooltip } from "@rework/utils/skillPresentation";
 import styles from "./CommandMenu.module.css";
 import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
+import { isTourDemoPrompt } from "@rework/features/onboarding/runTour";
 
 /** A library prompt command or a platform skill suggestion. */
 export type CommandMenuEntry = {
@@ -148,6 +149,7 @@ export const CommandMenu = memo(function CommandMenu({
               role="option"
               aria-selected={index === activeIndex}
               data-active={index === activeIndex}
+              data-tour-demo-choice={entry.kind === "prompt" && isTourDemoPrompt(entry.promptId) ? "" : undefined}
               title={
                 entry.kind === "skill"
                   ? skillTooltip(entry.name, entry.description)

@@ -42,6 +42,8 @@ export interface InlineDrawerProps {
   title: string;
   titleSize?: "small" | "large";
   closeLabel?: string;
+  /** Guided tour anchor exposed while the drawer is open. */
+  tourAnchor?: string;
   /** Optional content rendered immediately after the visible title. */
   titleAccessory?: ReactNode;
   /** Optional action(s) rendered in the header, immediately left of the close button. */
@@ -102,6 +104,7 @@ export function InlineDrawer({
   title,
   titleSize = "small",
   closeLabel = "Close panel",
+  tourAnchor,
   titleAccessory,
   headerActions,
   width = "480px",
@@ -196,6 +199,7 @@ export function InlineDrawer({
         ref={drawerRef}
         className={styles.drawer}
         data-open={open}
+        data-tour={open ? tourAnchor : undefined}
         data-layout={layout}
         data-compact-header={compactHeader ? "true" : undefined}
         data-title-size={titleSize}

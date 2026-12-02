@@ -13,7 +13,7 @@
 // limitations under the License.
 
 // The only module that knows driver.js: tours stay plain data (tours.ts).
-import { useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore, type RefObject } from "react";
 import {
   driver,
   type DriveStep,
@@ -42,6 +42,7 @@ export interface TourTextOptions {
 let active: { tourId: string; driver: Driver; demoPromptId?: string } | null = null;
 let sendAllowed: TourStep["allowSend"] = false;
 const activeListeners = new Set<() => void>();
+const ERROR_TOAST_SELECTOR = "[data-tour-error-toast]";
 
 function subscribeToTour(listener: () => void): () => void {
   activeListeners.add(listener);
@@ -82,6 +83,38 @@ export function useTourIsRunning(tourId: string): boolean {
     () => isTourRunning(tourId),
     () => false,
   );
+}
+
+export function useTourLayoutRefresh(ref: RefObject<HTMLElement | null>): void {
+  const running = useSyncExternalStore(
+    subscribeToTour,
+    () => active !== null,
+    () => false,
+  );
+  useEffect(() => {
+    const column = ref.current;
+    if (!running || !column) return;
+    // A push drawer can move a centered target without changing its size.
+    const refresh = () => active?.driver.refresh();
+    const observer = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(refresh);
+    observer?.observe(column);
+    const layout = column.parentElement;
+    const onDrawerSettled = (event: TransitionEvent) => {
+      if (
+        event.propertyName === "width" &&
+        event.target instanceof HTMLElement &&
+        event.target.dataset.layout === "push"
+      )
+        refresh();
+    };
+    layout?.addEventListener("transitionend", onDrawerSettled);
+    layout?.addEventListener("transitioncancel", onDrawerSettled);
+    return () => {
+      observer?.disconnect();
+      layout?.removeEventListener("transitionend", onDrawerSettled);
+      layout?.removeEventListener("transitioncancel", onDrawerSettled);
+    };
+  }, [ref, running]);
 }
 
 export function captureTourPrompt(tourId: string): (promptId: string) => void {
@@ -364,7 +397,7 @@ export function buildTourSteps(
                 : ["next" as const, "close" as const],
               onNextClick: (_element: Element | undefined, _step: DriveStep, { driver: instance }: HookOpts) => {
                 const anchors = [step.continueWhenShown].flat();
-                if (!anchors.some((anchor) => findAnchor(anchor, document))) {
+                if (step.showNext === true && !anchors.some((anchor) => findAnchor(anchor, document))) {
                   instance.nudge(t(`${base}.nextUnavailable`));
                   return;
                 }
@@ -394,7 +427,9 @@ export function buildTourSteps(
         ...(step.waitFor ? { waitForElement: WAIT_FOR_ELEMENT_MS } : {}),
         ...(lazy ? { skipMissingElement: true } : {}),
         advanceOn: advanceOn(step),
-        ...(step.allowedAnchors ? { allowedElements: step.allowedAnchors.map(tourAnchorSelector) } : {}),
+        ...(step.allowedAnchors
+          ? { allowedElements: [ERROR_TOAST_SELECTOR, ...step.allowedAnchors.map(tourAnchorSelector)] }
+          : {}),
         ...(step.lookOnly ? { disableActiveInteraction: "clicks" as const } : {}),
         // The composer is always on screen: scrolling to it would only shift the chat.
         ...(step.keepFocus ? { focus: "none" as const, scrollIntoView: false } : {}),
@@ -476,6 +511,7 @@ export function startTour(
     stagePadding: 6,
     stageRadius: 8,
     overlayClickBehavior: "none",
+    allowedElements: ERROR_TOAST_SELECTOR,
     onPopoverRender: ({ description, wrapper }: PopoverDOM, { index }) => {
       const step = index === undefined ? undefined : steps[index];
       const items = (step?.data as StepData | undefined)?.suggestions;
@@ -513,6 +549,7 @@ export function showNotice(title: string, body: string, buttonLabel: string): vo
     popoverClass: "fred-tour",
     showButtons: ["next", "close"],
     doneBtnText: buttonLabel,
+    allowedElements: ERROR_TOAST_SELECTOR,
     onDestroyed: () => {
       if (active?.driver === instance) setActive(null);
     },

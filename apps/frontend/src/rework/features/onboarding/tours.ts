@@ -51,8 +51,8 @@ export interface TourStep {
   showPrevious?: boolean;
   /** Moves on once one of these anchors appears after a section change. */
   continueWhenShown?: TourAnchor | TourAnchor[];
-  /** Offers Next as a fallback once the anchor expected by continueWhenShown is visible. */
-  showNext?: boolean;
+  /** Offers Next once continueWhenShown is visible, or at any time with "always". */
+  showNext?: boolean | "always";
   /** Next clicks the visible tab after the selected one. */
   nextClick?: TourAnchor | TourAnchor[];
   /** A lazy step only appears while this section is open. */
@@ -432,7 +432,7 @@ export const PROMPTS_TOUR: TourDefinition = {
       waitFor: true,
       keepFocus: true,
       allowedAnchors: [TOUR_ANCHORS.chatCommandMenu],
-      continueWhenShown: [TOUR_ANCHORS.chatCommandMenu, TOUR_ANCHORS.chatDemoPrompt],
+      continueWhenShown: [TOUR_ANCHORS.chatCommandMenu, TOUR_ANCHORS.chatSelectedPrompt],
     },
     {
       key: "selectPrompt",
@@ -440,8 +440,9 @@ export const PROMPTS_TOUR: TourDefinition = {
       side: "bottom",
       waitFor: true,
       keepFocus: true,
-      allowedAnchors: [TOUR_ANCHORS.chatCommandMenu],
-      continueWhenShown: TOUR_ANCHORS.chatDemoPrompt,
+      allowedAnchors: [TOUR_ANCHORS.chatCommandMenu, TOUR_ANCHORS.chatPromptPreview],
+      continueWhenShown: TOUR_ANCHORS.chatSelectedPrompt,
+      showNext: "always",
     },
     {
       key: "sendExample",
@@ -450,13 +451,26 @@ export const PROMPTS_TOUR: TourDefinition = {
       waitFor: true,
       keepFocus: true,
       allowSend: "withDemoPrompt",
+      allowedAnchors: [TOUR_ANCHORS.chatPromptPreview],
       suggestions: ["example"],
       continueWhenShown: TOUR_ANCHORS.chatUserMessage,
       showNext: true,
       showPrevious: true,
     },
-    { key: "waitAnswer", textFrom: "rag", continueWhenShown: TOUR_ANCHORS.chatAnswer },
-    { key: "answer", anchor: TOUR_ANCHORS.chatAnswer, side: "top", waitFor: true, lookOnly: true },
+    {
+      key: "waitAnswer",
+      textFrom: "rag",
+      allowedAnchors: [TOUR_ANCHORS.chatPromptPreview],
+      continueWhenShown: TOUR_ANCHORS.chatAnswer,
+    },
+    {
+      key: "answer",
+      anchor: TOUR_ANCHORS.chatAnswer,
+      side: "top",
+      waitFor: true,
+      lookOnly: true,
+      allowedAnchors: [TOUR_ANCHORS.chatPromptPreview],
+    },
   ],
 };
 

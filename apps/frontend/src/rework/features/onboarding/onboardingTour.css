@@ -45,6 +45,15 @@
   outline-offset: -2px;
 }
 
+.driver-active [data-tour-demo-choice] {
+  outline: 1px solid var(--primary);
+  outline-offset: -1px;
+}
+
+.driver-active [data-tour="chat-prompt-preview"].driver-allowed-element {
+  z-index: var(--driver-allowed-z-index, 10001);
+}
+
 /* Keep the form scrollable when the tour highlights the whole card. */
 .driver-active-element-parent-no-scroll:has(
     > :is([data-tour="agent-modal"], [data-tour="prompt-modal"]).driver-active-element
