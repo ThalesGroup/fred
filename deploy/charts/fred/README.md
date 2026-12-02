@@ -124,6 +124,12 @@ The Fred API and ingestion-worker exporters bind to `0.0.0.0` in the chart.
 A collector with network access can scrape the pod IP and exporter port
 directly. Enable a metrics Service only if your collector needs one.
 
+## Configuration rollouts
+
+A Helm upgrade rolls Deployments when their application config, catalog,
+or a Secret they consume from this release changes. Deployments that
+reference an independently managed Secret need a rollout after it rotates.
+
 ## Horizontal Pod Autoscaling
 
 Applications can opt into an `autoscaling/v2` HorizontalPodAutoscaler under
