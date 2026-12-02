@@ -210,6 +210,7 @@ from fred_sdk.support.authored_toolsets import (
 from pydantic import (
     BaseModel,
     Field,
+    JsonValue,
     PrivateAttr,
     TypeAdapter,
     ValidationError,
@@ -3594,6 +3595,25 @@ def _ran_no_turn(payloads: list[dict[str, Any]]) -> bool:
     )
 
 
+def _fork_composer_settings(context: dict[str, Any]) -> dict[str, JsonValue] | None:
+    settings = {
+        key: context[key]
+        for key in (
+            "ask_user",
+            "chat_profile_id",
+            "reasoning",
+            "search_policy",
+            "search_rag_scope",
+            "selected_document_libraries_ids",
+            "selected_document_uids",
+        )
+        if key in context
+    }
+    if len(json.dumps(settings)) > 64 * 1024:
+        return None
+    return settings
+
+
 def _opening_history_count(
     request_message: str | None, resume_payload: Any | None
 ) -> int:
@@ -3912,6 +3932,7 @@ async def _write_turn_history(
     prewritten_initial: bool = False,
     observe_saved_rank: bool = False,
     fork_checkpoint_id: str | None = None,
+    fork_context: dict[str, Any] | None = None,
 ) -> int | None:
     """
     Persist one agent turn to the history store.
@@ -4458,6 +4479,9 @@ async def _write_turn_history(
                 team_id=team_id,
                 agent_instance_id=agent_instance_id,
                 fork_checkpoint_id=fork_checkpoint_id,
+                fork_settings=_fork_composer_settings(fork_context)
+                if fork_checkpoint_id is not None and fork_context is not None
+                else None,
             ):
                 return None
         else:
@@ -5067,6 +5091,7 @@ async def _stream(
                         fork_checkpoint_id=checkpoint.completed_checkpoint_id
                         if execution_completed and checkpoint is not None
                         else None,
+                        fork_context=ctx,
                     )
                 )
 
@@ -8319,6 +8344,7 @@ def _build_agent_router(
                         fork_checkpoint_id=checkpoint.completed_checkpoint_id
                         if checkpoint is not None
                         else None,
+                        fork_context=internal_req.context,
                     )
         finally:
             if capture is not None and session_id is not None:
@@ -8485,6 +8511,7 @@ def _build_agent_router(
                     fork_checkpoint_id=checkpoint.completed_checkpoint_id
                     if checkpoint is not None
                     else None,
+                    fork_context=internal_req.context,
                 )
         return _build_eval_trace(
             payloads=payloads,

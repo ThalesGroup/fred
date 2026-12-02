@@ -449,7 +449,11 @@ class FredSqlCheckpointer(BaseCheckpointSaver[str]):
                             self.writes_table.c.checkpoint_id == checkpoint_id,
                         )
                     )
-                    .order_by(self.writes_table.c.task_id, self.writes_table.c.idx)
+                    .order_by(
+                        self.writes_table.c.task_path,
+                        self.writes_table.c.task_id,
+                        self.writes_table.c.idx,
+                    )
                 )
                 writes_rows = writes_result.fetchall()
 

@@ -197,7 +197,32 @@ Run the probe from `libs/fred-runtime` with
 `uv run pytest -q tests/test_conversation_fork_checkpoint_probe.py`. The default
 database is a temporary SQLite file. Set `FRED_TEST_POSTGRES_URL` to a disposable
 database and pass `-m integration_postgres` to select the PostgreSQL cases.
-The test only creates its own prefixed tables.
+The test uses a disposable SQLite database or a dedicated PostgreSQL schema.
+
+## Runtime storage and copy
+
+The final history row now also stores the composer selection from the managed
+request, with the checkpoint link in the same commit. It keeps only the
+explicit model, reasoning, ask-user and retrieval selections, with a 64 KiB
+limit. Credentials, prompt text and attachment contents never enter this
+snapshot. A later turn records its own selection. The target copy preserves
+these selections for retained replies. Current authorization and model
+availability still apply when they are used.
+
+The internal Runtime copy takes the source exchange and a reserved target
+session. It verifies the owner, team and agent scope, fences both sessions,
+and commits the delivered history prefix, checkpoint dependencies and target
+ownership together. The same target and anchor can be retried while the source
+is retained. It preserves Deep descendant namespaces linked to the selected
+root ancestry, excludes the selected root's later writes, and retains
+historical writes in LangGraph task-path order. Limits are 10,000 history rows,
+2,000 checkpoints, 128 MiB each of checked history and checkpoint payloads,
+and a 15-second attempt. The caller must keep the target closed for execution
+until the entire branch is prepared and pin source resources until completion.
+
+This operation prepares the Runtime SQL state. The remaining preparation
+work owns attachment reindexing, immutable file and document revisions,
+resource reference remapping, and publication of the target as ready.
 
 ## Proposed implementation constraints
 

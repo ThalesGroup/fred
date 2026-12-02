@@ -107,6 +107,7 @@ class SessionHistoryRow(Base):
     message_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     delivery_state: Mapped[str | None] = mapped_column(String(16), nullable=True)
     fork_checkpoint_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    fork_settings_json: Mapped[dict | None] = mapped_column(JsonColumn, nullable=True)
 
 
 class SessionTraceIncidentRow(Base):

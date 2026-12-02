@@ -20,7 +20,8 @@ Use the existing deployment configuration.
 ## Upgrade
 
 Run the packaged runtime Alembic upgrade before rolling out the updated
-runtime pods. The migration adds one nullable column and leaves old rows empty.
+runtime pods. The migration adds nullable checkpoint and composer selection
+columns and leaves old rows empty.
 
 ## Validation
 
@@ -29,8 +30,8 @@ exchange and reload its history.
 
 ## Rollback
 
-Roll back the runtime pods first. Keep the nullable column for an application
-rollback. A schema downgrade drops the stored checkpoint links.
+Roll back the runtime pods first. Keep the nullable columns for an application
+rollback. A schema downgrade drops the stored checkpoint links and selections.
 
 ## Limitations
 

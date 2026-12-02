@@ -295,7 +295,10 @@ class PodApplicationContext:
                 migrate_command=_MIGRATE_COMMAND,
                 version_table=_RUNTIME_VERSION_TABLE,
                 required_columns={
-                    SessionHistoryRow.__tablename__: ("fork_checkpoint_id",)
+                    SessionHistoryRow.__tablename__: (
+                        "fork_checkpoint_id",
+                        "fork_settings_json",
+                    )
                 },
             )
         except Exception:
