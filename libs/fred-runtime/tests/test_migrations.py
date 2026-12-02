@@ -47,6 +47,7 @@ def test_runtime_migration_tree_is_packaged_and_linear() -> None:
         "b34a0d59ef71_add_session_trace_incidents.py",  # pragma: allowlist secret
         "2ca6e751bfd3_trace_content_policy_receipts.py",  # pragma: allowlist secret
         "d37ac41af81b_managed_session_write_fence.py",  # pragma: allowlist secret
+        "0a84df19c652_conversation_fork_checkpoint.py",  # pragma: allowlist secret
         "d4e5c6b7a8f9_drop_demo_echo_tables.py",  # pragma: allowlist secret
         "55f2646c3d14_web_research_settings.py",  # pragma: allowlist secret
     }
@@ -56,6 +57,7 @@ def test_runtime_migration_tree_is_packaged_and_linear() -> None:
     revisions = list(ScriptDirectory.from_config(config).walk_revisions(base="base"))
 
     assert [(revision.revision, revision.down_revision) for revision in revisions] == [
+        ("0a84df19c652", "2ca6e751bfd3"),  # pragma: allowlist secret
         ("2ca6e751bfd3", "55f2646c3d14"),  # pragma: allowlist secret
         ("55f2646c3d14", "d37ac41af81b"),  # pragma: allowlist secret
         ("d37ac41af81b", "b34a0d59ef71"),  # pragma: allowlist secret
@@ -113,8 +115,9 @@ def test_upgrade_sqlite_database_applies_packaged_migrations(tmp_path: Path) -> 
         "agent_instance_id",
         "message_id",
         "delivery_state",
+        "fork_checkpoint_id",
     }
-    assert revision == ("2ca6e751bfd3",)  # pragma: allowlist secret
+    assert revision == ("0a84df19c652",)  # pragma: allowlist secret
 
 
 def test_upgrade_drops_old_pending_mailbox_entries(
@@ -126,6 +129,11 @@ def test_upgrade_drops_old_pending_mailbox_entries(
     config.set_main_option("script_location", str(RUNTIME_ALEMBIC_DIR))
     command.upgrade(config, "f6a7b8c9d0e1")  # pragma: allowlist secret
     with sqlite3.connect(database_path) as connection:
+        connection.execute(
+            "INSERT INTO session_history (session_id, user_id, rank, timestamp, "
+            "role, channel, exchange_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            ("s", "user", 1, "2026-11-07", "assistant", "final", "old-exchange"),
+        )
         connection.execute(
             "INSERT INTO runtime_turn_steering "
             "(session_id, turn_id, agent_instance_id, user_id, team_id, state, pending, seen, expires_at) "
@@ -150,6 +158,16 @@ def test_upgrade_drops_old_pending_mailbox_entries(
         assert {
             row[1] for row in connection.execute("PRAGMA table_info(session_history)")
         } >= {"message_id", "delivery_state"}
+        assert connection.execute(
+            "SELECT exchange_id, fork_checkpoint_id FROM session_history"
+        ).fetchone() == ("old-exchange", None)
+        connection.execute("UPDATE session_history SET fork_checkpoint_id = 'link'")
+        connection.execute(
+            "UPDATE session_history SET timestamp = '2026-11-08' WHERE rank = 1"
+        )
+        assert connection.execute(
+            "SELECT fork_checkpoint_id FROM session_history WHERE rank = 1"
+        ).fetchone() == (None,)
 
     previous_revision = "f6a7b8c9d0e1"  # pragma: allowlist secret
     migrations.downgrade_migration_tree("runtime", previous_revision)

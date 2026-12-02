@@ -288,6 +288,7 @@ from fred_runtime.runtime_support.authority import (
 )
 from fred_runtime.runtime_support.checkpoints import (
     CheckpointWriteObservation,
+    active_checkpoint_write,
     active_managed_checkpoint_session,
     checkpoint_namespace,
     graph_thread_id,
@@ -941,9 +942,14 @@ class LocalRegistryAgentInvoker(AgentInvokerPort):
         the platform ends must be able to cancel work already in flight, and
         `cancel_children()` can only reach a task."""
 
-        child = asyncio.create_task(
-            self._consume_child(definition, execute_request, request, credentials)
-        )
+        # A local child can use the same session key as its parent.
+        token = active_checkpoint_write.set(None)
+        try:
+            child = asyncio.create_task(
+                self._consume_child(definition, execute_request, request, credentials)
+            )
+        finally:
+            active_checkpoint_write.reset(token)
         register_run_child(cast(asyncio.Task[object], child))
         try:
             return await child
@@ -3905,6 +3911,7 @@ async def _write_turn_history(
     pending_message_id: str | None = None,
     prewritten_initial: bool = False,
     observe_saved_rank: bool = False,
+    fork_checkpoint_id: str | None = None,
 ) -> int | None:
     """
     Persist one agent turn to the history store.
@@ -4114,6 +4121,8 @@ async def _write_turn_history(
     )
     for payload in payloads:
         kind = payload.get("kind")
+        if kind in ("awaiting_human", "execution_error"):
+            fork_checkpoint_id = None
         positions = ranker.reserve(payload)
 
         if kind in {
@@ -4448,6 +4457,7 @@ async def _write_turn_history(
                 user_id=user_id,
                 team_id=team_id,
                 agent_instance_id=agent_instance_id,
+                fork_checkpoint_id=fork_checkpoint_id,
             ):
                 return None
         else:
@@ -4764,7 +4774,6 @@ async def _resolve_exchange_id(
 
 async def _admit_managed_turn_capture(
     container: PodApplicationContext,
-    definition: ReActAgentDefinition | GraphAgentDefinition,
     *,
     session_id: str | None,
     user_id: str,
@@ -4795,7 +4804,7 @@ async def _admit_managed_turn_capture(
             return None
         if original_rank is not None:
             history_rank = original_rank
-    capture = await trace_client.admit(
+    return await trace_client.admit(
         session_id=session_id,
         user_id=user_id,
         exchange_id=exchange_id,
@@ -4804,19 +4813,31 @@ async def _admit_managed_turn_capture(
         resuming=resuming,
         segment_id=segment_id,
     )
-    if capture is not None:
-        checkpointer = get_runtime_context().config.checkpointer
-        if checkpointer is None:
+
+
+def _observe_managed_checkpoint(
+    definition: ReActAgentDefinition | GraphAgentDefinition,
+    session_id: str | None,
+    instance_id: str | None,
+    capture: ManagedTurnCapture | None,
+) -> CheckpointWriteObservation | None:
+    if not session_id or not instance_id:
+        return None
+    checkpointer = get_runtime_context().config.checkpointer
+    if not isinstance(checkpointer, FredSqlCheckpointer):
+        if capture is not None and checkpointer is None:
             capture.checkpoint_status = TraceCheckpointStatus.UNCONFIGURED
-        elif isinstance(checkpointer, FredSqlCheckpointer):
-            thread_id = (
-                graph_thread_id(session_id, instance_id)
-                if isinstance(definition, GraphAgentDefinition)
-                else session_id
-            )
-            capture.checkpoint_write = CheckpointWriteObservation(thread_id)
-            capture.checkpoint_status = TraceCheckpointStatus.NOT_OBSERVED
-    return capture
+        return None
+    thread_id = (
+        graph_thread_id(session_id, instance_id)
+        if isinstance(definition, GraphAgentDefinition)
+        else session_id
+    )
+    observation = CheckpointWriteObservation(thread_id)
+    if capture is not None:
+        capture.checkpoint_write = observation
+        capture.checkpoint_status = TraceCheckpointStatus.NOT_OBSERVED
+    return observation
 
 
 async def _stream(
@@ -4886,7 +4907,6 @@ async def _stream(
     turn_start = time.monotonic()
     capture = await _admit_managed_turn_capture(
         container,
-        definition,
         session_id=session_id,
         user_id=user_id,
         exchange_id=exchange_id,
@@ -4932,10 +4952,18 @@ async def _stream(
         owns_run_record=True,
         steering_enabled=bool(request.agent_instance_id),
     )
-    events = capture.iterate(payloads) if capture is not None else payloads
+    checkpoint = _observe_managed_checkpoint(
+        definition, session_id, request.agent_instance_id, capture
+    )
+    events: AsyncIterator[dict[str, Any]] = (
+        capture.iterate(payloads) if capture is not None else payloads
+    )
+    if checkpoint is not None:
+        events = checkpoint.iterate(events)
     observed_through_rank = None
     execution_started = False
     explanation_target: tuple[str, int | None] | None = None
+    execution_completed = False
     try:
         try:
             if capture is not None and capture.http is not None:
@@ -5011,6 +5039,7 @@ async def _stream(
                         and isinstance(error_ref, str)
                     ):
                         explanation_target = (error_ref, payload.get("rank"))
+            execution_completed = True
         finally:
             await complete_cleanup(payloads.aclose())
             if execution_started and session_id and history_store is not None:
@@ -5035,6 +5064,9 @@ async def _stream(
                         pending_message_id=request.pending_message_id,
                         prewritten_initial=prewritten_initial,
                         observe_saved_rank=capture is not None,
+                        fork_checkpoint_id=checkpoint.completed_checkpoint_id
+                        if execution_completed and checkpoint is not None
+                        else None,
                     )
                 )
 
@@ -8188,7 +8220,6 @@ def _build_agent_router(
         expander = _TurnEventExpander(target.definition, internal_req)
         capture = await _admit_managed_turn_capture(
             container,
-            target.definition,
             session_id=session_id,
             user_id=user_id_str,
             exchange_id=exchange_id,
@@ -8227,9 +8258,14 @@ def _build_agent_router(
             owns_run_record=True,
             steering_enabled=bool(internal_req.agent_instance_id),
         )
-        events = (
+        checkpoint = _observe_managed_checkpoint(
+            target.definition, session_id, internal_req.agent_instance_id, capture
+        )
+        events: AsyncIterator[dict[str, Any]] = (
             capture.iterate(runtime_events) if capture is not None else runtime_events
         )
+        if checkpoint is not None:
+            events = checkpoint.iterate(events)
         observed_through_rank = None
         try:
             async for runtime_payload in events:
@@ -8280,6 +8316,9 @@ def _build_agent_router(
                         pending_message_id=request.pending_message_id,
                         prewritten_initial=prewritten_initial,
                         observe_saved_rank=capture is not None,
+                        fork_checkpoint_id=checkpoint.completed_checkpoint_id
+                        if checkpoint is not None
+                        else None,
                     )
         finally:
             if capture is not None and session_id is not None:
@@ -8366,7 +8405,10 @@ def _build_agent_router(
         )
         payloads: list[dict[str, Any]] = []
         expander = _TurnEventExpander(target.definition, internal_req)
-        async for runtime_payload in _iterate_runtime_event_payloads(
+        checkpoint = _observe_managed_checkpoint(
+            target.definition, session_id, internal_req.agent_instance_id, None
+        )
+        events: AsyncIterator[dict[str, Any]] = _iterate_runtime_event_payloads(
             target.definition,
             internal_req,
             access_token=None
@@ -8392,7 +8434,10 @@ def _build_agent_router(
             credential_provider=target.credential_provider,
             owns_run_record=True,
             steering_enabled=bool(internal_req.agent_instance_id),
-        ):
+        )
+        if checkpoint is not None:
+            events = checkpoint.iterate(events)
+        async for runtime_payload in events:
             for payload in expander.expand(runtime_payload):
                 payloads.append(
                     await _rank_runtime_event(
@@ -8437,6 +8482,9 @@ def _build_agent_router(
                     base_rank=base_rank,
                     pending_message_id=request.pending_message_id,
                     prewritten_initial=prewritten_initial,
+                    fork_checkpoint_id=checkpoint.completed_checkpoint_id
+                    if checkpoint is not None
+                    else None,
                 )
         return _build_eval_trace(
             payloads=payloads,

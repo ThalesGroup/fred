@@ -8,21 +8,32 @@ disposable PostgreSQL database to repeat the tests with the deployment dialect.
 """
 
 import os
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncGenerator, AsyncIterator, Mapping
 from pathlib import Path
+from types import SimpleNamespace
+from typing import cast
 from uuid import uuid4
 
 import pytest
 import pytest_asyncio
+from fred_core.history.history_models import SessionHistoryRow
+from fred_core.history.postgres_history_store import (
+    PostgresHistoryStore,
+    create_history_schema,
+)
+from fred_runtime.app import agent_app
+from fred_runtime.app.context import PodApplicationContext
 from fred_runtime.graph.graph_runtime import GraphRuntime
 from fred_runtime.runtime_support.checkpoints import graph_thread_id
 from fred_runtime.runtime_support.sql_checkpointer import FredSqlCheckpointer
 from fred_runtime.skills.catalog import PlatformSkills
 from fred_sdk.contracts.context import BoundRuntimeContext
+from fred_sdk.contracts.models import ReActAgentDefinition
 from fred_sdk.contracts.runtime import ExecutionConfig, RuntimeServices
 from fred_sdk.graph.runtime import GraphNodeResult
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langchain_core.runnables import RunnableConfig
+from langgraph.checkpoint.base import empty_checkpoint
 from pydantic import BaseModel
 from sqlalchemy import func, insert, literal, select, tuple_
 from sqlalchemy.ext.asyncio import create_async_engine
@@ -52,6 +63,8 @@ class _ForkGraphAgent(_GraphAgent):
         async def node(state: BaseModel, ctx: object) -> GraphNodeResult:
             del ctx
             assert isinstance(state, _ForkGraphState)
+            if state.incoming == "fail":
+                raise RuntimeError("Node failed")
             if state.incoming == "read":
                 return GraphNodeResult()
             return GraphNodeResult(state_update={"remembered": state.incoming})
@@ -322,3 +335,100 @@ async def test_graph_fork_isolates_agent_scoped_carry_state(
     assert await writer.adelete_thread(source) > 0
     assert await reader.aget_tuple(_config(source)) is None
     assert await _run_graph(reader, "graph-branch", "read") == "clean"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "outcome", ["completed", "paused", "failed", "disconnected", "graph_failed"]
+)
+async def test_managed_stream_records_only_its_completed_checkpoint(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, outcome: str
+) -> None:
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'history.sqlite'}")
+    try:
+        await create_history_schema(engine)
+        writer = FredSqlCheckpointer(engine)
+        history = PostgresHistoryStore(engine)
+        monkeypatch.setattr(
+            agent_app,
+            "get_runtime_context",
+            lambda: SimpleNamespace(
+                config=SimpleNamespace(checkpointer=writer, history_store=history)
+            ),
+        )
+        monkeypatch.setattr(agent_app, "_emit_turn_completed", lambda *a, **kw: None)
+        final = empty_checkpoint()
+        definition = (
+            _ForkGraphAgent()
+            if outcome == "graph_failed"
+            else cast(ReActAgentDefinition, SimpleNamespace(agent_id="template"))
+        )
+
+        async def execute(
+            *args: object, **kwargs: object
+        ) -> AsyncGenerator[dict[str, object], None]:
+            if isinstance(definition, _ForkGraphAgent):
+                runtime = GraphRuntime(
+                    definition=definition, services=RuntimeServices(checkpointer=writer)
+                )
+                executor = await runtime.build_executor(
+                    _binding(agent_instance_id="agent")
+                )
+                async for event in executor.stream(
+                    _Input(message="fail"), ExecutionConfig(session_id="session")
+                ):
+                    yield event.model_dump(mode="json")
+                return
+            await writer.aput(_config("session"), final, {}, {})
+            if outcome == "paused":
+                yield {"kind": "awaiting_human", "request": {"question": "Continue?"}}
+            yield {"kind": "final", "content": "Completed answer"}
+            if outcome == "failed":
+                yield {"kind": "execution_error", "message": "Execution failed"}
+
+        monkeypatch.setattr(agent_app, "_iterate_runtime_event_payloads", execute)
+        stream = agent_app._stream(
+            definition,
+            agent_app._AgentExecuteRequest(
+                agent_instance_id="agent",
+                message="Question",
+                context={"session_id": "session", "user_id": "owner"},
+            ),
+            container=cast(
+                PodApplicationContext, SimpleNamespace(conversation_trace_client=None)
+            ),
+            exchange_id="exchange",
+        )
+        assert await anext(stream)
+        # A separate invocation can commit another checkpoint before history is saved.
+        later = empty_checkpoint()
+        await writer.aput(_config("session"), later, {}, {})
+        if outcome == "disconnected":
+            await stream.aclose()
+        else:
+            async for _ in stream:
+                pass
+
+        async with engine.connect() as conn:
+            saved = (
+                await conn.execute(
+                    select(
+                        SessionHistoryRow.exchange_id,
+                        SessionHistoryRow.fork_checkpoint_id,
+                    ).where(
+                        SessionHistoryRow.role == "assistant",
+                        SessionHistoryRow.channel == "final",
+                    )
+                )
+            ).one()
+        assert saved == ("exchange", final["id"] if outcome == "completed" else None)
+        if outcome == "graph_failed":
+            assert (
+                await writer.aget_tuple(_config(graph_thread_id("session", "agent")))
+                is not None
+            )
+        messages = await history.get("session", "owner")
+        assert messages[-1].channel == "final"
+        assert final["id"] not in messages[-1].model_dump_json()
+    finally:
+        await engine.dispose()

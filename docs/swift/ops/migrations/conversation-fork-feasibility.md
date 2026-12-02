@@ -1,10 +1,9 @@
 ---
 schema: 1
-title: "Document and test conversation fork feasibility"
-impact: none
+title: "Record checkpoint links for completed managed replies"
+impact: minor
 configuration: none
-configuration_reason: "The RFC and test probe change no deployment settings or defaults."
-no_action_reason: "The probe uses disposable test tables. Shipped application code and data schemas are unchanged."
+configuration_reason: "The runtime history migration changes the database schema and requires no configuration keys or defaults."
 ---
 ## Applicability
 
@@ -12,7 +11,7 @@ Existing Fred deployments upgrading to this release.
 
 ## Prerequisites
 
-Use the normal deployment prerequisites.
+Confirm the runtime migration job can alter the `session_history` table.
 
 ## Configuration
 
@@ -20,18 +19,20 @@ Use the existing deployment configuration.
 
 ## Upgrade
 
-Deploy Fred normally.
+Run the packaged runtime Alembic upgrade before rolling out the updated
+runtime pods. The migration adds one nullable column and leaves old rows empty.
 
 ## Validation
 
-Run the normal deployment smoke checks. Developers can run the checkpoint
-feasibility probe against a disposable database.
+Confirm the runtime Alembic upgrade succeeds, then complete a managed chat
+exchange and reload its history.
 
 ## Rollback
 
-Use the normal rollback procedure. This change introduces no data migration.
+Roll back the runtime pods first. Keep the nullable column for an application
+rollback. A schema downgrade drops the stored checkpoint links.
 
 ## Limitations
 
-The fork action remains a proposal. The probe covers checkpoint restoration
-with deterministic models and a disposable database.
+Older replies have empty checkpoint links. The fork action still requires
+historical resource capture and target preparation.

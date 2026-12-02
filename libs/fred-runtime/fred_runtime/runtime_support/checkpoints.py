@@ -26,7 +26,7 @@ Why this file exists:
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import AsyncIterator, Mapping
 from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Protocol, cast
@@ -39,7 +39,27 @@ from langgraph.checkpoint.base import Checkpoint, CheckpointMetadata, PendingWri
 @dataclass(slots=True)
 class CheckpointWriteObservation:
     thread_id: str
-    persisted: bool = False
+    checkpoint_id: str | None = None
+    failed: bool = False
+
+    @property
+    def persisted(self) -> bool:
+        return self.checkpoint_id is not None
+
+    @property
+    def completed_checkpoint_id(self) -> str | None:
+        return None if self.failed else self.checkpoint_id
+
+    async def iterate[T](self, events: AsyncIterator[T]) -> AsyncIterator[T]:
+        while True:
+            token = active_checkpoint_write.set(self)
+            try:
+                event = await anext(events)
+            except StopAsyncIteration:
+                return
+            finally:
+                active_checkpoint_write.reset(token)
+            yield event
 
 
 active_checkpoint_write: ContextVar[CheckpointWriteObservation | None] = ContextVar(
