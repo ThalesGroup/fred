@@ -76,6 +76,16 @@ def test_capability_managers_read_and_replace_the_overrides():
     assert port.written[0].model_dump(exclude_unset=True) == overrides
 
 
+def test_provider_url_is_deployment_only():
+    port = Port()
+    response = client(port=port).put(
+        "/platform/settings", json={"provider_url": "https://search.example"}
+    )
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["loc"] == ["body", "provider_url"]
+    assert not port.written
+
+
 def test_other_callers_are_refused():
     assert (
         client(manager=False, port=Port()).get("/platform/settings").status_code == 403

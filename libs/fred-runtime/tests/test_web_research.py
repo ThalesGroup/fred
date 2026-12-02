@@ -304,7 +304,7 @@ def test_overrides_are_validated_against_the_deployment_policy():
     with_credentials = "https://user:pw@search.example"  # pragma: allowlist secret
     for url in ("http://search.example", with_credentials):
         with pytest.raises(ValidationError, match="HTTPS"):
-            merge(defaults, {"provider_url": url})
+            WebResearchDeploymentConfig(enabled=True, provider_url=url)
     with pytest.raises(ValidationError, match="brave provider requires"):
         merge(defaults, {"provider": "brave"})
     # An explicit null overrides a YAML quota with "no quota".
@@ -321,6 +321,7 @@ async def test_saved_settings_apply_on_the_next_call_with_reset_date(service):
             "quota_period": "month",
             "activity_retention_days": 31,
             "max_searches_per_user": 1,
+            "provider_url": "https://legacy.example/search",
         },
         "admin",
     )
@@ -334,6 +335,10 @@ async def test_saved_settings_apply_on_the_next_call_with_reset_date(service):
     assert refused.value.code == "quota_exceeded"
     assert refused.value.resets_at == resets_at
     assert backend.store.retention_days == 31
+    assert backend.config.provider_url == backend.defaults.provider_url
+    assert "provider_url" not in (await backend.view()).overrides.model_dump(
+        exclude_unset=True
+    )
 
 
 @pytest.mark.asyncio

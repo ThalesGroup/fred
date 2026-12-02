@@ -35,7 +35,7 @@ A monthly quota requires `activity_retention_days` of at least 31: quotas count
 the retained activity records. The YAML stays the source of the defaults. Platform
 admins and feature managers can override every `web_research` field from
 Admin > Features (settings icon on the web research row), except `enabled`,
-`provider_key_env` and the `proxy_*` fields. An override applies to every replica
+`provider_url`, `provider_key_env` and the `proxy_*` fields. An override applies to every replica
 on its next web research call, without restart. `provider_url` receives the
 provider key: allow only endpoints you trust.
 

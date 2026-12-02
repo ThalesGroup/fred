@@ -6785,7 +6785,7 @@ The routes reach the runtime-owned engine through the new SDK route dependency
 `capability_web_research_settings` (`WebResearchSettingsPort`, bound by the pod like
 `capability_platform_model`), so the package still imports no runtime code. The view holds
 the YAML `defaults`, stored `overrides` and the `effective` policy. Every
-`web_research` field is editable except `enabled`, `provider_key_env` and the
+`web_research` field is editable except `enabled`, `provider_url`, `provider_key_env` and the
 `proxy_*` fields. An absent override inherits the YAML; an explicit null means
 "none". A PUT is merged, validated by `WebResearchDeploymentConfig` and by building
 the engine, then rejected with a readable 422. Overrides live in the single-row

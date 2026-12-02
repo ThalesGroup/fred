@@ -1424,8 +1424,8 @@ hosted by `FeaturesPage/CapabilityPlatformDrawer.tsx`
 **Status:** `Functional`
 
 Same `settings` entry and 480px `InlineDrawer` as the other platform panels.
-An intro line says values come from the deployment and that the provider key
-and proxy stay there. Three outlined cards (Search, User quotas, Limits) hold
+An intro line says values come from the deployment and that the provider URL,
+key and proxy stay there. Three outlined cards (Search, User quotas, Limits) hold
 one small `TextInput` (number or text) or `Select` per field; each field shows
 "Deployment value: X" and an empty field (or the "Deployment value (X)" option)
 inherits it. Quotas: 0 means unlimited. The fixture file field appears only for

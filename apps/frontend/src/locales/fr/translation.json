@@ -137,7 +137,7 @@
       "name": "Rechercher sur le Web",
       "description": "Rechercher des sources publiques et lire des pages Web via un accès externe contrôlé.",
       "platform": {
-        "intro": "Les valeurs viennent de la configuration de déploiement. Un champ rempli la remplace pour toute la plateforme ; un champ vide reprend la valeur du déploiement. La clé du moteur et le proxy restent dans la configuration de déploiement.",
+        "intro": "Les valeurs viennent de la configuration de déploiement. Un champ rempli la remplace pour toute la plateforme ; un champ vide reprend la valeur du déploiement. L'URL et la clé du moteur ainsi que le proxy restent dans la configuration de déploiement.",
         "loading": "Chargement des réglages de la recherche web...",
         "loadError": "Impossible de charger les réglages de la recherche web.",
         "disabled": "La recherche web est désactivée dans la configuration de déploiement (web_research.enabled).",
@@ -173,10 +173,6 @@
         "fields": {
           "provider": {
             "label": "Moteur de recherche"
-          },
-          "provider_url": {
-            "label": "URL du moteur de recherche",
-            "help": "HTTPS uniquement ; la clé du moteur est envoyée à cette adresse. Vide : adresse intégrée du moteur."
           },
           "fixture_file": {
             "label": "Fichier de fixture"

@@ -50,7 +50,15 @@ class WebResearchSettingsStore:
 
     async def get(self) -> WebResearchSettingsRow | None:
         async with self._sessions() as session:
-            return await session.get(WebResearchSettingsRow, ROW_ID)
+            row = await session.get(WebResearchSettingsRow, ROW_ID)
+        if row is not None and "provider_url" in row.overrides:
+            # Ignore URLs persisted by versions that exposed them in Admin > Features.
+            row.overrides = {
+                key: value
+                for key, value in row.overrides.items()
+                if key != "provider_url"
+            }
+        return row
 
     async def version(self) -> datetime | None:
         """Cheap per-request probe: only the timestamp, not the overrides."""

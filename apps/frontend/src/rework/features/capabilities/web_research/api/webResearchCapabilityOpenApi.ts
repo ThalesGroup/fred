@@ -25,7 +25,6 @@ export type PutWebResearchPlatformSettingsApiArg = {
 };
 export type WebResearchSettings = {
   provider?: ("duckduckgo" | "fixture" | "brave") | null;
-  provider_url?: string | null;
   fixture_file?: string | null;
   cost_per_1000_searches?: number | null;
   safesearch?: ("on" | "moderate" | "off") | null;

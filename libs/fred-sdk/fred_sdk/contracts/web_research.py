@@ -171,14 +171,13 @@ class WebResearchPort(ABC):
 class WebResearchSettings(BaseModel):
     """Fields editable from Admin > Features; bounds are those of the deployment config.
 
-    The provider key and the proxy stay deployment-only. In an override, an
-    absent field inherits the YAML value and an explicit null means "none".
+    The provider URL, key and proxy stay deployment-only. An absent override
+    inherits the YAML value and an explicit null means "none".
     """
 
     model_config = ConfigDict(extra="forbid")
 
     provider: SearchProviderName | None = None
-    provider_url: str | None = None
     fixture_file: str | None = None
     cost_per_1000_searches: float | None = None
     safesearch: SafeSearch | None = None

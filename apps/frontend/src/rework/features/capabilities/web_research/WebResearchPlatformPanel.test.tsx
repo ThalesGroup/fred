@@ -66,7 +66,7 @@ describe("web research settings", () => {
   it("round-trips overrides, with 0 as the UI spelling of no quota", () => {
     const draft = toDraft(view.overrides);
     expect(draft).toEqual({ quota_period: "month", max_searches_per_user: "0" });
-    expect(toOverrides({ ...draft, max_results: "7", provider_url: " ", timeout_seconds: "" })).toEqual({
+    expect(toOverrides({ ...draft, max_results: "7", fixture_file: " ", timeout_seconds: "" })).toEqual({
       quota_period: "month",
       max_searches_per_user: null,
       max_results: 7,
