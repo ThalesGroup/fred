@@ -30,7 +30,7 @@
   align-items: center;
   gap: var(--spacing-2xs);
   cursor: pointer;
-  border: 1px solid var(--outline-muted);
+  border: 0;
   border-radius: var(--radius-m);
   background: transparent;
   padding: var(--spacing-2xs) var(--spacing-xs);
@@ -45,19 +45,22 @@
   display: none;
 }
 
-.citationSummary::after {
-  flex: none;
-  transform: translateY(-2px) rotate(45deg);
-  margin-inline: var(--spacing-3xs);
-  border-right: 1.5px solid currentColor;
-  border-bottom: 1.5px solid currentColor;
-  width: 6px;
-  height: 6px;
-  content: "";
+.citationHide,
+.citations[open] .citationShow {
+  display: none;
 }
 
-.citations[open] > .citationSummary::after {
-  transform: translateY(2px) rotate(225deg);
+.citations[open] .citationHide {
+  display: inline;
+}
+
+.citationCount {
+  position: absolute;
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  white-space: nowrap;
 }
 
 .citationSummary:hover {
@@ -97,15 +100,6 @@
   margin: var(--spacing-2xs) 0 0;
   padding: 0;
   list-style: none;
-}
-
-:global([data-theme="light"]) .citationSummary {
-  border-color: var(--outline-variant);
-  background: var(--surface-container-low);
-}
-
-:global([data-theme="light"]) .citationSummary:hover {
-  background: var(--surface-container-high);
 }
 
 :global([data-theme="light"]) .favicon {

@@ -948,6 +948,8 @@
     "hideNavPanel": "Masquer le panneau de navigation",
     "showNavPanel": "Afficher le panneau de navigation",
     "uiParts": {
+      "showSources": "Voir les sources",
+      "hideSources": "Masquer les sources",
       "ariaLabel": "Cartes de l'agent",
       "geoAria": "Carte",
       "geoEnlarge": "Agrandir la carte",

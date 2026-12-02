@@ -53,8 +53,7 @@ export function UiParts({ parts }: UiPartsProps) {
     .filter((entry) => entry.Renderer !== undefined);
   if (renderable.length === 0 && citations.length === 0) return null;
 
-  const sourceLabel = t("rework.chatTrace.sources", { count: citations.length });
-  const showSourceCount = citations.length > MAX_SOURCE_FAVICONS;
+  const extraSources = citations.length - MAX_SOURCE_FAVICONS;
 
   return (
     <div className={styles.parts} aria-label={t("chatbot.uiParts.ariaLabel")}>
@@ -64,7 +63,7 @@ export function UiParts({ parts }: UiPartsProps) {
       })}
       {citations.length > 0 && (
         <details className={styles.citations}>
-          <summary className={styles.citationSummary} aria-label={showSourceCount ? undefined : sourceLabel}>
+          <summary className={styles.citationSummary}>
             <span className={styles.favicons} aria-hidden="true">
               {[...domains].map(([host, href]) => (
                 <span key={host} className={styles.favicon}>
@@ -72,7 +71,10 @@ export function UiParts({ parts }: UiPartsProps) {
                 </span>
               ))}
             </span>
-            {showSourceCount && sourceLabel}
+            {extraSources > 0 && <span aria-hidden="true">+{extraSources}</span>}
+            <span className={styles.citationShow}>{t("chatbot.uiParts.showSources")}</span>
+            <span className={styles.citationHide}>{t("chatbot.uiParts.hideSources")}</span>
+            <span className={styles.citationCount}>{t("rework.chatTrace.sources", { count: citations.length })}</span>
           </summary>
           <ul className={styles.citationList}>
             {citations.map((link, index) => (

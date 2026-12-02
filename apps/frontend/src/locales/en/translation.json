@@ -948,6 +948,8 @@
     "hideNavPanel": "Hide navigation panel",
     "showNavPanel": "Show navigation panel",
     "uiParts": {
+      "showSources": "View sources",
+      "hideSources": "Hide sources",
       "ariaLabel": "Agent cards",
       "geoAria": "Map",
       "geoEnlarge": "Enlarge map",
