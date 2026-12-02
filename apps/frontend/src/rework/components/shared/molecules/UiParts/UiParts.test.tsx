@@ -159,6 +159,7 @@ describe("UiParts", () => {
     expect(summary?.match(/<img /g)).toHaveLength(5);
     expect(summary?.match(/https:\/\/example.test\/favicon.ico/g)).toHaveLength(1);
     expect(summary).not.toContain("five.test");
+    expect(html).toMatch(/<img[^>]*src="https:\/\/five.test\/favicon.ico"/);
     expect(html.match(/chatbot\.artifactLinks\.citationAria/g)).toHaveLength(7);
     expect(html).toContain("Paper, section 2");
     expect(html).toContain("chatbot.artifactLinks.downloadAria");

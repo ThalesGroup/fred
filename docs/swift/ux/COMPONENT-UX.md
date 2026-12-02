@@ -898,9 +898,9 @@ how `ThoughtTrace` trims the rail when a reasoning row opens or closes the seque
   one argument exception to the redacted row. Each successful call also emits
   `LinkPart(kind="citation")` parts. Under the answer, a collapsed Sources list shows up to
   five overlapping favicons from distinct domains. The page count is visible for six
-  or more sources. The list expands to plain http(s) links with page titles and domains,
-  while every other link kind stays an
-  authenticated `ArtifactLinkChip` download.
+  or more sources. The list expands to plain http(s) links with page titles, domains
+  and favicons, while every other link kind stays an authenticated
+  `ArtifactLinkChip` download.
 
 - **Curated tool-result views for SQL and RAG (2026-07-22)** — tool call/result entries no
   longer always render the blanket-redacted `{action, status, latency}` JSON (from

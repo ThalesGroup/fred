@@ -22,6 +22,7 @@ interface FaviconIconProps {
   faviconUrl?: string;
   alt?: string;
   size?: number;
+  loading?: "lazy" | "eager";
 }
 
 function deriveFaviconUrl(pageUrl: string): string {
@@ -33,7 +34,7 @@ function deriveFaviconUrl(pageUrl: string): string {
   }
 }
 
-export function FaviconIcon({ pageUrl, faviconUrl, alt = "", size = 16 }: FaviconIconProps) {
+export function FaviconIcon({ pageUrl, faviconUrl, alt = "", size = 16, loading }: FaviconIconProps) {
   const src = faviconUrl ?? (pageUrl ? deriveFaviconUrl(pageUrl) : "");
   const [failed, setFailed] = useState(false);
 
@@ -54,6 +55,7 @@ export function FaviconIcon({ pageUrl, faviconUrl, alt = "", size = 16 }: Favico
     <img
       src={src}
       alt={alt}
+      loading={loading}
       referrerPolicy="no-referrer"
       width={size}
       height={size}

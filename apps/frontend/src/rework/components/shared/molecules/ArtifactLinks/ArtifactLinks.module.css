@@ -66,6 +66,17 @@
   max-width: 100%;
 }
 
+.citationFavicon {
+  --on-surface-retreat: #414755;
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  border-radius: 50%;
+  background: #e8ebf3;
+  width: 20px;
+  height: 20px;
+}
+
 .citationText {
   display: grid;
   min-width: 0;
