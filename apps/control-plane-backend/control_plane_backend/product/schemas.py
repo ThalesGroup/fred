@@ -22,14 +22,12 @@ from fred_core.common import TeamId
 from fred_sdk.contracts.capability import CapabilityCatalogEntry, ChatControlDescriptor
 from fred_sdk.contracts.context import ModelBinding
 from fred_sdk.contracts.execution import (
-    is_managed_fork_session_id,
     SESSION_ID_RESERVED_CHAR,
     check_session_id,
+    is_managed_fork_session_id,
 )
 from fred_sdk.contracts.models import TuningValue
 from pydantic import BaseModel, Field, JsonValue, field_validator
-
-from control_plane_backend.sessions.fork_state import ForkStatus
 
 from control_plane_backend.agent_instances.names import CopyLocale
 from control_plane_backend.agent_instances.suspension import SuspensionReason
@@ -40,6 +38,7 @@ from control_plane_backend.config.models import (
     UploadWarning,
 )
 from control_plane_backend.platform_ui_settings.schemas import HomeLayout
+from control_plane_backend.sessions.fork_state import ForkStatus
 from control_plane_backend.teams.schemas import Team, TeamWithPermissions
 from control_plane_backend.users.schemas import PlatformRoleRelation, UserSummary
 
