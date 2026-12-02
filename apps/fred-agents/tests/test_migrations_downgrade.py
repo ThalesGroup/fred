@@ -30,7 +30,7 @@ def _database_state(database_path: Path) -> tuple[set[str], str | None, str | No
 def test_cli_downgrades_only_selected_tree(tmp_path: Path, monkeypatch) -> None:
     database_path = tmp_path / "migrations.db"
     monkeypatch.setenv("DATABASE_URL", f"sqlite+aiosqlite:///{database_path}")
-    runtime_head = "55f2646c3d14"  # pragma: allowlist secret
+    runtime_head = "0a84df19c652"  # pragma: allowlist secret
     trace_tables = {"managed_session_write_fence", "session_trace_incidents"}
 
     assert main(["migrate"]) == 0

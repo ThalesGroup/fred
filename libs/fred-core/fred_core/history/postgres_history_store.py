@@ -43,6 +43,7 @@ Example:
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import time
 from collections.abc import Awaitable, Callable, Sequence
@@ -217,6 +218,20 @@ def _serialize_history_payload(
     return serialized_parts, serialized_metadata
 
 
+def _safe_fork_settings(
+    settings: dict[str, JsonValue] | None,
+) -> dict[str, JsonValue] | None:
+    if settings is None:
+        return None
+    try:
+        json.dumps(settings, ensure_ascii=False, allow_nan=False).encode("utf-8")
+    except (TypeError, ValueError):
+        return None
+    if len(json.dumps(settings)) > 64 * 1024 or _normalize_history_text(settings)[1]:
+        return None
+    return settings
+
+
 def history_metadata() -> MetaData:
     """Limit the test metadata to the tables owned by the runtime history store."""
     metadata = MetaData()
@@ -364,10 +379,19 @@ class PostgresHistoryStore(BaseHistoryStore):
         user_id: str,
         team_id: str | None,
         agent_instance_id: str | None,
+        *,
+        fork_checkpoint_id: str | None = None,
+        fork_settings: dict[str, JsonValue] | None = None,
     ) -> Executable:
         rows = []
         for msg in messages:
             parts, metadata = _serialize_history_payload(msg.parts or [], msg.metadata)
+            is_fork_anchor = (
+                fork_checkpoint_id is not None
+                and msg is messages[-1]
+                and msg.role == Role.assistant
+                and msg.channel == Channel.final
+            )
             rows.append(
                 {
                     "session_id": session_id,
@@ -383,20 +407,41 @@ class PostgresHistoryStore(BaseHistoryStore):
                     "agent_instance_id": agent_instance_id,
                     "parts_json": parts,
                     "metadata_json": metadata,
+                    "fork_checkpoint_id": fork_checkpoint_id
+                    if is_fork_anchor
+                    else None,
+                    "fork_settings_json": fork_settings if is_fork_anchor else None,
                 }
             )
         stmt = _dialect_insert(self._engine)(SessionHistoryRow).values(rows)
+        same_reply = and_(
+            SessionHistoryRow.exchange_id == stmt.excluded.exchange_id,
+            SessionHistoryRow.role == Role.assistant.value,
+            SessionHistoryRow.channel == Channel.final.value,
+        )
         return stmt.on_conflict_do_update(
             index_elements=["session_id", "user_id", "rank"],
             set_={
-                k: stmt.excluded[k]
-                for k in [
-                    "parts_json",
-                    "metadata_json",
-                    "timestamp",
-                    "team_id",
-                    "agent_instance_id",
-                ]
+                **{
+                    k: stmt.excluded[k]
+                    for k in [
+                        "parts_json",
+                        "metadata_json",
+                        "timestamp",
+                        "team_id",
+                        "agent_instance_id",
+                    ]
+                },
+                # Rank conflicts preserve the original message identity.
+                "fork_checkpoint_id": case(
+                    (same_reply, stmt.excluded.fork_checkpoint_id),
+                    else_=None,
+                ),
+                "fork_settings_json": case(
+                    (same_reply, stmt.excluded.fork_settings_json),
+                    else_=None,
+                ),
+                "fork_copy_source_session_id": None,
             },
         )
 
@@ -408,13 +453,21 @@ class PostgresHistoryStore(BaseHistoryStore):
         user_id: str,
         team_id: str | None,
         agent_instance_id: str,
+        fork_checkpoint_id: str | None = None,
+        fork_settings: dict[str, JsonValue] | None = None,
     ) -> bool:
         """Store a managed result under the same fence as checkpoint writes."""
         if not messages:
             return True
         async with runtime_stage_timer(self._kpi, "history_terminal"):
             upsert = self._prepare_history_upsert(
-                session_id, messages, user_id, team_id, agent_instance_id
+                session_id,
+                messages,
+                user_id,
+                team_id,
+                agent_instance_id,
+                fork_checkpoint_id=fork_checkpoint_id,
+                fork_settings=_safe_fork_settings(fork_settings),
             )
             pool_wait_start = time.monotonic()
             async with self._sessions.begin() as session:
