@@ -45,6 +45,7 @@ vi.mock("../../../app/userPreferences", () => ({
   useCurrentUserPreference: (key: string) => (key === "initialized" ? true : state.completed),
   getCurrentUserPreferences: () => ({ completed_tours: state.completed }),
   queueUserPreferenceWrite: (write: () => Promise<unknown>) => write(),
+  saveUserPreference: async (patch: unknown) => state.persist(patch),
   updateCurrentUserPreference: ({ completed_tours }: { completed_tours: CompletedTours }) => {
     state.completed = completed_tours;
   },
@@ -229,7 +230,12 @@ it("resumes the pending starter and offers Discover on completion", async () => 
   expect(state.start).toHaveBeenCalledExactlyOnceWith(CHAT_TOUR, expect.anything());
 
   await act(async () => state.start.mock.calls[0][1].onFinish(true));
-  expect(state.complete).toHaveBeenCalledExactlyOnceWith({ completeOnboardingRequest: { skipped: false } });
+  expect(state.complete).toHaveBeenCalledExactlyOnceWith({
+    completeOnboardingRequest: {
+      skipped: false,
+      completed_tours: { welcome: WELCOME_TOUR.version, chat: CHAT_TOUR.version },
+    },
+  });
   expect(dialog).toBe("discover");
 });
 

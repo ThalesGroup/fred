@@ -13,11 +13,7 @@
 // limitations under the License.
 
 import type { IconType } from "@shared/utils/Type";
-import {
-  CAP_DOCUMENT_ACCESS,
-  CAP_DOCUMENT_SIMILARITY,
-  CAP_TEAM_WIKI,
-} from "@components/pages/TeamAgentsPage/AgentFormModal/toolPacks";
+import { CAP_DOCUMENT_ACCESS, CAP_TEAM_WIKI } from "@components/pages/TeamAgentsPage/AgentFormModal/toolPacks";
 import { TOUR_ANCHORS, type TourAnchor } from "./tourAnchors";
 
 export type TourSide = "top" | "right" | "bottom" | "left";
@@ -176,7 +172,8 @@ export const ADVANCED_CHAT_TOUR: TourDefinition = {
 // Where a path starts from decides which navigation steps it needs.
 type OnScreen = (anchor: TourAnchor) => boolean;
 type PageCheck = (onScreen: OnScreen) => boolean;
-const inPersonalSpace: PageCheck = (onScreen) => onScreen(TOUR_ANCHORS.personalHeader);
+const inPersonalSpace: PageCheck = (onScreen) =>
+  onScreen(TOUR_ANCHORS.personalHeader) && onScreen(TOUR_ANCHORS.navAgents);
 const inTeam: PageCheck = (onScreen) => onScreen(TOUR_ANCHORS.teamHeader);
 const onHome: PageCheck = (onScreen) => onScreen(TOUR_ANCHORS.personalSpaceEntry);
 
@@ -237,7 +234,7 @@ export const TEAM_TOUR: TourDefinition = {
       anchor: TOUR_ANCHORS.homeTeamList,
       side: "right",
       waitFor: true,
-      clickToContinue: true,
+      continueWhenShown: TOUR_ANCHORS.teamHeader,
       when: (onScreen) => !inTeam(onScreen),
     },
     {
@@ -550,8 +547,7 @@ export const RAG_TOUR: TourDefinition = {
   version: 8,
   group: "discover",
   icon: "description",
-  // The "Team documents" pack needs both: reading documents and searching them.
-  requiresFeature: [CAP_DOCUMENT_ACCESS, CAP_DOCUMENT_SIMILARITY],
+  requiresFeature: CAP_DOCUMENT_ACCESS,
   spansPages: true,
   steps: [
     { key: "intro", helpPage: "guides/build-rag-assistant" },

@@ -12,7 +12,12 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { getCurrentUserPreferences, persistUserPreference } from "../../../app/userPreferences";
+import {
+  getCurrentUserPreferences,
+  persistUserPreference,
+  saveUserPreference,
+  updateCurrentUserPreference,
+} from "../../../app/userPreferences";
 import { STARTER_TOURS, type TourDefinition } from "./tours";
 import { openTutorialDialog } from "./tutorialStore";
 
@@ -33,7 +38,7 @@ export function nextTutorialTour(
 }
 
 export function markTourDone(tour: TourDefinition): void {
-  persistUserPreference({ completed_tours: completedTourProgress([tour]) });
+  recordTourProgress([tour]);
 }
 
 export function completedTourProgress(tutorial: readonly TourDefinition[] = STARTER_TOURS): CompletedTours {
@@ -46,9 +51,16 @@ export function completedTourProgress(tutorial: readonly TourDefinition[] = STAR
   return completed;
 }
 
+function recordTourProgress(tours: readonly TourDefinition[]): void {
+  if (!tours.length) return;
+  updateCurrentUserPreference({ completed_tours: completedTourProgress(tours) });
+  const updates = Object.fromEntries(tours.map(({ id, version }) => [id, version]));
+  void saveUserPreference({ completed_tours: updates }, true);
+}
+
 /** "Skip the tutorial": every starter tour counts as seen, until the user replays it. */
 export function skipTutorial(tutorial: readonly TourDefinition[] = STARTER_TOURS): void {
-  persistUserPreference({ completed_tours: completedTourProgress(tutorial) });
+  recordTourProgress(tutorial);
 }
 
 export function restartTutorial(): void {

@@ -6380,7 +6380,7 @@
         },
         "openPage": {
           "title": "Your agents",
-          "body": "Click Agents to show your agents."
+          "body": "Click {{agentsNicknamePlural}} to open the list."
         },
         "assistant": {
           "title": "Did you know? The creation assistant",
@@ -6448,7 +6448,7 @@
         },
         "selectPrompt": {
           "title": "Select your proofreading prompt",
-          "body": "Choose a prompt from the / menu. The highlighted command is the one you just saved. Selecting a prompt shows the example text. You can also click Next to get the text."
+          "body": "Choose the highlighted command in the / menu. It is the prompt you just saved. You can also click Next to see the example text."
         },
         "sendExample": {
           "title": "Send a text to proofread",
@@ -6607,7 +6607,7 @@
         },
         "goAgents": {
           "title": "Your agents",
-          "body": "Click Agents."
+          "body": "Click {{agentsNicknamePlural}}."
         },
         "general": {
           "title": "The essentials",

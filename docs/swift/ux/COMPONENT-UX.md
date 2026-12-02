@@ -113,7 +113,7 @@ The prompt creation tour also offers Next to scroll to and highlight Create,
 and Previous to return to the form. After saving, the tour guides the user to
 open a conversation from any available card in their personal space. The user
 opens the command menu with `/` and selects a prompt. The example appears on
-selection and can also be opened with Next. The menu highlights the newly saved
+selection of the saved prompt and can also be opened with Next. The menu highlights the newly saved
 prompt alongside the composer. As the prompt preview opens or closes, the
 spotlight follows the composer. The preview remains dismissible on narrow
 screens. The tour requires a command in the creation form so the

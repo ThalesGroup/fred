@@ -42,7 +42,9 @@ export function usePersonalSpaceFeatures(skip = false): PersonalSpaceFeatures {
 
   return useMemo(() => {
     const features = new Set(
-      (templates.data ?? []).flatMap((template) => (template.available_capabilities ?? []).map((cap) => cap.id)),
+      (templates.data ?? [])
+        .filter((template) => template.status !== "unavailable")
+        .flatMap((template) => (template.available_capabilities ?? []).map((cap) => cap.id)),
     );
     if (wiki.data?.enabled === true) features.add(CAP_TEAM_WIKI);
     else features.delete(CAP_TEAM_WIKI);

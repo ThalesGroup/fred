@@ -6380,7 +6380,7 @@
         },
         "openPage": {
           "title": "Vos agents",
-          "body": "Cliquez sur Agents pour afficher vos agents."
+          "body": "Cliquez sur {{agentsNicknamePlural}} pour afficher la liste."
         },
         "assistant": {
           "title": "Le saviez-vous ? L'assistant de création",
@@ -6448,7 +6448,7 @@
         },
         "selectPrompt": {
           "title": "Sélectionnez votre prompt de relecture",
-          "body": "Choisissez un prompt dans le menu /. La commande mise en surbrillance est celle que vous venez d'enregistrer. La sélection affiche le texte d'exemple. Vous pouvez aussi cliquer sur Suivant pour l'obtenir."
+          "body": "Choisissez la commande mise en surbrillance dans le menu /. Elle correspond au prompt que vous venez d'enregistrer. Vous pouvez aussi cliquer sur Suivant pour afficher le texte d'exemple."
         },
         "sendExample": {
           "title": "Envoyez un texte à relire",
@@ -6607,7 +6607,7 @@
         },
         "goAgents": {
           "title": "Vos agents",
-          "body": "Cliquez sur Agents."
+          "body": "Cliquez sur {{agentsNicknamePlural}}."
         },
         "general": {
           "title": "L'essentiel",

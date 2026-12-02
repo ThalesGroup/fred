@@ -185,7 +185,7 @@ export function nextStepOnScreen(steps: readonly DriveStep[], from: number): num
 function catchUpFrom(steps: readonly DriveStep[]) {
   return (_target: Element | undefined, _step: DriveStep, opts: WaitingForElementOpts): void => {
     const timer = window.setInterval(() => {
-      if (opts.signal.aborted || !opts.driver.isActive() || opts.driver.getActiveIndex() !== opts.index) {
+      if (opts.signal.aborted) {
         window.clearInterval(timer);
         return;
       }
@@ -297,12 +297,11 @@ function watcherOf(step: DriveStep, steps: readonly DriveStep[]): Pick<DriveStep
   return watched ? { onHighlighted: moveOnWhenGone(watched, steps) } : {};
 }
 
-/** A start-time element, a selector driver.js waits for, or the newest match looked up when reached. */
+/** Resolve delayed targets when the step is reached, keeping the newest visible match. */
 function targetOf(step: TourStep, lazy: boolean, element: Element | undefined): DriveStep["element"] {
   const anchor = step.anchor;
   if (!anchor) return undefined;
-  if (step.waitFor) return tourAnchorSelector(anchor);
-  if (lazy)
+  if (step.waitFor || lazy)
     return () =>
       (step.onlyWhenShown && !findAnchor(step.onlyWhenShown, document)
         ? undefined

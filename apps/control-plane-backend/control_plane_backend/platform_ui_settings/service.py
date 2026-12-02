@@ -79,7 +79,11 @@ async def set_platform_ui_settings(
     stored = await deps.get_platform_ui_settings_store().set(
         default_theme=request.default_theme,
         hidden_themes=request.hidden_themes,
-        onboarding_tour_enabled=request.onboarding_tour_enabled,
+        onboarding_tour_enabled=(
+            request.onboarding_tour_enabled
+            if "onboarding_tour_enabled" in request.model_fields_set
+            else None
+        ),
         updated_by=user.uid,
     )
     emit_audit_log(
@@ -87,7 +91,7 @@ async def set_platform_ui_settings(
         actor_uid=user.uid,
         default_theme=request.default_theme,
         hidden_themes=request.hidden_themes,
-        onboarding_tour_enabled=request.onboarding_tour_enabled,
+        onboarding_tour_enabled=stored.onboarding_tour_enabled,
     )
     return _to_settings(stored)
 

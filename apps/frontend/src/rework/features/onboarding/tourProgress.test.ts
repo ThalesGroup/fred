@@ -15,11 +15,15 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const persistMock = vi.fn();
+const saveMock = vi.fn();
+const updateMock = vi.fn();
 let preferences: Record<string, unknown> = {};
 
 vi.mock("../../../app/userPreferences", () => ({
   getCurrentUserPreferences: () => preferences,
   persistUserPreference: (patch: unknown) => persistMock(patch),
+  saveUserPreference: (patch: unknown, retry: boolean) => saveMock(patch, retry),
+  updateCurrentUserPreference: (patch: unknown) => updateMock(patch),
 }));
 
 import { isTourDone, markTourDone, nextTutorialTour, restartTutorial, skipTutorial } from "./tourProgress";
@@ -29,7 +33,7 @@ const first: TourDefinition = { id: "first", version: 2, steps: [] };
 const second: TourDefinition = { id: "second", version: 1, steps: [] };
 
 beforeEach(() => {
-  persistMock.mockReset();
+  vi.clearAllMocks();
   preferences = {};
 });
 
@@ -54,8 +58,9 @@ describe("tour progress", () => {
     markTourDone(first);
     restartTutorial();
 
-    expect(persistMock).toHaveBeenNthCalledWith(1, { completed_tours: { other: 3, first: 2 } });
-    expect(persistMock).toHaveBeenNthCalledWith(2, { completed_tours: {} });
+    expect(updateMock).toHaveBeenCalledExactlyOnceWith({ completed_tours: { other: 3, first: 2 } });
+    expect(saveMock).toHaveBeenCalledExactlyOnceWith({ completed_tours: { first: 2 } }, true);
+    expect(persistMock).toHaveBeenCalledExactlyOnceWith({ completed_tours: {} });
   });
 
   it("skips every tutorial tour at once, keeping newer versions", () => {
@@ -63,7 +68,7 @@ describe("tour progress", () => {
 
     skipTutorial([first, second]);
 
-    expect(persistMock).toHaveBeenCalledWith({ completed_tours: { first: 5, second: 1 } });
+    expect(updateMock).toHaveBeenCalledWith({ completed_tours: { first: 5, second: 1 } });
   });
 
   it("keeps the existing progress within the preference limit when skipping", () => {
@@ -72,6 +77,6 @@ describe("tour progress", () => {
 
     skipTutorial([first, second]);
 
-    expect(persistMock).toHaveBeenCalledWith({ completed_tours: { ...completed, first: 2 } });
+    expect(updateMock).toHaveBeenCalledWith({ completed_tours: { ...completed, first: 2 } });
   });
 });

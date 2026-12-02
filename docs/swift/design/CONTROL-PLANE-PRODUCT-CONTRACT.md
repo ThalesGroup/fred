@@ -5778,3 +5778,5 @@ announcement. `POST /control-plane/v1/users/me/onboarding/complete`
 atomically closes the pending starter. It grants `discover` on completion and
 closes the offer on skip. It merges any submitted `completed_tours` into the
 same preference row in that transaction, keeping the highest version per tour.
+A non-empty `completed_tours` preferences patch also merges by highest version
+to retain completions across tabs. An empty map or null resets progress.

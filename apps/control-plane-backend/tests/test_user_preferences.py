@@ -218,7 +218,11 @@ async def test_onboarding_requires_an_own_user_credential(
     app.dependency_overrides[get_user_store] = lambda: PostgresUserStore(
         control_plane_sql_engine
     )
-    app.dependency_overrides[oidc.get_config] = lambda: SimpleNamespace()
+
+    def mock_config() -> SimpleNamespace:
+        return SimpleNamespace()
+
+    app.dependency_overrides[oidc.get_config] = mock_config
     monkeypatch.setattr(oidc, "KEYCLOAK_ENABLED", True)
     cases = (
         ("/users/me/onboarding", {"automatic": True}),
@@ -286,7 +290,7 @@ async def test_preferences_round_trip_and_account_isolation(
 
 
 @pytest.mark.asyncio
-async def test_completed_tours_replace_and_reset(
+async def test_completed_tours_merge_and_reset(
     control_plane_sql_engine: AsyncEngine,
 ) -> None:
     store = UserPreferencesStore(control_plane_sql_engine)
@@ -298,10 +302,20 @@ async def test_completed_tours_replace_and_reset(
     await store.patch("alice", PatchUserPreferences(language="fr"))
     assert (await store.get("alice")).completed_tours == {"welcome": 1, "chat": 2}
 
-    await store.patch("alice", PatchUserPreferences(completed_tours={"welcome": 2}))
-    assert (await store.get("alice")).completed_tours == {"welcome": 2}
+    other_tab = UserPreferencesStore(control_plane_sql_engine)
+    await asyncio.gather(
+        store.patch("alice", PatchUserPreferences(completed_tours={"welcome": 2})),
+        other_tab.patch(
+            "alice", PatchUserPreferences(completed_tours={"chat": 1, "wiki": 1})
+        ),
+    )
+    assert (await store.get("alice")).completed_tours == {
+        "welcome": 2,
+        "chat": 2,
+        "wiki": 1,
+    }
 
-    await store.patch("alice", PatchUserPreferences(completed_tours=None))
+    await store.patch("alice", PatchUserPreferences(completed_tours={}))
     assert (await store.get("alice")).completed_tours == {}
 
 

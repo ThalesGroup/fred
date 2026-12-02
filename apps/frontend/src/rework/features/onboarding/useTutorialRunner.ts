@@ -135,7 +135,7 @@ export function useTutorialRunner(onSuggestionsChange: (content: TourSuggestions
       const progressAtFinish = getCurrentUserPreferences().completed_tours;
       const request = () =>
         completeOnboarding({
-          completeOnboardingRequest: skipped ? { skipped, completed_tours: STARTER_VERSIONS } : { skipped },
+          completeOnboardingRequest: { skipped, completed_tours: STARTER_VERSIONS },
         }).unwrap();
       const completion = queueUserPreferenceWrite(() => (skipped ? request().catch(request) : request()));
       void completion.then(

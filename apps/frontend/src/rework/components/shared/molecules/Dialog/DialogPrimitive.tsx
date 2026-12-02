@@ -190,6 +190,7 @@ export function DialogPrimitive({
         return;
       }
       if (event.key === "Tab") {
+        if (event.defaultPrevented) return;
         const focusable = [...dialog.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((node) =>
           isVisibleFocusable(node, dialog),
         );

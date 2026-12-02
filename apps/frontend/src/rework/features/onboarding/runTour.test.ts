@@ -152,7 +152,7 @@ describe("guided steps", () => {
 
     expect(steps).toHaveLength(4);
     expect(steps[0].advanceOn).toBe("click");
-    expect(steps[1]).toMatchObject({ element: '[data-tour="agent-form-body"]' });
+    expect(typeof steps[1].element).toBe("function");
     expect(steps[1].waitForElement).toBeGreaterThan(0);
   });
 

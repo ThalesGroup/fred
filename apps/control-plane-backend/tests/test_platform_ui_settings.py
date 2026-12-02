@@ -80,6 +80,10 @@ async def test_store_round_trips_and_overwrites_the_single_row(
         onboarding_tour_enabled=True,
     )
     assert (await store.get()).onboarding_tour_enabled is True  # type: ignore[union-attr]
+    legacy_save = await store.set(
+        default_theme="cobalt", hidden_themes=[], updated_by="d"
+    )
+    assert legacy_save.onboarding_tour_enabled is True
     assert second.updated_at is not None
 
 
@@ -143,7 +147,7 @@ class _MemoryStore:
         return SimpleNamespace(
             default_theme=default_theme,
             hidden_themes=hidden_themes,
-            onboarding_tour_enabled=onboarding_tour_enabled,
+            onboarding_tour_enabled=onboarding_tour_enabled or False,
             updated_by=updated_by,
             updated_at=None,
         )

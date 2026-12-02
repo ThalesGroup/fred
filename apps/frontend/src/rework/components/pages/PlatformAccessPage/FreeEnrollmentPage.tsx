@@ -65,7 +65,10 @@ export default function FreeEnrollmentPage() {
     try {
       await accept({
         token,
-        acceptFreeEnrollmentCgu: { version: gcuVersion, onboarding_enabled: isAutomaticOnboardingEnabled() },
+        acceptFreeEnrollmentCgu: {
+          version: gcuVersion,
+          ...(isAutomaticOnboardingEnabled() ? { onboarding_enabled: true } : {}),
+        },
       }).unwrap();
       await preview.refetch().unwrap();
     } catch (error) {

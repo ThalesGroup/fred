@@ -71,6 +71,16 @@ CompletedTours = Annotated[
 ]
 
 
+def _merge_tour_progress(
+    progress: CompletedTours, updates: CompletedTours
+) -> CompletedTours:
+    merged = dict(progress)
+    for tour_id, version in updates.items():
+        if tour_id in merged or len(merged) < MAX_COMPLETED_TOURS:
+            merged[tour_id] = max(version, merged.get(tour_id, 0))
+    return merged
+
+
 class CompleteOnboardingRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -106,7 +116,7 @@ class PatchUserPreferences(BaseModel):
     team_sort_mode: TeamSortMode | None = None
     agent_sort: AgentSort | None = None
     resources_tree_open: bool | None = None
-    # Replaces the whole map, like every other field; null clears it.
+    # Merge completions from other tabs. An empty map or null resets progress.
     completed_tours: CompletedTours | None = None
 
     @model_validator(mode="after")
@@ -190,7 +200,11 @@ class UserPreferencesStore:
             if "resources_tree_open" in fields:
                 row.resources_tree_open = patch.resources_tree_open or False
             if "completed_tours" in fields:
-                row.completed_tours = dict(patch.completed_tours or {})
+                row.completed_tours = (
+                    _merge_tour_progress(row.completed_tours, patch.completed_tours)
+                    if patch.completed_tours
+                    else {}
+                )
             row.updated_at = utcnow()
             await session.flush()
             return _to_preferences(row)
@@ -298,11 +312,9 @@ class UserPreferencesStore:
             if row is None:
                 return "none"
             if completed_tours:
-                progress = dict(row.completed_tours)
-                for tour_id, version in completed_tours.items():
-                    if tour_id in progress or len(progress) < MAX_COMPLETED_TOURS:
-                        progress[tour_id] = max(version, progress.get(tour_id, 0))
-                row.completed_tours = progress
+                row.completed_tours = _merge_tour_progress(
+                    row.completed_tours, completed_tours
+                )
             return "none" if skipped else "discover"
 
     async def delete(self, user_id: str) -> None:
