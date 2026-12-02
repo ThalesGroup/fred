@@ -98,3 +98,27 @@
   padding: 0;
   list-style: none;
 }
+
+:global([data-theme="light"]) .citationSummary {
+  border-color: color-mix(in srgb, var(--on-surface) 30%, var(--outline-muted));
+  background: var(--surface-container-low);
+}
+
+:global([data-theme="light"]) .citationSummary:hover {
+  background: var(--surface-container-high);
+}
+
+:global([data-theme="light"]) .favicon {
+  background: #d7ddea;
+  width: 24px;
+  height: 24px;
+}
+
+:global([data-theme="light"]) .favicon > img {
+  width: 16px;
+  height: 16px;
+}
+
+:global([data-theme="light"]) .favicon + .favicon {
+  margin-inline-end: -4px;
+}
