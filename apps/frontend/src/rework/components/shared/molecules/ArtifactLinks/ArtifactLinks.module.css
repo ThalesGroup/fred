@@ -67,12 +67,12 @@
 }
 
 .citationFavicon {
-  --on-surface-retreat: #414755;
+  --on-surface-retreat: var(--on-surface);
   display: inline-grid;
   flex: none;
   place-items: center;
   border-radius: 50%;
-  background: #e8ebf3;
+  background: var(--outline-muted);
   width: 20px;
   height: 20px;
 }
@@ -88,4 +88,8 @@
   font: var(--font-label-small);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+:global([data-theme="dark"]) .citationFavicon {
+  background: var(--outline-variant);
 }

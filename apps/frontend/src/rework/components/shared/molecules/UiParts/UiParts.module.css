@@ -78,10 +78,10 @@
 .favicon {
   display: inline-grid;
   place-items: center;
-  --on-surface-retreat: #414755;
+  --on-surface-retreat: var(--on-surface);
   border: 2px solid var(--surface-main);
   border-radius: 50%;
-  background: #e8ebf3;
+  background: var(--outline-muted);
   width: 22px;
   height: 22px;
 }
@@ -100,7 +100,7 @@
 }
 
 :global([data-theme="light"]) .citationSummary {
-  border-color: color-mix(in srgb, var(--on-surface) 30%, var(--outline-muted));
+  border-color: var(--outline-variant);
   background: var(--surface-container-low);
 }
 
@@ -109,7 +109,6 @@
 }
 
 :global([data-theme="light"]) .favicon {
-  background: #d7ddea;
   width: 24px;
   height: 24px;
 }
@@ -117,4 +116,8 @@
 :global([data-theme="light"]) .favicon > img {
   width: 16px;
   height: 16px;
+}
+
+:global([data-theme="dark"]) .favicon {
+  background: var(--outline-variant);
 }
