@@ -69,6 +69,7 @@ from fred_sdk.contracts.capability.manifest import (
     REASONING_EFFORT_LEVELS,
     ReasoningEffortLevel,
 )
+from fred_sdk.contracts.execution import is_managed_fork_session_id
 from fred_sdk.contracts.models import TeamScopePolicy
 from fred_sdk.contracts.prompt_utils import find_reserved_prompt_tag
 from pydantic import ValidationError
@@ -176,8 +177,6 @@ from control_plane_backend.scheduler.policies.policy_models import (
 from control_plane_backend.scheduler.policies.retention_resolver import (
     resolve_team_retention_view,
 )
-from fred_sdk.contracts.execution import is_managed_fork_session_id
-
 from control_plane_backend.sessions.attachment_store import SessionAttachmentRecord
 from control_plane_backend.sessions.erasure_tasks import (
     find_active_erasure_task_id,

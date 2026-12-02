@@ -15,14 +15,6 @@ from uuid import uuid4
 import httpx
 import pytest
 import pytest_asyncio
-from fastapi import HTTPException
-from fred_core.common import TeamId
-from fred_core.history.managed_session_erasure import SESSION_ERASURE_HEADER
-from fred_core.sql import make_session_factory
-from sqlalchemy import Table, delete, update
-from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
-from sqlalchemy.schema import CreateSchema, DropSchema
-
 from control_plane_backend.agent_instances.store import AgentInstanceStore
 from control_plane_backend.config.models import RuntimeCatalogSourceConfig
 from control_plane_backend.models.agent_instance_models import AgentInstanceRow
@@ -31,8 +23,8 @@ from control_plane_backend.models.session_metadata_models import (
     SessionContextPromptRow,
     SessionMetadataRow,
 )
-from control_plane_backend.product.dependencies import ProductServiceDependencies
 from control_plane_backend.product import service as product_service
+from control_plane_backend.product.dependencies import ProductServiceDependencies
 from control_plane_backend.product.schemas import CreateConversationForkRequest
 from control_plane_backend.product.service import (
     ExecutionPreparationError,
@@ -40,6 +32,7 @@ from control_plane_backend.product.service import (
     list_sessions,
 )
 from control_plane_backend.product.session_details import get_session
+from control_plane_backend.sessions.erasure_service import ConversationErasureService
 from control_plane_backend.sessions.fork_preparation import (
     ForkReceipt,
     _claim_fork,
@@ -49,11 +42,17 @@ from control_plane_backend.sessions.fork_preparation import (
     reserve_conversation_fork,
     retry_conversation_fork,
 )
-from control_plane_backend.sessions.erasure_service import ConversationErasureService
 from control_plane_backend.sessions.store import (
     SessionMetadataRecord,
     SessionMetadataStore,
 )
+from fastapi import HTTPException
+from fred_core.common import TeamId
+from fred_core.history.managed_session_erasure import SESSION_ERASURE_HEADER
+from fred_core.sql import make_session_factory
+from sqlalchemy import Table, delete, update
+from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
+from sqlalchemy.schema import CreateSchema, DropSchema
 
 TEAM = TeamId("team")
 OWNER = "person"
