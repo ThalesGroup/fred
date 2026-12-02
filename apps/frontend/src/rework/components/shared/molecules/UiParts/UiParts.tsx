@@ -71,7 +71,11 @@ export function UiParts({ parts }: UiPartsProps) {
                 </span>
               ))}
             </span>
-            {extraSources > 0 && <span aria-hidden="true">+{extraSources}</span>}
+            {extraSources > 0 && (
+              <span className={styles.citationOverflow} aria-hidden="true">
+                +{extraSources}
+              </span>
+            )}
             <span className={styles.citationShow}>{t("chatbot.uiParts.showSources")}</span>
             <span className={styles.citationHide}>{t("chatbot.uiParts.hideSources")}</span>
             <span className={styles.citationCount}>{t("rework.chatTrace.sources", { count: citations.length })}</span>

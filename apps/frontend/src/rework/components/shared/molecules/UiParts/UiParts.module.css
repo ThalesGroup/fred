@@ -28,7 +28,7 @@
 .citationSummary {
   display: flex;
   align-items: center;
-  gap: var(--spacing-2xs);
+  gap: var(--spacing-xs);
   cursor: pointer;
   border: 0;
   border-radius: var(--radius-m);
@@ -36,13 +36,20 @@
   padding: var(--spacing-2xs) var(--spacing-xs);
   width: fit-content;
   max-width: 100%;
+  min-height: 36px;
   color: var(--on-surface);
-  font: var(--font-label-medium);
+  font: var(--font-body-medium-emphasized);
   list-style: none;
 }
 
 .citationSummary::-webkit-details-marker {
   display: none;
+}
+
+.citationOverflow {
+  margin-inline-end: var(--spacing-2xs);
+  color: var(--on-surface-retreat);
+  font: var(--font-label-medium);
 }
 
 .citationHide,
@@ -65,6 +72,11 @@
 
 .citationSummary:hover {
   background: var(--state-on-surface-hover);
+}
+
+.citationSummary:hover :is(.citationShow, .citationHide) {
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
 }
 
 .citationSummary:focus-visible {
