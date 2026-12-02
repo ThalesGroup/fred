@@ -11,12 +11,13 @@ import os
 from collections.abc import AsyncGenerator, AsyncIterator, Mapping
 from pathlib import Path
 from types import SimpleNamespace
-from typing import cast
+from typing import TypedDict, cast
 from uuid import uuid4
 
 import pytest
 import pytest_asyncio
 from fred_core.history.history_models import SessionHistoryRow
+from fred_core.history.history_schema import make_assistant_final, make_user_text
 from fred_core.history.postgres_history_store import (
     PostgresHistoryStore,
     create_history_schema,
@@ -25,6 +26,10 @@ from fred_runtime.app import agent_app
 from fred_runtime.app.context import PodApplicationContext
 from fred_runtime.graph.graph_runtime import GraphRuntime
 from fred_runtime.runtime_support.checkpoints import graph_thread_id
+from fred_runtime.runtime_support.conversation_fork import (
+    ConversationForkUnavailable,
+    copy_managed_runtime_fork,
+)
 from fred_runtime.runtime_support.sql_checkpointer import FredSqlCheckpointer
 from fred_runtime.skills.catalog import PlatformSkills
 from fred_sdk.contracts.context import BoundRuntimeContext
@@ -35,8 +40,9 @@ from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.base import empty_checkpoint
 from pydantic import BaseModel
-from sqlalchemy import func, insert, literal, select, tuple_
+from sqlalchemy import insert, literal, select, tuple_
 from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy.schema import CreateSchema, DropSchema
 from sqlalchemy.sql import ColumnElement
 from sqlalchemy.sql.dml import Insert
 from sqlalchemy.sql.schema import Table
@@ -46,6 +52,12 @@ from test_platform_skills import Model, binding, call, compiled
 
 class _ForkGraphState(_State):
     incoming: str = ""
+
+
+class _ForkOwner(TypedDict):
+    user_id: str
+    team_id: str
+    agent_instance_id: str
 
 
 class _ForkGraphAgent(_GraphAgent):
@@ -166,22 +178,31 @@ async def savers(
             pytest.skip("FRED_TEST_POSTGRES_URL is required")
     else:
         url = f"sqlite+aiosqlite:///{tmp_path / 'runtime.sqlite'}"
-    a = create_async_engine(url)
-    b = create_async_engine(url)
-    prefix = f"fork_probe_{uuid4().hex[:8]}_"
+    scratch = f"fork_probe_{uuid4().hex[:12]}"
+    admin = create_async_engine(url) if request.param == "postgres" else None
+    if admin is not None:
+        async with admin.begin() as conn:
+            await conn.execute(CreateSchema(scratch))
+    connect_args = {"server_settings": {"search_path": scratch}} if admin else {}
+    a = create_async_engine(url, connect_args=connect_args)
+    b = create_async_engine(url, connect_args=connect_args)
+    prefix = "probe_"
     writer = FredSqlCheckpointer(a, prefix=prefix)
     reader = FredSqlCheckpointer(b, prefix=prefix)
     try:
+        await create_history_schema(a)
         await writer._ensure_tables()
         await reader._ensure_tables()
         yield writer, reader
     finally:
-        try:
-            async with a.begin() as conn:
-                await conn.run_sync(writer._metadata.drop_all)
-        finally:
-            await a.dispose()
-            await b.dispose()
+        await a.dispose()
+        await b.dispose()
+        if admin is not None:
+            try:
+                async with admin.begin() as conn:
+                    await conn.execute(DropSchema(scratch, cascade=True))
+            finally:
+                await admin.dispose()
 
 
 @pytest.mark.asyncio
@@ -190,7 +211,13 @@ async def test_resume_earlier_reply_after_source_erasure(
     savers: tuple[FredSqlCheckpointer, FredSqlCheckpointer], tmp_path: Path, deep: bool
 ) -> None:
     writer, reader = savers
-    source = "source"
+    source, target = f"source-{uuid4().hex}", f"branch-{uuid4().hex}"
+    history = PostgresHistoryStore(writer.store.engine)
+    owner: _ForkOwner = {
+        "user_id": "owner",
+        "team_id": "team",
+        "agent_instance_id": "agent",
+    }
     model = Model(
         script=(
             [
@@ -204,10 +231,20 @@ async def test_resume_earlier_reply_after_source_erasure(
             if deep
             else []
         )
-        + [
-            AIMessage(content="clean answer"),
-            AIMessage(content="later answer"),
-        ]
+        + [AIMessage(content="clean answer")]
+        + (
+            [
+                call(
+                    "task",
+                    {"description": "help later", "subagent_type": "general-purpose"},
+                    "delegate-later",
+                ),
+                AIMessage(content="later child result"),
+            ]
+            if deep
+            else []
+        )
+        + [AIMessage(content="later answer")]
     )
     skills = PlatformSkills.from_directory(str(tmp_path))
     graph = compiled(model, skills, binding(), deep, checkpointer=writer)
@@ -216,35 +253,93 @@ async def test_resume_earlier_reply_after_source_erasure(
     )
     expected = [(m.type, m.content) for m in result["messages"]]
     assert expected[-1] == ("ai", "clean answer")
+    child_names: set[str] = set()
     if deep:
         assert any(
             isinstance(m, ToolMessage) and "child result" in str(m.content)
             for m in result["messages"]
         )
-        c = writer.checkpoints_table
+        c = writer.checkpoints_table.c
         async with writer.store.begin() as conn:
-            assert await conn.scalar(
-                select(func.count())
-                .select_from(c)
-                .where(c.c.thread_id == source, c.c.checkpoint_ns != "")
+            child_names = set(
+                await conn.scalars(
+                    select(c.checkpoint_ns).where(
+                        c.thread_id == source, c.checkpoint_ns != ""
+                    )
+                )
             )
+            assert child_names
     saved = await graph.aget_state(_config(source))
     assert not saved.next
     head = saved.config["configurable"]["checkpoint_id"]
+    await history.save_managed_turn(
+        session_id=source,
+        **owner,
+        fork_checkpoint_id=head,
+        fork_settings={"chat_profile_id": "old-profile"},
+        messages=[
+            make_user_text(source, "selected", 0, "clean question"),
+            make_assistant_final(source, "selected", 1, "clean answer"),
+        ],
+    )
     result = await graph.ainvoke(
         {"messages": [HumanMessage(content="polluted question")]},
         config=_config(source),
     )
-    assert [m.content for m in result["messages"]][-2:] == [
-        "polluted question",
-        "later answer",
-    ]
-
-    target = "branch"
-    assert await _copy_root_checkpoint(reader, source, target, head, ancestors=deep) > 0
-    assert (
-        await _copy_root_checkpoint(reader, source, target, head, ancestors=deep) == 0
+    assert result["messages"][-1].content == "later answer"
+    await history.save_managed_turn(
+        session_id=source,
+        **owner,
+        messages=[make_user_text(source, "later", 2, "polluted question")],
     )
+    await history.submit_steered_message(
+        session_id=source, **owner, message_id="queued", content="queued question"
+    )
+    await copy_managed_runtime_fork(
+        reader,
+        source=source,
+        target=target,
+        exchange_id="selected",
+        graph=False,
+        **owner,
+    )
+    await copy_managed_runtime_fork(
+        writer,
+        source=source,
+        target=target,
+        exchange_id="selected",
+        graph=False,
+        **owner,
+    )
+    with pytest.raises(ConversationForkUnavailable, match="reply_unavailable"):
+        await copy_managed_runtime_fork(
+            reader,
+            source=source,
+            target=target,
+            exchange_id="later",
+            graph=False,
+            **owner,
+        )
+    assert [message.rank for message in await history.get(target, "owner")] == [0, 1]
+    async with reader.store.begin() as conn:
+        h = SessionHistoryRow.__table__.c
+        assert await conn.scalar(
+            select(h.fork_settings_json).where(h.session_id == target, h.rank == 1)
+        ) == {"chat_profile_id": "old-profile"}
+        c = reader.checkpoints_table.c
+        assert (
+            set(
+                await conn.scalars(
+                    select(c.checkpoint_ns).where(
+                        c.thread_id == target, c.checkpoint_ns != ""
+                    )
+                )
+            )
+            == child_names
+        )
+    assert await reader.session_thread_owners(target, derived_prefix=f"{target}:") == {
+        target: "owner"
+    }
     if deep:
         assert (
             await _copy_root_checkpoint(
@@ -252,7 +347,9 @@ async def test_resume_earlier_reply_after_source_erasure(
             )
             == 1
         )
+    await history.fence_managed_session_erasure(source)
     assert await writer.adelete_thread(source) > 0
+    assert await history.delete_session(source) == 4
     assert await reader.aget_tuple(_config(source)) is None
 
     target_model = Model(script=[AIMessage(content="branch answer")])
@@ -272,18 +369,38 @@ async def test_resume_earlier_reply_after_source_erasure(
         ("human", "branch question"),
         ("ai", "branch answer"),
     ]
+    with pytest.raises(ConversationForkUnavailable, match="source_erased"):
+        await copy_managed_runtime_fork(
+            reader,
+            source=source,
+            target=target,
+            exchange_id="selected",
+            graph=False,
+            **owner,
+        )
     if deep:
         branch_head = await reader.aget_tuple(_config(target))
         assert branch_head is not None
-        assert await _copy_root_checkpoint(
+        again = f"branch-{uuid4().hex}"
+        await history.save_managed_turn(
+            session_id=target,
+            **owner,
+            fork_checkpoint_id=branch_head.checkpoint["id"],
+            messages=[
+                make_user_text(target, "second", 2, "branch question"),
+                make_assistant_final(target, "second", 3, "branch answer"),
+            ],
+        )
+        await copy_managed_runtime_fork(
             writer,
-            target,
-            "second-branch",
-            branch_head.checkpoint["id"],
-            ancestors=True,
+            source=target,
+            target=again,
+            exchange_id="second",
+            graph=False,
+            **owner,
         )
         assert await reader.adelete_thread(target) > 0
-        next_branch = await graph.aget_state(_config("second-branch"))
+        next_branch = await graph.aget_state(_config(again))
         assert [(m.type, m.content) for m in next_branch.values["messages"]] == [
             (m.type, m.content) for m in result["messages"]
         ]
@@ -320,21 +437,45 @@ async def test_graph_fork_isolates_agent_scoped_carry_state(
     savers: tuple[FredSqlCheckpointer, FredSqlCheckpointer],
 ) -> None:
     writer, reader = savers
-    source = graph_thread_id("graph", "instance")
-    target = graph_thread_id("graph-branch", "instance")
-    assert await _run_graph(writer, "graph", "clean") == "clean"
-    saved = await writer.aget_tuple(_config(source))
+    source, target = f"graph-{uuid4().hex}", f"graph-branch-{uuid4().hex}"
+    thread_id = graph_thread_id(source, "instance")
+    history = PostgresHistoryStore(writer.store.engine)
+    assert await _run_graph(writer, source, "clean") == "clean"
+    saved = await writer.aget_tuple(_config(thread_id))
     assert saved is not None
-    assert await _run_graph(writer, "graph", "polluted") == "polluted"
-    assert (
-        await _copy_root_checkpoint(
-            reader, source, target, saved.checkpoint["id"], ancestors=False
-        )
-        == 1
+    await history.save_managed_turn(
+        session_id=source,
+        user_id="owner",
+        team_id="team",
+        agent_instance_id="instance",
+        fork_checkpoint_id=saved.checkpoint["id"],
+        messages=[make_assistant_final(source, "selected", 0, "clean")],
     )
-    assert await writer.adelete_thread(source) > 0
-    assert await reader.aget_tuple(_config(source)) is None
-    assert await _run_graph(reader, "graph-branch", "read") == "clean"
+    assert await _run_graph(writer, source, "polluted") == "polluted"
+    with pytest.raises(ConversationForkUnavailable, match="reply_unavailable"):
+        await copy_managed_runtime_fork(
+            reader,
+            source=source,
+            target=target,
+            exchange_id="selected",
+            graph=True,
+            user_id="other",
+            team_id="team",
+            agent_instance_id="instance",
+        )
+    await copy_managed_runtime_fork(
+        reader,
+        source=source,
+        target=target,
+        exchange_id="selected",
+        graph=True,
+        user_id="owner",
+        team_id="team",
+        agent_instance_id="instance",
+    )
+    assert await writer.adelete_thread(thread_id) > 0
+    assert await reader.aget_tuple(_config(thread_id)) is None
+    assert await _run_graph(reader, target, "read") == "clean"
 
 
 @pytest.mark.asyncio
@@ -392,7 +533,12 @@ async def test_managed_stream_records_only_its_completed_checkpoint(
             agent_app._AgentExecuteRequest(
                 agent_instance_id="agent",
                 message="Question",
-                context={"session_id": "session", "user_id": "owner"},
+                context={
+                    "session_id": "session",
+                    "user_id": "owner",
+                    "chat_profile_id": "profile",
+                    "access_token": "synthetic-token",
+                },
             ),
             container=cast(
                 PodApplicationContext, SimpleNamespace(conversation_trace_client=None)
@@ -415,13 +561,18 @@ async def test_managed_stream_records_only_its_completed_checkpoint(
                     select(
                         SessionHistoryRow.exchange_id,
                         SessionHistoryRow.fork_checkpoint_id,
+                        SessionHistoryRow.fork_settings_json,
                     ).where(
                         SessionHistoryRow.role == "assistant",
                         SessionHistoryRow.channel == "final",
                     )
                 )
             ).one()
-        assert saved == ("exchange", final["id"] if outcome == "completed" else None)
+        assert saved == (
+            "exchange",
+            final["id"] if outcome == "completed" else None,
+            {"chat_profile_id": "profile"} if outcome == "completed" else None,
+        )
         if outcome == "graph_failed":
             assert (
                 await writer.aget_tuple(_config(graph_thread_id("session", "agent")))

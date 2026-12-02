@@ -1,0 +1,348 @@
+# Copyright Thales 2026
+# SPDX-License-Identifier: Apache-2.0
+
+"""Copy the runtime-owned parts of an authorized managed conversation fork."""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Iterator, Sequence
+from itertools import batched
+from typing import TypeVar, cast
+
+from fred_core.history.history_models import SessionHistoryRow
+from fred_core.history.managed_session_erasure import open_managed_session_write_fence
+from fred_core.sql.async_session import make_session_factory
+from sqlalchemy import (
+    LargeBinary,
+    Text,
+    case,
+    func,
+    insert,
+    literal,
+    select,
+    text,
+    tuple_,
+)
+from sqlalchemy.ext.asyncio import AsyncConnection
+from sqlalchemy.sql import ColumnElement
+from sqlalchemy.sql.dml import Insert
+from sqlalchemy.sql.schema import Table
+
+from fred_runtime.runtime_support.checkpoints import (
+    graph_thread_id,
+    graph_thread_prefix,
+)
+from fred_runtime.runtime_support.sql_checkpointer import FredSqlCheckpointer
+
+_MAX_CHECKPOINTS = 2_000
+_MAX_HISTORY_ROWS = 10_000
+_MAX_COPY_BYTES = 128 * 1024 * 1024
+_COPY_TIMEOUT_SECONDS = 15
+_BATCH = 100
+
+T = TypeVar("T")
+
+
+class ConversationForkUnavailable(ValueError):
+    pass
+
+
+def _batches(items: Sequence[T]) -> Iterator[tuple[T, ...]]:
+    return batched(items, _BATCH)
+
+
+def _copy_rows(
+    table: Table,
+    key: str,
+    target: str,
+    predicate: ColumnElement[bool],
+    **overrides: ColumnElement,
+) -> Insert:
+    values = overrides | {key: literal(target)}
+    return insert(table).from_select(
+        [column.name for column in table.c],
+        select(*(values.get(column.name, column) for column in table.c)).where(
+            predicate
+        ),
+    )
+
+
+async def copy_managed_runtime_fork(
+    checkpointer: FredSqlCheckpointer,
+    *,
+    source: str,
+    target: str,
+    exchange_id: str,
+    user_id: str,
+    team_id: str,
+    agent_instance_id: str,
+    graph: bool,
+) -> None:
+    """Prepare a reserved target after product authorization and resource pinning."""
+    if source == target:
+        raise ConversationForkUnavailable("source_equals_target")
+    graph_thread_prefix(source)
+    target_prefix = graph_thread_prefix(target)
+    source_thread = graph_thread_id(source, agent_instance_id) if graph else source
+    target_thread = graph_thread_id(target, agent_instance_id) if graph else target
+
+    await checkpointer._ensure_tables()
+    sessions = make_session_factory(checkpointer.store.engine)
+    history = cast(Table, SessionHistoryRow.__table__)
+    h = history.c
+    c = checkpointer.checkpoints_table.c
+    async with asyncio.timeout(_COPY_TIMEOUT_SECONDS), sessions.begin() as session:
+        postgres = checkpointer.store.engine.dialect.name == "postgresql"
+        conn = await session.connection(
+            execution_options={"isolation_level": "REPEATABLE READ"}
+            if postgres
+            else None
+        )
+        if postgres:
+            locked = await conn.scalar(
+                text("SELECT pg_try_advisory_xact_lock(hashtext(:session_id))"),
+                {"session_id": target},
+            )
+            if not locked:
+                raise ConversationForkUnavailable("target_busy")
+        if not await open_managed_session_write_fence(session, source):
+            raise ConversationForkUnavailable("source_erased")
+        if not await open_managed_session_write_fence(session, target):
+            raise ConversationForkUnavailable("target_erased")
+
+        source_history = (
+            (h.session_id == source)
+            & (h.user_id == user_id)
+            & (h.team_id == team_id)
+            & (h.agent_instance_id == agent_instance_id)
+        )
+        final = (
+            (h.exchange_id == exchange_id)
+            & (h.role == "assistant")
+            & (h.channel == "final")
+            & (h.rank >= 0)
+        )
+        anchors = (
+            await conn.execute(
+                select(h.rank, h.fork_checkpoint_id)
+                .where(source_history, final)
+                .limit(2)
+                .with_for_update(read=True, nowait=True)
+            )
+        ).all()
+        if len(anchors) != 1 or anchors[0].fork_checkpoint_id is None:
+            raise ConversationForkUnavailable("reply_unavailable")
+        rank, checkpoint_id = anchors[0]
+        occupied = await conn.scalar(
+            select(h.rank).where(h.session_id == target).limit(1)
+        )
+        if occupied is not None:
+            previous = await conn.scalar(
+                select(h.fork_checkpoint_id).where(
+                    h.session_id == target,
+                    h.user_id == user_id,
+                    h.team_id == team_id,
+                    h.agent_instance_id == agent_instance_id,
+                    h.rank == rank,
+                    final,
+                )
+            )
+            if (
+                previous == checkpoint_id
+                and await conn.scalar(
+                    select(c.checkpoint_id).where(
+                        c.thread_id == target_thread,
+                        c.checkpoint_ns == "",
+                        c.checkpoint_id == checkpoint_id,
+                    )
+                )
+                is not None
+            ):
+                return
+            raise ConversationForkUnavailable("target_already_exists")
+        if (
+            await conn.scalar(
+                select(c.thread_id)
+                .where(checkpointer.session_threads(c.thread_id, target, target_prefix))
+                .limit(1)
+            )
+            is not None
+        ):
+            raise ConversationForkUnavailable("target_already_exists")
+
+        prefix = (
+            source_history
+            & h.rank.between(0, rank)
+            & h.delivery_state.is_distinct_from("pending")
+        )
+        parts, metadata = h.parts_json.cast(Text), h.metadata_json.cast(Text)
+
+        def json_bytes(value: ColumnElement) -> ColumnElement[int]:
+            length = (
+                func.length(value.cast(LargeBinary))
+                if conn.dialect.name == "sqlite"
+                else func.octet_length(value)
+            )
+            return func.coalesce(length, 0)
+
+        candidate_sizes = (
+            select((json_bytes(parts) + json_bytes(metadata)).label("size"))
+            .where(prefix)
+            .limit(_MAX_HISTORY_ROWS + 1)
+            .subquery()
+        )
+        count, history_bytes = (
+            await conn.execute(
+                select(func.count(), func.coalesce(func.sum(candidate_sizes.c.size), 0))
+            )
+        ).one()
+        if count > _MAX_HISTORY_ROWS or history_bytes > _MAX_COPY_BYTES:
+            raise ConversationForkUnavailable("history_copy_limit")
+        roots = await _copy_checkpoints(
+            conn, checkpointer, source_thread, target_thread, checkpoint_id
+        )
+        retained = h.fork_checkpoint_id.in_(roots)
+        await conn.execute(
+            _copy_rows(
+                history,
+                "session_id",
+                target,
+                prefix,
+                fork_checkpoint_id=case((retained, h.fork_checkpoint_id)),
+                fork_settings_json=case((retained, h.fork_settings_json)),
+            )
+        )
+        await checkpointer._upsert_owner(
+            conn,
+            thread_id=target_thread,
+            user_id=user_id,
+            team_id=team_id,
+            last_activity_at=func.now(),
+        )
+
+
+async def _copy_checkpoints(
+    conn: AsyncConnection,
+    cp: FredSqlCheckpointer,
+    source: str,
+    target: str,
+    head: str,
+) -> list[str]:
+    ct, bt, wt = cp.checkpoints_table, cp.blobs_table, cp.writes_table
+    c, b, w = ct.c, bt.c, wt.c
+    roots = (
+        select(c.checkpoint_id, c.parent_checkpoint_id, literal(1).label("depth"))
+        .where(
+            c.thread_id == source,
+            c.checkpoint_ns == "",
+            c.checkpoint_id == head,
+        )
+        .cte(recursive=True)
+    )
+    roots = roots.union_all(
+        select(c.checkpoint_id, c.parent_checkpoint_id, roots.c.depth + 1).where(
+            c.thread_id == source,
+            c.checkpoint_ns == "",
+            c.checkpoint_id == roots.c.parent_checkpoint_id,
+            roots.c.depth < _MAX_CHECKPOINTS,
+        )
+    )
+    root_rows = (await conn.execute(select(roots).order_by(roots.c.depth))).all()
+    if not root_rows or root_rows[-1].parent_checkpoint_id is not None:
+        raise ConversationForkUnavailable("checkpoint_chain_missing_or_too_large")
+    root_ids = [str(row.checkpoint_id) for row in root_rows]
+    keys = [("", checkpoint_id) for checkpoint_id in root_ids]
+    children = (
+        await conn.execute(
+            select(c.checkpoint_ns, c.checkpoint_id, c.parent_checkpoint_id)
+            .where(
+                c.thread_id == source,
+                c.checkpoint_ns != "",
+                c.metadata_json["parents"][""]
+                .as_string()
+                .in_(select(roots.c.checkpoint_id).where(roots.c.depth > 1)),
+            )
+            .limit(_MAX_CHECKPOINTS - len(keys) + 1)
+        )
+    ).all()
+    keys.extend((row.checkpoint_ns, row.checkpoint_id) for row in children)
+    if len(keys) > _MAX_CHECKPOINTS:
+        raise ConversationForkUnavailable("checkpoint_copy_limit")
+    child_keys = {(row.checkpoint_ns, row.checkpoint_id) for row in children}
+    if any(
+        row.parent_checkpoint_id is not None
+        and (row.checkpoint_ns, row.parent_checkpoint_id) not in child_keys
+        for row in children
+    ):
+        raise ConversationForkUnavailable("child_checkpoint_chain_missing")
+
+    versions: set[tuple[str, str, str]] = set()
+    remaining = _MAX_COPY_BYTES
+    for batch in _batches(keys):
+        where = (c.thread_id == source) & tuple_(c.checkpoint_ns, c.checkpoint_id).in_(
+            batch
+        )
+        remaining -= (
+            await conn.scalar(
+                select(
+                    func.coalesce(func.sum(func.length(c.checkpoint_blob)), 0)
+                ).where(where)
+            )
+            or 0
+        )
+        if remaining < 0:
+            raise ConversationForkUnavailable("checkpoint_copy_limit")
+        rows = (
+            await conn.execute(
+                select(c.checkpoint_ns, c.checkpoint_type, c.checkpoint_blob)
+                .where(where)
+                .with_for_update(read=True, nowait=True)
+            )
+        ).all()
+        if len(rows) != len(batch):
+            raise ConversationForkUnavailable("checkpoint_disappeared")
+        for row in rows:
+            checkpoint = cp.serde.loads_typed(
+                (row.checkpoint_type, row.checkpoint_blob)
+            )
+            versions.update(
+                (row.checkpoint_ns, str(ch), str(v))
+                for ch, v in checkpoint["channel_versions"].items()
+            )
+        await conn.execute(_copy_rows(ct, "thread_id", target, where))
+        # A later turn can append writes to the selected root after its final reply.
+        where_writes = (
+            (w.thread_id == source)
+            & tuple_(w.checkpoint_ns, w.checkpoint_id).in_(batch)
+            & ~((w.checkpoint_ns == "") & (w.checkpoint_id == head))
+        )
+        remaining -= (
+            await conn.scalar(
+                select(func.coalesce(func.sum(func.length(w.value_blob)), 0)).where(
+                    where_writes
+                )
+            )
+            or 0
+        )
+        if remaining < 0:
+            raise ConversationForkUnavailable("checkpoint_copy_limit")
+        await conn.execute(_copy_rows(wt, "thread_id", target, where_writes))
+    for batch in _batches(sorted(versions)):
+        where_blobs = (b.thread_id == source) & tuple_(
+            b.checkpoint_ns, b.channel, b.version
+        ).in_(batch)
+        count, size = (
+            await conn.execute(
+                select(
+                    func.count(), func.coalesce(func.sum(func.length(b.value_blob)), 0)
+                ).where(where_blobs)
+            )
+        ).one()
+        if count != len(batch):
+            raise ConversationForkUnavailable("checkpoint_blob_missing")
+        remaining -= size
+        if remaining < 0:
+            raise ConversationForkUnavailable("checkpoint_copy_limit")
+        await conn.execute(_copy_rows(bt, "thread_id", target, where_blobs))
+    return root_ids
