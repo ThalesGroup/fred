@@ -26,7 +26,11 @@ let completed: Record<string, number> = {};
 let personal = { features: new Set<string>(), loaded: true };
 
 vi.mock("react-i18next", () => ({
-  useTranslation: () => ({ t: (key: string) => key, i18n: { language: "en" } }),
+  useTranslation: () => ({
+    t: (key: string, values?: { site?: string }) =>
+      key === "rework.onboarding.dialog.title" ? `Explore ${values?.site}` : key,
+    i18n: { language: "en" },
+  }),
 }));
 vi.mock("../../../app/userPreferences", () => ({
   useCurrentUserPreference: () => completed,
@@ -44,8 +48,8 @@ vi.mock("./tours", async (importOriginal) => {
   return { ...actual, DISCOVER_TOURS: [...actual.DISCOVER_TOURS, newTour] };
 });
 vi.mock("@shared/molecules/Dialog/Dialog", () => ({
-  Dialog: ({ children, footerStart }: { children: ReactNode; footerStart?: ReactNode }) => (
-    <div role="dialog">
+  Dialog: ({ children, footerStart, title }: { children: ReactNode; footerStart?: ReactNode; title: string }) => (
+    <div role="dialog" aria-label={title}>
       {children}
       {footerStart}
     </div>
@@ -77,7 +81,7 @@ function render() {
     root.render(
       <>
         <StateProbe />
-        <TutorialDialog />
+        <TutorialDialog site="Acme" />
       </>,
     ),
   );
@@ -117,6 +121,7 @@ describe("TutorialDialog", () => {
     act(() => openTutorialDialog("starter"));
     render();
 
+    expect(container.querySelector('[role="dialog"]')?.getAttribute("aria-label")).toBe("Explore Acme");
     expect(container.querySelectorAll("li")).toHaveLength(2);
     expect(row("rework.onboarding.welcome.label").dataset.done).toBe("true");
     expect(row("rework.onboarding.chat.label").dataset.done).toBeUndefined();
