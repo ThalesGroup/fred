@@ -7788,3 +7788,11 @@ Managed fork targets use a server-assigned UUIDv5 prefixed with `fork-`.
 Native and OpenAI-compatible direct template execution share a resolver
 that refuses those targets. Managed execution looks up readiness and
 ownership through its existing Control Plane binding call.
+
+Fork turns bind Knowledge Flow text reads, summaries and extraction to the
+current attachment session through `X-Fred-Session-Id`. Corpus reads still
+use document permissions. The session fallback can reconstruct text only
+from chunks owned by the caller in that session. ReAct and Deep prompts ask
+the user to reattach a source file when the copied excerpts are insufficient.
+Upgrade all Knowledge Flow pods to accept the attachment session header
+before exposing the fork action in the chat.

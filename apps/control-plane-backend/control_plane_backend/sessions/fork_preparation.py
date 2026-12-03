@@ -57,6 +57,7 @@ _COMPOSER_KEYS = frozenset(
         "search_policy",
         "search_rag_scope",
         "selected_document_libraries_ids",
+        "selected_document_uids",
     }
 )
 _TERMINAL_ERRORS = {
@@ -351,7 +352,7 @@ async def finish_fork(
         if receipt is not None:
             state.status = "ready"
             state.final_rank = receipt.final_rank
-            # Explicit document IDs can belong to omitted conversation files.
+            # The chat revalidates stored retrieval selections in the current team corpus.
             state.composer_settings = {
                 name: value
                 for name, value in (receipt.composer_settings or {}).items()

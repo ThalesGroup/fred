@@ -204,6 +204,14 @@ def test_get_own_session_document_text_ignores_another_users_chunks():
     assert store.get_own_session_document_text("att-1", "alice") == ""
 
 
+def test_scoped_text_read_refuses_same_owner_attachment_from_parent_conversation():
+    chunk = _session_chunk("Source file", user_id="alice", page=1)
+    chunk["metadata"]["session_id"] = "parent"
+    store = _FakeChunkStore([chunk])
+    assert store.get_own_session_document_text("att-1", "alice", session_id="branch") == ""
+    assert store.get_own_session_document_text("att-1", "alice", session_id="parent") == "Source file"
+
+
 def test_get_own_session_document_text_never_reconstructs_corpus_chunks():
     """A corpus document the caller was DENIED may still carry chunks stamped
     with their user_id. Reconstructing those would turn the fallback into a

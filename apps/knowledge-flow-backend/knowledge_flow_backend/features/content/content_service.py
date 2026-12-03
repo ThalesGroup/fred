@@ -278,10 +278,10 @@ class ContentService:
         context = ApplicationContext.get_instance()
         return context.get_create_vector_store(context.get_embedder())
 
-    def _session_attachment_text(self, user: KeycloakUser, document_uid: str) -> str:
-        return self._get_vector_store().get_own_session_document_text(document_uid, user.uid)
+    def _session_attachment_text(self, user: KeycloakUser, document_uid: str, session_id: str | None) -> str:
+        return self._get_vector_store().get_own_session_document_text(document_uid, user.uid, session_id=session_id)
 
-    async def get_markdown_preview(self, user: KeycloakUser, document_uid: str) -> str:
+    async def get_markdown_preview(self, user: KeycloakUser, document_uid: str, *, session_id: str | None = None) -> str:
         """
         Return a markdown preview of the document.
         For CSV files, returns the first 200 rows as a markdown table.
@@ -312,7 +312,7 @@ class ContentService:
             # caller's OWN session chunks, so a denied corpus document is never
             # readable back through its vectors - empty re-raises the denial.
             try:
-                text = await asyncio.to_thread(self._session_attachment_text, user, document_uid)
+                text = await asyncio.to_thread(self._session_attachment_text, user, document_uid, session_id)
             except Exception:
                 # An unreachable or misconfigured vector store must not rewrite
                 # the caller's 403/404 into some unrelated status.
