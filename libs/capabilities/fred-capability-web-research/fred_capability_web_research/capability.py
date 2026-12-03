@@ -67,7 +67,7 @@ def _port(port: WebResearchPort | None) -> WebResearchPort:
 class WebResearchCapability(AgentCapability[EmptyModel, EmptyModel, EmptyModel]):
     manifest = CapabilityManifest(
         id="web_research",
-        version="0.1.0",
+        version="0.1.1",
         name="capability.web_research.name",
         description="capability.web_research.description",
         icon="travel_explore",

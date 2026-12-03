@@ -102,7 +102,7 @@ class WordTemplateCapability(
 
     manifest = CapabilityManifest(
         id=WORD_TEMPLATE_CAPABILITY_ID,
-        version="0.1.1",
+        version="0.1.2",
         name="capability.word_template.name",
         description="capability.word_template.description",
         icon="description",

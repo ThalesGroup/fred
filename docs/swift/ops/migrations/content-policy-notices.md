@@ -4,6 +4,7 @@ title: "Surface provider content decisions in managed chat"
 impact: minor
 configuration: none
 configuration_reason: "Structured provider decisions use the existing runtime and provider configuration."
+after: [guided-tutorial, web-research-platform-settings]
 ---
 
 ## Applicability
@@ -14,11 +15,11 @@ are upgraded.
 
 ## Upgrade
 
-Apply both Alembic heads using the ordinary service migration commands before
-starting the upgraded services. Fred Runtime revision `2ca6e751bfd3` adds the
-policy marker to `session_trace_incidents`. Control Plane revision
-`c76e4921bd5a` adds the marker to its conversation trace turns and incidents.
-Each service owns its own migration history. Existing rows need no backfill.
+Run the ordinary Control Plane and Fred Runtime migration jobs before starting
+the upgraded services. Fred Runtime revision `2ca6e751bfd3` adds the policy
+marker to `session_trace_incidents`. Control Plane revision `c76e4921bd5a` adds
+the marker to its conversation trace turns and incidents. The jobs apply these
+revisions during the same upgrade as guided tutorial and web research settings.
 
 The Runtime migration follows web research settings revision `55f2646c3d14`.
 The Control Plane migration follows guided tutorial revision `82c4f6b197de`.

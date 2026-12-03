@@ -882,7 +882,7 @@ dev = [
 
 [[package]]
 name = "fred-capability-document-access"
-version = "4.5.5"
+version = "4.5.6"
 source = { editable = "../../libs/capabilities/fred-capability-document-access" }
 dependencies = [
     { name = "fred-core" },
@@ -923,7 +923,7 @@ dev = [
 
 [[package]]
 name = "fred-capability-documents"
-version = "4.5.5"
+version = "4.5.6"
 source = { editable = "../../libs/capabilities/fred-capability-documents" }
 dependencies = [
     { name = "fred-core" },
@@ -1119,7 +1119,7 @@ dev = [
 
 [[package]]
 name = "fred-capability-spreadsheet"
-version = "4.5.2"
+version = "4.5.3"
 source = { editable = "../../libs/capabilities/fred-capability-spreadsheet" }
 dependencies = [
     { name = "fred-core" },
@@ -1210,7 +1210,7 @@ dev = [
 
 [[package]]
 name = "fred-capability-web-research"
-version = "4.5.1"
+version = "4.5.2"
 source = { editable = "../../libs/capabilities/fred-capability-web-research" }
 dependencies = [
     { name = "fastapi" },
@@ -1239,7 +1239,7 @@ provides-extras = ["dev"]
 
 [[package]]
 name = "fred-capability-word-template"
-version = "4.5.3"
+version = "4.5.4"
 source = { editable = "../../libs/capabilities/fred-capability-word-template" }
 dependencies = [
     { name = "fastapi" },
@@ -1338,7 +1338,7 @@ dev = [
 
 [[package]]
 name = "fred-core"
-version = "4.6.11"
+version = "4.6.12"
 source = { editable = "../../libs/fred-core" }
 dependencies = [
     { name = "aiohttp" },
@@ -1484,7 +1484,7 @@ dev = [
 
 [[package]]
 name = "fred-runtime"
-version = "4.6.11"
+version = "4.6.12"
 source = { editable = "../../libs/fred-runtime" }
 dependencies = [
     { name = "alembic" },
@@ -1563,7 +1563,7 @@ dev = [
 
 [[package]]
 name = "fred-sdk"
-version = "4.6.11"
+version = "4.6.12"
 source = { editable = "../../libs/fred-sdk" }
 dependencies = [
     { name = "fred-pod" },
