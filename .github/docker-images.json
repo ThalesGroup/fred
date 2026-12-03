@@ -4,14 +4,14 @@
       "name": "fred-agents",
       "context": ".",
       "dockerfile": "apps/fred-agents/dockerfiles/Dockerfile-prod",
-      "build_args": "",
+      "build_args": "UBUNTU_APT_AZURE_HTTPS=1",
       "publish": true
     },
     {
       "name": "knowledge-flow-backend",
       "context": ".",
       "dockerfile": "apps/knowledge-flow-backend/dockerfiles/Dockerfile-prod",
-      "build_args": "PRODUCTION_FASTAPI_DOCS_ENABLED=false",
+      "build_args": "PRODUCTION_FASTAPI_DOCS_ENABLED=false\nUBUNTU_APT_AZURE_HTTPS=1",
       "publish": true,
       "pr_inputs_reason": "Its expensive build only depends on these paths: its own tree, its local libraries fred-core and fred-pod (closed: fred-core imports only fred-pod), the scripts it copies, the root alembic.ini and build context rules, and this selection itself. Adding a dependency edits a pyproject.toml already listed here, so the image rebuilds and a missing COPY still fails.",
       "pr_inputs": [
@@ -32,7 +32,7 @@
       "name": "knowledge-flow-backend-pymupdf",
       "context": ".",
       "dockerfile": "apps/knowledge-flow-backend/dockerfiles/Dockerfile-prod",
-      "build_args": "PRODUCTION_FASTAPI_DOCS_ENABLED=false\nINSTALL_PYMUPDF=true",
+      "build_args": "PRODUCTION_FASTAPI_DOCS_ENABLED=false\nINSTALL_PYMUPDF=true\nUBUNTU_APT_AZURE_HTTPS=1",
       "publish": true,
       "pr_inputs_reason": "Its expensive build only depends on these paths: its own tree, its local libraries fred-core and fred-pod (closed: fred-core imports only fred-pod), the scripts it copies, the root alembic.ini and build context rules, and this selection itself. Adding a dependency edits a pyproject.toml already listed here, so the image rebuilds and a missing COPY still fails.",
       "pr_inputs": [
@@ -53,7 +53,7 @@
       "name": "control-plane-backend",
       "context": ".",
       "dockerfile": "apps/control-plane-backend/dockerfiles/Dockerfile-prod",
-      "build_args": "PRODUCTION_FASTAPI_DOCS_ENABLED=false",
+      "build_args": "PRODUCTION_FASTAPI_DOCS_ENABLED=false\nUBUNTU_APT_AZURE_HTTPS=1",
       "publish": true
     },
     {

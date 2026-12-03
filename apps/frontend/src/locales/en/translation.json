@@ -1733,6 +1733,74 @@
     "updateSuccess": "Updated"
   },
   "rework": {
+    "contentPolicy": {
+      "prompt_blocked": {
+        "title": "Request blocked",
+        "description": "The provider's content filter blocked this request."
+      },
+      "output_filtered": {
+        "title": "Response interrupted",
+        "description": "The provider's filter triggered while the response was being generated."
+      },
+      "model_refusal": {
+        "title": "Response declined",
+        "description": "The model declined to answer this request."
+      },
+      "content_blocked": {
+        "title": "Content blocked",
+        "description": "The provider blocked content in this turn."
+      },
+      "thalesDataProtection": "The Thales data protection check blocked this request to the model.",
+      "explanation": {
+        "review_sharing": "Check which information you are allowed to share with the model before trying again.",
+        "contact_support": "Contact support for more details about this block."
+      },
+      "origin": {
+        "unknown": "The exact source of the block is unknown.",
+        "user_message": "The block applies to your message.",
+        "system_instructions": "The block applies to the assistant's instructions."
+      },
+      "filtersLabel": "Reported filters",
+      "toolDescription": "A tool blocked content during this turn.",
+      "toolDescriptionNamed": "The {{name}} tool reported a block during this turn.",
+      "context": {
+        "possibleCause": "The block may have been triggered by {{inputs}}.",
+        "alternatives": "{{others}} or {{last}}",
+        "inputs": {
+          "system_instructions": "the assistant's instructions",
+          "current_message": "your message",
+          "conversation_history": "conversation history",
+          "tool_results": "tool results",
+          "model_input": "the messages sent to the model"
+        },
+        "documents_one": "the contents of a document sent to the model",
+        "documents_other": "the combined contents of the documents sent to the model",
+        "blockedDocuments": "Documents reported by the tool",
+        "relatedDocuments": "Documents in the model context"
+      },
+      "technical": {
+        "title": "The response could not be completed",
+        "description": "A technical error interrupted this turn.",
+        "badRequest": "A service rejected the request (HTTP 400)."
+      },
+      "categories": {
+        "hate": "Hate speech",
+        "harassment": "Harassment",
+        "self_harm": "Self-harm",
+        "sexual": "Sexual content",
+        "violence": "Violence",
+        "dangerous": "Dangerous content",
+        "protected_material_code": "Protected code",
+        "protected_material_text": "Protected text",
+        "privacy": "Personal data",
+        "prompt_attack": "Prompt manipulation",
+        "blocklist": "Blocklist",
+        "illicit": "Illicit activity",
+        "health": "Health",
+        "financial": "Finance",
+        "legal": "Legal matters"
+      }
+    },
     "admin": {
       "conversationTraces": {
         "filtersLabel": "Trace filters",
@@ -1931,6 +1999,8 @@
           "http_5xx": "Upstream HTTP 5xx",
           "http_429": "HTTP 429 rate limit",
           "http_400": "HTTP 400",
+          "content_policy_blocked": "Content blocked",
+          "content_policy_blocked_http": "Content blocked {{status}}",
           "http_other_4xx": "Other HTTP 4xx",
           "stream_interrupted": "Stream interrupted",
           "timeout_or_connection": "Timeout or connection",
@@ -3468,7 +3538,8 @@
       "documents_one": "{{count}} document",
       "documents_other": "{{count}} documents",
       "executionTime": "Execution time: {{duration}}",
-      "turnFailed": "The turn failed — open for details",
+      "turnErrorLabel": "Execution error",
+      "turnFailed": "View technical details",
       "hide": "Hide the agent's reasoning and tool calls",
       "matches_one": "{{count}} match",
       "matches_other": "{{count}} matches",
@@ -6299,7 +6370,8 @@
       },
       "close": "Close",
       "where": {
-        "chat": "Open a conversation with an agent: this part will start automatically."
+        "chat": "Open a conversation with an agent: this part will start automatically.",
+        "conversationTraces": "Open conversation traces in the technical console."
       },
       "dialog": {
         "title": "What would you like to explore?",
@@ -6586,6 +6658,14 @@
         "submit": {
           "title": "Create your prompt",
           "body": "Click Create to save the prompt. If the button is unavailable or you need to change a field, click Previous to return to the form."
+        }
+      },
+      "conversation-traces": {
+        "label": "Conversation traces",
+        "summary": "Understand content block outcomes in the technical console.",
+        "outcomes": {
+          "title": "Identify the code for a content block",
+          "body": "Content blocked 400 and Content blocked 422 show the confirmed provider response status. When the evidence does not identify a code, the console shows Content blocked."
         }
       },
       "wiki": {

@@ -29,11 +29,13 @@ def test_explicit_openai_key_is_forwarded_without_global_key(
     captured: dict[str, Any] = {}
 
     class FakeWrapper:
+        metadata: dict[str, Any] | None = None
+
         def __init__(self, **kwargs: Any) -> None:
             captured.update(kwargs)
 
     monkeypatch.setattr(
-        factory, "ChatOpenAI" if kind == "chat" else "OpenAIEmbeddings", FakeWrapper
+        factory, "FredChatOpenAI" if kind == "chat" else "OpenAIEmbeddings", FakeWrapper
     )
     cfg = ModelConfiguration(
         provider="openai",
@@ -123,6 +125,8 @@ def test_explicit_openai_key_does_not_change_ollama_auth(
     captured: dict[str, Any] = {}
 
     class FakeWrapper:
+        metadata: dict[str, Any] | None = None
+
         def __init__(self, **kwargs: Any) -> None:
             captured.update(kwargs)
             self._client = SimpleNamespace(_client=None)

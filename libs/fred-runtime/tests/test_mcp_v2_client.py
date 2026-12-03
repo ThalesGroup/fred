@@ -17,11 +17,39 @@ from fred_runtime.common.outbound_credentials import (
     OutboundCredentials,
     PersonCredentialProvider,
 )
+from fred_sdk.authoring.knowledge_flow_mcp import MCP_SERVER_KNOWLEDGE_FLOW_TABULAR
 from fred_sdk.contracts.context import RuntimeContext
 from fred_sdk.contracts.models import MCPServerConfiguration
 from langchain.mcp import MCPAdapter
 from mcp.shared._httpx_utils import request_within_origin
 from starlette.responses import JSONResponse
+
+
+@pytest.mark.parametrize(
+    ("server_url", "expected"),
+    [
+        ("http://knowledge.test/knowledge-flow/v1/mcp-tabular", True),
+        ("http://external.test/knowledge-flow/v1/mcp-tabular", False),
+        ("http://knowledge.test/knowledge-flow/v1/other-mcp", False),
+    ],
+)
+def test_tabular_catalog_id_requires_the_configured_knowledge_flow_endpoint(
+    monkeypatch: pytest.MonkeyPatch, server_url: str, expected: bool
+) -> None:
+    class Context:
+        def get_knowledge_flow_base_url(self) -> str:
+            return "http://knowledge.test/knowledge-flow/v1"
+
+    monkeypatch.setattr(mcp_utils, "get_runtime_context_or_none", Context)
+    server = MCPServerConfiguration.model_validate(
+        {
+            "id": MCP_SERVER_KNOWLEDGE_FLOW_TABULAR,
+            "name": "Tabular",
+            "transport": "streamable_http",
+            "url": server_url,
+        }
+    )
+    assert mcp_utils._is_knowledge_flow_tabular(server, "streamable_http") is expected
 
 
 @pytest.mark.asyncio

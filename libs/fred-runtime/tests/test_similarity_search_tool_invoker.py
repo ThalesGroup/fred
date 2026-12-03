@@ -22,18 +22,21 @@ citable-source filtering and conversation-scope enforcement.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Sequence
 from typing import Any, cast
 
 import fred_runtime.integrations.v2_runtime.adapters as adapters_module
 import pytest
 from fred_core.store.vector_search import VectorSearchHit
+from fred_runtime.react.react_tool_rendering import render_tool_result
 from fred_sdk.contracts.context import (
     BoundRuntimeContext,
     PortableContext,
     PortableEnvironment,
     RuntimeContext,
     ToolInvocationRequest,
+    ToolInvocationResult,
 )
 from fred_sdk.contracts.models import AgentTuning, MCPServerRef
 from fred_sdk.support.builtins.catalog import TOOL_REF_SIMILARITY_SEARCH
@@ -104,6 +107,12 @@ async def test_similarity_search_keeps_both_hits_unfiltered_by_score(
     hits_payload = cast(list[dict[str, Any]], result.blocks[0].data["hits"])
     assert {hit.get("content") for hit in hits_payload} == {"alpha", "beta"}
     assert {hit.uid for hit in result.sources} == {"d1", "d2"}
+    assert result.blocks[1].document_context_uids == ["d1", "d2"]
+    stored = ToolInvocationResult.model_validate_json(result.model_dump_json())
+    assert stored.blocks[1].document_context_uids == ["d1", "d2"]
+    assert render_tool_result(result) == json.dumps(
+        result.blocks[0].data, ensure_ascii=False, indent=2
+    )
 
 
 @pytest.mark.asyncio

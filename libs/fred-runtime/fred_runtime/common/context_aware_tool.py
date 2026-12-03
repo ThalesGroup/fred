@@ -18,6 +18,7 @@ import asyncio
 import json
 import logging
 from copy import deepcopy
+from itertools import islice
 from typing import Any, Callable, Optional, cast
 from urllib.parse import quote
 
@@ -37,7 +38,10 @@ from langchain_core.tools import BaseTool
 from pydantic import Field
 
 from fred_runtime.common.kf_base_client import KfBaseClient, KnowledgeFlowAgentContext
-from fred_runtime.common.mcp_utils import MCP_DELEGATED_METADATA_KEY
+from fred_runtime.common.mcp_utils import (
+    MCP_DELEGATED_METADATA_KEY,
+    MCP_KNOWLEDGE_FLOW_TABULAR_METADATA_KEY,
+)
 from fred_runtime.common.structures import AgentSettingsLike
 from fred_runtime.common.token_expiry import (
     is_expired_httpx_status_error,
@@ -59,6 +63,35 @@ AgentSettingsProvider = Callable[[], AgentSettingsLike]
 logger = logging.getLogger(__name__)
 
 _READ_QUERY_TOOL_NAME = "read_query"
+_SEARCH_TABULAR_VALUES_TOOL_NAME = "search_tabular_values"
+
+
+def _tabular_document_uids(tool_name: str, payload: dict[str, object]) -> list[str]:
+    if tool_name == _READ_QUERY_TOOL_NAME:
+        rows = payload.get("rows")
+        dataset_uids = payload.get("dataset_uids")
+        if (
+            payload.get("error") is not None
+            or not isinstance(rows, list)
+            or not rows
+            or not isinstance(dataset_uids, list)
+        ):
+            return []
+        # Knowledge Flow returns the authorized datasets referenced by the SQL.
+        return [uid for uid in islice(dataset_uids, 128) if isinstance(uid, str)]
+
+    matches = payload.get("matches")
+    if tool_name != _SEARCH_TABULAR_VALUES_TOOL_NAME or not isinstance(matches, list):
+        return []
+    document_uids: list[str] = []
+    for match in islice(matches, 128):
+        if not isinstance(match, dict):
+            continue
+        document_uid = match.get("document_uid")
+        rows = match.get("rows")
+        if isinstance(document_uid, str) and isinstance(rows, list) and rows:
+            document_uids.append(document_uid)
+    return document_uids
 
 
 def _unwrap_httpx_status_error(
@@ -628,15 +661,18 @@ class ContextAwareTool(BaseTool):
             and set(result[1]) == {"structured_content"}
             and isinstance(result[1]["structured_content"], dict)
         ):
-            # MCP structured content is data, never trusted Fred status or UI metadata.
+            # Only the configured Knowledge Flow tabular endpoint can add provenance.
+            structured = result[1]["structured_content"]
+            blocks = (ToolContentBlock(kind=ToolContentKind.JSON, data=structured),)
+            if (self.base_tool.metadata or {}).get(
+                MCP_KNOWLEDGE_FLOW_TABULAR_METADATA_KEY
+            ) is True:
+                document_uids = _tabular_document_uids(self.base_tool.name, structured)
+                if document_uids:
+                    blocks += (ToolContentBlock.document_context(document_uids),)
             return result[0], ToolInvocationResult(
                 tool_ref=self.name,
-                blocks=(
-                    ToolContentBlock(
-                        kind=ToolContentKind.JSON,
-                        data=result[1]["structured_content"],
-                    ),
-                ),
+                blocks=blocks,
             )
         return result
 

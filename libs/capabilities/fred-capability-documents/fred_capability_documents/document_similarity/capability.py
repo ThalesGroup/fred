@@ -29,7 +29,10 @@ import logging
 import time
 from collections.abc import Sequence
 
-from fred_core.store.vector_search import select_citable_sources
+from fred_core.store.vector_search import (
+    select_citable_sources,
+    select_content_document_uids,
+)
 from fred_sdk.contracts.capability import (
     AgentCapability,
     CapabilityContext,
@@ -255,7 +258,12 @@ class DocumentSimilarityCapability(
             # finding, not corpus noise (RUNTIME-EXECUTION-CONTRACT.md §8.60).
             artifact = ToolInvocationResult(
                 tool_ref=DOCUMENT_SIMILARITY_TOOL_REF,
-                blocks=(ToolContentBlock(kind=ToolContentKind.JSON, data=content),),
+                blocks=(
+                    ToolContentBlock(kind=ToolContentKind.JSON, data=content),
+                    ToolContentBlock.document_context(
+                        select_content_document_uids(hits)
+                    ),
+                ),
                 sources=select_citable_sources(hits, min_score_ratio=0.0),
             )
             return json.dumps(content), artifact

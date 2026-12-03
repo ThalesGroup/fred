@@ -262,6 +262,13 @@ returns only its handled string on Graph, with no failure status; use
 `content_and_artifact` if configuring those handlers. Model middleware and MCP prompt-group injection remain specific to the
 ReAct/Deep model loop; Graph authors control their own model prompts.
 
+For a document-reading tool, append `ToolContentBlock.document_context(uids)`
+to the successful artifact when the result contains content from authorized
+documents. Use the UIDs of documents that contributed content to the result.
+Query inputs and catalog listings are scope or discovery metadata. The context
+block stays out of the model text and supports provider-block notices separately
+from the answer's citation list.
+
 Graph capability approval uses the same `HitlSpec` predicate, question and choices
 as ReAct/Deep. Only an explicit `proceed` executes the tool. A refusal returns an
 `is_error` tool result to the graph node. Deep child agents still cannot open a

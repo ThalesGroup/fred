@@ -780,7 +780,7 @@ export default function ManagedChatPage() {
       onSend={() => {
         if (!tourBlocksSend) commands.submit();
       }}
-      onInterrupt={chat.waitResponse ? chat.handleAbort : undefined}
+      onInterrupt={chat.waitResponse && !chat.waitingForContentExplanation ? chat.handleAbort : undefined}
       placeholder={
         chat.isReadOnly
           ? t("chatbot.readOnlyComposerPlaceholder")
@@ -796,7 +796,13 @@ export default function ManagedChatPage() {
         !chat.executionDisabled && commands.menu ? <CommandMenu {...commands.menu} teamName={team?.name} /> : undefined
       }
       disabled={composerInputDisabled}
-      sendDisabled={composerInputDisabled || chat.attachmentsUploading || chat.inputTooLong || tourBlocksSend}
+      sendDisabled={
+        composerInputDisabled ||
+        chat.attachmentsUploading ||
+        chat.inputTooLong ||
+        chat.waitingForContentExplanation ||
+        tourBlocksSend
+      }
       characterCount={chat.inputCharacterCount}
       characterLimit={chat.maxChatInputChars}
       enableVoiceInput
@@ -1035,6 +1041,7 @@ export default function ManagedChatPage() {
                         onRetryHitlAvailability={chat.retryHitlAvailability}
                         onRetryPendingMessage={chat.retryPendingMessage}
                         messages={chat.threadMessages}
+                        sessionAttachments={chat.persistedAttachments}
                         pendingHitl={chat.pendingHitl}
                         pendingHitlTabs={chat.pendingHitlTabs}
                         onSelectHitlTab={chat.selectHitlTab}

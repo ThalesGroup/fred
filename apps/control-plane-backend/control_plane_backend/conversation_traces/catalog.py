@@ -8,16 +8,18 @@ from datetime import datetime
 from hashlib import sha256
 from typing import Any
 
-from fred_core.conversation_trace import TraceOutcome
+from fred_core.conversation_trace import TraceAvailability, TraceOutcome
 from fred_core.history.history_schema import TraceFailureCategory
 from fred_core.teams.team_metatada_models import TeamMetadataRow
 from fred_core.users.user_models import UserRow
 from sqlalchemy import (
+    JSON,
     String,
     Uuid,
     and_,
     case,
     cast,
+    column,
     distinct,
     func,
     literal,
@@ -110,12 +112,20 @@ def _catalog_events(owners):
             Turn.capture_id.label("entry_id"),
             Turn.history_rank,
             Turn.outcome,
-            Turn.failure_category,
+            case(
+                (
+                    Turn.content_policy_blocked,
+                    TraceFailureCategory.CONTENT_POLICY_BLOCKED.value,
+                ),
+                else_=Turn.failure_category,
+            ).label("failure_category"),
             Turn.completed_at,
             Turn.http_availability,
             literal(False).label("history_only"),
             Turn.support_error_ref,
             literal(-1).label("report_rank"),
+            Turn.failure_category.label("transport_failure_category"),
+            Turn.capture_id.label("policy_capture_id"),
         )
         .select_from(Turn)
         .join(owners, owners.c.session_id == Turn.session_id)
@@ -147,7 +157,19 @@ def _catalog_events(owners):
             Incident.support_error_ref,
             Incident.first_rank,
             literal(TraceOutcome.FAILED.value),
-            func.coalesce(Incident.failure_category, Turn.failure_category),
+            case(
+                (
+                    or_(
+                        Incident.content_policy_blocked,
+                        and_(
+                            Turn.content_policy_blocked,
+                            Turn.support_error_ref == Incident.support_error_ref,
+                        ),
+                    ),
+                    TraceFailureCategory.CONTENT_POLICY_BLOCKED.value,
+                ),
+                else_=func.coalesce(Incident.failure_category, Turn.failure_category),
+            ),
             case(
                 (Turn.capture_id.is_(None), Grant.granted_at), else_=Turn.completed_at
             ),
@@ -155,6 +177,27 @@ def _catalog_events(owners):
             Turn.capture_id.is_(None),
             Incident.support_error_ref,
             Incident.last_rank,
+            func.coalesce(
+                Incident.failure_category,
+                case(
+                    (
+                        Turn.support_error_ref == Incident.support_error_ref,
+                        Turn.failure_category,
+                    )
+                ),
+            ),
+            case(
+                (
+                    and_(
+                        Turn.support_error_ref == Incident.support_error_ref,
+                        or_(
+                            Incident.failure_category.is_(None),
+                            Incident.failure_category == Turn.failure_category,
+                        ),
+                    ),
+                    Turn.capture_id,
+                )
+            ),
         )
         .select_from(Incident)
         .join(owners, owners.c.session_id == Incident.session_id)
@@ -184,6 +227,8 @@ def _catalog_events(owners):
             literal(True),
             literal(None),
             literal(-1),
+            literal(None),
+            literal(None),
         )
         .select_from(Grant)
         .join(owners, owners.c.session_id == Grant.session_id)
@@ -200,6 +245,62 @@ def _catalog_events(owners):
     return union_all(captured, reported, history_only).cte("trace_events")
 
 
+def _json_elements(entries, *, postgres: bool):
+    if postgres:
+        items = func.json_array_elements(
+            case(
+                (func.json_typeof(entries) == "array", entries),
+                else_=cast(literal("[]"), JSON),
+            )
+        )
+    else:
+        items = func.json_each(entries)
+    return items.table_valued(column("value", JSON)).c.value
+
+
+def content_policy_http_status(
+    category, attempts, availability, receipts, *, postgres: bool
+):
+    # Facts can arrive before the terminal segment's HTTP evidence is published.
+    # Until then, a visible HTTP attempt may belong to an earlier segment.
+    receipt = _json_elements(receipts, postgres=postgres)
+    unpublished_or_partial = (
+        select(literal(1))
+        .where(
+            receipt["discarded"].as_boolean().is_not(True),
+            or_(
+                receipt["published"].as_boolean().is_not(True),
+                receipt["recording_complete"].as_boolean().is_(False),
+            ),
+        )
+        .exists()
+    )
+    attempt = _json_elements(attempts, postgres=postgres)
+    status = attempt["status"].as_integer()
+    unambiguous_422 = (
+        select(func.min(status))
+        .where(
+            attempt["model"].as_string().is_not(None),
+            attempt["tool_ref"].as_string().is_(None),
+            status.between(401, 499),
+            status != 429,
+        )
+        .having(func.min(status) == 422, func.max(status) == 422)
+        .scalar_subquery()
+    )
+    return case(
+        (category == TraceFailureCategory.HTTP_400.value, 400),
+        (
+            and_(
+                category == TraceFailureCategory.HTTP_OTHER_4XX.value,
+                availability == TraceAvailability.CAPTURED.value,
+                ~unpublished_or_partial,
+            ),
+            unambiguous_422,
+        ),
+    )
+
+
 def _matching_failure(events, filters: TraceCatalogFilters):
     outcomes = filters.outcomes
     categories = [
@@ -207,6 +308,8 @@ def _matching_failure(events, filters: TraceCatalogFilters):
         for outcome in outcomes
         if isinstance(outcome, TraceFailureCategory)
     ]
+    if filters.include_content_policy_blocked:
+        categories.append(TraceFailureCategory.CONTENT_POLICY_BLOCKED.value)
     kinds = [events.c.failure_category.in_(categories)]
     if TraceOutcome.FAILED in outcomes:
         kinds.append(events.c.failure_category.is_(None))
@@ -261,6 +364,8 @@ async def catalog_rows(
         item.value if isinstance(item, (TraceOutcome, TraceFailureCategory)) else item
         for item in filters.query_outcomes
     ]
+    if filters.query_content_policy_blocked:
+        query_outcomes.append(TraceFailureCategory.CONTENT_POLICY_BLOCKED.value)
     ranked_query = select(
         events,
         func.row_number()
@@ -392,7 +497,7 @@ async def catalog_rows(
         filtered = filtered.where(is_shared)
     elif filters.consent == TraceConsentFilter.MASKED:
         filtered = filtered.where(access == TraceContentAccess.MASKED.value)
-    if filters.outcomes:
+    if filters.outcomes or filters.include_content_policy_blocked:
         states = [
             str(state)
             for state in filters.outcomes
@@ -492,9 +597,36 @@ async def catalog_rows(
     aggregate = (
         func.string_agg(failure, ",") if postgres else func.group_concat(failure)
     )
+    policy_turn = Turn.__table__.alias("policy_turn")
+    policy_block = (
+        events.c.failure_category == TraceFailureCategory.CONTENT_POLICY_BLOCKED.value
+    )
+    policy_status = content_policy_http_status(
+        events.c.transport_failure_category,
+        policy_turn.c.http_attempts,
+        policy_turn.c.http_availability,
+        policy_turn.c.segment_receipts,
+        postgres=postgres,
+    )
+    policy_outcome = distinct(
+        case((policy_block, func.coalesce(cast(policy_status, String), "unknown")))
+    )
+    policy_aggregate = (
+        func.string_agg(policy_outcome, ",")
+        if postgres
+        else func.group_concat(policy_outcome)
+    )
     page_failures = (
-        select(events.c.session_id, aggregate.label("failure_outcomes"))
+        select(
+            events.c.session_id,
+            aggregate.label("failure_outcomes"),
+            policy_aggregate.label("content_policy_statuses"),
+        )
         .join(page, page.c.session_id == events.c.session_id)
+        .outerjoin(
+            policy_turn,
+            and_(policy_block, policy_turn.c.capture_id == events.c.policy_capture_id),
+        )
         .where(events.c.outcome == TraceOutcome.FAILED.value)
         .group_by(events.c.session_id)
         .subquery()
@@ -505,7 +637,11 @@ async def catalog_rows(
     if anchor is None:
         return list(
             await session.execute(
-                select(page, page_failures.c.failure_outcomes)
+                select(
+                    page,
+                    page_failures.c.failure_outcomes,
+                    page_failures.c.content_policy_statuses,
+                )
                 .select_from(page.outerjoin(page_failures, failure_join))
                 .order_by(*page_order)
             )
@@ -524,6 +660,7 @@ async def catalog_rows(
     anchored_page = select(
         page,
         page_failures.c.failure_outcomes,
+        page_failures.c.content_policy_statuses,
         *(anchor.c[name].label(f"anchor_{name}") for name in revision_columns),
     ).select_from(
         anchor.outerjoin(page, literal(True)).outerjoin(page_failures, failure_join)

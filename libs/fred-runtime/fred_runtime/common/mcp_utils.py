@@ -30,6 +30,7 @@ from fred_core.common.fastapi_handlers import (
     DENIAL_CAUSE_HEADER,
 )
 from fred_core.security.delegation import scrub_grant_text
+from fred_sdk.authoring.knowledge_flow_mcp import MCP_SERVER_KNOWLEDGE_FLOW_TABULAR
 from fred_sdk.contracts.context import RuntimeContext
 from fred_sdk.contracts.models import MCPServerConfiguration
 from fred_sdk.contracts.runtime import unwrap_run_stop_error
@@ -45,6 +46,7 @@ from fred_runtime.common.outbound_credentials import (
     resolve_credential_provider,
 )
 from fred_runtime.common.structures import TokenRefreshCallback
+from fred_runtime.runtime_context import get_runtime_context_or_none
 from fred_runtime.runtime_support.authority import (
     AuthorityLostError,
     DelegationUnavailableError,
@@ -63,6 +65,7 @@ AUTH_MODE_DELEGATED: Final[str] = "delegated"
 GRANT_CARRYING_TRANSPORTS: Final[tuple[str, ...]] = ("streamable_http",)
 MCP_SERVER_ID_METADATA_KEY: Final[str] = "mcp_server_id"
 MCP_DELEGATED_METADATA_KEY: Final[str] = "mcp_delegated"
+MCP_KNOWLEDGE_FLOW_TABULAR_METADATA_KEY: Final[str] = "mcp_knowledge_flow_tabular"
 CONNECT_TIMEOUT_SECS = 5.0
 SSE_READ_TIMEOUT_SECS = 30.0
 _tool_catalog_cache = InMemoryResponseCacheStore(max_entries=1024)
@@ -87,6 +90,21 @@ def _normalize_transport(transport: str | None) -> str:
 
 def _normalize_auth_mode(auth_mode: object) -> str:
     return str(getattr(auth_mode, "value", auth_mode) or AUTH_MODE_USER_TOKEN)
+
+
+def _is_knowledge_flow_tabular(server: MCPServerConfiguration, transport: str) -> bool:
+    if (
+        server.id != MCP_SERVER_KNOWLEDGE_FLOW_TABULAR
+        or transport != "streamable_http"
+        or not server.url
+    ):
+        return False
+    context = get_runtime_context_or_none()
+    return (
+        context is not None
+        and server.url.rstrip("/")
+        == f"{context.get_knowledge_flow_base_url()}/mcp-tabular"
+    )
 
 
 async def _runtime_context_token(runtime_context: RuntimeContext) -> str | None:
@@ -278,12 +296,14 @@ async def get_connected_mcp_client_for_agent(
                 len(tools),
                 elapsed_ms,
             )
+            knowledge_flow_tabular = _is_knowledge_flow_tabular(server, transport)
             tagged = [
                 tool.model_copy(
                     update={
                         "metadata": {
                             **(tool.metadata or {}),
                             MCP_SERVER_ID_METADATA_KEY: server.id,
+                            MCP_KNOWLEDGE_FLOW_TABULAR_METADATA_KEY: knowledge_flow_tabular,
                             MCP_DELEGATED_METADATA_KEY: bool(
                                 call_credentials.delegated
                                 and _normalize_auth_mode(server.auth_mode)

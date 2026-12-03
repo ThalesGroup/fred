@@ -249,6 +249,12 @@ async def read_document_page(
     content = result.text + _pagination_footer(result, exhaustive=exhaustive)
     artifact = ToolInvocationResult(
         tool_ref=tool_ref,
-        blocks=(ToolContentBlock(kind=ToolContentKind.TEXT, text=content),),
+        blocks=(
+            ToolContentBlock(
+                kind=ToolContentKind.TEXT,
+                text=content,
+                data={"document_uid": document_uid} if result.text else None,
+            ),
+        ),
     )
     return content, artifact

@@ -1853,11 +1853,13 @@ const injectedRtkApi = api.injectEndpoints({
         params: {
           failed_only: queryArg.failedOnly,
           outcomes: queryArg.outcomes,
+          include_content_policy_blocked: queryArg.includeContentPolicyBlocked,
           team_ids: queryArg.teamIds,
           user_id: queryArg.userId,
           consent: queryArg.consent,
           query: queryArg.query,
           query_outcomes: queryArg.queryOutcomes,
+          query_content_policy_blocked: queryArg.queryContentPolicyBlocked,
           since: queryArg.since,
           until: queryArg.until,
           sort: queryArg.sort,
@@ -2146,6 +2148,9 @@ const injectedRtkApi = api.injectEndpoints({
           url: `/control-plane/v1/internal/runtimes/${queryArg.runtimeId}/conversation-traces/reconcile/${queryArg.segmentId}`,
           method: "PUT",
           body: queryArg.traceAdmissionReconciliation,
+          headers: {
+            "X-Fred-Trace-Content-Policy": queryArg["X-Fred-Trace-Content-Policy"],
+          },
         }),
       }),
     getTraceOwnerHiddenSessionsControlPlaneV1InternalRuntimesRuntimeIdConversationTracesOwnerHiddenPost: build.mutation<
@@ -2207,6 +2212,9 @@ const injectedRtkApi = api.injectEndpoints({
         url: `/control-plane/v1/internal/runtimes/${queryArg.runtimeId}/conversation-traces/${queryArg.captureId}`,
         method: "PUT",
         body: queryArg.traceFinalization,
+        headers: {
+          "X-Fred-Trace-Content-Policy": queryArg["X-Fred-Trace-Content-Policy"],
+        },
       }),
     }),
     getMarketplaceSettingsControlPlaneV1AdminMarketplaceSettingsGet: build.query<
@@ -4176,11 +4184,13 @@ export type ListConversationTracesApiResponse = /** status 200 Successful Respon
 export type ListConversationTracesApiArg = {
   failedOnly?: boolean;
   outcomes?: (TraceOutcome | TraceFailureCategory | "in_progress")[];
+  includeContentPolicyBlocked?: boolean;
   teamIds?: string[];
   userId?: string | null;
   consent?: TraceConsentFilter;
   query?: string;
   queryOutcomes?: (TraceOutcome | TraceFailureCategory | "in_progress")[];
+  queryContentPolicyBlocked?: boolean;
   since?: string | null;
   until?: string | null;
   sort?: TraceCatalogSort;
@@ -4379,6 +4389,7 @@ export type ReconcileTraceAdmissionControlPlaneV1InternalRuntimesRuntimeIdConver
   {
     segmentId: string;
     runtimeId: string;
+    "X-Fred-Trace-Content-Policy"?: string;
     traceAdmissionReconciliation: TraceAdmissionReconciliation;
   };
 export type GetTraceOwnerHiddenSessionsControlPlaneV1InternalRuntimesRuntimeIdConversationTracesOwnerHiddenPostApiResponse =
@@ -4421,6 +4432,7 @@ export type FinalizeTraceTurnControlPlaneV1InternalRuntimesRuntimeIdConversation
 export type FinalizeTraceTurnControlPlaneV1InternalRuntimesRuntimeIdConversationTracesCaptureIdPutApiArg = {
   captureId: string;
   runtimeId: string;
+  "X-Fred-Trace-Content-Policy"?: string;
   traceFinalization: TraceFinalization;
 };
 export type GetMarketplaceSettingsControlPlaneV1AdminMarketplaceSettingsGetApiResponse =
@@ -7294,6 +7306,7 @@ export type TraceTeamOption = {
 export type TraceContentAccess = "masked" | "shared" | "local";
 export type TraceOutcome = "completed" | "failed" | "paused" | "unknown";
 export type TraceFailureCategory =
+  | "content_policy_blocked"
   | "http_5xx"
   | "http_429"
   | "http_400"
@@ -7319,6 +7332,7 @@ export type ConversationTraceSummary = {
   outcome: TraceOutcome;
   failure_category?: TraceFailureCategory | null;
   outcomes?: (TraceOutcome | TraceFailureCategory | "in_progress")[];
+  content_policy_http_statuses?: ((400 | 422) | null)[];
   availability: TraceAvailability;
   support_error_ref?: string | null;
 };
@@ -7367,6 +7381,7 @@ export type TraceCheckpointStatus = "persisted" | "not_observed" | "unconfigured
 export type TraceReportedFailure = {
   support_error_ref: string;
   failure_category?: TraceFailureCategory | null;
+  content_policy_http_status?: (400 | 422) | null;
 };
 export type ConversationTraceTurn = {
   exchange_id: string;
@@ -7376,6 +7391,7 @@ export type ConversationTraceTurn = {
   outcome: TraceOutcome;
   checkpoint_status?: TraceCheckpointStatus;
   failure_category?: TraceFailureCategory | null;
+  content_policy_http_status?: (400 | 422) | null;
   availability: TraceAvailability;
   capture_status?: ("saving" | "complete" | "partial") | null;
   degradation_reason?: TraceDegradation | null;
@@ -7561,6 +7577,40 @@ export type CommandDescriptor = {
   prompts?: CommandPromptDescriptor[] | null;
   [key: string]: any;
 };
+export type ContentNotice = {
+  code?: "content_policy_blocked";
+  kind: "prompt_blocked" | "output_filtered" | "model_refusal" | "content_blocked";
+  categories?: (
+    | "hate"
+    | "harassment"
+    | "self_harm"
+    | "sexual"
+    | "violence"
+    | "dangerous"
+    | "protected_material_code"
+    | "protected_material_text"
+    | "privacy"
+    | "prompt_attack"
+    | "blocklist"
+    | "illicit"
+    | "health"
+    | "financial"
+    | "legal"
+  )[];
+  origin?: ("user_message" | "tool") | null;
+};
+export type ContentPolicyContext = {
+  system_instructions_are_origin?: boolean;
+  evaluated_inputs?: (
+    | "system_instructions"
+    | "current_message"
+    | "conversation_history"
+    | "tool_results"
+    | "model_input"
+  )[];
+  related_document_uids?: string[];
+  tool_name?: string | null;
+};
 export type ChatMetadata = {
   model?: string | null;
   token_usage?: ChatTokenUsage | null;
@@ -7575,6 +7625,10 @@ export type ChatMetadata = {
   command?: CommandDescriptor | null;
   support_error_ref?: string | null;
   trace_failure_category?: TraceFailureCategory | null;
+  content_notice?: ContentNotice | null;
+  content_context?: ContentPolicyContext | null;
+  content_policy_reason?: "thales_data_protection" | null;
+  content_policy_explanation?: ("review_sharing" | "contact_support") | null;
   [key: string]: any;
 };
 export type ChatMessage = {

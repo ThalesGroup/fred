@@ -53,6 +53,30 @@ def test_hitl_builders_preserve_occurrence_and_separate_answer_text() -> None:
     assert response_part.text == "With this constraint"
 
 
+def test_history_keeps_provider_categories_from_a_legacy_notice() -> None:
+    metadata = ChatMetadata.model_validate(
+        {
+            "trace_failure_category": "http_400",
+            "content_notice": {
+                "code": "content_policy_blocked",
+                "kind": "prompt_blocked",
+                "categories": ["violence"],
+                "analysis_state": "complete",
+                "explanation": "violence",
+            },
+        }
+    )
+
+    assert metadata.trace_failure_category == "http_400"
+    assert metadata.content_notice is not None
+    assert metadata.content_notice.model_dump(mode="json") == {
+        "code": "content_policy_blocked",
+        "kind": "prompt_blocked",
+        "categories": ["violence"],
+        "origin": None,
+    }
+
+
 def test_legacy_hitl_response_shape_remains_readable() -> None:
     response = HitlResponsePart.model_validate(
         {"type": "hitl_response", "choice_id": "legacy free text"}

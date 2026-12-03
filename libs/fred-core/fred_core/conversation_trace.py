@@ -29,6 +29,7 @@ from pydantic import (
     model_validator,
 )
 from pydantic.alias_generators import to_camel
+from pydantic.json_schema import SkipJsonSchema
 
 from fred_core.history.history_schema import ChatMessage, TraceFailureCategory
 
@@ -49,6 +50,7 @@ TRACE_BINDING_WORKLOAD_HEADER = "X-Fred-Trace-Workload-Authorization"
 TRACE_SEGMENT_HEADER = "X-Fred-Trace-Segment"
 TRACE_RESUME_HEADER = "X-Fred-Trace-Resume"
 TRACE_ADMISSION_STATUS_HEADER = "X-Fred-Trace-Admission-Status"
+TRACE_CONTENT_POLICY_HEADER = "X-Fred-Trace-Content-Policy"
 
 
 class TraceOutcome(StrEnum):
@@ -92,6 +94,7 @@ class TraceHistoryIncident(BaseModel):
     cutoff: TraceHistoryBoundary
     support_error_ref: TraceId
     failure_category: TraceFailureCategory | None = None
+    content_policy_blocked: bool = False
 
 
 def is_local_trace_request(peer: str | None, host: str | None) -> bool:
@@ -588,6 +591,8 @@ class TraceFinalizationFacts(BaseModel):
 
     outcome: TraceOutcome
     failure_category: TraceFailureCategory | None = None
+    # Transported as an optional header so older trace ingestion still works.
+    content_policy_blocked: SkipJsonSchema[bool] = Field(default=False, exclude=True)
     support_error_ref: TraceId | None = None
     duration_ms: Annotated[int, Field(ge=0, le=2**31 - 1)]
     turn_number: Annotated[int, Field(ge=1, lt=2**31)] | None = None

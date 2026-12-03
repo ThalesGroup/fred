@@ -453,6 +453,9 @@ export type ExecuteAgentApiResponse = /** status 200 Successful Response */
           kind: "awaiting_human";
         } & AwaitingHumanRuntimeEvent)
       | ({
+          kind: "content_policy_explanation";
+        } & ContentPolicyExplanationRuntimeEvent)
+      | ({
           kind: "execution_error";
         } & RuntimeErrorEvent)
       | ({
@@ -1184,8 +1187,50 @@ export type AwaitingHumanRuntimeEvent = {
       } & LinkPart)
   )[];
 };
+export type ContentPolicyExplanationRuntimeEvent = {
+  explanation: "review_sharing" | "contact_support";
+  kind?: "content_policy_explanation";
+  rank?: number | null;
+  sequence?: number;
+  support_error_ref: string;
+};
+export type ContentPolicyContext = {
+  evaluated_inputs?: (
+    | "system_instructions"
+    | "current_message"
+    | "conversation_history"
+    | "tool_results"
+    | "model_input"
+  )[];
+  related_document_uids?: string[];
+  system_instructions_are_origin?: boolean;
+  tool_name?: string | null;
+};
+export type ContentNotice = {
+  categories?: (
+    | "hate"
+    | "harassment"
+    | "self_harm"
+    | "sexual"
+    | "violence"
+    | "dangerous"
+    | "protected_material_code"
+    | "protected_material_text"
+    | "privacy"
+    | "prompt_attack"
+    | "blocklist"
+    | "illicit"
+    | "health"
+    | "financial"
+    | "legal"
+  )[];
+  code?: "content_policy_blocked";
+  kind: "prompt_blocked" | "output_filtered" | "model_refusal" | "content_blocked";
+  origin?: ("user_message" | "tool") | null;
+};
 export type RuntimeStopReason = "authority_lost" | "cancelled" | "delegation_unavailable";
 export type TraceFailureCategory =
+  | "content_policy_blocked"
   | "http_5xx"
   | "http_429"
   | "http_400"
@@ -1196,6 +1241,9 @@ export type TraceFailureCategory =
   | "tool_or_capability"
   | "internal_or_unknown";
 export type RuntimeErrorEvent = {
+  content_context?: ContentPolicyContext | null;
+  content_notice?: ContentNotice | null;
+  content_policy_reason?: "thales_data_protection" | null;
   kind?: "execution_error";
   message: string;
   rank?: number | null;
@@ -1505,6 +1553,10 @@ export type ChatTokenUsage = {
 export type ChatMetadata = {
   agent_id?: string | null;
   command?: CommandDescriptor | null;
+  content_context?: ContentPolicyContext | null;
+  content_notice?: ContentNotice | null;
+  content_policy_explanation?: ("review_sharing" | "contact_support") | null;
+  content_policy_reason?: "thales_data_protection" | null;
   context_tokens?: number | null;
   finish_reason?: FinishReason | null;
   latency_ms?: number | null;
@@ -1618,6 +1670,7 @@ export type TraceHistoryBoundary = {
   turn_number: number;
 };
 export type TraceHistoryIncident = {
+  content_policy_blocked?: boolean;
   cutoff: TraceHistoryBoundary;
   failure_category?: TraceFailureCategory | null;
   support_error_ref: string;
