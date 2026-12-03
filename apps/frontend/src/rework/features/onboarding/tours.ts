@@ -169,7 +169,14 @@ export const ADVANCED_CHAT_TOUR: TourDefinition = {
     { key: "tools", anchor: TOUR_ANCHORS.chatTools, side: "top" },
     { key: "reasoning", anchor: TOUR_ANCHORS.chatReasoning, side: "top" },
     { key: "trace", anchor: TOUR_ANCHORS.chatTrace, side: "bottom", helpPage: "features/chat" },
-    { key: "title", anchor: TOUR_ANCHORS.chatTitle, side: "bottom" },
+    {
+      key: "title",
+      anchor: TOUR_ANCHORS.chatTitle,
+      side: "bottom",
+      continueWhenShown: TOUR_ANCHORS.chatTitleEditor,
+      showPrevious: true,
+      showNext: "always",
+    },
   ],
 };
 

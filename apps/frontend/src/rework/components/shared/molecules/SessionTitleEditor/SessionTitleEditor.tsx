@@ -14,9 +14,10 @@
 
 import { KeyboardEvent, useState } from "react";
 import { useTranslation } from "react-i18next";
-import IconButton from "@shared/atoms/IconButton/IconButton";
 import TextInput from "@shared/atoms/TextInput/TextInput";
 import { Dialog } from "@shared/molecules/Dialog/Dialog";
+import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
+import styles from "./SessionTitleEditor.module.css";
 
 interface SessionTitleEditorProps {
   title: string;
@@ -26,7 +27,7 @@ interface SessionTitleEditorProps {
 
 export function SessionTitleEditor({ title, onCommit, maxLength = 120 }: SessionTitleEditorProps) {
   const { t } = useTranslation();
-  const placeholder = t("chatbot.sessionTitleEditor.untitled");
+  const displayTitle = title || t("chatbot.sessionTitleEditor.untitled");
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState("");
 
@@ -50,18 +51,22 @@ export function SessionTitleEditor({ title, onCommit, maxLength = 120 }: Session
 
   return (
     <>
-      <IconButton
-        variant="icon"
-        size="small"
-        icon={{ category: "outlined", type: "edit" }}
-        aria-label={t("chatbot.sessionTitleEditor.editAria", { title: title || placeholder })}
+      <button
+        type="button"
+        className={styles.trigger}
+        data-tour={TOUR_ANCHORS.chatTitle}
+        aria-label={t("chatbot.sessionTitleEditor.editAria", { title: displayTitle })}
         aria-expanded={open}
+        aria-haspopup="dialog"
         onClick={openDialog}
-      />
+      >
+        {displayTitle}
+      </button>
 
       <Dialog
         open={open}
         title={t("chatbot.sessionTitleEditor.popupLabel")}
+        tourAnchor={TOUR_ANCHORS.chatTitleEditor}
         confirmLabel={t("chatbot.sessionTitleEditor.save")}
         confirmDisabled={!draft.trim()}
         onConfirm={commit}

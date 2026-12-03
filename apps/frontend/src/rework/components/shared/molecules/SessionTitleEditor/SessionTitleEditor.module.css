@@ -1,0 +1,27 @@
+/* Copyright Thales 2026
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+.trigger {
+  cursor: pointer;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--on-surface);
+  font: var(--font-body-medium);
+  font-weight: 600;
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.trigger:hover {
+  text-decoration: underline;
+}
+
+.trigger:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: var(--spacing-3xs);
+}

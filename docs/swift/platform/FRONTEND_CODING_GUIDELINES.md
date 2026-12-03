@@ -345,7 +345,7 @@ Before using any existing atom, molecule, or organism:
 
 When a user needs to edit a short value (e.g., session title, item name), use the popup card pattern — **not** an inline input that deforms the layout:
 
-- Trigger: a subtle `<button>` with `font: inherit`, pencil icon appears on hover
+- Trigger: a subtle `<button>`. In chat, the conversation title is the button.
 - Popup: `position: absolute`, `background: var(--surface-container-high)`, `border-radius: var(--radius-l)`, subtle `box-shadow`
 - Content: label (`--font-label-large`) + `TextInput` atom + `Button` atoms (Cancel / Save)
 - Dismiss: click outside, Escape, or Save

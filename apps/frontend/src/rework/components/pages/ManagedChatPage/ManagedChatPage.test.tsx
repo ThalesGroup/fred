@@ -271,7 +271,6 @@ vi.mock("../../../core/hooks/useUploadWarningAcknowledgement", () => ({
   useUploadWarningAcknowledgement: () => ({ requiresAcknowledgement: false, acknowledge: () => undefined }),
 }));
 
-vi.mock("@shared/molecules/SessionTitleEditor/SessionTitleEditor", () => ({ SessionTitleEditor: () => null }));
 vi.mock("@shared/molecules/AgentTodoPanel/AgentTodoPanel", () => ({
   AgentTodoPanel: ({ sessionId, todos }: { sessionId: string; todos: { content: string }[] }) => (
     <div data-testid="agent-todo-panel" data-session-id={sessionId}>
@@ -453,6 +452,39 @@ describe("ManagedChatPage conversation files", () => {
 
     expect(rail.launchers.find((launcher) => launcher.key === "attachments")?.badgeCount).toBe(1);
     expect(attachmentDrawer.attachments).toEqual([draft]);
+  });
+});
+
+describe("ManagedChatPage conversation title", () => {
+  it("opens the rename dialog from the highlighted title and commits the edit", () => {
+    const commitTitle = vi.fn();
+    chatValue = { ...baseChatValue([]), sessionTitle: "Project notes", commitTitle };
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+
+    try {
+      act(() => root.render(<ManagedChatPage />));
+      const title = container.querySelector<HTMLButtonElement>('button[data-tour="chat-title"]')!;
+      expect(title.textContent).toBe("Project notes");
+
+      act(() => title.click());
+      const dialog = document.querySelector('[role="dialog"][data-tour="chat-title-editor"]')!;
+      const input = dialog.querySelector("input")!;
+      expect(input.value).toBe("Project notes");
+
+      act(() => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "Meeting notes");
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      act(() => input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })));
+
+      expect(commitTitle).toHaveBeenCalledExactlyOnceWith("Meeting notes");
+      expect(document.querySelector('[data-tour="chat-title-editor"]')).toBeNull();
+    } finally {
+      act(() => root.unmount());
+      container.remove();
+    }
   });
 });
 

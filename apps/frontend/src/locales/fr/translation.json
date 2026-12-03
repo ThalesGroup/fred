@@ -4023,7 +4023,7 @@
       "profile": "Profil",
       "trigger": "Compte de {{name}}",
       "whatsNew": "Nouveautés",
-      "tutorial": "Tutoriel"
+      "tutorial": "Prise en main"
     },
     "promptCategories": {
       "pickerTitle": "Catégorie",
@@ -5344,8 +5344,8 @@
         "unsaved": "Modifications non enregistrées"
       },
       "tutorial": {
-        "title": "Proposer automatiquement le tutoriel",
-        "hint": "Les changements s'appliquent à l'ouverture ou à l'actualisation de la page. Pour un nouvel utilisateur, le parcours de démarrage peut se lancer après sa première acceptation des CGU. Pour les utilisateurs existants, Découvrir s'ouvre une seule fois lors de l'ajout de nouveaux parcours. Tout le monde peut ouvrir Tutoriel depuis son profil."
+        "title": "Proposer automatiquement la prise en main",
+        "hint": "Les changements s'appliquent à l'ouverture ou à l'actualisation de la page. Les nouveaux utilisateurs peuvent suivre le parcours Démarrage après leur première acceptation des CGU. Les utilisateurs existants hors de ce parcours sont guidés une fois vers Prise en main. L'onglet À découvrir s'ouvre une fois lorsqu'un nouveau parcours est disponible. Prise en main reste accessible à tous depuis le profil."
       }
     },
     "platformPrompt": {
@@ -6232,7 +6232,7 @@
       "nextUnavailable": "L'action suivante est indisponible. Vérifiez les champs du formulaire ou attendez la fin de leur chargement, puis réessayez.",
       "previous": "Précédent",
       "done": "Terminer",
-      "skip": "Passer le tutoriel",
+      "skip": "Passer le parcours",
       "learnMore": "En savoir plus",
       "welcome": {
         "intro": {
@@ -6257,7 +6257,7 @@
         },
         "profile": {
           "title": "Votre profil",
-          "body": "Vos réglages (langue, thème, photo), les nouveautés de la plateforme et ce tutoriel, à relancer quand vous voulez. Prochaine étape : ouvrez un agent depuis l'accueil ou une équipe, la visite de la conversation démarrera."
+          "body": "Retrouvez vos réglages (langue, thème, photo), les nouveautés et les parcours de prise en main dans votre profil. Ouvrez ensuite un agent depuis l'accueil ou une équipe pour découvrir les conversations."
         },
         "label": "Découvrir la plateforme",
         "summary": "Équipes, accueil, marketplace et aide : se repérer en une minute."
@@ -6285,18 +6285,18 @@
       "gotIt": "Compris",
       "tutorial-menu": {
         "profile": {
-          "title": "Le tutoriel est disponible",
+          "title": "Les parcours de prise en main sont disponibles",
           "body": "Ouvrez votre profil pour découvrir les parcours guidés. De nouveaux parcours seront ajoutés prochainement."
         },
         "tutorial": {
           "title": "Découvrez les parcours",
-          "body": "Cliquez sur Tutoriel pour voir les parcours disponibles."
+          "body": "Cliquez sur Prise en main pour voir les parcours disponibles."
         }
       },
       "replay-hint": {
         "profile": {
-          "title": "Tutoriel mis de côté",
-          "body": "Vous pourrez le relancer à tout moment depuis votre profil, avec l'entrée \"Tutoriel\"."
+          "title": "Parcours mis de côté",
+          "body": "Retrouvez les parcours à tout moment depuis votre profil, dans Prise en main."
         }
       },
       "close": "Fermer",
@@ -6304,10 +6304,10 @@
         "chat": "Ouvrez une conversation avec un agent : cette partie démarrera automatiquement."
       },
       "dialog": {
-        "title": "Tutoriel {{site}}",
+        "title": "Prise en main de {{site}}",
         "close": "Fermer",
         "restart": "Tout recommencer",
-        "tabsAria": "Parties du tutoriel",
+        "tabsAria": "Parcours de prise en main",
         "tabs": {
           "starter": "Démarrage",
           "discover": "À découvrir"
@@ -6336,8 +6336,8 @@
           "body": "Sous chaque réponse, déployez ce résumé pour voir le raisonnement et les outils appelés. Cliquez sur une étape pour en afficher le détail."
         },
         "title": {
-          "title": "Nommer la conversation",
-          "body": "Donnez un titre parlant à la conversation pour la retrouver facilement dans votre historique."
+          "title": "Renommer la conversation",
+          "body": "Cliquez sur le titre en haut de la conversation pour le modifier."
         },
         "typeSlash": {
           "title": "Commandes et skills",
@@ -6482,7 +6482,7 @@
         },
         "assistant": {
           "title": "Le saviez-vous ? L'assistant de création",
-          "body": "Le bouton Assistant vous fait gagner du temps : décrivez avec vos mots ce que doit faire l'agent, il propose un nom, un rôle, une description, des instructions et des capacités, et vous choisissez ce que vous gardez. Il est désactivé pendant ce tutoriel : essayez-le pour votre prochain agent."
+          "body": "Le bouton Assistant vous fait gagner du temps : décrivez avec vos mots ce que doit faire l'agent, il propose un nom, un rôle, une description, des instructions et des capacités, et vous choisissez ce que vous gardez. Il est désactivé pendant ce parcours : essayez-le pour votre prochain agent."
         },
         "instructions": {
           "title": "Les instructions de l'agent",
@@ -6655,7 +6655,7 @@
         "summary": "Deux façons : importer vos documents pour qu'un agent y cherche (RAG), ou les joindre à une conversation.",
         "intro": {
           "title": "Deux façons de consulter vos documents",
-          "body": "1. Le RAG : vous importez vos documents dans vos ressources, et un agent y cherche les passages utiles à chaque question, en citant ses sources. Idéal pour une base de référence durable.\n\n2. La pièce jointe : si la capacité Pièces jointes est activée, vous ajoutez un fichier à une conversation avec le bouton +, et l'agent le lit pour cette conversation seulement. Idéal pour un document ponctuel.\n\nCe tutoriel vous guide pas à pas dans la première : le RAG."
+          "body": "1. Le RAG : vous importez vos documents dans vos ressources, et un agent y cherche les passages utiles à chaque question, en citant ses sources. Idéal pour une base de référence durable.\n\n2. La pièce jointe : si la capacité Pièces jointes est activée, vous ajoutez un fichier à une conversation avec le bouton +, et l'agent le lit pour cette conversation seulement. Idéal pour un document ponctuel.\n\nCe parcours vous guide pas à pas dans la première : le RAG."
         },
         "download": {
           "title": "Le document d'exemple",
@@ -6782,11 +6782,11 @@
         },
         "sources": {
           "title": "Les sources",
-          "body": "Chaque carte est un passage du document sur lequel la réponse s'appuie. Après le tutoriel, cliquez sur une carte pour lire le passage exact et vérifier la réponse."
+          "body": "Chaque carte est un passage du document sur lequel la réponse s'appuie. Après le parcours, cliquez sur une carte pour lire le passage exact et vérifier la réponse."
         },
         "trace": {
           "title": "La recherche de l'agent",
-          "body": "Ce résumé montre comment l'agent a travaillé. Après le tutoriel, déployez-le pour voir la recherche lancée dans vos documents et les extraits qu'elle a retrouvés."
+          "body": "Ce résumé montre comment l'agent a travaillé. Après le parcours, déployez-le pour voir la recherche lancée dans vos documents et les extraits qu'elle a retrouvés."
         }
       }
     }

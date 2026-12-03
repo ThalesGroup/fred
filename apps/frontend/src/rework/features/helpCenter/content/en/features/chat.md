@@ -20,6 +20,8 @@ The list on the left keeps your conversations. A **Group by agent** switch
 changes the display (off by default). You can **resume** one, **start** a new
 one, or **delete** one.
 
+To rename a conversation, click its title at the top of the page.
+
 A deleted conversation is **hidden immediately**, then permanently erased at the
 end of the retention period the team sets. With no period set, erasure is
 immediate.

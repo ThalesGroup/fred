@@ -961,14 +961,7 @@ export default function ManagedChatPage() {
                         </div>
                       )}
                       {chat.sessionId && chat.sessionTitle != null && (
-                        <div className={styles.topBarTitleRow}>
-                          <span className={styles.titleLabel}>
-                            {chat.sessionTitle || t("chatbot.sessionTitleEditor.untitled")}
-                          </span>
-                          <span className={styles.editButtonSlot} data-tour={TOUR_ANCHORS.chatTitle}>
-                            <SessionTitleEditor title={chat.sessionTitle} onCommit={chat.commitTitle} />
-                          </span>
-                        </div>
+                        <SessionTitleEditor title={chat.sessionTitle} onCommit={chat.commitTitle} />
                       )}
                     </div>
                     <div className={styles.topBarRight}>

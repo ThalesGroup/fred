@@ -70,18 +70,19 @@ startup patch notes, a new user who first accepted the terms while the
 switch was on starts **Getting started** (welcome, chat). An interrupted start
 resumes at the first unfinished tour. Completing it offers **Discover**, and
 skipping it ends the automatic welcome. Existing accounts get a one-time guide
-after page load that highlights their profile, then **Tutorial**. The second
+after page load that highlights their profile, then **Platform guide**. The second
 click opens **Discover**. The guide has no step counter and leaves tour progress
 unchanged. A newly published tour opens **Discover** once per account at the
 next page load if the tour is available to the user, taking precedence over the
-menu guide. The dialog
-lists every available Discover tour and keeps the checks on completed tours.
-The profile menu always
-offers both tabs in **Tutorial**. A manually selected tour waits for its page
+menu guide. The dialog lists every available Discover tour and keeps the checks
+on completed tours. The profile menu always offers both tabs in **Platform guide**.
+A manually selected tour waits for its page
 and tells the user where to go. The dimmed page ignores clicks. Progress is
 `users_preferences.completed_tours` (id -> version).
 Popover descriptions preserve paragraph breaks from translated text, including
 the numbered comparison in the document tour.
+The advanced chat tour highlights the conversation title and ends when the
+rename dialog opens, leaving the user free to edit it.
 
 Adding a tour: (1) a `TourDefinition` in `tours.ts` listed in `NEW_DISCOVER_TOURS`,
 kebab-case id; (2) `data-tour` anchors from `TOUR_ANCHORS` on the page;
@@ -3922,14 +3923,11 @@ First consumer: the composer's option chips (`ComposerOptionChips`, `features/ca
 **Location:** `src/rework/components/shared/molecules/SessionTitleEditor/SessionTitleEditor.tsx`
 **Status:** `Functional`
 
-Popup title editor — Claude.com pattern. Display mode: `<button>` with `font: inherit` (font size set by parent context) and a pencil icon that appears on hover. Click opens a small anchored popup card (`position: absolute`, `--radius-l`, subtle `box-shadow`, `--surface-container-high` background) containing a "Rename conversation" label, a `TextInput` atom, and Cancel / Save `Button` atoms. Click outside or Escape closes without saving; Enter or Save commits. `aria-expanded` on the trigger; `role="dialog"` on the popup.
-
-**Font size** is controlled by the parent container via CSS inheritance (`font: inherit` on `.display`). In `ManagedChatPage.topBarTitle`, this resolves to `--font-body-medium` (14px) — never `--font-title-*`.
-
-#### Open UX issues
-
-- **Empty state** — if the user clears the title and saves, the trimmed value is empty so `onCommit` is not called and the popup closes silently. Confirm this no-op is the intended UX (alternative: show an error state on the `TextInput`).
-- **Popup overflow** — if the trigger is near the right edge of the viewport, the popup (min-width 280px) may overflow. No repositioning logic exists yet.
+The visible conversation title is a button with a pointer cursor and hover
+underline. Long titles truncate and keep their full accessible name. Activating
+the title opens the "Rename conversation" dialog with a `TextInput` and
+Cancel / Save buttons. Escape or Cancel closes the dialog. Enter or Save
+commits the changed title. Clearing the field disables Save.
 
 #### Resolved
 

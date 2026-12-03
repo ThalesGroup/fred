@@ -20,6 +20,8 @@ La liste de gauche garde vos conversations. Un interrupteur **Grouper par
 agent** bascule l'affichage (désactivé par défaut). Vous pouvez en **reprendre**
 une, en **démarrer** une nouvelle, ou en **supprimer** une.
 
+Pour renommer une conversation, cliquez sur son titre en haut de la page.
+
 Une conversation supprimée est **masquée immédiatement**, puis effacée
 définitivement au terme du délai de rétention fixé par l'équipe. Sans délai
 défini, l'effacement est immédiat.
