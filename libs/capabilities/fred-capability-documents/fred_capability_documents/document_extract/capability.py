@@ -162,7 +162,15 @@ class DocumentExtractCapability(
 
             artifact = ToolInvocationResult(
                 tool_ref="extract_from_document",
-                blocks=(ToolContentBlock(kind=ToolContentKind.TEXT, text=content),),
+                blocks=(
+                    ToolContentBlock(
+                        kind=ToolContentKind.TEXT,
+                        text=content,
+                        data={"document_uid": document_uid}
+                        if result.item_count
+                        else None,
+                    ),
+                ),
             )
             return content, artifact
 

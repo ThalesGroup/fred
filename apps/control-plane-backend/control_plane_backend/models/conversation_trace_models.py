@@ -142,6 +142,7 @@ class ConversationTraceIncidentRow(Base):
     turn_number: Mapped[int] = mapped_column(Integer)
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     failure_category: Mapped[str | None] = mapped_column(String(32))
+    content_policy_blocked: Mapped[bool] = mapped_column(server_default=text("false"))
 
     __table_args__ = (
         Index("ix_trace_incident_ref", "support_error_ref", "session_id"),
@@ -184,6 +185,7 @@ class ConversationTraceTurnRow(Base):
     outcome: Mapped[str] = mapped_column(String(32), default=TraceOutcome.UNKNOWN.value)
     checkpoint_status: Mapped[str | None] = mapped_column(String(32))
     failure_category: Mapped[str | None] = mapped_column(String(32))
+    content_policy_blocked: Mapped[bool] = mapped_column(server_default=text("false"))
     support_error_ref: Mapped[str | None] = mapped_column(String(32), index=True)
     call_ids: Mapped[list[str]] = mapped_column(JSON, default=list)
     http_attempts: Mapped[list[dict[str, object]] | None] = mapped_column(JSON)

@@ -81,6 +81,7 @@ from control_plane_backend.agent_instances.store import read_agent_tuning
 from control_plane_backend.conversation_traces import capacity
 from control_plane_backend.conversation_traces.catalog import (
     catalog_rows,
+    content_policy_http_status,
     cursor_revision,
     list_catalog_teams,
     trace_user_display_name,
@@ -217,6 +218,18 @@ def _replace_receipt(
     row.segment_receipts = receipts
     if all(entry["published"] for entry in receipts):
         row.capture_activity_at = None
+
+
+def _record_content_policy(
+    row: ConversationTraceTurnRow, result: TraceFinalizationFacts
+) -> None:
+    if (
+        result.content_policy_blocked
+        and result.outcome == row.outcome == TraceOutcome.FAILED
+        and result.support_error_ref is not None
+        and row.support_error_ref == result.support_error_ref
+    ):
+        row.content_policy_blocked = True
 
 
 def _record_segment_facts(
@@ -631,8 +644,10 @@ class ConversationTraceStore:
             if receipt["discarded"]:
                 return False
             if receipt["facts"] or receipt["published"]:
+                _record_content_policy(row, report.facts)
                 return receipt["facts"]
             _record_segment_facts(row, report.facts, receipt)
+            _record_content_policy(row, report.facts)
             _replace_receipt(row, receipt, published=True)
             row.http_availability = TraceAvailability.PARTIAL
             return True
@@ -867,6 +882,10 @@ class ConversationTraceStore:
                 return False
             if storage is not None and storage.due_at is None:
                 # A paused segment can also be retried after its result committed.
+                if not result.discarded and (
+                    receipt is None or not receipt["discarded"]
+                ):
+                    _record_content_policy(row, result)
                 return True
             if receipt is None and row.outcome in _TERMINAL_OUTCOMES:
                 # A network retry for the same accepted refs must stay idempotent.
@@ -883,6 +902,8 @@ class ConversationTraceStore:
                 if storage is not None:
                     capacity.abandon(storage)
                     return False
+                if already_published and not result.discarded:
+                    _record_content_policy(row, result)
                 return already_published
             if result.discarded:
                 if storage is not None:
@@ -894,6 +915,7 @@ class ConversationTraceStore:
                 return False
             if receipt is None or not receipt["facts"]:
                 _record_segment_facts(row, result, receipt)
+            _record_content_policy(row, result)
             row.turn_number = row.turn_number or result.turn_number
             if receipt is not None:
                 if receipt["published"] or (
@@ -1527,6 +1549,7 @@ class ConversationTraceStore:
                         session_id=session_id,
                         support_error_ref=incident.support_error_ref,
                         failure_category=incident.failure_category,
+                        content_policy_blocked=incident.content_policy_blocked,
                         **incident.cutoff.model_dump(),
                     )
                 )
@@ -1598,6 +1621,7 @@ class ConversationTraceStore:
             failure_category=TraceFailureCategory(report.failure_category)
             if report.failure_category is not None
             else None,
+            content_policy_blocked=report.content_policy_blocked,
         ).model_dump(mode="json")
 
     async def incident_reported(
@@ -1680,6 +1704,13 @@ class ConversationTraceStore:
                             else TraceOutcome(row.outcome)
                         ]
                     ),
+                    content_policy_http_statuses=[
+                        400 if value == "400" else 422 if value == "422" else None
+                        for value in sorted(
+                            (row.content_policy_statuses or "").split(",")
+                        )
+                        if value
+                    ],
                     support_error_ref=row.support_error_ref,
                     availability=(
                         TraceAvailability.HISTORY_ONLY
@@ -1732,8 +1763,23 @@ class ConversationTraceStore:
                 ),
             )
         async with use_session(self._sessions) as session:
-            rows = (await session.execute(query)).scalars().all()
+            http_status = content_policy_http_status(
+                turn.failure_category,
+                turn.http_attempts,
+                turn.http_availability,
+                turn.segment_receipts,
+                postgres=session.get_bind().dialect.name == "postgresql",
+            )
+            rows = (await session.execute(query.add_columns(http_status))).all()
             incidents = await self._incident_page(session, reference, after, limit)
+        captured_evidence = {
+            (row.exchange_id, row.support_error_ref): (
+                row.content_policy_blocked,
+                row.failure_category,
+                status,
+            )
+            for row, status in rows
+        }
         cutoff = reference.consent.cutoff if reference.consent is not None else None
 
         def access(rank: int, exchange_id: str) -> TraceContentAccess:
@@ -1763,7 +1809,7 @@ class ConversationTraceStore:
             for item in retained_turns
         }
         now = utcnow()
-        for row in rows:
+        for row, status in rows:
             retained = points.get(row.exchange_id)
             start_rank = retained[0] if retained is not None else row.history_rank
             points[row.exchange_id] = (
@@ -1777,8 +1823,13 @@ class ConversationTraceStore:
                     checkpoint_status=TraceCheckpointStatus(
                         row.checkpoint_status or TraceCheckpointStatus.UNKNOWN
                     ),
-                    failure_category=TraceFailureCategory(row.failure_category)
+                    failure_category=TraceFailureCategory.CONTENT_POLICY_BLOCKED
+                    if row.content_policy_blocked
+                    else TraceFailureCategory(row.failure_category)
                     if row.failure_category is not None
+                    else None,
+                    content_policy_http_status=status
+                    if row.content_policy_blocked
                     else None,
                     support_error_ref=row.support_error_ref,
                     availability=_availability(
@@ -1822,20 +1873,39 @@ class ConversationTraceStore:
             if incident.first_rank < point[0]:
                 item.access = access(*key)
                 point = (incident.first_rank, item)
+            captured_blocked, captured_category, captured_status = (
+                captured_evidence.get(
+                    (incident.exchange_id, incident.support_error_ref),
+                    (False, None, None),
+                )
+            )
+            policy_blocked = incident.content_policy_blocked or captured_blocked
+            status = None
+            if policy_blocked:
+                if incident.failure_category == TraceFailureCategory.HTTP_400.value:
+                    status = 400
+                elif incident.failure_category in (None, captured_category):
+                    status = captured_status
             failure = TraceReportedFailure(
                 support_error_ref=incident.support_error_ref,
-                failure_category=TraceFailureCategory(incident.failure_category)
+                failure_category=TraceFailureCategory.CONTENT_POLICY_BLOCKED
+                if policy_blocked
+                else TraceFailureCategory(incident.failure_category)
                 if incident.failure_category is not None
                 else None,
+                content_policy_http_status=status,
             )
             if not item.reported_failures:
                 item.outcome = TraceOutcome.FAILED
                 item.support_error_ref = (
                     item.support_error_ref or failure.support_error_ref
                 )
-                item.failure_category = (
-                    failure.failure_category or item.failure_category
-                )
+            if (
+                item.support_error_ref == failure.support_error_ref
+                and failure.failure_category is not None
+            ):
+                item.failure_category = failure.failure_category
+                item.content_policy_http_status = failure.content_policy_http_status
             item.reported_failures.append(failure)
             points[incident.exchange_id] = point
         ordered = sorted(

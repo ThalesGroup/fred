@@ -59,7 +59,10 @@ const tools = [
 }));
 
 vi.mock("react-i18next", () => ({
-  useTranslation: () => ({ t: (key: string) => key, i18n: { language: "en" } }),
+  useTranslation: () => ({
+    t: (key: string, values?: { status?: number }) => (values?.status ? `${key}:${values.status}` : key),
+    i18n: { language: "en" },
+  }),
 }));
 vi.mock("../../../../../hooks/useFrontendProperties", () => ({
   useFrontendProperties: () => ({ agentsNicknameSingular: "Agent", agentsNicknamePlural: "Agents" }),
@@ -80,7 +83,9 @@ vi.mock("../../../../../common/dynamicBaseQuery", () => ({
                 user_display_name: "Support user",
                 team_name: "Team",
                 agent_display_name: "Deep",
-                outcome: "completed",
+                outcome: "failed",
+                failure_category: "content_policy_blocked",
+                content_policy_http_statuses: params?.cursor ? undefined : [400, 422, null],
                 availability: "captured",
                 access: "local",
                 has_active_consent: !params?.cursor,
@@ -525,6 +530,14 @@ it("restores catalog filters, sort, search and page through either return path",
     expect(host.querySelector("time")?.textContent).toMatch(/^19\/11(?:\/26)? 21:08$/);
     expect(button("quickStatus.failed")?.getAttribute("aria-pressed")).toBe("true");
     expect(button("consentOptions.shared")?.getAttribute("aria-pressed")).toBe("true");
+    expect(
+      [...host.querySelectorAll('[data-outcome="content_policy_blocked"]')].map((badge) => badge.textContent),
+    ).toEqual([
+      "outcome.content_policy_blocked_http:400",
+      "outcome.content_policy_blocked_http:422",
+      "outcome.content_policy_blocked",
+    ]);
+    expect(catalogRequest).toHaveBeenCalledWith(expect.objectContaining({ failed_only: true }));
     await click(button("quickStatus.all"));
     await click(button("consentOptions.all"));
     await click(button("conversation"));

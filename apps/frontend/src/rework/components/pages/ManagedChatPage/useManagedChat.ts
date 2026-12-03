@@ -423,8 +423,8 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel }: 
     [replacePendingHitls, replaceStagedHitlAnswers],
   );
   const handleChatError = useCallback(
-    (msg: string) => {
-      showError({ summary: "Agent error", detail: msg });
+    (msg: string, inline?: boolean) => {
+      if (!inline) showError({ summary: "Agent error", detail: msg });
       refetchSessionRef.current();
     },
     [showError],
@@ -458,6 +458,7 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel }: 
   const {
     messages,
     waitResponse,
+    waitingForContentExplanation,
     chatControls,
     maxChatInputChars,
     prepareChatControls,
@@ -1037,7 +1038,7 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel }: 
   );
 
   const handleSend = useCallback(async () => {
-    if (executionDisabledRef.current) return;
+    if (executionDisabledRef.current || waitingForContentExplanation) return;
     if (sessionId !== null && (!isHistorySettled || attachments.isHydratingAttachments)) return;
     const text = input.trim();
     if (!text || inputTooLong) return;
@@ -1062,6 +1063,7 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel }: 
     sendTurn,
     input,
     waitResponse,
+    waitingForContentExplanation,
     sessionId,
     isHistorySettled,
     attachments.isHydratingAttachments,
@@ -1578,6 +1580,7 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel }: 
     threadMessages,
     messages,
     waitResponse,
+    waitingForContentExplanation,
     isLoadingHistory,
     isHistorySettled,
     handleSend,

@@ -165,6 +165,9 @@ or runtime-specific tool implementation is needed. `HitlSpec` works on all three
 parent runtimes; Deep children cannot open a human wait. See `AUTHORING.md` for
 Graph replay and idempotency constraints.
 
+If a successful tool result includes document content, follow the document
+context instructions in `AUTHORING.md` before returning its artifact.
+
 Chat-time controls → return `ChatControlSpec`s from `chat_controls(config)` (computed at
 prep, never persisted). Stock widget params (`DocumentScopeControlParams`,
 `SearchPolicyControlParams`, `RagScopeControlParams`) are SDK models in

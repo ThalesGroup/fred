@@ -77,6 +77,7 @@ from fred_core.history.history_schema import (
     Channel,
     ChatMessage,
     ChatMetadata,
+    ContentPolicyExplanation,
     MessagePart,
     Role,
     TraceFailureCategory,
@@ -425,6 +426,47 @@ class PostgresHistoryStore(BaseHistoryStore):
                     fence_key=managed_session_key(session_id),
                 )
 
+    async def attach_content_policy_explanation(
+        self,
+        *,
+        session_id: str,
+        user_id: str,
+        exchange_id: str,
+        rank: int,
+        error_ref: str,
+        explanation: ContentPolicyExplanation,
+    ) -> bool:
+        """Enrich the already persisted error while honoring session erasure."""
+        async with self._sessions.begin() as session:
+            if not await managed_session_writes_allowed(
+                session, managed_session_key(session_id)
+            ):
+                return False
+            row = await session.scalar(
+                select(SessionHistoryRow)
+                .where(
+                    SessionHistoryRow.session_id == session_id,
+                    SessionHistoryRow.user_id == user_id,
+                    SessionHistoryRow.exchange_id == exchange_id,
+                    SessionHistoryRow.rank == rank,
+                    SessionHistoryRow.channel == Channel.error.value,
+                )
+                .with_for_update()
+            )
+            if row is None:
+                return False
+            metadata = row.metadata_json or {}
+            if (
+                metadata.get("support_error_ref") != error_ref
+                or metadata.get("content_policy_reason") != "thales_data_protection"
+            ):
+                return False
+            previous = metadata.get("content_policy_explanation")
+            if previous is not None:
+                return previous == explanation
+            row.metadata_json = {**metadata, "content_policy_explanation": explanation}
+        return True
+
     async def fence_managed_session_erasure(self, session_id: str) -> None:
         async with self._sessions.begin() as session:
             await close_managed_session_write_fence(session, session_id)
@@ -743,12 +785,14 @@ class PostgresHistoryStore(BaseHistoryStore):
                 ),
                 support_error_ref=error_ref,
                 failure_category=failure.metadata.trace_failure_category,
+                content_policy_blocked=failure.metadata.content_notice is not None,
             )
             insert = _dialect_insert(self._engine)(receipt).values(
                 session_id=session_id,
                 user_id=user_id,
                 support_error_ref=incident.support_error_ref,
                 failure_category=incident.failure_category,
+                content_policy_blocked=incident.content_policy_blocked,
                 **incident.cutoff.model_dump(),
             )
             committed_rank = await session.scalar(
@@ -777,6 +821,10 @@ class PostgresHistoryStore(BaseHistoryStore):
                 row.metadata_json["trace_failure_category"]
                 .as_string()
                 .label("failure_category"),
+                (
+                    row.metadata_json["content_notice"]["code"].as_string()
+                    == TraceFailureCategory.CONTENT_POLICY_BLOCKED.value
+                ).label("content_policy_blocked"),
             )
             .join(row, row.exchange_id == turns.c.exchange_id)
             .where(
@@ -804,6 +852,7 @@ class PostgresHistoryStore(BaseHistoryStore):
                     failure_category=TraceFailureCategory(stored.failure_category)
                     if stored.failure_category is not None
                     else None,
+                    content_policy_blocked=stored.content_policy_blocked,
                 )
             boundary = (await session.execute(query)).mappings().first()
         if boundary is None:
@@ -812,6 +861,7 @@ class PostgresHistoryStore(BaseHistoryStore):
             cutoff=TraceHistoryBoundary.model_validate(boundary),
             support_error_ref=support_error_ref,
             failure_category=boundary["failure_category"],
+            content_policy_blocked=bool(boundary["content_policy_blocked"]),
         )
 
     async def trace_transcript(

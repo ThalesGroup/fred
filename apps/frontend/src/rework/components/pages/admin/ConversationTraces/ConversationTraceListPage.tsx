@@ -29,6 +29,7 @@ import Select from "@shared/molecules/Select/Select";
 import TimeRangeSelector from "@shared/molecules/TimeRangeSelector/TimeRangeSelector";
 import { AnalyticsTeamSelector } from "../AnalyticsPage/AnalyticsScopeSelector";
 import { ANALYTICS_PRESETS } from "../AnalyticsPage/analyticsQuery";
+import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
 import { formatTraceDate } from "./traceDateTime";
 import {
   type ConversationTraceSummary,
@@ -148,14 +149,20 @@ export default function ConversationTraceListPage() {
   const searchOutcomes = search
     ? outcomes.filter((outcome) => t(`outcome.${outcome}`).toLocaleLowerCase().includes(search.toLocaleLowerCase()))
     : [];
+  const technicalSearchOutcomes = searchOutcomes.filter((outcome) => outcome !== "content_policy_blocked");
   const teams = useListConversationTraceTeamsQuery(undefined, { refetchOnMountOrArgChange: true });
+  const status = quickStatus(statusOutcomes);
+  const technicalStatusOutcomes = statusOutcomes.filter((outcome) => outcome !== "content_policy_blocked");
   const catalogFilters = {
-    failedOnly: false,
-    outcomes: statusOutcomes.length ? statusOutcomes : undefined,
+    failedOnly: status === "failed",
+    outcomes: status !== "failed" && technicalStatusOutcomes.length ? technicalStatusOutcomes : undefined,
+    includeContentPolicyBlocked:
+      (status !== "failed" && statusOutcomes.includes("content_policy_blocked")) || undefined,
     teamIds: teamIds.length ? teamIds : undefined,
     consent,
     query: search || undefined,
-    queryOutcomes: searchOutcomes.length ? searchOutcomes : undefined,
+    queryOutcomes: technicalSearchOutcomes.length ? technicalSearchOutcomes : undefined,
+    queryContentPolicyBlocked: searchOutcomes.includes("content_policy_blocked") || undefined,
     since: period.since,
     until: period.presetKey && !period.offset ? undefined : period.until,
     sort: sort.field,
@@ -193,7 +200,6 @@ export default function ConversationTraceListPage() {
   const rows = visibleData?.conversations ?? [];
   const pickedRows = rows.filter(({ session_id }) => selected.has(session_id));
   const picked = pickedRows.map(({ session_id }) => session_id);
-  const status = quickStatus(statusOutcomes);
   const inspectorOrigin: TraceInspectorOrigin = { listSearch: location.search, listSteps: 1 };
   const sortLabels: Record<CatalogSortField, string> = {
     title: t("conversation"),
@@ -261,9 +267,14 @@ export default function ConversationTraceListPage() {
       cellRenderer: (row) => (
         <div className={styles.catalogMetadata}>
           <div className={styles.chips}>
-            {(row.outcomes?.length ? row.outcomes : [row.failure_category ?? row.outcome]).map((outcome) => (
-              <TraceOutcomeBadge key={outcome} outcome={outcome} />
-            ))}
+            {(row.outcomes?.length ? row.outcomes : [row.failure_category ?? row.outcome]).map((outcome) => {
+              if (outcome === "content_policy_blocked" && row.content_policy_http_statuses?.length) {
+                return row.content_policy_http_statuses.map((status) => (
+                  <TraceOutcomeBadge key={status ?? outcome} outcome={outcome} contentPolicyHttpStatus={status} />
+                ));
+              }
+              return <TraceOutcomeBadge key={outcome} outcome={outcome} />;
+            })}
           </div>
           {row.availability !== "captured" && <small>{t(`evidence.${row.availability}`)}</small>}
         </div>
@@ -282,7 +293,7 @@ export default function ConversationTraceListPage() {
   ];
 
   return (
-    <div className={`${styles.page} ${styles.catalogPage}`}>
+    <div className={`${styles.page} ${styles.catalogPage}`} data-tour={TOUR_ANCHORS.conversationTraces}>
       <PageHeader
         title={t("title")}
         subtitle={t("catalogDescription")}
@@ -406,7 +417,7 @@ export default function ConversationTraceListPage() {
           </div>
         </div>
       </div>
-      <div className={styles.tableSection}>
+      <div className={styles.tableSection} data-tour={TOUR_ANCHORS.conversationTraceResults}>
         <div className={styles.bulkActions}>
           <span aria-live="polite">
             {t(picked.length ? "selectedCount" : "pageCount", { count: picked.length || rows.length })}

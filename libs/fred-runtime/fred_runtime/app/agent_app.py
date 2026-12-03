@@ -62,7 +62,15 @@ from urllib.parse import quote
 from uuid import uuid4
 
 import httpx
-from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request, status
+from fastapi import (
+    APIRouter,
+    Depends,
+    FastAPI,
+    HTTPException,
+    Query,
+    Request,
+    status,
+)
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response, StreamingResponse
 from fred_core.common.config_loader import get_config
@@ -83,6 +91,8 @@ from fred_core.history.history_schema import (
     SESSION_BINDING_HEADER,
     ChatMessage,
     CommandDescriptor,
+    ContentNotice,
+    ContentPolicyContext,
     HitlRequestPart,
     HitlResponsePart,
     TextPart,
@@ -174,6 +184,7 @@ from fred_sdk.contracts.runtime import (
     AgentInvokerPort,
     AwaitingHumanRuntimeEvent,
     ChatModelFactoryPort,
+    ContentPolicyExplanationRuntimeEvent,
     ConversationScratchpadInvalidPathError,
     ExecutionConfig,
     FinalRuntimeEvent,
@@ -281,6 +292,9 @@ from fred_runtime.runtime_support.checkpoints import (
     graph_thread_prefix,
     load_checkpoint,
 )
+from fred_runtime.runtime_support.content_policy import (
+    content_policy_error_from_exception,
+)
 from fred_runtime.runtime_support.hitl_batch import (
     BatchedHumanAnswer,
     parse_batched_human_answers,
@@ -330,6 +344,7 @@ from . import creation_assistant
 from .chat_input_limit import validate_runtime_request
 from .config import AgentPodConfig, ConversationFilesystemQuotaConfig
 from .container import build_pod_container
+from .content_policy_explanation import explain_thales_data_protection
 from .context import AuditEventRecord, KpiTurnRecord, PodApplicationContext
 from .conversation_trace import ConversationTraceClient, ManagedTurnCapture
 from .conversation_trace_artifacts import TraceHttpArtifactStore, trace_response_headers
@@ -4192,11 +4207,21 @@ async def _write_turn_history(
         elif kind == "node_error" or (
             kind == "execution_error" and payload.get("support_error_ref")
         ):
+            error_rank = positions.require_row()
+            raw_notice = (
+                payload.get("content_notice") if kind == "execution_error" else None
+            )
+            notice = (
+                ContentNotice.model_validate(raw_notice)
+                if raw_notice is not None
+                else None
+            )
+            raw_context = payload.get("content_context") if notice is not None else None
             messages.append(
                 ChatMessage(
                     session_id=session_id,
                     exchange_id=exchange_id,
-                    rank=positions.require_row(),
+                    rank=error_rank,
                     timestamp=datetime.now(timezone.utc),
                     role=Role.system,
                     channel=Channel.error,
@@ -4213,6 +4238,13 @@ async def _write_turn_history(
                         else None,
                         trace_failure_category=payload.get("trace_failure_category")
                         if kind == "execution_error"
+                        else None,
+                        content_notice=notice,
+                        content_context=ContentPolicyContext.model_validate(raw_context)
+                        if raw_context is not None
+                        else None,
+                        content_policy_reason=payload.get("content_policy_reason")
+                        if notice is not None
                         else None,
                     ),
                 )
@@ -4720,6 +4752,8 @@ async def _stream(
     title_model_profile_id: str | None = None,
     credential_provider: OutboundCredentialProvider | None = None,
     trace_eligible: bool | None = None,
+    include_content_context: bool = False,
+    include_content_explanation: bool = False,
     exchange_id: str | None = None,
     prewritten_initial: bool = False,
     on_start: Callable[[], None] | None = None,
@@ -4805,43 +4839,81 @@ async def _stream(
     events = capture.iterate(payloads) if capture is not None else payloads
     observed_through_rank = None
     execution_started = False
+    explanation_target: tuple[str, int | None] | None = None
     try:
-        if capture is not None and capture.http is not None:
-            at, headers = turn_start, None
-            if response_start is not None:
-                try:
-                    async with asyncio.timeout(0.25):
-                        at, raw_headers = await asyncio.shield(response_start)
-                    headers = trace_response_headers(raw_headers)
-                except TimeoutError:
-                    pass
-            capture.http.start_stream(at, capture.stream_offset_ms, headers)
-        if on_start is not None:
-            on_start()
-        execution_started = True
-        async for runtime_payload in events:
-            for payload in expander.expand(runtime_payload):
-                payload = await _rank_runtime_event(
-                    payload,
-                    ranker,
-                    session_id=session_id,
-                    user_id=user_id,
-                    exchange_id=exchange_id,
-                )
-                collected.append(payload)
-                if capture is not None:
-                    capture.note_event(payload)
-                frame = _sse(json.dumps(payload, ensure_ascii=False))
-                if capture is None or capture.http is None:
-                    yield frame
-                else:
-                    outgoing = frame.encode("utf-8")
-                    yield outgoing
-                    # StreamingResponse resumes this generator after handing the frame to ASGI.
-                    kind = payload.get("kind")
-                    capture.http.emit(outgoing, kind if isinstance(kind, str) else "")
-    finally:
         try:
+            if capture is not None and capture.http is not None:
+                at, headers = turn_start, None
+                if response_start is not None:
+                    try:
+                        async with asyncio.timeout(0.25):
+                            at, raw_headers = await asyncio.shield(response_start)
+                        headers = trace_response_headers(raw_headers)
+                    except TimeoutError:
+                        logger.debug(
+                            "Timed out waiting for response_start; proceeding without response headers."
+                        )
+                capture.http.start_stream(at, capture.stream_offset_ms, headers)
+            if on_start is not None:
+                on_start()
+            execution_started = True
+            async for runtime_payload in events:
+                for payload in expander.expand(runtime_payload):
+                    payload = await _rank_runtime_event(
+                        payload,
+                        ranker,
+                        session_id=session_id,
+                        user_id=user_id,
+                        exchange_id=exchange_id,
+                    )
+                    collected.append(payload)
+                    if capture is not None:
+                        capture.note_event(payload)
+                    wire_payload = payload
+                    if (
+                        not include_content_context
+                        and payload.get("kind") == "execution_error"
+                    ):
+                        wire_payload = {
+                            key: value
+                            for key, value in payload.items()
+                            if key
+                            not in {
+                                "content_notice",
+                                "content_context",
+                                "content_policy_reason",
+                            }
+                        }
+                    elif (
+                        not include_content_explanation
+                        and "content_policy_reason" in payload
+                    ):
+                        wire_payload = {
+                            key: value
+                            for key, value in payload.items()
+                            if key != "content_policy_reason"
+                        }
+                    frame = _sse(json.dumps(wire_payload, ensure_ascii=False))
+                    if capture is None or capture.http is None:
+                        yield frame
+                    else:
+                        outgoing = frame.encode("utf-8")
+                        yield outgoing
+                        # StreamingResponse resumes this generator after handing the frame to ASGI.
+                        kind = payload.get("kind")
+                        capture.http.emit(
+                            outgoing, kind if isinstance(kind, str) else ""
+                        )
+                    error_ref = payload.get("support_error_ref")
+                    if (
+                        include_content_context
+                        and include_content_explanation
+                        and payload.get("content_policy_reason")
+                        == "thales_data_protection"
+                        and isinstance(error_ref, str)
+                    ):
+                        explanation_target = (error_ref, payload.get("rank"))
+        finally:
             await complete_cleanup(payloads.aclose())
             if execution_started and session_id and history_store is not None:
                 observed_through_rank = await complete_cleanup(
@@ -4867,31 +4939,72 @@ async def _stream(
                         observe_saved_rank=capture is not None,
                     )
                 )
-        finally:
-            if capture is not None and session_id is not None:
-                if not execution_started:
-                    capture.discarded = True
-                capture.finish(
-                    history_store,
-                    session_id=session_id,
-                    user_id=user_id,
-                    exchange_id=exchange_id,
-                    observed_through_rank=observed_through_rank,
-                    started=turn_start,
-                )
 
-    _emit_turn_completed(
-        container,
-        session_id=session_id,
-        exchange_id=exchange_id,
-        user_id=user_id,
-        team_id=resolved_team_id,
-        agent_instance_id=request.agent_instance_id,
-        agent_instance_name=agent_instance_name,
-        template_agent_id=definition.agent_id,
-        payloads=collected,
-        turn_start=turn_start,
-    )
+        _emit_turn_completed(
+            container,
+            session_id=session_id,
+            exchange_id=exchange_id,
+            user_id=user_id,
+            team_id=resolved_team_id,
+            agent_instance_id=request.agent_instance_id,
+            agent_instance_name=agent_instance_name,
+            template_agent_id=definition.agent_id,
+            payloads=collected,
+            turn_start=turn_start,
+        )
+
+        if explanation_target is not None:
+            error_ref, rank = explanation_target
+            explanation = await explain_thales_data_protection(
+                binding=platform_chat_model_binding,
+                default_profile_id=pod_chat_default_profile_id,
+                kpi=container.get_kpi_writer(),
+            )
+            if explanation is None:
+                return
+            if session_id and isinstance(history_store, PostgresHistoryStore):
+                if rank is None:
+                    return
+                try:
+                    async with asyncio.timeout(1):
+                        saved = await history_store.attach_content_policy_explanation(
+                            session_id=session_id,
+                            user_id=user_id,
+                            exchange_id=exchange_id,
+                            rank=rank,
+                            error_ref=error_ref,
+                            explanation=explanation,
+                        )
+                except Exception as exc:
+                    logger.warning(
+                        "event=content_policy_explanation_store_failed error=%s",
+                        type(exc).__name__,
+                    )
+                    return
+                if not saved:
+                    return
+            update = ContentPolicyExplanationRuntimeEvent(
+                support_error_ref=error_ref, explanation=explanation
+            )
+            frame = _sse(update.model_dump_json())
+            if capture is None or capture.http is None:
+                yield frame
+            else:
+                outgoing = frame.encode("utf-8")
+                yield outgoing
+                capture.http.emit(outgoing, update.kind.value)
+    finally:
+        if capture is not None and session_id is not None:
+            if not execution_started:
+                capture.discarded = True
+            capture.finish(
+                history_store,
+                session_id=session_id,
+                user_id=user_id,
+                exchange_id=exchange_id,
+                observed_through_rank=observed_through_rank,
+                started=turn_start,
+            )
 
 
 def _build_capability_save_services(
@@ -6130,11 +6243,17 @@ async def _iterate_runtime_event_payloads_inner(
             _mark_run_terminal(credential_provider)
         note_stream_failure(exc)
         error_ref = uuid4().hex
+        policy_error = content_policy_error_from_exception(exc)
         message = report_execution_error(logger, exc, error_phase, reference=error_ref)
         yield RuntimeErrorEvent(
             message=message,
             support_error_ref=error_ref,
             trace_failure_category=classify_terminal_failure(exc, error_phase),
+            content_notice=policy_error.notice if policy_error is not None else None,
+            content_context=policy_error.context if policy_error is not None else None,
+            content_policy_reason=policy_error.reason
+            if policy_error is not None
+            else None,
         ).model_dump(mode="json")
     finally:
         if owns_run_record:
@@ -7882,6 +8001,11 @@ def _build_agent_router(
         operation_id="execute_agent",
         dependencies=[Depends(_declare_grant_parameters)],
         response_model=RuntimeEvent | _RuntimeErrorPayload,
+        response_model_exclude={
+            "content_notice",
+            "content_context",
+            "content_policy_reason",
+        },
     )
     async def execute(
         request: RuntimeExecuteRequest,
@@ -8296,8 +8420,10 @@ def _build_agent_router(
           There is no sentinel frame. `final` is the only reliable end-of-turn signal.
         - If the execution pipeline raises an unhandled exception, a
           `RuntimeErrorEvent` (kind="execution_error") is emitted instead of `final`,
-          and the stream closes immediately after. Clients dispatching on `kind` must
+          and the stream closes after any opted-in explanation. Clients dispatching on `kind` must
           handle this case; otherwise agent crashes will be silently ignored.
+        - Pass `?content_context=1` to include the policy notice and its optional provenance.
+        - Add `&content_explanation=1` to receive an optional explanation after a policy notice.
         - A closed connection ends the run: when the response ends, however it
           ended, its children are cancelled and a delegated run's record is gone.
 
@@ -8418,6 +8544,12 @@ def _build_agent_router(
             title_model_profile_id=target.title_model_profile_id,
             credential_provider=provider,
             trace_eligible=target.trace_eligible,
+            include_content_context=http_request.query_params.get("content_context")
+            == "1",
+            include_content_explanation=http_request.query_params.get(
+                "content_explanation"
+            )
+            == "1",
             exchange_id=exchange_id,
             prewritten_initial=prewritten_initial,
             on_start=mark_stream_started,

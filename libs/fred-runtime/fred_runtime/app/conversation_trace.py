@@ -37,6 +37,7 @@ from fred_core.conversation_trace import (
     MAX_TRACE_CALL_IDS,
     MAX_TRACE_SPANS,
     TRACE_ADMISSION_STATUS_HEADER,
+    TRACE_CONTENT_POLICY_HEADER,
     TRACE_RESUME_HEADER,
     TRACE_SEGMENT_HEADER,
     TRACE_SSE_PAGE_FRAMES,
@@ -749,9 +750,19 @@ class ConversationTraceClient:
                     admission=target, facts=facts
                 ).model_dump_json()
                 url = f"{self._url}/reconcile/{result.segment_id}"
-                committed = await self._commit_index(url, payload, timeout=1)
+                committed = await self._commit_index(
+                    url,
+                    payload,
+                    timeout=1,
+                    content_policy_blocked=result.content_policy_blocked,
+                )
                 if committed is None and not result.discarded:
-                    committed = await self._commit_index(url, payload, timeout=1)
+                    committed = await self._commit_index(
+                        url,
+                        payload,
+                        timeout=1,
+                        content_policy_blocked=result.content_policy_blocked,
+                    )
                 if committed is False or (result.discarded and committed is None):
                     retry_admission = (url, payload)
             else:
@@ -762,7 +773,11 @@ class ConversationTraceClient:
             # A missing receipt may still be committing on the admission replica.
             await asyncio.sleep(_ADMISSION_SECONDS)
             async with self._fact_workers:
-                committed = await self._commit_index(*retry_admission, timeout=1)
+                committed = await self._commit_index(
+                    *retry_admission,
+                    timeout=1,
+                    content_policy_blocked=result.content_policy_blocked,
+                )
         self._metric("facts", _finalization_status(committed))
 
     def submit_http(
@@ -1432,6 +1447,7 @@ class ConversationTraceClient:
                 url,
                 payload,
                 timeout=0.75,
+                content_policy_blocked=result.content_policy_blocked,
                 without_spans=(
                     lambda: result.model_dump_json(exclude=exclude | {"otel_spans"})
                 )
@@ -1449,15 +1465,19 @@ class ConversationTraceClient:
         *,
         timeout: float,
         without_spans: Callable[[], str] | None = None,
+        content_policy_blocked: bool = False,
     ) -> bool | None:
         try:
             with anyio.fail_after(timeout):
+                headers = {"Content-Type": "application/json"}
+                if content_policy_blocked:
+                    headers[TRACE_CONTENT_POLICY_HEADER] = "true"
 
                 async def put(body: str) -> httpx.Response:
                     return await self._client.put(
                         url,
                         content=body,
-                        headers={"Content-Type": "application/json"},
+                        headers=headers,
                         auth=self._auth
                         if self._auth is not None
                         else httpx.USE_CLIENT_DEFAULT,
@@ -1497,6 +1517,7 @@ class ManagedTurnCapture:
     history_rank: int = 0
     watchdog_timeout: bool = False
     failure_category: TraceFailureCategory | None = None
+    content_policy_blocked: bool = False
     support_error_ref: str | None = None
     call_ids: dict[str, None] = field(default_factory=dict)
     trace_id: str | None = None
@@ -1572,6 +1593,12 @@ class ManagedTurnCapture:
             raw_ref = event.get("support_error_ref")
             if isinstance(raw_ref, str) and _TRACE_ID.fullmatch(raw_ref):
                 self.support_error_ref = raw_ref
+            notice = event.get("content_notice")
+            self.content_policy_blocked = (
+                isinstance(notice, dict)
+                and notice.get("code")
+                == TraceFailureCategory.CONTENT_POLICY_BLOCKED.value
+            )
             raw_category = event.get("trace_failure_category")
             if isinstance(raw_category, str):
                 with suppress(ValueError):
@@ -1630,6 +1657,7 @@ class ManagedTurnCapture:
         result = TraceFinalization(
             outcome=self.outcome,
             failure_category=self.failure_category,
+            content_policy_blocked=self.content_policy_blocked,
             support_error_ref=self.support_error_ref,
             duration_ms=duration_ms,
             call_ids=list(self.call_ids),
