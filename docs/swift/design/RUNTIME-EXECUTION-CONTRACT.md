@@ -7739,9 +7739,10 @@ canceled. The purge runs after those operations drain, and the closed fence
 rejects new managed writes. An ordinary cloud storage timeout can leave the
 remote result unknown.
 
-### Download file names readable across origins (2026-12-01)
+### Word template download names (2026-12-03)
 
-When the runtime installs CORS (an authorized origin is configured), it also
-exposes `Content-Disposition`, so the browser can read the file name a
-capability route sets on a download. Routes, payloads and other headers are
-unchanged.
+The `word_template` content, edit and undo responses include
+`download_filename` derived from the document at their `seq`. The browser
+uses the name from its latest content response. The DOCX route serves the
+current document, so an edit between the two requests can leave the name
+based on an earlier version.

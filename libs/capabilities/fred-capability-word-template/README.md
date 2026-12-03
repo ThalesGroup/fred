@@ -92,10 +92,10 @@ Mounted under `/capabilities/word_template`, all under
 | `GET` | `/content` | "Rédaction" view |
 | `POST` | `/edits`, `/undo` | Collaborator edit, undo the last edit |
 
-The Word download is named after the document's Title paragraph, else its first
-body heading, falling back to `document.docx`; the name is sent as an RFC 6266
-`filename*` so accented titles survive. Its author and last modifier are the
-user who downloads it; the stored template and snapshots are not changed.
+The `/content`, `/edits` and `/undo` responses include `download_filename` for
+their document version. The editor uses it to save the DOCX under its Title
+paragraph, first body heading, or `document.docx`, in that order. The download
+sets the author and last modifier on the outgoing copy to the downloader.
 
 ## Tables
 

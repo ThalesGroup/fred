@@ -33,15 +33,6 @@ export const downloadFile = (blob: Blob, filename: string) => {
 /** The filename of an `attachment` Content-Disposition header, if any. */
 export const filenameFromDisposition = (header: string | null): string | null => {
   if (!header) return null;
-  // RFC 6266: the UTF-8 `filename*` (accented names) takes precedence.
-  const encoded = /filename\*=UTF-8''([^;\s]+)/i.exec(header);
-  if (encoded) {
-    try {
-      return decodeURIComponent(encoded[1]);
-    } catch {
-      // Malformed percent-encoding: use the plain parameter, if any.
-    }
-  }
   const match = /filename="?([^"]+)"?/.exec(header);
   return match ? match[1] : null;
 };

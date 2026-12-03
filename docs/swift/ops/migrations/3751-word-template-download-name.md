@@ -3,7 +3,7 @@ schema: 1
 title: "Name Word-template downloads after the document and attribute them to the downloader"
 impact: none
 configuration: none
-configuration_reason: "Only the download response (file name header, document properties) and the runtime's exposed CORS headers change; no configuration keys or defaults change."
+configuration_reason: "The Word editor receives the suggested file name in its content response, and the download sets the outgoing document's author."
 no_action_reason: "The outgoing copy is changed at download time; stored templates and snapshots are untouched, so normal deployment applies it."
 ---
 ## Applicability
@@ -21,8 +21,8 @@ No configuration changes are required.
 ## Upgrade
 
 Deploy Fred normally; no additional operator or user action is required.
-Deploy the agent pods and the frontend together: an older frontend keeps saving
-the file as `document.docx`.
+Title-based file names take effect once the agent pods and frontend have both
+been upgraded. During the rollout, downloads can use `document.docx`.
 
 ## Validation
 

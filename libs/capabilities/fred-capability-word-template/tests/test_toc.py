@@ -118,6 +118,6 @@ def test_a_replayed_log_matches_the_document_edited_live():
 
 def test_the_download_asks_word_to_update_its_fields():
     user = KeycloakUser(uid="u-1", username="u-1", roles=[])
-    updated = Document(io.BytesIO(prepare_download(_toc_document(), user)[0]))
+    updated = Document(io.BytesIO(prepare_download(_toc_document(), user)))
     setting = updated.settings.element.find(qn("w:updateFields"))
     assert setting is not None and setting.get(qn("w:val")) == "true"
