@@ -3620,6 +3620,8 @@
             "wiki_search": "Recherche dans le wiki",
             "wiki_read_page": "Lecture d'une page du wiki",
             "wiki_read_file": "Lecture d'un fichier du wiki",
+            "wiki_edit_page": "Modification d'une page du wiki",
+            "wiki_create_page": "Création d'une page du wiki",
             "wiki_propose_page_text": "Préparation d'une modification du wiki",
             "wiki_propose_page": "Préparation d'une nouvelle page du wiki",
             "wiki_propose_file": "Préparation d'un fichier pour le wiki",
