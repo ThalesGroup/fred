@@ -21,12 +21,46 @@
   white-space: nowrap;
 }
 
+.editor {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+}
+
+.measure,
+.field {
+  grid-area: 1 / 1;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* The invisible text sizes the field as it grows across and then down. */
+.measure {
+  visibility: hidden;
+}
+
+.measure::after {
+  content: " ";
+}
+
+.field {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  resize: none;
+}
+
 .trigger:hover,
-.input {
+.field {
   background: var(--state-on-surface-hover);
 }
 
 .control:focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: var(--spacing-3xs);
+}
+
+.trigger[data-title-saved]:focus-visible {
+  outline: none;
 }

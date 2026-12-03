@@ -23,48 +23,59 @@ interface SessionTitleEditorProps {
   maxLength?: number;
 }
 
+type TitleFocusReturn = "save" | "cancel" | null;
+
 export function SessionTitleEditor({ title, onCommit, maxLength = 120 }: SessionTitleEditorProps) {
   const { t } = useTranslation();
   const untitled = t("chatbot.sessionTitleEditor.untitled");
   const displayTitle = title || untitled;
-  const [editing, setEditing] = useState(false);
-  const returnFocus = useRef(false);
+  const [draft, setDraft] = useState<string | null>(null);
+  const returnFocus = useRef<TitleFocusReturn>(null);
 
   const focusTitle = useCallback((button: HTMLButtonElement | null) => {
     if (!button || !returnFocus.current) return;
-    returnFocus.current = false;
+    if (returnFocus.current === "save") button.dataset.titleSaved = "";
+    returnFocus.current = null;
     button.focus({ preventScroll: true });
   }, []);
 
-  const finishEdit = (value?: string, restoreFocus = false) => {
+  const finishEdit = (value?: string, restoreFocus: TitleFocusReturn = null) => {
     returnFocus.current = restoreFocus;
-    setEditing(false);
+    setDraft(null);
     const trimmed = value?.trim();
     if (trimmed && trimmed !== title) onCommit(trimmed);
   };
 
-  const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+  const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.nativeEvent.isComposing || (event.key !== "Enter" && event.key !== "Escape")) return;
     event.preventDefault();
-    finishEdit(event.key === "Enter" ? event.currentTarget.value : undefined, true);
+    if (event.key === "Enter") finishEdit(event.currentTarget.value, "save");
+    else finishEdit(undefined, "cancel");
   };
 
-  return editing ? (
-    <input
-      type="text"
-      className={`${styles.control} ${styles.input}`}
-      data-tour={TOUR_ANCHORS.chatTitleEditor}
-      aria-label={t("chatbot.sessionTitleEditor.inputAria")}
-      defaultValue={title}
-      placeholder={untitled}
-      size={Math.min(28, Math.max(12, title.length + 1))}
-      maxLength={maxLength}
-      autoFocus
-      onKeyDown={handleKeyDown}
-      onBlur={(event) => {
-        if (!returnFocus.current) finishEdit(event.currentTarget.value);
-      }}
-    />
+  return draft !== null ? (
+    <span className={styles.editor}>
+      <span className={`${styles.control} ${styles.measure}`} aria-hidden="true">
+        {draft || untitled}
+      </span>
+      <textarea
+        className={`${styles.control} ${styles.field}`}
+        data-tour={TOUR_ANCHORS.chatTitleEditor}
+        aria-label={t("chatbot.sessionTitleEditor.inputAria")}
+        value={draft}
+        placeholder={untitled}
+        maxLength={maxLength}
+        rows={1}
+        cols={1}
+        autoFocus
+        enterKeyHint="done"
+        onChange={(event) => setDraft(event.currentTarget.value.replace(/\n/g, " "))}
+        onKeyDown={handleKeyDown}
+        onBlur={(event) => {
+          if (!returnFocus.current) finishEdit(event.currentTarget.value);
+        }}
+      />
+    </span>
   ) : (
     <button
       ref={focusTitle}
@@ -72,7 +83,10 @@ export function SessionTitleEditor({ title, onCommit, maxLength = 120 }: Session
       className={`${styles.control} ${styles.trigger}`}
       data-tour={TOUR_ANCHORS.chatTitle}
       aria-label={t("chatbot.sessionTitleEditor.editAria", { title: displayTitle })}
-      onClick={() => setEditing(true)}
+      onClick={() => setDraft(title)}
+      onBlur={(event) => {
+        delete event.currentTarget.dataset.titleSaved;
+      }}
     >
       {displayTitle}
     </button>
