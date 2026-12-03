@@ -341,11 +341,14 @@ Before using any existing atom, molecule, or organism:
 2. **Flag design system gaps.** If the component uses raw HTML elements (native `<input>`, `<select>`) or hardcoded font sizes instead of tokens, fix those gaps first.
 3. **Never let the user discover a visual problem in the browser.** The audit happens before the PR, not after.
 
-### Inline edit → popup card
+### Editing short values
 
-When a user needs to edit a short value (e.g., session title, item name), use the popup card pattern — **not** an inline input that deforms the layout:
+The chat title is edited in place. The trigger and field share the same position,
+typography and padding. Enter or blur saves the title, and Escape cancels editing.
 
-- Trigger: a subtle `<button>`. In chat, the conversation title is the button.
+For other short values, use the popup card pattern when an inline input would shift the layout:
+
+- Trigger: a subtle `<button>`.
 - Popup: `position: absolute`, `background: var(--surface-container-high)`, `border-radius: var(--radius-l)`, subtle `box-shadow`
 - Content: label (`--font-label-large`) + `TextInput` atom + `Button` atoms (Cancel / Save)
 - Dismiss: click outside, Escape, or Save

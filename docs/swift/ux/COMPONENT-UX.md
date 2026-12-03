@@ -82,7 +82,7 @@ and tells the user where to go. The dimmed page ignores clicks. Progress is
 Popover descriptions preserve paragraph breaks from translated text, including
 the numbered comparison in the document tour.
 The advanced chat tour highlights the conversation title and ends when the
-rename dialog opens, leaving the user free to edit it.
+inline field opens with focus.
 
 Adding a tour: (1) a `TourDefinition` in `tours.ts` listed in `NEW_DISCOVER_TOURS`,
 kebab-case id; (2) `data-tour` anchors from `TOUR_ANCHORS` on the page;
@@ -3923,11 +3923,11 @@ First consumer: the composer's option chips (`ComposerOptionChips`, `features/ca
 **Location:** `src/rework/components/shared/molecules/SessionTitleEditor/SessionTitleEditor.tsx`
 **Status:** `Functional`
 
-The visible conversation title is a button with a pointer cursor and hover
-underline. Long titles truncate and keep their full accessible name. Activating
-the title opens the "Rename conversation" dialog with a `TextInput` and
-Cancel / Save buttons. Escape or Cancel closes the dialog. Enter or Save
-commits the changed title. Clearing the field disables Save.
+The conversation title uses a text cursor and a subtle background on hover.
+Long titles truncate and keep their full accessible name. Activating the title
+replaces it with a focused single-line field at the same position. Enter or
+leaving the field saves a changed, nonempty title. Escape discards the edit.
+Enter and Escape return focus to the title.
 
 #### Resolved
 

@@ -1156,9 +1156,7 @@
     "sessionTitleEditor": {
       "untitled": "Conversation sans titre",
       "editAria": "Renommer : {{title}}",
-      "popupLabel": "Renommer la conversation",
-      "inputAria": "Nouveau nom de la conversation",
-      "save": "Enregistrer"
+      "inputAria": "Nouveau nom de la conversation"
     },
     "startConversationHint": "Envoyez un message pour démarrer la conversation.",
     "startConversationVariantAnalyze": "Quel est le programme aujourd'hui, {{username}} ?",
@@ -6337,7 +6335,7 @@
         },
         "title": {
           "title": "Renommer la conversation",
-          "body": "Cliquez sur le titre en haut de la conversation pour le modifier."
+          "body": "Cliquez sur le titre en haut de la conversation pour le modifier sur place. Appuyez sur Entrée pour enregistrer."
         },
         "typeSlash": {
           "title": "Commandes et skills",

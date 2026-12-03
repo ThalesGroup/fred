@@ -2,26 +2,35 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-.trigger {
-  cursor: pointer;
+.control {
+  cursor: text;
   border: 0;
+  border-radius: var(--radius-xs);
   background: transparent;
-  padding: 0;
+  padding: var(--spacing-3xs) var(--spacing-2xs);
   min-width: 0;
-  overflow: hidden;
   color: var(--on-surface);
   font: var(--font-body-medium);
   font-weight: 600;
   text-align: start;
+}
+
+.trigger {
+  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.trigger:hover {
-  text-decoration: underline;
+.input {
+  flex: 1;
 }
 
-.trigger:focus-visible {
+.trigger:hover,
+.input {
+  background: var(--state-on-surface-hover);
+}
+
+.control:focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: var(--spacing-3xs);
 }

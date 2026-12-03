@@ -961,7 +961,11 @@ export default function ManagedChatPage() {
                         </div>
                       )}
                       {chat.sessionId && chat.sessionTitle != null && (
-                        <SessionTitleEditor title={chat.sessionTitle} onCommit={chat.commitTitle} />
+                        <SessionTitleEditor
+                          key={chat.sessionId}
+                          title={chat.sessionTitle}
+                          onCommit={chat.commitTitle}
+                        />
                       )}
                     </div>
                     <div className={styles.topBarRight}>

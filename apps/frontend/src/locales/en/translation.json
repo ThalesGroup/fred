@@ -1156,9 +1156,7 @@
     "sessionTitleEditor": {
       "untitled": "Untitled conversation",
       "editAria": "Rename: {{title}}",
-      "popupLabel": "Rename conversation",
-      "inputAria": "New conversation name",
-      "save": "Save"
+      "inputAria": "New conversation name"
     },
     "startConversationHint": "Send a message to start the conversation.",
     "startConversationVariantAnalyze": "What's on the agenda today, {{username}}?",
@@ -6337,7 +6335,7 @@
         },
         "title": {
           "title": "Rename the conversation",
-          "body": "Click the title at the top of the conversation to edit it."
+          "body": "Click the title at the top of the conversation to edit it in place. Press Enter to save."
         },
         "typeSlash": {
           "title": "Commands and skills",

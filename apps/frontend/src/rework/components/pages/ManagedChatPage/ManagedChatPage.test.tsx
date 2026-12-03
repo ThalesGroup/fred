@@ -456,7 +456,12 @@ describe("ManagedChatPage conversation files", () => {
 });
 
 describe("ManagedChatPage conversation title", () => {
-  it("opens the rename dialog from the highlighted title and commits the edit", () => {
+  it.each([
+    { action: "Enter", draft: "Meeting notes", saved: "Meeting notes" },
+    { action: "Escape", draft: "Discard this edit", saved: null },
+    { action: "blur", draft: "Meeting notes", saved: "Meeting notes" },
+    { action: "Enter", draft: "   ", saved: null },
+  ])("edits the highlighted title in place on $action with draft '$draft'", ({ action, draft, saved }) => {
     const commitTitle = vi.fn();
     chatValue = { ...baseChatValue([]), sessionTitle: "Project notes", commitTitle };
     const container = document.createElement("div");
@@ -469,18 +474,22 @@ describe("ManagedChatPage conversation title", () => {
       expect(title.textContent).toBe("Project notes");
 
       act(() => title.click());
-      const dialog = document.querySelector('[role="dialog"][data-tour="chat-title-editor"]')!;
-      const input = dialog.querySelector("input")!;
+      const input = container.querySelector<HTMLInputElement>('input[data-tour="chat-title-editor"]')!;
       expect(input.value).toBe("Project notes");
+      expect(document.activeElement).toBe(input);
 
+      const newConversation = container.querySelector<HTMLButtonElement>('button[data-tour="chat-new-conversation"]')!;
       act(() => {
-        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "Meeting notes");
-        input.dispatchEvent(new Event("input", { bubbles: true }));
+        input.value = draft;
+        if (action === "blur") newConversation.focus();
+        else input.dispatchEvent(new KeyboardEvent("keydown", { key: action, bubbles: true, cancelable: true }));
       });
-      act(() => input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })));
 
-      expect(commitTitle).toHaveBeenCalledExactlyOnceWith("Meeting notes");
-      expect(document.querySelector('[data-tour="chat-title-editor"]')).toBeNull();
+      expect(commitTitle.mock.calls).toEqual(saved === null ? [] : [[saved]]);
+      expect(container.querySelector('[data-tour="chat-title-editor"]')).toBeNull();
+      expect(document.activeElement).toBe(
+        action === "blur" ? newConversation : container.querySelector('button[data-tour="chat-title"]'),
+      );
     } finally {
       act(() => root.unmount());
       container.remove();
