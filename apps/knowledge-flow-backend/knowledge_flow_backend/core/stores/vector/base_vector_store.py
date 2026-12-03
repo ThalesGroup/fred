@@ -183,7 +183,7 @@ class BaseVectorStore(ABC):
             return True
         return all(is_session_chunk(c) for c in chunks)
 
-    def get_own_session_document_text(self, document_uid: str, user_id: str) -> str:
+    def get_own_session_document_text(self, document_uid: str, user_id: str, *, session_id: str | None = None) -> str:
         """Rebuild a session attachment's text from the chunks `user_id` owns.
 
         A session attachment has no metadata record and no ReBAC tuple, so its
@@ -206,7 +206,7 @@ class BaseVectorStore(ABC):
         except NotImplementedError:
             return ""
 
-        owned = [c for c in chunks if is_own_session_chunk(c, user_id)]
+        owned = [c for c in chunks if is_own_session_chunk(c, user_id) and (session_id is None or (c.get("metadata") or {}).get("session_id") == session_id)]
         if not owned:
             return ""
 

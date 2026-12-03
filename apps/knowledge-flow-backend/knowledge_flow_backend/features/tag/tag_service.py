@@ -172,6 +172,22 @@ class TagService:
             return {t.id for t in await self._tag_store.list_all_tags()}
         return tag_ids
 
+    async def resolve_document_scope(self, user: KeycloakUser, team_id: str, library_ids: list[str], document_uids: list[str]) -> tuple[list[str], list[str]]:
+        personal = team_id == "personal" or is_personal_team_id(team_id)
+        owner_filter = OwnerFilter.PERSONAL if personal else OwnerFilter.TEAM
+        docs, readable = await asyncio.gather(
+            self.document_metadata_service.get_documents_by_uids(user, list(dict.fromkeys(document_uids))),
+            self.resolve_authorized_tag_ids_in_rebac(user, owner_filter, None if personal else team_id),
+        )
+        candidates = set(library_ids)
+        candidates.update(tag_id for doc in docs for tag_id in doc.tags.tag_ids)
+        rebac_disabled = isinstance(readable, RebacDisabledResult)
+        if not isinstance(readable, RebacDisabledResult):
+            candidates.intersection_update(readable)
+        scoped = {tag.id for tag in await self._tag_store.get_tags_by_ids(candidates) if tag.type == TagType.DOCUMENT and (not rebac_disabled or tag.owner_id == (user.uid if personal else team_id))}
+        resolved_documents = {doc.document_uid for doc in docs if scoped.intersection(doc.tags.tag_ids)}
+        return [uid for uid in dict.fromkeys(library_ids) if uid in scoped], [uid for uid in dict.fromkeys(document_uids) if uid in resolved_documents]
+
     async def get_corpus_type_stats(self, user: KeycloakUser, team_id: Optional[str]) -> dict[FileTypeBucket, tuple[int, int]]:
         """
         Aggregate ingested-document counts and total size per `FileTypeBucket` across

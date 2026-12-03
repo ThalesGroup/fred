@@ -14,8 +14,9 @@
 
 import logging
 
-from fastapi import APIRouter, Depends, FastAPI
+from fastapi import APIRouter, Depends, FastAPI, Request
 from fred_core import KeycloakUser, get_current_user
+from fred_core.history.history_schema import SESSION_BINDING_HEADER
 
 from knowledge_flow_backend.features.extract.service import (
     ExtractDocumentRequest,
@@ -54,7 +55,8 @@ class ExtractController:
         )
         async def extract_document(
             document_uid: str,
+            http_request: Request,
             request: ExtractDocumentRequest,
             user: KeycloakUser = Depends(get_current_user),
         ):
-            return await self.service.extract_document(user, document_uid, request)
+            return await self.service.extract_document(user, document_uid, request, session_id=http_request.headers.get(SESSION_BINDING_HEADER))

@@ -296,7 +296,10 @@ async def test_fork_visibility_and_preparation_across_database_pools(
             == f"/fred/v1/agents/sessions/{target.session_id}/messages"
         )
         assert details.fork_final_rank == 9
-        assert details.fork_composer_settings == {"reasoning": False}
+        assert details.fork_composer_settings == {
+            "reasoning": False,
+            "selected_document_uids": ["source-file"],
+        }
         with pytest.raises(ExecutionPreparationError, match="fork_not_ready"):
             await get_runtime_binding_for_team(
                 "instance",

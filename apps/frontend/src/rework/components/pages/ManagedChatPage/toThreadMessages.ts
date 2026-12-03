@@ -263,7 +263,20 @@ export function conversationTokenTotals(messages: ThreadMessage[]): TokenUsage {
   return total;
 }
 
-export function toThreadMessages(messages: ChatMessage[], isStreaming: boolean): ThreadMessage[] {
+export function toThreadMessages(
+  messages: ChatMessage[],
+  isStreaming: boolean,
+  forkFinalRank?: number | null,
+): ThreadMessage[] {
+  const inheritedLocalDocuments = new Set<string>();
+  if (forkFinalRank != null) {
+    for (const message of messages) {
+      if (message.rank > forkFinalRank) continue;
+      for (const source of message.metadata?.sources ?? []) {
+        if (source.file_path === "fast_ingest") inheritedLocalDocuments.add(source.uid);
+      }
+    }
+  }
   const pending = messages
     .filter((message) => message.metadata?.extras?.steering_state === "pending")
     .sort((a, b) => b.rank - a.rank);
@@ -522,6 +535,10 @@ export function toThreadMessages(messages: ChatMessage[], isStreaming: boolean):
       result.push({
         id: `${eid}:assistant`,
         role: "assistant",
+        forkExchangeId: finalMessages[finalMessages.length - 1]?.exchange_id,
+        ...(forkFinalRank != null && msgs.every((message) => message.rank <= forkFinalRank)
+          ? { inheritedLocalDocuments }
+          : {}),
         text: finalMessages.map((m) => textOf(m)).join(""),
         isStreaming:
           isStreaming && isLast && !finalMessages.some((m) => Array.isArray(m.metadata?.extras?.steered_reply_for)),

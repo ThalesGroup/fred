@@ -68,6 +68,15 @@ async def test_a_top_level_folder_is_found_by_its_own_name(tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_batch_lookup_returns_only_the_requested_existing_folders(tmp_path):
+    store = await _store(tmp_path)
+    await store.create_tag(_tag("lib", "Mirror", None))
+    await store.create_tag(_tag("other", "Other", None))
+
+    assert [tag.id for tag in await store.get_tags_by_ids({"lib", "missing"})] == ["lib"]
+
+
+@pytest.mark.asyncio
 async def test_a_nested_folder_is_found_by_its_whole_path(tmp_path):
     store = await _store(tmp_path)
     await store.create_tag(_tag("lib", "Mirror", None))

@@ -112,21 +112,14 @@ delivers reservations to Temporal and handles copies on a dedicated queue.
 Managed execution verifies the target's readiness through the existing
 binding request, and direct template execution refuses reserved fork IDs.
 
-## Remaining implementation and verification
+The chat shows the reply action, preparation and provenance from the owned
+session APIs. It keeps the inherited title and restores composer options
+against the current configuration and referenced corpus. Inherited replies
+mask session-local resource controls and citations. Fork document tools read
+attachments only from the branch session.
 
-- Reconcile inherited file citations, file links in Markdown, and stored
-  retrieval selections against the target's resource scope. Keep message
-  wording and valid shared citations. A model or tool must not use a
-  copied source identifier to address an omitted resource through the
-  target. Test the first continued turn when it needs an omitted file.
-- Verify anchoring across managed HITL resume and rolling deployment.
-  Run retries and source deletion during preparation across replicas.
-  Keep SQL work and concurrent target preparations bounded.
-- Add the chat action, provenance and preparation UX, composer hydration
-  and the guided tour. Verify Playwright flows for legacy and current
-  conversations, a large transcript and attached files, the sidebar spinner
-  during preparation and after navigation, retry, source erasure, and a fork
-  of a fork.
+Deployment verification covers managed HITL resumes, mixed-version rollouts,
+and retries and source deletion during preparation across Kubernetes replicas.
 
 Use one scoped migration per PR. No new resource-version store or
 independent file-copy workflow is needed for this scope.

@@ -85,6 +85,13 @@ class PostgresTagStore(BaseTagStore):
             raise TagNotFoundError(f"Tag with id '{tag_id}' not found.")
         return self._row_to_tag(row)
 
+    async def get_tags_by_ids(self, tag_ids: set[str]) -> list[Tag]:
+        if not tag_ids:
+            return []
+        async with use_session(self._sessions) as s:
+            rows = await s.scalars(select(TagRow).where(TagRow.tag_id.in_(tag_ids)))
+            return [self._row_to_tag(row) for row in rows]
+
     async def create_tag(self, tag: Tag, session: AsyncSession | None = None) -> Tag:
         tid = self._require_id(tag)
         async with use_session(self._sessions, session) as s:

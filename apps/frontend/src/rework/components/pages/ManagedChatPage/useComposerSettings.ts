@@ -14,7 +14,11 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { SearchPolicyName } from "../../../../slices/knowledgeFlow/knowledgeFlowOpenApi";
-import type { ChatControlDescriptor, EffectiveChatModel } from "../../../../slices/controlPlane/controlPlaneOpenApi";
+import type {
+  ChatControlDescriptor,
+  EffectiveChatModel,
+  SessionDetails,
+} from "../../../../slices/controlPlane/controlPlaneOpenApi";
 import { currentModelRow, recommendedModelRow } from "../../../features/capabilities/modelChoice";
 import { modelLabel } from "../../../features/capabilities/ReasoningChip";
 
@@ -34,6 +38,42 @@ interface ComposerState {
   chatProfileId: string | null;
   /** Its display name, kept to name it once it is no longer offered. */
   chatModelLabel: string | null;
+}
+
+type ForkSettings = NonNullable<SessionDetails["fork_composer_settings"]>;
+
+function inheritedSettings(settings?: ForkSettings): Partial<ComposerState> {
+  if (!settings) return {};
+  const {
+    ask_user,
+    chat_profile_id,
+    reasoning,
+    search_policy,
+    search_rag_scope,
+    selected_document_libraries_ids,
+    selected_document_uids,
+  } = settings;
+  return {
+    ...(typeof ask_user === "boolean" ? { askUser: ask_user } : {}),
+    ...(typeof chat_profile_id === "string" ? { chatProfileId: chat_profile_id } : {}),
+    ...(typeof reasoning === "boolean" ? { reasoning } : {}),
+    ...(search_policy === "hybrid" || search_policy === "strict" || search_policy === "semantic"
+      ? { searchPolicy: search_policy }
+      : {}),
+    ...(search_rag_scope === "corpus_only" || search_rag_scope === "hybrid" || search_rag_scope === "general_only"
+      ? { ragScope: search_rag_scope }
+      : {}),
+    ...(Array.isArray(selected_document_libraries_ids)
+      ? {
+          selectedLibraryIds: selected_document_libraries_ids.filter((id): id is string => typeof id === "string"),
+        }
+      : {}),
+    ...(Array.isArray(selected_document_uids)
+      ? {
+          selectedDocumentUids: selected_document_uids.filter((id): id is string => typeof id === "string"),
+        }
+      : {}),
+  };
 }
 
 /** Reads a stock widget's `params.default` (RFC §3.3), e.g. `search_policy` /
@@ -79,6 +119,7 @@ function buildInitial(
   sessionId: string | null,
   chatControls: readonly ChatControlDescriptor[],
   effectiveModel: EffectiveChatModel | undefined,
+  forkSettings?: ForkSettings,
 ): ComposerState {
   const defaults: ComposerState = {
     searchPolicy: findDefault<SearchPolicyName>(chatControls, "search_policy") ?? "hybrid",
@@ -99,7 +140,9 @@ function buildInitial(
     stored.reasoning = stored.reasoningEffort !== "off";
   }
   delete stored.reasoningEffort;
-  return { ...defaults, ...stored };
+  const state = { ...defaults, ...inheritedSettings(forkSettings), ...stored };
+  if (forkSettings) state.ragScope = offeredRagScope(state.ragScope, chatControls);
+  return state;
 }
 
 /** `state` without a model choice `model` no longer offers, falling back to the
@@ -108,9 +151,14 @@ function buildInitial(
 function withoutStaleChoice(
   state: ComposerState,
   model: EffectiveChatModel | undefined,
+  inherited: boolean,
 ): { state: ComposerState; dropped: string | null } {
   const rows = model?.selectable_models ?? [];
-  if (!state.chatProfileId || rows.length === 0 || rows.some((row) => row.profile_id === state.chatProfileId)) {
+  if (
+    !state.chatProfileId ||
+    (rows.length === 0 && !(inherited && model?.choice_locked)) ||
+    rows.some((row) => row.profile_id === state.chatProfileId)
+  ) {
     return { state, dropped: null };
   }
   return {
@@ -145,8 +193,11 @@ export function useComposerSettings(
   chatControls: readonly ChatControlDescriptor[],
   effectiveModel?: EffectiveChatModel,
   onChoiceDropped?: (modelLabel: string) => void,
+  forkSettings?: ForkSettings,
 ) {
-  const [state, setState] = useState<ComposerState>(() => buildInitial(sessionId, chatControls, effectiveModel));
+  const [state, setState] = useState<ComposerState>(() =>
+    buildInitial(sessionId, chatControls, effectiveModel, forkSettings),
+  );
 
   const sessionIdRef = useRef(sessionId);
   sessionIdRef.current = sessionId;
@@ -154,11 +205,14 @@ export function useComposerSettings(
   effectiveModelRef.current = effectiveModel;
   const onChoiceDroppedRef = useRef(onChoiceDropped);
   onChoiceDroppedRef.current = onChoiceDropped;
+  const forkSettingsRef = useRef(forkSettings);
+  forkSettingsRef.current = forkSettings;
 
   // Read by bindSession() below, which fires from a callback and so cannot
   // close over the render-time state.
   const stateRef = useRef(state);
   stateRef.current = state;
+  const stateOwner = useRef(sessionId);
 
   // True as soon as the user picks anything; cleared by reset() (a genuine
   // entry into a new or different session). #2369: sessionStorage alone cannot
@@ -178,13 +232,17 @@ export function useComposerSettings(
     if (chatControls.length === 0) return;
     if (userEditedRef.current) return;
     if (Object.keys(readStorage(sessionIdRef.current)).length > 0) return;
-    setState(buildInitial(sessionIdRef.current, chatControls, effectiveModelRef.current));
+    if (!forkSettingsRef.current) setState(buildInitial(sessionIdRef.current, chatControls, effectiveModelRef.current));
   }, [chatControls]);
 
   // Drops a choice the current model list no longer offers, visibly; run when
   // the list refreshes and when another conversation's choice is loaded.
   const dropStaleChoice = useCallback((candidate: ComposerState, targetSessionId: string | null) => {
-    const { state: checked, dropped } = withoutStaleChoice(candidate, effectiveModelRef.current);
+    const { state: checked, dropped } = withoutStaleChoice(
+      candidate,
+      effectiveModelRef.current,
+      !!forkSettingsRef.current,
+    );
     if (dropped === null) return candidate;
     if (targetSessionId) writeStorage(targetSessionId, checked);
     onChoiceDroppedRef.current?.(dropped);
@@ -193,7 +251,7 @@ export function useComposerSettings(
 
   // The selectable models arrive (or refresh) after mount.
   useEffect(() => {
-    if (!effectiveModel) return;
+    if (!effectiveModel || forkSettingsRef.current) return;
     const current = stateRef.current;
     const checked = dropStaleChoice(current, sessionIdRef.current);
     if (checked !== current) {
@@ -205,6 +263,14 @@ export function useComposerSettings(
     const seeded = currentModelRow(effectiveModel, current.chatProfileId)?.reasoning_default_on ?? false;
     setState((prev) => (prev.reasoning === seeded ? prev : { ...prev, reasoning: seeded }));
   }, [effectiveModel, dropStaleChoice]);
+
+  useEffect(() => {
+    if (!forkSettings || !sessionId || stateOwner.current !== sessionId) return;
+    const candidate = userEditedRef.current
+      ? stateRef.current
+      : buildInitial(sessionId, chatControls, effectiveModel, forkSettings);
+    setState(dropStaleChoice(candidate, sessionId));
+  }, [sessionId, forkSettings, chatControls, effectiveModel, dropStaleChoice]);
 
   const update = useCallback(
     (patch: Partial<ComposerState>) => {
@@ -220,8 +286,9 @@ export function useComposerSettings(
 
   const reset = useCallback(
     (nextSessionId: string | null, nextChatControls: readonly ChatControlDescriptor[]) => {
+      stateOwner.current = nextSessionId;
       userEditedRef.current = false;
-      const initial = buildInitial(nextSessionId, nextChatControls, effectiveModelRef.current);
+      const initial = buildInitial(nextSessionId, nextChatControls, effectiveModelRef.current, forkSettingsRef.current);
       setState(dropStaleChoice(initial, nextSessionId));
     },
     [dropStaleChoice],
