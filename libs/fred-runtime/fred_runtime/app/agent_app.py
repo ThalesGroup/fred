@@ -4850,7 +4850,9 @@ async def _stream(
                             at, raw_headers = await asyncio.shield(response_start)
                         headers = trace_response_headers(raw_headers)
                     except TimeoutError:
-                        pass
+                        logger.debug(
+                            "Timed out waiting for response_start; proceeding without response headers."
+                        )
                 capture.http.start_stream(at, capture.stream_offset_ms, headers)
             if on_start is not None:
                 on_start()
