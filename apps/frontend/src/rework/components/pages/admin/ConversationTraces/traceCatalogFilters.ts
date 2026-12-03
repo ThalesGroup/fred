@@ -3,9 +3,9 @@
 
 import { resolvePreset, type TimeRange } from "@shared/molecules/TimeRangeSelector/timeRange.types";
 import type {
+  ListConversationTracesApiArg,
   TraceCatalogSort,
   TraceConsentFilter,
-  ListConversationTracesApiArg,
 } from "../../../../../slices/controlPlane/controlPlaneOpenApi";
 import { ANALYTICS_PRESETS } from "../AnalyticsPage/analyticsQuery";
 
@@ -30,7 +30,14 @@ export const quickOutcomes: Record<QuickStatus, OutcomeFilter[]> = {
   ],
 };
 const quickStatuses = Object.keys(quickOutcomes) as QuickStatus[];
-export const outcomes: OutcomeFilter[] = ["completed", ...quickOutcomes.failed, "in_progress", "paused", "unknown"];
+export const outcomes: OutcomeFilter[] = [
+  "completed",
+  ...quickOutcomes.failed,
+  "in_progress",
+  "stop_requested",
+  "paused",
+  "unknown",
+];
 
 export const traceRefreshIntervals = [0, 30, 60, 300, 900, 1800] as const;
 

@@ -139,17 +139,21 @@ export function TracePageButtons({
 
 export function TraceOutcomeBadge({
   outcome,
+  streamEnd,
   contentPolicyHttpStatus,
 }: {
   outcome: OutcomeFilter;
+  streamEnd?: ConversationTraceTurn["chat_stream_end"];
   contentPolicyHttpStatus?: ConversationTraceTurn["content_policy_http_status"];
 }) {
   const { t } = useTranslation(undefined, { keyPrefix: TRACE_TRANSLATION_PREFIX });
+  const result = streamEnd ?? outcome;
+  const displayedOutcome = result === "disconnected" ? "stream_interrupted" : result;
   return (
-    <span className={styles.outcome} data-outcome={outcome}>
-      {outcome === "content_policy_blocked" && contentPolicyHttpStatus
+    <span className={styles.outcome} data-outcome={displayedOutcome}>
+      {displayedOutcome === "content_policy_blocked" && contentPolicyHttpStatus
         ? t("outcome.content_policy_blocked_http", { status: contentPolicyHttpStatus })
-        : t(`outcome.${outcome}`)}
+        : t(`outcome.${displayedOutcome}`)}
     </span>
   );
 }

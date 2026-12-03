@@ -423,8 +423,8 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel }: 
     [replacePendingHitls, replaceStagedHitlAnswers],
   );
   const handleChatError = useCallback(
-    (msg: string, inline?: boolean) => {
-      if (!inline) showError({ summary: "Agent error", detail: msg });
+    (msg: string, inline = false, summary = "Agent error") => {
+      if (!inline) showError({ summary, detail: msg });
       refetchSessionRef.current();
     },
     [showError],

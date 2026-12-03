@@ -477,6 +477,7 @@ function ConversationTraceInspector({ sessionId }: { sessionId?: string }) {
                     <div className={styles.turnOutcome}>
                       <TraceOutcomeBadge
                         outcome={item.failure_category ?? item.outcome}
+                        streamEnd={item.chat_stream_end}
                         contentPolicyHttpStatus={item.content_policy_http_status}
                       />
                       {evidenceState !== "captured" && (
@@ -717,6 +718,7 @@ function TurnEvidence({
         <div className={styles.chips}>
           <TraceOutcomeBadge
             outcome={turn.failure_category ?? turn.outcome}
+            streamEnd={turn.chat_stream_end}
             contentPolicyHttpStatus={turn.content_policy_http_status}
           />
           <Chip label={t(`evidence.${evidenceState}`)} />
