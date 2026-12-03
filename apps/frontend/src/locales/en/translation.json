@@ -910,6 +910,19 @@
       "source": "Source",
       "attachment": "Attachment"
     },
+    "fork": {
+      "action": "Branch from this reply",
+      "branch": "Conversation branch",
+      "preparing": "Preparing branch...",
+      "source": "Source conversation",
+      "sourceDeleted": "Source conversation deleted",
+      "sourceUnavailable": "Source conversation unavailable",
+      "retry": "Retry preparation",
+      "failed": "Branch preparation failed.",
+      "unavailable": "This branch could not be prepared from the selected reply.",
+      "scopeUnavailable": "The previous document selection is unavailable. Choose sources to search the corpus again.",
+      "startFailed": "Could not start preparing the branch."
+    },
     "artifactLinks": {
       "ariaLabel": "Generated files",
       "downloadAria": "Download {{name}}",
@@ -6441,6 +6454,10 @@
         "reasoning": {
           "title": "Model and reasoning",
           "body": "The model the agent uses. When available, set the reasoning effort to \"High\" for complex questions: the answer is slower but more thought through."
+        },
+        "fork": {
+          "title": "Branch from a reply",
+          "body": "Use Branch to continue from this reply in a new conversation. The branch keeps the context through this reply, and conversation files stay with the source."
         },
         "trace": {
           "title": "How the agent worked",

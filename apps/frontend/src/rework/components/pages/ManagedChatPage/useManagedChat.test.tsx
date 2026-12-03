@@ -270,6 +270,10 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
+vi.mock("../../../../slices/knowledgeFlow/knowledgeFlowOpenApi", () => ({
+  useResolveDocumentScopeMutation: () => [vi.fn(), {}],
+}));
+
 vi.mock("../../../../slices/controlPlane/controlPlaneOpenApi", () => ({
   useGetContextPromptsEarlyControlPlaneV1TeamsTeamIdPromptsContextGetQuery: () => ({ data: [] }),
   useGetTeamAgentInstancesControlPlaneV1TeamsTeamIdAgentInstancesGetQuery: () => ({ data: [] }),

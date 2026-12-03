@@ -27,6 +27,16 @@ A deleted conversation is **hidden immediately**, then permanently erased at the
 end of the retention period the team sets. With no period set, erasure is
 immediate.
 
+## Branching from a reply
+
+Use **Branch from this reply** to start a separate conversation from a
+completed reply. The branch keeps the conversation through that reply and
+starts with the source title. Older replies may lack this action.
+
+While the branch is preparing, its row shows a spinner and sending is
+disabled. Conversation files stay with the source. Attach a file again if
+you need it in the branch.
+
 ## Attaching a file
 
 You can attach a file to a message: the agent takes it into account **for the

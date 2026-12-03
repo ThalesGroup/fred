@@ -28,6 +28,17 @@ Une conversation supprimée est **masquée immédiatement**, puis effacée
 définitivement au terme du délai de rétention fixé par l'équipe. Sans délai
 défini, l'effacement est immédiat.
 
+## Repartir d'une réponse
+
+Utilisez **Brancher à partir de cette réponse** pour ouvrir une conversation
+distincte à partir d'une réponse terminée. La branche garde l'historique
+jusqu'à cette réponse et reprend le titre de la source. Certaines réponses
+anciennes peuvent ne pas proposer cette action.
+
+Pendant la préparation, une animation apparaît à côté de la branche et
+l'envoi est bloqué. Les fichiers restent dans la conversation source.
+Joignez à nouveau un fichier si vous en avez besoin dans la branche.
+
 ## Joindre un fichier
 
 Vous pouvez joindre un fichier à un message : l'agent en tient compte **le

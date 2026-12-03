@@ -13,7 +13,12 @@
 // limitations under the License.
 
 import { useGetTeamSessionControlPlaneV1TeamsTeamIdSessionsSessionIdGetQuery } from "../../../../slices/controlPlane/controlPlaneOpenApi";
-import { crossSessionRefreshOptions, useRefetchOnWindowFocus } from "@core/hooks/crossSessionRefresh";
+import { useEffect, useState } from "react";
+import {
+  crossSessionRefreshOptions,
+  FORK_REFRESH_INTERVAL_MS,
+  useRefetchOnWindowFocus,
+} from "@core/hooks/crossSessionRefresh";
 
 export function useConversationAvailability(
   teamId: string,
@@ -22,18 +27,30 @@ export function useConversationAvailability(
   locallyCreated: boolean,
 ) {
   const skip = !teamId || !sessionId;
+  const [preparingSession, setPreparingSession] = useState<string>();
+  const refreshOptions = crossSessionRefreshOptions(skip);
   const {
     currentData: sessionData,
     isError,
     refetch,
   } = useGetTeamSessionControlPlaneV1TeamsTeamIdSessionsSessionIdGetQuery(
     { teamId, sessionId: sessionId ?? "" },
-    crossSessionRefreshOptions(skip),
+    {
+      ...refreshOptions,
+      pollingInterval:
+        !skip && sessionId === preparingSession ? FORK_REFRESH_INTERVAL_MS : refreshOptions.pollingInterval,
+    },
   );
+  const forkStatus = sessionData?.fork_status;
+  useEffect(() => {
+    setPreparingSession(forkStatus === "preparing" ? (sessionId ?? undefined) : undefined);
+  }, [sessionId, forkStatus]);
   useRefetchOnWindowFocus(refetch, skip);
   const isReadOnly = sessionData?.agent_deleted === true;
   const executionDisabled =
     isReadOnly ||
+    forkStatus === "preparing" ||
+    forkStatus === "failed" ||
     Boolean(
       sessionId &&
         ((!sessionData && !locallyCreated) || (sessionData && sessionData.agent_instance_id !== agentInstanceId)),

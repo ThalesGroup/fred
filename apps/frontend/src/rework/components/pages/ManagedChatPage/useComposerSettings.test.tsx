@@ -72,15 +72,17 @@ function TestHost({
   chatControls,
   effectiveModel,
   onChoiceDropped,
+  forkSettings,
   onRender,
 }: {
   sessionId: string | null;
   chatControls: readonly ChatControlDescriptor[];
   effectiveModel?: EffectiveChatModel;
   onChoiceDropped?: (label: string) => void;
+  forkSettings?: Parameters<typeof useComposerSettings>[4];
   onRender: (hook: Hook) => void;
 }) {
-  onRender(useComposerSettings(sessionId, chatControls, effectiveModel, onChoiceDropped));
+  onRender(useComposerSettings(sessionId, chatControls, effectiveModel, onChoiceDropped, forkSettings));
   return null;
 }
 
@@ -257,13 +259,18 @@ describe("useComposerSettings — model choice", () => {
   let latest: Hook;
   const dropped: string[] = [];
 
-  const render = (sessionId: string | null, effectiveModel?: EffectiveChatModel) => {
+  const render = (
+    sessionId: string | null,
+    effectiveModel?: EffectiveChatModel,
+    forkSettings?: Parameters<typeof useComposerSettings>[4],
+  ) => {
     act(() => {
       root.render(
         <TestHost
           sessionId={sessionId}
           chatControls={controls()}
           effectiveModel={effectiveModel}
+          forkSettings={forkSettings}
           onChoiceDropped={(label) => dropped.push(label)}
           onRender={(h) => (latest = h)}
         />,
@@ -289,6 +296,22 @@ describe("useComposerSettings — model choice", () => {
     render(null, model(true));
     expect(latest.chatProfileId).toBeNull();
     expect(latest.reasoning).toBe(true);
+  });
+
+  it("keeps the previous session's choices out of an already-loaded fork", () => {
+    render("source", model(false));
+    act(() => {
+      latest.setChatProfileId("chat.large");
+      latest.setSelectedDocumentUids(["source-file"]);
+    });
+    const restored = { selected_document_uids: ["shared-doc"], chat_profile_id: "chat.large", ask_user: false };
+    render("fork", model(true, false, ["small"]), restored);
+    act(() => latest.reset("fork", controls()));
+
+    expect(dropped).toEqual(["chat.large"]);
+    expect(latest.selectedDocumentUids).toEqual(["shared-doc"]);
+    expect(latest.askUser).toBe(false);
+    expect(latest.chatProfileId).toBeNull();
   });
 
   it("reseeds reasoning from the team default of each model switched to", () => {

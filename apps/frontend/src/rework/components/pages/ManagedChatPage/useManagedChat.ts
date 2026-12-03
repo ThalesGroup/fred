@@ -30,6 +30,7 @@ import {
 } from "../../../../slices/controlPlane/controlPlaneOpenApi";
 import type { EffectiveChatModel } from "../../../../slices/controlPlane/controlPlaneOpenApi";
 import { useConversationAvailability } from "./useConversationAvailability";
+import { useForkComposerScope } from "./useForkComposerScope";
 import { useSessionHistory } from "./useSessionHistory";
 import { setCachedSessionHistory } from "./sessionHistoryCache";
 import {
@@ -96,9 +97,10 @@ interface UseManagedChatParams {
   agentInstanceId: string;
   /** The agent's resolved model and the models a member may pick for it. */
   effectiveChatModel?: EffectiveChatModel;
+  modelReadFailed?: boolean;
 }
 
-export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel }: UseManagedChatParams) {
+export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel, modelReadFailed }: UseManagedChatParams) {
   const [searchParams, setSearchParams] = useSearchParams();
   const { showError, showWarn } = useToast();
   const { notifyApiError } = useApiErrorToast();
@@ -286,8 +288,21 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel }: 
   const locallyCreatingSession =
     sessionId !== null &&
     (locallyCreatedSessionIdRef.current === sessionId || sessionCreateFailedIdRef.current.has(sessionId));
-  const { sessionData, isReadOnly, executionDisabled, sessionUnavailable, refetchSession } =
-    useConversationAvailability(teamId, agentInstanceId, sessionId, locallyCreatingSession);
+  const {
+    sessionData,
+    isReadOnly,
+    executionDisabled: sessionExecutionDisabled,
+    sessionUnavailable,
+    refetchSession,
+  } = useConversationAvailability(teamId, agentInstanceId, sessionId, locallyCreatingSession);
+  const {
+    settings: inheritedComposer,
+    loading: checkingForkScope,
+    unavailable: inheritedScopeUnavailable,
+  } = useForkComposerScope(teamId, sessionData?.fork_composer_settings);
+  const checksInheritedModel = typeof inheritedComposer?.chat_profile_id === "string";
+  const executionDisabled =
+    sessionExecutionDisabled || checkingForkScope || (checksInheritedModel && !effectiveChatModel && !modelReadFailed);
   const agentDisplayName =
     (isReadOnly ? sessionData?.agent_display_name : (agentInstance?.display_name ?? sessionData?.agent_display_name)) ??
     t("rework.sidebar.chatList.unknownAgent", { agentsNicknameSingular });
@@ -539,8 +554,22 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel }: 
   );
   // A conversation that cannot run ignores the model read: it may describe
   // another agent, or none (deleted), and must not judge the stored choice.
-  const composerModel = executionDisabled ? undefined : effectiveChatModel;
-  const composer = useComposerSettings(sessionId, chatControls, composerModel, handleModelChoiceDropped);
+  const composerModel = sessionExecutionDisabled ? undefined : effectiveChatModel;
+  const composer = useComposerSettings(
+    sessionId,
+    chatControls,
+    composerModel,
+    handleModelChoiceDropped,
+    inheritedComposer,
+  );
+  const inheritedModelUnverified = checksInheritedModel && !effectiveChatModel && !!modelReadFailed;
+  const chatProfileId = inheritedModelUnverified ? null : composer.chatProfileId;
+  const scopeWarningSession = useRef<string | null>(null);
+  useEffect(() => {
+    if (!sessionId || !inheritedScopeUnavailable || scopeWarningSession.current === sessionId) return;
+    scopeWarningSession.current = sessionId;
+    showWarn({ summary: t("chatbot.fork.scopeUnavailable") });
+  }, [sessionId, inheritedScopeUnavailable, showWarn, t]);
 
   useEffect(() => {
     if (skipResetOnSessionBindRef.current) {
@@ -610,7 +639,11 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel }: 
     lastConfirmedContextPromptIdsBySidRef.current.set(sessionId, sessionData.context_prompt_ids);
   }, [sessionData, sessionId]);
 
-  const threadMessages = useMemo(() => toThreadMessages(messages, waitResponse), [messages, waitResponse]);
+  const forkFinalRank = sessionData?.fork_final_rank;
+  const threadMessages = useMemo(
+    () => toThreadMessages(messages, waitResponse, forkFinalRank),
+    [messages, waitResponse, forkFinalRank],
+  );
   const inputCharacterCount = useMemo(() => countUnicodeCodePoints(input.trim()), [input]);
   const inputTooLong = maxChatInputChars !== undefined && inputCharacterCount > maxChatInputChars;
 
@@ -645,7 +678,14 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel }: 
     reload: retryHitlAvailability,
   } = useSessionHistory({
     sessionId: locallyCreatingSession && !sessionData ? null : sessionId,
-    messagesUrl: sessionData ? (sessionData.messages_url ?? null) : sessionUnavailable ? null : undefined,
+    messagesUrl:
+      sessionData?.fork_status === "preparing" || sessionData?.fork_status === "failed"
+        ? undefined
+        : sessionData
+          ? (sessionData.messages_url ?? null)
+          : sessionUnavailable
+            ? null
+            : undefined,
     onLoaded: handleHistoryLoaded,
     isTurnActive,
   });
@@ -777,7 +817,10 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel }: 
           : undefined;
       // The reasoning value is explicit while the composer shows its row, and
       // absent otherwise; the model choice rides along when one is made.
-      const reasoningShown = offersReasoning(chatControls, composerModel, composer.chatProfileId);
+      const reasoningShown = !inheritedModelUnverified && offersReasoning(chatControls, composerModel, chatProfileId);
+      const hasDocumentScope =
+        boundLibraryIds?.length || composer.selectedLibraryIds.length || composer.selectedDocumentUids.length;
+      const withoutInheritedCorpus = inheritedScopeUnavailable && !hasDocumentScope;
       const extras = resumedExchangeId
         ? latestMessagesRef.current.find(
             (message) => message.exchange_id === resumedExchangeId && message.role === "user",
@@ -803,8 +846,9 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel }: 
             attachmentsMarkdown: sentAttachmentsMarkdown,
             ...(reasoningShown ? { reasoning: composer.reasoning } : {}),
             askUser: composer.askUser,
-            chatProfileId: composer.chatProfileId,
+            chatProfileId,
           }),
+          ...(withoutInheritedCorpus ? { include_corpus_scope: false } : {}),
           ...(skills?.length ? { skills } : {}),
         },
         turnOptions,
@@ -819,7 +863,9 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel }: 
       composer.ragScope,
       composer.reasoning,
       composer.askUser,
-      composer.chatProfileId,
+      chatProfileId,
+      inheritedModelUnverified,
+      inheritedScopeUnavailable,
       composerModel,
     ],
   );
@@ -966,7 +1012,9 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel }: 
             : toTurnAttachments(composerAttachments);
         // Titled once, on the first exchange; renaming afterwards is the user's call.
         const autoTitle =
-          !titleRenamedRef.current && !latestMessagesRef.current.some((message) => message.role === "user");
+          !sessionData?.fork_status &&
+          !titleRenamedRef.current &&
+          !latestMessagesRef.current.some((message) => message.role === "user");
         touchSessionActivity(sid);
         // `send()` receives the trimmed wire value, but a backend rejection must
         // restore the complete editable draft, including surrounding whitespace —
@@ -1021,6 +1069,7 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel }: 
       waitResponse,
       isHistorySettled,
       pendingHitl,
+      sessionData?.fork_status,
       replacePendingHitls,
       replaceStagedHitlAnswers,
       sessionId,
@@ -1529,6 +1578,7 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel }: 
   return {
     sessionId,
     sessionTitle,
+    sessionData,
     agentDisplayName,
     isReadOnly,
     executionDisabled,
@@ -1573,7 +1623,7 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel }: 
     setReasoning: guardedComposer.setReasoning,
     askUser: composer.askUser,
     setAskUser: guardedComposer.setAskUser,
-    chatProfileId: composer.chatProfileId,
+    chatProfileId,
     setChatProfileId: guardedComposer.setChatProfileId,
     contextPromptIds,
     setContextPrompts,

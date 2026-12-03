@@ -120,6 +120,7 @@ export const materialIcons = [
   "check_box_outline_blank",
   "star",
   "content_copy",
+  "fork_right",
   "drive_file_move",
   "fit_width",
   "fullscreen",
