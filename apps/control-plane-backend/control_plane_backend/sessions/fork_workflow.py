@@ -31,11 +31,11 @@ class ConversationForkWorkflow:
     @workflow.run
     async def run(self, work: ForkWork) -> None:
         retryable = False
+        error: str | None
         try:
             error = await workflow.execute_activity(
                 PREPARE_FORK_ACTIVITY,
                 work,
-                result_type=str | None,
                 start_to_close_timeout=timedelta(seconds=30),
                 retry_policy=_RETRY,
             )
