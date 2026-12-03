@@ -166,6 +166,36 @@
   min-width: 0;
 }
 
+.forkSource {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--on-surface-retreat);
+  font: var(--font-label-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+
+  a {
+    color: var(--primary);
+  }
+}
+
+.forkNotice {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: var(--spacing-m);
+  padding: var(--spacing-m);
+  min-height: 100%;
+  color: var(--on-surface);
+  font: var(--font-body-medium);
+
+  > span {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-s);
+  }
+}
+
 .titleLabel {
   min-width: 0;
   overflow: hidden;

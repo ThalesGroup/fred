@@ -904,6 +904,19 @@
     }
   },
   "chatbot": {
+    "fork": {
+      "action": "Brancher à partir de cette réponse",
+      "branch": "Branche de conversation",
+      "preparing": "Préparation de la branche...",
+      "source": "Conversation source",
+      "sourceDeleted": "Conversation source supprimée",
+      "sourceUnavailable": "Conversation source inaccessible",
+      "retry": "Relancer la préparation",
+      "failed": "La préparation de la branche a échoué.",
+      "unavailable": "Cette branche n'a pas pu être préparée à partir de la réponse choisie.",
+      "scopeUnavailable": "La sélection de documents précédente est indisponible. Choisissez des sources pour relancer la recherche dans le corpus.",
+      "startFailed": "Impossible de lancer la préparation de la branche."
+    },
     "artifactLinks": {
       "ariaLabel": "Fichiers générés",
       "downloadAria": "Télécharger {{name}}",
@@ -6320,6 +6333,10 @@
         "reasoning": {
           "title": "Modèle et raisonnement",
           "body": "Le modèle utilisé par l'agent. Quand c'est possible, passez l'effort de raisonnement à \"Élevé\" pour les questions complexes : la réponse est plus lente mais plus réfléchie."
+        },
+        "fork": {
+          "title": "Repartir d'une réponse",
+          "body": "Utilisez Brancher pour repartir de cette réponse dans une nouvelle conversation. Le contexte est repris jusqu'ici et les fichiers de la conversation restent dans la source."
         },
         "trace": {
           "title": "Comment l'agent a travaillé",

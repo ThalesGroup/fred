@@ -49,6 +49,9 @@ interface ConversationThreadProps {
   isLoading: boolean;
   isStreaming: boolean;
   emptyState?: ReactNode;
+  forkAnchors?: ReadonlySet<string>;
+  forkBusy?: boolean;
+  onFork?: (exchangeId: string) => void;
   scrollContainerRef: RefObject<HTMLDivElement>;
   onHitlAnswer: (
     answer: string | boolean | undefined,
@@ -89,6 +92,9 @@ export const ConversationThread = memo(function ConversationThread({
   isLoading,
   isStreaming,
   emptyState,
+  forkAnchors,
+  forkBusy,
+  onFork,
   scrollContainerRef,
   onHitlAnswer,
   onOpenCommandPrompt,
@@ -175,6 +181,12 @@ export const ConversationThread = memo(function ConversationThread({
         return (
           <Fragment key={msg.id}>
             <AssistantTurn
+              inheritedLocalDocuments={msg.inheritedLocalDocuments}
+              forkExchangeId={
+                !readOnly && msg.forkExchangeId && forkAnchors?.has(msg.forkExchangeId) ? msg.forkExchangeId : undefined
+              }
+              forkBusy={forkBusy}
+              onFork={onFork}
               text={msg.text}
               traceMessages={msg.traceMessages}
               hitlAnswerSummariesByCallId={msg.hitlAnswerSummariesByCallId}
