@@ -23,7 +23,7 @@ from __future__ import annotations
 import copy
 import io
 import re
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from docx import Document
 from docx.document import Document as DocxDocument
@@ -31,6 +31,9 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 
 from fred_capability_word_template.docmap import build_map_from_document
+
+if TYPE_CHECKING:
+    from fred_core import KeycloakUser
 
 _TOC_RE = re.compile(r"^\s*TOC\b")
 _LEVELS_RE = re.compile(r'\\o\s+"(\d)-(\d)"')
@@ -88,10 +91,13 @@ def refresh_table_of_contents(document: DocxDocument) -> None:
         _replace(lines, built)
 
 
-def with_update_fields(docx_bytes: bytes) -> bytes:
-    """The document set to have Word update its fields (the table of
-    contents' page numbers) when it opens it."""
+def prepare_download(docx_bytes: bytes, author: KeycloakUser | str) -> bytes:
+    """Attribute the outgoing copy and have Word update fields on opening."""
+    # Standalone Word processing can load the TOC helpers without Fred.
+    from fred_core.conversion.office_author import set_office_author
+
     document = Document(io.BytesIO(docx_bytes))
+    set_office_author(document.core_properties, author)
     settings = document.settings.element
     if settings.find(qn("w:updateFields")) is None:
         update = OxmlElement("w:updateFields")

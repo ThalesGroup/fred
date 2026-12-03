@@ -32,6 +32,7 @@ from functools import wraps
 from pathlib import Path
 from typing import Any, Literal, cast
 
+from fred_core.common.utils import user_display_name
 from fred_sdk.contracts.capability import (
     AgentCapability,
     CapabilityContext,
@@ -176,9 +177,9 @@ def _build_finished(task: asyncio.Task[_Outputs]) -> None:
         task.exception()
 
 
-def _build_outputs(request: CreateSpreadsheetInput) -> _Outputs:
+def _build_outputs(request: CreateSpreadsheetInput, author: str) -> _Outputs:
     prepared = prepare(request)
-    content = build_workbook(prepared)
+    content = build_workbook(prepared, author=author)
     summary = describe(
         [
             (s.name, s.headers, len(s.rows), s.totals is not None)
@@ -420,7 +421,8 @@ def _build_tool(ctx: CapabilityContext[EmptyModel, EmptyModel]) -> BaseTool:
                 "Please try again in a moment."
             )
         _active_builds += 1
-        build = asyncio.create_task(asyncio.to_thread(_build_outputs, request))
+        author = user_display_name(ctx.author, ctx.identity.user_id)
+        build = asyncio.create_task(asyncio.to_thread(_build_outputs, request, author))
         build.add_done_callback(_build_finished)
         try:
             # Cancellation cannot stop a running thread: keep its slot until done.

@@ -34,6 +34,7 @@ from fred_capability_spreadsheet.workbook import (
     build_workbook,
     prepare,
 )
+from fred_core import KeycloakUser
 from fred_sdk.contracts.capability import (
     CapabilityContext,
     CapabilityIdentity,
@@ -535,7 +536,12 @@ def test_column_changes_alone_give_no_row_report():
     assert report == []
 
 
-def _tool(workspace: FakeWorkspace, instance: str | None = "agent-1"):
+def _tool(
+    workspace: FakeWorkspace,
+    instance: str | None = "agent-1",
+    *,
+    author: KeycloakUser | None = None,
+):
     ctx = CapabilityContext(
         identity=CapabilityIdentity(
             user_id="u-1", session_id="s-1", agent_instance_id=instance
@@ -543,6 +549,7 @@ def _tool(workspace: FakeWorkspace, instance: str | None = "agent-1"):
         config=EmptyModel(),
         turn_options=EmptyModel(),
         services=RuntimeServices(workspace_fs=workspace),
+        author=author,
     )
     (tool,) = SpreadsheetCapability().tools(ctx)
     assert isinstance(tool, StructuredTool) and tool.coroutine is not None
@@ -579,7 +586,12 @@ async def test_changes_apply_to_the_stored_base_in_a_later_turn(store):
     stored = store.rows[("s-1", "agent-1")]
     assert stored.version == 1
     # A new turn: a new tool instance, no history, the stored base.
-    later = _tool(workspace)
+    later = _tool(
+        workspace,
+        author=KeycloakUser(
+            uid="u-1", username="ada", roles=[], first_name="Ada", last_name="Lovelace"
+        ),
+    )
     text, artifact = await later(
         changes=[
             {"op": "add_rows", "sheet": "Budget", "rows": [["Formation", 100, 80]]}
@@ -588,8 +600,15 @@ async def test_changes_apply_to_the_stored_base_in_a_later_turn(store):
     assert artifact.is_error is False, text
     assert store.rows[("s-1", "agent-1")].version == 2
     assert store.rows[("s-1", "agent-1")].workbook_id == stored.workbook_id
-    xlsx = [w for w in workspace.writes if w[0].endswith(".xlsx")][-1][1]
-    cached = load_workbook(io.BytesIO(xlsx), data_only=True)
+    original, revised = [
+        data for path, data, *_ in workspace.writes if path.endswith(".xlsx")
+    ]
+    original_properties = load_workbook(io.BytesIO(original)).properties
+    assert original_properties.creator == original_properties.lastModifiedBy == "u-1"
+    cached = load_workbook(io.BytesIO(revised), data_only=True)
+    assert (
+        cached.properties.creator == cached.properties.lastModifiedBy == "Ada Lovelace"
+    )
     assert cached["Budget"]["A5"].value == "Formation"
     assert cached["Synthèse"]["B2"].value == 2100
 

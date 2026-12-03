@@ -7851,3 +7851,11 @@ Terminal content failures can carry bounded provenance with the call input
 types, the tool that explicitly reported a block, and document references.
 See [Provider content decisions](#provider-content-decisions) for the SSE opt-in,
 history compatibility, and how the chat resolves document titles.
+
+### Word template download names (2026-12-03)
+
+The `word_template` content, edit and undo responses include
+`download_filename` derived from the document at their `seq`. The browser
+uses the name from its latest content response. The DOCX route serves the
+current document, so an edit between the two requests can leave the name
+based on an earlier version.
