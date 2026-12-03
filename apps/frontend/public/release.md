@@ -1,3 +1,33 @@
+**v3.20.0** - 2026-12-03
+
+- **Summary**
+
+  Get started with guided tours and get more detail from the images you share. Administrators gain more control over web research and better ways to investigate conversations.
+
+- **Features**
+
+  - Follow guided tours and discover new ones from your profile (#3674, #3780)
+  - Get detailed descriptions of images uploaded to chat or Resources (#3496)
+  - Set daily or monthly web research limits and see when they reset (#3755)
+
+- **Improvements**
+
+  - Rename conversations directly from their title (#3780)
+  - See when a model's content policy blocked a reply (#3723)
+  - Inspect masked conversation traces and export all results matching a filter (#3665, #3715, #3756)
+  - Find generated Word downloads by document title and see your name on Excel and Word files you create or download (#3751)
+  - Let agents use your signed-in name and email when a task needs them (#3768)
+
+- **Bug Fixes**
+
+  - Tell when a chat connection was interrupted or a reply was stopped (#3692)
+  - Keep resource table columns within readable widths when resizing them (#3741)
+  - See the current result when you run an admin self-test (#3746)
+
+- **Deployment note**
+
+  Apply the Control Plane and Runtime migrations before rolling out the updated services. If your deployment sets web research quota keys ending in `_per_day`, rename them as described in the operator guide before upgrading.
+
 **v3.19.0** - 2026-11-27
 
 - **Summary**

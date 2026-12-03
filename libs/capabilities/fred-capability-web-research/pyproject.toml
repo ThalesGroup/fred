@@ -1,13 +1,13 @@
 [project]
 name = "fred-capability-web-research"
-version = "4.5.1"
+version = "4.5.2"
 description = "Fred native web search and page reading tools"
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
 license = { text = "Apache-2.0" }
 dependencies = [
   "fastapi>=0.110",
-  "fred-sdk[agents]>=4.5.3",
+  "fred-sdk[agents]>=4.6.12",
   "langchain-core>=1.6.5",
   "pydantic>=2.7,<3",
 ]
@@ -21,7 +21,7 @@ dev = [
   "basedpyright==1.31.0",
   "detect-secrets>=1.5.0",
   # fred-runtime hosts the capability registry and the runtime adapter the tests drive.
-  "fred-runtime[app]>=4.5.3",
+  "fred-runtime[app]>=4.6.12",
   "pytest>=8.4.2",
   "pytest-asyncio>=1.2.0",
   "pytest-cov>=6.2.1",

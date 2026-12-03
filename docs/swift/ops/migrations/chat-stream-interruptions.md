@@ -4,6 +4,7 @@ title: "Cancel and report interrupted managed chat streams"
 impact: minor
 configuration: none
 configuration_reason: "The runtime, browser and Control Plane use existing routing, authentication and database settings."
+after: [content-policy-notices]
 ---
 ## Applicability
 
@@ -19,10 +20,10 @@ The existing runtime, model client and frontend configuration apply.
 
 ## Upgrade
 
-Apply the Control Plane migration `a81d6c5072e4` before starting the upgraded
-Control Plane. It adds a nullable result and indexed references for the current
-stream and result segments. Deploy the upgraded runtime and frontend with the
-usual procedure.
+The standard Control Plane migration job applies revision `a81d6c5072e4` after
+`c76e4921bd5a` and before the upgraded Control Plane starts. It adds a nullable
+result and indexed references for the current stream and result segments.
+Deploy the upgraded runtime and frontend with the usual procedure.
 
 ## Validation
 
@@ -36,7 +37,8 @@ turn that you stop using the chat button.
 
 Roll back the applications with the usual procedure. The nullable columns can
 remain in place during rollback. Downgrade the schema only after all upgraded
-Control Plane replicas have stopped. Downgrading removes the new result values.
+Control Plane replicas have stopped. Downgrading to `c76e4921bd5a` removes the
+chat stream result columns and their values.
 
 ## Limitations
 
