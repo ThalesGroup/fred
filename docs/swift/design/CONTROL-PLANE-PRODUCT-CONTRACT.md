@@ -5815,10 +5815,19 @@ target cannot execute. Ready details contain the terminal copied rank and
 applicable composer settings. Explicit document selections are omitted
 because they can refer to files that stayed with the source.
 
-Control Plane replicas claim shared, time-limited leases from the due-fork
-index on session metadata. A stale claim cannot publish readiness. Transient
-errors retry automatically up to the configured code limit. Owners can
-retry a retryable failed target using `POST .../sessions/{id}/fork/retry`.
+The reservation also records a pending workflow delivery. The Control Plane
+worker uses the due-fork index to submit it to a dedicated Temporal task queue
+with an idempotent workflow ID. Temporal retries the Runtime copy up to three
+times. The queue is the configured lifecycle task queue with `-forks` appended
+and has two concurrent activity slots per worker replica. Temporal receives
+the target ID and retry generation, with copy settings stored in PostgreSQL.
+This feature requires the Temporal scheduler and Control Plane workload
+credentials. Deployments without them offer no fork anchors.
+
+A reservation expires after five minutes, including when all workers are
+unavailable. The owner can retry a retryable failed target using
+`POST .../sessions/{id}/fork/retry`. A manual retry advances its generation so
+the previous workflow cannot publish readiness or overwrite the error.
 Deleting a fork closes its Runtime write fence before erasing the copied
 state. Runtime copy receipts support recovery after a commit with a lost
 response, including when the source has since been erased.

@@ -1,28 +1,37 @@
 # Copyright Thales 2026
 # SPDX-License-Identifier: Apache-2.0
 
-"""Reserve and prepare managed branches using a durable session-row lease."""
+"""Reserve managed branches and apply the Runtime copy result."""
 
 from __future__ import annotations
 
 import asyncio
 import json
-import logging
-from dataclasses import dataclass
-from datetime import timedelta
 from typing import TYPE_CHECKING
-from uuid import NAMESPACE_URL, uuid4, uuid5
+from uuid import NAMESPACE_URL, uuid5
 
 import httpx
 from fastapi import HTTPException
 from fred_core.common import TeamId
+from fred_core.scheduler import SchedulerBackend
 from fred_sdk.contracts.execution import MANAGED_FORK_SESSION_PREFIX
 from pydantic import BaseModel, Field, JsonValue, TypeAdapter, ValidationError
 from sqlalchemy import select
+from temporalio import activity
+from temporalio.exceptions import ApplicationError
 
 from control_plane_backend.models.base import utcnow
 from control_plane_backend.models.session_metadata_models import SessionMetadataRow
-from control_plane_backend.sessions.fork_state import SessionForkState
+from control_plane_backend.sessions.fork_state import (
+    FORK_PREPARATION_WINDOW,
+    SessionForkState,
+)
+from control_plane_backend.sessions.fork_workflow import (
+    FAIL_FORK_ACTIVITY,
+    PREPARE_FORK_ACTIVITY,
+    ForkFailure,
+    ForkWork,
+)
 from control_plane_backend.sessions.store import (
     SessionMetadataAgentMissingError,
     SessionMetadataAlreadyExistsError,
@@ -31,17 +40,13 @@ from control_plane_backend.sessions.store import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable
+    from sqlalchemy.ext.asyncio import AsyncSession
 
     from control_plane_backend.agent_instances.store import AgentInstanceRecord
     from control_plane_backend.config.models import RuntimeCatalogSourceConfig
     from control_plane_backend.product.dependencies import ProductServiceDependencies
     from control_plane_backend.product.schemas import CreateConversationForkRequest
 
-logger = logging.getLogger(__name__)
-
-_MAX_ATTEMPTS = 3
-_LEASE = timedelta(seconds=40)
 _RUNTIME_TIMEOUT = 20.0
 _ANCHORS = TypeAdapter(list[str])
 _COMPOSER_KEYS = frozenset(
@@ -70,14 +75,15 @@ class ForkReceipt(BaseModel):
     composer_settings: dict[str, JsonValue] | None = None
 
 
-@dataclass(frozen=True)
-class ClaimedFork:
-    session_id: str
-    team_id: TeamId
-    user_id: str
-    runtime_id: str
-    agent_instance_id: str
-    fork: SessionForkState
+def _fork_enabled(deps: ProductServiceDependencies) -> bool:
+    config = deps.configuration
+    return (
+        config.scheduler.enabled
+        and config.scheduler.backend == SchedulerBackend.TEMPORAL
+        and config.security.m2m.enabled
+        and deps.get_sql_session_factory is not None
+        and deps.get_service_bearer is not None
+    )
 
 
 async def reserve_conversation_fork(
@@ -89,6 +95,8 @@ async def reserve_conversation_fork(
     request: CreateConversationForkRequest,
 ) -> SessionMetadataRecord:
     """Reserve one server-owned target identity for the same owner and request."""
+    if not _fork_enabled(deps):
+        raise HTTPException(503, "fork_service_unavailable")
     store = deps.get_session_metadata_store()
     key = json.dumps(
         [
@@ -125,7 +133,9 @@ async def reserve_conversation_fork(
                 source_runtime_id=instance.source_runtime_id,
                 agent_display_name=instance.display_name,
                 fork=SessionForkState(
-                    source_session_id=source_session_id, exchange_id=request.exchange_id
+                    source_session_id=source_session_id,
+                    exchange_id=request.exchange_id,
+                    deadline_at=utcnow() + FORK_PREPARATION_WINDOW,
                 ),
             ),
             capture_agent_snapshot=True,
@@ -148,6 +158,8 @@ async def list_conversation_fork_anchors(
     user_id: str,
     source_session_id: str,
 ) -> list[str]:
+    if not _fork_enabled(deps):
+        return []
     _, instance, runtime = await _fork_source(deps, team_id, user_id, source_session_id)
     return await _runtime_anchors(deps, instance, runtime, user_id, source_session_id)
 
@@ -186,12 +198,6 @@ async def _fork_source(
         )
     ):
         raise HTTPException(409, "fork_agent_unavailable")
-    if (
-        deps.get_sql_session_factory is None
-        or deps.get_service_bearer is None
-        or not deps.configuration.security.m2m.enabled
-    ):
-        raise HTTPException(503, "fork_service_unavailable")
     runtime = _configured_runtime(deps, instance.source_runtime_id)
     if runtime is None:
         raise HTTPException(409, "fork_agent_unavailable")
@@ -271,7 +277,7 @@ async def retry_conversation_fork(
     *, deps: ProductServiceDependencies, team_id: TeamId, user_id: str, session_id: str
 ) -> SessionMetadataRecord:
     provider = deps.get_sql_session_factory
-    if provider is None:
+    if provider is None or not _fork_enabled(deps):
         raise HTTPException(503, "fork_service_unavailable")
     async with provider()() as session, session.begin():
         row = await session.scalar(
@@ -282,74 +288,53 @@ async def retry_conversation_fork(
                 SessionMetadataRow.user_id == user_id,
                 SessionMetadataRow.deleted_at.is_(None),
                 SessionMetadataRow.trace_erasing.is_(False),
+                SessionMetadataRow.trace_retained_after_delete.is_(False),
             )
             .with_for_update()
         )
         if row is None or row.conversation_fork is None:
             raise HTTPException(404, "fork_target_unavailable")
         state = SessionForkState.model_validate(row.conversation_fork)
+        now = utcnow()
+        state.expire(now)
         if state.status == "failed":
             if not state.retryable:
                 raise HTTPException(409, "fork_not_retryable")
             row.conversation_fork = SessionForkState(
-                source_session_id=state.source_session_id, exchange_id=state.exchange_id
+                source_session_id=state.source_session_id,
+                exchange_id=state.exchange_id,
+                generation=state.generation + 1,
+                deadline_at=now + FORK_PREPARATION_WINDOW,
             ).model_dump(mode="json")
-            row.fork_due_at = utcnow()
+            row.fork_due_at = now
         return _row_to_record(row)
 
 
-async def _claim_fork(deps: ProductServiceDependencies) -> ClaimedFork | None:
-    provider = deps.get_sql_session_factory
-    if provider is None:
+async def lock_pending_fork(
+    session: AsyncSession, work: ForkWork
+) -> tuple[SessionMetadataRow, SessionForkState] | None:
+    row = await session.scalar(
+        select(SessionMetadataRow)
+        .where(
+            SessionMetadataRow.session_id == work.session_id,
+            SessionMetadataRow.deleted_at.is_(None),
+            SessionMetadataRow.trace_erasing.is_(False),
+            SessionMetadataRow.trace_retained_after_delete.is_(False),
+        )
+        .with_for_update()
+    )
+    if row is None or row.conversation_fork is None:
         return None
-    now = utcnow()
-    async with provider()() as session, session.begin():
-        row = await session.scalar(
-            select(SessionMetadataRow)
-            .where(
-                SessionMetadataRow.fork_due_at <= now,
-                SessionMetadataRow.deleted_at.is_(None),
-                SessionMetadataRow.trace_erasing.is_(False),
-                SessionMetadataRow.trace_retained_after_delete.is_(False),
-            )
-            .order_by(SessionMetadataRow.fork_due_at)
-            .limit(1)
-            .with_for_update(skip_locked=True)
-        )
-        if row is None:
-            return None
-        state = SessionForkState.model_validate(row.conversation_fork)
-        if state.attempts >= _MAX_ATTEMPTS or not (
-            row.user_id and row.agent_instance_id and row.source_runtime_id
-        ):
-            row.conversation_fork = state.model_copy(
-                update={
-                    "status": "failed",
-                    "error": "fork_preparation_expired",
-                    "retryable": True,
-                    "claim_id": None,
-                }
-            ).model_dump(mode="json")
-            row.fork_due_at = None
-            return None
-        claim = state.model_copy(
-            update={"claim_id": str(uuid4()), "attempts": state.attempts + 1}
-        )
-        row.conversation_fork = claim.model_dump(mode="json")
-        row.fork_due_at = now + _LEASE
-        return ClaimedFork(
-            row.session_id,
-            TeamId(row.team_id),
-            row.user_id,
-            row.source_runtime_id,
-            row.agent_instance_id,
-            claim,
-        )
+    state = SessionForkState.model_validate(row.conversation_fork)
+    state.expire(utcnow())
+    if state.status != "preparing" or state.generation != work.generation:
+        return None
+    return row, state
 
 
-async def _finish_fork(
+async def finish_fork(
     deps: ProductServiceDependencies,
-    claim: ClaimedFork,
+    work: ForkWork,
     *,
     receipt: ForkReceipt | None = None,
     error: str | None = None,
@@ -357,137 +342,125 @@ async def _finish_fork(
 ) -> None:
     provider = deps.get_sql_session_factory
     if provider is None:
-        return
+        raise RuntimeError("Fork preparation has no session store")
     async with provider()() as session, session.begin():
-        row = await session.scalar(
-            select(SessionMetadataRow)
-            .where(
-                SessionMetadataRow.session_id == claim.session_id,
-                SessionMetadataRow.deleted_at.is_(None),
-                SessionMetadataRow.trace_erasing.is_(False),
-                SessionMetadataRow.trace_retained_after_delete.is_(False),
-            )
-            .with_for_update()
-        )
-        if row is None:
+        pending = await lock_pending_fork(session, work)
+        if pending is None:
             return
-        state = SessionForkState.model_validate(row.conversation_fork)
-        if state.claim_id != claim.fork.claim_id:
-            return
+        row, state = pending
         if receipt is not None:
-            settings = receipt.composer_settings or {}
             state.status = "ready"
             state.final_rank = receipt.final_rank
             # Explicit document IDs can belong to omitted conversation files.
             state.composer_settings = {
                 name: value
-                for name, value in settings.items()
+                for name, value in (receipt.composer_settings or {}).items()
                 if name in _COMPOSER_KEYS
             }
-            row.fork_due_at = None
-        elif retryable and state.attempts < _MAX_ATTEMPTS:
-            row.fork_due_at = utcnow() + timedelta(seconds=2**state.attempts)
         else:
             state.status = "failed"
             state.error = error or "fork_preparation_failed"
             state.retryable = retryable
-            row.fork_due_at = None
-        state.claim_id = None
+        row.fork_due_at = None
         row.conversation_fork = state.model_dump(mode="json")
 
 
-async def prepare_next_fork(
-    deps: ProductServiceDependencies, service_bearer: Callable[[], Awaitable[str]]
-) -> bool:
-    claim = await _claim_fork(deps)
-    if claim is None:
-        return False
+async def prepare_fork(deps: ProductServiceDependencies, work: ForkWork) -> str | None:
+    target = await deps.get_session_metadata_store().get(work.session_id)
+    if (
+        target is None
+        or target.deleted_at is not None
+        or target.trace_erasing
+        or target.trace_retained_after_delete
+        or target.fork is None
+        or target.fork.status != "preparing"
+        or target.fork.generation != work.generation
+    ):
+        return None
+    if (
+        not target.user_id
+        or not target.agent_instance_id
+        or not target.source_runtime_id
+    ):
+        return "fork_agent_unavailable"
     instance = await deps.get_agent_instance_store().get_for_team(
-        claim.agent_instance_id, claim.team_id
+        target.agent_instance_id, target.team_id
     )
-    runtime = _configured_runtime(deps, claim.runtime_id)
+    runtime = _configured_runtime(deps, target.source_runtime_id)
     if (
         instance is None
         or not instance.enabled
         or instance.suspension_reason is not None
-        or (runtime is None or instance.source_runtime_id != claim.runtime_id)
+        or runtime is None
+        or instance.source_runtime_id != target.source_runtime_id
     ):
-        await _finish_fork(deps, claim, error="fork_agent_unavailable")
-        return True
-    source = await deps.get_session_metadata_store().get(claim.fork.source_session_id)
+        return "fork_agent_unavailable"
+    source = await deps.get_session_metadata_store().get(target.fork.source_session_id)
     source_live = (
         source is not None
-        and source.user_id == claim.user_id
-        and source.team_id == claim.team_id
-        and source.agent_instance_id == claim.agent_instance_id
+        and source.user_id == target.user_id
+        and source.team_id == target.team_id
+        and source.agent_instance_id == target.agent_instance_id
         and source.deleted_at is None
         and not source.trace_erasing
         and not source.trace_retained_after_delete
         and source.fork_status not in {"preparing", "failed"}
     )
-    # A previous attempt can have committed before its response was lost.
-    if not source_live and claim.fork.attempts == 1:
-        await _finish_fork(deps, claim, error="source_erased")
-        return True
+    bearer = deps.get_service_bearer
+    if bearer is None:
+        raise ApplicationError("fork_runtime_unavailable")
     try:
         async with asyncio.timeout(_RUNTIME_TIMEOUT):
             response = await deps.get_runtime_http_client().post(
                 f"{str(runtime.base_url).rstrip('/')}/agents/internal/conversation-forks",
-                headers={"Authorization": await service_bearer()},
+                headers={"Authorization": await bearer()},
                 json={
-                    "source_session_id": claim.fork.source_session_id,
-                    "target_session_id": claim.session_id,
-                    "exchange_id": claim.fork.exchange_id,
-                    "owner_user_id": claim.user_id,
-                    "team_id": str(claim.team_id),
-                    "agent_instance_id": claim.agent_instance_id,
+                    "source_session_id": target.fork.source_session_id,
+                    "target_session_id": target.session_id,
+                    "exchange_id": target.fork.exchange_id,
+                    "owner_user_id": target.user_id,
+                    "team_id": str(target.team_id),
+                    "agent_instance_id": target.agent_instance_id,
                     "template_id": instance.source_agent_id,
+                    # Even a manual retry may have a committed Runtime receipt.
                     "reconcile_only": not source_live,
                 },
                 follow_redirects=False,
                 timeout=_RUNTIME_TIMEOUT,
             )
-    except (httpx.HTTPError, TimeoutError, RuntimeError):
-        await _finish_fork(
-            deps, claim, error="fork_runtime_unavailable", retryable=True
-        )
-        return True
-    if response.status_code == 200:
-        try:
-            receipt = ForkReceipt.model_validate_json(response.content)
-        except ValidationError:
-            await _finish_fork(
-                deps, claim, error="fork_runtime_unavailable", retryable=True
-            )
-        else:
-            await _finish_fork(deps, claim, receipt=receipt)
-    elif response.status_code == 409:
-        try:
-            detail = response.json().get("detail")
-        except (ValueError, AttributeError):
-            detail = None
-        error = (
-            detail
-            if isinstance(detail, str) and detail in _TERMINAL_ERRORS
-            else "fork_preparation_failed"
-        )
-        if not source_live and detail == "fork_receipt_missing":
-            error = "source_erased"
-        await _finish_fork(deps, claim, error=error)
-    else:
-        await _finish_fork(
-            deps, claim, error="fork_runtime_unavailable", retryable=True
-        )
-    return True
+            if response.status_code == 200:
+                receipt = ForkReceipt.model_validate_json(response.content)
+            elif response.status_code == 409:
+                detail = response.json().get("detail")
+                if not source_live and detail == "fork_receipt_missing":
+                    return "source_erased"
+                if isinstance(detail, str) and detail in _TERMINAL_ERRORS:
+                    return detail
+                return "fork_preparation_failed"
+            else:
+                raise ApplicationError("fork_runtime_unavailable")
+    except (
+        httpx.HTTPError,
+        TimeoutError,
+        RuntimeError,
+        ValueError,
+        AttributeError,
+    ) as exc:
+        raise ApplicationError("fork_runtime_unavailable") from exc
+    await finish_fork(deps, work, receipt=receipt)
+    return None
 
 
-async def run_fork_worker(
-    deps: ProductServiceDependencies, service_bearer: Callable[[], Awaitable[str]]
-) -> None:
-    while True:
-        try:
-            if await prepare_next_fork(deps, service_bearer):
-                continue
-        except Exception:
-            logger.exception("Conversation fork preparation pass failed")
-        await asyncio.sleep(1)
+class ForkActivities:
+    def __init__(self, deps: ProductServiceDependencies) -> None:
+        self._deps = deps
+
+    @activity.defn(name=PREPARE_FORK_ACTIVITY)
+    async def prepare(self, work: ForkWork) -> str | None:
+        return await prepare_fork(self._deps, work)
+
+    @activity.defn(name=FAIL_FORK_ACTIVITY)
+    async def fail(self, failure: ForkFailure) -> None:
+        await finish_fork(
+            self._deps, failure.work, error=failure.error, retryable=failure.retryable
+        )
