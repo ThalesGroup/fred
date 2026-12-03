@@ -420,6 +420,26 @@ const injectedRtkApi = api.injectEndpoints({
         body: queryArg.patchUserPreferences,
       }),
     }),
+    beginOnboardingControlPlaneV1UsersMeOnboardingPost: build.mutation<
+      BeginOnboardingControlPlaneV1UsersMeOnboardingPostApiResponse,
+      BeginOnboardingControlPlaneV1UsersMeOnboardingPostApiArg
+    >({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/users/me/onboarding`,
+        method: "POST",
+        body: queryArg.onboardingRequest,
+      }),
+    }),
+    completeOnboardingControlPlaneV1UsersMeOnboardingCompletePost: build.mutation<
+      CompleteOnboardingControlPlaneV1UsersMeOnboardingCompletePostApiResponse,
+      CompleteOnboardingControlPlaneV1UsersMeOnboardingCompletePostApiArg
+    >({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/users/me/onboarding/complete`,
+        method: "POST",
+        body: queryArg.completeOnboardingRequest,
+      }),
+    }),
     getUserDetailsControlPlaneV1UserGet: build.query<
       GetUserDetailsControlPlaneV1UserGetApiResponse,
       GetUserDetailsControlPlaneV1UserGetApiArg
@@ -430,7 +450,7 @@ const injectedRtkApi = api.injectEndpoints({
       ValidateGcuControlPlaneV1GcuPostApiResponse,
       ValidateGcuControlPlaneV1GcuPostApiArg
     >({
-      query: () => ({ url: `/control-plane/v1/gcu`, method: "POST" }),
+      query: (queryArg) => ({ url: `/control-plane/v1/gcu`, method: "POST", body: queryArg.body }),
     }),
     listTeamsControlPlaneV1TeamsGet: build.query<
       ListTeamsControlPlaneV1TeamsGetApiResponse,
@@ -1929,6 +1949,33 @@ const injectedRtkApi = api.injectEndpoints({
         url: `/control-plane/v1/admin/conversation-traces/${queryArg.sessionId}/http/${queryArg.exchangeId}`,
       }),
     }),
+    getConversationTraceMaskedAccess: build.query<
+      GetConversationTraceMaskedAccessApiResponse,
+      GetConversationTraceMaskedAccessApiArg
+    >({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/admin/conversation-traces/${queryArg.sessionId}/masked-access`,
+        params: {
+          runtime_id: queryArg.runtimeId,
+          exchange_id: queryArg.exchangeId,
+          kind: queryArg.kind,
+          ref: queryArg.ref,
+        },
+      }),
+    }),
+    getConversationTraceMaskedEvidence: build.query<
+      GetConversationTraceMaskedEvidenceApiResponse,
+      GetConversationTraceMaskedEvidenceApiArg
+    >({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/admin/conversation-traces/${queryArg.sessionId}/masked/${queryArg.exchangeId}/${queryArg.kind}`,
+        params: {
+          ref: queryArg.ref,
+          index: queryArg.index,
+          after_rank: queryArg.afterRank,
+        },
+      }),
+    }),
     getConversationTraceHttpAccess: build.query<
       GetConversationTraceHttpAccessApiResponse,
       GetConversationTraceHttpAccessApiArg
@@ -1973,6 +2020,7 @@ const injectedRtkApi = api.injectEndpoints({
           exchange_id: queryArg.exchangeId,
           ref: queryArg.ref,
           index: queryArg.index,
+          metadata_only: queryArg.metadataOnly,
         },
       }),
     }),
@@ -1990,6 +2038,14 @@ const injectedRtkApi = api.injectEndpoints({
     >({
       query: (queryArg) => ({
         url: `/control-plane/v1/admin/conversation-traces/${queryArg.sessionId}/sse-frames/${queryArg.exchangeId}/${queryArg.ref}/${queryArg.page}`,
+      }),
+    }),
+    getConversationTraceSseIndexPage: build.query<
+      GetConversationTraceSseIndexPageApiResponse,
+      GetConversationTraceSseIndexPageApiArg
+    >({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/admin/conversation-traces/${queryArg.sessionId}/sse-index/${queryArg.exchangeId}/${queryArg.ref}/${queryArg.page}`,
       }),
     }),
     getConversationTraceSseHeaderAccess: build.query<
@@ -3220,10 +3276,22 @@ export type PatchMyPreferencesControlPlaneV1UsersMePreferencesPatchApiResponse =
 export type PatchMyPreferencesControlPlaneV1UsersMePreferencesPatchApiArg = {
   patchUserPreferences: PatchUserPreferences;
 };
+export type BeginOnboardingControlPlaneV1UsersMeOnboardingPostApiResponse =
+  /** status 200 Successful Response */ OnboardingResponse;
+export type BeginOnboardingControlPlaneV1UsersMeOnboardingPostApiArg = {
+  onboardingRequest: OnboardingRequest;
+};
+export type CompleteOnboardingControlPlaneV1UsersMeOnboardingCompletePostApiResponse =
+  /** status 200 Successful Response */ OnboardingResponse;
+export type CompleteOnboardingControlPlaneV1UsersMeOnboardingCompletePostApiArg = {
+  completeOnboardingRequest: CompleteOnboardingRequest;
+};
 export type GetUserDetailsControlPlaneV1UserGetApiResponse = /** status 200 Successful Response */ UserDetails;
 export type GetUserDetailsControlPlaneV1UserGetApiArg = void;
 export type ValidateGcuControlPlaneV1GcuPostApiResponse = /** status 200 Successful Response */ any;
-export type ValidateGcuControlPlaneV1GcuPostApiArg = void;
+export type ValidateGcuControlPlaneV1GcuPostApiArg = {
+  body: AcceptGcuRequest | null;
+};
 export type ListTeamsControlPlaneV1TeamsGetApiResponse = /** status 200 Successful Response */ Team[];
 export type ListTeamsControlPlaneV1TeamsGetApiArg = void;
 export type CreateTeamControlPlaneV1TeamsPostApiResponse = /** status 201 Successful Response */ TeamWithPermissions;
@@ -4107,12 +4175,12 @@ export type ListConversationTraceTeamsApiArg = void;
 export type ListConversationTracesApiResponse = /** status 200 Successful Response */ ConversationTraceCatalog;
 export type ListConversationTracesApiArg = {
   failedOnly?: boolean;
-  outcomes?: (TraceOutcome | TraceFailureCategory)[];
+  outcomes?: (TraceOutcome | TraceFailureCategory | "in_progress")[];
   teamIds?: string[];
   userId?: string | null;
   consent?: TraceConsentFilter;
   query?: string;
-  queryOutcomes?: (TraceOutcome | TraceFailureCategory)[];
+  queryOutcomes?: (TraceOutcome | TraceFailureCategory | "in_progress")[];
   since?: string | null;
   until?: string | null;
   sort?: TraceCatalogSort;
@@ -4183,6 +4251,23 @@ export type ListConversationTraceHttpAttemptsApiArg = {
   sessionId: string;
   exchangeId: string;
 };
+export type GetConversationTraceMaskedAccessApiResponse = /** status 200 Successful Response */ TraceMaskedAccess;
+export type GetConversationTraceMaskedAccessApiArg = {
+  sessionId: string;
+  runtimeId: string;
+  exchangeId: string;
+  kind: TraceMaskedKind;
+  ref?: string | null;
+};
+export type GetConversationTraceMaskedEvidenceApiResponse = /** status 200 Successful Response */ TraceMaskedEvidence;
+export type GetConversationTraceMaskedEvidenceApiArg = {
+  sessionId: string;
+  exchangeId: string;
+  kind: TraceMaskedKind;
+  ref?: string | null;
+  index?: number;
+  afterRank?: number;
+};
 export type GetConversationTraceHttpAccessApiResponse = /** status 200 Successful Response */ TraceHttpArtifactAccess;
 export type GetConversationTraceHttpAccessApiArg = {
   sessionId: string;
@@ -4210,6 +4295,7 @@ export type GetConversationTraceSseAccessApiArg = {
   exchangeId: string;
   ref: string;
   index: number;
+  metadataOnly?: boolean;
 };
 export type GetConversationTraceSseFrameApiResponse = /** status 200 Successful Response */ TraceSseFrame;
 export type GetConversationTraceSseFrameApiArg = {
@@ -4220,6 +4306,13 @@ export type GetConversationTraceSseFrameApiArg = {
 };
 export type GetConversationTraceSseFramePageApiResponse = /** status 200 Successful Response */ TraceSseFramePage;
 export type GetConversationTraceSseFramePageApiArg = {
+  sessionId: string;
+  exchangeId: string;
+  ref: string;
+  page: number;
+};
+export type GetConversationTraceSseIndexPageApiResponse = /** status 200 Successful Response */ TraceSseFrameIndexPage;
+export type GetConversationTraceSseIndexPageApiArg = {
   sessionId: string;
   exchangeId: string;
   ref: string;
@@ -5337,6 +5430,7 @@ export type FreeEnrollmentPreview = {
 };
 export type AcceptFreeEnrollmentCgu = {
   version: string;
+  onboarding_enabled?: boolean;
 };
 export type EnrollmentResult = {
   admitted: boolean;
@@ -5392,6 +5486,9 @@ export type UserPreferences = {
   team_sort_mode?: "recent" | "alpha";
   agent_sort?: "name" | "created_at:desc" | "updated_at:desc";
   resources_tree_open?: boolean;
+  completed_tours?: {
+    [key: string]: number;
+  };
 };
 export type PatchUserPreferences = {
   ui_theme_id?: string | null;
@@ -5401,6 +5498,23 @@ export type PatchUserPreferences = {
   team_sort_mode?: ("recent" | "alpha") | null;
   agent_sort?: ("name" | "created_at:desc" | "updated_at:desc") | null;
   resources_tree_open?: boolean | null;
+  completed_tours?: {
+    [key: string]: number;
+  } | null;
+};
+export type OnboardingResponse = {
+  offer: "starter" | "discover" | "tutorial-menu" | "none";
+};
+export type OnboardingRequest = {
+  automatic: boolean;
+  tutorial_menu_hint?: boolean;
+  discover_tour_ids?: string[];
+};
+export type CompleteOnboardingRequest = {
+  skipped: boolean;
+  completed_tours?: {
+    [key: string]: number;
+  } | null;
 };
 export type UserTeamRelation = "team_admin" | "pending_team_admin" | "team_editor" | "team_analyst" | "team_member";
 export type JoiningMode = "open" | "invite_only";
@@ -5465,6 +5579,9 @@ export type UserDetails = {
   cguValidated: string | null;
   personalTeam: TeamWithPermissions;
   currentUser?: UserSummary | null;
+};
+export type AcceptGcuRequest = {
+  onboarding_enabled?: boolean;
 };
 export type Team = {
   id: string;
@@ -5615,6 +5732,8 @@ export type FrontendConfig = {
   root_bootstrap_required: boolean;
   /** Platform UI theme settings, omitted when never saved. Public on purpose: the frontend resolves the theme before its first paint, before authentication. Theme ids only, no admin-authored content. */
   ui_themes?: FrontendUiThemes | null;
+  /** Document-start setting for automatic tutorial offers. Eligible first-time terms acceptance offers Getting started; other accounts receive Discover once. */
+  onboarding_tour_enabled?: boolean;
 };
 export type ManagedAgentUiHints = {
   multiline?: boolean;
@@ -7085,6 +7204,8 @@ export type PlatformUiSettings = {
   default_theme?: string | null;
   /** Theme ids withdrawn from the users' choice. */
   hidden_themes?: string[];
+  /** Whether new documents can offer the tutorial automatically. Users can open it from the profile menu either way. */
+  onboarding_tour_enabled?: boolean;
   updated_by?: string | null;
   /** Null when the settings were never saved. */
   updated_at?: string | null;
@@ -7092,6 +7213,7 @@ export type PlatformUiSettings = {
 export type SetPlatformUiSettingsRequest = {
   default_theme?: string | null;
   hidden_themes?: string[];
+  onboarding_tour_enabled?: boolean;
 };
 export type AdminFeaturedAgent = {
   agent_instance_id: string;
@@ -7160,7 +7282,7 @@ export type DeleteConversationTracesResult = {
 export type DeleteConversationTracesRequest = {
   session_ids: string[];
 };
-export type TraceExportMode = "metadata_only" | "shared_content";
+export type TraceExportMode = "metadata_only" | "masked_content" | "shared_content";
 export type ExportConversationTracesRequest = {
   session_ids: string[];
   mode: TraceExportMode;
@@ -7192,9 +7314,11 @@ export type ConversationTraceSummary = {
   team_id: string;
   team_name: string;
   access: TraceContentAccess;
+  has_active_consent?: boolean;
   latest_started_at: string;
   outcome: TraceOutcome;
   failure_category?: TraceFailureCategory | null;
+  outcomes?: (TraceOutcome | TraceFailureCategory | "in_progress")[];
   availability: TraceAvailability;
   support_error_ref?: string | null;
 };
@@ -7524,6 +7648,45 @@ export type TraceHttpAttempt = {
   observed_through_rank?: number | null;
   completeness: TraceHttpCompleteness;
 };
+export type TraceMaskedAccess = {
+  owner_id: string;
+  remote_tool?: boolean;
+  outgoing?: boolean;
+  highest_rank?: number | null;
+};
+export type TraceMaskedKind = "http" | "model" | "sse" | "sse-headers" | "tool" | "history";
+export type TraceMaskedField = {
+  parent: (string | number)[];
+  key: string;
+  value_type: "object" | "array" | "string" | "boolean" | "number" | "null";
+  position: number;
+  invalid_json?: boolean | null;
+};
+export type TraceMaskedDocument = {
+  data: JsonValue;
+  annotations?: TraceMaskedField[];
+  unavailable?: boolean;
+};
+export type TraceHttpReplayAuth = {
+  scheme: "bearer" | "azure_apim" | "unknown";
+  subscription_header?: ("Ocp-Apim-Subscription-Key" | "TrustNest-Apim-Subscription-Key") | null;
+  requires_bearer?: boolean;
+};
+export type TraceMaskedHttpEndpoint = {
+  method: string;
+  target: string;
+  path_masked?: boolean;
+  bearer_replay?: boolean;
+  replay_auth?: TraceHttpReplayAuth | null;
+  replay_requires_url?: boolean;
+};
+export type TraceMaskedEvidence = {
+  documents: {
+    [key: string]: TraceMaskedDocument;
+  };
+  next_rank?: number | null;
+  http_endpoint?: TraceMaskedHttpEndpoint | null;
+};
 export type TraceHttpArtifactAccess = {
   grant_id?: string | null;
   local_content_access?: boolean;
@@ -7543,6 +7706,8 @@ export type TraceHttpEvidence = {
   method: string;
   target: string;
   bearer_replay?: boolean | null;
+  replay_auth?: TraceHttpReplayAuth | null;
+  replay_requires_url?: boolean;
   request_headers: {
     [key: string]: string;
   };
@@ -7602,6 +7767,14 @@ export type TraceSseFramePage = {
   start_index: number;
   frames: TraceSseEvent[];
   raw_data?: string | null;
+};
+export type TraceSseFrameMarker = {
+  at_ms: number;
+  kind: TraceSseKind;
+};
+export type TraceSseFrameIndexPage = {
+  start_index: number;
+  frames: TraceSseFrameMarker[];
 };
 export type TraceSseHeaderAccess = {
   grant_id?: string | null;
@@ -8590,6 +8763,8 @@ export const {
   useGetMyPreferencesControlPlaneV1UsersMePreferencesGetQuery,
   useLazyGetMyPreferencesControlPlaneV1UsersMePreferencesGetQuery,
   usePatchMyPreferencesControlPlaneV1UsersMePreferencesPatchMutation,
+  useBeginOnboardingControlPlaneV1UsersMeOnboardingPostMutation,
+  useCompleteOnboardingControlPlaneV1UsersMeOnboardingCompletePostMutation,
   useGetUserDetailsControlPlaneV1UserGetQuery,
   useLazyGetUserDetailsControlPlaneV1UserGetQuery,
   useValidateGcuControlPlaneV1GcuPostMutation,
@@ -8839,6 +9014,10 @@ export const {
   useLazyListConversationTraceSpansQuery,
   useListConversationTraceHttpAttemptsQuery,
   useLazyListConversationTraceHttpAttemptsQuery,
+  useGetConversationTraceMaskedAccessQuery,
+  useLazyGetConversationTraceMaskedAccessQuery,
+  useGetConversationTraceMaskedEvidenceQuery,
+  useLazyGetConversationTraceMaskedEvidenceQuery,
   useGetConversationTraceHttpAccessQuery,
   useLazyGetConversationTraceHttpAccessQuery,
   useGetConversationTraceHttpEvidenceQuery,
@@ -8851,6 +9030,8 @@ export const {
   useLazyGetConversationTraceSseFrameQuery,
   useGetConversationTraceSseFramePageQuery,
   useLazyGetConversationTraceSseFramePageQuery,
+  useGetConversationTraceSseIndexPageQuery,
+  useLazyGetConversationTraceSseIndexPageQuery,
   useGetConversationTraceSseHeaderAccessQuery,
   useLazyGetConversationTraceSseHeaderAccessQuery,
   useGetConversationTraceSseHeadersQuery,

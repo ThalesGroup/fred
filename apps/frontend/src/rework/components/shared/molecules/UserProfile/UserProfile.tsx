@@ -25,6 +25,10 @@ import MenuPopover from "@shared/molecules/MenuPopover/MenuPopover.tsx";
 import MenuPopoverItem from "@shared/molecules/MenuPopover/MenuPopoverItem.tsx";
 import { PatchNoteDialog } from "@shared/molecules/PatchNoteDialog/PatchNoteDialog.tsx";
 import { usePatchNoteHistory } from "../../../../features/announcements/usePatchNoteHistory.ts";
+import { openTutorial } from "../../../../features/onboarding/tourProgress.ts";
+import { TOUR_ANCHORS } from "../../../../features/onboarding/tourAnchors.ts";
+import { useTourIsRunning } from "../../../../features/onboarding/runTour.ts";
+import { TUTORIAL_MENU_HINT } from "../../../../features/onboarding/tours.ts";
 
 /**
  * Bottom-of-rail user entry: an avatar button. Clicking it opens a popover above it grouping
@@ -40,6 +44,7 @@ export default function UserProfile() {
   const [open, setOpen] = useState(false);
   const { notes: patchNotes } = usePatchNoteHistory();
   const [readingPatchNotes, setReadingPatchNotes] = useState(false);
+  const isGuidedToTutorial = useTourIsRunning(TUTORIAL_MENU_HINT.id);
   const containerRef = useRef<HTMLDivElement>(null);
 
   const userFullName = KeyCloakService.GetUserFullName();
@@ -96,6 +101,16 @@ export default function UserProfile() {
                       />,
                     ]
                   : []),
+                <MenuPopoverItem
+                  key="tutorial"
+                  icon={{ category: "outlined", type: "explore" }}
+                  label={t("rework.profileMenu.tutorial")}
+                  data-tour={TOUR_ANCHORS.profileTutorial}
+                  onClick={() => {
+                    setOpen(false);
+                    openTutorial(isGuidedToTutorial ? "discover" : undefined);
+                  }}
+                />,
               ],
               contactSupportLink
                 ? [
@@ -132,6 +147,7 @@ export default function UserProfile() {
           aria-expanded={open}
           aria-haspopup="menu"
           aria-label={t("rework.profileMenu.trigger", { name: userFullName })}
+          data-tour={TOUR_ANCHORS.profileMenu}
         >
           <UserAvatar name={userFullName} size="small" imageUrl={bootstrap?.current_user?.avatar_image_url} />
         </button>

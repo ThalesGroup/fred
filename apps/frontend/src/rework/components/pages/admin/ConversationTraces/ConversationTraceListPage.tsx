@@ -25,12 +25,14 @@ import PageHeader from "@shared/molecules/PageHeader/PageHeader";
 import LocalizedDataTable, { type DataTableColumn } from "@shared/molecules/DataTable/LocalizedDataTable";
 import PageEmptyState from "@shared/molecules/PageEmptyState/PageEmptyState";
 import SearchableCheckboxPicker from "@shared/molecules/SearchableCheckboxPicker/SearchableCheckboxPicker";
+import Select from "@shared/molecules/Select/Select";
 import TimeRangeSelector from "@shared/molecules/TimeRangeSelector/TimeRangeSelector";
 import { AnalyticsTeamSelector } from "../AnalyticsPage/AnalyticsScopeSelector";
 import { ANALYTICS_PRESETS } from "../AnalyticsPage/analyticsQuery";
+import { formatTraceDate } from "./traceDateTime";
 import {
   type ConversationTraceSummary,
-  type TraceCatalogSort,
+  type ListConversationTracesApiArg,
   type TraceConsentFilter,
   useGetConversationTraceSettingsQuery,
   useListConversationTracesQuery,
@@ -44,17 +46,22 @@ import {
   TracePageButtons,
 } from "./traceControls";
 import {
+  type CatalogSortField,
   defaultSort,
   outcomes,
   quickOutcomes,
   quickStatus,
   readCatalogFilters,
+  readTraceRefresh,
+  traceRefreshIntervals,
   writeCatalogFilters,
 } from "./traceCatalogFilters";
 import styles from "./ConversationTraces.module.css";
 import ConversationTraceSettings from "./ConversationTraceSettings";
+import { MaskedConversationTitle } from "./MaskedConversationTitle";
 import { TraceDeleteButton } from "./TraceDeleteButton";
 import { TraceExportButton } from "./TraceExportButton";
+import { FilteredTraceExportButton } from "./FilteredTraceExportButton";
 
 type CatalogHistory = {
   pages: readonly string[];
@@ -101,7 +108,10 @@ export default function ConversationTraceListPage() {
   const [params, setParams] = useSearchParams();
   const history = location.state as CatalogHistory | null;
   const [openedAt] = useState(Date.now);
-  const asOf = history?.openedAt ?? openedAt;
+  const [relativeRefresh, setRelativeRefresh] = useState<{ locationKey: string; at: number }>();
+  const refreshedView = relativeRefresh?.locationKey === location.key ? relativeRefresh : undefined;
+  const asOf = refreshedView?.at ?? history?.openedAt ?? openedAt;
+  const refreshInterval = readTraceRefresh(params);
   const filters = readCatalogFilters(params, asOf);
   const { statusOutcomes, teamIds, consent, period, sort } = filters;
   const [selected, setSelected] = useState<ReadonlySet<string | number>>(new Set());
@@ -139,21 +149,20 @@ export default function ConversationTraceListPage() {
     ? outcomes.filter((outcome) => t(`outcome.${outcome}`).toLocaleLowerCase().includes(search.toLocaleLowerCase()))
     : [];
   const teams = useListConversationTraceTeamsQuery(undefined, { refetchOnMountOrArgChange: true });
+  const catalogFilters = {
+    failedOnly: false,
+    outcomes: statusOutcomes.length ? statusOutcomes : undefined,
+    teamIds: teamIds.length ? teamIds : undefined,
+    consent,
+    query: search || undefined,
+    queryOutcomes: searchOutcomes.length ? searchOutcomes : undefined,
+    since: period.since,
+    until: period.presetKey && !period.offset ? undefined : period.until,
+    sort: sort.field,
+    direction: sort.direction,
+  } satisfies ListConversationTracesApiArg;
   const catalog = useListConversationTracesQuery(
-    {
-      failedOnly: false,
-      outcomes: statusOutcomes.length ? statusOutcomes : undefined,
-      teamIds: teamIds.length ? teamIds : undefined,
-      consent,
-      query: search || undefined,
-      queryOutcomes: searchOutcomes.length ? searchOutcomes : undefined,
-      since: period.since,
-      until: period.presetKey && !period.offset ? undefined : period.until,
-      sort: sort.field,
-      direction: sort.direction,
-      cursor,
-      limit: 20,
-    },
+    { ...catalogFilters, cursor, limit: 20 },
     { refetchOnMountOrArgChange: true },
   );
   const staleCursor = Boolean(cursor) && catalog.error && "status" in catalog.error && catalog.error.status === 409;
@@ -162,17 +171,35 @@ export default function ConversationTraceListPage() {
     replaceView(params, queryInput, []);
     setCatalogRestarted(true);
   }, [staleCursor, params, queryInput, replaceView]);
-  const date = new Intl.DateTimeFormat(i18n.language, { dateStyle: "short", timeStyle: "medium" });
-  const rows = catalog.currentData?.conversations ?? [];
-  const picked = rows.map(({ session_id }) => session_id).filter((id) => selected.has(id));
+  const relative = Boolean(period.presetKey && !period.offset);
+  const { refetch } = catalog;
+  const refreshCatalog = useCallback(() => {
+    if (queryUpdating) return;
+    if (relative) {
+      const now = Date.now();
+      setRelativeRefresh({ locationKey: location.key, at: now });
+      if (readCatalogFilters(params, now).period.since !== period.since) return;
+    }
+    void refetch();
+  }, [location.key, params, period.since, queryUpdating, refetch, relative]);
+  useEffect(() => {
+    if (!refreshInterval) return;
+    const timer = window.setInterval(refreshCatalog, refreshInterval * 1000);
+    return () => window.clearInterval(timer);
+  }, [refreshCatalog, refreshInterval]);
+  const minutes = new Intl.NumberFormat(i18n.language, { style: "unit", unit: "minute", unitDisplay: "short" });
+  const seconds = new Intl.NumberFormat(i18n.language, { style: "unit", unit: "second", unitDisplay: "short" });
+  const visibleData = catalog.currentData ?? (refreshedView && catalog.isFetching ? catalog.data : undefined);
+  const rows = visibleData?.conversations ?? [];
+  const pickedRows = rows.filter(({ session_id }) => selected.has(session_id));
+  const picked = pickedRows.map(({ session_id }) => session_id);
   const status = quickStatus(statusOutcomes);
   const inspectorOrigin: TraceInspectorOrigin = { listSearch: location.search, listSteps: 1 };
-  const sortLabels: Record<TraceCatalogSort, string> = {
+  const sortLabels: Record<CatalogSortField, string> = {
     title: t("conversation"),
     user: t("user"),
     team: t("team"),
     outcome: t("outcomeLabel"),
-    consent: t("consentFilter"),
     latest: t("latestTurn"),
   };
 
@@ -208,7 +235,9 @@ export default function ConversationTraceListPage() {
           to={`${TRACE_LIST_PATH}/${encodeURIComponent(row.session_id)}`}
           state={inspectorOrigin}
         >
-          <strong>{row.title || t("maskedConversation")}</strong>
+          <strong className={row.title ? styles.conversationTitle : undefined} title={row.title || undefined}>
+            {row.title || <MaskedConversationTitle sessionId={row.session_id} />}
+          </strong>
           <span>{row.agent_display_name}</span>
         </Link>
       ),
@@ -229,15 +258,13 @@ export default function ConversationTraceListPage() {
       label: sortLabels.outcome,
       size: "minmax(10rem, 1.2fr)",
       sortable: true,
-      cellRenderer: (row) => <TraceOutcomeBadge outcome={row.failure_category ?? row.outcome} />,
-    },
-    {
-      label: sortLabels.consent,
-      size: "minmax(9rem, 1fr)",
-      sortable: true,
       cellRenderer: (row) => (
         <div className={styles.catalogMetadata}>
-          <Chip label={t(`catalogAccess.${row.access}`)} tone={row.access === "masked" ? "default" : "tertiary"} />
+          <div className={styles.chips}>
+            {(row.outcomes?.length ? row.outcomes : [row.failure_category ?? row.outcome]).map((outcome) => (
+              <TraceOutcomeBadge key={outcome} outcome={outcome} />
+            ))}
+          </div>
           {row.availability !== "captured" && <small>{t(`evidence.${row.availability}`)}</small>}
         </div>
       ),
@@ -247,7 +274,9 @@ export default function ConversationTraceListPage() {
       size: "minmax(11rem, 1fr)",
       sortable: true,
       cellRenderer: (row) => (
-        <time dateTime={row.latest_started_at}>{date.format(new Date(row.latest_started_at))}</time>
+        <time dateTime={row.latest_started_at}>
+          {formatTraceDate(new Date(row.latest_started_at), true, { seconds: false })}
+        </time>
       ),
     },
   ];
@@ -279,6 +308,10 @@ export default function ConversationTraceListPage() {
                 {t("settings")}
               </Button>
             </div>
+            <FilteredTraceExportButton
+              filters={catalogFilters}
+              disabled={catalog.isFetching || catalog.isError || queryUpdating || rows.length === 0}
+            />
           </>
         }
       />
@@ -316,6 +349,7 @@ export default function ConversationTraceListPage() {
               value={period}
               onChange={(period) => changeFilters({ period })}
               presetKeys={ANALYTICS_PRESETS}
+              formatBoundary={formatTraceDate}
             />
           </div>
         </div>
@@ -377,23 +411,54 @@ export default function ConversationTraceListPage() {
           <span aria-live="polite">
             {t(picked.length ? "selectedCount" : "pageCount", { count: picked.length || rows.length })}
           </span>
-          <div className={styles.chips}>
-            <TraceExportButton sessionIds={picked} disabled={catalog.isFetching || queryUpdating} />
-            <TraceDeleteButton
-              mode="selected"
-              sessionIds={picked}
-              disabled={catalog.isFetching || queryUpdating}
-              onDeleted={resetPage}
-            />
-            <IconButton
-              icon={{ category: "outlined", type: "refresh" }}
-              variant="icon"
-              size="small"
-              aria-label={t("refresh")}
-              title={t("refresh")}
-              disabled={catalog.isFetching || queryUpdating}
-              onClick={() => void catalog.refetch()}
-            />
+          <div className={styles.catalogActions}>
+            <div className={styles.chips}>
+              <TraceExportButton
+                sessionIds={picked}
+                hasSharedContent={pickedRows.some(({ access }) => access === "shared" || access === "local")}
+                disabled={catalog.isFetching || queryUpdating}
+              />
+              <TraceDeleteButton
+                mode="selected"
+                sessionIds={picked}
+                disabled={catalog.isFetching || queryUpdating}
+                onDeleted={resetPage}
+              />
+            </div>
+            <div className={styles.chips}>
+              <IconButton
+                icon={{ category: "outlined", type: "refresh" }}
+                variant="icon"
+                size="small"
+                aria-label={t("refresh")}
+                title={t("refresh")}
+                disabled={catalog.isFetching || queryUpdating}
+                onClick={refreshCatalog}
+              />
+              <div title={t("autoRefresh")}>
+                <Select
+                  size="small"
+                  compact
+                  ariaLabel={t("autoRefresh")}
+                  value={refreshInterval}
+                  options={traceRefreshIntervals.map((interval) => ({
+                    key: String(interval),
+                    value: interval,
+                    label:
+                      interval === 0
+                        ? t("refreshOff")
+                        : interval < 60
+                          ? seconds.format(interval)
+                          : minutes.format(interval / 60),
+                  }))}
+                  onChange={(interval) => {
+                    const next = new URLSearchParams(params);
+                    next.set("refresh", String(interval));
+                    replaceView(next, queryInput, pages);
+                  }}
+                />
+              </div>
+            </div>
           </div>
         </div>
         {catalogRestarted && !cursor && <p role="status">{t("catalogRestarted")}</p>}
@@ -413,7 +478,7 @@ export default function ConversationTraceListPage() {
               onSelectionChange={setSelected}
               sortState={{ columnLabel: sortLabels[sort.field], direction: sort.direction }}
               onSortChange={(next) => {
-                const field = (Object.keys(sortLabels) as TraceCatalogSort[]).find(
+                const field = (Object.keys(sortLabels) as CatalogSortField[]).find(
                   (key) => sortLabels[key] === next?.columnLabel,
                 );
                 changeFilters({ sort: field && next ? { field, direction: next.direction } : defaultSort });

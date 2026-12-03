@@ -27,6 +27,7 @@ import {
   getCurrentUserPreferences,
   initializeUserPreferences,
   persistUserPreference,
+  queueUserPreferenceWrite,
   saveUserPreference,
   setCurrentUserPreferences,
 } from "./userPreferences";
@@ -157,12 +158,15 @@ it("sends rapid updates in user action order", async () => {
     };
   });
   const first = saveUserPreference({ theme_mode: "dark" });
+  const otherWrite = queueUserPreferenceWrite(async () => {
+    mock.writes.push({ onboarding: "complete" });
+  });
   const second = saveUserPreference({ theme_mode: "light" });
   await Promise.resolve();
   expect(mock.writes).toHaveLength(1);
   finishFirst({ initialized: true, theme_mode: "dark" });
-  await Promise.all([first, second]);
-  expect(mock.writes).toEqual([{ theme_mode: "dark" }, { theme_mode: "light" }]);
+  await Promise.all([first, otherWrite, second]);
+  expect(mock.writes).toEqual([{ theme_mode: "dark" }, { onboarding: "complete" }, { theme_mode: "light" }]);
 });
 
 it("keeps an unsaved sidebar choice while leaving legacy browser values untouched", async () => {

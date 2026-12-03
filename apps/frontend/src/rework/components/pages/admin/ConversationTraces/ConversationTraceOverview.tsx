@@ -13,14 +13,15 @@ import { resolveAgentIcon } from "@shared/utils/agentIcon";
 import { isPersonalTeamId } from "@shared/utils/teamId";
 import { useFrontendProperties } from "src/hooks/useFrontendProperties";
 import type { ConversationTraceDetail } from "../../../../../slices/controlPlane/controlPlaneOpenApi";
+import { MaskedConversationTitle } from "./MaskedConversationTitle";
 import { TRACE_TRANSLATION_PREFIX, TraceIdentifier, useTraceChatHref, useTraceCopy } from "./traceControls";
 import styles from "./ConversationTraces.module.css";
 
-function OverviewText({ value }: { value: string }) {
+function OverviewText({ value, displayText = value }: { value: string; displayText?: string }) {
   return (
     <Tooltip content={value} fill interactive>
       <span className={styles.overviewEllipsis} tabIndex={0}>
-        {value}
+        {displayText}
       </span>
     </Tooltip>
   );
@@ -75,7 +76,6 @@ export function ConversationTraceOverview({ conversation }: { conversation: Conv
       ? t("sharedThrough", { number: cutoff.turn_number })
       : t("noneShared");
   const unavailable = t("unavailable");
-  const title = conversation.title || t("maskedConversation");
   const email = conversation.user_email?.trim();
   const isPersonal = isPersonalTeamId(conversation.team_id);
   const teamName = isPersonal ? i18n.t("rework.home.topTeams.personalSpace") : conversation.team_name || unavailable;
@@ -95,7 +95,11 @@ export function ConversationTraceOverview({ conversation }: { conversation: Conv
       <header className={styles.overviewHeader}>
         <div className={styles.overviewConversation}>
           <h2 id="trace-overview-heading">
-            <OverviewText value={title} />
+            {conversation.title ? (
+              <OverviewText value={conversation.title} />
+            ) : (
+              <MaskedConversationTitle sessionId={conversation.session_id} />
+            )}
           </h2>
           <div className={styles.overviewConversationMeta}>
             <TraceIdentifier label={t("conversationId")} value={conversation.session_id} truncate />
@@ -181,7 +185,7 @@ export function ConversationTraceOverview({ conversation }: { conversation: Conv
           )}
           {description && description !== role && description !== agentName && (
             <p>
-              <OverviewText value={description} />
+              <OverviewText value={description} displayText={description.replace(/\s+/g, " ")} />
             </p>
           )}
           {conversation.agent_kind && (

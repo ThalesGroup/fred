@@ -57,11 +57,15 @@ def public_page(url: str, title: str, snippet: str) -> WebPage | None:
 class DuckDuckGoProvider:
     """Keyless bounded HTML search; no SLA, intended for local use."""
 
+    endpoint = "https://html.duckduckgo.com/html/"
     trusted = False
 
-    def __init__(self, client: httpx.AsyncClient, max_bytes: int) -> None:
+    def __init__(
+        self, client: httpx.AsyncClient, max_bytes: int, endpoint: str | None = None
+    ) -> None:
         self.client = client
         self.max_bytes = max_bytes
+        self.endpoint = endpoint or self.endpoint
 
     async def search(self, request: WebSearchRequest, run: Run) -> list[WebPage]:
         payload = {
@@ -73,7 +77,7 @@ class DuckDuckGoProvider:
             payload["df"] = request.timelimit
         async with self.client.stream(
             "POST",
-            "https://html.duckduckgo.com/html/",
+            self.endpoint,
             data=payload,
             headers={
                 "Cookie": "",
@@ -136,15 +140,22 @@ class DuckDuckGoProvider:
 
 
 class BraveProvider:
-    """Brave Search API: keyed, with SLA; the key only reaches its fixed endpoint."""
+    """Brave Search API: keyed, with SLA; the key only reaches its configured endpoint."""
 
     endpoint = "https://api.search.brave.com/res/v1/web/search"
     trusted = False
 
-    def __init__(self, client: httpx.AsyncClient, max_bytes: int, key: str) -> None:
+    def __init__(
+        self,
+        client: httpx.AsyncClient,
+        max_bytes: int,
+        key: str,
+        endpoint: str | None = None,
+    ) -> None:
         self.client = client
         self.max_bytes = max_bytes
         self.key = key
+        self.endpoint = endpoint or self.endpoint
 
     async def search(self, request: WebSearchRequest, run: Run) -> list[WebPage]:
         country = request.region.split("-")[0]
@@ -249,5 +260,5 @@ def build_provider(
         key = os.getenv(config.provider_key_env or "", "").strip()
         if not key:
             raise RuntimeError("Configured web research provider key is missing.")
-        return BraveProvider(client, config.max_bytes, key)
-    return DuckDuckGoProvider(client, config.max_bytes)
+        return BraveProvider(client, config.max_bytes, key, config.provider_url)
+    return DuckDuckGoProvider(client, config.max_bytes, config.provider_url)

@@ -113,6 +113,16 @@ operations:
     required_permission: can_manage_conversation_traces_and_own_credential_and_active_turn_consent_and_bound_runtime
   - service: control-plane
     method: GET
+    path: /control-plane/v1/admin/conversation-traces/{session_id}/masked-access
+    review_status: approved
+    required_permission: can_manage_conversation_traces_and_own_credential_and_visible_trace_and_bound_runtime
+  - service: control-plane
+    method: GET
+    path: /control-plane/v1/admin/conversation-traces/{session_id}/masked/{exchange_id}/{kind}
+    review_status: approved
+    required_permission: can_manage_conversation_traces_and_own_credential_and_visible_trace_and_bound_runtime
+  - service: control-plane
+    method: GET
     path: /control-plane/v1/admin/conversation-traces/{session_id}/sse/{exchange_id}
     review_status: approved
     required_permission: can_manage_conversation_traces_and_own_credential
@@ -128,9 +138,14 @@ operations:
     required_permission: can_manage_conversation_traces_and_own_credential_and_active_turn_consent
   - service: control-plane
     method: GET
+    path: /control-plane/v1/admin/conversation-traces/{session_id}/sse-index/{exchange_id}/{ref}/{page}
+    review_status: approved
+    required_permission: can_manage_conversation_traces_and_own_credential_and_visible_trace_and_bound_runtime
+  - service: control-plane
+    method: GET
     path: /control-plane/v1/admin/conversation-traces/{session_id}/sse-access
     review_status: approved
-    required_permission: can_manage_conversation_traces_and_own_credential_and_active_turn_consent_and_bound_runtime
+    required_permission: can_manage_conversation_traces_and_own_credential_and_bound_runtime_and_active_turn_consent_for_content
   - service: control-plane
     method: GET
     path: /control-plane/v1/admin/conversation-traces/{session_id}/sse-header-access
@@ -218,6 +233,11 @@ operations:
     required_permission: session_owner_or_can_manage_platform_and_own_credential
   - service: agent-pod
     method: GET
+    path: /pod/v1/agents/sessions/{session_id}/trace-masked/{exchange_id}/{kind}
+    review_status: approved
+    required_permission: can_manage_conversation_traces_and_own_credential_and_visible_trace_and_bound_runtime
+  - service: agent-pod
+    method: GET
     path: /pod/v1/agents/sessions/{session_id}/trace-sse/{exchange_id}/{ref}/{index}
     review_status: approved
     required_permission: can_manage_conversation_traces_and_own_credential_and_active_turn_consent
@@ -226,6 +246,11 @@ operations:
     path: /pod/v1/agents/sessions/{session_id}/trace-sse-frames/{exchange_id}/{ref}/{page}
     review_status: approved
     required_permission: can_manage_conversation_traces_and_own_credential_and_active_turn_consent_and_bound_runtime
+  - service: agent-pod
+    method: GET
+    path: /pod/v1/agents/sessions/{session_id}/trace-sse-index/{exchange_id}/{ref}/{page}
+    review_status: approved
+    required_permission: can_manage_conversation_traces_and_own_credential_and_visible_trace_and_bound_runtime
   - service: agent-pod
     method: GET
     path: /pod/v1/agents/sessions/{session_id}/trace-sse-headers/{exchange_id}/{ref}
@@ -1275,6 +1300,16 @@ operations:
     path: /control-plane/v1/users/me/preferences
     review_status: approved
     required_permission: authenticated_user # self only
+  - service: control-plane
+    method: POST
+    path: /control-plane/v1/users/me/onboarding
+    review_status: approved
+    required_permission: authenticated_own_credential # self only
+  - service: control-plane
+    method: POST
+    path: /control-plane/v1/users/me/onboarding/complete
+    review_status: approved
+    required_permission: authenticated_own_credential # self only
   # Platform-role management (PLATFORM-ADMIN-DELEGATION-RFC.md, #2405).
   # can_administer_users gates all three; the platform_admin relation is
   # additionally guarded service-side: grant/revoke root-only, root never

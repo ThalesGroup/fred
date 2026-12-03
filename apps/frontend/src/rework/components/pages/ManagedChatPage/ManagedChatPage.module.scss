@@ -160,38 +160,6 @@
   min-width: 0;
 }
 
-.topBarTitleRow {
-  display: flex;
-  align-items: center;
-  min-width: 0;
-}
-
-.titleLabel {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--on-surface);
-  font: var(--font-title-small-emphasized);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* Keeps its space beside the title so the agent name never moves; only fades in
-   when the top bar is hovered, or while the rename popup holds focus. */
-.editButtonSlot {
-  display: inline-flex;
-  flex-shrink: 0;
-  opacity: 0;
-  transition: opacity 140ms ease;
-  margin-left: var(--spacing-2xs);
-  pointer-events: none;
-}
-
-.topBar:hover .editButtonSlot,
-.editButtonSlot:focus-within {
-  opacity: 1;
-  pointer-events: auto;
-}
-
 /* First child, not the name itself: a Tooltip may wrap it. The agent chip never
    shrinks for the title; only a very long agent name truncates, past 40%. */
 .topBarTitle > :first-child {
@@ -364,6 +332,12 @@
   position: relative;
   flex-shrink: 0;
   z-index: 2;
+}
+
+/* Let the tutorial raise the open menu without raising the rest of the chat. */
+.leftStack:has([data-tour="chat-command-menu"]:global(.driver-allowed-element)),
+.inputOverlay:has([data-tour="chat-command-menu"]:global(.driver-allowed-element)) {
+  z-index: auto;
 }
 
 .todoPanelSlot {

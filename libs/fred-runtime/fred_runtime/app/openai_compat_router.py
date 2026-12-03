@@ -70,6 +70,7 @@ from .agent_app import (
     _discard_run_record,
     _enforce_session_ownership,
     _iterate_runtime_event_payloads,
+    _person_identity,
     _resolve_agent_instance,
     _RunStreamingResponse,
     _stream_finisher,
@@ -254,6 +255,12 @@ def create_openai_compat_router(
             context["team_id"] = team_id
         if effective_user_id:
             context["user_id"] = effective_user_id
+        if authenticated_user is not None:
+            user_name, user_email = _person_identity(authenticated_user)
+            if user_name:
+                context["user_name"] = user_name
+            if user_email:
+                context["user_email"] = user_email
 
         fred_request = _AgentExecuteRequest(
             agent_id=request.model,

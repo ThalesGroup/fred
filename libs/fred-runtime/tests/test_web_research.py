@@ -2,17 +2,18 @@
 # SPDX-License-Identifier: Apache-2.0
 import asyncio
 import logging
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 
 import httpx
 import pytest
 import pytest_asyncio
-from fred_runtime.app.web_research import WebResearchService
+from fred_runtime.app.web_research import WebResearchService, quota_window
 from fred_runtime.app.web_research_activity import (
     WebResearchActivityBase,
     WebResearchActivityRow,
     utcnow,
 )
+from fred_runtime.app.web_research_settings import merge
 from fred_sdk.contracts.context import (
     BoundRuntimeContext,
     PortableContext,
@@ -25,6 +26,7 @@ from fred_sdk.contracts.web_research import (
     WebResearchError,
     WebSearchRequest,
 )
+from pydantic import ValidationError
 from sqlalchemy import update
 from sqlalchemy.ext.asyncio import create_async_engine
 
@@ -205,9 +207,7 @@ async def test_only_a_proxy_403_is_a_refusal(
 @pytest.mark.asyncio
 async def test_daily_quota_refuses_before_dispatch_per_operation(service):
     backend, _ = service
-    backend.config = backend.config.model_copy(
-        update={"max_searches_per_user_per_day": 2}
-    )
+    backend.config = backend.config.model_copy(update={"max_searches_per_user": 2})
     port = backend.bind(binding())
     remaining = []
     for _ in range(2):
@@ -232,7 +232,8 @@ async def test_daily_quota_refuses_before_dispatch_per_operation(service):
     assert other.daily_quota is not None and other.daily_quota.remaining == 1
     rows = await backend.store.list(user_id="user", limit=10)
     assert [r.error_code for r in rows].count("quota_exceeded") == 2
-    assert await backend.store.count_today("user", "web_search") == 2
+    start, _ = quota_window("day", utcnow())
+    assert await backend.store.count_since("user", "web_search", start) == 2
 
 
 @pytest.mark.asyncio
@@ -271,3 +272,111 @@ async def test_admin_kpi_event_is_content_free_and_costs_only_searches(
     assert event["cost"] == {"usd": 0.005}
     assert event["actor"].user_id == "user"
     assert "PRIVATE-QUERY" not in repr(event) and "example.com" not in repr(event)
+
+
+def test_quota_window_is_the_utc_calendar_day_or_month():
+    now = datetime(2026, 12, 31, 23, 30, tzinfo=timezone.utc)
+    assert quota_window("day", now) == (
+        datetime(2026, 12, 31, tzinfo=timezone.utc),
+        datetime(2027, 1, 1, tzinfo=timezone.utc),
+    )
+    assert quota_window("month", now) == (
+        datetime(2026, 12, 1, tzinfo=timezone.utc),
+        datetime(2027, 1, 1, tzinfo=timezone.utc),
+    )
+    assert quota_window("month", datetime(2026, 2, 3, tzinfo=timezone.utc))[1] == (
+        datetime(2026, 3, 1, tzinfo=timezone.utc)
+    )
+
+
+def test_overrides_are_validated_against_the_deployment_policy():
+    defaults = WebResearchDeploymentConfig(enabled=True)
+    # A monthly quota needs a month of retained activity to count.
+    with pytest.raises(ValidationError, match="at least 31"):
+        merge(defaults, {"quota_period": "month"})
+    assert (
+        merge(
+            defaults, {"quota_period": "month", "activity_retention_days": 31}
+        ).quota_period
+        == "month"
+    )
+    # The provider key is sent to provider_url: HTTPS only, no embedded credentials.
+    with_credentials = "https://user:pw@search.example"  # pragma: allowlist secret
+    for url in ("http://search.example", with_credentials):
+        with pytest.raises(ValidationError, match="HTTPS"):
+            WebResearchDeploymentConfig(enabled=True, provider_url=url)
+    with pytest.raises(ValidationError, match="brave provider requires"):
+        merge(defaults, {"provider": "brave"})
+    # An explicit null overrides a YAML quota with "no quota".
+    capped = defaults.model_copy(update={"max_searches_per_user": 5})
+    assert merge(capped, {"max_searches_per_user": None}).max_searches_per_user is None
+
+
+@pytest.mark.asyncio
+async def test_saved_settings_apply_on_the_next_call_with_reset_date(service):
+    backend, _ = service
+    port = backend.bind(binding())
+    await backend.settings.put(
+        {
+            "quota_period": "month",
+            "activity_retention_days": 31,
+            "max_searches_per_user": 1,
+        },
+        "admin",
+    )
+    result = await port.execute(WebSearchRequest(query="query"))
+    _, resets_at = quota_window("month", utcnow())
+    assert result.daily_quota is not None
+    assert result.daily_quota.remaining == 0
+    assert result.daily_quota.resets_at == resets_at
+    with pytest.raises(WebResearchError) as refused:
+        await port.execute(WebSearchRequest(query="query"))
+    assert refused.value.code == "quota_exceeded"
+    assert refused.value.resets_at == resets_at
+    assert backend.store.retention_days == 31
+
+
+@pytest.mark.asyncio
+async def test_unusable_stored_settings_fall_back_to_the_deployment_policy(service):
+    backend, _ = service
+    # Valid when saved, unusable once the deployment no longer provides the key.
+    await backend.settings.put(
+        {"provider": "brave", "max_searches_per_user": 1}, "admin"
+    )
+    backend.defaults = backend.defaults.model_copy(
+        update={"provider_key_env": "WEB_RESEARCH_MISSING_KEY"}
+    )
+    result = await backend.bind(binding()).execute(WebSearchRequest(query="query"))
+    assert result.daily_quota is None
+    assert backend.config.provider == "duckduckgo"
+
+
+@pytest.mark.asyncio
+async def test_readiness_fails_without_the_settings_table(service):
+    backend, engine = service
+    await backend.bind(binding()).check_ready()
+    async with engine.begin() as connection:
+        await connection.exec_driver_sql("DROP TABLE runtime_web_research_settings")
+    with pytest.raises(WebResearchError, match="activity_unavailable"):
+        await backend.bind(binding()).check_ready()
+
+
+@pytest.mark.asyncio
+async def test_settings_port_rejects_with_a_reason_then_saves(service):
+    backend, _ = service
+    from fred_runtime.app.web_research import WebResearchSettingsAdapter
+    from fred_sdk.contracts.web_research import WebResearchSettings
+
+    port = WebResearchSettingsAdapter(backend, "admin")
+    with pytest.raises(ValueError, match="at least 31"):
+        await port.write(WebResearchSettings(quota_period="month"))
+    view = await port.write(
+        WebResearchSettings(quota_period="month", activity_retention_days=31)
+    )
+    assert view.overrides.model_dump(exclude_unset=True) == {
+        "quota_period": "month",
+        "activity_retention_days": 31,
+    }
+    assert view.effective.quota_period == "month"
+    assert view.defaults.quota_period == "day"
+    assert view.updated_by == "admin"

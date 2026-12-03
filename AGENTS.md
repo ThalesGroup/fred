@@ -75,6 +75,11 @@ behavior. If a mechanism is introduced and removed within the same PR, remove
 tests that only cover that intermediate step. This also applies when the PR
 will be squash-merged.
 
+A user-facing feature, page or capability ships with its guided tour, or an
+update of the existing one: see the Guided tutorial entry of
+`docs/swift/ux/COMPONENT-UX.md`. `tours.test.ts` fails on a missing text or
+an anchor the UI no longer places.
+
 ## Author review before readiness
 
 Before declaring implementation ready or requesting final PR review, apply
@@ -126,3 +131,13 @@ comments, documentation, commit messages and GitHub content:
 - Keep normal accented letters for the language being written.
 
 Write GitHub content and commit messages in English.
+
+## Configurable names in user-facing text
+
+Use `siteDisplayName`, `agentsNicknameSingular` and `agentsNicknamePlural`
+for product and agent labels in runtime UI text and tours when those properties
+are available. Do not hard-code "Fred", "Agent" or "Agents" as product labels.
+In Help Center Markdown, use neutral wording such as "the platform" or
+"la plateforme" instead of configuration variables, template placeholders or
+fixed product names. Keep technical identifiers such as CSS variables,
+configuration keys and paths exact.

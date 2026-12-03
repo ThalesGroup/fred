@@ -5459,9 +5459,12 @@ availability come from Control Plane's catalog and runtime access checks.
 ### Catalog search, title authorization, and ordering
 
 The catalog UI defaults to shared conversations with a recorded terminal
-failure. It displays the most recent failed turn's category or the latest
-recorded turn's outcome if none failed. Outcome filters and text search can
-match earlier recorded failures. Time bounds apply
+failure. The catalog returns all distinct recorded failure categories in
+`outcomes`, with the representative failure first. Filters and text search
+match every recorded failure. When no turn failed, `outcomes` contains the
+latest recorded state. An admitted first turn with no final outcome is
+`in_progress` if it is the only recorded turn. The original `outcome` and
+`failure_category` fields still represent a single turn. Time bounds apply
 to the latest recorded turn. The trace operator team picker lists teams with
 visible diagnostics. A single text search matches user names and identifiers,
 agent instance names and identifiers, authorized conversation titles and IDs,
@@ -5473,6 +5476,9 @@ owner, team, consent, and time filters remain supported. Keyset pages use the
 selected sort and conversation ID. A cursor records the anchor's revision without including a title. A
 missing or changed anchor returns `409 stale_trace_cursor`, and the catalog
 restarts from the first page with the current filter and selection.
+Catalog rows expose `has_active_consent` independently of effective `access`.
+The consent sort groups rows by active grants, including in the loopback
+profile where effective access can be local.
 
 The trace detail response includes the conversation's team name and signed
 uploaded image URL, agent instance ID, source template key, role and
@@ -5558,9 +5564,21 @@ bytes are visible as gaps. A decoded provider body keeps the original response
 headers and labels its stored representation explicitly. Older, uncompressed
 payloads become unavailable and follow normal diagnostic retention.
 
-The protected per-attempt response can include a bearer replay indicator
-based on the captured request's authentication and transport headers.
-Credentials are excluded from the evidence.
+The per-attempt response reports the captured replay authentication scheme
+when it is known: bearer or Azure APIM subscription key. For Azure APIM it
+identifies the recognized subscription header and whether the request also
+carried a bearer token. Credentials are excluded from the evidence.
+Older artifacts can use their legacy bearer replay indicator; other older
+artifacts need manual configuration. When capture omits URL credentials, a
+query string, or part of the target, the script requires a complete replay URL.
+
+The masked provider HTTP response can include `http_endpoint` with the
+captured method and provider origin. The response retains known provider paths
+and omits user information, query strings, fragments, and custom paths. It
+includes the same replay authentication metadata. The projected
+request preserves the model when it matches the recorded model identifier.
+Tool endpoints, headers, and arbitrary payload values remain protected by the
+existing projection.
 
 The turn summary and ZIP manifest expose the bounded root checkpoint status
 observed during the exchange. Existing captures and history-only evidence
@@ -5578,10 +5596,15 @@ end rank. Both services recheck access after reading the evidence. Authorized
 content exports include header JSON separately from raw frames.
 
 Captured timelines keep page starts on the lane summary. The
-protected `/sse-frames/{exchange_id}/{ref}/{page}` route reads frame metadata
-using the same cutoff as individual frame payloads. Provider frame offsets
-refer to the shared HTTP response body. The inspector distinguishes pending
-publication, capture loss, and a complete recording of a failed stream.
+`/sse-index/{exchange_id}/{ref}/{page}` operator route returns a bounded page
+of timestamps and event types for retained frames, including masked traces.
+Both services check that the exact lane belongs to the visible conversation
+and its registered runtime. The index omits payloads, offsets, sizes, and
+headers. The protected `/sse-frames/{exchange_id}/{ref}/{page}` route reads
+frame offsets and sizes using the same consent cutoff as individual frame
+payloads. Provider frame offsets refer to the shared HTTP response body.
+The inspector distinguishes pending publication, capture loss, and a
+complete recording of a failed stream.
 
 ### LangChain model evidence
 
@@ -5701,16 +5724,22 @@ Trace operators post selected conversation IDs and a mode to
 `manifest.json` with safe conversation and per-turn metadata. History,
 HTTP, SSE, model, and tool evidence report availability and list their
 files when included. Conversation-level `history_status` reports whether the
-runtime could enumerate its history. The metadata-only mode omits titles and all payloads.
-Both modes exclude restricted consent source notes.
+runtime could enumerate its history. The operator dialog offers Masked export
+and Full export as direct actions. Full export is disabled for a single
+conversation without access to shared content. The metadata-only API mode omits
+titles and all payloads. All modes exclude restricted consent source notes.
+The download filename includes a UTC export timestamp and includes the
+conversation identifier for a single-conversation archive.
 
 Archives that include paged capture evidence use manifest version 2. An HTTP
 body can list parts with their logical byte offsets and decoded representation.
 A provider SSE lane points to the HTTP response artifact for original bytes.
 Its frame pages contain the corresponding offsets and arrival timestamps.
 
-The shared-content mode follows each conversation's current grant and each
-artifact's observed rank. It uses the authenticated Runtime read paths.
+Masked export includes projected evidence where available. Full export uses the
+shared-content mode, which follows each conversation's current grant and each
+artifact's observed rank. It includes masked evidence outside that coverage.
+Both use the authenticated Runtime read paths.
 Control Plane rechecks the credential, operator permission, active grants,
 and indexed capture identities at delivery. If access or the selected
 captures change during assembly, the endpoint returns 409. The archive is
@@ -5723,3 +5752,34 @@ assemble or deliver concurrently. Assembly uses batched index reads, at most
 four concurrent Runtime reads per archive, and a 90-second deadline. Delivery
 uses bounded chunks with a 60-second deadline. A disconnected or stalled
 download releases its slot when transmission stops.
+
+## 76. Contract Notes - guided tutorial switch (2026-12-01)
+
+`platform_ui_settings.onboarding_tour_enabled` controls automatic tutorial
+offers. It defaults to false in storage, admin settings and public
+`/frontend/config`. The browser uses the value from its initial config load.
+The profile menu always offers the manual tours.
+
+The standard and invitation terms acceptance requests accept an optional
+`onboarding_enabled` snapshot, which defaults to false. An eligible account
+can enter the starter flow only on its first acceptance and before any prior
+recorded platform visit. For older accounts without terms acceptance, a
+conversation or an acknowledged patch note also establishes prior use.
+Repeat acceptance preserves the existing onboarding state.
+
+`POST /control-plane/v1/users/me/onboarding` records an admitted browser visit
+and resolves the caller's automatic offer for the document's setting. It
+returns a pending `starter` for eligible users. The optional
+`discover_tour_ids` contains newly published, available Discover tours.
+An automatic request records each supplied tour ID at most once per account
+and grants `discover` when an announced tour is still incomplete. An automatic
+request with `tutorial_menu_hint: true` also claims the one-time menu guidance
+for an existing account that did not enter Getting started. It receives
+`tutorial-menu` if no new Discover tour takes precedence. Menu guidance and
+Discover announcements are stored separately from completion progress so
+replay does not restore them. `POST /control-plane/v1/users/me/onboarding/complete`
+atomically closes the pending starter. It grants `discover` on completion and
+closes the offer on skip. It merges any submitted `completed_tours` into the
+same preference row in that transaction, keeping the highest version per tour.
+A non-empty `completed_tours` preferences patch also merges by highest version
+to retain completions across tabs. An empty map or null resets progress.

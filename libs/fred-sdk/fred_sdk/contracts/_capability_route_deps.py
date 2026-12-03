@@ -29,11 +29,13 @@ from .runtime import (
     CAPABILITY_PREPARATION_MANAGER_STATE,
     CAPABILITY_PREPARATION_READER_STATE,
     CAPABILITY_TEAM_AUTHORIZER_STATE,
+    CAPABILITY_WEB_RESEARCH_SETTINGS_STATE,
     CapabilityModelPort,
     CapabilityPreparationManager,
     CapabilityPreparationReader,
     CapabilityTeamAuthorizer,
 )
+from .web_research import WebResearchSettingsPort
 
 
 async def capability_team_authorizer(request: Request) -> CapabilityTeamAuthorizer:
@@ -81,3 +83,11 @@ async def capability_preparation_manager(
 ) -> CapabilityPreparationManager | None:
     manager = getattr(request.state, CAPABILITY_PREPARATION_MANAGER_STATE, None)
     return manager if isinstance(manager, CapabilityPreparationManager) else None
+
+
+async def capability_web_research_settings(
+    request: Request,
+) -> WebResearchSettingsPort | None:
+    """None when the pod runs no web research engine (disabled in its YAML)."""
+    port = getattr(request.state, CAPABILITY_WEB_RESEARCH_SETTINGS_STATE, None)
+    return port if isinstance(port, WebResearchSettingsPort) else None

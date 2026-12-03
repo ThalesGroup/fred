@@ -15,21 +15,42 @@
 import { useState } from "react";
 import { skipToken } from "@reduxjs/toolkit/query";
 import { useTranslation } from "react-i18next";
+import { useRefetchOnWindowFocus } from "@core/hooks/crossSessionRefresh";
 import Button from "@shared/atoms/Button/Button";
 import { useGetConversationTraceHistoryQuery } from "../../../../../slices/controlPlane/controlPlaneApiEnhancements";
 import type { ConversationTraceTurn } from "../../../../../slices/controlPlane/controlPlaneOpenApi";
 import { TRACE_TRANSLATION_PREFIX } from "./traceControls";
+import { TraceText } from "./TraceCodeViewer";
 import styles from "./ConversationTraces.module.css";
 
-export function ConversationTraceHistory({ sessionId, turn }: { sessionId: string; turn: ConversationTraceTurn }) {
+export function ConversationTraceHistory({
+  sessionId,
+  turn,
+  cutoffRank,
+  consentVersion,
+}: {
+  sessionId: string;
+  turn: ConversationTraceTurn;
+  cutoffRank?: number;
+  consentVersion?: string | null;
+}) {
   const { t } = useTranslation(undefined, { keyPrefix: TRACE_TRANSLATION_PREFIX });
   const [open, setOpen] = useState(false);
   const [pages, setPages] = useState<(number | undefined)[]>([undefined]);
   const canRead = turn.access === "shared" || turn.access === "local";
-  const history = useGetConversationTraceHistoryQuery(
-    open && canRead ? { sessionId, exchangeId: turn.exchange_id, afterRank: pages[pages.length - 1] } : skipToken,
-    { refetchOnMountOrArgChange: true, refetchOnFocus: true },
-  );
+  // The transcript is scoped to the grant's saved rank. Include the scope in the cache key.
+  const args = {
+    sessionId,
+    exchangeId: turn.exchange_id,
+    afterRank: pages[pages.length - 1],
+    access: turn.access,
+    cutoffRank,
+    consentVersion,
+  };
+  const history = useGetConversationTraceHistoryQuery(open && canRead ? args : skipToken, {
+    refetchOnMountOrArgChange: true,
+  });
+  useRefetchOnWindowFocus(history.refetch, !open || !canRead);
   const evidence = history.currentData;
 
   return (
@@ -52,7 +73,7 @@ export function ConversationTraceHistory({ sessionId, turn }: { sessionId: strin
             {t(open ? "hideHistory" : "viewHistory")}
           </Button>
           {open &&
-            (history.isError ? (
+            (history.error ? (
               <p role="alert">
                 {t("status" in history.error && history.error.status === 403 ? "historyMasked" : "historyUnavailable")}
               </p>
@@ -63,30 +84,32 @@ export function ConversationTraceHistory({ sessionId, turn }: { sessionId: strin
             ) : (
               <>
                 <ol className={styles.historyMessages}>
-                  {evidence.messages.map((message) => (
-                    <li key={message.rank}>
-                      <details open>
-                        <summary>
-                          {t(
-                            `historyRoles.${
-                              message.channel === "tool_call" || message.channel === "tool_result"
-                                ? message.channel
-                                : message.role
-                            }`,
+                  {evidence.messages.map((message) => {
+                    const role =
+                      message.channel === "tool_call" || message.channel === "tool_result"
+                        ? message.channel
+                        : message.role;
+                    const label = t(`historyRoles.${role}`);
+                    return (
+                      <li key={message.rank}>
+                        <details open>
+                          <summary>{label}</summary>
+                          {message.parts.map((part, index) =>
+                            part.type === "text" ? (
+                              <TraceText key={index} code={part.text} label={label} />
+                            ) : (
+                              <TraceText
+                                key={index}
+                                code={JSON.stringify(part, null, 2)}
+                                label={label}
+                                language="json"
+                              />
+                            ),
                           )}
-                        </summary>
-                        {message.parts.map((part, index) =>
-                          part.type === "text" ? (
-                            <p key={index} className={styles.historyText}>
-                              {part.text}
-                            </p>
-                          ) : (
-                            <pre key={index}>{JSON.stringify(part, null, 2)}</pre>
-                          ),
-                        )}
-                      </details>
-                    </li>
-                  ))}
+                        </details>
+                      </li>
+                    );
+                  })}
                 </ol>
                 {(pages.length > 1 || evidence.next_rank != null) && (
                   <div className={styles.historyPaging}>

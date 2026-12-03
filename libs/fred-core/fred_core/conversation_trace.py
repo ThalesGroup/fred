@@ -20,7 +20,14 @@ from ipaddress import ip_address
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    JsonValue,
+    StringConstraints,
+    model_validator,
+)
 from pydantic.alias_generators import to_camel
 
 from fred_core.history.history_schema import ChatMessage, TraceFailureCategory
@@ -194,15 +201,75 @@ class TraceHttpBody(BaseModel):
     next_offset: TraceRank | None = None
 
 
+TraceApimKeyHeader = Literal[
+    "Ocp-Apim-Subscription-Key", "TrustNest-Apim-Subscription-Key"
+]
+
+
+class TraceHttpReplayAuth(BaseModel):
+    scheme: Literal["bearer", "azure_apim", "unknown"]
+    subscription_header: TraceApimKeyHeader | None = None
+    requires_bearer: bool = False
+
+
 class TraceHttpEvidence(BaseModel):
     version: Literal[1] = 1
     method: str
     target: str
     bearer_replay: bool | None = None
+    replay_auth: TraceHttpReplayAuth | None = None
+    replay_requires_url: bool = False
     request_headers: dict[str, str]
     response_headers: dict[str, str]
     request_body: TraceHttpBody | None = None
     response_body: TraceHttpBody | None = None
+
+
+class TraceMaskedKind(StrEnum):
+    HTTP = "http"
+    MODEL = "model"
+    SSE = "sse"
+    SSE_HEADERS = "sse-headers"
+    TOOL = "tool"
+    HISTORY = "history"
+
+
+class TraceMaskedField(BaseModel):
+    """A masked property and its position among the visible fields of its parent."""
+
+    parent: list[str | int]
+    key: str
+    value_type: Literal["object", "array", "string", "boolean", "number", "null"]
+    position: int
+    invalid_json: bool | None = None
+
+
+class TraceMaskedDocument(BaseModel):
+    data: JsonValue
+    annotations: list[TraceMaskedField] = Field(default_factory=list)
+    unavailable: bool = False
+
+
+class TraceMaskedHttpEndpoint(BaseModel):
+    method: str
+    target: str
+    path_masked: bool = False
+    bearer_replay: bool = False
+    replay_auth: TraceHttpReplayAuth | None = None
+    replay_requires_url: bool = False
+
+
+class TraceMaskedEvidence(BaseModel):
+    documents: dict[str, TraceMaskedDocument]
+    next_rank: TraceRank | None = None
+    http_endpoint: TraceMaskedHttpEndpoint | None = None
+
+
+class TraceMaskedAccess(BaseModel):
+    owner_id: TraceIdentifier
+    remote_tool: bool = False
+    outgoing: bool = False
+    highest_rank: TraceRank | None = None
 
 
 TRACE_SSE_PAGE_FRAMES = 256
@@ -252,6 +319,18 @@ class TraceSseFramePage(BaseModel):
     start_index: TraceRank
     frames: Annotated[list[TraceSseEvent], Field(max_length=TRACE_SSE_PAGE_FRAMES)]
     raw_data: str | None = None
+
+
+class TraceSseFrameMarker(BaseModel):
+    at_ms: TraceRank
+    kind: TraceSseKind
+
+
+class TraceSseFrameIndexPage(BaseModel):
+    start_index: TraceRank
+    frames: Annotated[
+        list[TraceSseFrameMarker], Field(max_length=TRACE_SSE_PAGE_FRAMES)
+    ]
 
 
 class TraceSseLane(BaseModel):

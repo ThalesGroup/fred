@@ -13,6 +13,7 @@ import type {
 } from "../../../../../slices/controlPlane/controlPlaneOpenApi";
 import { useRecordTraceConsentMutation } from "../../../../../slices/controlPlane/controlPlaneApiEnhancements";
 import { TRACE_TRANSLATION_PREFIX } from "./traceControls";
+import { formatTraceDate } from "./traceDateTime";
 import styles from "./ConversationTraces.module.css";
 
 export function RecordTraceConsent({
@@ -24,12 +25,11 @@ export function RecordTraceConsent({
   selectedExchange?: string;
   onConflict: () => void;
 }) {
-  const { t, i18n } = useTranslation(undefined, { keyPrefix: TRACE_TRANSLATION_PREFIX });
+  const { t } = useTranslation(undefined, { keyPrefix: TRACE_TRANSLATION_PREFIX });
   const [exchange, setExchange] = useState<string>();
   const [decision, setDecision] = useState<{ choices: TraceHistoryBoundary[]; version: string | null }>();
   const [note, setNote] = useState("");
   const [error, setError] = useState(false);
-  const [recorded, setRecorded] = useState(false);
   const [record, saving] = useRecordTraceConsentMutation();
   const currentCutoff = conversation.consent_cutoff;
   const available = conversation.turns.flatMap(({ retained_cutoff }) =>
@@ -44,7 +44,6 @@ export function RecordTraceConsent({
       : [],
   );
   const selected = decision?.choices.find(({ exchange_id }) => exchange_id === exchange);
-  const time = new Intl.DateTimeFormat(i18n.language, { timeStyle: "medium" });
 
   async function confirm() {
     if (!decision || !selected || error || saving.isLoading || !note.trim()) return;
@@ -61,7 +60,6 @@ export function RecordTraceConsent({
       }).unwrap();
       setDecision(undefined);
       setNote("");
-      setRecorded(true);
     } catch {
       setError(true);
       onConflict();
@@ -77,7 +75,6 @@ export function RecordTraceConsent({
         variant="outlined"
         disabled={available.length === 0}
         onClick={() => {
-          setRecorded(false);
           setError(false);
           setNote("");
           setDecision({ choices: available, version: conversation.consent_version ?? null });
@@ -89,7 +86,6 @@ export function RecordTraceConsent({
       >
         {t(currentCutoff && available.length === 0 ? "manual.alreadyRecorded" : "manual.action")}
       </Button>
-      {recorded && <p role="status">{t("manual.recorded")}</p>}
       {decision && (
         <Dialog
           open
@@ -117,7 +113,7 @@ export function RecordTraceConsent({
               options={decision.choices.map(({ exchange_id, turn_number, started_at }) => ({
                 key: exchange_id,
                 value: exchange_id,
-                label: t("turnNumber", { number: turn_number }) + " / " + time.format(new Date(started_at)),
+                label: t("turnNumber", { number: turn_number }) + " / " + formatTraceDate(new Date(started_at), true),
               }))}
             />
             <TextArea

@@ -15,6 +15,7 @@
 import { type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Spinner } from "@shared/atoms/Spinner/Spinner";
+import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
 import styles from "./ChatMessagesArea.module.css";
 
 interface ChatMessagesAreaProps {
@@ -32,7 +33,7 @@ export function ChatMessagesArea({ children, isEmpty, isLoading, emptyState }: C
 
   return (
     <div className={styles.area} role="log" aria-live="polite" aria-label={t("chatbot.conversationAriaLabel")}>
-      <div className={styles.lane}>
+      <div className={styles.lane} data-tour={TOUR_ANCHORS.chatConversation}>
         {isLoading && (
           <div className={styles.loading}>
             <Spinner size={28} statusText={t("chatbot.loadingHistory")} />

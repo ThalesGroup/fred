@@ -13,8 +13,9 @@
 // limitations under the License.
 
 import Button from "@shared/atoms/Button/Button.tsx";
+import ServiceNotice from "@shared/molecules/ServiceNotice/ServiceNotice.tsx";
 import SettingsModal from "@shared/organisms/SettingsModal/SettingsModal.tsx";
-import { useCallback, useLayoutEffect, useState } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useFrontendProperties } from "../../../../../hooks/useFrontendProperties.ts";
 import {
@@ -36,11 +37,18 @@ import {
 } from "./CreationAssistantDialog/creationAssistant.ts";
 import styles from "./AgentFormModal.module.css";
 import { TemplateBrowser } from "./TemplateBrowser/TemplateBrowser.tsx";
-import { applyDocumentAccessConfigChange, normalizeDocumentAccessConfig } from "./toolPackLogic.ts";
-import { CAP_DOCUMENT_ACCESS } from "./toolPacks.ts";
+import {
+  applyDocumentAccessConfigChange,
+  isDocumentSourceSelected,
+  normalizeDocumentAccessConfig,
+} from "./toolPackLogic.ts";
+import { CAP_DOCUMENT_ACCESS, DOC_ACCESS_TEAM_DOCUMENTS } from "./toolPacks.ts";
 import { reservedTagInPromptField } from "@rework/utils/promptValidation";
 import { isAgentNameTaken } from "../agentNames.ts";
 import type { StagedAssetFile } from "../../../../features/capabilities/types.ts";
+import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
+import { useTourIsRunning } from "@rework/features/onboarding/runTour";
+import { CREATE_AGENT_TOUR, RAG_TOUR } from "@rework/features/onboarding/tours";
 
 export type AgentFormPayload = {
   templateId: string;
@@ -282,6 +290,20 @@ export default function AgentFormModal({
 }: AgentFormModalProps) {
   const { t, i18n } = useTranslation();
   const { agentsNicknameSingular } = useFrontendProperties();
+  const isRagTour = useTourIsRunning(RAG_TOUR.id);
+  const isAgentCreationTour = useTourIsRunning(CREATE_AGENT_TOUR.id);
+  const isRagCreation = mode === "create" && isRagTour;
+  const templateChoices = useMemo(
+    () =>
+      isRagCreation
+        ? templates.filter(
+            (template) =>
+              template.status !== "unavailable" &&
+              template.available_capabilities?.some((capability) => capability.id === CAP_DOCUMENT_ACCESS),
+          )
+        : templates,
+    [isRagCreation, templates],
+  );
 
   // step 1 = choose template, step 2 = configure. Edit mode always starts at 2.
   const [step, setStep] = useState<1 | 2>(1);
@@ -300,6 +322,8 @@ export default function AgentFormModal({
     capabilityBlockingErrors: {},
   });
   const [submitAttempted, setSubmitAttempted] = useState(false);
+  const [submissionInFlight, setSubmissionInFlight] = useState(false);
+  const submittingRef = useRef(false);
   const [activeSection, setActiveSection] = useState<SectionKey>("general");
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [draftRevision, setDraftRevision] = useState(0);
@@ -385,10 +409,10 @@ export default function AgentFormModal({
   );
 
   useLayoutEffect(() => {
-    if (isOpen && mode === "create" && step === 1 && templates.length === 1) {
-      handleTemplateSelect(templates[0].template_id);
+    if (isOpen && mode === "create" && step === 1 && templateChoices.length === 1) {
+      handleTemplateSelect(templateChoices[0].template_id);
     }
-  }, [isOpen, mode, step, templates, handleTemplateSelect]);
+  }, [isOpen, mode, step, templateChoices, handleTemplateSelect]);
 
   const handleTuningChange = (key: string, value: unknown) => {
     setForm((prev) => ({ ...prev, tuningValues: { ...prev.tuningValues, [key]: value } }));
@@ -430,6 +454,15 @@ export default function AgentFormModal({
   };
 
   const selectedTemplate = templates.find((tpl) => tpl.template_id === form.templateId);
+  const missingRequiredTeamDocuments =
+    isRagCreation &&
+    !isDocumentSourceSelected(
+      {
+        selectedCapabilityIds: activeCapabilityIds(form.selectedCapabilityIds, selectedTemplate),
+        capabilityConfigValues: form.capabilityConfigValues,
+      },
+      DOC_ACCESS_TEAM_DOCUMENTS,
+    );
   const requiredFields = (selectedTemplate?.default_tuning_fields ?? []).filter((f) => f.required && !f.ui?.hide);
   const missingRequired = requiredFields.some((f) => !form.tuningValues[f.key]);
   // Mirrors the backend's 422 on reserved system-prompt tags (AgentFormBody
@@ -463,9 +496,10 @@ export default function AgentFormModal({
     !missingRequired &&
     reservedTagFields.length === 0 &&
     !capabilityBlocked &&
+    !missingRequiredTeamDocuments &&
     !nameTaken &&
     !recommendationReadPending;
-  const canSave = isFormValid && !isSubmitting;
+  const canSave = isFormValid && !isSubmitting && !submissionInFlight;
 
   // Every section holding a blocking problem, computed once: the tab badges
   // (after a submit attempt) and the tab the failed submit jumps to read it.
@@ -473,12 +507,13 @@ export default function AgentFormModal({
     ...requiredFields.filter((f) => !form.tuningValues[f.key]).map((f) => sectionOfField(f)),
     ...reservedTagFields.map((f) => sectionOfField(f)),
     ...(!form.displayName.trim() || nameTaken ? (["general"] as const) : []),
-    ...(capabilityBlocked ? (["tools"] as const) : []),
+    ...(capabilityBlocked || missingRequiredTeamDocuments ? (["tools"] as const) : []),
     ...(!form.usageStatement.trim() ? (["commitments"] as const) : []),
   ]);
   const errorSections = submitAttempted ? sectionsWithErrors : new Set<SectionKey>();
 
   const handleSubmit = async () => {
+    if (submittingRef.current) return;
     setSubmitAttempted(true);
     if (!canSave) {
       const firstErrorSection = (["general", "prompts", "tools", "commitments"] as const).find((s) =>
@@ -487,7 +522,19 @@ export default function AgentFormModal({
       if (firstErrorSection) setActiveSection(firstErrorSection);
       return;
     }
-    await onSubmit(buildAgentFormSubmitPayload({ ...form, recommendedChatProfileId }, selectedTemplate));
+    submittingRef.current = true;
+    setSubmissionInFlight(true);
+    try {
+      await onSubmit(buildAgentFormSubmitPayload({ ...form, recommendedChatProfileId }, selectedTemplate));
+    } finally {
+      submittingRef.current = false;
+      setSubmissionInFlight(false);
+    }
+  };
+
+  const handleClose = () => {
+    if (submittingRef.current || isSubmitting) return;
+    onClose();
   };
 
   // The assistant drafts the template's main prompt field and picks among the
@@ -535,7 +582,8 @@ export default function AgentFormModal({
       icon={{ category: "outlined", type: "auto_awesome" }}
       className={styles.assistantButton}
       onClick={() => setAssistantOpen(true)}
-      disabled={!assistantReady || isSubmitting}
+      data-tour={TOUR_ANCHORS.agentAssistant}
+      disabled={!assistantReady || isSubmitting || isRagCreation || isAgentCreationTour}
     >
       {t("rework.teams.formAgent.creationAssistant.open")}
     </Button>
@@ -554,8 +602,9 @@ export default function AgentFormModal({
   return (
     <SettingsModal
       isOpen={isOpen}
-      onClose={onClose}
+      onClose={handleClose}
       id="agent-form-modal"
+      tourAnchor={TOUR_ANCHORS.agentModal}
       cardClassName={styles.card}
       title={title}
       subtitle={subtitle}
@@ -563,15 +612,28 @@ export default function AgentFormModal({
         <>
           {/* Not on the template step: the assistant cannot pick a template from a description yet. */}
           {step === 2 && selectedTemplate && assistantButton}
-          <Button color="primary" variant="outlined" size="medium" onClick={onClose}>
+          <Button
+            color="primary"
+            variant="outlined"
+            size="medium"
+            disabled={isSubmitting || submissionInFlight}
+            onClick={handleClose}
+          >
             {t("rework.cancel")}
           </Button>
           {step === 2 && (
             <Button
+              data-tour={TOUR_ANCHORS.agentSubmit}
               color={submitAttempted && !isFormValid ? "warning" : "primary"}
               variant="filled"
               size="medium"
-              disabled={nameTaken || recommendationReadPending}
+              disabled={
+                missingRequiredTeamDocuments ||
+                nameTaken ||
+                recommendationReadPending ||
+                isSubmitting ||
+                submissionInFlight
+              }
               onClick={handleSubmit}
             >
               {mode === "edit" ? t("rework.save") : t("rework.create")}
@@ -587,8 +649,13 @@ export default function AgentFormModal({
         ) : undefined
       }
     >
+      {step === 2 && missingRequiredTeamDocuments && (
+        <div data-tour={TOUR_ANCHORS.agentTeamDocumentsRequired} role="status">
+          <ServiceNotice compact color="info" title={t("rework.onboarding.rag.capabilities.requiredToCreate")} />
+        </div>
+      )}
       {step === 1 ? (
-        <TemplateBrowser templates={templates} selectedId={form.templateId} onSelect={handleTemplateSelect} />
+        <TemplateBrowser templates={templateChoices} selectedId={form.templateId} onSelect={handleTemplateSelect} />
       ) : (
         <AgentFormBody
           mode={mode}

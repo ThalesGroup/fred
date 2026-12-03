@@ -57,3 +57,39 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+.citationRow {
+  composes: chip;
+  display: flex;
+  border-color: transparent;
+  background: transparent;
+  max-width: 100%;
+}
+
+.citationFavicon {
+  --on-surface-retreat: var(--on-surface);
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--outline-muted);
+  width: 20px;
+  height: 20px;
+}
+
+.citationText {
+  display: grid;
+  min-width: 0;
+}
+
+.citationDomain {
+  overflow: hidden;
+  color: var(--on-surface-retreat);
+  font: var(--font-label-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:global([data-theme="dark"]) .citationFavicon {
+  background: var(--outline-variant);
+}
