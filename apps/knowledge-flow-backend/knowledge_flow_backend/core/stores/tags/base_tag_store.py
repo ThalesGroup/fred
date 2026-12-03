@@ -56,6 +56,15 @@ class BaseTagStore(ABC):
             TagNotFoundError: If the tag does not exist.
         """
 
+    async def get_tags_by_ids(self, tag_ids: set[str]) -> list[Tag]:
+        tags = []
+        for tag_id in tag_ids:
+            try:
+                tags.append(await self.get_tag_by_id(tag_id))
+            except TagNotFoundError:
+                continue
+        return tags
+
     @abstractmethod
     async def get_by_owner_type_full_path(self, owner_id: str, tag_type: TagType, full_path: str, session: AsyncSession | None = None) -> Tag | None:
         pass

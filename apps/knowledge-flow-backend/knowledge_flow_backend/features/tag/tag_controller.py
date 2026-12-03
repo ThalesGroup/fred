@@ -21,6 +21,7 @@ from fastapi.params import Query
 from fastapi.responses import JSONResponse
 from fred_core import KeycloakUser, get_current_user
 from fred_core.common import OwnerFilter
+from pydantic import BaseModel, Field
 
 from knowledge_flow_backend.core.stores.tags.base_tag_store import (
     TagAlreadyExistsError,
@@ -42,6 +43,16 @@ from knowledge_flow_backend.features.tag.structure import (
 )
 from knowledge_flow_backend.features.tag.synchronized import FolderIsSynchronized
 from knowledge_flow_backend.features.tag.tag_service import TagService
+
+
+class DocumentScopeSelection(BaseModel):
+    library_ids: list[str] = Field(default_factory=list, max_length=256)
+    document_uids: list[str] = Field(default_factory=list, max_length=256)
+
+
+class ResolveDocumentScopeRequest(DocumentScopeSelection):
+    team_id: str = Field(min_length=1, max_length=255)
+
 
 logger = logging.getLogger(__name__)
 
@@ -84,6 +95,17 @@ class TagController:
             return JSONResponse(status_code=400, content={"detail": str(exc)})
 
     def _register_routes(self, router: APIRouter):
+        @router.post(
+            "/tags/resolve-document-scope",
+            response_model=DocumentScopeSelection,
+            tags=["Tags"],
+            summary="Resolve saved document selections in the caller's current team corpus",
+            operation_id="resolve_document_scope",
+        )
+        async def resolve_document_scope(request: ResolveDocumentScopeRequest, user: KeycloakUser = Depends(get_current_user)):
+            libraries, documents = await self.service.resolve_document_scope(user, request.team_id, request.library_ids, request.document_uids)
+            return DocumentScopeSelection(library_ids=libraries, document_uids=documents)
+
         @router.get(
             "/tags",
             response_model=list[TagWithPermissions],

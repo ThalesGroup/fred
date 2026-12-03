@@ -100,7 +100,7 @@ class _VectorStoreStub:
         self._error = error
         self.calls: list[tuple[str, str]] = []
 
-    def get_own_session_document_text(self, document_uid: str, user_id: str) -> str:
+    def get_own_session_document_text(self, document_uid: str, user_id: str, *, session_id: str | None = None) -> str:
         self.calls.append((document_uid, user_id))
         if self._error is not None:
             raise self._error

@@ -18,9 +18,10 @@ from datetime import timedelta
 from typing import Any, Dict, Optional
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from fastapi.responses import Response, StreamingResponse
 from fred_core import KeycloakUser, get_current_user
+from fred_core.history.history_schema import SESSION_BINDING_HEADER
 from pydantic import BaseModel
 from starlette.background import BackgroundTask
 
@@ -245,13 +246,13 @@ class ContentController:
         """,
             response_model=MarkdownContentResponse,
         )
-        async def get_markdown_preview(document_uid: str, user: KeycloakUser = Depends(get_current_user)):
+        async def get_markdown_preview(document_uid: str, http_request: Request, user: KeycloakUser = Depends(get_current_user)):
             """
             Endpoint to retrieve a complete document including its content.
             """
             try:
                 logger.info(f"Retrieving full document: {document_uid}")
-                content = await self.service.get_markdown_preview(user, document_uid)
+                content = await self.service.get_markdown_preview(user, document_uid, session_id=http_request.headers.get(SESSION_BINDING_HEADER))
                 content = _replace_with_presigned(content, self.service.content_store)
                 logger.info("-----------------------------------------------------------------------------Markdown with presigned URLs:\n%s", content[:30])
                 return {"content": content}

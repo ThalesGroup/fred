@@ -5812,8 +5812,9 @@ The owned session list and details expose `fork_status` as `preparing`,
 `ready`, or `failed`. Details also report source availability and expose the
 source ID only while it can be opened by the caller. A preparing or failed
 target cannot execute. Ready details contain the terminal copied rank and
-applicable composer settings. Explicit document selections are omitted
-because they can refer to files that stayed with the source.
+the historical composer settings. A selection is only a candidate: the chat
+uses the current team's visible corpus to restore library and document picks.
+Knowledge Flow still checks document-level access when the branch uses them.
 
 The reservation also records a pending workflow delivery. The Control Plane
 worker uses the due-fork index to submit it to a dedicated Temporal task queue
