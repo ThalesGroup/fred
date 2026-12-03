@@ -462,48 +462,60 @@ describe("ManagedChatPage conversation title", () => {
     { action: "blur", draft: "Meeting notes", saved: "Meeting notes" },
     { action: "Enter", draft: "   ", saved: null },
     { action: "blur", title: "Project\nnotes", draft: null, saved: null },
-  ])("edits the highlighted title in place on $action with draft '$draft'", ({ action, title, draft, saved }) => {
-    const commitTitle = vi.fn();
-    chatValue = { ...baseChatValue([]), sessionTitle: title ?? "Project notes", commitTitle };
-    const container = document.createElement("div");
-    document.body.appendChild(container);
-    const root = createRoot(container);
+    { action: "blur", updatedTitle: "Generated notes", draft: null, saved: null },
+    { action: "Enter", updatedTitle: "Generated notes", draft: "My notes", saved: "My notes" },
+  ])(
+    "edits the highlighted title in place on $action with draft '$draft'",
+    ({ action, title, updatedTitle, draft, saved }) => {
+      const commitTitle = vi.fn();
+      chatValue = { ...baseChatValue([]), sessionTitle: title ?? "Project notes", commitTitle };
+      const container = document.createElement("div");
+      document.body.appendChild(container);
+      const root = createRoot(container);
 
-    try {
-      act(() => root.render(<ManagedChatPage />));
-      const title = container.querySelector<HTMLButtonElement>('button[data-tour="chat-title"]')!;
-      expect(title.textContent).toBe("Project notes");
+      try {
+        act(() => root.render(<ManagedChatPage />));
+        const title = container.querySelector<HTMLButtonElement>('button[data-tour="chat-title"]')!;
+        expect(title.textContent).toBe("Project notes");
 
-      act(() => title.click());
-      const input = container.querySelector<HTMLInputElement>('input[data-tour="chat-title-editor"]')!;
-      expect(input.value).toBe("Project notes");
-      expect(document.activeElement).toBe(input);
-      expect(input.selectionStart).toBe(0);
+        act(() => title.click());
+        const input = container.querySelector<HTMLInputElement>('input[data-tour="chat-title-editor"]')!;
+        expect(input.value).toBe("Project notes");
+        expect(document.activeElement).toBe(input);
+        expect(input.selectionStart).toBe(0);
 
-      const newConversation = container.querySelector<HTMLButtonElement>('button[data-tour="chat-new-conversation"]')!;
-      if (draft !== null) {
+        const newConversation = container.querySelector<HTMLButtonElement>(
+          'button[data-tour="chat-new-conversation"]',
+        )!;
+        if (draft !== null) {
+          act(() => {
+            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, draft);
+            input.dispatchEvent(new Event("input", { bubbles: true }));
+          });
+        }
+        if (updatedTitle) {
+          chatValue = { ...chatValue, sessionTitle: updatedTitle };
+          act(() => root.render(<ManagedChatPage />));
+          expect(input.value).toBe(draft ?? updatedTitle);
+        }
         act(() => {
-          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, draft);
-          input.dispatchEvent(new Event("input", { bubbles: true }));
+          if (action === "blur") newConversation.focus();
+          else input.dispatchEvent(new KeyboardEvent("keydown", { key: action, bubbles: true, cancelable: true }));
         });
-      }
-      act(() => {
-        if (action === "blur") newConversation.focus();
-        else input.dispatchEvent(new KeyboardEvent("keydown", { key: action, bubbles: true, cancelable: true }));
-      });
 
-      expect(commitTitle.mock.calls).toEqual(saved === null ? [] : [[saved]]);
-      expect(container.querySelector('[data-tour="chat-title-editor"]')).toBeNull();
-      const restoredTitle = container.querySelector<HTMLButtonElement>('button[data-tour="chat-title"]')!;
-      expect(document.activeElement).toBe(action === "blur" ? newConversation : restoredTitle);
-      expect(restoredTitle.hasAttribute("data-title-saved")).toBe(action === "Enter");
-      act(() => newConversation.focus());
-      expect(restoredTitle.hasAttribute("data-title-saved")).toBe(false);
-    } finally {
-      act(() => root.unmount());
-      container.remove();
-    }
-  });
+        expect(commitTitle.mock.calls).toEqual(saved === null ? [] : [[saved]]);
+        expect(container.querySelector('[data-tour="chat-title-editor"]')).toBeNull();
+        const restoredTitle = container.querySelector<HTMLButtonElement>('button[data-tour="chat-title"]')!;
+        expect(document.activeElement).toBe(action === "blur" ? newConversation : restoredTitle);
+        expect(restoredTitle.hasAttribute("data-title-saved")).toBe(action === "Enter");
+        act(() => newConversation.focus());
+        expect(restoredTitle.hasAttribute("data-title-saved")).toBe(false);
+      } finally {
+        act(() => root.unmount());
+        container.remove();
+      }
+    },
+  );
 });
 
 describe("ManagedChatPage agent todo panel", () => {

@@ -30,7 +30,8 @@ export function SessionTitleEditor({ title, onCommit, maxLength = 120 }: Session
   const untitled = t("chatbot.sessionTitleEditor.untitled");
   const singleLineTitle = title.replace(/[\r\n]+/g, " ").trim();
   const displayTitle = singleLineTitle || untitled;
-  const [draft, setDraft] = useState<string | null>(null);
+  const [edit, setEdit] = useState<{ draft?: string } | null>(null);
+  const draft = edit?.draft ?? singleLineTitle;
   const returnFocus = useRef<TitleFocusReturn>(null);
 
   const focusTitle = useCallback((button: HTMLButtonElement | null) => {
@@ -47,21 +48,20 @@ export function SessionTitleEditor({ title, onCommit, maxLength = 120 }: Session
     input.scrollLeft = 0;
   }, []);
 
-  const finishEdit = (value?: string, restoreFocus: TitleFocusReturn = null) => {
+  const finishEdit = (restoreFocus: TitleFocusReturn = null) => {
     returnFocus.current = restoreFocus;
-    setDraft(null);
-    const trimmed = value?.trim();
-    if (trimmed && trimmed !== singleLineTitle) onCommit(trimmed);
+    setEdit(null);
+    const trimmed = edit?.draft?.trim();
+    if (restoreFocus !== "cancel" && trimmed && trimmed !== singleLineTitle) onCommit(trimmed);
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.nativeEvent.isComposing || (event.key !== "Enter" && event.key !== "Escape")) return;
     event.preventDefault();
-    if (event.key === "Enter") finishEdit(event.currentTarget.value, "save");
-    else finishEdit(undefined, "cancel");
+    finishEdit(event.key === "Enter" ? "save" : "cancel");
   };
 
-  return draft !== null ? (
+  return edit !== null ? (
     <span className={styles.editor}>
       <span className={`${styles.control} ${styles.measure}`} aria-hidden="true">
         {draft || untitled}
@@ -77,10 +77,10 @@ export function SessionTitleEditor({ title, onCommit, maxLength = 120 }: Session
         maxLength={maxLength}
         size={1}
         enterKeyHint="done"
-        onChange={(event) => setDraft(event.currentTarget.value)}
+        onChange={(event) => setEdit({ draft: event.currentTarget.value })}
         onKeyDown={handleKeyDown}
-        onBlur={(event) => {
-          if (!returnFocus.current) finishEdit(event.currentTarget.value);
+        onBlur={() => {
+          if (!returnFocus.current) finishEdit();
         }}
       />
     </span>
@@ -91,7 +91,7 @@ export function SessionTitleEditor({ title, onCommit, maxLength = 120 }: Session
       className={`${styles.control} ${styles.trigger}`}
       data-tour={TOUR_ANCHORS.chatTitle}
       aria-label={t("chatbot.sessionTitleEditor.editAria", { title: displayTitle })}
-      onClick={() => setDraft(singleLineTitle)}
+      onClick={() => setEdit({})}
       onBlur={(event) => {
         delete event.currentTarget.dataset.titleSaved;
       }}
