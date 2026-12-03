@@ -46,6 +46,7 @@ from fred_runtime.react.middleware import (
     RateLimitRetryMiddleware,
     ToolObservabilityMiddleware,
     TracingKpiMiddleware,
+    UserIdentityMiddleware,
     build_react_platform_middleware_frame,
 )
 from fred_runtime.react.middleware.tool_call_recovery import (
@@ -405,6 +406,7 @@ def test_frame_order_is_fixed() -> None:
         RateLimitRetryMiddleware,
         ToolCallTextRecoveryMiddleware,
         CurrentDateMiddleware,
+        UserIdentityMiddleware,
         TracingKpiMiddleware,
         ToolObservabilityMiddleware,
         FredHitlMiddleware,
@@ -430,6 +432,7 @@ def test_frame_reserves_the_capability_slot() -> None:
         RateLimitRetryMiddleware,
         ToolCallTextRecoveryMiddleware,
         CurrentDateMiddleware,
+        UserIdentityMiddleware,
         TracingKpiMiddleware,
         ToolObservabilityMiddleware,
         FredHitlMiddleware,
@@ -449,4 +452,5 @@ def test_frame_appends_tool_call_limit_after_hitl() -> None:
     ]
     assert isinstance(frame[4], ToolCallTextRecoveryMiddleware)
     assert isinstance(frame[5], CurrentDateMiddleware)
-    assert isinstance(frame[6], TracingKpiMiddleware)
+    assert isinstance(frame[6], UserIdentityMiddleware)
+    assert isinstance(frame[7], TracingKpiMiddleware)

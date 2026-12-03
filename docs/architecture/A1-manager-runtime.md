@@ -500,7 +500,8 @@ Capabilities add their instructions, per model call, as named fragments at the e
 
 After the four blocks come, per turn: the documents the user selected, the
 attached files and the skills the user requested. Each model call
-then adds the filesystem state (ReAct) and the current date.
+then adds the filesystem state (ReAct), the current date and, when the turn
+has a signed-in person, their name and email from the verified token.
 In Deep agents, the native skills mechanism adds the skills catalogue (after the date)
 and a loaded-skill notice after the blocks.
 

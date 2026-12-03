@@ -463,6 +463,8 @@ class RuntimeContext(BaseModel):
       For managed execution the frontend supplies the canonical space_id. The pod
       binds user_id from validated credentials and team_id from the trusted
       Control Plane resolution; browser identity fields are not authority.
+      user_name and user_email are stamped by the pod from the verified token only,
+      so the agent knows who it is talking to; a body-supplied value is discarded.
     - Group B (auth delegation): access_token, refresh_token, access_token_expires_at.
       Required when the runtime calls knowledge-flow backend on behalf of the user.
       These fields are mutable (refreshed in place by the token refresh logic).
@@ -482,6 +484,8 @@ class RuntimeContext(BaseModel):
     session_id: Optional[str] = None
     exchange_id: Optional[str] = None
     user_id: Optional[str] = None
+    user_name: Optional[str] = None
+    user_email: Optional[str] = None
     team_id: Optional[str] = None
     trace_id: Optional[str] = None
     correlation_id: Optional[str] = None

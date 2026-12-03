@@ -41,6 +41,7 @@ from fred_sdk.contracts.context import (
     BoundRuntimeContext,
     ConversationTurn,
     InvocationScope,
+    RuntimeContext,
     ToolContentBlock,
     ToolContentKind,
     ToolFailure,
@@ -100,12 +101,23 @@ from fred_runtime.runtime_support.trace_payloads import (
     serialize_model_output,
     to_langfuse_usage,
 )
+from fred_runtime.runtime_support.user_identity import user_identity_instruction
 
 logger = logging.getLogger(__name__)
 
 
-def _with_current_date(messages: list[BaseMessage]) -> list[BaseMessage]:
-    instruction = current_date_instruction()
+def _with_turn_context(
+    messages: list[BaseMessage], runtime_context: RuntimeContext | None
+) -> list[BaseMessage]:
+    """Append the current date, and who the user is, to the system prompt."""
+    instruction = "\n\n".join(
+        part
+        for part in (
+            current_date_instruction(),
+            user_identity_instruction(runtime_context),
+        )
+        if part
+    )
     for index in range(len(messages) - 1, -1, -1):
         message = messages[index]
         if isinstance(message, SystemMessage) and isinstance(message.content, str):
@@ -366,7 +378,7 @@ class NodeContext:
         """Call the bound model, streaming each token to the UI as it arrives."""
         messages = self._model_messages(messages)
         model = self._require_model()
-        effective_messages = _with_current_date(messages)
+        effective_messages = _with_turn_context(messages, self.binding.runtime_context)
         model_name = _resolve_model_name(model)
         call_id = uuid4().hex if is_trace_capture_active() else ""
         with (
@@ -421,7 +433,7 @@ class NodeContext:
         """Call the bound model for validated routing or extraction output."""
         messages = self._model_messages(messages)
         model = self._require_model()
-        effective_messages = _with_current_date(messages)
+        effective_messages = _with_turn_context(messages, self.binding.runtime_context)
         model_name = _resolve_model_name(model)
         # include_raw: the parsed object alone carries no usage metadata, and
         # the call's tokens must still reach the turn total and the span.
