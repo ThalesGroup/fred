@@ -2,8 +2,8 @@
 schema: 1
 title: "Persist conversation fork preparation"
 impact: minor
-configuration: none
-configuration_reason: "Fork preparation reuses the Temporal scheduler, Runtime catalog and workload credentials. The fork task queue is derived from the lifecycle queue."
+configuration: production
+configuration_reason: "Fork preparation requires the existing Control Plane worker deployment, with the API's Runtime catalog and workload credentials. The chart shares the default catalog."
 ---
 ## Applicability
 
