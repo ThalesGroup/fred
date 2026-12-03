@@ -7762,3 +7762,22 @@ operation finishes at the storage client, including when the request is
 canceled. The purge runs after those operations drain, and the closed fence
 rejects new managed writes. An ordinary cloud storage timeout can leave the
 remote result unknown.
+
+### Internal checkpoint link for completed managed replies
+
+The managed execute, streaming and evaluation routes can record a private
+checkpoint link on the final assistant history row after a completed runtime
+execution. The SQL checkpointer observes commits for the root of that invocation. History
+saves the link in the same fenced write as the final row. Paused, failed and
+incomplete executions leave the link empty. Earlier history is preserved with
+an empty link. A fork may select a linked reply with a retained checkpoint.
+Session-local files stay in the source conversation. See the
+[conversation fork proposal](../rfc/CONVERSATION-FORK-RFC.md).
+
+The private `POST /agents/internal/conversation-forks` accepts a workload
+holding platform management permission. The Control Plane supplies a reserved
+target and the verified source owner, team, agent and selected exchange.
+The Runtime returns the copied terminal rank and composer choices. A private
+target receipt committed with the transcript and checkpoint supports retry
+after a successful copy even if the source disappears. A receipt-only request
+never creates the copy. One timeout includes cold SQL initialization.
