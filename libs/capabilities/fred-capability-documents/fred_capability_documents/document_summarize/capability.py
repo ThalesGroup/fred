@@ -344,7 +344,11 @@ class DocumentSummarizeCapability(
             artifact = ToolInvocationResult(
                 tool_ref="summarize_document",
                 blocks=(
-                    ToolContentBlock(kind=ToolContentKind.TEXT, text=result.summary),
+                    ToolContentBlock(
+                        kind=ToolContentKind.TEXT,
+                        text=result.summary,
+                        data={"document_uid": document_uid} if result.summary else None,
+                    ),
                 ),
             )
             return result.summary, artifact

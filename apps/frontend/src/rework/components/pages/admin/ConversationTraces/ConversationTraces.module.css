@@ -170,7 +170,8 @@
   --outcome-accent: var(--trace-outcome-http-429);
 }
 
-.outcome[data-outcome="http_400"] {
+.outcome[data-outcome="http_400"],
+.outcome[data-outcome="content_policy_blocked"] {
   --outcome-accent: var(--trace-outcome-http-400);
 }
 

@@ -5635,6 +5635,20 @@ returning the artifact. The exposed HTTP references use the same gated
 
 ### Conversation trace limits and expiry (2026-11-19)
 
+The trace catalog and turn detail use `content_policy_blocked` when the runtime
+has reported a confirmed content stop. The tag takes precedence over the
+technical failure category for the same support reference and can be filtered
+in the catalog.
+
+As of 2026-12-03, the catalog lists optional `content_policy_http_statuses`
+for the blocked outcomes in each conversation. `null` represents a block whose
+status cannot be resolved as 400 or 422. Turn and reported failure details expose
+the corresponding `content_policy_http_status`. HTTP 400 comes from the stored
+transport failure category. For an otherwise grouped 4xx failure, the catalog
+requires complete captured model evidence with 422 as its only other 4xx status.
+Reported failures only use captured HTTP evidence for the same support reference.
+The existing outcome filter still groups confirmed policy blocks together.
+
 Trace operators can update the global activation, conversation sample percentage,
 retention days, and storage cap. Admission reads shared settings and hashes the
 conversation ID, so replicas make the same decision under a given threshold.

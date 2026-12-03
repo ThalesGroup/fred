@@ -607,6 +607,7 @@ async def test_late_pause_publication_preserves_resumed_failure_and_order(
     async with async_sessionmaker(engine)() as session:
         terminal = await session.get(ConversationTraceTurnRow, capture)
         assert terminal is not None
+        assert terminal.content_policy_blocked is False
     resume_draft = TraceStorageReservation(
         publication_id=resume, segment_id=resume, objects={uuid4().hex: 15}
     )
@@ -615,7 +616,11 @@ async def test_late_pause_publication_preserves_resumed_failure_and_order(
         == TraceStorageReservationState.RESERVED
     )
     resume_result = _publication_result(resume_draft, 7).model_copy(
-        update={"outcome": TraceOutcome.FAILED}
+        update={
+            "outcome": TraceOutcome.FAILED,
+            "support_error_ref": failed.support_error_ref,
+            "content_policy_blocked": True,
+        }
     )
     assert await two.finalize(_RUNTIME, capture, resume_result)
     assert (
@@ -638,6 +643,7 @@ async def test_late_pause_publication_preserves_resumed_failure_and_order(
         assert row.completed_at == terminal.completed_at
         assert row.duration_ms == terminal.duration_ms
         assert row.failure_category == TraceFailureCategory.HTTP_5XX
+        assert row.content_policy_blocked is True
         assert row.support_error_ref == "4" * 32
     assert await one.flush_captures() == 1
     assert not await two.finalize(_RUNTIME, capture, pause_result)

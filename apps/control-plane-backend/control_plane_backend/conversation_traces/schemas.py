@@ -129,11 +129,13 @@ class TraceCatalogSort(StrEnum):
 
 
 TraceOutcomeFilter = TraceOutcome | TraceFailureCategory | Literal["in_progress"]
+TraceContentPolicyHttpStatus = Literal[400, 422]
 
 
 class TraceCatalogFilters(BaseModel):
     failed_only: bool = True
     outcomes: list[TraceOutcomeFilter] = Field(default_factory=list, max_length=20)
+    include_content_policy_blocked: bool = False
     team_ids: list[TraceIdentifier] = Field(default_factory=list, max_length=500)
     user_id: TraceIdentifier | None = None
     consent: TraceConsentFilter = TraceConsentFilter.ALL
@@ -141,6 +143,7 @@ class TraceCatalogFilters(BaseModel):
     query_outcomes: list[TraceOutcomeFilter] = Field(
         default_factory=list, max_length=20
     )
+    query_content_policy_blocked: bool = False
     since: datetime | None = None
     until: datetime | None = None
     sort: TraceCatalogSort = TraceCatalogSort.LATEST
@@ -169,6 +172,9 @@ class ConversationTraceSummary(BaseModel):
     outcome: TraceOutcome
     failure_category: TraceFailureCategory | None = None
     outcomes: list[TraceOutcomeFilter] = Field(default_factory=list)
+    content_policy_http_statuses: list[TraceContentPolicyHttpStatus | None] = Field(
+        default_factory=list
+    )
     availability: TraceAvailability
     support_error_ref: TraceId | None = None
 
@@ -181,6 +187,7 @@ class ConversationTraceCatalog(BaseModel):
 class TraceReportedFailure(BaseModel):
     support_error_ref: TraceId
     failure_category: TraceFailureCategory | None = None
+    content_policy_http_status: TraceContentPolicyHttpStatus | None = None
 
 
 TraceCaptureStatus = Literal["saving", "complete", "partial"]
@@ -194,6 +201,7 @@ class ConversationTraceTurn(BaseModel):
     outcome: TraceOutcome
     checkpoint_status: TraceCheckpointStatus = TraceCheckpointStatus.UNKNOWN
     failure_category: TraceFailureCategory | None = None
+    content_policy_http_status: TraceContentPolicyHttpStatus | None = None
     availability: TraceAvailability
     capture_status: TraceCaptureStatus | None = None
     degradation_reason: TraceDegradation | None = None

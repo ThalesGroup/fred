@@ -624,6 +624,19 @@ control" below).
 
 ---
 
+### `ContentPolicyNotice`
+
+Managed chat renders a single inline alert for a blocked request, interrupted
+response, or structured refusal. The alert shows the confirmed origin or the
+inputs that may have contributed to the decision, followed by the reported
+categories. It resolves readable document titles when the alert is visible. A separate
+technical alert handles ordinary turn failures. The composer remains available.
+
+A confirmed Thales data protection rejection adds the received reason to the
+alert. It labels any available document names as context for the blocked model
+call and states that the exact source remains unknown. When the platform chat
+model returns supported guidance, the same alert adds a localized next step.
+
 ### `AgentTodoPanel`
 
 **Location:** `src/rework/components/shared/molecules/AgentTodoPanel/AgentTodoPanel.tsx`
@@ -6380,6 +6393,10 @@ _(none)_
 The catalog opens with Failed and Shared selected by default. All, Done, and
 Failed share the same selection as the searchable outcome picker next to Consent.
 Table rows, filters, and the inspector use the same labeled badges.
+The catalog and inspector show **Content blocked 400** or **Content blocked 422**
+when the provider status is known. **Content blocked** covers unknown or other
+statuses, and the outcome picker groups all three labels under that category.
+The Conversation traces tutorial explains these labels to trace readers.
 A conversation with a recorded failure keeps its latest failed badge even
 after a successful follow-up.
 The catalog reuses the Analytics team and time controls and fetches filtered

@@ -137,11 +137,19 @@ export function TracePageButtons({
   );
 }
 
-export function TraceOutcomeBadge({ outcome }: { outcome: OutcomeFilter }) {
+export function TraceOutcomeBadge({
+  outcome,
+  contentPolicyHttpStatus,
+}: {
+  outcome: OutcomeFilter;
+  contentPolicyHttpStatus?: ConversationTraceTurn["content_policy_http_status"];
+}) {
   const { t } = useTranslation(undefined, { keyPrefix: TRACE_TRANSLATION_PREFIX });
   return (
     <span className={styles.outcome} data-outcome={outcome}>
-      {t(`outcome.${outcome}`)}
+      {outcome === "content_policy_blocked" && contentPolicyHttpStatus
+        ? t("outcome.content_policy_blocked_http", { status: contentPolicyHttpStatus })
+        : t(`outcome.${outcome}`)}
     </span>
   );
 }

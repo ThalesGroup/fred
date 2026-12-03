@@ -675,6 +675,19 @@ export const TUTORIAL_MENU_HINT: TourDefinition = {
 /** Played in order at first sign-in: a tour only starts once every tour before it is done. */
 export const STARTER_TOURS: readonly TourDefinition[] = [WELCOME_TOUR, CHAT_TOUR];
 
+export const CONVERSATION_TRACES_FEATURE = "conversation-traces";
+
+const CONVERSATION_TRACES_TOUR: TourDefinition = {
+  id: "conversation-traces",
+  version: 1,
+  group: "discover",
+  icon: "find_in_page",
+  page: TOUR_ANCHORS.conversationTraces,
+  requiresFeature: CONVERSATION_TRACES_FEATURE,
+  whereKey: "rework.onboarding.where.conversationTraces",
+  steps: [{ key: "outcomes", anchor: TOUR_ANCHORS.conversationTraceResults, side: "top", lookOnly: true }],
+};
+
 const INITIAL_DISCOVER_TOURS: readonly TourDefinition[] = [
   ADVANCED_CHAT_TOUR,
   TEAM_TOUR,
@@ -686,7 +699,7 @@ const INITIAL_DISCOVER_TOURS: readonly TourDefinition[] = [
 ];
 
 /** Add subsequent tours here so existing accounts get a one-time Discover offer. */
-export const NEW_DISCOVER_TOURS: readonly TourDefinition[] = [];
+export const NEW_DISCOVER_TOURS: readonly TourDefinition[] = [CONVERSATION_TRACES_TOUR];
 
 export const DISCOVER_TOURS: readonly TourDefinition[] = [...INITIAL_DISCOVER_TOURS, ...NEW_DISCOVER_TOURS];
 

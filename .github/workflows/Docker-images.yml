@@ -144,6 +144,7 @@ jobs:
           build-args: |
             ${{ matrix.build_args }}
             ${{ matrix.name == 'frontend' && format('NODE_VERSION={0}', steps.node.outputs.version) || '' }}
+          secret-files: ${{ contains(matrix.build_args, 'UBUNTU_APT_AZURE_HTTPS=1') && 'ubuntu-apt-ca=/etc/ssl/certs/ca-certificates.crt' || '' }}
           push: ${{ inputs.publish }}
           outputs: ${{ inputs.publish && startsWith(github.ref, 'refs/tags/code/v') && 'type=oci,tar=false,dest=/tmp/tag-image' || (github.event_name == 'pull_request' && !inputs.publish && matrix.scan && 'type=docker,dest=/tmp/pr-image.tar' || '') }}
           # OCI supports the image index carrying provenance attestations.

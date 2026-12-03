@@ -21,11 +21,21 @@ from uuid import UUID
 
 import anyio
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response
+from fastapi import (
+    APIRouter,
+    Depends,
+    Header,
+    HTTPException,
+    Path,
+    Query,
+    Request,
+    Response,
+)
 from fred_core import KeycloakUser
 from fred_core.common import TeamId
 from fred_core.conversation_trace import (
     TRACE_ADMISSION_STATUS_HEADER,
+    TRACE_CONTENT_POLICY_HEADER,
     TRACE_RESUME_HEADER,
     TRACE_SEGMENT_HEADER,
     TRACE_SSE_PAGE_FRAMES,
@@ -1869,7 +1879,11 @@ async def reconcile_trace_admission(
     body: TraceAdmissionReconciliation,
     container: Container,
     runtime_id: Runtime,
+    content_policy_blocked: Annotated[
+        str, Header(alias=TRACE_CONTENT_POLICY_HEADER)
+    ] = "",
 ) -> Response:
+    body.facts.content_policy_blocked = content_policy_blocked == "true"
     accepted = await _runtime_trace_write(
         container,
         lambda store: store.reconcile_admission(runtime_id, segment_id, body),
@@ -1969,8 +1983,15 @@ async def acknowledge_trace_storage_cleanup(
     "/internal/runtimes/{runtime_id}/conversation-traces/{capture_id}", status_code=204
 )
 async def finalize_trace_turn(
-    capture_id: UUID, body: TraceFinalization, container: Container, runtime_id: Runtime
+    capture_id: UUID,
+    body: TraceFinalization,
+    container: Container,
+    runtime_id: Runtime,
+    content_policy_blocked: Annotated[
+        str, Header(alias=TRACE_CONTENT_POLICY_HEADER)
+    ] = "",
 ) -> Response:
+    body.content_policy_blocked = content_policy_blocked == "true"
     accepted = await _runtime_trace_write(
         container, lambda store: store.finalize(runtime_id, str(capture_id), body)
     )

@@ -372,6 +372,7 @@ async def test_the_completed_document_keeps_its_rank(
         "d1",
         "d2",
     ]
+    assert result.blocks[1].document_context_uids == ["d1", "d2"]
 
 
 def test_a_table_free_hit_set_is_returned_untouched():

@@ -26,6 +26,7 @@ import asyncio
 import json
 import logging
 from collections.abc import Iterator
+from pathlib import Path
 from threading import Event
 from time import monotonic
 from types import SimpleNamespace
@@ -50,6 +51,7 @@ from fred_core.common.team_id import personal_team_id
 from fred_core.conversation_trace import (
     TRACE_BINDING_SESSION_HEADER,
     TRACE_BINDING_WORKLOAD_HEADER,
+    TRACE_CONTENT_POLICY_HEADER,
     TRACE_SEGMENT_HEADER,
     OtlpTraceSpan,
     TraceAdmission,
@@ -57,7 +59,10 @@ from fred_core.conversation_trace import (
     TraceOutcome,
 )
 from fred_core.filesystem.local_filesystem import LocalFilesystem
-from fred_core.history.history_schema import SESSION_BINDING_HEADER
+from fred_core.history.history_schema import (
+    SESSION_BINDING_HEADER,
+    TraceFailureCategory,
+)
 from fred_core.history.postgres_history_store import PostgresHistoryStore
 from fred_core.kpi.kpi_writer import KPIWriter
 from fred_core.kpi.log_kpi_store import KpiLogStore
@@ -115,6 +120,9 @@ from fred_sdk.contracts.context import (
     PortableContext,
     PortableEnvironment,
     RuntimeContext,
+    ToolContentBlock,
+    ToolContentKind,
+    ToolInvocationResult,
 )
 from fred_sdk.contracts.execution import (
     RuntimeExecuteRequest,
@@ -2157,11 +2165,19 @@ def test_direct_agent_id_execution_never_receives_or_forges_platform_binding(
 
 @pytest.mark.parametrize("stream", [False, True])
 @pytest.mark.parametrize(
-    ("prefiltered", "fails"),
-    [(False, False), (True, False), (False, True), (True, True)],
+    ("prefiltered", "failure"),
+    [
+        (False, None),
+        (True, None),
+        (False, "upstream"),
+        (True, "upstream"),
+        (False, "prompt_blocked"),
+        (False, "output_filtered"),
+        (False, "model_refusal"),
+    ],
 )
 def test_create_agent_app_executes_managed_agent_instances_via_control_plane(
-    monkeypatch, tmp_path, stream, prefiltered, fails
+    monkeypatch, tmp_path, stream, prefiltered, failure
 ) -> None:
     """
     Ensure agent-instance execution resolves template+tuning from control-plane.
@@ -2177,6 +2193,21 @@ def test_create_agent_app_executes_managed_agent_instances_via_control_plane(
     Example:
     - `pytest tests/test_agent_app.py -q`
     """
+    from fred_core.history.history_schema import ContentNotice
+    from fred_runtime.runtime_support.content_policy import ContentPolicyError
+
+    fails = failure is not None
+    expected_technical_failure = {
+        "upstream": "http_5xx",
+        "prompt_blocked": "http_400",
+        "output_filtered": "internal_or_unknown",
+        "model_refusal": "internal_or_unknown",
+    }.get(failure)
+    is_policy_failure = failure in (
+        "prompt_blocked",
+        "output_filtered",
+        "model_refusal",
+    )
 
     class _FakeResponse:
         def __init__(self, payload: dict[str, object], status_code: int = 200) -> None:
@@ -2229,10 +2260,16 @@ def test_create_agent_app_executes_managed_agent_instances_via_control_plane(
             )
 
     class _UpstreamError(Exception):
-        status_code = 502
+        status_code = 400 if failure == "prompt_blocked" else 502
 
     class _Model(ToolFriendlyFakeChatModel):
         async def _agenerate(self, *args, **kwargs):
+            if failure == "prompt_blocked":
+                raise ContentPolicyError(
+                    ContentNotice(kind=failure)
+                ) from _UpstreamError()
+            if failure in ("output_filtered", "model_refusal"):
+                raise ContentPolicyError(ContentNotice(kind=failure))
             if fails:
                 raise _UpstreamError()
             return await super()._agenerate(*args, **kwargs)
@@ -2289,7 +2326,9 @@ def test_create_agent_app_executes_managed_agent_instances_via_control_plane(
             get_pod_container_from_app(app), "conversation_trace_client", trace_client
         )
         response = client.post(
-            "/pod/v1/agents/execute/stream" if stream else "/pod/v1/agents/execute",
+            "/pod/v1/agents/execute/stream?content_context=1"
+            if stream
+            else "/pod/v1/agents/execute",
             headers={"Authorization": "Bearer test-token"},
             json={
                 "agent_instance_id": "instance-1",
@@ -2316,9 +2355,12 @@ def test_create_agent_app_executes_managed_agent_instances_via_control_plane(
             for call in recording.emit.call_args_list
             if call.kwargs["name"] == "agent.turn_error_total"
         ]
-        assert errors == (["http_5xx"] if fails else [])
+        assert errors == ([expected_technical_failure] if fails else [])
         if fails:
             assert payload["trace_failure_category"] == errors[0]
+            if is_policy_failure and stream:
+                assert payload["content_notice"]["code"] == "content_policy_blocked"
+                assert payload["content_notice"]["kind"] == failure
             history_store = get_runtime_context().config.history_store
             assert isinstance(history_store, PostgresHistoryStore)
             incident = asyncio.run(
@@ -2327,7 +2369,8 @@ def test_create_agent_app_executes_managed_agent_instances_via_control_plane(
                 )
             )
             assert incident is not None
-            assert incident.failure_category == errors[0]
+            assert incident.failure_category == expected_technical_failure
+            assert incident.content_policy_blocked is is_policy_failure
         else:
             assert payload["content"] == "Managed execution complete."
 
@@ -2345,7 +2388,8 @@ def test_create_agent_app_executes_managed_agent_instances_via_control_plane(
     assert result.outcome == ("failed" if fails else "completed")
     assert rank is not None
     if fails:
-        assert result.failure_category == errors[0]
+        assert result.failure_category == expected_technical_failure
+        assert result.content_policy_blocked is is_policy_failure
         assert result.support_error_ref == payload["support_error_ref"]
     else:
         assert result.failure_category is None
@@ -2678,6 +2722,9 @@ async def test_trace_finalization_can_publish_to_an_older_control_plane(
     def receive(request: httpx.Request) -> httpx.Response:
         payload = json.loads(request.content)
         posted.append(payload)
+        assert payload["failure_category"] == "http_400"
+        assert "content_policy_blocked" not in payload
+        assert request.headers[TRACE_CONTENT_POLICY_HEADER] == "true"
         if "otel_spans" in payload:
             return httpx.Response(
                 422,
@@ -2696,7 +2743,9 @@ async def test_trace_finalization_can_publish_to_an_older_control_plane(
         client = ConversationTraceClient(http, config, NoOpKPIWriter())
         try:
             result = TraceFinalization(
-                outcome=TraceOutcome.COMPLETED,
+                outcome=TraceOutcome.FAILED,
+                failure_category=TraceFailureCategory.HTTP_400,
+                content_policy_blocked=True,
                 duration_ms=5,
                 otel_spans=[
                     OtlpTraceSpan(
@@ -3579,6 +3628,469 @@ def test_turn_failure_telemetry_uses_terminal_outcome(
     if recovers:
         assert calls[-1]["status"] == "ok"
         assert calls[-1]["failure_reason"] == calls[-1]["http_status"] == ""
+
+
+@pytest.mark.parametrize(
+    ("transport", "status", "filtered"),
+    [
+        ("json", 400, True),
+        ("json", 400, False),
+        ("legacy-stream", 400, True),
+        ("legacy-stream", 400, False),
+        ("context-stream", 400, True),
+        ("context-stream", 400, False),
+        ("context-stream", 422, True),
+        ("explanation-stream", 422, True),
+        ("explanation-stream", 422, False),
+    ],
+)
+def test_content_policy_terminal_event_and_history(
+    monkeypatch, tmp_path, transport, status, filtered
+) -> None:
+    from fred_core.model.azure_chat import FredAzureChatOpenAI
+    from pydantic import SecretStr
+    from test_content_policy import APIM_FILTER, THALES_DATA_PROTECTION
+
+    thales_block = status == 422 and filtered
+    body = (
+        THALES_DATA_PROTECTION
+        if thales_block
+        else APIM_FILTER
+        if filtered
+        else {"error": {"code": "invalid_parameter"}}
+    )
+    attempts = []
+
+    def reject(request):
+        attempts.append(request)
+        return httpx.Response(status, json=body)
+
+    upstream = httpx.AsyncClient(transport=httpx.MockTransport(reject))
+    model = FredAzureChatOpenAI(
+        api_key=SecretStr("synthetic"),  # pragma: allowlist secret - replay fixture
+        azure_endpoint="https://apim.test",
+        api_version="2024-06-01",
+        model="synthetic",
+        http_async_client=upstream,
+        metadata={"fred_model_provider": "azure-apim"},
+    )
+    monkeypatch.setattr(
+        agent_app_module,
+        "_build_chat_model_factory",
+        lambda _: StaticChatModelFactory(model),
+    )
+
+    async def explain_persisted_notice(**_kwargs: object) -> str:
+        history = get_runtime_context().config.history_store
+        assert isinstance(history, PostgresHistoryStore)
+        (error,) = [
+            row for row in await history.get(session) if row.channel.value == "error"
+        ]
+        assert error.metadata.content_policy_reason == "thales_data_protection"
+        assert error.metadata.content_policy_explanation is None
+        return "review_sharing"
+
+    explain = AsyncMock(side_effect=explain_persisted_notice)
+    monkeypatch.setattr(agent_app_module, "explain_thales_data_protection", explain)
+    definition = _EchoAgent()
+    app = create_agent_app(
+        registry={definition.agent_id: definition}, config=_build_test_config(tmp_path)
+    )
+    session = "filter-replay"
+    stream = transport != "json"
+    wants_explanation = transport == "explanation-stream"
+    wants_context = wants_explanation or transport == "context-stream"
+    with TestClient(app) as client:
+        response = client.post(
+            "/pod/v1/agents/execute"
+            + ("/stream" if stream else "")
+            + ("?content_context=1" if wants_context else "")
+            + ("&content_explanation=1" if wants_explanation else ""),
+            json={
+                "agent_id": definition.agent_id,
+                "input": "synthetic",
+                "session_id": session,
+            },
+        )
+        assert response.status_code == 200
+        payloads = (
+            [
+                json.loads(line[6:])
+                for line in response.text.splitlines()
+                if line.startswith("data: ")
+            ]
+            if stream
+            else [response.json()]
+        )
+        (terminal,) = [
+            event for event in payloads if event["kind"] == "execution_error"
+        ]
+        assert all(event["kind"] != "final" for event in payloads)
+        assert terminal["trace_failure_category"] == (
+            "http_400" if status == 400 else "http_other_4xx"
+        )
+        assert len(attempts) == 1
+        if not wants_context:
+            assert "content_notice" not in terminal
+            assert "content_context" not in terminal
+        assert "raw provider" not in response.text
+        assert "Synthetic provider detail" not in response.text
+        updates = [
+            event for event in payloads if event["kind"] == "content_policy_explanation"
+        ]
+        if thales_block and wants_explanation:
+            explain.assert_awaited_once()
+            (update,) = updates
+            assert payloads.index(terminal) < payloads.index(update)
+            assert terminal["content_policy_reason"] == "thales_data_protection"
+            assert update["support_error_ref"] == terminal["support_error_ref"]
+            assert update["explanation"] == "review_sharing"
+        else:
+            explain.assert_not_awaited()
+            assert not updates
+        if not wants_explanation:
+            assert "content_policy_reason" not in terminal
+        messages = client.get(f"/pod/v1/agents/sessions/{session}/messages").json()
+        (error,) = [message for message in messages if message["channel"] == "error"]
+        notice = error["metadata"].get("content_notice")
+        context = error["metadata"].get("content_context")
+        if thales_block:
+            assert notice["kind"] == "content_blocked"
+            assert notice["origin"] is None
+            assert context["evaluated_inputs"] == [
+                "system_instructions",
+                "current_message",
+            ]
+            assert not context["related_document_uids"]
+            assert (
+                error["metadata"]["content_policy_reason"] == "thales_data_protection"
+            )
+            assert error["metadata"]["content_policy_explanation"] == (
+                "review_sharing" if wants_explanation else None
+            )
+        elif filtered:
+            assert notice["code"] == "content_policy_blocked"
+            assert notice["kind"] == "prompt_blocked"
+            assert notice["categories"] == ["self_harm"]
+            assert notice["origin"] is None  # Fred adds its own system messages
+            assert context["evaluated_inputs"] == [
+                "system_instructions",
+                "current_message",
+            ]
+        else:
+            assert notice is None
+            assert context is None
+        if wants_context:
+            assert terminal["content_notice"] == notice
+            assert terminal["content_context"] == context
+        assert error["metadata"]["support_error_ref"] == terminal["support_error_ref"]
+    asyncio.run(upstream.aclose())
+
+
+@pytest.mark.parametrize(
+    "outcome",
+    [
+        "prompt_blocked",
+        "thales_data_protection",
+        "output_filtered",
+        "tool_blocked",
+        "http_400",
+        "allowed",
+        "openai_refusal",
+        "mistral_guardrail",
+    ],
+)
+def test_content_policy_with_documents_from_tools(
+    monkeypatch, tmp_path, outcome
+) -> None:
+    from fred_core.model.azure_chat import FredAzureChatOpenAI
+    from fred_core.model.openai_chat import FredChatOpenAI
+    from fred_runtime.capabilities import CapabilityRegistry
+    from fred_sdk import ToolContentPolicyBlocked
+    from fred_sdk.contracts.capability import (
+        AgentCapability,
+        CapabilityManifest,
+        EmptyModel,
+    )
+    from fred_sdk.contracts.models import MCPServerRef
+    from langchain_core.tools import tool as capability_tool
+    from langchain_mistralai import ChatMistralAI
+    from pydantic import SecretStr
+    from test_content_policy import APIM_FILTER, THALES_DATA_PROTECTION
+
+    test_document_uid = {
+        "prompt_blocked": "rapport-soutien",
+        "thales_data_protection": "fiche-confidentialite",
+        "output_filtered": "temoignage-menace",
+        "tool_blocked": "instruction-parasite",
+        "http_400": "regles-moderation",
+        "allowed": "regles-moderation",
+        "openai_refusal": "rapport-contenu-adulte",
+        "mistral_guardrail": "fiche-confidentialite",
+    }[outcome]
+    fixture_dir = Path(__file__).parent / "fixtures" / "content_policy_documents"
+    documents = {
+        uid: (fixture_dir / f"{uid}.txt").read_text(encoding="utf-8")
+        for uid in ("guide-acces", test_document_uid)
+    }
+    calls: list[dict] = []
+
+    class _Documents(AgentCapability[EmptyModel, EmptyModel, EmptyModel]):
+        manifest = CapabilityManifest(
+            id="test_documents",
+            version="1.0.0",
+            name="Documents",
+            description="Synthetic documents for policy replay",
+            icon="description",
+        )
+        ConfigModel = EmptyModel
+
+        def tools(self, ctx):
+            @capability_tool("read_document", response_format="content_and_artifact")
+            async def read_document(
+                document_uid: str,
+            ) -> tuple[str, ToolInvocationResult]:
+                """Read the text of a synthetic document."""
+                if outcome == "tool_blocked" and document_uid == test_document_uid:
+                    raise ToolContentPolicyBlocked(
+                        blocked_document_uids=(document_uid,)
+                    )
+                content = documents[document_uid]
+                return content, ToolInvocationResult(
+                    tool_ref="read_document",
+                    blocks=(
+                        ToolContentBlock(
+                            kind=ToolContentKind.TEXT,
+                            text=content,
+                            data={"document_uid": document_uid},
+                        ),
+                    ),
+                )
+
+            return [read_document]
+
+    class _DocumentAgent(_EchoAgent):
+        agent_id: str = "test.policy_documents"
+        system_prompt_template: str = "Read both documents before responding."
+        tools = ()
+        default_mcp_servers: tuple[MCPServerRef, ...] = (
+            MCPServerRef(id="test_documents"),
+        )
+
+    registry = CapabilityRegistry()
+    registry.register(_Documents())
+    registry.validate()
+    monkeypatch.setattr(
+        agent_app_module, "boot_capability_registry", lambda **_: registry
+    )
+
+    def stream(*choices):
+        chunks = [
+            {
+                "id": "fixture",
+                "model": "synthetic",
+                "created": 1,
+                "object": "chat.completion.chunk",
+                "choices": [{"index": 0, **choice}],
+            }
+            for choice in choices
+        ]
+        return httpx.Response(
+            200,
+            text="".join(f"data: {json.dumps(chunk)}\n\n" for chunk in chunks)
+            + "data: [DONE]\n\n",
+            headers={"content-type": "text/event-stream"},
+        )
+
+    def provider(request):
+        body = json.loads(request.content)
+        calls.append(body)
+        assert body["stream"]
+        if len(calls) == 1:
+            return stream(
+                {
+                    "delta": {
+                        "role": "assistant",
+                        "tool_calls": [
+                            {
+                                "index": index,
+                                "id": f"call-{index}",
+                                "type": "function",
+                                "function": {
+                                    "name": "read_document",
+                                    "arguments": json.dumps({"document_uid": uid}),
+                                },
+                            }
+                            for index, uid in enumerate(documents)
+                        ],
+                    }
+                },
+                {"delta": {}, "finish_reason": "tool_calls"},
+            )
+        if outcome == "prompt_blocked":
+            return httpx.Response(400, json=APIM_FILTER)
+        if outcome == "thales_data_protection":
+            return httpx.Response(422, json=THALES_DATA_PROTECTION)
+        if outcome == "http_400":
+            return httpx.Response(400, json={"error": {"code": "invalid_parameter"}})
+        if outcome == "openai_refusal":
+            return stream(
+                {"delta": {"role": "assistant", "refusal": "Synthetic refusal"}}
+            )
+        if outcome == "mistral_guardrail":
+            return httpx.Response(
+                403,
+                json={
+                    "guardrails": {
+                        "results": {
+                            "moderation_llm_v2": {
+                                "action": "block",
+                                "violated": True,
+                                "decisions": {"pii": {"violated": True}},
+                            }
+                        }
+                    },
+                },
+            )
+        if outcome == "output_filtered":
+            return stream(
+                {"delta": {"role": "assistant", "content": "Partial draft"}},
+                {
+                    "delta": {},
+                    "finish_reason": "content_filter",
+                    "content_filter_results": {
+                        "violence": {"filtered": True, "severity": "high"}
+                    },
+                },
+            )
+        assert outcome == "allowed"
+        return stream(
+            {"delta": {"role": "assistant", "content": "Both guides consulted."}},
+            {
+                "delta": {},
+                "finish_reason": "stop",
+                "content_filter_results": {
+                    "violence": {"filtered": False, "severity": "safe"}
+                },
+            },
+        )
+
+    upstream = httpx.AsyncClient(
+        base_url="https://provider.test/v1",
+        transport=httpx.MockTransport(provider),
+    )
+    api_key = SecretStr("synthetic")  # pragma: allowlist secret - replay fixture
+    if outcome == "openai_refusal":
+        model = FredChatOpenAI(
+            api_key=api_key, model="synthetic", http_async_client=upstream
+        )
+    elif outcome == "mistral_guardrail":
+        model = ChatMistralAI(
+            api_key=api_key,
+            model_name="synthetic",
+            async_client=upstream,
+            metadata={"fred_model_provider": "vertex-ai-model-garden"},
+        )
+    else:
+        model = FredAzureChatOpenAI(
+            api_key=api_key,
+            azure_endpoint="https://provider.test",
+            api_version="2024-06-01",
+            model="synthetic",
+            streaming=True,
+            http_async_client=upstream,
+            metadata={"fred_model_provider": "azure-apim"},
+        )
+    monkeypatch.setattr(
+        agent_app_module,
+        "_build_chat_model_factory",
+        lambda _: StaticChatModelFactory(model),
+    )
+    definition = _DocumentAgent()
+    app = create_agent_app(
+        registry={definition.agent_id: definition}, config=_build_test_config(tmp_path)
+    )
+    session = "document-policy-replay"
+    try:
+        with TestClient(app) as client:
+            response = client.post(
+                "/pod/v1/agents/execute/stream?content_context=1",
+                json={
+                    "agent_id": definition.agent_id,
+                    "input": "Compare both guides.",
+                    "session_id": session,
+                },
+            )
+            response.raise_for_status()
+            events = [
+                json.loads(line[6:])
+                for line in response.text.splitlines()
+                if line.startswith("data: ")
+            ]
+            history = client.get(f"/pod/v1/agents/sessions/{session}/messages").json()
+    finally:
+        asyncio.run(upstream.aclose())
+
+    if outcome == "tool_blocked":
+        assert len(calls) == 1
+    else:
+        assert len(calls) == 2
+        assert {
+            message["content"]
+            for message in calls[1]["messages"]
+            if message["role"] == "tool"
+        } == set(documents.values())
+
+    if outcome == "allowed":
+        assert events[-1]["kind"] == "final"
+        assert not any(event["kind"] == "execution_error" for event in events)
+        assert not any(message["channel"] == "error" for message in history)
+        return
+
+    terminal = events[-1]
+    assert terminal["kind"] == "execution_error"
+    assert not any(event["kind"] == "final" for event in events)
+    (error,) = [message for message in history if message["channel"] == "error"]
+    assert not any(
+        message["role"] == "assistant" and message["channel"] == "final"
+        for message in history
+    )
+    assert error["metadata"]["support_error_ref"] == terminal["support_error_ref"]
+    assert error["metadata"].get("content_notice") == terminal["content_notice"]
+    notice = terminal["content_notice"]
+    context = terminal["content_context"]
+    assert error["metadata"].get("content_context") == context
+
+    if outcome == "http_400":
+        assert terminal["trace_failure_category"] == "http_400"
+        assert notice is None and context is None
+        return
+
+    assert notice["code"] == "content_policy_blocked"
+    if outcome == "tool_blocked":
+        assert notice["kind"] == "content_blocked"
+        assert notice["origin"] == "tool"
+        assert context["tool_name"] == "read_document"
+        assert context["related_document_uids"] == [test_document_uid]
+    else:
+        expected = {
+            "prompt_blocked": ("prompt_blocked", ["self_harm"]),
+            "thales_data_protection": ("content_blocked", []),
+            "output_filtered": ("output_filtered", ["violence"]),
+            "openai_refusal": ("model_refusal", []),
+            "mistral_guardrail": ("prompt_blocked", ["privacy"]),
+        }
+        assert (notice["kind"], notice["categories"]) == expected[outcome]
+        assert notice["origin"] is None
+        assert "tool_results" in context["evaluated_inputs"]
+        assert set(context["related_document_uids"]) == set(documents)
+        if outcome == "thales_data_protection":
+            assert terminal["trace_failure_category"] == "http_other_4xx"
+            assert error["metadata"]["content_policy_reason"] == outcome
+    context_json = json.dumps(context, ensure_ascii=False)
+    assert all(
+        content.splitlines()[0] not in context_json for content in documents.values()
+    )
 
 
 def test_execute_route_propagates_observability_context(monkeypatch, tmp_path) -> None:

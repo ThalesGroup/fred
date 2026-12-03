@@ -25,16 +25,18 @@ from fred_core.model import factory
 from langchain_openai import AzureChatOpenAI
 
 
-@pytest.mark.parametrize("use_responses_api", [False, True])
+@pytest.mark.parametrize("use_responses_api", [None, False, True])
 @pytest.mark.parametrize("use_env", [False, True])
 def test_azure_apim_selects_endpoint_for_chat_api(
-    monkeypatch: pytest.MonkeyPatch, use_responses_api: bool, use_env: bool
+    monkeypatch: pytest.MonkeyPatch, use_responses_api: bool | None, use_env: bool
 ) -> None:
     monkeypatch.setenv("AZURE_APIM_SUBSCRIPTION_KEY", "test-subscription")
     monkeypatch.setenv("AZURE_AD_CLIENT_SECRET", "test-secret")
+    model_name = "gpt-6-astra" if use_responses_api else "gpt-6-sol"
     requests: list[httpx.Request] = []
 
     def respond(request: httpx.Request) -> httpx.Response:
+        assert request.url.path.endswith("/chat/completions")
         requests.append(request)
         return httpx.Response(
             200,
@@ -42,7 +44,7 @@ def test_azure_apim_selects_endpoint_for_chat_api(
                 "id": "test-response",
                 "object": "chat.completion",
                 "created": 0,
-                "model": "gpt-6-astra",
+                "model": model_name,
                 "choices": [
                     {
                         "index": 0,
@@ -73,10 +75,11 @@ def test_azure_apim_selects_endpoint_for_chat_api(
         "azure_apim_base_url": "https://apim.example.test",
         "azure_apim_resource_path": "/ai-models/openai",
         "azure_openai_api_version": "2024-06-01",
-        "use_responses_api": use_responses_api,
         "stream_usage": False,
         "temperature": None,
     }
+    if use_responses_api is not None:
+        settings["use_responses_api"] = use_responses_api
     monkeypatch.setenv("AZURE_TENANT_ID", "test-tenant")
     monkeypatch.setenv("AZURE_AD_CLIENT_ID", "test-client")
     monkeypatch.setenv("AZURE_AD_CLIENT_SCOPE", "api://test/.default")
@@ -95,28 +98,36 @@ def test_azure_apim_selects_endpoint_for_chat_api(
     try:
         model = factory.get_model(
             ModelConfiguration(
-                provider="azure-apim", name="gpt-6-astra", settings=settings
+                provider="azure-apim", name=model_name, settings=settings
             )
         )
         assert isinstance(model, AzureChatOpenAI)
+        assert model.model_name == model_name
         if use_responses_api:
             assert model.root_client.base_url.path == "/ai-models/openai/v1/"
-            assert model.model_name == "gpt-6-astra"
         else:
             assert (
                 model.root_client.base_url.path
-                == "/ai-models/openai/deployments/gpt-6-astra/"
+                == f"/ai-models/openai/deployments/{model_name}/"
             )
-            assert model.model_name == "gpt-6-astra"
-            model.root_client.chat.completions.create(
-                model="gpt-6-astra",
-                messages=[{"role": "user", "content": "hello"}],
+            with_tools = model.bind_tools(
+                [
+                    {
+                        "type": "function",
+                        "function": {
+                            "name": "lookup",
+                            "description": "Look up a value.",
+                            "parameters": {"type": "object", "properties": {}},
+                        },
+                    }
+                ]
             )
+            assert with_tools.invoke("hello", stream=False).content == "ok"
             assert str(requests[0].url) == (
                 "https://apim.example.test/ai-models/openai/deployments/"
-                "gpt-6-astra/chat/completions?api-version=2024-06-01"
+                f"{model_name}/chat/completions?api-version=2024-06-01"
             )
-        assert model.use_responses_api is use_responses_api
+        assert model.use_responses_api is (use_responses_api is True)
         assert credentials == [("test-tenant", "test-client", "test-secret")]
     finally:
         sync_client.close()

@@ -683,6 +683,88 @@ This event is a full member of the `RuntimeEvent` union. SSE clients that
 dispatch on `kind` will receive it correctly. Treat it as a terminal event:
 no `final` will follow.
 
+### Provider content decisions
+
+An explicit provider filter or structured model refusal terminates the turn with
+`execution_error.content_notice`. The public notice carries
+`code=content_policy_blocked`, a kind (`prompt_blocked`, `output_filtered`,
+`model_refusal`, or `content_blocked`), optional origin, and confirmed
+categories. Managed conversation traces use `content_policy_blocked` as the
+failure category for a confirmed notice, including failures shared after the
+turn. The terminal event and the chat history retain the technical
+`trace_failure_category`. For example, an Azure APIM rejection has upstream
+HTTP 400 in the model call evidence and the `Contenu bloqué` badge in the trace
+catalog, even when Fred has already opened the conversation's HTTP 200 stream.
+The runtime sends the policy marker in an optional authenticated trace header
+and includes it on the incident receipt used for a user's support report.
+Trace storage keeps the marker separate from the technical category so mixed
+versions can still write and read trace receipts. Previously classified catalog
+rows retain their original category until they have a trusted policy marker.
+
+`runtime_support/content_policy.py` owns the model rules for ReAct, native Deep
+and Graph. Recognized refusals require a provider-owned structured marker.
+Generic HTTP failures, token limits, and annotation-only filter results follow
+their existing paths. A blocked turn has no assistant-final history row.
+The browser removes provisional assistant output on receipt. Provider-side
+buffering is required when provisional exposure must be prevented entirely.
+
+The direct Mistral Chat Completions API uses the OpenAI-compatible client.
+Fred recognizes its HTTP 403 `guardrail_violation` when the official endpoint
+returns a blocking `moderation_llm_v2` decision in `guardrails[]`. It maps the
+confirmed category flags to a `prompt_blocked` notice. The Model Garden route
+also accepts its existing `guardrails.results` envelope. This classification
+does not enable guardrails on outbound calls. Direct Mistral does not support
+the `guardrails` request option with upstream token streaming.
+
+The terminal history row stores the notice and optional `content_context`.
+A whole-prompt verdict identifies the source only when the sole effective
+input is one plain user or system message. Mixed requests report the input
+types present in the blocked call, including earlier exchanges and tool results.
+Up to five document UIDs can be included from typed tool results passed to the
+model. These are context references. Fred's document search and similarity
+tools contribute the UIDs of documents with passages in the model input,
+including hits omitted from citations. Knowledge Flow tabular value search
+contributes UIDs for matches with returned rows. Successful Knowledge Flow
+`read_query` results with rows contribute the dataset UIDs that the backend
+resolved from the SQL references. The metadata comes from the trusted tool
+integrations. Dataset pointers and search scope are discovery metadata. An
+authored Fred tool can explicitly report
+blocked documents via `ToolContentPolicyBlocked(blocked_document_uids=...)`.
+The chat resolves document titles on demand under the viewer's current document
+permissions, using the authorized session attachment list for attached files.
+Authored Graph messages may come from the node itself, so the notice presents them
+as model input unless a stronger source is available.
+
+Managed chat requests the policy notice and its optional context on the terminal
+SSE event with `?content_context=1`. Clients using the original SSE URL or the
+non-streaming `/execute` endpoint receive the existing event shape. The context
+is stored beside the strict `content_notice` so older runtime replicas can
+still read history written by newer replicas.
+
+The classifier derives categories from recognized structured provider signals.
+When a provider confirms a block without reporting a recognized category, Fred
+still shows the notice with an empty category list.
+
+On the Azure APIM route, HTTP 422 with `type=Dataprotection`, `code=Stopped`
+and `param=scanDetected` is a confirmed Thales data protection block. The
+terminal notice exposes `content_policy_reason=thales_data_protection` to
+clients also requesting `content_explanation=1`. Its technical failure
+category remains `http_other_4xx`. The scanner verdict identifies the policy
+category and leaves the exact input and rule unknown. The notice can list
+documents referenced by tool results in the blocked model call under
+"Documents present in the model context".
+
+The opted-in stream delivers the notice before looking up guidance. The
+runtime sends only the structured verdict to the platform default chat model
+and accepts an evidence-bound reason and an allowlisted guidance code. A
+successful result arrives in a `content_policy_explanation` event tied to
+the terminal support reference. The runtime closes the execution and saves
+the base notice before requesting guidance, then updates that same owned
+history row. It waits up to three seconds for guidance and admits four
+concurrent calls per runtime process. A timed-out call holds its slot until
+the underlying provider call ends. Timeout, overload, invalid analysis and
+disconnect leave the base notice available.
+
 ### `TurnPersistedEvent` — schema defined, not emitted over SSE
 
 `TurnPersistedEvent` (`kind: "turn_persisted"`) exists in `RuntimeEventKind`
@@ -7762,6 +7844,13 @@ operation finishes at the storage client, including when the request is
 canceled. The purge runs after those operations drain, and the closed fence
 rejects new managed writes. An ordinary cloud storage timeout can leave the
 remote result unknown.
+
+### Content filter provenance (2026-11-30)
+
+Terminal content failures can carry bounded provenance with the call input
+types, the tool that explicitly reported a block, and document references.
+See [Provider content decisions](#provider-content-decisions) for the SSE opt-in,
+history compatibility, and how the chat resolves document titles.
 
 ### Word template download names (2026-12-03)
 

@@ -138,7 +138,7 @@ function TestHost({ onRender }: { onRender: (hook: ReturnType<typeof useChatSse>
     agentInstanceId: "agent-1",
     teamId: "team-1",
     flushPendingWrites,
-    onError: (msg) => onErrorMock(msg),
+    onError: (...args) => onErrorMock(...args),
     onHitlUnavailable: (sid) => onHitlUnavailableMock(sid),
     onTurnStarted: () => onTurnStartedMock(),
     onTurnRejected: (draft, sessionId) => onTurnRejectedMock(draft, sessionId),
@@ -2566,6 +2566,105 @@ describe("useChatSse — send() ordering barrier and prepare-execution failure h
       await act(async () => sendPromise);
       expect(latest.waitResponse).toBe(false);
       expect(onBackgroundTurnSettledMock).not.toHaveBeenCalled();
+      fetchSpy.mockRestore();
+    });
+
+    it.each([
+      ["internal_or_unknown", "Ask an administrator to enable this model for your team.", false],
+      ["http_other_4xx", "The agent encountered an internal error.", true],
+    ] as const)("routes a referenced %s error to the appropriate feedback", async (category, message, inline) => {
+      mount();
+      const { stream, fetchSpy, sendPromise } = await startStreaming("session-1");
+      await act(async () => {
+        stream.push({
+          kind: "execution_error",
+          message,
+          support_error_ref: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          trace_failure_category: category,
+        });
+        stream.close();
+        await sendPromise;
+      });
+      expect(onErrorMock).toHaveBeenCalledWith(message, inline);
+      fetchSpy.mockRestore();
+    });
+
+    it("replaces partial output with one content notice carrying the related documents", async () => {
+      mount();
+      const { stream, fetchSpy, sendPromise } = await startStreaming("session-1");
+      expect(fetchSpy).toHaveBeenCalledWith(expect.stringContaining("?content_context=1"), expect.anything());
+      await act(async () => {
+        stream.push({ kind: "assistant_delta", delta: "temporary provider output" });
+      });
+      expect(JSON.stringify(latest.messages)).toContain("temporary provider output");
+      await act(async () => {
+        stream.push({
+          kind: "execution_error",
+          rank: 2,
+          message: "The model provider blocked content in this turn.",
+          content_notice: { code: "content_policy_blocked", kind: "output_filtered", categories: ["violence"] },
+          content_context: {
+            evaluated_inputs: ["tool_results"],
+            related_document_uids: ["access-guide", "office-guide"],
+          },
+        });
+        stream.close();
+        await sendPromise;
+      });
+      const errors = latest.messages.filter((message) => message.metadata?.content_notice);
+      expect(errors).toHaveLength(1);
+      expect(errors[0].metadata?.content_context).toEqual({
+        evaluated_inputs: ["tool_results"],
+        related_document_uids: ["access-guide", "office-guide"],
+      });
+      expect(JSON.stringify(latest.messages)).not.toContain("temporary provider output");
+      expect(latest.waitResponse).toBe(false);
+      expect(onErrorMock).not.toHaveBeenCalled();
+      fetchSpy.mockRestore();
+    });
+
+    it("enriches the matching Thales notice without adding another error row", async () => {
+      mount();
+      const { stream, fetchSpy, sendPromise } = await startStreaming("session-1");
+      const errorRef = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+      expect(fetchSpy).toHaveBeenCalledWith(expect.stringContaining("content_explanation=1"), expect.anything());
+      await act(async () => {
+        stream.push({
+          kind: "execution_error",
+          message: "The model provider blocked content in this turn.",
+          support_error_ref: errorRef,
+          content_notice: { code: "content_policy_blocked", kind: "content_blocked" },
+          content_policy_reason: "thales_data_protection",
+        });
+      });
+      expect(latest.messages.find((message) => message.channel === "error")?.metadata).toMatchObject({
+        content_policy_reason: "thales_data_protection",
+      });
+      expect(latest.waitingForContentExplanation).toBe(true);
+      await act(async () => {
+        stream.push({
+          kind: "content_policy_explanation",
+          support_error_ref: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          explanation: "contact_support",
+        });
+      });
+      expect(
+        latest.messages.find((message) => message.channel === "error")?.metadata?.content_policy_explanation,
+      ).toBeUndefined();
+      await act(async () => {
+        stream.push({
+          kind: "content_policy_explanation",
+          support_error_ref: errorRef,
+          explanation: "review_sharing",
+        });
+        stream.close();
+        await sendPromise;
+      });
+      const errors = latest.messages.filter((message) => message.channel === "error");
+      expect(errors).toHaveLength(1);
+      expect(errors[0].metadata?.content_policy_explanation).toBe("review_sharing");
+      expect(latest.waitingForContentExplanation).toBe(false);
+      expect(onErrorMock).not.toHaveBeenCalled();
       fetchSpy.mockRestore();
     });
   });

@@ -32,6 +32,7 @@ from typing import Any, Literal
 
 import fred_runtime.common.context_aware_tool as context_aware_tool
 import pytest
+from fred_runtime.common.mcp_utils import MCP_KNOWLEDGE_FLOW_TABULAR_METADATA_KEY
 from fred_sdk.contracts.context import (
     RuntimeContext,
     ToolContentBlock,
@@ -134,6 +135,96 @@ async def test_mcp_success_normalization_handles_sync_and_async_calls(
         )
     else:
         assert result.artifact is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("trusted_binding", [True, False])
+@pytest.mark.parametrize(
+    ("tool_name", "payload", "expected_uids"),
+    [
+        pytest.param(
+            "search_tabular_values",
+            {
+                "matches": [
+                    {"document_uid": "rows-doc", "rows": [{"value": "match"}]},
+                    {"document_uid": "empty-doc", "rows": []},
+                ],
+                "searched_dataset_uids": ["rows-doc", "empty-doc", "searched-only"],
+                "document_uids": ["claimed-doc"],
+            },
+            ["rows-doc"],
+            id="matched-rows",
+        ),
+        pytest.param(
+            "read_query",
+            {
+                "rows": [{"count": 0}],
+                "dataset_uids": ["orders", "customers"],
+                "error": None,
+            },
+            ["orders", "customers"],
+            id="sql-aggregate",
+        ),
+        pytest.param(
+            "read_query",
+            {"rows": [], "dataset_uids": ["orders"], "error": None},
+            [],
+            id="sql-no-rows",
+        ),
+        pytest.param(
+            "read_query",
+            {
+                "rows": [{"count": 0}],
+                "dataset_uids": ["orders"],
+                "error": "query failed",
+            },
+            [],
+            id="sql-error",
+        ),
+        pytest.param(
+            "read_query",
+            {"rows": [{"count": 0}], "document_uids": ["claimed-doc"]},
+            [],
+            id="sql-no-dataset-evidence",
+        ),
+    ],
+)
+async def test_only_knowledge_flow_tabular_rows_supply_document_context(
+    tool_name: str,
+    payload: dict[str, object],
+    expected_uids: list[str],
+    trusted_binding: bool,
+) -> None:
+    class Provider(BaseTool):
+        name: str = tool_name
+        description: str = "Return tabular rows."
+        response_format: Literal["content", "content_and_artifact"] = (
+            "content_and_artifact"
+        )
+
+        def _run(self, **kwargs: Any) -> tuple[str, dict[str, object]]:
+            return json.dumps(payload), {"structured_content": payload}
+
+    wrapper = context_aware_tool.ContextAwareTool(
+        base_tool=Provider(
+            metadata={MCP_KNOWLEDGE_FLOW_TABULAR_METADATA_KEY: trusted_binding}
+        ),
+        context_provider=lambda: None,
+        agent_settings_provider=_FakeAgentSettings,
+    )
+    result = await wrapper.ainvoke(
+        {"type": "tool_call", "id": "rows", "name": wrapper.name, "args": {}}
+    )
+
+    assert isinstance(result, ToolMessage)
+    assert isinstance(result.artifact, ToolInvocationResult)
+    assert result.content == json.dumps(payload)
+    assert result.artifact.blocks[0].data == payload
+    assert [
+        uid
+        for block in result.artifact.blocks
+        for uid in block.document_context_uids or ()
+    ] == (expected_uids if trusted_binding else [])
 
 
 @pytest.mark.asyncio
