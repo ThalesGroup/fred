@@ -461,9 +461,10 @@ describe("ManagedChatPage conversation title", () => {
     { action: "Escape", draft: "Discard this edit", saved: null },
     { action: "blur", draft: "Meeting notes", saved: "Meeting notes" },
     { action: "Enter", draft: "   ", saved: null },
-  ])("edits the highlighted title in place on $action with draft '$draft'", ({ action, draft, saved }) => {
+    { action: "blur", title: "Project\nnotes", draft: null, saved: null },
+  ])("edits the highlighted title in place on $action with draft '$draft'", ({ action, title, draft, saved }) => {
     const commitTitle = vi.fn();
-    chatValue = { ...baseChatValue([]), sessionTitle: "Project notes", commitTitle };
+    chatValue = { ...baseChatValue([]), sessionTitle: title ?? "Project notes", commitTitle };
     const container = document.createElement("div");
     document.body.appendChild(container);
     const root = createRoot(container);
@@ -474,15 +475,18 @@ describe("ManagedChatPage conversation title", () => {
       expect(title.textContent).toBe("Project notes");
 
       act(() => title.click());
-      const input = container.querySelector<HTMLTextAreaElement>('textarea[data-tour="chat-title-editor"]')!;
+      const input = container.querySelector<HTMLInputElement>('input[data-tour="chat-title-editor"]')!;
       expect(input.value).toBe("Project notes");
       expect(document.activeElement).toBe(input);
+      expect(input.selectionStart).toBe(0);
 
       const newConversation = container.querySelector<HTMLButtonElement>('button[data-tour="chat-new-conversation"]')!;
-      act(() => {
-        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(input, draft);
-        input.dispatchEvent(new Event("input", { bubbles: true }));
-      });
+      if (draft !== null) {
+        act(() => {
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, draft);
+          input.dispatchEvent(new Event("input", { bubbles: true }));
+        });
+      }
       act(() => {
         if (action === "blur") newConversation.focus();
         else input.dispatchEvent(new KeyboardEvent("keydown", { key: action, bubbles: true, cancelable: true }));

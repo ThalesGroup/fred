@@ -3925,10 +3925,11 @@ First consumer: the composer's option chips (`ComposerOptionChips`, `features/ca
 
 The conversation title uses a text cursor and a subtle background on hover.
 Long titles truncate and keep their full accessible name. Activating the title
-replaces it with a focused field at the same position. The field grows with
-the text and wraps within the available width. Enter or leaving the field
-saves a changed, nonempty title. Escape discards the edit. Enter and Escape
-return focus to the title. Tab navigation shows its focus outline.
+replaces it with a focused single-line field at the same position. The field
+grows with the text up to the available width and opens at the start of the
+title. Enter or leaving the field saves a changed, nonempty title. Escape
+discards the edit. Enter and Escape return focus to the title. Tab navigation
+shows its focus outline.
 
 #### Resolved
 

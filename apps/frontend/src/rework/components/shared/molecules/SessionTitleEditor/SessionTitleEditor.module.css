@@ -30,13 +30,13 @@
 .measure,
 .field {
   grid-area: 1 / 1;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
 }
 
-/* The invisible text sizes the field as it grows across and then down. */
+/* Use the text's width without letting it push the header controls. */
 .measure {
   visibility: hidden;
+  overflow: hidden;
+  white-space: pre;
 }
 
 .measure::after {
@@ -46,9 +46,6 @@
 .field {
   box-sizing: border-box;
   width: 100%;
-  height: 100%;
-  overflow: hidden;
-  resize: none;
 }
 
 .trigger:hover,
