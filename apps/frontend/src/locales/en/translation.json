@@ -1156,9 +1156,7 @@
     "sessionTitleEditor": {
       "untitled": "Untitled conversation",
       "editAria": "Rename: {{title}}",
-      "popupLabel": "Rename conversation",
-      "inputAria": "New conversation name",
-      "save": "Save"
+      "inputAria": "New conversation name"
     },
     "startConversationHint": "Send a message to start the conversation.",
     "startConversationVariantAnalyze": "What's on the agenda today, {{username}}?",
@@ -4023,7 +4021,7 @@
       "profile": "Profile",
       "trigger": "{{name}}'s account",
       "whatsNew": "What's new",
-      "tutorial": "Tutorial"
+      "tutorial": "Discover"
     },
     "promptCategories": {
       "pickerTitle": "Category",
@@ -5344,8 +5342,8 @@
         "unsaved": "Unsaved changes"
       },
       "tutorial": {
-        "title": "Offer the tutorial automatically",
-        "hint": "Changes take effect when users open or reload the page. New users can start Getting started after accepting the terms for the first time. Existing users see Discover once when new tours are added. Everyone can open Tutorial from their profile menu."
+        "title": "Offer the platform guide automatically",
+        "hint": "Changes take effect when users open or reload the page. New users can start Getting started after accepting the terms for the first time. Existing users outside that tour are guided once to the Discover entry in their profile menu. The Discover tab opens once when a new tour is available. Everyone can open Discover from their profile."
       }
     },
     "platformPrompt": {
@@ -6232,7 +6230,7 @@
       "nextUnavailable": "The next action is unavailable. Check the form fields or wait for them to finish loading, then try again.",
       "previous": "Previous",
       "done": "Done",
-      "skip": "Skip the tutorial",
+      "skip": "Skip the tour",
       "learnMore": "Learn more",
       "welcome": {
         "intro": {
@@ -6257,7 +6255,7 @@
         },
         "profile": {
           "title": "Your profile",
-          "body": "Your settings (language, theme, picture), the platform's latest news and this tutorial, which you can replay anytime. Next: open an agent from the home page or a team and the conversation tour will start."
+          "body": "Open your profile for settings (language, theme, picture), news and the platform guide. Next, open an agent from the home page or a team to explore conversations."
         },
         "label": "Discover the platform",
         "summary": "Teams, home, marketplace and help: find your way in one minute."
@@ -6283,10 +6281,20 @@
         "summary": "Ask a question, add context and find the conversation panels."
       },
       "gotIt": "Got it",
+      "tutorial-menu": {
+        "profile": {
+          "title": "The platform guide is available",
+          "body": "Open your profile to find the guided tours. More tours will be added soon."
+        },
+        "tutorial": {
+          "title": "Explore the guided tours",
+          "body": "Click Discover to see the available tours."
+        }
+      },
       "replay-hint": {
         "profile": {
-          "title": "Tutorial set aside",
-          "body": "You can replay it anytime from your profile, under \"Tutorial\"."
+          "title": "Tour set aside",
+          "body": "Find the tours anytime in your profile under Discover."
         }
       },
       "close": "Close",
@@ -6294,10 +6302,10 @@
         "chat": "Open a conversation with an agent: this part will start automatically."
       },
       "dialog": {
-        "title": "{{site}} tutorial",
+        "title": "What would you like to explore?",
         "close": "Close",
         "restart": "Start over",
-        "tabsAria": "Tutorial parts",
+        "tabsAria": "Platform guide tours",
         "tabs": {
           "starter": "Getting started",
           "discover": "Discover"
@@ -6326,8 +6334,8 @@
           "body": "Under each answer, expand this summary to see the reasoning and the tools called. Click a step to see its details."
         },
         "title": {
-          "title": "Name the conversation",
-          "body": "Give the conversation a meaningful title so you can find it easily in your history."
+          "title": "Rename the conversation",
+          "body": "Click the title at the top of the conversation to edit it in place. Press Enter to save."
         },
         "typeSlash": {
           "title": "Commands and skills",
@@ -6472,7 +6480,7 @@
         },
         "assistant": {
           "title": "Did you know? The creation assistant",
-          "body": "The Assistant button saves time: describe in your own words what the agent should do, and it suggests a name, a role, a description, instructions and capabilities; you pick what to keep. It is turned off during this tutorial: try it for your next agent."
+          "body": "The Assistant button saves time: describe in your own words what the agent should do, and it suggests a name, a role, a description, instructions and capabilities; you pick what to keep. It is turned off during this tour: try it for your next agent."
         },
         "instructions": {
           "title": "The agent's instructions",
@@ -6645,7 +6653,7 @@
         "summary": "Two ways: upload documents for an agent to search (RAG), or attach them to a conversation.",
         "intro": {
           "title": "Two ways to consult your documents",
-          "body": "1. RAG: you upload your documents to your resources, and an agent searches them for the relevant passages at every question, citing its sources. Ideal for a lasting reference base.\n\n2. Attachment: when the Attachments capability is enabled, you add a file to a conversation with the + button, and the agent reads it for that conversation only. Ideal for a one-off document.\n\nThis tutorial walks you through the first one step by step: RAG."
+          "body": "1. RAG: you upload your documents to your resources, and an agent searches them for the relevant passages at every question, citing its sources. Ideal for a lasting reference base.\n\n2. Attachment: when the Attachments capability is enabled, you add a file to a conversation with the + button, and the agent reads it for that conversation only. Ideal for a one-off document.\n\nThis tour walks you through the first one step by step: RAG."
         },
         "download": {
           "title": "The sample document",
@@ -6772,11 +6780,11 @@
         },
         "sources": {
           "title": "The sources",
-          "body": "Each card is a passage of the document the answer relies on. After the tutorial, click a card to read the exact passage and check the answer."
+          "body": "Each card is a passage of the document the answer relies on. After the tour, click a card to read the exact passage and check the answer."
         },
         "trace": {
           "title": "The agent's search",
-          "body": "This summary shows how the agent worked. After the tutorial, expand it to see the search it ran in your documents and the excerpts it found."
+          "body": "This summary shows how the agent worked. After the tour, expand it to see the search it ran in your documents and the excerpts it found."
         }
       }
     }

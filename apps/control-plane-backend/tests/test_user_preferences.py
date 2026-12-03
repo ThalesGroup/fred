@@ -115,6 +115,90 @@ async def test_standard_terms_onboarding(
         assert (
             await client.post("/users/me/onboarding", json={"automatic": True})
         ).json() == {"offer": "none"}
+        request = {"automatic": True, "tutorial_menu_hint": True}
+        assert (await client.post("/users/me/onboarding", json=request)).json() == {
+            "offer": "none" if offer == "starter" else "tutorial-menu"
+        }
+        assert (await client.post("/users/me/onboarding", json=request)).json() == {
+            "offer": "none"
+        }
+
+
+@pytest.mark.asyncio
+async def test_existing_account_claims_tutorial_menu_hint_once(
+    control_plane_sql_engine: AsyncEngine,
+) -> None:
+    first = UserPreferencesStore(control_plane_sql_engine)
+    second = UserPreferencesStore(control_plane_sql_engine)
+    assert (
+        await first.begin_onboarding(
+            "existing", automatic=False, tutorial_menu_hint=True
+        )
+        == "none"
+    )
+    assert await first.begin_onboarding("existing", automatic=True) == "none"
+    await first.patch("existing", PatchUserPreferences(completed_tours={"chat": 1}))
+    claims = await asyncio.gather(
+        first.begin_onboarding("existing", automatic=True, tutorial_menu_hint=True),
+        second.begin_onboarding("existing", automatic=True, tutorial_menu_hint=True),
+    )
+    assert sorted(claims) == ["none", "tutorial-menu"]
+    assert (await first.get("existing")).completed_tours == {"chat": 1}
+    await first.patch("existing", PatchUserPreferences(completed_tours={}))
+    assert (
+        await first.begin_onboarding(
+            "existing", automatic=True, tutorial_menu_hint=True
+        )
+        == "none"
+    )
+    assert (
+        await first.begin_onboarding(
+            "existing",
+            automatic=True,
+            tutorial_menu_hint=True,
+            discover_tour_ids=["new-tour"],
+        )
+        == "discover"
+    )
+
+
+@pytest.mark.asyncio
+async def test_starter_and_new_discover_tour_take_priority_over_menu_hint(
+    control_plane_sql_engine: AsyncEngine,
+) -> None:
+    store = UserPreferencesStore(control_plane_sql_engine)
+    users = PostgresUserStore(control_plane_sql_engine)
+    newcomer = uuid4()
+    await store.accept_new_account_gcu(str(newcomer), newcomer, "v1", users)
+    assert (
+        await store.begin_onboarding(
+            str(newcomer), automatic=True, tutorial_menu_hint=True
+        )
+        == "starter"
+    )
+    assert await store.complete_onboarding(str(newcomer), skipped=False) == "discover"
+    assert (
+        await store.begin_onboarding(
+            str(newcomer), automatic=True, tutorial_menu_hint=True
+        )
+        == "none"
+    )
+
+    assert (
+        await store.begin_onboarding(
+            "existing",
+            automatic=True,
+            tutorial_menu_hint=True,
+            discover_tour_ids=["new-tour"],
+        )
+        == "discover"
+    )
+    assert (
+        await store.begin_onboarding(
+            "existing", automatic=True, tutorial_menu_hint=True
+        )
+        == "none"
+    )
 
 
 @pytest.mark.asyncio

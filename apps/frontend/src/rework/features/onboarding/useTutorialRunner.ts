@@ -40,7 +40,15 @@ import {
   skipTutorial,
   type CompletedTours,
 } from "./tourProgress";
-import { CHAT_TOUR, NEW_DISCOVER_TOURS, REPLAY_HINT, STARTER_TOURS, findTour, isOffered } from "./tours";
+import {
+  CHAT_TOUR,
+  NEW_DISCOVER_TOURS,
+  REPLAY_HINT,
+  STARTER_TOURS,
+  TUTORIAL_MENU_HINT,
+  findTour,
+  isOffered,
+} from "./tours";
 import { clearTourRequest, openTutorialDialog, useTutorialState } from "./tutorialStore";
 import { usePersonalSpaceFeatures } from "./usePersonalSpaceFeatures";
 
@@ -70,7 +78,7 @@ export function useTourTexts(): TourTextOptions {
 
 /**
  * The one place tours start: the tour picked in the tutorial dialog, else the next
- * unfinished starter tour once its page is on screen (after the startup patch notes).
+ * automatic guide once its page is on screen (after the startup patch notes).
  */
 export function useTutorialRunner(onSuggestionsChange: (content: TourSuggestionsContent | null) => void): void {
   const texts = useTourTexts();
@@ -92,7 +100,8 @@ export function useTutorialRunner(onSuggestionsChange: (content: TourSuggestions
   const visitRecorded = useRef(false);
   const finishingStarter = useRef(false);
   const pendingStarter = initialized === undefined ? undefined : nextTutorialTour(completed);
-  const autoTour = offer === "starter" && dialogTab === null ? pendingStarter : undefined;
+  const offeredTour = offer === "tutorial-menu" ? TUTORIAL_MENU_HINT : offer === "starter" ? pendingStarter : undefined;
+  const autoTour = dialogTab === null ? offeredTour : undefined;
   const tour = (requestedTourId ? findTour(requestedTourId) : undefined) ?? autoTour;
   const requested = tour !== undefined && tour.id === requestedTourId;
   const noticeFor = useRef<string | number | null>(null);
@@ -106,13 +115,22 @@ export function useTutorialRunner(onSuggestionsChange: (content: TourSuggestions
     }
     if (!automatic || !patchNoteSettled || waitingForFeatures) return;
     const discoverTourIds = NEW_DISCOVER_TOURS.filter((tour) => isOffered(tour, features, loaded)).map(({ id }) => id);
+    const onboardingRequest = {
+      automatic: true,
+      ...(discoverTourIds.length ? { discover_tour_ids: discoverTourIds } : {}),
+    };
     // Keep the claim across React's effect replay.
     const request = (startupOffer.current ??= beginOnboarding({
-      onboardingRequest: {
-        automatic: true,
-        ...(discoverTourIds.length ? { discover_tour_ids: discoverTourIds } : {}),
-      },
-    }).unwrap());
+      onboardingRequest: { ...onboardingRequest, tutorial_menu_hint: true },
+    })
+      .unwrap()
+      .catch((error: unknown) => {
+        // An older control-plane pod can reject the new field during a rollout.
+        if (typeof error === "object" && error !== null && "status" in error && error.status === 422) {
+          return beginOnboarding({ onboardingRequest }).unwrap();
+        }
+        throw error;
+      }));
     let active = true;
     void request.then(
       ({ offer }) => {
@@ -158,6 +176,8 @@ export function useTutorialRunner(onSuggestionsChange: (content: TourSuggestions
         openTutorialDialog("discover");
         setOffer("none");
       }
+    } else if (offer === "tutorial-menu" && (dialogTab !== null || requestedTourId)) {
+      setOffer("none");
     } else if (offer === "starter" && initialized !== undefined && !pendingStarter) {
       finishStarter(false);
     }
@@ -184,6 +204,10 @@ export function useTutorialRunner(onSuggestionsChange: (content: TourSuggestions
         onSuggestionsChange,
         onFinish: (done) => {
           if (requested) clearTourRequest();
+          if (tour === TUTORIAL_MENU_HINT) {
+            setOffer("none");
+            return;
+          }
           if (done) {
             markTourDone(tour);
             // The end of the starter tutorial opens what is left to discover.

@@ -5772,9 +5772,12 @@ and resolves the caller's automatic offer for the document's setting. It
 returns a pending `starter` for eligible users. The optional
 `discover_tour_ids` contains newly published, available Discover tours.
 An automatic request records each supplied tour ID at most once per account
-and grants `discover` when an announced tour is still incomplete. Announcements
-and completion progress are stored separately so replay does not restore an
-announcement. `POST /control-plane/v1/users/me/onboarding/complete`
+and grants `discover` when an announced tour is still incomplete. An automatic
+request with `tutorial_menu_hint: true` also claims the one-time menu guidance
+for an existing account that did not enter Getting started. It receives
+`tutorial-menu` if no new Discover tour takes precedence. Menu guidance and
+Discover announcements are stored separately from completion progress so
+replay does not restore them. `POST /control-plane/v1/users/me/onboarding/complete`
 atomically closes the pending starter. It grants `discover` on completion and
 closes the offer on skip. It merges any submitted `completed_tours` into the
 same preference row in that transaction, keeping the highest version per tour.

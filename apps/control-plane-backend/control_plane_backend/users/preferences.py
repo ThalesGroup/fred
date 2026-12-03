@@ -39,13 +39,16 @@ AgentSort = Literal["name", "created_at:desc", "updated_at:desc"]
 _TOUR_ID = re.compile(r"^[a-z][a-z0-9-]{0,39}$")
 MAX_COMPLETED_TOURS = 50
 MAX_DISCOVER_ANNOUNCEMENTS = 50
-OnboardingOffer = Literal["starter", "discover", "none"]
+# Internal announcement key outside the public tour id namespace.
+_TUTORIAL_MENU_ANNOUNCEMENT = "@tutorial-menu"
+OnboardingOffer = Literal["starter", "discover", "tutorial-menu", "none"]
 
 
 class OnboardingRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     automatic: bool
+    tutorial_menu_hint: bool = False
     discover_tour_ids: list[Annotated[str, Field(pattern=_TOUR_ID.pattern)]] = Field(
         default_factory=list, max_length=MAX_DISCOVER_ANNOUNCEMENTS
     )
@@ -245,6 +248,7 @@ class UserPreferencesStore:
         user_id: str,
         *,
         automatic: bool,
+        tutorial_menu_hint: bool = False,
         discover_tour_ids: list[str] | None = None,
     ) -> OnboardingOffer:
         offered_ids = dict.fromkeys(discover_tour_ids or ()) if automatic else {}
@@ -258,13 +262,21 @@ class UserPreferencesStore:
                 )
             ).one_or_none()
             if current is not None and current.onboarding_state is not None:
-                announced = set(current.announced_discover_tours)
-                if len(announced) >= MAX_DISCOVER_ANNOUNCEMENTS or announced.issuperset(
-                    offered_ids
-                ):
-                    if automatic and current.onboarding_state == "starter":
-                        return "starter"
+                if not automatic:
                     return "none"
+                announced = set(current.announced_discover_tours)
+                hint_due = (
+                    tutorial_menu_hint
+                    and current.onboarding_state == "seen"
+                    and _TUTORIAL_MENU_ANNOUNCEMENT not in announced
+                )
+                discover_due = len(
+                    announced - {_TUTORIAL_MENU_ANNOUNCEMENT}
+                ) < MAX_DISCOVER_ANNOUNCEMENTS and not announced.issuperset(offered_ids)
+                if not hint_due and not discover_due:
+                    return (
+                        "starter" if current.onboarding_state == "starter" else "none"
+                    )
 
             row = await self._lock_or_create_preferences(session, user_id)
             if row.onboarding_state is None:
@@ -272,20 +284,28 @@ class UserPreferencesStore:
             if not automatic:
                 return "none"
             announced = set(row.announced_discover_tours)
-            remaining = MAX_DISCOVER_ANNOUNCEMENTS - len(announced)
+            remaining = MAX_DISCOVER_ANNOUNCEMENTS - len(
+                announced - {_TUTORIAL_MENU_ANNOUNCEMENT}
+            )
             additions = [
                 tour_id for tour_id in offered_ids if tour_id not in announced
             ][:remaining]
-            if additions:
+            hint_due = (
+                tutorial_menu_hint
+                and row.onboarding_state == "seen"
+                and _TUTORIAL_MENU_ANNOUNCEMENT not in announced
+            )
+            if additions or hint_due:
                 row.announced_discover_tours = [
                     *row.announced_discover_tours,
                     *additions,
+                    *([_TUTORIAL_MENU_ANNOUNCEMENT] if hint_due else []),
                 ]
             if row.onboarding_state == "starter":
                 return "starter"
             if any(tour_id not in row.completed_tours for tour_id in additions):
                 return "discover"
-            return "none"
+            return "tutorial-menu" if hint_due else "none"
 
     async def complete_onboarding(
         self,

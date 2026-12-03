@@ -556,7 +556,8 @@ export function startTour(
   const { t, onSuggestionsChange } = options;
   const instance = driver({
     steps,
-    showProgress: steps.length > 1,
+    showProgress: !tour.hideProgress && steps.length > 1,
+    ...(tour.focusTarget ? { focus: "element" } : {}),
     progressText: "{{current}} / {{total}}",
     nextBtnText: t("rework.onboarding.next"),
     prevBtnText: t("rework.onboarding.previous"),
