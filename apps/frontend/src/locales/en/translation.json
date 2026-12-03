@@ -4021,7 +4021,7 @@
       "profile": "Profile",
       "trigger": "{{name}}'s account",
       "whatsNew": "What's new",
-      "tutorial": "Platform guide"
+      "tutorial": "Discover"
     },
     "promptCategories": {
       "pickerTitle": "Category",
@@ -5343,7 +5343,7 @@
       },
       "tutorial": {
         "title": "Offer the platform guide automatically",
-        "hint": "Changes take effect when users open or reload the page. New users can start Getting started after accepting the terms for the first time. Existing users outside that tour are guided once to Platform guide. Discover opens once when a new tour is available. Everyone can open Platform guide from their profile."
+        "hint": "Changes take effect when users open or reload the page. New users can start Getting started after accepting the terms for the first time. Existing users outside that tour are guided once to the Discover entry in their profile menu. The Discover tab opens once when a new tour is available. Everyone can open Discover from their profile."
       }
     },
     "platformPrompt": {
@@ -6288,13 +6288,13 @@
         },
         "tutorial": {
           "title": "Explore the guided tours",
-          "body": "Click Platform guide to see the available tours."
+          "body": "Click Discover to see the available tours."
         }
       },
       "replay-hint": {
         "profile": {
           "title": "Tour set aside",
-          "body": "Find the tours anytime in your profile under Platform guide."
+          "body": "Find the tours anytime in your profile under Discover."
         }
       },
       "close": "Close",
@@ -6302,7 +6302,7 @@
         "chat": "Open a conversation with an agent: this part will start automatically."
       },
       "dialog": {
-        "title": "{{site}} platform guide",
+        "title": "What would you like to explore?",
         "close": "Close",
         "restart": "Start over",
         "tabsAria": "Platform guide tours",

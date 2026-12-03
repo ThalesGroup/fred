@@ -77,7 +77,7 @@ function render() {
     root.render(
       <>
         <StateProbe />
-        <TutorialDialog site="Acme" />
+        <TutorialDialog />
       </>,
     ),
   );

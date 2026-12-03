@@ -168,6 +168,7 @@ export const materialIcons = [
   "expand_more",
   "keyboard_arrow_down",
   "keyboard_arrow_right",
+  "explore",
   "map",
   "graphic_eq",
   "extension",

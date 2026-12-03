@@ -4021,7 +4021,7 @@
       "profile": "Profil",
       "trigger": "Compte de {{name}}",
       "whatsNew": "Nouveautés",
-      "tutorial": "Prise en main"
+      "tutorial": "Découvrir"
     },
     "promptCategories": {
       "pickerTitle": "Catégorie",
@@ -5343,7 +5343,7 @@
       },
       "tutorial": {
         "title": "Proposer automatiquement la prise en main",
-        "hint": "Les changements s'appliquent à l'ouverture ou à l'actualisation de la page. Les nouveaux utilisateurs peuvent suivre le parcours Démarrage après leur première acceptation des CGU. Les utilisateurs existants hors de ce parcours sont guidés une fois vers Prise en main. L'onglet À découvrir s'ouvre une fois lorsqu'un nouveau parcours est disponible. Prise en main reste accessible à tous depuis le profil."
+        "hint": "Les changements s'appliquent à l'ouverture ou à l'actualisation de la page. Les nouveaux utilisateurs peuvent suivre le parcours Démarrage après leur première acceptation des CGU. Les utilisateurs existants hors de ce parcours sont guidés une fois vers l'entrée Découvrir du profil. L'onglet À découvrir s'ouvre une fois lorsqu'un nouveau parcours est disponible. Tout le monde peut ouvrir Découvrir depuis son profil."
       }
     },
     "platformPrompt": {
@@ -6288,13 +6288,13 @@
         },
         "tutorial": {
           "title": "Découvrez les parcours",
-          "body": "Cliquez sur Prise en main pour voir les parcours disponibles."
+          "body": "Cliquez sur Découvrir pour voir les parcours disponibles."
         }
       },
       "replay-hint": {
         "profile": {
           "title": "Parcours mis de côté",
-          "body": "Retrouvez les parcours à tout moment depuis votre profil, dans Prise en main."
+          "body": "Retrouvez les parcours à tout moment dans Découvrir, depuis votre profil."
         }
       },
       "close": "Fermer",
@@ -6302,7 +6302,7 @@
         "chat": "Ouvrez une conversation avec un agent : cette partie démarrera automatiquement."
       },
       "dialog": {
-        "title": "Prise en main de {{site}}",
+        "title": "Que voulez-vous explorer ?",
         "close": "Fermer",
         "restart": "Tout recommencer",
         "tabsAria": "Parcours de prise en main",

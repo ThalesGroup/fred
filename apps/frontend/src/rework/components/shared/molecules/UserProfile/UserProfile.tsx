@@ -103,7 +103,7 @@ export default function UserProfile() {
                   : []),
                 <MenuPopoverItem
                   key="tutorial"
-                  icon={{ category: "outlined", type: "school" }}
+                  icon={{ category: "outlined", type: "explore" }}
                   label={t("rework.profileMenu.tutorial")}
                   data-tour={TOUR_ANCHORS.profileTutorial}
                   onClick={() => {

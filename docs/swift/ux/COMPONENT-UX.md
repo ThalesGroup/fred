@@ -70,12 +70,13 @@ startup patch notes, a new user who first accepted the terms while the
 switch was on starts **Getting started** (welcome, chat). An interrupted start
 resumes at the first unfinished tour. Completing it offers **Discover**, and
 skipping it ends the automatic welcome. Existing accounts get a one-time guide
-after page load that highlights their profile, then **Platform guide**. The second
-click opens **Discover**. The guide has no step counter and leaves tour progress
-unchanged. A newly published tour opens **Discover** once per account at the
+after page load that highlights their profile, then **Discover**. The second
+click opens the guide on the **Discover** tab. The guide has no step counter
+and leaves tour progress unchanged. A newly published tour opens **Discover** once per account at the
 next page load if the tour is available to the user, taking precedence over the
 menu guide. The dialog lists every available Discover tour and keeps the checks
-on completed tours. The profile menu always offers both tabs in **Platform guide**.
+on completed tours. The profile menu's **Discover** entry always opens the guide
+with both tabs.
 A manually selected tour waits for its page
 and tells the user where to go. The dimmed page ignores clicks. Progress is
 `users_preferences.completed_tours` (id -> version).

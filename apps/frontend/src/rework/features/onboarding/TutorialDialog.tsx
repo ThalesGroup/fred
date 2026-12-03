@@ -29,7 +29,7 @@ const TOURS_BY_TAB = { starter: STARTER_TOURS, discover: DISCOVER_TOURS };
 const NO_TOURS: CompletedTours = {};
 
 /** The tutorial's table of contents: every tour, done or not, playable where the user is. */
-export function TutorialDialog({ site }: { site: string }) {
+export function TutorialDialog() {
   const { t } = useTranslation();
   const { dialogTab } = useTutorialState();
   const { features, loaded } = usePersonalSpaceFeatures(dialogTab === null);
@@ -42,7 +42,7 @@ export function TutorialDialog({ site }: { site: string }) {
   return (
     <Dialog
       open
-      title={t("rework.onboarding.dialog.title", { site })}
+      title={t("rework.onboarding.dialog.title")}
       confirmLabel={t("rework.onboarding.dialog.close")}
       onConfirm={closeTutorialDialog}
       onCancel={closeTutorialDialog}

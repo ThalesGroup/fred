@@ -27,8 +27,8 @@ Deploy Fred normally.
 
 With automatic offers enabled, load the app as an existing user who has
 never received Getting started or the menu guide. Click the highlighted
-profile button and then **Platform guide**. Discover opens, and reloading the
-page keeps the guide dismissed. Open a conversation, click its title, edit it
+profile button and then **Discover**. The **Discover** tab opens, and reloading
+the page keeps the guide dismissed. Open a conversation, click its title, edit it
 in place and press Enter to save.
 
 ## Rollback

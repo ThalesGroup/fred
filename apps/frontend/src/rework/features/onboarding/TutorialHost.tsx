@@ -21,10 +21,10 @@ import { useTourTexts, useTutorialRunner } from "./useTutorialRunner";
 export default function TutorialHost() {
   const [suggestions, setSuggestions] = useState<TourSuggestionsContent | null>(null);
   useTutorialRunner(setSuggestions);
-  const { t, values } = useTourTexts();
+  const { t } = useTourTexts();
   return (
     <>
-      <TutorialDialog site={values?.site ?? ""} />
+      <TutorialDialog />
       {suggestions && <TourSuggestions content={suggestions} t={t} />}
     </>
   );
