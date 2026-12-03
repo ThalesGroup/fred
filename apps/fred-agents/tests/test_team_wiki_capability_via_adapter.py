@@ -182,7 +182,12 @@ def test_conflict_recovery_across_the_real_adapter_and_capability() -> None:
     conflict = _call(
         tools,
         "wiki_edit_page",
-        {"path": "S", "edits": [{"kind": "replace_page_content", "text": "new-A"}]},
+        {
+            "path": "S",
+            "edits": [
+                {"kind": "replace_page_content", "text": "---\ntype: topic\n---\nnew-A"}
+            ],
+        },
     )
     assert conflict.artifact.is_error is True
 
@@ -192,7 +197,12 @@ def test_conflict_recovery_across_the_real_adapter_and_capability() -> None:
     ok = _call(
         tools,
         "wiki_edit_page",
-        {"path": "S", "edits": [{"kind": "replace_page_content", "text": "new-B"}]},
+        {
+            "path": "S",
+            "edits": [
+                {"kind": "replace_page_content", "text": "---\ntype: topic\n---\nnew-B"}
+            ],
+        },
     )
     assert ok.artifact.is_error is False
 

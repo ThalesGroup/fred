@@ -276,6 +276,11 @@ def _page(slug: str, title: str, parent: str | None = None) -> WikiPageRef:
     )
 
 
+# A whole-page replacement as the docstring asks: a header with a native type.
+_TOPIC = "---\ntype: topic\n---\n"
+_NEW_PAGE = _TOPIC + "new"
+
+
 def test_listing_shows_full_paths_and_no_identifier() -> None:
     """`wiki_list_pages` renders full paths, not indentation (WIKI-05): a
     paginated slice does not always start at the root, so a page's ancestors
@@ -637,7 +642,7 @@ def test_a_revision_change_mid_read_is_detected_and_refused() -> None:
     refusal = _call(
         port,
         "wiki_edit_page",
-        {"path": "Big", "edits": [{"kind": "replace_page_content", "text": "new"}]},
+        {"path": "Big", "edits": [{"kind": "replace_page_content", "text": _NEW_PAGE}]},
         turn,
     )
     assert refusal.artifact.is_error is True
@@ -682,7 +687,7 @@ def test_a_restart_on_a_new_revision_does_not_inherit_stale_coverage() -> None:
     ok = _call(
         port,
         "wiki_edit_page",
-        {"path": "Big", "edits": [{"kind": "replace_page_content", "text": "new"}]},
+        {"path": "Big", "edits": [{"kind": "replace_page_content", "text": _NEW_PAGE}]},
         turn,
     )
     assert ok.artifact.is_error is False
@@ -946,7 +951,7 @@ def test_a_failed_read_back_after_publishing_is_not_reported_as_a_failure() -> N
     _call(
         port,
         "wiki_edit_page",
-        {"path": "S", "edits": [{"kind": "replace_page_content", "text": "new"}]},
+        {"path": "S", "edits": [{"kind": "replace_page_content", "text": _NEW_PAGE}]},
         turn,
     )
     port.raise_on_list = TeamWikiPortError("down", status_code=503)
@@ -1006,12 +1011,12 @@ def test_proposing_says_plainly_that_nothing_is_written_yet() -> None:
     message = _call(
         port,
         "wiki_edit_page",
-        {"path": "S", "edits": [{"kind": "replace_page_content", "text": "new"}]},
+        {"path": "S", "edits": [{"kind": "replace_page_content", "text": _NEW_PAGE}]},
         turn,
     )
 
     # Addressed by path; the port still receives the slug it has always taken.
-    assert port.proposed == [("s1", "new")]
+    assert port.proposed == [("s1", _NEW_PAGE)]
     assert port.published == []
     assert "Nothing is written yet" in message.content
     assert "wiki_submit_proposal" in message.content
@@ -1027,7 +1032,7 @@ def test_proposing_anchors_to_the_revision_just_read() -> None:
     _call(
         port,
         "wiki_edit_page",
-        {"path": "S", "edits": [{"kind": "replace_page_content", "text": "new"}]},
+        {"path": "S", "edits": [{"kind": "replace_page_content", "text": _NEW_PAGE}]},
         turn,
     )
 
@@ -1048,7 +1053,7 @@ def test_proposing_after_only_a_partial_read_is_refused() -> None:
     message = _call(
         port,
         "wiki_edit_page",
-        {"path": "Big", "edits": [{"kind": "replace_page_content", "text": "new"}]},
+        {"path": "Big", "edits": [{"kind": "replace_page_content", "text": _NEW_PAGE}]},
         turn,
     )
 
@@ -1070,12 +1075,12 @@ def test_proposing_after_reading_to_the_end_across_segments_succeeds() -> None:
     message = _call(
         port,
         "wiki_edit_page",
-        {"path": "Big", "edits": [{"kind": "replace_page_content", "text": "new"}]},
+        {"path": "Big", "edits": [{"kind": "replace_page_content", "text": _NEW_PAGE}]},
         turn,
     )
 
     assert message.artifact.is_error is False
-    assert port.proposed == [("s1", "new")]
+    assert port.proposed == [("s1", _NEW_PAGE)]
     assert port.propose_bases == ["rev-9"]
 
 
@@ -1092,7 +1097,7 @@ def test_a_conflict_on_propose_forces_a_fresh_read_before_a_retry() -> None:
     conflict = _call(
         port,
         "wiki_edit_page",
-        {"path": "S", "edits": [{"kind": "replace_page_content", "text": "new"}]},
+        {"path": "S", "edits": [{"kind": "replace_page_content", "text": _NEW_PAGE}]},
         turn,
     )
     assert conflict.artifact.is_error is True
@@ -1103,7 +1108,7 @@ def test_a_conflict_on_propose_forces_a_fresh_read_before_a_retry() -> None:
     retry = _call(
         port,
         "wiki_edit_page",
-        {"path": "S", "edits": [{"kind": "replace_page_content", "text": "new"}]},
+        {"path": "S", "edits": [{"kind": "replace_page_content", "text": _NEW_PAGE}]},
         turn,
     )
     assert retry.artifact.is_error is True
@@ -1115,7 +1120,7 @@ def test_a_conflict_on_propose_forces_a_fresh_read_before_a_retry() -> None:
     ok = _call(
         port,
         "wiki_edit_page",
-        {"path": "S", "edits": [{"kind": "replace_page_content", "text": "new"}]},
+        {"path": "S", "edits": [{"kind": "replace_page_content", "text": _NEW_PAGE}]},
         turn,
     )
     assert ok.artifact.is_error is False
@@ -1131,7 +1136,7 @@ def test_proposing_without_reading_first_is_refused_locally() -> None:
     message = _call(
         port,
         "wiki_edit_page",
-        {"path": "S", "edits": [{"kind": "replace_page_content", "text": "new"}]},
+        {"path": "S", "edits": [{"kind": "replace_page_content", "text": _NEW_PAGE}]},
     )
 
     assert message.artifact.is_error is True
@@ -1255,7 +1260,7 @@ def _proposing_text(port: _FakePort, error: Exception, _mp: pytest.MonkeyPatch) 
     return _call(
         port,
         "wiki_edit_page",
-        {"path": "S", "edits": [{"kind": "replace_page_content", "text": "new"}]},
+        {"path": "S", "edits": [{"kind": "replace_page_content", "text": _NEW_PAGE}]},
         turn,
     )
 
@@ -1678,6 +1683,7 @@ def test_search_and_direct_confirmation_guidance() -> None:
 # --- targeted changes (#3767) ------------------------------------------------
 
 _LIST_PAGE = (
+    "---\ntype: topic\n---\n"
     "# AI FIRST\n\n"
     "* AI SHIFT : use cases\n"
     " * Référent : Maxime DARAGON\n"
@@ -1816,7 +1822,7 @@ def test_replace_page_content_still_needs_a_complete_read_this_turn() -> None:
         "wiki_edit_page",
         {
             "path": "AI FIRST",
-            "edits": [{"kind": "replace_page_content", "text": "new"}],
+            "edits": [{"kind": "replace_page_content", "text": _NEW_PAGE}],
         },
     )
 
@@ -1830,7 +1836,7 @@ def test_the_targeted_tool_works_on_a_page_read_only_in_part() -> None:
     the model has not seen, so the page's first segment is enough; the tool
     rebuilds the rest from the same revision itself."""
 
-    long_page = "start\n" + ("x" * PAGE_READ_MAX_CHARS) + "\nend\n"
+    long_page = _TOPIC + "start\n" + ("x" * PAGE_READ_MAX_CHARS) + "\nend\n"
     port = _FakePort(pages=(_page("s1", "S"),), content=long_page)
     turn = _tools(port, "read_write")
     _call(port, "wiki_read_page", {"path": "S"}, turn)
@@ -1934,7 +1940,7 @@ def test_a_whole_page_replacement_reports_how_many_lines_it_changes() -> None:
     """A small model reached for replace_page_content to fill two fields and rewrote a
     section nobody asked about; the count shows the scope of what it sent."""
 
-    port = _FakePort(pages=(_page("s1", "S"),), content="a\nb\nc\n")
+    port = _FakePort(pages=(_page("s1", "S"),), content=_TOPIC + "a\nb\nc\n")
     turn = _tools(port, "read_write")
     _call(port, "wiki_read_page", {"path": "S"}, turn)
     message = _call(
@@ -2077,7 +2083,10 @@ def test_deleting_words_inside_a_sentence_keeps_the_rest_of_it() -> None:
 
 
 def test_an_insert_or_move_reports_where_it_landed() -> None:
-    page = "# A\n\n## Objectifs\n- Priorités\n\n## Livrables\n\nCompte-rendu des ateliers\n"
+    page = (
+        _TOPIC
+        + "# A\n\n## Objectifs\n- Priorités\n\n## Livrables\n\nCompte-rendu des ateliers\n"
+    )
     port = _FakePort(pages=(_page("a", "A"),), content=page)
     message = _call(
         port,
@@ -2119,7 +2128,7 @@ def test_a_heading_anchor_says_it_took_its_section() -> None:
     """Review of #3767: deleting a duplicate title by its line removed the rest
     of the page, and nothing in the result said so."""
 
-    page = "# T\n\nIntro.\n\n# Doublon\n\nTexte.\n\n## Sous-partie\n- a\n"
+    page = _TOPIC + "# T\n\nIntro.\n\n# Doublon\n\nTexte.\n\n## Sous-partie\n- a\n"
     port = _FakePort(pages=(_page("t", "T"),), content=page)
     message = _call(
         port,
@@ -2136,3 +2145,150 @@ def test_a_heading_line_alone_can_be_removed_with_replace() -> None:
     removed = WikiPageEdit(kind="replace_passage", anchor="# Doublon\n\n", text="")
 
     assert apply_page_edits(page, [removed]) == "# T\n\nIntro.\n\nTexte.\n"
+
+
+# Live test (weaver, 2026-12-03): a page created from the Wiki screen has no
+# header, the control plane refuses an agent proposal without a native type,
+# and every targeted edit of such a page failed with a bare 422.
+_UNTYPED = "# Projets\n\n## Orion\n* Statut : En pause\n"
+_ORION_EDIT = [
+    {
+        "kind": "replace_passage",
+        "anchor": "Statut : En pause",
+        "text": "Statut : Reprise en février",
+    }
+]
+
+
+def _edit_untyped(content: str, **extra: Any) -> tuple[_FakePort, Any]:
+    port = _FakePort(pages=(_page("projets", "Projets"),), content=content)
+    message = _call(
+        port, "wiki_edit_page", {"path": "Projets", "edits": _ORION_EDIT, **extra}
+    )
+    return port, message
+
+
+def test_an_untyped_page_asks_for_a_type_before_anything_is_proposed() -> None:
+    port, message = _edit_untyped(_UNTYPED)
+
+    assert message.artifact.is_error is True
+    assert "'Projets' has no page type yet" in message.content
+    assert "page_type" in message.content
+    assert "untyped" in message.content
+    assert port.proposed == []
+
+
+def test_a_given_type_is_added_and_only_the_asked_change_is_made() -> None:
+    port, message = _edit_untyped(_UNTYPED, page_type="Topic")
+
+    assert message.artifact.is_error is False
+    assert "'type: topic' was added to the page header" in message.content
+    assert port.proposed == [
+        (
+            "projets",
+            "---\ntype: topic\n---\n"
+            + _UNTYPED.replace("En pause", "Reprise en février"),
+        )
+    ]
+
+
+def test_a_header_without_type_gets_the_type_and_keeps_its_fields() -> None:
+    page = "---\ndescription: Nos projets\ntags: [suivi]\n---\n" + _UNTYPED
+    port, _ = _edit_untyped(page, page_type="hub")
+
+    assert port.proposed[0][1] == (
+        "---\ntype: hub\ndescription: Nos projets\ntags: [suivi]\n---\n"
+        + _UNTYPED.replace("En pause", "Reprise en février")
+    )
+
+
+def test_an_empty_type_line_is_filled_not_duplicated() -> None:
+    page = "---\r\ntype:\r\ndescription: x\r\n---\r\n" + _UNTYPED
+    port, _ = _edit_untyped(page, page_type="reference")
+
+    assert port.proposed[0][1].startswith(
+        "---\r\ntype: reference\r\ndescription: x\r\n---\r\n"
+    )
+    assert port.proposed[0][1].count("type:") == 1
+
+
+def test_a_crlf_header_gets_a_crlf_type_line() -> None:
+    page = "---\r\ndescription: x\r\n---\r\n" + _UNTYPED
+    port, _ = _edit_untyped(page, page_type="topic")
+
+    assert port.proposed[0][1].startswith("---\r\ntype: topic\r\ndescription: x\r\n")
+
+
+def test_a_typed_page_keeps_its_type_whatever_page_type_says() -> None:
+    page = "---\ntype: decision\n---\n" + _UNTYPED
+    port, message = _edit_untyped(page, page_type="topic")
+
+    assert message.artifact.is_error is False
+    assert "type:" not in message.content
+    assert port.proposed[0][1] == page.replace("En pause", "Reprise en février")
+
+
+def test_an_unknown_page_type_is_refused_with_the_valid_ones() -> None:
+    port, message = _edit_untyped(_UNTYPED, page_type="projet")
+
+    assert message.artifact.is_error is True
+    assert "'projet' is not a page type" in message.content
+    assert "topic, procedure, decision, reference, source, hub, untyped" in (
+        message.content
+    )
+    assert port.proposed == []
+
+
+def test_a_rewrite_of_an_untyped_page_takes_the_given_type() -> None:
+    port = _FakePort(pages=(_page("projets", "Projets"),), content=_UNTYPED)
+    turn = _tools(port, "read_write")
+    _call(port, "wiki_read_page", {"path": "Projets"}, turn)
+    edits = [{"kind": "replace_page_content", "text": "Tout neuf\n"}]
+
+    refused = _call(port, "wiki_edit_page", {"path": "Projets", "edits": edits}, turn)
+    typed = _call(
+        port,
+        "wiki_edit_page",
+        {"path": "Projets", "edits": edits, "page_type": "untyped"},
+        turn,
+    )
+
+    assert refused.artifact.is_error is True
+    assert typed.artifact.is_error is False
+    assert port.proposed == [("projets", "---\ntype: untyped\n---\nTout neuf\n")]
+
+
+def test_a_rewrite_that_drops_the_header_keeps_the_page_type() -> None:
+    page = "---\ntype: procedure\n---\n" + _UNTYPED
+    port = _FakePort(pages=(_page("projets", "Projets"),), content=page)
+    turn = _tools(port, "read_write")
+    _call(port, "wiki_read_page", {"path": "Projets"}, turn)
+    message = _call(
+        port,
+        "wiki_edit_page",
+        {
+            "path": "Projets",
+            "edits": [{"kind": "replace_page_content", "text": "Tout neuf\n"}],
+        },
+        turn,
+    )
+
+    assert "'type: procedure' was kept in the page header" in message.content
+    assert port.proposed == [("projets", "---\ntype: procedure\n---\nTout neuf\n")]
+
+
+def test_edits_that_change_nothing_are_still_refused_on_an_untyped_page() -> None:
+    port, message = _edit_untyped(
+        _UNTYPED,
+        page_type="topic",
+        edits=[
+            {
+                "kind": "replace_passage",
+                "anchor": "En pause",
+                "text": "En pause",
+            }
+        ],
+    )
+
+    assert "leave the page as it is" in message.content
+    assert port.proposed == []
