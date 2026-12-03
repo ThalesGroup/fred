@@ -5783,3 +5783,35 @@ closes the offer on skip. It merges any submitted `completed_tours` into the
 same preference row in that transaction, keeping the highest version per tour.
 A non-empty `completed_tours` preferences patch also merges by highest version
 to retain completions across tabs. An empty map or null resets progress.
+
+## 77. Contract Notes - managed conversation fork preparation (2026-12-02)
+
+For an owned, available managed conversation, `GET .../sessions/{id}/fork-anchors`
+returns eligible completed exchange IDs. `POST .../sessions/{id}/fork` accepts
+one exchange and a client-generated UUID creation key. It returns the same
+target for repeated requests with the same scope and key. The server reserves
+the target ID and copies the source title at creation.
+
+The owned session list and details expose `fork_status` as `preparing`,
+`ready`, or `failed`. Details also report source availability and expose the
+source ID only while it can be opened by the caller. A preparing or failed
+target cannot execute. Ready details contain the terminal copied rank and
+applicable composer settings. Explicit document selections are omitted
+because they can refer to files that stayed with the source.
+
+The reservation also records a pending workflow delivery. The Control Plane
+worker uses the due-fork index to submit it to a dedicated Temporal task queue
+with an idempotent workflow ID. Temporal retries the Runtime copy up to three
+times. The queue is the configured lifecycle task queue with `-forks` appended
+and has two concurrent activity slots per worker replica. Temporal receives
+the target ID and retry generation, with copy settings stored in PostgreSQL.
+This feature requires the Temporal scheduler and Control Plane workload
+credentials. Deployments without them offer no fork anchors.
+
+A reservation expires after five minutes, including when all workers are
+unavailable. The owner can retry a retryable failed target using
+`POST .../sessions/{id}/fork/retry`. A manual retry advances its generation so
+the previous workflow cannot publish readiness or overwrite the error.
+Deleting a fork closes its Runtime write fence before erasing the copied
+state. Runtime copy receipts support recovery after a commit with a lost
+response, including when the source has since been erased.

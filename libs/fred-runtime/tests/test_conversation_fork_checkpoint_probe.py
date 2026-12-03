@@ -658,6 +658,11 @@ async def test_internal_fork_copy_requires_an_authorized_service(
         operator_permission = False
         assert (await client.post(path, json=body)).status_code == 403
         operator_permission = True
+        anchors = "/agents/internal/conversation-fork-anchors"
+        assert (await client.post(anchors, json=body)).json() == ["completed"]
+        assert (
+            await client.post(anchors, json=body | {"exchange_id": "legacy"})
+        ).json() == []
         assert (
             await client.post(path, json=body | {"owner_user_id": "other"})
         ).status_code == 409

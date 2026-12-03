@@ -91,6 +91,7 @@ from control_plane_backend.product.schemas import (
     BulkDeleteSessionsResponse,
     ContextPromptSummary,
     CreateAgentInstanceRequest,
+    CreateConversationForkRequest,
     CreatePromptCategoryRequest,
     CreatePromptRequest,
     CreateSessionAttachmentRequest,
@@ -173,6 +174,11 @@ from control_plane_backend.product.service import (
     update_session_activity,
 )
 from control_plane_backend.product.session_details import get_session
+from control_plane_backend.sessions.fork_preparation import (
+    list_conversation_fork_anchors,
+    reserve_conversation_fork,
+    retry_conversation_fork,
+)
 from control_plane_backend.teams.service import require_team_access
 
 router = APIRouter(tags=["Product"])
@@ -2102,6 +2108,94 @@ async def get_team_session(
             detail=f"Session {session_id!r} not found for team {team_id!r}.",
         )
     return item
+
+
+@router.get(
+    "/teams/{team_id}/sessions/{session_id}/fork-anchors",
+    operation_id="list_conversation_fork_anchors",
+)
+async def get_conversation_fork_anchors(
+    team_id: Annotated[TeamId, Path()],
+    session_id: Annotated[str, Path(min_length=1, max_length=255)],
+    deps: ProductDependencies,
+    user: KeycloakUser = Depends(require_own_credential),
+) -> list[str]:
+    """List eligible completed exchange IDs without exposing checkpoints."""
+    team_id = await require_team_access(
+        user,
+        team_id,
+        deps.team_dependencies,
+        required_permissions=[
+            TeamPermission.CAN_READ_CONVERSATIONS,
+            TeamPermission.CAN_USE_TEAM_AGENTS,
+        ],
+    )
+    return await list_conversation_fork_anchors(
+        deps=deps, user_id=user.uid, team_id=team_id, source_session_id=session_id
+    )
+
+
+@router.post(
+    "/teams/{team_id}/sessions/{session_id}/fork",
+    response_model=SessionListItem,
+    response_model_exclude_none=True,
+    status_code=202,
+    operation_id="create_conversation_fork",
+)
+async def post_conversation_fork(
+    team_id: Annotated[TeamId, Path()],
+    session_id: Annotated[str, Path(min_length=1, max_length=255)],
+    body: CreateConversationForkRequest,
+    deps: ProductDependencies,
+    user: KeycloakUser = Depends(require_own_credential),
+) -> SessionListItem:
+    """Reserve a branch and return immediately while it is being prepared."""
+    team_id = await require_team_access(
+        user,
+        team_id,
+        deps.team_dependencies,
+        required_permissions=[
+            TeamPermission.CAN_READ_CONVERSATIONS,
+            TeamPermission.CAN_USE_TEAM_AGENTS,
+        ],
+    )
+    record = await reserve_conversation_fork(
+        deps=deps,
+        user_id=user.uid,
+        team_id=team_id,
+        source_session_id=session_id,
+        request=body,
+    )
+    return SessionListItem.model_validate(record, from_attributes=True)
+
+
+@router.post(
+    "/teams/{team_id}/sessions/{session_id}/fork/retry",
+    response_model=SessionListItem,
+    response_model_exclude_none=True,
+    status_code=202,
+    operation_id="retry_conversation_fork",
+)
+async def post_retry_conversation_fork(
+    team_id: Annotated[TeamId, Path()],
+    session_id: Annotated[str, Path(min_length=1, max_length=255)],
+    deps: ProductDependencies,
+    user: KeycloakUser = Depends(require_own_credential),
+) -> SessionListItem:
+    """Restart preparation of a failed branch with the same identity."""
+    team_id = await require_team_access(
+        user,
+        team_id,
+        deps.team_dependencies,
+        required_permissions=[
+            TeamPermission.CAN_READ_CONVERSATIONS,
+            TeamPermission.CAN_USE_TEAM_AGENTS,
+        ],
+    )
+    record = await retry_conversation_fork(
+        deps=deps, team_id=team_id, user_id=user.uid, session_id=session_id
+    )
+    return SessionListItem.model_validate(record, from_attributes=True)
 
 
 @router.patch(

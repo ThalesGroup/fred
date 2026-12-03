@@ -161,6 +161,7 @@ from fred_sdk.contracts.execution import (
     ExecutionGrantAction,
     RuntimeExecuteRequest,
     check_session_id,
+    is_managed_fork_session_id,
 )
 from fred_sdk.contracts.models import (
     AgentTuning,
@@ -292,6 +293,7 @@ from fred_runtime.runtime_support.conversation_fork import (
     ConversationForkUnavailable,
     RuntimeForkReceipt,
     copy_managed_runtime_fork,
+    list_runtime_fork_anchors,
 )
 from fred_runtime.runtime_support.hitl_batch import (
     BatchedHumanAnswer,
@@ -1479,15 +1481,22 @@ class _AgentTemplateSummary(BaseModel):
     max_chat_input_chars: int
 
 
-class _ConversationForkCopyRequest(BaseModel):
+class _ConversationForkScope(BaseModel):
     source_session_id: str = Field(min_length=1, max_length=255)
-    target_session_id: str = Field(min_length=1, max_length=255)
-    exchange_id: str = Field(min_length=1, max_length=255)
     owner_user_id: str = Field(min_length=1, max_length=255)
     team_id: str = Field(min_length=1, max_length=255)
     agent_instance_id: str = Field(min_length=1, max_length=255)
     template_id: str = Field(min_length=1, max_length=255)
+
+
+class _ConversationForkCopyRequest(_ConversationForkScope):
+    target_session_id: str = Field(min_length=1, max_length=255)
+    exchange_id: str = Field(min_length=1, max_length=255)
     reconcile_only: bool = False
+
+
+class _ConversationForkAnchorsRequest(_ConversationForkScope):
+    exchange_id: str | None = Field(default=None, min_length=1, max_length=255)
 
 
 class _ReadinessRequestItem(BaseModel):
@@ -2139,6 +2148,10 @@ async def _resolve_agent_instance(
     """
 
     if request.agent_id is not None:
+        if is_managed_fork_session_id(
+            owner_session_id or (request.context or {}).get("session_id")
+        ):
+            raise HTTPException(status_code=409, detail="fork_requires_managed_agent")
         definition = registry.get(request.agent_id)
         # Direct agent_id execution takes no grant, so it is the enforcement point
         # for agent visibility: a non-public agent (AgentDefinition.public=False) is
@@ -7543,26 +7556,66 @@ def _build_agent_router(
             )
         return cp
 
-    @router.post("/internal/conversation-forks", include_in_schema=False)
-    async def copy_conversation_fork(
-        request: _ConversationForkCopyRequest,
+    async def _authorize_conversation_fork(
         caller: KeycloakUser = Depends(require_own_credential_or_service),
-    ) -> RuntimeForkReceipt:
-        """Prepare a target reserved for this owner by the Control Plane."""
+    ) -> None:
         workload = caller.service_account or is_service_agent(caller)
         if not (workload and await _caller_can_manage_platform(caller)):
             raise HTTPException(status_code=403, detail="fork_service_required")
+
+    def _fork_definition(
+        request: _ConversationForkScope,
+    ) -> ReActAgentDefinition | GraphAgentDefinition:
         _refuse_reserved_session_id(request.source_session_id)
-        _refuse_reserved_session_id(request.target_session_id)
         definition = registry.get(request.template_id)
         if definition is None:
             raise HTTPException(status_code=409, detail="fork_agent_unavailable")
+        return definition
+
+    def _fork_checkpointer() -> FredSqlCheckpointer:
         checkpointer = _get_checkpointer()
         if not isinstance(checkpointer, FredSqlCheckpointer):
             raise HTTPException(status_code=503, detail="fork_storage_unavailable")
+        return checkpointer
+
+    @router.post(
+        "/internal/conversation-fork-anchors",
+        include_in_schema=False,
+        dependencies=[Depends(_authorize_conversation_fork)],
+    )
+    async def get_conversation_fork_anchors(
+        request: _ConversationForkAnchorsRequest,
+    ) -> list[str]:
+        definition = _fork_definition(request)
+        try:
+            return await list_runtime_fork_anchors(
+                _fork_checkpointer(),
+                source=request.source_session_id,
+                user_id=request.owner_user_id,
+                team_id=request.team_id,
+                agent_instance_id=request.agent_instance_id,
+                graph=isinstance(definition, GraphAgentDefinition),
+                exchange_id=request.exchange_id,
+            )
+        except (ManagedSessionWriteBusy, SQLPoolTimeout, TimeoutError) as exc:
+            raise HTTPException(
+                status_code=503, detail="fork_anchors_unavailable"
+            ) from exc
+
+    @router.post(
+        "/internal/conversation-forks",
+        include_in_schema=False,
+        dependencies=[Depends(_authorize_conversation_fork)],
+    )
+    async def copy_conversation_fork(
+        request: _ConversationForkCopyRequest,
+    ) -> RuntimeForkReceipt:
+        """Prepare a target reserved for this owner by the Control Plane."""
+        definition = _fork_definition(request)
+        _refuse_reserved_session_id(request.target_session_id)
         try:
             return await copy_managed_runtime_fork(
-                checkpointer,
+                _fork_checkpointer(),
                 source=request.source_session_id,
                 target=request.target_session_id,
                 exchange_id=request.exchange_id,

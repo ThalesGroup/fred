@@ -216,6 +216,23 @@ class ConversationErasureService:
             agent_instance_id=session.agent_instance_id,
             source_runtime_id=session.source_runtime_id,
         )
+        runtime_authorization = authorization
+        if (
+            base_url is not None
+            and session.fork is not None
+            and self._token_provider is None
+        ):
+            try:
+                if deps.get_service_bearer is None:
+                    raise RuntimeError(
+                        "Fork erasure requires the runtime service credential"
+                    )
+                runtime_authorization = await deps.get_service_bearer()
+            except Exception:
+                base_url, resolve_error = (
+                    None,
+                    "Fork erasure service credential is unavailable.",
+                )
         if base_url is None:
             for store in (
                 STORE_CHECKPOINT,
@@ -232,21 +249,22 @@ class ConversationErasureService:
             checkpoint_result = await self._erase_runtime_checkpoint(
                 base_url,
                 session_id,
-                authorization,
+                runtime_authorization,
                 fence_writes=session.trace_erasing
-                or session.trace_retained_after_delete,
+                or session.trace_retained_after_delete
+                or session.fork is not None,
             )
             receipt.stores.append(checkpoint_result)
 
             if checkpoint_result.ok:
                 filesystem_result = await self._erase_runtime_filesystem(
-                    base_url, session_id, authorization
+                    base_url, session_id, runtime_authorization
                 )
                 receipt.stores.append(filesystem_result)
                 if filesystem_result.ok:
                     receipt.stores.append(
                         await self._erase_runtime_history(
-                            base_url, session_id, authorization
+                            base_url, session_id, runtime_authorization
                         )
                     )
                 else:
