@@ -521,7 +521,7 @@ def _stored_formula(formula: str, expand_future_functions: bool = False) -> str:
     return formula[1:] if formula.startswith("=") else formula
 
 
-def build_workbook(prepared: PreparedWorkbook, *, author: str = "") -> bytes:
+def build_workbook(prepared: PreparedWorkbook, *, author: str = "Fred") -> bytes:
     """Return the `.xlsx` bytes of a prepared request."""
 
     buffer = io.BytesIO()
