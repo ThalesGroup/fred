@@ -42,6 +42,7 @@ from .rate_limit_retry import RateLimitRetryMiddleware
 from .tool_call_recovery import ToolCallTextRecoveryMiddleware
 from .tool_observability import ToolObservabilityMiddleware
 from .tracing_kpi import TracingKpiMiddleware
+from .user_identity import UserIdentityMiddleware
 
 
 def build_react_platform_middleware_frame(
@@ -115,6 +116,7 @@ def build_react_platform_middleware_frame(
             enabled=tool_call_text_recovery_enabled, kpi=kpi
         ),
         CurrentDateMiddleware(),
+        UserIdentityMiddleware(binding),
         TracingKpiMiddleware(
             tracer=tracer,
             kpi=kpi,

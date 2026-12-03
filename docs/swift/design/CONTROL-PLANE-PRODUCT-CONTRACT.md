@@ -5635,6 +5635,20 @@ returning the artifact. The exposed HTTP references use the same gated
 
 ### Conversation trace limits and expiry (2026-11-19)
 
+The trace catalog and turn detail use `content_policy_blocked` when the runtime
+has reported a confirmed content stop. The tag takes precedence over the
+technical failure category for the same support reference and can be filtered
+in the catalog.
+
+As of 2026-12-03, the catalog lists optional `content_policy_http_statuses`
+for the blocked outcomes in each conversation. `null` represents a block whose
+status cannot be resolved as 400 or 422. Turn and reported failure details expose
+the corresponding `content_policy_http_status`. HTTP 400 comes from the stored
+transport failure category. For an otherwise grouped 4xx failure, the catalog
+requires complete captured model evidence with 422 as its only other 4xx status.
+Reported failures only use captured HTTP evidence for the same support reference.
+The existing outcome filter still groups confirmed policy blocks together.
+
 Trace operators can update the global activation, conversation sample percentage,
 retention days, and storage cap. Admission reads shared settings and hashes the
 conversation ID, so replicas make the same decision under a given threshold.
@@ -5752,3 +5766,34 @@ assemble or deliver concurrently. Assembly uses batched index reads, at most
 four concurrent Runtime reads per archive, and a 90-second deadline. Delivery
 uses bounded chunks with a 60-second deadline. A disconnected or stalled
 download releases its slot when transmission stops.
+
+## 76. Contract Notes - guided tutorial switch (2026-12-01)
+
+`platform_ui_settings.onboarding_tour_enabled` controls automatic tutorial
+offers. It defaults to false in storage, admin settings and public
+`/frontend/config`. The browser uses the value from its initial config load.
+The profile menu always offers the manual tours.
+
+The standard and invitation terms acceptance requests accept an optional
+`onboarding_enabled` snapshot, which defaults to false. An eligible account
+can enter the starter flow only on its first acceptance and before any prior
+recorded platform visit. For older accounts without terms acceptance, a
+conversation or an acknowledged patch note also establishes prior use.
+Repeat acceptance preserves the existing onboarding state.
+
+`POST /control-plane/v1/users/me/onboarding` records an admitted browser visit
+and resolves the caller's automatic offer for the document's setting. It
+returns a pending `starter` for eligible users. The optional
+`discover_tour_ids` contains newly published, available Discover tours.
+An automatic request records each supplied tour ID at most once per account
+and grants `discover` when an announced tour is still incomplete. An automatic
+request with `tutorial_menu_hint: true` also claims the one-time menu guidance
+for an existing account that did not enter Getting started. It receives
+`tutorial-menu` if no new Discover tour takes precedence. Menu guidance and
+Discover announcements are stored separately from completion progress so
+replay does not restore them. `POST /control-plane/v1/users/me/onboarding/complete`
+atomically closes the pending starter. It grants `discover` on completion and
+closes the offer on skip. It merges any submitted `completed_tours` into the
+same preference row in that transaction, keeping the highest version per tour.
+A non-empty `completed_tours` preferences patch also merges by highest version
+to retain completions across tabs. An empty map or null resets progress.

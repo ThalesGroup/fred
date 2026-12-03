@@ -1300,6 +1300,16 @@ operations:
     path: /control-plane/v1/users/me/preferences
     review_status: approved
     required_permission: authenticated_user # self only
+  - service: control-plane
+    method: POST
+    path: /control-plane/v1/users/me/onboarding
+    review_status: approved
+    required_permission: authenticated_own_credential # self only
+  - service: control-plane
+    method: POST
+    path: /control-plane/v1/users/me/onboarding/complete
+    review_status: approved
+    required_permission: authenticated_own_credential # self only
   # Platform-role management (PLATFORM-ADMIN-DELEGATION-RFC.md, #2405).
   # can_administer_users gates all three; the platform_admin relation is
   # additionally guarded service-side: grant/revoke root-only, root never

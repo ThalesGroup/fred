@@ -27,6 +27,7 @@ import type {
   AssistantDeltaRuntimeEvent,
   AwaitingHumanRuntimeEvent,
   ChatMessage,
+  ContentPolicyExplanationRuntimeEvent,
   FinalRuntimeEvent,
   HumanInputRequest,
   NodeErrorRuntimeEvent,
@@ -60,6 +61,7 @@ import { mergePreparation, parseSseFrames } from "../utils/runtimeStream";
 import { countUnicodeCodePoints } from "../utils/chatInput";
 import { personalTeamId } from "../../components/shared/utils/teamId";
 import { normalizeApiError } from "../errors/normalizeApiError";
+import { isInlineHttpFailure } from "@rework/utils/traceUtils";
 
 function canonicalizeRuntimeTeamId(teamId: string): string {
   return teamId === "personal" ? personalTeamId(KeyCloakService.GetUserId() ?? "") : teamId;
@@ -195,6 +197,7 @@ type AnyRuntimeEvent =
   | ({ kind: "tool_result" } & ToolResultRuntimeEvent)
   | ({ kind: "turn_persisted" } & TurnPersistedEvent)
   | ({ kind: "execution_error" } & RuntimeErrorEvent)
+  | ({ kind: "content_policy_explanation" } & ContentPolicyExplanationRuntimeEvent)
   | ({ kind: "execution_interrupted" } & ExecutionInterruptedRuntimeEvent)
   | ({ kind: "session_title" } & SessionTitleRuntimeEvent);
 
@@ -275,7 +278,7 @@ export type ChatSseCallbacks = {
   onSessionTitle?: (title: string, sessionId: string) => void;
   onHitlUnavailable?: (sessionId: string) => void;
   onAwaitingHuman?: (event: RuntimeAwaitingHumanEvent) => void;
-  onError?: (message: string) => void;
+  onError?: (message: string, inline?: boolean) => void;
   /**
    * Fires the instant this turn actually starts — right before the
    * optimistic user message is created and streaming begins, once
@@ -869,6 +872,22 @@ export function useChatSse(
         case "execution_error": {
           turn.completed = false;
           turn.awaitingInput = false;
+          turn.waitingForContentExplanation = event.content_policy_reason === "thales_data_protection";
+          if (event.content_notice) {
+            writeTurnMessages(
+              turn,
+              readTurnMessages(turn).filter(
+                (message) =>
+                  !(
+                    message.exchange_id === exchangeId &&
+                    message.role === "assistant" &&
+                    message.channel === "final" &&
+                    message.metadata?.extras?.streaming_delta
+                  ),
+              ),
+            );
+            deltaRankRef.current = null;
+          }
           console.error(`[useChatSse] execution_error received — ${event.message ?? "unknown error"}`);
           // Close any thoughts that are still open so they don't blink forever.
           for (const [thoughtId, buf] of thoughts.entries()) {
@@ -904,9 +923,34 @@ export function useChatSse(
             role: "system",
             channel: "error",
             parts: [{ type: "text", text: event.message ?? "Agent execution error" }],
-            metadata: { support_error_ref: event.support_error_ref },
+            metadata: {
+              support_error_ref: event.support_error_ref,
+              trace_failure_category: event.trace_failure_category,
+              content_notice: event.content_notice,
+              content_context: event.content_context,
+              content_policy_reason: event.content_policy_reason,
+            },
           });
-          onError?.(event.message ?? "Agent execution error");
+          if (!event.content_notice) {
+            const inlineHttpError =
+              Boolean(event.support_error_ref) && isInlineHttpFailure(event.trace_failure_category);
+            onError?.(event.message ?? "Agent execution error", inlineHttpError);
+          }
+          break;
+        }
+
+        case "content_policy_explanation": {
+          writeTurnMessages(
+            turn,
+            readTurnMessages(turn).map((message) =>
+              message.exchange_id === exchangeId &&
+              message.channel === "error" &&
+              message.metadata?.support_error_ref === event.support_error_ref &&
+              message.metadata.content_policy_reason === "thales_data_protection"
+                ? { ...message, metadata: { ...message.metadata, content_policy_explanation: event.explanation } }
+                : message,
+            ),
+          );
           break;
         }
 
@@ -954,7 +998,7 @@ export function useChatSse(
       const url = runtimeExecuteStreamPath(executeStreamUrl);
       const { signal } = turn.controller;
       console.debug(`[useChatSse] streamToMessages — resolved URL="${url}" signal.aborted=${signal.aborted}`);
-      const response = await fetch(url, {
+      const response = await fetch(`${url}?content_context=1&content_explanation=1`, {
         method: "POST",
         redirect: "error",
         headers: {
@@ -1715,6 +1759,7 @@ export function useChatSse(
       let requestStarted = false;
       const currentTurn = liveTurnRef.current;
       const turn = currentTurn?.sessionId === sessionId ? currentTurn : null;
+      if (turn?.waitingForContentExplanation) return "rejected";
       const read = () => (turn ? readTurnMessages(turn) : messagesRef.current);
       const write = (next: ChatMessage[]) => (turn ? writeTurnMessages(turn, next) : setAll(next));
       const unresolvedEarlier = () =>
@@ -1886,6 +1931,7 @@ export function useChatSse(
   return {
     messages,
     waitResponse,
+    waitingForContentExplanation: waitResponse && Boolean(liveTurnRef.current?.waitingForContentExplanation),
     chatControls,
     maxChatInputChars,
     prepareChatControls,

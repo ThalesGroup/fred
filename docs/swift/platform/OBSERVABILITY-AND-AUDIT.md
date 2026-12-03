@@ -656,8 +656,12 @@ result count. It stores neither snippets nor downloaded page bodies. Ordinary
 logs, Prometheus labels and security audit remain content-free. Platform operators
 (`CAN_MANAGE_PLATFORM`) can read unexpired records; user administrators
 (`CAN_ADMINISTER_USERS`) can erase them. The default retention is 30 days,
-configurable from 1 to 365; reads exclude expired rows and a periodic worker
-physically purges them even after feature disablement.
+configurable from 1 to 365 (also from Admin > Features; a new value applies to
+records written afterwards); reads exclude expired rows and a periodic worker
+physically purges them even after feature disablement. Per-user quotas count these
+records, so a monthly quota requires a retention of at least 31 days. A change of
+the web research settings is audited (`web_research.settings.updated`, with the
+names of the overridden fields only).
 
 Deleting or suspending an account does not erase this activity: it stays a
 security trace until expiry, like conversation history. Erasure is an explicit

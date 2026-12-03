@@ -13,7 +13,7 @@
 # limitations under the License.
 
 """
-Dedicated, closed-cardinality timer for Runtime auth and history stages.
+Dedicated, closed-cardinality timer for Runtime stages.
 
 Why this is a separate mechanism from kpi_phase_metric.phase_timer:
 - `app.phase_latency_ms{phase=...}` is shared by Graph, checkpoint SQL, and
@@ -44,6 +44,7 @@ RuntimeStage = Literal[
     "history_terminal",
     "history_steering_claim",
     "history_steering_renew",
+    "content_policy_explanation",
 ]
 
 

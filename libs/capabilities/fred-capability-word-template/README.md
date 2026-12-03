@@ -92,6 +92,11 @@ Mounted under `/capabilities/word_template`, all under
 | `GET` | `/content` | "Rédaction" view |
 | `POST` | `/edits`, `/undo` | Collaborator edit, undo the last edit |
 
+The `/content`, `/edits` and `/undo` responses include `download_filename` for
+their document version. The editor uses it to save the DOCX under its Title
+paragraph, first body heading, or `document.docx`, in that order. The download
+sets the author and last modifier on the outgoing copy to the downloader.
+
 ## Tables
 
 `cap_word_template_sessions`, `_batches`, `_analyses`, `_snapshots`,

@@ -39,8 +39,8 @@ class BaseUserStore(ABC):
         user_id: UUID,
         gcu_version: str,
         session: AsyncSession | None = None,
-    ) -> None:
-        """Record terms acceptance using the configured version string."""
+    ) -> bool:
+        """Record acceptance and return whether it was the account's first."""
 
     @abstractmethod
     async def find_user_by_id(

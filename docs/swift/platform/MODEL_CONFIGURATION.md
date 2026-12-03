@@ -162,6 +162,10 @@ Azure APIM chat profile:
         reasoning_effort: none
 ```
 
+Azure APIM uses Chat Completions on the deployment URL by default, including
+when the agent binds tools. Set `use_responses_api: true` only for profiles
+whose APIM product exposes the `/v1/responses` operation.
+
 Ollama chat profile:
 
 ```yaml

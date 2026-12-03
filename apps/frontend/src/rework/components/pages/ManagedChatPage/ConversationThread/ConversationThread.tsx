@@ -21,6 +21,8 @@ import type { RuntimeAwaitingHumanEvent } from "@hooks/useChatSse";
 import { useAssistantCopyInterception } from "@hooks/useAssistantCopyInterception";
 import type { CommandDescriptor } from "../../../../../slices/runtime/runtimeOpenApi";
 import type { ThreadMessage } from "@rework/types/thread";
+import type { SessionAttachment } from "@rework/types/attachments";
+import { isInlineHttpFailure } from "@rework/utils/traceUtils";
 import { HitlPrompt, type HitlQuestionState } from "@shared/molecules/HitlPrompt/HitlPrompt.tsx";
 import { HitlAnswerSummary } from "@shared/molecules/HitlAnswerSummary/HitlAnswerSummary";
 import { UserTurn } from "@shared/organisms/UserTurn/UserTurn";
@@ -29,6 +31,7 @@ import { ChatMessagesArea } from "@shared/organisms/ChatMessagesArea/ChatMessage
 import type { SkillSummary } from "../../../../../slices/controlPlane/controlPlaneOpenApi";
 import { hitlResponseKey } from "../toThreadMessages";
 import { TraceIncidentShare } from "../TraceIncidentShare";
+import { ContentPolicyNotice, TechnicalFailureNotice } from "./ContentPolicyNotice";
 
 interface ConversationThreadProps {
   readOnly?: boolean;
@@ -38,6 +41,7 @@ interface ConversationThreadProps {
   onEditPendingMessage?: (messageId: string) => void;
   onDeletePendingMessage?: (messageId: string) => void;
   messages: ThreadMessage[];
+  sessionAttachments?: readonly SessionAttachment[];
   pendingHitl: RuntimeAwaitingHumanEvent | null;
   pendingHitlTabs?: RuntimeAwaitingHumanEvent[];
   onSelectHitlTab?: (event: RuntimeAwaitingHumanEvent) => void;
@@ -80,6 +84,7 @@ export const ConversationThread = memo(function ConversationThread({
   onEditPendingMessage,
   onDeletePendingMessage,
   messages,
+  sessionAttachments,
   pendingHitl,
   pendingHitlTabs = [],
   onSelectHitlTab,
@@ -182,15 +187,22 @@ export const ConversationThread = memo(function ConversationThread({
             />
           );
         }
-        const terminalError = msg.traceMessages.find(
-          (message) => message.channel === "error" && message.metadata?.support_error_ref,
-        );
+        let policyError: (typeof msg.traceMessages)[number] | undefined;
+        for (const message of msg.traceMessages) {
+          if (message.channel === "error" && message.metadata?.content_notice) policyError = message;
+        }
+        const terminalError = policyError?.metadata?.support_error_ref
+          ? policyError
+          : msg.traceMessages.find((message) => message.channel === "error" && message.metadata?.support_error_ref);
         const errorRef = terminalError?.metadata?.support_error_ref;
+        const contentNotice = policyError?.metadata?.content_notice;
         return (
           <Fragment key={msg.id}>
             <AssistantTurn
               text={msg.text}
-              traceMessages={msg.traceMessages}
+              traceMessages={
+                policyError ? msg.traceMessages.filter((message) => message !== policyError) : msg.traceMessages
+              }
               hitlAnswerSummariesByCallId={msg.hitlAnswerSummariesByCallId}
               sources={msg.sources}
               uiParts={msg.uiParts}
@@ -199,6 +211,18 @@ export const ConversationThread = memo(function ConversationThread({
               isStreaming={msg.isStreaming}
               pendingToolCallIds={pendingToolCallIds}
             />
+            {contentNotice && policyError && (
+              <ContentPolicyNotice
+                notice={contentNotice}
+                context={policyError.metadata?.content_context}
+                reason={policyError.metadata?.content_policy_reason}
+                explanation={policyError.metadata?.content_policy_explanation}
+                sessionAttachments={sessionAttachments}
+              />
+            )}
+            {!contentNotice && terminalError && isInlineHttpFailure(terminalError.metadata?.trace_failure_category) && (
+              <TechnicalFailureNotice category={terminalError.metadata?.trace_failure_category} />
+            )}
             {traceConsentTeamId && terminalError?.session_id && errorRef && (
               <TraceIncidentShare
                 key={errorRef}

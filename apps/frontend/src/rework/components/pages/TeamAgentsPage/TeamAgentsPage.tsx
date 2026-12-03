@@ -80,6 +80,10 @@ import {
 import { useMediaQuery } from "@core/hooks/useMediaQuery";
 import styles from "./TeamAgentsPage.module.css";
 import type { StagedAssetFile } from "../../../features/capabilities/types.ts";
+import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
+import { isTourRunning, stopTour } from "@rework/features/onboarding/runTour";
+import { CREATE_AGENT_TOUR, RAG_TOUR } from "@rework/features/onboarding/tours";
+import { clearTourRequest } from "@rework/features/onboarding/tutorialStore";
 
 type AgentRequestTuningFieldValues = NonNullable<CreateAgentInstanceRequest["tuning_field_values"]>;
 type AgentRequestCapabilityConfigValues = NonNullable<CreateAgentInstanceRequest["capability_config_values"]>;
@@ -372,6 +376,7 @@ export default function TeamAgentsPage() {
         await createManagedInstance({ teamId, createAgentInstanceRequest: request }).unwrap();
       }
       showSuccess({ summary: t("rework.agentCard.createSuccess", { agent: agentsNicknameSingular }) });
+      if (isTourRunning(RAG_TOUR.id)) setSearch("");
       setIsEnrollOpen(false);
       await refetchInstances();
     } catch (error: unknown) {
@@ -609,7 +614,7 @@ export default function TeamAgentsPage() {
   const proposalAvailability = proposal ? availabilityOf(proposal.instance) : null;
 
   return (
-    <div className={styles.teamAgentContainer}>
+    <div className={styles.teamAgentContainer} data-tour={TOUR_ANCHORS.agentsPage}>
       {team?.description_is_placeholder && canUpdateInfo && <TeamDescriptionReminder team={team} withSettingsLink />}
       {hasAgents && !templatesUnavailable && (
         <PageHeader
@@ -623,6 +628,7 @@ export default function TeamAgentsPage() {
                   size={"small"}
                   icon={{ category: "outlined", type: "add" }}
                   onClick={() => setIsEnrollOpen(true)}
+                  data-tour={TOUR_ANCHORS.agentCreate}
                 >
                   {t("rework.teams.agents.create", { agentsNicknameSingular })}
                 </Button>
@@ -675,7 +681,7 @@ export default function TeamAgentsPage() {
       ) : showNoSearchMatch ? (
         <div className={styles.emptySearch}>{t("rework.teams.agents.emptySearch")}</div>
       ) : (
-        <div className={styles.agentListScroll}>
+        <div className={styles.agentListScroll} data-tour={TOUR_ANCHORS.agentList}>
           <div className={styles.agentList}>
             {searchedInstances.map((instance) => {
               const template = availableTemplates.find((tpl) => tpl.template_id === instance.template_id);
@@ -725,6 +731,11 @@ export default function TeamAgentsPage() {
         teamId={teamId}
         templates={availableTemplates}
         onClose={() => {
+          const cancelledTour = [CREATE_AGENT_TOUR.id, RAG_TOUR.id].find(isTourRunning);
+          if (cancelledTour) {
+            stopTour(cancelledTour);
+            clearTourRequest();
+          }
           setIsEnrollOpen(false);
           setEditingInstance(null);
         }}

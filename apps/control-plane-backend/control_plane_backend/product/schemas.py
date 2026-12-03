@@ -185,6 +185,13 @@ class FrontendConfig(BaseModel):
             "before authentication. Theme ids only, no admin-authored content."
         ),
     )
+    onboarding_tour_enabled: bool = Field(
+        default=False,
+        description=(
+            "Document-start setting for automatic tutorial offers. Eligible first-time "
+            "terms acceptance offers Getting started; other accounts receive Discover once."
+        ),
+    )
 
 
 class AgentTemplateSummary(BaseModel):

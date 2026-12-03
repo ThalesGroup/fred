@@ -569,6 +569,7 @@ async def test_dataset_pointer_hit_excluded_from_sources_but_kept_for_the_model(
     assert "DATASET POINTER" in message.content
     # Only the real content hit is citable as a source.
     assert [hit.uid for hit in message.artifact.sources] == ["d1"]
+    assert message.artifact.blocks[1].document_context_uids == ["d1"]
 
 
 @pytest.mark.asyncio
@@ -597,6 +598,7 @@ async def test_low_relevance_hit_excluded_from_sources_by_default_score_ratio() 
     assert "d1" in message.content and "d2" in message.content
     # Only the strong hit clears the default 0.5 ratio.
     assert [hit.uid for hit in message.artifact.sources] == ["d1"]
+    assert message.artifact.blocks[1].document_context_uids == ["d1", "d2"]
 
 
 @pytest.mark.asyncio

@@ -7,7 +7,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "e4c927d618ab"  # pragma: allowlist secret
-down_revision = "d37ac41af81b"  # pragma: allowlist secret
+down_revision = "2ca6e751bfd3"  # pragma: allowlist secret
 branch_labels = None
 depends_on = None
 

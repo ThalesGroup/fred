@@ -146,10 +146,17 @@ def test_azure_apim_discovery_uses_oauth_and_routable_provider(monkeypatch) -> N
     assert profile.model.settings["temperature"] is None
     assert "client-secret" not in str(profile.model.settings)
     assert "subscription-secret" not in str(profile.model.settings)
+    from fred_core.model import azure_chat
     from fred_core.model import factory as model_factory
 
-    monkeypatch.setattr(model_factory, "AzureChatOpenAI", lambda **kwargs: kwargs)
-    model = cast(dict[str, Any], model_factory.get_model(profile.model))
+    model: dict[str, Any] = {}
+
+    def build_model(**kwargs: Any) -> SimpleNamespace:
+        model.update(kwargs)
+        return SimpleNamespace(metadata=None)
+
+    monkeypatch.setattr(azure_chat, "FredAzureChatOpenAI", build_model)
+    model_factory.get_model(profile.model)
     assert (
         model["openai_api_base"]
         == "https://api.example/ai-models/openai/deployments/gpt-chat"

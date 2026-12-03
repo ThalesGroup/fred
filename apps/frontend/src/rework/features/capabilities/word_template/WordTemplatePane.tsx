@@ -32,6 +32,7 @@ import type { CapabilitySidePanelProps } from "../types";
 import { useOpenSessionId } from "../useOpenSessionId";
 import { usePdfWorker } from "../ppt_filler/usePdfWorker";
 import { CAPABILITY_ID } from "./api/wordTemplateCapabilityApi";
+import { wordTemplateCapabilityApi } from "./api/wordTemplateCapabilityOpenApi";
 import { downloadSessionDocx, wordTemplateErrorKind } from "./sessionDocument";
 import { clearImagePreviewCache, resolveImagePreview, WordTemplateImagesContext } from "./sessionImages";
 import { useWordTemplatePreview } from "./useWordTemplatePreview";
@@ -39,7 +40,6 @@ import { WordTemplateEditor } from "./WordTemplateEditor";
 import styles from "./WordTemplatePane.module.css";
 
 const PDF_SCALE = 0.95;
-const DOCX_FILE_NAME = "document.docx";
 
 type PaneTab = "write" | "preview";
 
@@ -49,6 +49,14 @@ export function WordTemplatePane({ onClose }: CapabilitySidePanelProps) {
   const sessionId = useOpenSessionId();
   const baseUrl = useSelector((state: { capabilityRouting: CapabilityRoutingState }) =>
     selectCapabilityBaseUrl(state, CAPABILITY_ID),
+  );
+  const { downloadFilename } = wordTemplateCapabilityApi.endpoints.getWordTemplateContent.useQueryState(
+    { sessionId },
+    {
+      selectFromResult: ({ currentData }) => ({
+        downloadFilename: currentData?.download_filename ?? "document.docx",
+      }),
+    },
   );
   const { objectUrl, isLoading, error, version, refresh } = useWordTemplatePreview(baseUrl, sessionId);
   // `img:` references in the editor need an authenticated fetch.
@@ -89,7 +97,7 @@ export function WordTemplatePane({ onClose }: CapabilitySidePanelProps) {
     if (!baseUrl || !sessionId) return;
     setIsDownloading(true);
     try {
-      await downloadSessionDocx(baseUrl, sessionId, DOCX_FILE_NAME);
+      await downloadSessionDocx(baseUrl, sessionId, downloadFilename);
     } catch (err) {
       const e = err as Error & { status?: number; detail?: string };
       showError({

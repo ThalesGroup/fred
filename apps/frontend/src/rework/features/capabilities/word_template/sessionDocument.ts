@@ -20,6 +20,7 @@
 // The JSON route (`getWordTemplateSession`) goes through the generated hook.
 
 import { KeyCloakService } from "../../../../security/KeycloakService";
+import { downloadFile } from "../../../../utils/downloadUtils";
 import type { WordTemplateSessionResponse } from "./api/wordTemplateCapabilityOpenApi";
 
 /** A failed binary fetch: HTTP status + the backend's FastAPI `detail`. */
@@ -84,18 +85,8 @@ export async function fetchSessionBinary(params: {
   return res.blob();
 }
 
-/** Download the session's .docx (client-side blob save). */
+/** Download the session's .docx under the name from the editor's content view. */
 export async function downloadSessionDocx(baseUrl: string, sessionId: string, fileName: string): Promise<void> {
   const blob = await fetchSessionBinary({ baseUrl, sessionId, file: "document.docx" });
-  const objectUrl = URL.createObjectURL(blob);
-  try {
-    const link = document.createElement("a");
-    link.href = objectUrl;
-    link.download = fileName;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-  } finally {
-    URL.revokeObjectURL(objectUrl);
-  }
+  downloadFile(blob, fileName);
 }

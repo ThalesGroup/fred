@@ -72,6 +72,27 @@ async def test_store_round_trips_and_overwrites_the_single_row(
         [],
         "b",
     )
+    assert stored.onboarding_tour_enabled is False
+    await store.set(
+        default_theme=None,
+        hidden_themes=[],
+        updated_by="c",
+        onboarding_tour_enabled=True,
+    )
+    assert (await store.get()).onboarding_tour_enabled is True  # type: ignore[union-attr]
+    legacy_save = await store.set(
+        default_theme="cobalt", hidden_themes=[], updated_by="d"
+    )
+    assert legacy_save.onboarding_tour_enabled is True
+    switch_only = await store.set(
+        default_theme=None,
+        hidden_themes=[],
+        updated_by="e",
+        onboarding_tour_enabled=False,
+        update_themes=False,
+    )
+    assert switch_only.default_theme == "cobalt"
+    assert switch_only.onboarding_tour_enabled is False
     assert second.updated_at is not None
 
 
@@ -128,11 +149,20 @@ class _MemoryStore:
     async def get(self):
         return None
 
-    async def set(self, *, default_theme, hidden_themes, updated_by):
+    async def set(
+        self,
+        *,
+        default_theme,
+        hidden_themes,
+        updated_by,
+        onboarding_tour_enabled,
+        update_themes,
+    ):
         self.writes += 1
         return SimpleNamespace(
             default_theme=default_theme,
             hidden_themes=hidden_themes,
+            onboarding_tour_enabled=onboarding_tour_enabled or False,
             updated_by=updated_by,
             updated_at=None,
         )
@@ -176,6 +206,7 @@ async def test_platform_admin_reads_defaults_then_writes() -> None:
         [],
         None,
     )
+    assert unset.onboarding_tour_enabled is False
 
     saved = await set_platform_ui_settings(
         user=_user(),
@@ -189,6 +220,7 @@ async def test_platform_admin_reads_defaults_then_writes() -> None:
         ["pebble"],
         "u",
     )
+    assert saved.onboarding_tour_enabled is False
 
 
 async def _frontend_config(tmp_path: Path, saved: dict | None) -> dict:
@@ -236,6 +268,18 @@ async def test_public_config_exposes_saved_ui_themes_without_auth(
         "default_theme": "cobalt",
         "hidden_themes": ["pebble"],
     }
+
+
+@pytest.mark.asyncio
+async def test_public_config_reports_the_guided_tour_switch(tmp_path: Path) -> None:
+    never_saved = await _frontend_config(tmp_path, None)
+    assert never_saved["onboarding_tour_enabled"] is False
+    (tmp_path / "ui.sqlite3").unlink()
+    payload = await _frontend_config(
+        tmp_path,
+        {"default_theme": None, "hidden_themes": [], "onboarding_tour_enabled": True},
+    )
+    assert payload["onboarding_tour_enabled"] is True
 
 
 @pytest.mark.asyncio

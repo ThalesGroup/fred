@@ -24,6 +24,7 @@ import Icon from "@shared/atoms/Icon/Icon.tsx";
 import type { Action } from "@shared/molecules/ActionBar/ActionBar";
 import type { SkillSummary } from "../../../../../slices/controlPlane/controlPlaneOpenApi";
 import styles from "./UserTurn.module.css";
+import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
 
 interface UserTurnProps {
   text: string;
@@ -125,7 +126,7 @@ export const UserTurn = memo(function UserTurn({
   );
 
   return (
-    <div className={styles.turn} data-turn-id={turnId}>
+    <div className={styles.turn} data-turn-id={turnId} data-tour={turnId ? TOUR_ANCHORS.chatUserMessage : undefined}>
       {/* Beside the bubble (user turns are right-aligned), revealed on hover. */}
       <ActionBar actions={actions} className={styles.actions} />
       <UserMessage

@@ -42,6 +42,7 @@ const rail = vi.hoisted(() => ({ launchers: [] as CapturedLauncher[], footerLaun
 const attachmentDrawer = vi.hoisted(() => ({ attachments: [] as { attachmentId: string }[] }));
 // The personal team's id: a chat in it counts as administered by its owner.
 const bootstrap = vi.hoisted(() => ({ activeTeamId: "team-1" }));
+const tour = vi.hoisted(() => ({ active: false }));
 // The composer's recall handler, captured so a test can press an arrow on it.
 const composerKeys = vi.hoisted(() => ({
   recall: undefined as undefined | ((event: unknown) => boolean),
@@ -64,6 +65,11 @@ const showError = vi.hoisted(() => vi.fn());
 vi.mock("react-router-dom", () => ({ useParams: () => ({ teamId: "team-1", agentInstanceId: "agent-1" }) }));
 // The home question hook has its own test; here the router is reduced to useParams.
 vi.mock("./useInitialPrompt", () => ({ useInitialPrompt: () => undefined }));
+vi.mock("@rework/features/onboarding/runTour", () => ({
+  isTourDemoPrompt: () => false,
+  useTourBlocksSend: () => tour.active,
+  useTourLayoutRefresh: () => undefined,
+}));
 // A fresh object per read, like a real selector over changing store state: the
 // page's effect compares the snapshot by reference, so a mutated singleton
 // would never look like a new request.
@@ -269,7 +275,6 @@ vi.mock("../../../core/hooks/useUploadWarningAcknowledgement", () => ({
   useUploadWarningAcknowledgement: () => ({ requiresAcknowledgement: false, acknowledge: () => undefined }),
 }));
 
-vi.mock("@shared/molecules/SessionTitleEditor/SessionTitleEditor", () => ({ SessionTitleEditor: () => null }));
 vi.mock("@shared/molecules/AgentTodoPanel/AgentTodoPanel", () => ({
   AgentTodoPanel: ({ sessionId, todos }: { sessionId: string; todos: { content: string }[] }) => (
     <div data-testid="agent-todo-panel" data-session-id={sessionId}>
@@ -444,8 +449,10 @@ const baseChatValue = (messages: Record<string, unknown>[]) => {
 
 describe("ManagedChatPage queued message editing", () => {
   it("keeps Save available while the agent is running", () => {
+    const handleSend = vi.fn();
     chatValue = {
       ...baseChatValue([]),
+      handleSend,
       input: "revised",
       pendingEdit: { sessionId: "session-1", messageId: "m1", originalDraft: "draft", text: "revised" },
       cancelPendingEdit: () => undefined,
@@ -457,6 +464,18 @@ describe("ManagedChatPage queued message editing", () => {
     expect(html).toContain('data-interrupt-enabled="false"');
     expect(html).toContain('data-send-label="chatbot.steering.saveEdit"');
     expect(html).toContain('data-description="chatbot.steering.editPlaceholder"');
+    composerKeys.send?.();
+    expect(handleSend).toHaveBeenCalledOnce();
+
+    tour.active = true;
+    try {
+      const touringHtml = renderToStaticMarkup(<ManagedChatPage />);
+      expect(touringHtml).toContain('data-send-disabled="true"');
+      composerKeys.send?.();
+      expect(handleSend).toHaveBeenCalledOnce();
+    } finally {
+      tour.active = false;
+    }
   });
 });
 
@@ -470,6 +489,69 @@ describe("ManagedChatPage conversation files", () => {
     expect(rail.launchers.find((launcher) => launcher.key === "attachments")?.badgeCount).toBe(1);
     expect(attachmentDrawer.attachments).toEqual([draft]);
   });
+});
+
+describe("ManagedChatPage conversation title", () => {
+  it.each([
+    { action: "Enter", draft: "Meeting notes", saved: "Meeting notes" },
+    { action: "Escape", draft: "Discard this edit", saved: null },
+    { action: "blur", draft: "Meeting notes", saved: "Meeting notes" },
+    { action: "Enter", draft: "   ", saved: null },
+    { action: "blur", title: "Project\nnotes", draft: null, saved: null },
+    { action: "blur", updatedTitle: "Generated notes", draft: null, saved: null },
+    { action: "Enter", updatedTitle: "Generated notes", draft: "My notes", saved: "My notes" },
+  ])(
+    "edits the highlighted title in place on $action with draft '$draft'",
+    ({ action, title, updatedTitle, draft, saved }) => {
+      const commitTitle = vi.fn();
+      chatValue = { ...baseChatValue([]), sessionTitle: title ?? "Project notes", commitTitle };
+      const container = document.createElement("div");
+      document.body.appendChild(container);
+      const root = createRoot(container);
+
+      try {
+        act(() => root.render(<ManagedChatPage />));
+        const title = container.querySelector<HTMLButtonElement>('button[data-tour="chat-title"]')!;
+        expect(title.textContent).toBe("Project notes");
+
+        act(() => title.click());
+        const input = container.querySelector<HTMLInputElement>('input[data-tour="chat-title-editor"]')!;
+        expect(input.value).toBe("Project notes");
+        expect(document.activeElement).toBe(input);
+        expect(input.selectionStart).toBe(0);
+
+        const newConversation = container.querySelector<HTMLButtonElement>(
+          'button[data-tour="chat-new-conversation"]',
+        )!;
+        if (draft !== null) {
+          act(() => {
+            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, draft);
+            input.dispatchEvent(new Event("input", { bubbles: true }));
+          });
+        }
+        if (updatedTitle) {
+          chatValue = { ...chatValue, sessionTitle: updatedTitle };
+          act(() => root.render(<ManagedChatPage />));
+          expect(input.value).toBe(draft ?? updatedTitle);
+        }
+        act(() => {
+          if (action === "blur") newConversation.focus();
+          else input.dispatchEvent(new KeyboardEvent("keydown", { key: action, bubbles: true, cancelable: true }));
+        });
+
+        expect(commitTitle.mock.calls).toEqual(saved === null ? [] : [[saved]]);
+        expect(container.querySelector('[data-tour="chat-title-editor"]')).toBeNull();
+        const restoredTitle = container.querySelector<HTMLButtonElement>('button[data-tour="chat-title"]')!;
+        expect(document.activeElement).toBe(action === "blur" ? newConversation : restoredTitle);
+        expect(restoredTitle.hasAttribute("data-title-saved")).toBe(action === "Enter");
+        act(() => newConversation.focus());
+        expect(restoredTitle.hasAttribute("data-title-saved")).toBe(false);
+      } finally {
+        act(() => root.unmount());
+        container.remove();
+      }
+    },
+  );
 });
 
 describe("ManagedChatPage agent todo panel", () => {
@@ -1714,6 +1796,32 @@ describe("ManagedChatPage file drop", () => {
       drop(container.firstElementChild!);
       expect(handleAddAttachments).toHaveBeenCalledTimes(1);
     } finally {
+      act(() => root.unmount());
+      container.remove();
+    }
+  });
+});
+
+describe("ManagedChatPage during a guided tour", () => {
+  it("holds sending back until the tour is over", () => {
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      for (const active of [true, false]) {
+        tour.active = active;
+        const handleSend = vi.fn();
+        chatValue = { ...baseChatValue([]), input: "Hello", handleSend };
+        act(() => root.render(<ManagedChatPage />));
+
+        expect(container.querySelector('[data-testid="composer"]')?.getAttribute("data-send-disabled")).toBe(
+          String(active),
+        );
+        act(() => composerKeys.send?.());
+        expect(handleSend).toHaveBeenCalledTimes(active ? 0 : 1);
+      }
+    } finally {
+      tour.active = false;
       act(() => root.unmount());
       container.remove();
     }

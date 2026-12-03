@@ -14,6 +14,7 @@
 
 import { useTranslation } from "react-i18next";
 import type { LinkPart } from "../../../../../slices/runtime/runtimeOpenApi";
+import { FaviconIcon } from "@shared/atoms/FaviconIcon/FaviconIcon";
 import Icon from "@shared/atoms/Icon/Icon";
 import { hostOf, safeHttpUrl } from "@rework/utils/externalUrl";
 import styles from "./ArtifactLinks.module.css";
@@ -22,7 +23,13 @@ import styles from "./ArtifactLinks.module.css";
  * A public source cited by the answer. Unlike ArtifactLinkChip it is a plain
  * anchor: the target is a third-party site, so no Fred token may reach it.
  */
-export function CitationLinkChip({ link }: { link: LinkPart }) {
+export function CitationLinkChip({
+  link,
+  showDomain = false,
+}: {
+  link: Pick<LinkPart, "href" | "title">;
+  showDomain?: boolean;
+}) {
   const { t } = useTranslation();
   const href = link.href ? safeHttpUrl(link.href) : null;
   if (!href) return null;
@@ -31,17 +38,26 @@ export function CitationLinkChip({ link }: { link: LinkPart }) {
   const name = link.title || host;
   return (
     <a
-      className={styles.chip}
+      className={showDomain ? styles.citationRow : styles.chip}
       href={href}
       target="_blank"
       rel="noopener noreferrer"
       title={`${name} — ${host}`}
       aria-label={t("chatbot.artifactLinks.citationAria", { name, host })}
     >
-      <span className={styles.icon} aria-hidden>
-        <Icon category="outlined" type="travel_explore" />
+      {showDomain ? (
+        <span className={styles.citationFavicon} aria-hidden>
+          <FaviconIcon key={href} pageUrl={href} size={14} loading="lazy" />
+        </span>
+      ) : (
+        <span className={styles.icon} aria-hidden>
+          <Icon category="outlined" type="travel_explore" />
+        </span>
+      )}
+      <span className={styles.citationText}>
+        <span className={styles.name}>{name}</span>
+        {showDomain && name !== host && <span className={styles.citationDomain}>{host}</span>}
       </span>
-      <span className={styles.name}>{name}</span>
     </a>
   );
 }

@@ -77,8 +77,10 @@ from fred_runtime.runtime_context import (
     set_runtime_context,
 )
 from fred_runtime.runtime_support.authority import AuthorityLostError
+from fred_runtime.runtime_support.content_policy import ContentPolicyError
 from fred_runtime.runtime_support.run_scope import RunScope
 from fred_runtime.runtime_support.tool_execution import ToolExecution
+from fred_sdk.authoring.api import ToolContentPolicyBlocked
 from fred_sdk.contracts.capability import ToolCarrierMiddleware
 from fred_sdk.contracts.context import (
     BoundRuntimeContext,
@@ -248,6 +250,24 @@ async def test_awrap_tool_call_success_leaves_default_ok_status() -> None:
     assert isinstance(result, ToolMessage)
     assert result.content == "ok"
     assert _latency_event(store).dims["status"] == "ok"
+
+
+@pytest.mark.asyncio
+async def test_explicit_tool_block_keeps_only_bounded_document_references() -> None:
+    middleware = ToolObservabilityMiddleware(kpi=None, binding=_binding())
+    request = _request(name="read_document", tool_obj=None)
+
+    async def handler(req: ToolCallRequest) -> ToolMessage:
+        raise ToolContentPolicyBlocked(
+            blocked_document_uids=("doc-a", "doc-a", "invalid/url", "doc-b")
+        )
+
+    with pytest.raises(ContentPolicyError) as caught:
+        await middleware.awrap_tool_call(request, handler)
+    assert caught.value.notice.origin == "tool"
+    assert caught.value.context is not None
+    assert caught.value.context.tool_name == "read_document"
+    assert caught.value.context.related_document_uids == ("doc-a", "doc-b")
 
 
 @pytest.mark.asyncio

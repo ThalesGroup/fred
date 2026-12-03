@@ -61,6 +61,92 @@ Spacing and font tokens (`--spacing-*`, `--font-*`, `--radius-*`) are safe to us
 
 ## Components
 
+### Guided tutorial (`features/onboarding`) - `Functional`
+
+driver.js tours dressed with theme tokens. The admin Interface switch controls
+automatic offers and defaults to off. Each browser page reads it at startup,
+so changing it affects users when they open or reload the page. After the
+startup patch notes, a new user who first accepted the terms while the
+switch was on starts **Getting started** (welcome, chat). An interrupted start
+resumes at the first unfinished tour. Completing it offers **Discover**, and
+skipping it ends the automatic welcome. Existing accounts get a one-time guide
+after page load that highlights their profile, then **Discover**. The second
+click opens the guide on the **Discover** tab. The guide has no step counter
+and leaves tour progress unchanged. A newly published tour opens **Discover** once per account at the
+next page load if the tour is available to the user, taking precedence over the
+menu guide. The dialog lists every available Discover tour and keeps the checks
+on completed tours. The profile menu's **Discover** entry always opens the guide
+with both tabs.
+A manually selected tour waits for its page
+and tells the user where to go. The dimmed page ignores clicks. Progress is
+`users_preferences.completed_tours` (id -> version).
+Popover descriptions preserve paragraph breaks from translated text, including
+the numbered comparison in the document tour.
+The advanced chat tour highlights the conversation title and ends when the
+inline field opens with focus.
+
+Adding a tour: (1) a `TourDefinition` in `tours.ts` listed in `NEW_DISCOVER_TOURS`,
+kebab-case id; (2) `data-tour` anchors from `TOUR_ANCHORS` on the page;
+(3) FR/EN texts under `rework.onboarding.<id>`. The preference API supports up
+to 50 tours. Bumping `version` makes a changed tour playable as incomplete and
+keeps its existing announcement history. `tours.test.ts`
+fails on a missing text or an anchor no UI code places. A tour sets its
+`page` anchor (where it can start) and, when it needs a feature, `requiresFeature`
+(a capability id the personal space must offer - `usePersonalSpaceFeatures` reads
+its templates' granted capabilities and its wiki switch). Guided steps: `clickToContinue` / `typeToContinue` move on when the user acts (the
+popover then offers only the close cross); `waitFor` waits for what that action
+opens, `lazy` is skipped at once when absent, and `lookOnly` highlights content
+that can be scrolled while clicks are blocked. A clicked target that disappears, or a
+waited one that never comes, moves the tour on. `when` drops steps from the page the
+tour starts on, `spansPages` keeps a cross-page path alive, `keepFocus` leaves the focus
+in the composer (a typed `/` keeps its menu open, nothing scrolls), `suggestions` adds copyable values (`<step>.suggest.<field>.{label,value}`). `download`
+offers a sample file shipped under `apps/frontend/public/tutorial/` (English only, e.g.
+`aurora-station-discoveries.md`, invented so answers must come from the document,
+for the RAG tour), `textFrom` reuses another tour's texts,
+`continueWhenShown` moves on once the user's action makes an anchor appear, and
+`continueWhenGone` once the user completes and closes it (a form validated). Action
+steps normally hide Next; agent creation sections offer it as an alternative to
+the form tabs. The RAG tour offers templates with document access. The creation
+modal uses the same Team documents check for Next on Capabilities and for
+creating the agent from any tab. On Commitments, Next highlights Create
+and Previous returns to the editable form. Clicking Create directly also
+advances the tour after the form closes. Cancel closes the
+tour without marking it done and is unavailable while saving. Optional sections
+use lazy steps to skip tabs absent from a template; reopening an earlier tab
+brings the tour back to that section.
+The prompt creation tour also offers Next to scroll to and highlight Create,
+and Previous to return to the form. After saving, the tour guides the user to
+open a conversation from any available card in their personal space. The user
+opens the command menu with `/` and selects a prompt. The example appears on
+selection and can also be opened with Next. The menu highlights the newly saved
+prompt alongside the composer. As the prompt preview opens or closes, the
+spotlight follows the composer. The preview remains dismissible on narrow
+screens. The tour requires a command in the creation form so the
+prompt can appear in the menu. Cancelling leaves the tour incomplete.
+
+A user faster than the tour is followed, not fought: a watched target gone for 0.6 s
+(a dialog closed by its own button or Enter, a tab switched) moves on to the first
+explanation already on screen, past at most the action just done; a step waiting for
+an absent target jumps to a later step already on screen, never past the next action.
+
+Steps after a user action resolve their target when reached (the page re-renders)
+and are only counted if present at start. While a tour is on screen
+(`useTourBlocksSend`), the chat holds sending back - no send button, Enter only picks
+in the `/` menu - except when a step with `allowSend` asks the user to send. In
+the proofreading demo, sending requires a selected prompt and text after it.
+In both demos, Next highlights Send and Previous returns to the composer.
+Sending directly advances to the same waiting step. The conversation remains
+highlighted and interactive while it streams, including tool details and citations. The
+waiting card sits beside the messages, or above them when there is no room at
+the sides. The tour resumes on the complete answer (`chat-answer`) after any
+pending confirmation. The agent list stays scrollable while the tour waits
+for the conversation to open, and creating an agent during this tour
+clears the agent filter. In Resources, the folder step keeps the explorer
+scroll areas and search available. The command list stays scrollable while the
+tutorial points out the platform skills. Long popover descriptions and the commitments
+form can also scroll. Copyable suggestions use the same icon button,
+checkmark and clipboard helper as chat, so confirmation leaves their size fixed.
+
 ### Router error page
 
 **Status:** Functional; visually reviewed locally. A routed component or hook
@@ -538,6 +624,19 @@ control" below).
 
 ---
 
+### `ContentPolicyNotice`
+
+Managed chat renders a single inline alert for a blocked request, interrupted
+response, or structured refusal. The alert shows the confirmed origin or the
+inputs that may have contributed to the decision, followed by the reported
+categories. It resolves readable document titles when the alert is visible. A separate
+technical alert handles ordinary turn failures. The composer remains available.
+
+A confirmed Thales data protection rejection adds the received reason to the
+alert. It labels any available document names as context for the blocked model
+call and states that the exact source remains unknown. When the platform chat
+model returns supported guidance, the same alert adds a localized next step.
+
 ### `AgentTodoPanel`
 
 **Location:** `src/rework/components/shared/molecules/AgentTodoPanel/AgentTodoPanel.tsx`
@@ -896,9 +995,11 @@ how `ThoughtTrace` trims the rail when a reasoning row opens or closes the seque
   http(s)-only link with host, snippet, collapsible extracted text and localized per-page
   or tool error codes. Query and URL are the step's user-facing subject, so they are the
   one argument exception to the redacted row. Each successful call also emits
-  `LinkPart(kind="citation")` parts; `CitationLinkChip` renders them under the answer as
-  plain http(s) anchors (no Fred token), while every other link kind stays an
-  authenticated `ArtifactLinkChip` download.
+  `LinkPart(kind="citation")` parts. Under the answer, a collapsed Sources list shows up to
+  five overlapping favicons from distinct domains and a Sources label.
+  For more than five sources, an overflow indicator shows the count beyond five.
+  The list expands to plain http(s) links with page titles, domains and favicons.
+  Other link kinds use authenticated `ArtifactLinkChip` downloads.
 
 - **Curated tool-result views for SQL and RAG (2026-07-22)** — tool call/result entries no
   longer always render the blanket-redacted `{action, status, latency}` JSON (from
@@ -1413,6 +1514,29 @@ settings".
 Write actions (upload, vision, re-run, reset, edits) render only for
 `feature_manager` (platform admins hold it too); the page itself is already
 gated on it.
+
+---
+
+### `WebResearchPlatformPanel` - web research policy (2026-12-01)
+
+**Location:** `src/rework/features/capabilities/web_research/WebResearchPlatformPanel.tsx`,
+hosted by `FeaturesPage/CapabilityPlatformDrawer.tsx`
+
+**Status:** `Functional`
+
+Same `settings` entry and 480px `InlineDrawer` as the other platform panels.
+An intro line says values come from the deployment and that the provider URL,
+key and proxy stay there. Three outlined cards (Search, User quotas, Limits) hold
+one small `TextInput` (number or text) or `Select` per field; each field shows
+"Deployment value: X" and an empty field (or the "Deployment value (X)" option)
+inherits it. Maximum page size is displayed in MB (1,000,000 bytes), while
+the API uses bytes. Quotas: 0 means unlimited. The fixture file field appears only for
+the fixture provider. Footer: text "Use deployment values" (clears the draft)
+and filled primary "Save"; a 422 shows its backend reason in an error toast.
+Without `feature_manager`/`platform_admin` the fields are disabled and the
+footer hidden; a deployment with web research off shows a single hint line.
+The trace drawer shows "Searches left: n / m - Resets on {date}" (local time)
+and the same date after a quota refusal.
 
 ---
 
@@ -3319,6 +3443,7 @@ high-information-density, zero decoration, color used only as a semantic signal 
 **What the component does:**
 
 - A 340px card anchored `bottom-right`, stacking newest-closest-to-corner (`flex-direction: column-reverse`).
+- During a guided tour, error toasts remain readable and dismissible above the page veil.
 - The **only** colored element is a `3px solid border-left` in the severity color. Background and text are always neutral surface tokens.
 - Detail text (the `detail` field) renders in `monospace`, 0.75rem — intentionally log-line aesthetic. Error details read like a console, not a UI message.
 - Animation: 140ms opacity fade + 4px vertical lift on enter; 110ms fade-out on exit. Nothing slides or bounces.
@@ -3812,14 +3937,13 @@ First consumer: the composer's option chips (`ComposerOptionChips`, `features/ca
 **Location:** `src/rework/components/shared/molecules/SessionTitleEditor/SessionTitleEditor.tsx`
 **Status:** `Functional`
 
-Popup title editor — Claude.com pattern. Display mode: `<button>` with `font: inherit` (font size set by parent context) and a pencil icon that appears on hover. Click opens a small anchored popup card (`position: absolute`, `--radius-l`, subtle `box-shadow`, `--surface-container-high` background) containing a "Rename conversation" label, a `TextInput` atom, and Cancel / Save `Button` atoms. Click outside or Escape closes without saving; Enter or Save commits. `aria-expanded` on the trigger; `role="dialog"` on the popup.
-
-**Font size** is controlled by the parent container via CSS inheritance (`font: inherit` on `.display`). In `ManagedChatPage.topBarTitle`, this resolves to `--font-body-medium` (14px) — never `--font-title-*`.
-
-#### Open UX issues
-
-- **Empty state** — if the user clears the title and saves, the trimmed value is empty so `onCommit` is not called and the popup closes silently. Confirm this no-op is the intended UX (alternative: show an error state on the `TextInput`).
-- **Popup overflow** — if the trigger is near the right edge of the viewport, the popup (min-width 280px) may overflow. No repositioning logic exists yet.
+The conversation title uses a text cursor and a subtle background on hover.
+Long titles truncate and keep their full accessible name. Activating the title
+replaces it with a focused single-line field at the same position. The field
+grows with the text up to the available width and opens at the start of the
+title. Enter or leaving the field saves a changed, nonempty title. Escape
+discards the edit. Enter and Escape return focus to the title. Tab navigation
+shows its focus outline.
 
 #### Resolved
 
@@ -6282,6 +6406,10 @@ _(none)_
 The catalog opens with Failed and Shared selected by default. All, Done, and
 Failed share the same selection as the searchable outcome picker next to Consent.
 Table rows, filters, and the inspector use the same labeled badges.
+The catalog and inspector show **Content blocked 400** or **Content blocked 422**
+when the provider status is known. **Content blocked** covers unknown or other
+statuses, and the outcome picker groups all three labels under that category.
+The Conversation traces tutorial explains these labels to trace readers.
 A conversation with a recorded failure keeps its latest failed badge even
 after a successful follow-up.
 The catalog reuses the Analytics team and time controls and fetches filtered

@@ -63,6 +63,9 @@ import {
   type UploadGroup,
 } from "./importConflicts";
 import styles from "./DocumentUploadDrawer.module.css";
+import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
+import { RAG_TOUR } from "@rework/features/onboarding/tours";
+import { cancelRequestedTour } from "@rework/features/onboarding/tutorialStore";
 
 interface DocumentUploadDrawerProps {
   isOpen: boolean;
@@ -285,6 +288,11 @@ export function DocumentUploadDrawer({
     onClose();
   };
 
+  const handleCancel = () => {
+    cancelRequestedTour(RAG_TOUR.id);
+    handleClose();
+  };
+
   const handleSave = async () => {
     if (!files.length || isLoading) return;
     setIsLoading(true);
@@ -444,10 +452,12 @@ export function DocumentUploadDrawer({
   useEffect(() => {
     if (!isOpen || !escapeCloses) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") handleClose();
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      e.preventDefault();
+      handleCancel();
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
     // handleClose only resets local state + calls onClose; a stale closure is harmless.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, escapeCloses]);
@@ -463,6 +473,7 @@ export function DocumentUploadDrawer({
           role="dialog"
           aria-modal="true"
           aria-labelledby="upload-modal-title"
+          data-tour={TOUR_ANCHORS.uploadDrawer}
         >
           <div className={styles.header}>
             <div>
@@ -484,7 +495,7 @@ export function DocumentUploadDrawer({
               size="2xs"
               icon={{ category: "outlined", type: "close" }}
               aria-label={t("common.close")}
-              onClick={handleClose}
+              onClick={handleCancel}
             />
           </div>
           <div className={styles.body}>
@@ -636,7 +647,7 @@ export function DocumentUploadDrawer({
             )}
           </div>
           <div className={styles.actions}>
-            <Button color="on-surface" variant="outlined" size="small" onClick={handleClose}>
+            <Button color="on-surface" variant="outlined" size="small" onClick={handleCancel}>
               {t("documentLibrary.cancel")}
             </Button>
             <Button

@@ -45,6 +45,10 @@ from typing import (
 )
 
 from fred_core.history.history_schema import (
+    ContentNotice,
+    ContentPolicyContext,
+    ContentPolicyExplanation,
+    ContentPolicyReason,
     FinishReason,
     TraceFailureCategory,
     coerce_finish_reason,
@@ -177,6 +181,7 @@ class RuntimeEventKind(str, Enum):
     EXECUTION_ERROR = "execution_error"
     EXECUTION_INTERRUPTED = "execution_interrupted"
     SESSION_TITLE = "session_title"
+    CONTENT_POLICY_EXPLANATION = "content_policy_explanation"
 
 
 InterruptedAction: TypeAlias = Literal["continue", "restart"]
@@ -550,7 +555,8 @@ class RuntimeErrorEvent(RuntimeEventBase):
     SSE client guidance:
     - Treat `execution_error` as a terminal event: no `final` will follow.
     - Display `message` as a technical error detail (not as assistant content).
-    - The stream closes after this event is delivered.
+    - Clients that opt into content policy explanations may receive a
+      follow-up explanation for this error before the stream closes.
     - `support_error_ref` identifies a terminal failure in Fred's support logs
       when available.
     - `reason` is set only when the platform itself ended the run. It is absent
@@ -564,6 +570,19 @@ class RuntimeErrorEvent(RuntimeEventBase):
     reason: RuntimeStopReason | None = None
     support_error_ref: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
     trace_failure_category: TraceFailureCategory | None = None
+    content_notice: ContentNotice | None = None
+    content_context: ContentPolicyContext | None = None
+    content_policy_reason: ContentPolicyReason | None = None
+
+
+class ContentPolicyExplanationRuntimeEvent(RuntimeEventBase):
+    """Optional enrichment of an already delivered content policy notice."""
+
+    kind: Literal[RuntimeEventKind.CONTENT_POLICY_EXPLANATION] = (
+        RuntimeEventKind.CONTENT_POLICY_EXPLANATION
+    )
+    support_error_ref: str = Field(pattern=r"^[0-9a-f]{32}$")
+    explanation: ContentPolicyExplanation
 
 
 RuntimeEvent: TypeAlias = Annotated[
@@ -581,7 +600,8 @@ RuntimeEvent: TypeAlias = Annotated[
     | TurnPersistedEvent
     | RuntimeErrorEvent
     | ExecutionInterruptedRuntimeEvent
-    | SessionTitleRuntimeEvent,
+    | SessionTitleRuntimeEvent
+    | ContentPolicyExplanationRuntimeEvent,
     Field(discriminator="kind"),
 ]
 
@@ -642,6 +662,7 @@ CAPABILITY_TEAM_AUTHORIZER_STATE: Final = "fred_capability_team_authorizer"
 CAPABILITY_PLATFORM_MODEL_STATE: Final = "fred_capability_platform_model"
 CAPABILITY_PREPARATION_READER_STATE: Final = "fred_capability_preparation_reader"
 CAPABILITY_PREPARATION_MANAGER_STATE: Final = "fred_capability_preparation_manager"
+CAPABILITY_WEB_RESEARCH_SETTINGS_STATE: Final = "fred_capability_web_research_settings"
 
 
 class CapabilityTeamAuthorizer(ABC):
@@ -738,6 +759,7 @@ _ROUTE_DEPENDENCIES = (
     "capability_platform_model_optional",
     "capability_preparation_reader",
     "capability_preparation_manager",
+    "capability_web_research_settings",
 )
 
 

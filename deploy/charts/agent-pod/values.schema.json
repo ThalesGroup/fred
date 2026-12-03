@@ -1371,6 +1371,19 @@
               "default": null,
               "title": "Provider Key Env"
             },
+            "provider_url": {
+              "anyOf": [
+                {
+                  "maxLength": 2048,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Provider Url"
+            },
             "fixture_file": {
               "anyOf": [
                 {
@@ -1486,21 +1499,16 @@
               "title": "Activity Retention Days",
               "type": "integer"
             },
-            "max_searches_per_user_per_day": {
-              "anyOf": [
-                {
-                  "maximum": 100000,
-                  "minimum": 1,
-                  "type": "integer"
-                },
-                {
-                  "type": "null"
-                }
+            "quota_period": {
+              "default": "day",
+              "enum": [
+                "day",
+                "month"
               ],
-              "default": null,
-              "title": "Max Searches Per User Per Day"
+              "title": "Quota Period",
+              "type": "string"
             },
-            "max_fetches_per_user_per_day": {
+            "max_searches_per_user": {
               "anyOf": [
                 {
                   "maximum": 100000,
@@ -1512,7 +1520,21 @@
                 }
               ],
               "default": null,
-              "title": "Max Fetches Per User Per Day"
+              "title": "Max Searches Per User"
+            },
+            "max_fetches_per_user": {
+              "anyOf": [
+                {
+                  "maximum": 100000,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Max Fetches Per User"
             },
             "purge_interval_seconds": {
               "default": 60,

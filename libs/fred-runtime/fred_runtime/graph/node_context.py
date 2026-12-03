@@ -43,6 +43,7 @@ from fred_sdk.contracts.context import (
     BoundRuntimeContext,
     ConversationTurn,
     InvocationScope,
+    RuntimeContext,
     ToolContentBlock,
     ToolContentKind,
     ToolInvocationRequest,
@@ -80,7 +81,13 @@ from fred_runtime.app.conversation_trace import (
     is_trace_capture_active,
 )
 from fred_runtime.common.context_aware_tool import ContextAwareTool
+from fred_runtime.runtime_support.content_policy import (
+    check_model_message,
+    normalize_model_error,
+    notice_from_exception,
+)
 from fred_runtime.runtime_support.current_date import current_date_instruction
+from fred_runtime.runtime_support.llm_diagnostics import classify_error
 from fred_runtime.runtime_support.model_metadata import (
     runtime_metadata_from_message,
     sum_token_usage,
@@ -100,12 +107,23 @@ from fred_runtime.runtime_support.trace_payloads import (
     serialize_model_output,
     to_langfuse_usage,
 )
+from fred_runtime.runtime_support.user_identity import user_identity_instruction
 
 logger = logging.getLogger(__name__)
 
 
-def _with_current_date(messages: list[BaseMessage]) -> list[BaseMessage]:
-    instruction = current_date_instruction()
+def _with_turn_context(
+    messages: list[BaseMessage], runtime_context: RuntimeContext | None
+) -> list[BaseMessage]:
+    """Append the current date, and who the user is, to the system prompt."""
+    instruction = "\n\n".join(
+        part
+        for part in (
+            current_date_instruction(),
+            user_identity_instruction(runtime_context),
+        )
+        if part
+    )
     for index in range(len(messages) - 1, -1, -1):
         message = messages[index]
         if isinstance(message, SystemMessage) and isinstance(message.content, str):
@@ -343,7 +361,7 @@ class NodeContext:
     ) -> BaseMessage:
         """Call the bound model, streaming each token to the UI as it arrives."""
         model = self._require_model()
-        effective_messages = _with_current_date(messages)
+        effective_messages = _with_turn_context(messages, self.binding.runtime_context)
         model_name = _resolve_model_name(model)
         call_id = uuid4().hex if is_trace_capture_active() else ""
         with (
@@ -358,12 +376,18 @@ class NodeContext:
                 phase="v2_graph_model",
                 dims={"model_name": model_name},
             ) as obs,
+            normalize_model_error(
+                model, effective_messages, conversation_messages=False
+            ),
         ):
             accumulated: BaseMessage | None = None
             async for chunk in model.astream(
                 effective_messages,
                 config={"callbacks": [snapshot]} if snapshot is not None else None,
             ):
+                check_model_message(
+                    model, chunk, effective_messages, conversation_messages=False
+                )
                 if isinstance(chunk.content, str) and chunk.content:
                     self.emit_assistant_delta(chunk.content)
                 # Adding chunks merges usage, tool calls and response metadata.
@@ -397,7 +421,7 @@ class NodeContext:
     ) -> BaseModel:
         """Call the bound model for validated routing or extraction output."""
         model = self._require_model()
-        effective_messages = _with_current_date(messages)
+        effective_messages = _with_turn_context(messages, self.binding.runtime_context)
         model_name = _resolve_model_name(model)
         # include_raw: the parsed object alone carries no usage metadata, and
         # the call's tokens must still reach the turn total and the span.
@@ -417,6 +441,12 @@ class NodeContext:
                 phase="v2_graph_structured_model",
                 dims=observed,
             ) as obs,
+            normalize_model_error(
+                model,
+                effective_messages,
+                has_other_inputs=True,
+                conversation_messages=False,
+            ),
         ):
             response = cast(
                 dict[str, Any],
@@ -426,6 +456,14 @@ class NodeContext:
                 ),
             )
             raw = response["raw"]
+            if isinstance(raw, BaseMessage):
+                check_model_message(
+                    model,
+                    raw,
+                    effective_messages,
+                    has_other_inputs=True,
+                    conversation_messages=False,
+                )
             name, usage, finish_reason = (
                 runtime_metadata_from_message(raw)
                 if isinstance(raw, BaseMessage)
@@ -915,9 +953,23 @@ def _observe(
         with timer as kpi_dims:
             observation = _Observation(span=span, kpi_dims=kpi_dims)
             yield observation
-    except Exception:
+    except Exception as exc:
         if span is not None:
             span.set_attribute("status", "error")
+        if phase in ("v2_graph_model", "v2_graph_structured_model"):
+            notice = notice_from_exception(exc)
+            if notice is not None:
+                fields = {
+                    "content_policy_code": notice.code,
+                    "content_policy_kind": notice.kind,
+                }
+                http_status = classify_error(exc).get("http_status")
+                if isinstance(http_status, int):
+                    fields["http_status"] = str(http_status)
+                if span is not None:
+                    for key, value in fields.items():
+                        span.set_attribute(key, value)
+                logger.info("event=graph_model_content_policy", extra=fields)
         raise
     else:
         if span is not None:

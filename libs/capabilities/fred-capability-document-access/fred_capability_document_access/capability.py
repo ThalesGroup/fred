@@ -76,6 +76,7 @@ from collections.abc import Sequence
 from fred_core.store.vector_search import (
     DEFAULT_MIN_SOURCE_SCORE_RATIO,
     select_citable_sources,
+    select_content_document_uids,
 )
 from fred_sdk.contracts.capability import (
     AgentCapability,
@@ -715,7 +716,12 @@ class DocumentAccessCapability(
             # from an unrelated document, RAG-DATASET-DISCOVERY-RFC.md §7).
             artifact = ToolInvocationResult(
                 tool_ref=DOCUMENT_ACCESS_TOOL_REF,
-                blocks=(ToolContentBlock(kind=ToolContentKind.JSON, data=content),),
+                blocks=(
+                    ToolContentBlock(kind=ToolContentKind.JSON, data=content),
+                    ToolContentBlock.document_context(
+                        select_content_document_uids(hits)
+                    ),
+                ),
                 sources=select_citable_sources(
                     hits, min_score_ratio=min_source_score_ratio
                 ),

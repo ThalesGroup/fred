@@ -475,7 +475,10 @@ function ConversationTraceInspector({ sessionId }: { sessionId?: string }) {
                       <time dateTime={item.started_at}>{formatLocalTime(startedAt, true)}</time>
                     </div>
                     <div className={styles.turnOutcome}>
-                      <TraceOutcomeBadge outcome={item.failure_category ?? item.outcome} />
+                      <TraceOutcomeBadge
+                        outcome={item.failure_category ?? item.outcome}
+                        contentPolicyHttpStatus={item.content_policy_http_status}
+                      />
                       {evidenceState !== "captured" && (
                         <small role={current && evidenceState === "saving" ? "status" : undefined}>
                           {t(`evidence.${evidenceState}`)}
@@ -712,7 +715,10 @@ function TurnEvidence({
       <header className={styles.evidenceHeader}>
         <h2>{turn.turn_number != null ? t("turnNumber", { number: turn.turn_number }) : t("capturedTurn")}</h2>
         <div className={styles.chips}>
-          <TraceOutcomeBadge outcome={turn.failure_category ?? turn.outcome} />
+          <TraceOutcomeBadge
+            outcome={turn.failure_category ?? turn.outcome}
+            contentPolicyHttpStatus={turn.content_policy_http_status}
+          />
           <Chip label={t(`evidence.${evidenceState}`)} />
           <Chip label={t(`access.${turn.access ?? "masked"}`)} />
         </div>
@@ -746,10 +752,13 @@ function TurnEvidence({
               </TraceFact>
             ),
         )}
-        {turn.reported_failures?.map(({ support_error_ref, failure_category }) => (
+        {turn.reported_failures?.map(({ support_error_ref, failure_category, content_policy_http_status }) => (
           <TraceFact key={support_error_ref} label={t("supportErrorRef")}>
             <TraceIdentifier label={t("supportErrorRef")} value={support_error_ref} />
-            <TraceOutcomeBadge outcome={failure_category ?? "failed"} />
+            <TraceOutcomeBadge
+              outcome={failure_category ?? "failed"}
+              contentPolicyHttpStatus={content_policy_http_status}
+            />
           </TraceFact>
         ))}
         {turn.call_ids.length > 0 && (

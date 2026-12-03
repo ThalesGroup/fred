@@ -420,6 +420,26 @@ const injectedRtkApi = api.injectEndpoints({
         body: queryArg.patchUserPreferences,
       }),
     }),
+    beginOnboardingControlPlaneV1UsersMeOnboardingPost: build.mutation<
+      BeginOnboardingControlPlaneV1UsersMeOnboardingPostApiResponse,
+      BeginOnboardingControlPlaneV1UsersMeOnboardingPostApiArg
+    >({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/users/me/onboarding`,
+        method: "POST",
+        body: queryArg.onboardingRequest,
+      }),
+    }),
+    completeOnboardingControlPlaneV1UsersMeOnboardingCompletePost: build.mutation<
+      CompleteOnboardingControlPlaneV1UsersMeOnboardingCompletePostApiResponse,
+      CompleteOnboardingControlPlaneV1UsersMeOnboardingCompletePostApiArg
+    >({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/users/me/onboarding/complete`,
+        method: "POST",
+        body: queryArg.completeOnboardingRequest,
+      }),
+    }),
     getUserDetailsControlPlaneV1UserGet: build.query<
       GetUserDetailsControlPlaneV1UserGetApiResponse,
       GetUserDetailsControlPlaneV1UserGetApiArg
@@ -430,7 +450,7 @@ const injectedRtkApi = api.injectEndpoints({
       ValidateGcuControlPlaneV1GcuPostApiResponse,
       ValidateGcuControlPlaneV1GcuPostApiArg
     >({
-      query: () => ({ url: `/control-plane/v1/gcu`, method: "POST" }),
+      query: (queryArg) => ({ url: `/control-plane/v1/gcu`, method: "POST", body: queryArg.body }),
     }),
     listTeamsControlPlaneV1TeamsGet: build.query<
       ListTeamsControlPlaneV1TeamsGetApiResponse,
@@ -1833,11 +1853,13 @@ const injectedRtkApi = api.injectEndpoints({
         params: {
           failed_only: queryArg.failedOnly,
           outcomes: queryArg.outcomes,
+          include_content_policy_blocked: queryArg.includeContentPolicyBlocked,
           team_ids: queryArg.teamIds,
           user_id: queryArg.userId,
           consent: queryArg.consent,
           query: queryArg.query,
           query_outcomes: queryArg.queryOutcomes,
+          query_content_policy_blocked: queryArg.queryContentPolicyBlocked,
           since: queryArg.since,
           until: queryArg.until,
           sort: queryArg.sort,
@@ -2126,6 +2148,9 @@ const injectedRtkApi = api.injectEndpoints({
           url: `/control-plane/v1/internal/runtimes/${queryArg.runtimeId}/conversation-traces/reconcile/${queryArg.segmentId}`,
           method: "PUT",
           body: queryArg.traceAdmissionReconciliation,
+          headers: {
+            "X-Fred-Trace-Content-Policy": queryArg["X-Fred-Trace-Content-Policy"],
+          },
         }),
       }),
     getTraceOwnerHiddenSessionsControlPlaneV1InternalRuntimesRuntimeIdConversationTracesOwnerHiddenPost: build.mutation<
@@ -2187,6 +2212,9 @@ const injectedRtkApi = api.injectEndpoints({
         url: `/control-plane/v1/internal/runtimes/${queryArg.runtimeId}/conversation-traces/${queryArg.captureId}`,
         method: "PUT",
         body: queryArg.traceFinalization,
+        headers: {
+          "X-Fred-Trace-Content-Policy": queryArg["X-Fred-Trace-Content-Policy"],
+        },
       }),
     }),
     getMarketplaceSettingsControlPlaneV1AdminMarketplaceSettingsGet: build.query<
@@ -3256,10 +3284,22 @@ export type PatchMyPreferencesControlPlaneV1UsersMePreferencesPatchApiResponse =
 export type PatchMyPreferencesControlPlaneV1UsersMePreferencesPatchApiArg = {
   patchUserPreferences: PatchUserPreferences;
 };
+export type BeginOnboardingControlPlaneV1UsersMeOnboardingPostApiResponse =
+  /** status 200 Successful Response */ OnboardingResponse;
+export type BeginOnboardingControlPlaneV1UsersMeOnboardingPostApiArg = {
+  onboardingRequest: OnboardingRequest;
+};
+export type CompleteOnboardingControlPlaneV1UsersMeOnboardingCompletePostApiResponse =
+  /** status 200 Successful Response */ OnboardingResponse;
+export type CompleteOnboardingControlPlaneV1UsersMeOnboardingCompletePostApiArg = {
+  completeOnboardingRequest: CompleteOnboardingRequest;
+};
 export type GetUserDetailsControlPlaneV1UserGetApiResponse = /** status 200 Successful Response */ UserDetails;
 export type GetUserDetailsControlPlaneV1UserGetApiArg = void;
 export type ValidateGcuControlPlaneV1GcuPostApiResponse = /** status 200 Successful Response */ any;
-export type ValidateGcuControlPlaneV1GcuPostApiArg = void;
+export type ValidateGcuControlPlaneV1GcuPostApiArg = {
+  body: AcceptGcuRequest | null;
+};
 export type ListTeamsControlPlaneV1TeamsGetApiResponse = /** status 200 Successful Response */ Team[];
 export type ListTeamsControlPlaneV1TeamsGetApiArg = void;
 export type CreateTeamControlPlaneV1TeamsPostApiResponse = /** status 201 Successful Response */ TeamWithPermissions;
@@ -4144,11 +4184,13 @@ export type ListConversationTracesApiResponse = /** status 200 Successful Respon
 export type ListConversationTracesApiArg = {
   failedOnly?: boolean;
   outcomes?: (TraceOutcome | TraceFailureCategory | "in_progress")[];
+  includeContentPolicyBlocked?: boolean;
   teamIds?: string[];
   userId?: string | null;
   consent?: TraceConsentFilter;
   query?: string;
   queryOutcomes?: (TraceOutcome | TraceFailureCategory | "in_progress")[];
+  queryContentPolicyBlocked?: boolean;
   since?: string | null;
   until?: string | null;
   sort?: TraceCatalogSort;
@@ -4347,6 +4389,7 @@ export type ReconcileTraceAdmissionControlPlaneV1InternalRuntimesRuntimeIdConver
   {
     segmentId: string;
     runtimeId: string;
+    "X-Fred-Trace-Content-Policy"?: string;
     traceAdmissionReconciliation: TraceAdmissionReconciliation;
   };
 export type GetTraceOwnerHiddenSessionsControlPlaneV1InternalRuntimesRuntimeIdConversationTracesOwnerHiddenPostApiResponse =
@@ -4389,6 +4432,7 @@ export type FinalizeTraceTurnControlPlaneV1InternalRuntimesRuntimeIdConversation
 export type FinalizeTraceTurnControlPlaneV1InternalRuntimesRuntimeIdConversationTracesCaptureIdPutApiArg = {
   captureId: string;
   runtimeId: string;
+  "X-Fred-Trace-Content-Policy"?: string;
   traceFinalization: TraceFinalization;
 };
 export type GetMarketplaceSettingsControlPlaneV1AdminMarketplaceSettingsGetApiResponse =
@@ -5398,6 +5442,7 @@ export type FreeEnrollmentPreview = {
 };
 export type AcceptFreeEnrollmentCgu = {
   version: string;
+  onboarding_enabled?: boolean;
 };
 export type EnrollmentResult = {
   admitted: boolean;
@@ -5453,6 +5498,9 @@ export type UserPreferences = {
   team_sort_mode?: "recent" | "alpha";
   agent_sort?: "name" | "created_at:desc" | "updated_at:desc";
   resources_tree_open?: boolean;
+  completed_tours?: {
+    [key: string]: number;
+  };
 };
 export type PatchUserPreferences = {
   ui_theme_id?: string | null;
@@ -5462,6 +5510,23 @@ export type PatchUserPreferences = {
   team_sort_mode?: ("recent" | "alpha") | null;
   agent_sort?: ("name" | "created_at:desc" | "updated_at:desc") | null;
   resources_tree_open?: boolean | null;
+  completed_tours?: {
+    [key: string]: number;
+  } | null;
+};
+export type OnboardingResponse = {
+  offer: "starter" | "discover" | "tutorial-menu" | "none";
+};
+export type OnboardingRequest = {
+  automatic: boolean;
+  tutorial_menu_hint?: boolean;
+  discover_tour_ids?: string[];
+};
+export type CompleteOnboardingRequest = {
+  skipped: boolean;
+  completed_tours?: {
+    [key: string]: number;
+  } | null;
 };
 export type UserTeamRelation = "team_admin" | "pending_team_admin" | "team_editor" | "team_analyst" | "team_member";
 export type JoiningMode = "open" | "invite_only";
@@ -5526,6 +5591,9 @@ export type UserDetails = {
   cguValidated: string | null;
   personalTeam: TeamWithPermissions;
   currentUser?: UserSummary | null;
+};
+export type AcceptGcuRequest = {
+  onboarding_enabled?: boolean;
 };
 export type Team = {
   id: string;
@@ -5676,6 +5744,8 @@ export type FrontendConfig = {
   root_bootstrap_required: boolean;
   /** Platform UI theme settings, omitted when never saved. Public on purpose: the frontend resolves the theme before its first paint, before authentication. Theme ids only, no admin-authored content. */
   ui_themes?: FrontendUiThemes | null;
+  /** Document-start setting for automatic tutorial offers. Eligible first-time terms acceptance offers Getting started; other accounts receive Discover once. */
+  onboarding_tour_enabled?: boolean;
 };
 export type ManagedAgentUiHints = {
   multiline?: boolean;
@@ -7146,6 +7216,8 @@ export type PlatformUiSettings = {
   default_theme?: string | null;
   /** Theme ids withdrawn from the users' choice. */
   hidden_themes?: string[];
+  /** Whether new documents can offer the tutorial automatically. Users can open it from the profile menu either way. */
+  onboarding_tour_enabled?: boolean;
   updated_by?: string | null;
   /** Null when the settings were never saved. */
   updated_at?: string | null;
@@ -7153,6 +7225,7 @@ export type PlatformUiSettings = {
 export type SetPlatformUiSettingsRequest = {
   default_theme?: string | null;
   hidden_themes?: string[];
+  onboarding_tour_enabled?: boolean;
 };
 export type AdminFeaturedAgent = {
   agent_instance_id: string;
@@ -7233,6 +7306,7 @@ export type TraceTeamOption = {
 export type TraceContentAccess = "masked" | "shared" | "local";
 export type TraceOutcome = "completed" | "failed" | "paused" | "unknown";
 export type TraceFailureCategory =
+  | "content_policy_blocked"
   | "http_5xx"
   | "http_429"
   | "http_400"
@@ -7258,6 +7332,7 @@ export type ConversationTraceSummary = {
   outcome: TraceOutcome;
   failure_category?: TraceFailureCategory | null;
   outcomes?: (TraceOutcome | TraceFailureCategory | "in_progress")[];
+  content_policy_http_statuses?: ((400 | 422) | null)[];
   availability: TraceAvailability;
   support_error_ref?: string | null;
 };
@@ -7306,6 +7381,7 @@ export type TraceCheckpointStatus = "persisted" | "not_observed" | "unconfigured
 export type TraceReportedFailure = {
   support_error_ref: string;
   failure_category?: TraceFailureCategory | null;
+  content_policy_http_status?: (400 | 422) | null;
 };
 export type ConversationTraceTurn = {
   exchange_id: string;
@@ -7315,6 +7391,7 @@ export type ConversationTraceTurn = {
   outcome: TraceOutcome;
   checkpoint_status?: TraceCheckpointStatus;
   failure_category?: TraceFailureCategory | null;
+  content_policy_http_status?: (400 | 422) | null;
   availability: TraceAvailability;
   capture_status?: ("saving" | "complete" | "partial") | null;
   degradation_reason?: TraceDegradation | null;
@@ -7500,6 +7577,40 @@ export type CommandDescriptor = {
   prompts?: CommandPromptDescriptor[] | null;
   [key: string]: any;
 };
+export type ContentNotice = {
+  code?: "content_policy_blocked";
+  kind: "prompt_blocked" | "output_filtered" | "model_refusal" | "content_blocked";
+  categories?: (
+    | "hate"
+    | "harassment"
+    | "self_harm"
+    | "sexual"
+    | "violence"
+    | "dangerous"
+    | "protected_material_code"
+    | "protected_material_text"
+    | "privacy"
+    | "prompt_attack"
+    | "blocklist"
+    | "illicit"
+    | "health"
+    | "financial"
+    | "legal"
+  )[];
+  origin?: ("user_message" | "tool") | null;
+};
+export type ContentPolicyContext = {
+  system_instructions_are_origin?: boolean;
+  evaluated_inputs?: (
+    | "system_instructions"
+    | "current_message"
+    | "conversation_history"
+    | "tool_results"
+    | "model_input"
+  )[];
+  related_document_uids?: string[];
+  tool_name?: string | null;
+};
 export type ChatMetadata = {
   model?: string | null;
   token_usage?: ChatTokenUsage | null;
@@ -7514,6 +7625,10 @@ export type ChatMetadata = {
   command?: CommandDescriptor | null;
   support_error_ref?: string | null;
   trace_failure_category?: TraceFailureCategory | null;
+  content_notice?: ContentNotice | null;
+  content_context?: ContentPolicyContext | null;
+  content_policy_reason?: "thales_data_protection" | null;
+  content_policy_explanation?: ("review_sharing" | "contact_support") | null;
   [key: string]: any;
 };
 export type ChatMessage = {
@@ -8702,6 +8817,8 @@ export const {
   useGetMyPreferencesControlPlaneV1UsersMePreferencesGetQuery,
   useLazyGetMyPreferencesControlPlaneV1UsersMePreferencesGetQuery,
   usePatchMyPreferencesControlPlaneV1UsersMePreferencesPatchMutation,
+  useBeginOnboardingControlPlaneV1UsersMeOnboardingPostMutation,
+  useCompleteOnboardingControlPlaneV1UsersMeOnboardingCompletePostMutation,
   useGetUserDetailsControlPlaneV1UserGetQuery,
   useLazyGetUserDetailsControlPlaneV1UserGetQuery,
   useValidateGcuControlPlaneV1GcuPostMutation,

@@ -56,7 +56,11 @@ from fred_core.logs.propagation import outbound_context_headers
 from fred_core.portable import LoggingTracer, MetricsProvider, Tracer, get_tracer
 from fred_core.security.backend_to_backend_auth import M2MBearerAuth
 from fred_core.security.oidc import get_keycloak_client_id, get_token_endpoint
-from fred_core.store.vector_search import VectorSearchHit, select_citable_sources
+from fred_core.store.vector_search import (
+    VectorSearchHit,
+    select_citable_sources,
+    select_content_document_uids,
+)
 from fred_sdk.contracts.builtin_tool_refs import canonical_builtin_tool_ref
 from fred_sdk.contracts.context import (
     BoundRuntimeContext,
@@ -1097,6 +1101,7 @@ class FredKnowledgeSearchToolInvoker(ToolInvokerPort):
                         "hits": [_llm_slice(hit) for hit in hits],
                     },
                 ),
+                ToolContentBlock.document_context(select_content_document_uids(hits)),
             ),
             sources=select_citable_sources(hits),
         )
@@ -1175,6 +1180,7 @@ class FredKnowledgeSearchToolInvoker(ToolInvokerPort):
                         "hits": [_llm_slice(hit) for hit in hits],
                     },
                 ),
+                ToolContentBlock.document_context(select_content_document_uids(hits)),
             ),
             # min_score_ratio=0.0: every hit here already matched the caller's
             # explicit anchor/document_uids, so only the dataset-pointer filter

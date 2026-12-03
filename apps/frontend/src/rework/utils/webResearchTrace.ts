@@ -26,11 +26,12 @@ export type WebResearchPage = {
   errorCode: string | null;
 };
 
-export type WebResearchQuota = { limit: number; remaining: number };
+/** `resetsAt` (ISO) is absent from traces recorded before quota periods existed. */
+export type WebResearchQuota = { limit: number; remaining: number; resetsAt: string | null };
 
 export type WebResearchTraceResult =
   | { kind: "pages"; pages: WebResearchPage[]; dailyQuota: WebResearchQuota | null }
-  | { kind: "error"; errorCode: string };
+  | { kind: "error"; errorCode: string; resetsAt: string | null };
 
 const TOOL_KINDS: Record<string, WebResearchToolKind> = {
   web_search: "webSearch",
@@ -57,7 +58,8 @@ export function parseWebResearchResult(content: string): WebResearchTraceResult 
   }
   if (!data || typeof data !== "object" || Array.isArray(data)) return null;
   const record = data as Record<string, unknown>;
-  if (typeof record.error_code === "string") return { kind: "error", errorCode: record.error_code };
+  if (typeof record.error_code === "string")
+    return { kind: "error", errorCode: record.error_code, resetsAt: str(record.resets_at) || null };
   if (!Array.isArray(record.results)) return null;
   const pages = record.results
     .filter((item): item is Record<string, unknown> => !!item && typeof item === "object")
@@ -72,7 +74,7 @@ export function parseWebResearchResult(content: string): WebResearchTraceResult 
   const quota = record.daily_quota as Record<string, unknown> | undefined;
   const dailyQuota =
     quota && typeof quota.limit === "number" && typeof quota.remaining === "number"
-      ? { limit: quota.limit, remaining: quota.remaining }
+      ? { limit: quota.limit, remaining: quota.remaining, resetsAt: str(quota.resets_at) || null }
       : null;
   return { kind: "pages", pages, dailyQuota };
 }

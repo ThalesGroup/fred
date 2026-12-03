@@ -133,7 +133,10 @@ vision service. A capability route that
 reads team-scoped rows takes `Depends(capability_team_authorizer)` and calls
 `require_agent_editor(row.team_id)` (contract §8.120). A route that writes platform-wide state
 calls `require_capability_manager()` instead (the Admin > Features gate), and gets a model port
-bound to no team from `Depends(capability_platform_model)` (contract §8.122).
+bound to no team from `Depends(capability_platform_model)` (contract §8.122). The
+`web_research` routes reach the pod's engine settings through
+`Depends(capability_web_research_settings)` (`WebResearchSettingsPort`, None when the
+pod's YAML leaves web research off).
 
 ---
 
@@ -258,6 +261,13 @@ plain-content tool using native `handle_tool_error` / `handle_validation_error`
 returns only its handled string on Graph, with no failure status; use
 `content_and_artifact` if configuring those handlers. Model middleware and MCP prompt-group injection remain specific to the
 ReAct/Deep model loop; Graph authors control their own model prompts.
+
+For a document-reading tool, append `ToolContentBlock.document_context(uids)`
+to the successful artifact when the result contains content from authorized
+documents. Use the UIDs of documents that contributed content to the result.
+Query inputs and catalog listings are scope or discovery metadata. The context
+block stays out of the model text and supports provider-block notices separately
+from the answer's citation list.
 
 Graph capability approval uses the same `HitlSpec` predicate, question and choices
 as ReAct/Deep. Only an explicit `proceed` executes the tool. A refusal returns an
@@ -417,6 +427,15 @@ replaced a `sessionProbes` plugin field that only one capability ever used).
 
 ---
 
+## Ships something users see? Add its tutorial tour
+
+A capability users interact with gets a short discover tour, listed only when the
+personal space grants it: a `TourDefinition` in
+`apps/frontend/src/rework/features/onboarding/tours.ts` with
+`requiresFeature: "<capability id>"`, `data-tour` anchors on the capability's UI,
+FR/EN texts, and a sample file under `apps/frontend/public/tutorial/` if it needs
+one. How-to and step options: `docs/swift/ux/COMPONENT-UX.md`, Guided tutorial.
+
 ## Ships a router? Regenerate its API slice (#1979)
 
 A capability whose manifest declares a `router` gets its own OpenAPI doc and its own
@@ -515,7 +534,8 @@ if you touched the contract surface) — green before you claim done.
 search/fetch requests. As for every runtime service, `fred-runtime` implements the
 port (engine and search providers in `fred_runtime/app/web_research_*.py`, bound to
 the authenticated subject and activity store); the native capability provides only
-its manifest, tools and citations. Proxy configuration, credentials,
+its manifest, tools, citations and the Admin > Features settings router, which reaches
+the engine through `capability_web_research_settings`. Proxy configuration, credentials,
 identity and retention are deployment/runtime data and never tool arguments.
 The engine runs inside Fred Agents with direct public access or an optional
 operator-owned forward proxy in a DMZ. No extra Fred service is needed. See [web research operations](../ops/migrations/2980-native-web-research.md).

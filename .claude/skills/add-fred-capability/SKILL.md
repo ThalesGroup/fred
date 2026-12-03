@@ -165,6 +165,9 @@ or runtime-specific tool implementation is needed. `HitlSpec` works on all three
 parent runtimes; Deep children cannot open a human wait. See `AUTHORING.md` for
 Graph replay and idempotency constraints.
 
+If a successful tool result includes document content, follow the document
+context instructions in `AUTHORING.md` before returning its artifact.
+
 Chat-time controls → return `ChatControlSpec`s from `chat_controls(config)` (computed at
 prep, never persisted). Stock widget params (`DocumentScopeControlParams`,
 `SearchPolicyControlParams`, `RagScopeControlParams`) are SDK models in
@@ -231,7 +234,9 @@ hand-edit them. See `apps/frontend/Makefile` (`update-demo-echo-capability-api`)
 Route authorization: `Depends(capability_team_authorizer)` then
 `require_agent_editor(team_id)` for team-scoped rows, or `require_capability_manager()` for
 platform-wide writes; `Depends(capability_platform_model)` gives such a route a model port
-bound to no team. See AUTHORING.md and `RUNTIME-EXECUTION-CONTRACT.md` §8.120/§8.122.
+bound to no team; `Depends(capability_web_research_settings)` gives the pod's web research
+settings port (None when disabled). See AUTHORING.md and `RUNTIME-EXECUTION-CONTRACT.md`
+§8.120/§8.122.
 
 ---
 
@@ -243,6 +248,8 @@ bound to no team. See AUTHORING.md and `RUNTIME-EXECUTION-CONTRACT.md` §8.120/�
   `RuntimeServices` port. A missing port must **fail loud**, not silently return nothing.
 - Run `make test` + `make code-quality` in `libs/fred-runtime` (and `libs/fred-sdk` if you
   touched the contract surface). Green before claiming done.
+- Users interact with it? Add its discover tour (`requiresFeature: "<capability id>"`), as
+  `docs/swift/capabilities/AUTHORING.md` "Ships something users see?" describes.
 
 ---
 

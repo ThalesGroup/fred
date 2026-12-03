@@ -81,6 +81,10 @@ Before submitting a pull request, please ensure:
 
 CI runs when you open or update a pull request. Docker image builds start when the PR is ready for review and do not run while it is a draft. The check only builds images your changes can affect: a documentation-only PR builds no Docker image, a frontend-only PR builds only the frontend image. The run summary of `Check docker images` lists why each image was built or skipped (rules in `.github/docker-images.json`); run that workflow manually on your branch to build every image. The internal maintainers will review only those PRs that pass all CI checks.
 
+GitHub Actions uses the Ubuntu Azure mirror over HTTPS for the Python images.
+APT uses the runner's public CA bundle during bootstrap and the distribution CA
+bundle afterward. Local Docker builds use the base image's APT sources by default.
+
 ## 📜 Developer Contract
 
 All contributors (human or AI assistant) must follow:
