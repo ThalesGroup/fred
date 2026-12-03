@@ -103,6 +103,10 @@ class SessionMetadataRecord:
 def _row_to_record(
     row: SessionMetadataRow, context_prompt_ids: list[str] | None = None
 ) -> SessionMetadataRecord:
+    fork = None
+    if row.conversation_fork is not None:
+        fork = SessionForkState.model_validate(row.conversation_fork)
+        fork.expire(datetime.now(timezone.utc))
     return SessionMetadataRecord(
         session_id=row.session_id,
         team_id=TeamId(row.team_id),
@@ -117,9 +121,7 @@ def _row_to_record(
         trace_retained_after_delete=row.trace_retained_after_delete,
         trace_erasing=row.trace_erasing,
         deleted_at=row.deleted_at,
-        fork=SessionForkState.model_validate(row.conversation_fork)
-        if row.conversation_fork is not None
-        else None,
+        fork=fork,
     )
 
 

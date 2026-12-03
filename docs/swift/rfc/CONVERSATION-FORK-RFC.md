@@ -106,8 +106,9 @@ continuation after source erasure, exclusion of later work, and two
 independent database pools. This is Runtime evidence. The public flow
 and multi-pod readiness are still unverified.
 
-The Control Plane publishes eligible exchange IDs, stores reservations and
-readiness, and prepares them from leases in shared session metadata.
+The Control Plane publishes eligible exchange IDs and stores reservations
+and readiness in shared session metadata. The existing Control Plane worker
+delivers reservations to Temporal and handles copies on a dedicated queue.
 Managed execution verifies the target's readiness through the existing
 binding request, and direct template execution refuses reserved fork IDs.
 

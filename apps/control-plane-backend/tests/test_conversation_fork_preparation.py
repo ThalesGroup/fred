@@ -33,14 +33,19 @@ from control_plane_backend.product.service import (
 )
 from control_plane_backend.product.session_details import get_session
 from control_plane_backend.sessions.erasure_service import ConversationErasureService
+from control_plane_backend.sessions.fork_dispatcher import dispatch_forks
 from control_plane_backend.sessions.fork_preparation import (
+    ForkActivities,
     ForkReceipt,
-    _claim_fork,
-    _finish_fork,
+    finish_fork,
     list_conversation_fork_anchors,
-    prepare_next_fork,
+    prepare_fork,
     reserve_conversation_fork,
     retry_conversation_fork,
+)
+from control_plane_backend.sessions.fork_workflow import (
+    ConversationForkWorkflow,
+    ForkWork,
 )
 from control_plane_backend.sessions.store import (
     SessionMetadataRecord,
@@ -49,10 +54,15 @@ from control_plane_backend.sessions.store import (
 from fastapi import HTTPException
 from fred_core.common import TeamId
 from fred_core.history.managed_session_erasure import SESSION_ERASURE_HEADER
+from fred_core.scheduler import SchedulerBackend
 from fred_core.sql import make_session_factory
 from sqlalchemy import Table, delete, update
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from sqlalchemy.schema import CreateSchema, DropSchema
+from temporalio.client import Client
+from temporalio.contrib.pydantic import pydantic_data_converter
+from temporalio.exceptions import WorkflowAlreadyStartedError
+from temporalio.worker import Worker
 
 TEAM = TeamId("team")
 OWNER = "person"
@@ -147,6 +157,9 @@ def _dependencies(
             get_runtime_http_client=lambda: client,
             get_service_bearer=_bearer,
             configuration=SimpleNamespace(
+                scheduler=SimpleNamespace(
+                    enabled=True, backend=SchedulerBackend.TEMPORAL
+                ),
                 security=SimpleNamespace(m2m=SimpleNamespace(enabled=True)),
                 platform=SimpleNamespace(runtime_catalog_sources=[RUNTIME]),
             ),
@@ -245,10 +258,11 @@ async def test_fork_visibility_and_preparation_across_database_pools(
         target = await _reserve(api, key)
         assert target.fork_status == "preparing"
         assert (await _reserve(worker, key)).session_id == target.session_id
-        processing = asyncio.create_task(prepare_next_fork(worker, _bearer))
+        processing = asyncio.create_task(
+            prepare_fork(worker, ForkWork(target.session_id, 0))
+        )
         try:
             await asyncio.wait_for(copy_started.wait(), 3)
-            assert not await prepare_next_fork(api, _bearer)
             listed = {
                 item.session_id: item for item in await list_sessions(TEAM, api, OWNER)
             }
@@ -269,7 +283,7 @@ async def test_fork_visibility_and_preparation_across_database_pools(
                 )
         finally:
             release_copy.set()
-            assert await processing
+            assert await processing is None
 
         assert copied == [target.session_id]
         details = await get_session(
@@ -306,8 +320,17 @@ async def test_fork_visibility_and_preparation_across_database_pools(
         assert details.fork_source_session_id is None
 
 
+async def _make_due(engine: AsyncEngine, session_id: str) -> None:
+    async with engine.begin() as conn:
+        await conn.execute(
+            update(SessionMetadataRow)
+            .where(SessionMetadataRow.session_id == session_id)
+            .values(fork_due_at=utcnow() - timedelta(seconds=1))
+        )
+
+
 @pytest.mark.asyncio
-async def test_expired_fork_lease_and_retry_cannot_publish_stale_results(
+async def test_dispatch_reconciles_a_lost_start_response_across_pools(
     engines: tuple[AsyncEngine, AsyncEngine],
 ) -> None:
     first, second = engines
@@ -317,49 +340,120 @@ async def test_expired_fork_lease_and_retry_cannot_publish_stale_results(
         )
     ) as client:
         api = _dependencies(first, client)
-        worker = _dependencies(second, client)
         target = await _reserve(
             api,
             CreateConversationForkRequest(exchange_id="selected", creation_key=uuid4()),
         )
-        stale = await _claim_fork(api)
-        assert stale is not None
-        async with first.begin() as conn:
-            await conn.execute(
-                update(SessionMetadataRow)
-                .where(
-                    SessionMetadataRow.session_id == target.session_id,
-                )
-                .values(fork_due_at=utcnow() - timedelta(seconds=1))
-            )
-        current = await _claim_fork(worker)
-        assert current is not None
-        assert current.fork.claim_id != stale.fork.claim_id
-        await _finish_fork(api, stale, receipt=ForkReceipt(final_rank=123))
+        work = ForkWork(target.session_id, 0)
+        workflow_id = f"test-forks/{target.session_id}/0"
+        start = AsyncMock(
+            side_effect=[
+                TimeoutError(),
+                WorkflowAlreadyStartedError(workflow_id, "ConversationForkWorkflow"),
+            ]
+        )
+        temporal = cast(Client, SimpleNamespace(start_workflow=start))
+        await dispatch_forks(temporal, make_session_factory(first), "test-forks")
+        await dispatch_forks(temporal, make_session_factory(second), "test-forks")
+        assert start.await_count == 1
+        await _make_due(first, target.session_id)
+        await dispatch_forks(temporal, make_session_factory(second), "test-forks")
+        await dispatch_forks(temporal, make_session_factory(first), "test-forks")
+        assert start.await_count == 2
+        for call in start.await_args_list:
+            assert call.args[1] == work and call.kwargs["id"] == workflow_id
+            assert call.kwargs["task_queue"] == "test-forks"
         stored = await api.get_session_metadata_store().get(target.session_id)
         assert stored is not None and stored.fork_status == "preparing"
-        await _finish_fork(
-            worker, current, error="fork_runtime_unavailable", retryable=True
+
+
+@pytest.mark.asyncio
+async def test_expiry_and_manual_retry_fence_the_previous_workflow(
+    engines: tuple[AsyncEngine, AsyncEngine],
+) -> None:
+    first, second = engines
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(
+            lambda _request: httpx.Response(200, json=["selected"])
         )
+    ) as client:
+        api, worker = _dependencies(first, client), _dependencies(second, client)
+        target = await _reserve(
+            api,
+            CreateConversationForkRequest(exchange_id="selected", creation_key=uuid4()),
+        )
+        assert target.fork is not None
+        now = utcnow() - timedelta(seconds=1)
+        target.fork.deadline_at = now
         async with first.begin() as conn:
             await conn.execute(
                 update(SessionMetadataRow)
-                .where(
-                    SessionMetadataRow.session_id == target.session_id,
+                .where(SessionMetadataRow.session_id == target.session_id)
+                .values(
+                    conversation_fork=target.fork.model_dump(mode="json"),
+                    fork_due_at=now,
                 )
-                .values(fork_due_at=utcnow() - timedelta(seconds=1))
             )
-        last = await _claim_fork(api)
-        assert last is not None
-        await _finish_fork(api, last, error="fork_runtime_unavailable", retryable=True)
+        # Reads expire the reservation even with all Temporal workers stopped.
+        expired = await api.get_session_metadata_store().get(target.session_id)
+        assert expired is not None and expired.fork_status == "failed"
+        start = AsyncMock()
+        await dispatch_forks(
+            cast(Client, SimpleNamespace(start_workflow=start)),
+            make_session_factory(second),
+            "test-forks",
+        )
+        start.assert_not_awaited()
         failed = await worker.get_session_metadata_store().get(target.session_id)
-        assert failed is not None and failed.fork_status == "failed"
-        assert failed.fork is not None and failed.fork.retryable
+        assert failed is not None and failed.fork is not None
+        assert failed.fork_status == "failed" and failed.fork.retryable
+        assert failed.fork.error == "fork_preparation_expired"
         retry = await retry_conversation_fork(
             deps=worker, team_id=TEAM, user_id=OWNER, session_id=target.session_id
         )
-        assert retry.fork is not None and retry.fork.attempts == 0
+        assert retry.fork is not None and retry.fork.generation == 1
         assert retry.fork_status == "preparing"
+        await finish_fork(
+            api, ForkWork(target.session_id, 0), receipt=ForkReceipt(final_rank=123)
+        )
+        current = await api.get_session_metadata_store().get(target.session_id)
+        assert current is not None and current.fork_status == "preparing"
+        await finish_fork(
+            worker, ForkWork(target.session_id, 1), receipt=ForkReceipt(final_rank=456)
+        )
+        ready = await api.get_session_metadata_store().get(target.session_id)
+        assert (
+            ready is not None
+            and ready.fork is not None
+            and ready.fork.final_rank == 456
+        )
+
+
+@pytest.mark.asyncio
+async def test_memory_scheduler_hides_fork_anchors_and_refuses_new_reservations(
+    tmp_path: Path,
+) -> None:
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'unused.sqlite'}")
+    runtime = AsyncMock(side_effect=AssertionError("Forks must be disabled"))
+    async with httpx.AsyncClient(transport=httpx.MockTransport(runtime)) as http:
+        api = _dependencies(engine, http)
+        api.configuration.scheduler.backend = SchedulerBackend.MEMORY
+        assert (
+            await list_conversation_fork_anchors(
+                deps=api, team_id=TEAM, user_id=OWNER, source_session_id=SOURCE
+            )
+            == []
+        )
+        with pytest.raises(HTTPException) as unavailable:
+            await _reserve(
+                api,
+                CreateConversationForkRequest(
+                    exchange_id="selected", creation_key=uuid4()
+                ),
+            )
+        assert unavailable.value.status_code == 503
+        runtime.assert_not_awaited()
+    await engine.dispose()
 
 
 @pytest.mark.asyncio
@@ -375,7 +469,9 @@ async def test_erased_source_allows_only_a_prior_committed_receipt(
         if req.url.path.endswith("/conversation-fork-anchors"):
             return httpx.Response(200, json=["selected"])
         reconcile_requests.append(json.loads(req.content)["reconcile_only"])
-        return httpx.Response(200, json={"final_rank": 3})
+        if copy_committed:
+            return httpx.Response(200, json={"final_rank": 3})
+        return httpx.Response(409, json={"detail": "fork_receipt_missing"})
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(runtime)) as client:
         api, worker = _dependencies(first, client), _dependencies(second, client)
@@ -383,29 +479,24 @@ async def test_erased_source_allows_only_a_prior_committed_receipt(
             api,
             CreateConversationForkRequest(exchange_id="selected", creation_key=uuid4()),
         )
-        if copy_committed:
-            assert await _claim_fork(api) is not None
-            async with first.begin() as conn:
-                await conn.execute(
-                    update(SessionMetadataRow)
-                    .where(SessionMetadataRow.session_id == target.session_id)
-                    .values(fork_due_at=utcnow() - timedelta(seconds=1))
-                )
         await api.get_session_metadata_store().fence_trace_erasure(SOURCE)
-        assert await prepare_next_fork(worker, _bearer)
+        work = ForkWork(target.session_id, 0)
+        error = await prepare_fork(worker, work)
+        if error is not None:
+            await finish_fork(worker, work, error=error)
         stored = await api.get_session_metadata_store().get(target.session_id)
         assert stored is not None and stored.fork is not None
         if copy_committed:
             assert reconcile_requests == [True]
             assert stored.fork_status == "ready"
         else:
-            assert reconcile_requests == []
+            assert reconcile_requests == [True]
             assert stored.fork_status == "failed"
             assert stored.fork.error == "source_erased"
 
 
 @pytest.mark.asyncio
-async def test_erasing_a_claimed_fork_fences_the_runtime_before_metadata_removal(
+async def test_erasing_a_preparing_fork_fences_the_runtime_before_metadata_removal(
     engines: tuple[AsyncEngine, AsyncEngine],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -467,7 +558,9 @@ async def test_erasing_a_claimed_fork_fences_the_runtime_before_metadata_removal
             return True
 
         monkeypatch.setattr(api.get_session_metadata_store(), "delete", delete_metadata)
-        pending = asyncio.create_task(prepare_next_fork(worker, _bearer))
+        pending = asyncio.create_task(
+            prepare_fork(worker, ForkWork(target.session_id, 0))
+        )
         try:
             await asyncio.wait_for(copy_started.wait(), 3)
             receipt = await ConversationErasureService(api).erase_session(
@@ -480,5 +573,127 @@ async def test_erasing_a_claimed_fork_fences_the_runtime_before_metadata_removal
             assert seen_deletes[0].endswith(f"/checkpoints/{target.session_id}")
         finally:
             deletion_fenced.set()
-            assert await pending
+            assert await pending == "target_erased"
+        await finish_fork(
+            worker, ForkWork(target.session_id, 0), receipt=ForkReceipt(final_rank=9)
+        )
         assert await worker.get_session_metadata_store().get(target.session_id) is None
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_temporal_retries_a_lost_runtime_receipt_on_another_worker(
+    engines: tuple[AsyncEngine, AsyncEngine],
+) -> None:
+    address = os.environ.get("FRED_TEST_TEMPORAL_ADDRESS")
+    if not address:
+        pytest.skip("Set FRED_TEST_TEMPORAL_ADDRESS to a disposable Temporal server")
+    first, second = engines
+    first_attempt = asyncio.Event()
+    attempts: list[str] = []
+
+    def runtime(worker: str) -> httpx.MockTransport:
+        async def respond(request: httpx.Request) -> httpx.Response:
+            if request.url.path.endswith("/conversation-fork-anchors"):
+                return httpx.Response(200, json=["selected"])
+            attempts.append(worker)
+            if worker == "first":
+                assert json.loads(request.content)["reconcile_only"] is False
+                await SessionMetadataStore(first).fence_trace_erasure(SOURCE)
+                first_attempt.set()
+                raise httpx.ReadTimeout("response lost after copy")
+            assert json.loads(request.content)["reconcile_only"] is True
+            return httpx.Response(200, json={"final_rank": 9})
+
+        return httpx.MockTransport(respond)
+
+    temporal = await Client.connect(address, data_converter=pydantic_data_converter)
+    queue = f"test-forks-{uuid4()}"
+    async with (
+        httpx.AsyncClient(transport=runtime("first")) as first_http,
+        httpx.AsyncClient(transport=runtime("second")) as second_http,
+    ):
+        api = _dependencies(first, first_http)
+        target = await _reserve(
+            api,
+            CreateConversationForkRequest(exchange_id="selected", creation_key=uuid4()),
+        )
+        first_activities = ForkActivities(api)
+        second_activities = ForkActivities(_dependencies(second, second_http))
+        async with Worker(
+            temporal,
+            task_queue=queue,
+            workflows=[ConversationForkWorkflow],
+            activities=[first_activities.prepare, first_activities.fail],
+            graceful_shutdown_timeout=timedelta(seconds=5),
+        ):
+            await dispatch_forks(temporal, make_session_factory(first), queue)
+            await asyncio.wait_for(first_attempt.wait(), 10)
+        async with Worker(
+            temporal,
+            task_queue=queue,
+            workflows=[ConversationForkWorkflow],
+            activities=[second_activities.prepare, second_activities.fail],
+        ):
+            handle = temporal.get_workflow_handle(f"{queue}/{target.session_id}/0")
+            await asyncio.wait_for(handle.result(), 15)
+        stored = await api.get_session_metadata_store().get(target.session_id)
+        assert stored is not None and stored.fork is not None
+        assert stored.fork_status == "ready" and stored.fork.final_rank == 9
+        assert attempts == ["first", "second"]
+
+
+@pytest.mark.integration
+@pytest.mark.asyncio
+async def test_temporal_exhaustion_and_manual_retry_keep_the_same_target(
+    engines: tuple[AsyncEngine, AsyncEngine],
+) -> None:
+    address = os.environ.get("FRED_TEST_TEMPORAL_ADDRESS")
+    if not address:
+        pytest.skip("Set FRED_TEST_TEMPORAL_ADDRESS to a disposable Temporal server")
+    allow_copy = False
+    copies = 0
+
+    async def runtime(req: httpx.Request) -> httpx.Response:
+        nonlocal copies
+        if req.url.path.endswith("/conversation-fork-anchors"):
+            return httpx.Response(200, json=["selected"])
+        copies += 1
+        if allow_copy:
+            return httpx.Response(200, json={"final_rank": 9})
+        return httpx.Response(503)
+
+    temporal = await Client.connect(address, data_converter=pydantic_data_converter)
+    queue = f"test-forks-{uuid4()}"
+    async with httpx.AsyncClient(transport=httpx.MockTransport(runtime)) as http:
+        engine, _ = engines
+        api = _dependencies(engine, http)
+        target = await _reserve(
+            api,
+            CreateConversationForkRequest(exchange_id="selected", creation_key=uuid4()),
+        )
+        activities = ForkActivities(api)
+        async with Worker(
+            temporal,
+            task_queue=queue,
+            workflows=[ConversationForkWorkflow],
+            activities=[activities.prepare, activities.fail],
+        ):
+            await dispatch_forks(temporal, make_session_factory(engine), queue)
+            handle = temporal.get_workflow_handle(f"{queue}/{target.session_id}/0")
+            await asyncio.wait_for(handle.result(), 15)
+            failed = await api.get_session_metadata_store().get(target.session_id)
+            assert failed is not None and failed.fork is not None
+            assert (
+                failed.fork_status == "failed" and failed.fork.retryable and copies == 3
+            )
+            allow_copy = True
+            retry = await retry_conversation_fork(
+                deps=api, team_id=TEAM, user_id=OWNER, session_id=target.session_id
+            )
+            assert retry.fork is not None and retry.fork.generation == 1
+            await dispatch_forks(temporal, make_session_factory(engine), queue)
+            handle = temporal.get_workflow_handle(f"{queue}/{target.session_id}/1")
+            await asyncio.wait_for(handle.result(), 10)
+            ready = await api.get_session_metadata_store().get(target.session_id)
+            assert ready is not None and ready.fork_status == "ready" and copies == 4

@@ -14,7 +14,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import contextlib
 import logging
 from typing import Literal
@@ -317,26 +316,9 @@ def create_app() -> FastAPI:
         await _reconcile_team_organization_relations(container)
         await _reconcile_team_admin_charter_roles(container)
         await _seed_capability_registration_defaults(container)
-        fork_worker = None
-        if configuration.security.m2m.enabled:
-            from control_plane_backend.product.dependencies import (
-                build_product_service_dependencies,
-            )
-            from control_plane_backend.sessions.fork_preparation import run_fork_worker
-
-            fork_worker = asyncio.create_task(
-                run_fork_worker(
-                    build_product_service_dependencies(container),
-                    container.get_service_bearer,
-                )
-            )
         try:
             yield
         finally:
-            if fork_worker is not None:
-                fork_worker.cancel()
-                with contextlib.suppress(asyncio.CancelledError):
-                    await fork_worker
             await gc_diagnostics.stop()
             await container.shutdown()
             logger.info("[MAIN] Lifespan exit: orderly shutdown.")
