@@ -89,7 +89,7 @@ class PostgresTagStore(BaseTagStore):
         if not tag_ids:
             return []
         async with use_session(self._sessions) as s:
-            rows = await s.scalars(select(TagRow).where(TagRow.id.in_(tag_ids)))
+            rows = await s.scalars(select(TagRow).where(TagRow.tag_id.in_(tag_ids)))
             return [self._row_to_tag(row) for row in rows]
 
     async def create_tag(self, tag: Tag, session: AsyncSession | None = None) -> Tag:
