@@ -64,7 +64,11 @@ export default function PageHeader({
             </h1>
             {titleAction}
           </div>
-          {subtitle && <p className={styles.subtitle}>{subtitle}</p>}
+          {subtitle && (
+            <p className={styles.subtitle} title={subtitle}>
+              {subtitle}
+            </p>
+          )}
         </div>
         {actions && <div className={styles.actions}>{actions}</div>}
       </div>

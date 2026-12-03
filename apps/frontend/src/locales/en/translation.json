@@ -4939,6 +4939,8 @@
         },
         "title": "Team agents",
         "titlePersonal": "Your personal agents",
+        "subtitle": "The {{agentsNicknamePlural}} available to the team.",
+        "subtitlePersonal": "Your {{agentsNicknamePlural}}, for your own use.",
         "searchPlaceholder": "Search {{agentsNicknamePlural}}...",
         "clearSearch": "Clear search",
         "emptySearch": "No results for this search.",

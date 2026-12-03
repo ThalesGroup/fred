@@ -50,7 +50,10 @@
   display: flex;
 }
 
+/* Takes the room the actions leave, without its subtitle pushing them to the next
+   line; below 20rem the actions wrap under the title instead of squeezing it. */
 .titleBlock {
+  flex: 1 1 20rem;
   min-width: 0;
 }
 
@@ -73,8 +76,13 @@
   white-space: nowrap;
 }
 
+/* Two lines at most: the actions keep their place whatever the subtitle length. */
 .titleBlock .subtitle {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
   margin: var(--spacing-2xs) 0 0;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
   color: var(--on-surface-retreat);
   font: var(--font-body-medium);
   overflow-wrap: anywhere;
