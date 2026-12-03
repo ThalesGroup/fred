@@ -69,6 +69,7 @@ from fred_sdk.contracts.capability.manifest import (
     REASONING_EFFORT_LEVELS,
     ReasoningEffortLevel,
 )
+from fred_sdk.contracts.execution import is_managed_fork_session_id
 from fred_sdk.contracts.models import TeamScopePolicy
 from fred_sdk.contracts.prompt_utils import find_reserved_prompt_tag
 from pydantic import ValidationError
@@ -3829,6 +3830,7 @@ def _session_usable_for_execution(
         session_record is None
         or session_record.trace_retained_after_delete
         or session_record.trace_erasing
+        or session_record.fork_status in {"preparing", "failed"}
     ):
         return False
     if str(session_record.team_id) != str(team_id):
@@ -4179,7 +4181,21 @@ async def get_runtime_binding_for_team(
     async def _team_reads(session: AsyncSession | None):
         if owner_session is not None:
             user_id, session_id = owner_session
-            if await deps.get_session_metadata_store().owner_hidden_sessions(
+            store = deps.get_session_metadata_store()
+            if is_managed_fork_session_id(session_id):
+                record = await store.get(session_id, session=session)
+                if (
+                    record is None
+                    or record.team_id != team_id
+                    or record.user_id != user_id
+                    or record.agent_instance_id != agent_instance_id
+                    or record.deleted_at is not None
+                    or record.trace_erasing
+                    or record.trace_retained_after_delete
+                    or record.fork_status != "ready"
+                ):
+                    raise ExecutionPreparationError("fork_not_ready", http_status=409)
+            elif await store.owner_hidden_sessions(
                 None, user_id, [session_id], session=session
             ):
                 raise ExecutionPreparationError("conversation_removed", http_status=403)
@@ -5980,4 +5996,5 @@ def _record_to_item(record: SessionMetadataRecord) -> SessionListItem:
         context_prompt_ids=record.context_prompt_ids,
         created_at=record.created_at,
         updated_at=record.updated_at,
+        fork_status=record.fork_status,
     )

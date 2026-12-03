@@ -39,6 +39,7 @@ from control_plane_backend.models.session_metadata_models import (
     SessionMetadataRow,
 )
 from control_plane_backend.scheduler.queue_store import PurgeQueueStore
+from control_plane_backend.sessions.fork_state import ForkStatus, SessionForkState
 
 
 def _utcnow() -> datetime:
@@ -76,6 +77,8 @@ class SessionMetadataRecord:
         updated_at: datetime | None = None,
         trace_retained_after_delete: bool = False,
         trace_erasing: bool = False,
+        deleted_at: datetime | None = None,
+        fork: SessionForkState | None = None,
     ) -> None:
         self.session_id = session_id
         self.team_id = team_id
@@ -89,11 +92,21 @@ class SessionMetadataRecord:
         self.updated_at = updated_at
         self.trace_retained_after_delete = trace_retained_after_delete
         self.trace_erasing = trace_erasing
+        self.deleted_at = deleted_at
+        self.fork = fork
+
+    @property
+    def fork_status(self) -> ForkStatus | None:
+        return self.fork.status if self.fork else None
 
 
 def _row_to_record(
     row: SessionMetadataRow, context_prompt_ids: list[str] | None = None
 ) -> SessionMetadataRecord:
+    fork = None
+    if row.conversation_fork is not None:
+        fork = SessionForkState.model_validate(row.conversation_fork)
+        fork.expire(datetime.now(timezone.utc))
     return SessionMetadataRecord(
         session_id=row.session_id,
         team_id=TeamId(row.team_id),
@@ -107,6 +120,8 @@ def _row_to_record(
         updated_at=row.updated_at,
         trace_retained_after_delete=row.trace_retained_after_delete,
         trace_erasing=row.trace_erasing,
+        deleted_at=row.deleted_at,
+        fork=fork,
     )
 
 
@@ -187,6 +202,10 @@ class SessionMetadataStore:
             title_revision=str(uuid4()) if record.title is not None else None,
             created_at=record.created_at or now,
             updated_at=record.updated_at or now,
+            conversation_fork=record.fork.model_dump(mode="json")
+            if record.fork
+            else None,
+            fork_due_at=now if record.fork else None,
         )
         try:
             async with use_session(self._sessions, session) as s:
@@ -233,7 +252,11 @@ class SessionMetadataStore:
             await session.execute(
                 update(SessionMetadataRow)
                 .where(SessionMetadataRow.session_id == session_id)
-                .values(trace_erasing=True, updated_at=SessionMetadataRow.updated_at)
+                .values(
+                    trace_erasing=True,
+                    fork_due_at=None,
+                    updated_at=SessionMetadataRow.updated_at,
+                )
             )
 
     async def schedule_owner_trace_erasure(
@@ -373,7 +396,13 @@ class SessionMetadataStore:
                 func.coalesce(owner.source_runtime_id, legacy_runtime) == runtime_id,
             )
         else:
-            hidden = hidden.where(owner.trace_retained_after_delete.is_(True))
+            fork_status = owner.conversation_fork["status"].as_string()
+            hidden = hidden.where(
+                or_(
+                    owner.trace_retained_after_delete.is_(True),
+                    fork_status.in_(("preparing", "failed")),
+                )
+            )
         if runtime_id is not None and not erasing_only:
             hidden = hidden.where(
                 or_(
@@ -631,7 +660,7 @@ class SessionMetadataStore:
                     SessionMetadataRow.team_id == str(team_id),
                     SessionMetadataRow.user_id == user_id,
                 )
-                .values(deleted_at=deleted_at)
+                .values(deleted_at=deleted_at, fork_due_at=None)
             )
         return result.rowcount > 0
 
