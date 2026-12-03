@@ -21,10 +21,6 @@
   white-space: nowrap;
 }
 
-.input {
-  flex: 1;
-}
-
 .trigger:hover,
 .input {
   background: var(--state-on-surface-hover);

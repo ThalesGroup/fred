@@ -57,6 +57,7 @@ export function SessionTitleEditor({ title, onCommit, maxLength = 120 }: Session
       aria-label={t("chatbot.sessionTitleEditor.inputAria")}
       defaultValue={title}
       placeholder={untitled}
+      size={Math.min(28, Math.max(12, title.length + 1))}
       maxLength={maxLength}
       autoFocus
       onKeyDown={handleKeyDown}
