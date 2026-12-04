@@ -409,6 +409,8 @@ class ModelBinding(FrozenModel):
 
 # Bounds the stored descriptor and the prompt reads a client makes on send.
 MAX_TURN_PROMPTS = 16
+# Bounds the agents one message can mention: a caller has at most 20 callees.
+MAX_MENTIONED_AGENTS = 20
 
 
 class TurnCommandPrompt(BaseModel):
@@ -635,6 +637,12 @@ class RuntimeContext(BaseModel):
     # this. It travels to the stored turn's metadata so the transcript can
     # render the command instead of the prompt it ran.
     command: Optional[TurnCommand] = None
+    # Agents the user picked with `@` in this message (#3799). The delegation
+    # capability keeps only the ids its allowlist holds; the ids are also stored
+    # with the message so the transcript shows the mentions again.
+    mentioned_agent_ids: Optional[list[str]] = Field(
+        default=None, max_length=MAX_MENTIONED_AGENTS
+    )
 
 
 class ChatProfileOrigin(str, Enum):

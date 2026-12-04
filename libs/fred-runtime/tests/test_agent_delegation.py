@@ -524,3 +524,18 @@ async def test_the_runner_maps_admission_refusals_and_reads_the_callee_stream(
         request, container=container, registry={}, capability_registry=None
     )
     assert payloads == [{"kind": "final", "content": "ok"}]
+
+
+async def test_the_turn_port_reads_the_mentions_of_its_own_message() -> None:
+    # The capability intersects them with its allowlist; the port passes them as sent.
+    binding = _binding()
+    service = AgentDelegationService(cast(Any, None))
+    assert service.bind(binding, None).mentioned_agent_ids == ()
+    mentioned = binding.model_copy(
+        update={
+            "runtime_context": binding.runtime_context.model_copy(
+                update={"mentioned_agent_ids": [CALLER, "other"]}
+            )
+        }
+    )
+    assert service.bind(mentioned, None).mentioned_agent_ids == (CALLER, "other")

@@ -697,6 +697,9 @@ class ChatMetadata(BaseModel):
     # User rows: set when the turn was launched by a prompt command. A reader
     # that does not know it renders the turn as plain text.
     command: Optional[CommandDescriptor] = None
+    # User rows: the agents the user mentioned with `@` (#3799), as sent. A
+    # reader shows the ones it can still name and ignores the others.
+    mentioned_agent_ids: Optional[List[str]] = None
     # Runtime-generated terminal error correlation, written only on error rows.
     support_error_ref: Optional[str] = Field(default=None, pattern=r"^[0-9a-f]{32}$")
 
@@ -762,6 +765,7 @@ def make_user_text(
     text: str,
     *,
     command: Optional[CommandDescriptor] = None,
+    mentioned_agent_ids: Optional[List[str]] = None,
 ) -> ChatMessage:
     """
     Build a user message with a single TextPart.
@@ -779,7 +783,9 @@ def make_user_text(
         role=Role.user,
         channel=Channel.final,
         parts=[TextPart(text=text)],
-        metadata=ChatMetadata(command=command),
+        metadata=ChatMetadata(
+            command=command, mentioned_agent_ids=mentioned_agent_ids or None
+        ),
     )
 
 

@@ -1043,6 +1043,7 @@ export type RuntimeContext = {
   include_corpus_scope?: boolean | null;
   include_session_scope?: boolean | null;
   language?: string | null;
+  mentioned_agent_ids?: string[] | null;
   /** Requested source/upstream offer; never an authority. */
   model_choice?: ModelOfferKey | null;
   /** The user's per-question reasoning choice (REASON-01 level 4, `MODEL-REASONING-ENABLEMENT-RFC.md` §7), set by the composer toggle. Travels per turn on this context exactly like `search_policy`/`search_rag_scope` — reasoning is a property of the model call, not a tool, so it is a platform chat option and NOT a capability's `turn_options` slice.
@@ -1627,6 +1628,7 @@ export type ChatMetadata = {
   context_tokens?: number | null;
   finish_reason?: FinishReason | null;
   latency_ms?: number | null;
+  mentioned_agent_ids?: string[] | null;
   model?: string | null;
   sources?: VectorSearchHit[];
   support_error_ref?: string | null;

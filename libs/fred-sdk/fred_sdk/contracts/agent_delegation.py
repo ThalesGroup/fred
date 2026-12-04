@@ -74,6 +74,15 @@ class AgentDelegationPort(ABC):
     so a callee cannot delegate again.
     """
 
+    @property
+    def mentioned_agent_ids(self) -> tuple[str, ...]:
+        """Agents the user mentioned in this turn's message, unfiltered.
+
+        The capability intersects them with its allowlist: a mention can only
+        bring an `on_request` agent into the turn, never an unlisted one.
+        """
+        return ()
+
     @abstractmethod
     async def profiles(
         self, agent_instance_ids: Sequence[str]

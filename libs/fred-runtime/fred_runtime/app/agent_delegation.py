@@ -243,6 +243,10 @@ class TurnDelegation(AgentDelegationPort):
         self._calls = 0
         self._in_flight = asyncio.Semaphore(MAX_IN_FLIGHT_PER_TURN)
 
+    @property
+    def mentioned_agent_ids(self) -> tuple[str, ...]:
+        return tuple(self._binding.runtime_context.mentioned_agent_ids or ())
+
     def _caller(self) -> tuple[DelegatedCredentialProvider, str, str, str, str] | None:
         context = self._binding.runtime_context
         if not isinstance(self._credentials, DelegatedCredentialProvider):
