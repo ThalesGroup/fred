@@ -1852,9 +1852,12 @@ const injectedRtkApi = api.injectEndpoints({
         url: `/control-plane/v1/admin/conversation-traces`,
         params: {
           failed_only: queryArg.failedOnly,
+          technical_failures_only: queryArg.technicalFailuresOnly,
+          completed_only: queryArg.completedOnly,
           outcomes: queryArg.outcomes,
           include_content_policy_blocked: queryArg.includeContentPolicyBlocked,
           team_ids: queryArg.teamIds,
+          personal_spaces: queryArg.personalSpaces,
           user_id: queryArg.userId,
           consent: queryArg.consent,
           query: queryArg.query,
@@ -1866,8 +1869,16 @@ const injectedRtkApi = api.injectEndpoints({
           direction: queryArg.direction,
           limit: queryArg.limit,
           cursor: queryArg.cursor,
+          include_total: queryArg.includeTotal,
+          selection_only: queryArg.selectionOnly,
         },
       }),
+    }),
+    listConversationTraceFailures: build.query<
+      ListConversationTraceFailuresApiResponse,
+      ListConversationTraceFailuresApiArg
+    >({
+      query: (queryArg) => ({ url: `/control-plane/v1/admin/conversation-traces/${queryArg.sessionId}/failures` }),
     }),
     recordChatStreamStop: build.mutation<RecordChatStreamStopApiResponse, RecordChatStreamStopApiArg>({
       query: (queryArg) => ({
@@ -4189,9 +4200,12 @@ export type ListConversationTraceTeamsApiArg = void;
 export type ListConversationTracesApiResponse = /** status 200 Successful Response */ ConversationTraceCatalog;
 export type ListConversationTracesApiArg = {
   failedOnly?: boolean;
+  technicalFailuresOnly?: boolean;
+  completedOnly?: boolean;
   outcomes?: (TraceOutcome | TraceFailureCategory | TraceChatStreamEnd | "in_progress")[];
   includeContentPolicyBlocked?: boolean;
   teamIds?: string[];
+  personalSpaces?: boolean;
   userId?: string | null;
   consent?: TraceConsentFilter;
   query?: string;
@@ -4203,6 +4217,12 @@ export type ListConversationTracesApiArg = {
   direction?: "asc" | "desc";
   limit?: number;
   cursor?: string | null;
+  includeTotal?: boolean;
+  selectionOnly?: boolean;
+};
+export type ListConversationTraceFailuresApiResponse = /** status 200 Successful Response */ TraceCatalogTurnFailure[];
+export type ListConversationTraceFailuresApiArg = {
+  sessionId: string;
 };
 export type RecordChatStreamStopApiResponse = unknown;
 export type RecordChatStreamStopApiArg = {
@@ -7342,6 +7362,7 @@ export type ConversationTraceSummary = {
   access: TraceContentAccess;
   has_active_consent?: boolean;
   latest_started_at: string;
+  recorded_turn_count?: number;
   outcome: TraceOutcome;
   chat_stream_end?: TraceChatStreamEnd | null;
   failure_category?: TraceFailureCategory | null;
@@ -7350,12 +7371,25 @@ export type ConversationTraceSummary = {
   availability: TraceAvailability;
   support_error_ref?: string | null;
 };
+export type TraceCatalogSelectionEntry = {
+  session_id: string;
+  access: TraceContentAccess;
+};
 export type ConversationTraceCatalog = {
   conversations: ConversationTraceSummary[];
   next_cursor: string | null;
+  total?: number | null;
+  offset?: number | null;
+  selection?: TraceCatalogSelectionEntry[] | null;
 };
 export type TraceConsentFilter = "all" | "shared" | "masked";
 export type TraceCatalogSort = "latest" | "title" | "user" | "team" | "outcome" | "consent";
+export type TraceCatalogTurnFailure = {
+  exchange_id: string;
+  turn_number: number | null;
+  outcome: TraceOutcome | TraceFailureCategory | TraceChatStreamEnd | "in_progress";
+  http_status?: number | null;
+};
 export type TraceHistoryBoundary = {
   exchange_id: string;
   first_rank: number;
@@ -9065,6 +9099,8 @@ export const {
   useLazyListConversationTraceTeamsQuery,
   useListConversationTracesQuery,
   useLazyListConversationTracesQuery,
+  useListConversationTraceFailuresQuery,
+  useLazyListConversationTraceFailuresQuery,
   useRecordChatStreamStopMutation,
   useGetTraceConsentQuery,
   useLazyGetTraceConsentQuery,
