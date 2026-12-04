@@ -96,6 +96,7 @@ class Pod:
                     exchange_id="exchange-1",
                     user_id=PERSON,
                     language="fr",
+                    agent_instance_id=CALLER,
                 )
             ),
         )
@@ -103,21 +104,14 @@ class Pod:
     def _cp(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
         if request.url.path.endswith("/profiles"):
+            # Like Control Plane, only the requested agents come back.
+            wanted = json.loads(request.content)["agent_instance_ids"]
             return httpx.Response(
                 200,
                 json=[
-                    {
-                        "agent_instance_id": CALLEE,
-                        "display_name": "Legal",
-                        "description": None,
-                        "runtime_id": "pod",
-                    },
-                    {
-                        "agent_instance_id": "other",
-                        "display_name": "Elsewhere",
-                        "description": None,
-                        "runtime_id": "another-pod",
-                    },
+                    item
+                    for item in self.profiles
+                    if item["agent_instance_id"] in wanted
                 ],
             )
         if self.cp_status == 409:
@@ -125,6 +119,27 @@ class Pod:
         return httpx.Response(
             self.cp_status, json={"agent_display_name": "Legal", "session_id": "x"}
         )
+
+    profiles: list[dict[str, Any]] = [
+        {
+            "agent_instance_id": CALLEE,
+            "display_name": "Legal",
+            "description": None,
+            "runtime_id": "pod",
+        },
+        {
+            "agent_instance_id": "other",
+            "display_name": "Elsewhere",
+            "description": None,
+            "runtime_id": "another-pod",
+        },
+        {
+            "agent_instance_id": CALLER,
+            "display_name": "Writer",
+            "description": None,
+            "runtime_id": "pod",
+        },
+    ]
 
     def port(self, runner, **kwargs: Any):
         return AgentDelegationService(runner, **kwargs).bind(
@@ -175,7 +190,10 @@ async def test_a_callee_runs_in_its_own_scope_detached_from_the_caller_trace(
     assert isinstance(request.credentials, DelegatedCredentialProvider)
     assert request.credentials.run_id == "run"
     assert request.credentials.agent_id == CALLEE
-    assert "Check clause 4." in request.message
+    # The runtime names the caller and the user's language in the brief it sends.
+    assert request.message.startswith("Writer, another agent of your space, asks you")
+    assert "Answer in the user's language (fr)." in request.message
+    assert "Request:\nCheck clause 4." in request.message
     assert result.status == "done"
     assert result.answer == "Clause 4 is fine."
     assert result.agent_name == "Legal"
@@ -539,3 +557,19 @@ async def test_the_turn_port_reads_the_mentions_of_its_own_message() -> None:
         }
     )
     assert service.bind(mentioned, None).mentioned_agent_ids == (CALLER, "other")
+
+
+def test_the_brief_carries_context_and_reads_without_a_known_caller() -> None:
+    brief = DelegationBrief(
+        objective="Check clause 4.",
+        context="The user pasted: clause 4 ...",
+        expected_output="A verdict.",
+    )
+    message = agent_delegation.callee_message(brief)
+    assert message.startswith("Another agent of your space asks you")
+    assert "goes back to that agent" in message
+    assert "Context:\nThe user pasted: clause 4 ..." in message
+    assert "Answer in the user's language" not in message
+    # Context sits between the request and the expected output.
+    assert message.index("Request:") < message.index("Context:")
+    assert message.index("Context:") < message.index("Expected output:")

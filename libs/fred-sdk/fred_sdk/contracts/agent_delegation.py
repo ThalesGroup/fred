@@ -25,6 +25,8 @@ class DelegationBrief(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     objective: str = Field(min_length=1, max_length=4000)
+    # Facts from the conversation the callee needs, written by the caller.
+    context: str | None = Field(default=None, max_length=4000)
     expected_output: str = Field(min_length=1, max_length=2000)
     constraints: str | None = Field(default=None, max_length=2000)
 

@@ -118,7 +118,13 @@ def test_registered_capability_offers_one_tool_to_a_top_level_run():
     properties = cast(type[BaseModel], tools[0].tool_call_schema).model_json_schema()[
         "properties"
     ]
-    assert set(properties) == {"agent", "objective", "expected_output", "constraints"}
+    assert set(properties) == {
+        "agent",
+        "objective",
+        "context",
+        "expected_output",
+        "constraints",
+    }
 
 
 def test_a_delegated_callee_never_gets_the_tool():
