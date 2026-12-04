@@ -20,6 +20,7 @@ from typing import cast
 from alembic import context
 from fred_core.history.history_models import (
     ManagedSessionWriteFenceRow,
+    SessionEditingVersionRow,
     SessionHistoryRow,
     SessionTraceIncidentRow,
 )
@@ -45,6 +46,7 @@ if config.config_file_name is not None:
 # report drift for tables managed by control-plane-backend.
 _runtime_metadata = MetaData()
 cast(Table, SessionHistoryRow.__table__).to_metadata(_runtime_metadata)
+cast(Table, SessionEditingVersionRow.__table__).to_metadata(_runtime_metadata)
 cast(Table, SessionTraceIncidentRow.__table__).to_metadata(_runtime_metadata)
 cast(Table, ManagedSessionWriteFenceRow.__table__).to_metadata(_runtime_metadata)
 cast(Table, WebResearchActivityRow.__table__).to_metadata(_runtime_metadata)

@@ -41,6 +41,16 @@ from sqlalchemy.orm import Mapped, mapped_column
 from fred_core.models.base import Base, JsonColumn
 
 
+class SessionEditingVersionRow(Base):
+    __tablename__ = "session_editing_versions"
+
+    session_id: Mapped[str] = mapped_column(String, primary_key=True)
+    version_id: Mapped[str] = mapped_column(String, primary_key=True)
+    user_id: Mapped[str] = mapped_column(String)
+    capability_id: Mapped[str] = mapped_column(String)
+    state: Mapped[dict] = mapped_column(JsonColumn)
+
+
 class ManagedSessionWriteFenceRow(Base):
     """Keep a content-free fence for one managed conversation identity."""
 
