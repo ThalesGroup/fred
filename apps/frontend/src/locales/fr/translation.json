@@ -6695,10 +6695,10 @@
         },
         "packs": {
           "attachments": {
-            "body": "Ce pack regroupe plusieurs outils pour exploiter les fichiers joints à la conversation avec le bouton +.\n\nLa recherche documentaire (RAG) repère et cite les passages pertinents dans vos pièces jointes. L'assistant peut trouver le bon fichier à partir de votre question. Si vous connaissez son nom, indiquez-le pour l'aider à le retrouver plus vite."
+            "body": "Ce pack regroupe plusieurs outils pour exploiter les fichiers joints à la conversation avec le bouton +.\n\nAvec l'outil Lire le texte d'un document, l'assistant commence par lire la pièce jointe textuelle qu'il a identifiée. Il avance dans l'ordre jusqu'à avoir assez d'éléments pour répondre. Pour une demande exhaustive, il lit tout le texte disponible. Vous pouvez indiquer le nom du fichier pour l'aider à le retrouver plus vite. La recherche de passages (RAG) est aussi disponible."
           },
           "team_documents": {
-            "body": "Ce pack regroupe plusieurs outils pour consulter les documents de l'équipe. Importez vos fichiers dans Ressources et attendez la fin de leur indexation.\n\nVous pouvez poser votre question sans nommer de fichier. L'assistant utilise la recherche documentaire (RAG) pour repérer les documents et passages utiles dans le corpus accessible. Si vous connaissez le nom d'un fichier, indiquez-le pour cibler la recherche et gagner du temps."
+            "body": "Ce pack regroupe plusieurs outils pour consulter les documents de l'équipe. Importez vos fichiers dans Ressources et attendez la fin de leur indexation.\n\nPosez votre question avec ou sans nom de fichier. L'assistant peut trouver les documents utiles et lire tout leur texte disponible. Vous pouvez indiquer le nom d'un fichier pour l'aider à le retrouver plus vite."
           },
           "team_wiki": {
             "body": "Activez ce pack pour utiliser le wiki du même espace. Choisissez son mode d'accès dans les réglages du pack."
@@ -6725,7 +6725,7 @@
         "details": {
           "mcp-knowledge-flow-mcp-tabular": "Interrogez des données CSV ou Excel compatibles avec des requêtes SQL en lecture seule et obtenez un tableau ou un graphique. Par exemple, calculez le total mensuel des ventes par région.",
           "document_summarize": "Obtenez une synthèse d'un document. Vous pouvez préciser l'angle, par exemple les principaux risques d'un rapport. La longueur du résumé et la confirmation avant exécution sont réglables.",
-          "document_verbatim": "La lecture directe suit le texte converti d'un fichier dans l'ordre, par portions successives, et peut le parcourir en entier. C'est par là que l'assistant commence pour une question sur une pièce jointe textuelle identifiée. Par exemple, demandez-lui de lire un contrat et d'expliquer ses conditions de renouvellement.",
+          "document_verbatim": "La lecture directe peut parcourir tout le texte disponible d'un document converti, du début à la fin, par portions successives. Par exemple, demandez à l'assistant de lire un contrat en entier et d'expliquer ses conditions de renouvellement.",
           "document_extract": "Dites à l'assistant quoi relever dans un document, par exemple les échéances et leurs responsables. L'outil collecte les éléments qui correspondent, dédoublonne les résultats et signale les limites rencontrées. Certains éléments peuvent lui échapper.",
           "document_similarity": "Donnez un passage de référence et identifiez les documents à comparer. Retrouvez par exemple les passages d'un manuel indexé qui correspondent le mieux à une exigence.",
           "team_wiki": "En Lecture seule, consultez les conventions ou appliquez les règles du wiki. En Lecture et proposition, demandez un projet de modification qu'une personne devra approuver avant publication.",

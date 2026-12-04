@@ -6695,10 +6695,10 @@
         },
         "packs": {
           "attachments": {
-            "body": "This pack groups several tools for working with files attached to the conversation using the + button.\n\nDocument search (RAG) finds and cites relevant passages in your attachments. The assistant can find the right file from your question. If you know the filename, mention it to help the assistant get to it faster."
+            "body": "This pack groups several tools for working with files attached to the conversation using the + button.\n\nWith Read document text, the assistant starts by reading the text attachment it has identified. It reads in order until it has enough information to answer. For an exhaustive request, it reads all the available text. You can mention the filename to help the assistant get to it faster. Passage search (RAG) is also available."
           },
           "team_documents": {
-            "body": "This pack groups several tools for working with team documents. Upload files in Resources and wait for indexing to finish.\n\nAsk your question without naming a file. The assistant uses document search (RAG) to find relevant documents and passages in the available corpus. If you know a filename, mention it to narrow the search and save time."
+            "body": "This pack groups several tools for working with team documents. Upload files in Resources and wait for indexing to finish.\n\nAsk your question with or without a filename. The assistant can find the relevant documents and read their full available text. You can mention a filename to help it find the right document faster."
           },
           "team_wiki": {
             "body": "Enable this pack to use the wiki in the same space. Choose its access mode in the pack settings."
@@ -6725,7 +6725,7 @@
         "details": {
           "mcp-knowledge-flow-mcp-tabular": "Query compatible CSV or Excel data with read-only SQL and get a table or chart. For example, calculate monthly sales by region.",
           "document_summarize": "Get a concise overview of a document. You can give it a focus, such as the main risks in a report. You can adjust the summary length and the confirmation setting.",
-          "document_verbatim": "Direct reading follows a file's converted text in order, one portion at a time, and can continue through the entire available text. The assistant starts here for questions about an identified text attachment. For example, ask it to read a contract and explain its renewal terms.",
+          "document_verbatim": "Direct reading can cover the entire available text of a converted document, from beginning to end, one portion at a time. For example, ask the assistant to read a contract in full and explain its renewal terms.",
           "document_extract": "Tell the assistant what to look for across a document, such as deadlines and their owners. The tool collects matching items, removes duplicates and reports any limits it reaches. Some items may be missed.",
           "document_similarity": "Give a reference passage and identify the documents to compare. For example, find the parts of an indexed manual that best match a requirement.",
           "team_wiki": "Use Read only to look up team conventions or apply wiki rules. Use Read and propose to draft a wiki change for someone to approve before it is published.",
