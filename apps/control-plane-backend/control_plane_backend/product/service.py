@@ -177,7 +177,10 @@ from control_plane_backend.scheduler.policies.policy_models import (
 from control_plane_backend.scheduler.policies.retention_resolver import (
     resolve_team_retention_view,
 )
-from control_plane_backend.sessions.attachment_store import SessionAttachmentRecord
+from control_plane_backend.sessions.attachment_store import (
+    AttachmentRegistrationError,
+    SessionAttachmentRecord,
+)
 from control_plane_backend.sessions.erasure_tasks import (
     find_active_erasure_task_id,
     schedule_erasure_task,
@@ -5547,18 +5550,22 @@ async def create_session_attachment(
         document_uid=request.document_uid,
     )
     store = deps.get_session_attachment_store()
-    await store.save(
-        SessionAttachmentRecord(
-            session_id=session_id,
-            attachment_id=request.attachment_id,
-            name=request.name,
-            mime=request.mime,
-            size_bytes=request.size_bytes,
-            summary_md=request.summary_md,
-            document_uid=request.document_uid,
-            storage_key=request.storage_key,
+    try:
+        await store.save(
+            SessionAttachmentRecord(
+                session_id=session_id,
+                attachment_id=request.attachment_id,
+                name=request.name,
+                mime=request.mime,
+                size_bytes=request.size_bytes,
+                summary_md=request.summary_md,
+                document_uid=request.document_uid,
+                storage_key=request.storage_key,
+            ),
+            owner=(user_id, str(team_id)),
         )
-    )
+    except AttachmentRegistrationError as exc:
+        raise SessionAttachmentRequestError(str(exc), http_status=409) from exc
     saved = await store.list_for_session(session_id)
     created = next(
         (item for item in saved if item.attachment_id == request.attachment_id), None
@@ -5601,22 +5608,27 @@ async def delete_session_attachment(
         user_id=user_id,
     )
     store = deps.get_session_attachment_store()
-    records = await store.list_for_session(session_id)
-    record = next(
-        (item for item in records if item.attachment_id == attachment_id), None
-    )
-    if record is None:
-        return False
+    found, pending = await store.release(session_id, attachment_id)
+    if pending is not None:
+        await purge_released_attachment(deps, pending, authorization)
+    return found
 
+
+async def purge_released_attachment(
+    deps: ProductServiceDependencies,
+    record: SessionAttachmentRecord,
+    authorization: str,
+    token_provider: RefreshableTokenProvider | None = None,
+) -> None:
     await _delete_knowledge_flow_attachment(
         deps=deps,
         authorization=authorization,
         document_uid=record.document_uid,
         storage_key=record.storage_key,
-        session_id=session_id,
+        session_id=record.session_id,
+        token_provider=token_provider,
     )
-    await store.delete(session_id, attachment_id)
-    return True
+    await deps.get_session_attachment_store().finish_release(record)
 
 
 async def delete_session(

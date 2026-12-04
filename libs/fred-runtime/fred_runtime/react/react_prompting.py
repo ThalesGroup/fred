@@ -519,10 +519,9 @@ def compose_system_prompt(
         ),
         skill_selection,
         (
-            "\n\nThis conversation branches from an earlier reply. Files attached or "
-            "generated in the source conversation are unavailable here. Use the "
-            "existing conversation text where sufficient. If the task requires a "
-            "missing file, ask the user to attach it here."
+            "\n\nThis conversation branches from an earlier reply. Use the attachments "
+            "and active editable documents available in this branch. If the task requires "
+            "a missing file, ask the user to attach it here."
             if is_managed_fork_session_id(binding.runtime_context.session_id or "")
             else ""
         ),

@@ -576,7 +576,7 @@ class _FakeSessionAttachmentStore:
     def __init__(self, records: list[SessionAttachmentRecord] | None = None) -> None:
         self._records: list[SessionAttachmentRecord] = list(records or [])
 
-    async def save(self, record: SessionAttachmentRecord) -> None:
+    async def save(self, record: SessionAttachmentRecord, *, owner=None) -> None:
         self._records = [
             existing
             for existing in self._records
@@ -587,8 +587,29 @@ class _FakeSessionAttachmentStore:
         ]
         self._records.append(record)
 
-    async def list_for_session(self, session_id: str) -> list[SessionAttachmentRecord]:
+    async def list_for_session(
+        self, session_id: str, *, include_released=False
+    ) -> list[SessionAttachmentRecord]:
         return [record for record in self._records if record.session_id == session_id]
+
+    async def release(self, session_id: str, attachment_id: str):
+        record = next(
+            (
+                r
+                for r in self._records
+                if r.session_id == session_id and r.attachment_id == attachment_id
+            ),
+            None,
+        )
+        if record is None:
+            return False, None
+        if record.document_uid is None:
+            await self.delete(session_id, attachment_id)
+            return True, None
+        return True, record
+
+    async def finish_release(self, record: SessionAttachmentRecord) -> None:
+        await self.delete(record.session_id, record.attachment_id)
 
     async def delete(self, session_id: str, attachment_id: str) -> None:
         self._records = [

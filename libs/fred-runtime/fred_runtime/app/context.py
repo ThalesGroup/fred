@@ -237,6 +237,7 @@ class PodApplicationContext:
         """
         from fred_core.history.history_models import (
             ManagedSessionWriteFenceRow,
+            SessionEditingVersionRow,
             SessionHistoryRow,
             SessionTraceIncidentRow,
         )
@@ -288,6 +289,7 @@ class PodApplicationContext:
                 engine,
                 [
                     ManagedSessionWriteFenceRow.__tablename__,
+                    SessionEditingVersionRow.__tablename__,
                     SessionHistoryRow.__tablename__,
                     SessionTraceIncidentRow.__tablename__,
                 ],

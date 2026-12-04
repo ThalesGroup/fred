@@ -22,6 +22,7 @@ from temporalio.exceptions import ApplicationError
 
 from control_plane_backend.models.base import utcnow
 from control_plane_backend.models.session_metadata_models import SessionMetadataRow
+from control_plane_backend.sessions.attachment_store import copy_fork_attachments
 from control_plane_backend.sessions.fork_state import (
     FORK_PREPARATION_WINDOW,
     SessionForkState,
@@ -46,6 +47,7 @@ if TYPE_CHECKING:
     from control_plane_backend.config.models import RuntimeCatalogSourceConfig
     from control_plane_backend.product.dependencies import ProductServiceDependencies
     from control_plane_backend.product.schemas import CreateConversationForkRequest
+    from control_plane_backend.sessions.attachment_store import SessionAttachmentRecord
 
 _RUNTIME_TIMEOUT = 20.0
 _ANCHORS = TypeAdapter(list[str])
@@ -68,12 +70,16 @@ _TERMINAL_ERRORS = {
     "history_copy_limit",
     "checkpoint_copy_limit",
     "checkpoint_chain_missing_or_too_large",
+    "editing_version_limit",
+    "editing_version_unavailable",
+    "office_copy_limit",
 }
 
 
 class ForkReceipt(BaseModel):
     final_rank: int = Field(ge=0, lt=2**31)
     composer_settings: dict[str, JsonValue] | None = None
+    attachment_ids: list[str] = Field(max_length=10_000)
 
 
 def _fork_enabled(deps: ProductServiceDependencies) -> bool:
@@ -338,6 +344,7 @@ async def finish_fork(
     work: ForkWork,
     *,
     receipt: ForkReceipt | None = None,
+    attachments: tuple[SessionAttachmentRecord, ...] = (),
     error: str | None = None,
     retryable: bool = False,
 ) -> None:
@@ -350,6 +357,13 @@ async def finish_fork(
             return
         row, state = pending
         if receipt is not None:
+            selected = set(receipt.attachment_ids)
+            await copy_fork_attachments(
+                session,
+                state.source_session_id,
+                row.session_id,
+                [item for item in attachments if item.attachment_id in selected],
+            )
             state.status = "ready"
             state.final_rank = receipt.final_rank
             # The chat revalidates stored retrieval selections in the current team corpus.
@@ -410,6 +424,13 @@ async def prepare_fork(deps: ProductServiceDependencies, work: ForkWork) -> str 
     bearer = deps.get_service_bearer
     if bearer is None:
         raise ApplicationError("fork_runtime_unavailable")
+    attachments = (
+        await deps.get_session_attachment_store().list_for_session(
+            target.fork.source_session_id
+        )
+        if source_live
+        else []
+    )
     try:
         async with asyncio.timeout(_RUNTIME_TIMEOUT):
             response = await deps.get_runtime_http_client().post(
@@ -425,6 +446,12 @@ async def prepare_fork(deps: ProductServiceDependencies, work: ForkWork) -> str 
                     "template_id": instance.source_agent_id,
                     # Even a manual retry may have a committed Runtime receipt.
                     "reconcile_only": not source_live,
+                    "attachment_ids": [item.attachment_id for item in attachments],
+                    "attachment_created_at": {
+                        item.attachment_id: item.created_at.isoformat()
+                        for item in attachments
+                        if item.created_at is not None
+                    },
                 },
                 follow_redirects=False,
                 timeout=_RUNTIME_TIMEOUT,
@@ -448,7 +475,7 @@ async def prepare_fork(deps: ProductServiceDependencies, work: ForkWork) -> str 
         AttributeError,
     ) as exc:
         raise ApplicationError("fork_runtime_unavailable") from exc
-    await finish_fork(deps, work, receipt=receipt)
+    await finish_fork(deps, work, receipt=receipt, attachments=tuple(attachments))
     return None
 
 

@@ -334,9 +334,7 @@ def build_tools(docs: Documents) -> list[BaseTool]:
                 batch,
                 docs.writer,
                 expected_count=len(batches),
-                base_content=(await docs.base_doc(active.base)).docx
-                if active.base.ref.startswith("platform:")
-                else None,
+                base_content=(await docs.base_doc(active.base)).docx,
             )
         except BatchConflict:
             return _refused(
@@ -491,12 +489,8 @@ def build_tools(docs: Documents) -> list[BaseTool]:
                 "start a new conversation."
             )
         try:
-            base_content = (
-                (await docs.base_doc(target)).docx
-                if target.ref.startswith("platform:")
-                else None
-            )
-            if base_content is not None:
+            base_content = (await docs.base_doc(target)).docx
+            if target.ref.startswith("platform:"):
                 await docs.prepared_analysis(match)
             await store().select_base(
                 docs.session_id,

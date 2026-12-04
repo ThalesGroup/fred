@@ -28,6 +28,9 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Literal
 
+from fred_core.history.history_models import SessionHistoryRow
+from fred_core.history.managed_session_erasure import open_managed_session_write_fence
+from fred_sdk.contracts.execution import is_managed_fork_session_id
 from sqlalchemy import (
     DateTime,
     Integer,
@@ -39,6 +42,7 @@ from sqlalchemy import (
     func,
     select,
     text,
+    update,
 )
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
@@ -446,9 +450,25 @@ class SqlWordTemplateStore(WordTemplateStore):
     def __init__(self, sessionmaker: async_sessionmaker[AsyncSession]) -> None:
         self._sessionmaker = sessionmaker
 
+    async def _check_fork_write(
+        self, session: AsyncSession, session_id: str, user_id: str | None = None
+    ) -> None:
+        if not is_managed_fork_session_id(session_id):
+            return
+        history = select(SessionHistoryRow.rank).where(
+            SessionHistoryRow.session_id == session_id
+        )
+        if user_id is not None:
+            history = history.where(SessionHistoryRow.user_id == user_id)
+        if await session.scalar(
+            history.limit(1)
+        ) is None or not await open_managed_session_write_fence(session, session_id):
+            raise PermissionError("Word session is unavailable")
+
     async def _session_row(
         self, session: AsyncSession, session_id: str, writer: Writer, now: datetime
     ) -> WordTemplateSession:
+        await self._check_fork_write(session, session_id, writer.user_id)
         await session.execute(
             text(
                 "INSERT INTO cap_word_template_sessions (session_id, user_id, updated_at) "
@@ -463,6 +483,8 @@ class SqlWordTemplateStore(WordTemplateStore):
             .with_for_update()
         )
         assert row is not None
+        if row.user_id != writer.user_id:
+            raise BatchConflict(session_id)
         _stamp(row, writer, now)
         return row
 
@@ -481,6 +503,7 @@ class SqlWordTemplateStore(WordTemplateStore):
         for attempt in range(2):
             try:
                 async with self._sessionmaker() as session, session.begin():
+                    await self._check_fork_write(session, session_id, user_id)
                     row = await session.get(WordTemplateSession, session_id)
                     if row is None:
                         row = WordTemplateSession(
@@ -515,9 +538,7 @@ class SqlWordTemplateStore(WordTemplateStore):
             if base.ref.startswith("platform:") and base_content is None:
                 raise ValueError("Platform Word base bytes are missing")
             _set_base(row, base)
-            row.base_content = (
-                base_content if base.ref.startswith("platform:") else None
-            )
+            row.base_content = base_content
 
     async def append_batch(
         self,
@@ -539,13 +560,19 @@ class SqlWordTemplateStore(WordTemplateStore):
                     raise BatchConflict(session_id)
                 if row.pinned_at is None:
                     _set_base(row, base)
-                    if base.ref.startswith("platform:"):
-                        if base_content is None:
-                            raise ValueError("Platform Word base bytes are missing")
-                        row.base_content = base_content
-                    else:
-                        row.base_content = None
+                    if base.ref.startswith("platform:") and base_content is None:
+                        raise ValueError("Platform Word base bytes are missing")
+                    row.base_content = base_content
                     row.pinned_at = now
+                elif base_content is not None:
+                    await session.execute(
+                        update(WordTemplateSession)
+                        .where(
+                            WordTemplateSession.session_id == session_id,
+                            WordTemplateSession.base_content.is_(None),
+                        )
+                        .values(base_content=base_content)
+                    )
                 last = await session.scalar(
                     select(func.max(WordTemplateBatch.seq)).where(
                         WordTemplateBatch.session_id == session_id
@@ -612,6 +639,7 @@ class SqlWordTemplateStore(WordTemplateStore):
         self, session_id: str, *, expected_count: int | None = None
     ) -> Batch | None:
         async with self._sessionmaker() as session, session.begin():
+            await self._check_fork_write(session, session_id)
             row = await session.scalar(
                 select(WordTemplateSession)
                 .where(WordTemplateSession.session_id == session_id)
@@ -692,6 +720,7 @@ class SqlWordTemplateStore(WordTemplateStore):
     ) -> None:
         try:
             async with self._sessionmaker() as session, session.begin():
+                await self._check_fork_write(session, session_id)
                 row = await session.get(WordTemplateSnapshot, session_id)
                 if row is None:
                     session.add(
@@ -716,6 +745,7 @@ class SqlWordTemplateStore(WordTemplateStore):
         from fred_capability_word_template.images import batch_image_ids
 
         async with self._sessionmaker() as session, session.begin():
+            await self._check_fork_write(session, session_id)
             await session.scalar(
                 select(WordTemplateSession.session_id)
                 .where(WordTemplateSession.session_id == session_id)
@@ -777,6 +807,7 @@ class SqlWordTemplateStore(WordTemplateStore):
             )
             try:
                 async with self._sessionmaker() as session, session.begin():
+                    await self._check_fork_write(session, session_id)
                     session.add(
                         WordTemplateImage(
                             session_id=session_id,
