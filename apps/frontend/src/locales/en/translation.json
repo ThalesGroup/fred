@@ -7012,7 +7012,8 @@
       "loading": "Loading the exchange…",
       "empty": "This exchange is empty.",
       "unavailable": "This exchange cannot be shown.",
-      "requestFrom": "Request from {{name}}"
+      "title": "{{callee}} called by {{caller}}",
+      "titleElided": "{{callee}} called by {{caller}}"
     },
     "contentPolicy": {
       "prompt_blocked": {

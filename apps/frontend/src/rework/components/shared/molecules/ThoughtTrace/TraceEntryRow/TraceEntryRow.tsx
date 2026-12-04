@@ -16,7 +16,7 @@ import { Tooltip } from "@shared/atoms/Tooltip/Tooltip";
 import IconButton from "@shared/atoms/IconButton/IconButton";
 import { useTranslation } from "react-i18next";
 import type { TraceEntry, TraceStatus } from "../../../../../utils/traceUtils";
-import { delegationBriefOf, delegationStatusKey } from "../../../../../utils/agentDelegation";
+import { delegationStatusKey } from "../../../../../utils/agentDelegation";
 import {
   delegationOf,
   entryLabel,
@@ -26,7 +26,6 @@ import {
   secondaryTextForEntry,
   statusForEntry,
   skillLoadOf,
-  toolArgs,
   toolDiscriminator,
 } from "../../../../../utils/traceUtils";
 import { executionFailureText, toolFailureDetail } from "../../../../../utils/toolFailureTrace";
@@ -139,6 +138,23 @@ export function TraceEntryRow({ entry, index = null, pendingToolCallIds, hitlAns
 
       <span className={`${styles.label} ${isCrashLine ? styles.errorText : ""}`}>{label}</span>
 
+      {/* Next to "Asked <agent>": the row itself opens the step's details; this
+          opens what the other agent did, so it stops the click from reaching the row. */}
+      {childSessionId && openDelegation && (
+        <IconButton
+          variant="icon"
+          size="2xs"
+          color="primary"
+          icon={{ category: "outlined", type: "forum" }}
+          title={t("rework.chatTrace.delegation.open")}
+          onClick={(event) => {
+            event.stopPropagation();
+            openDelegation({ childSessionId, agentName: delegation?.agentName ?? null });
+          }}
+          onKeyDown={(event) => event.stopPropagation()}
+        />
+      )}
+
       {discriminatorText && <span className={styles.discriminator}>{discriminatorText}</span>}
 
       <span
@@ -162,26 +178,6 @@ export function TraceEntryRow({ entry, index = null, pendingToolCallIds, hitlAns
 
       {/* A cancelled tool never ran — its latency is meaningless, so drop it. */}
       {secondary && !isCancelled && <span className={styles.secondary}>{secondary}</span>}
-      {/* The row itself opens the step's details; this opens what the other
-          agent did, so it stops the click from reaching the row. */}
-      {childSessionId && openDelegation && (
-        <IconButton
-          variant="icon"
-          size="2xs"
-          color="primary"
-          icon={{ category: "outlined", type: "forum" }}
-          title={t("rework.chatTrace.delegation.open")}
-          onClick={(event) => {
-            event.stopPropagation();
-            openDelegation({
-              childSessionId,
-              agentName: delegation?.agentName ?? null,
-              brief: entry.kind === "combo" ? delegationBriefOf(toolArgs(entry.call)) : null,
-            });
-          }}
-          onKeyDown={(event) => event.stopPropagation()}
-        />
-      )}
       {failureText && <div className={styles.failureText}>{failureText}</div>}
       {hitlAnswerSummary && (
         <div className={styles.answerWrap}>

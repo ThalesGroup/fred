@@ -25,7 +25,6 @@ import { AssistantTurn } from "@shared/organisms/AssistantTurn/AssistantTurn";
 import { UserTurn } from "@shared/organisms/UserTurn/UserTurn";
 import { useGetSessionQuery } from "../../../../../slices/controlPlane/controlPlaneApiEnhancements";
 import type { ChatMessage } from "../../../../../slices/runtime/runtimeOpenApi";
-import type { DelegationBrief } from "../../../../utils/agentDelegation";
 import { toThreadMessages } from "../toThreadMessages";
 import { useSessionHistory } from "../useSessionHistory";
 import styles from "./DelegatedConversationPanel.module.css";
@@ -38,10 +37,7 @@ interface DelegatedConversationPanelProps {
   childSessionId: string | null;
   /** The name the delegate result carried, before the session is read. */
   agentName: string | null;
-  /** What the caller asked, from its `delegate` call: shown as small labels
-   *  above the replay, which keeps the exact message the other model received. */
-  brief: DelegationBrief | null;
-  /** The agent of the conversation that made the call. */
+  /** The agent of the conversation that made the call, named in the title. */
   callerName: string;
 }
 
@@ -49,6 +45,7 @@ const NO_MESSAGES: ChatMessage[] = [];
 const notTurnActive = () => false;
 // Steps of the other agent are not this conversation's: their rows open nothing.
 const INERT_TRACE: TraceDrawerApi = { openTrace: () => {} };
+const STARTS_WITH_VOWEL = /^[aeiouyàâäéèêëîïôöùûüœæh]/i;
 
 export function DelegatedConversationPanel({
   open,
@@ -56,7 +53,6 @@ export function DelegatedConversationPanel({
   spaceId,
   childSessionId,
   agentName,
-  brief,
   callerName,
 }: DelegatedConversationPanelProps) {
   const { t } = useTranslation();
@@ -76,7 +72,12 @@ export function DelegatedConversationPanel({
     [messages, childSessionId],
   );
   const thread = useMemo(() => toThreadMessages(shown, false), [shown]);
-  const title = agentName ?? sessionData?.agent_display_name ?? t("rework.delegatedConversation.unnamed");
+  const callee = agentName ?? sessionData?.agent_display_name ?? t("rework.delegatedConversation.unnamed");
+  // French elides "de" before a vowel ("Appel d'Astra"); the English strings ignore it.
+  const title = t(
+    STARTS_WITH_VOWEL.test(callee) ? "rework.delegatedConversation.titleElided" : "rework.delegatedConversation.title",
+    { callee, caller: callerName },
+  );
 
   return (
     <ChatSidePanel
@@ -100,12 +101,6 @@ export function DelegatedConversationPanel({
           )
         ) : (
           <div className={styles.thread}>
-            {/* Who asked; what was asked is the first bubble, as the other model received it. */}
-            {brief && (
-              <span className={styles.requestFrom}>
-                {t("rework.delegatedConversation.requestFrom", { name: callerName })}
-              </span>
-            )}
             {thread.map((message) =>
               message.role === "user" ? (
                 <UserTurn key={message.id} text={message.text} />

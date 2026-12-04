@@ -7012,7 +7012,8 @@
       "loading": "Chargement de l'échange…",
       "empty": "Cet échange est vide.",
       "unavailable": "Cet échange ne peut pas être affiché.",
-      "requestFrom": "Demande de {{name}}"
+      "title": "Appel de {{callee}} par {{caller}}",
+      "titleElided": "Appel d'{{callee}} par {{caller}}"
     },
     "contentPolicy": {
       "prompt_blocked": {

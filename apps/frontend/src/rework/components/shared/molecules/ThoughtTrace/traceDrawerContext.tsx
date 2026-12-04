@@ -13,7 +13,6 @@
 // limitations under the License.
 
 import { createContext, useContext } from "react";
-import type { DelegationBrief } from "../../../../utils/agentDelegation";
 import type { TraceEntry } from "../../../../utils/traceUtils";
 
 /**
@@ -33,12 +32,10 @@ export interface TraceDrawerApi {
   openDelegation?: (delegation: OpenedDelegation) => void;
 }
 
-/** A `delegate` call opened in the side panel: its brief is the call's own
- *  arguments, shown instead of the text the other agent's model received. */
+/** A `delegate` call opened in the side panel. */
 export interface OpenedDelegation {
   childSessionId: string;
   agentName: string | null;
-  brief: DelegationBrief | null;
 }
 
 const TraceDrawerContext = createContext<TraceDrawerApi>({ openTrace: () => {} });

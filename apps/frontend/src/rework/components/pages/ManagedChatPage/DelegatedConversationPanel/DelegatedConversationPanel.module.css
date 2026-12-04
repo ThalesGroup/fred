@@ -23,12 +23,6 @@
   min-width: 0;
 }
 
-/* Who asked, as a small label above the replay. */
-.requestFrom {
-  color: var(--on-surface-retreat);
-  font: var(--font-label-medium);
-}
-
 .notice,
 .loading {
   color: var(--on-surface-retreat);

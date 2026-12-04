@@ -1309,7 +1309,6 @@ function ManagedChatContent({
               spaceId={space.id}
               childSessionId={lastDelegation.current.childSessionId}
               agentName={lastDelegation.current.agentName}
-              brief={lastDelegation.current.brief}
               callerName={chat.agentDisplayName}
             />
           )}

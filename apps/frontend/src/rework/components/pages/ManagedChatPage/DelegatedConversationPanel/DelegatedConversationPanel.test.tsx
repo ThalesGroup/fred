@@ -25,7 +25,8 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
-    t: (key: string, values?: Record<string, unknown>) => (values?.name ? `${key}(${String(values.name)})` : key),
+    t: (key: string, values?: Record<string, unknown>) =>
+      values ? `${key}(${Object.values(values).map(String).join(",")})` : key,
   }),
 }));
 vi.mock("../../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
@@ -102,7 +103,6 @@ describe("DelegatedConversationPanel", () => {
         spaceId="space"
         childSessionId="child-1"
         agentName="Legal"
-        brief={null}
         callerName="Sales"
       />,
     );
@@ -111,7 +111,7 @@ describe("DelegatedConversationPanel", () => {
     expect(mocks.history).toHaveBeenCalledWith(
       expect.objectContaining({ sessionId: "child-1", messagesUrl: "/runtime/sessions/child-1/messages" }),
     );
-    expect(markup).toContain('data-title="Legal"');
+    expect(markup).toContain('data-title="rework.delegatedConversation.title(Legal,Sales)"');
     expect(markup).toContain('data-open="true"');
     expect(markup).toContain(">Check the clause</div>");
     expect(markup).toContain(">The clause is fine.</div>");
@@ -127,7 +127,6 @@ describe("DelegatedConversationPanel", () => {
         spaceId="space"
         childSessionId="child-1"
         agentName={null}
-        brief={null}
         callerName="Sales"
       />,
     );
@@ -145,14 +144,13 @@ describe("DelegatedConversationPanel", () => {
         spaceId="space"
         childSessionId="child-1"
         agentName="Legal"
-        brief={null}
         callerName="Sales"
       />,
     );
     expect(markup).toContain("rework.delegatedConversation.unavailable");
   });
 
-  it("names the caller above the exact message the other model received", () => {
+  it("shows the exact message the other model received", () => {
     serve(BRIEF_MESSAGES);
     const markup = renderToStaticMarkup(
       <DelegatedConversationPanel
@@ -161,19 +159,15 @@ describe("DelegatedConversationPanel", () => {
         spaceId="space"
         childSessionId="child-1"
         agentName="Legal"
-        brief={{ objective: "Check the clause", expectedOutput: "A verdict", constraints: "French law only" }}
         callerName="Sales"
       />,
     );
-    expect(markup).toContain("rework.delegatedConversation.requestFrom(Sales)");
-    expect(markup).not.toContain("rework.delegatedConversation.objective");
     expect(markup).toContain("data-user");
     expect(markup).toContain("Another agent of your space");
-    expect(markup.indexOf("requestFrom")).toBeLessThan(markup.indexOf("Another agent of your space"));
     expect(markup).toContain(">The clause is fine.</div>");
   });
 
-  it("shows the first message as it is without a brief", () => {
+  it("elides the French title before a vowel", () => {
     serve(BRIEF_MESSAGES);
     const markup = renderToStaticMarkup(
       <DelegatedConversationPanel
@@ -181,13 +175,10 @@ describe("DelegatedConversationPanel", () => {
         onClose={() => {}}
         spaceId="space"
         childSessionId="child-1"
-        agentName="Legal"
-        brief={null}
+        agentName="Astra"
         callerName="Sales"
       />,
     );
-    expect(markup).toContain("data-user");
-    expect(markup).toContain("Another agent of your space");
-    expect(markup).not.toContain("rework.delegatedConversation.requestFrom");
+    expect(markup).toContain('data-title="rework.delegatedConversation.titleElided(Astra,Sales)"');
   });
 });
