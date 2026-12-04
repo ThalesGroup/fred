@@ -7006,6 +7006,13 @@
       "avatarFailed": "The project was created, but its avatar could not be saved. You can add it from its settings.",
       "nameRequired": "Enter a name of up to 180 characters."
     },
+    "delegatedConversation": {
+      "close": "Close the exchange",
+      "unnamed": "Other agent",
+      "loading": "Loading the exchange…",
+      "empty": "This exchange is empty.",
+      "unavailable": "This exchange cannot be shown."
+    },
     "contentPolicy": {
       "prompt_blocked": {
         "title": "Request blocked",

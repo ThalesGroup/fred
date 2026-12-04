@@ -7006,6 +7006,13 @@
       "avatarFailed": "Le projet est créé, mais son avatar n'a pas pu être enregistré. Vous pourrez l'ajouter dans ses paramètres.",
       "nameRequired": "Saisissez un nom de 180 caractères au plus."
     },
+    "delegatedConversation": {
+      "close": "Fermer l'échange",
+      "unnamed": "Autre agent",
+      "loading": "Chargement de l'échange…",
+      "empty": "Cet échange est vide.",
+      "unavailable": "Cet échange ne peut pas être affiché."
+    },
     "contentPolicy": {
       "prompt_blocked": {
         "title": "Demande bloquée",

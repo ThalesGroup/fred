@@ -31,6 +31,7 @@ import SkillDetailPanel from "@shared/molecules/SkillDetailPanel/SkillDetailPane
 import CommandPromptPanel from "@shared/molecules/CommandPromptPanel/CommandPromptPanel";
 import { CommandMenu } from "@shared/molecules/CommandMenu/CommandMenu";
 import { FullReasoningPanel } from "@shared/molecules/FullReasoningPanel/FullReasoningPanel";
+import { DelegatedConversationPanel } from "./DelegatedConversationPanel/DelegatedConversationPanel";
 import { DebugRawDrawer } from "@shared/molecules/DebugRawDrawer/DebugRawDrawer";
 import { AttachmentChips } from "@shared/molecules/AttachmentChips/AttachmentChips";
 import { useConversationFiles } from "../../../features/conversationFiles";
@@ -167,6 +168,8 @@ type ActivePushDrawer =
   | { kind: "prompt-library" }
   | { kind: "debug" }
   | { kind: "full-reasoning" }
+  // The conversation another agent held for a `delegate` call (#3799).
+  | { kind: "delegation"; childSessionId: string; agentName: string | null }
   // Carries the turn's own stored text: the prompt is overwritten on edit
   // and gone once deleted, so it cannot be re-fetched by id.
   | { kind: "command-prompt"; text: string; command: string | null; promptName: string | null }
@@ -272,9 +275,20 @@ function ManagedChatContent({
           setSelectedTraceKey(traceEntryKey(entry));
         }
       },
+      openDelegation: ({ childSessionId, agentName }: { childSessionId: string; agentName: string | null }) => {
+        setSelectedTraceKey(null);
+        setActivePushDrawer((drawer) =>
+          drawer?.kind === "delegation" && drawer.childSessionId === childSessionId
+            ? null
+            : { kind: "delegation", childSessionId, agentName },
+        );
+      },
     }),
     [openSkill, traceEntries],
   );
+  // Kept after close, so the panel still shows its conversation while it slides out.
+  const lastDelegation = useRef<{ childSessionId: string; agentName: string | null } | null>(null);
+  if (activePushDrawer?.kind === "delegation") lastDelegation.current = activePushDrawer;
   const [transcribeAudio] = useTranscribeAgentAudioMutation();
   const dictationSession = useRef(chat.sessionId);
   dictationSession.current = chat.sessionId;
@@ -1286,6 +1300,17 @@ function ManagedChatContent({
             onClose={() => setActivePushDrawer((v) => (v?.kind === "full-reasoning" ? null : v))}
             messages={chat.messages}
           />
+
+          {/* Mounted from the first delegated conversation opened in this chat. */}
+          {lastDelegation.current && (
+            <DelegatedConversationPanel
+              open={activePushDrawer?.kind === "delegation"}
+              onClose={() => setActivePushDrawer((v) => (v?.kind === "delegation" ? null : v))}
+              spaceId={space.id}
+              childSessionId={lastDelegation.current.childSessionId}
+              agentName={lastDelegation.current.agentName}
+            />
+          )}
 
           {isAdmin && (
             <DebugRawDrawer
