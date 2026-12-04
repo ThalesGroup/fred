@@ -26,9 +26,11 @@ const earlierAttempt = ref(16);
 const catalogPath = "/control-plane/v1" + TRACE_LIST_PATH;
 const catalogRequest = vi.fn();
 let crossPageCount = 2;
+let crossPageSelectionCount = 2;
 beforeEach(() => {
   localStorage.clear();
   crossPageCount = 2;
+  crossPageSelectionCount = 2;
 });
 const focusFixture = {
   pending: undefined as Promise<void> | undefined,
@@ -84,11 +86,11 @@ vi.mock("../../../../../common/dynamicBaseQuery", () => ({
             data: {
               conversations: [],
               next_cursor: null,
-              total: 2,
+              total: crossPageSelectionCount,
               selection: [
                 { session_id: "session", access: "local" },
                 { session_id: "second", access: "masked" },
-              ],
+              ].slice(0, crossPageSelectionCount),
             },
           };
         }
@@ -589,6 +591,10 @@ it("selects identifiers across pages and keeps the count next to the conversatio
     expect(checks()[1]?.checked).toBe(true);
     await act(async () => checks()[1].click());
     expect(header()?.indeterminate).toBe(true);
+    expect(host.querySelector('[class*="header-with-accessory"]')?.textContent).toContain("1 / 2");
+    crossPageSelectionCount = 1;
+    await act(async () => header()!.click());
+    await settle();
     expect(host.querySelector('[class*="header-with-accessory"]')?.textContent).toContain("1 / 2");
     const previous = [...host.querySelectorAll<HTMLButtonElement>("button")].find(
       (item) => item.textContent === "previous",

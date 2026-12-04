@@ -147,7 +147,7 @@ export default function ConversationTraceListPage() {
   const [selectionError, setSelectionError] = useState<"selectionError" | "selectionTooLarge">();
   const [selectionChanged, setSelectionChanged] = useState(false);
   const previousTotal = useRef<number | null>(null);
-  const pendingSelectionTotal = useRef<number | null>(null);
+  const pendingSelectionTotal = useRef<{ total: number; readAt: number | undefined } | null>(null);
   const dispatch = useDispatch<typeof store.dispatch>();
   const [selecting, setSelecting] = useState(false);
   const selectionRequest = useRef<AbortController | null>(null);
@@ -220,19 +220,22 @@ export default function ConversationTraceListPage() {
     { ...catalogFilters, cursor, limit: pageSize, includeTotal: true },
     { refetchOnMountOrArgChange: true },
   );
-  const reportedTotal = catalog.currentData?.total;
+  const reportedTotal = !catalog.isFetching && !catalog.isError ? catalog.currentData?.total : undefined;
+  const catalogReadAt = catalog.fulfilledTimeStamp;
   useEffect(() => {
     if (reportedTotal == null) return;
+    const pending = pendingSelectionTotal.current;
+    const reconciledSelection = pending != null && pending.readAt !== catalogReadAt;
+    if (reconciledSelection) pendingSelectionTotal.current = null;
     const lastTotal = previousTotal.current;
     if (reportedTotal === lastTotal) return;
     previousTotal.current = reportedTotal;
-    const selectionMatchesRefresh = pendingSelectionTotal.current === reportedTotal;
-    pendingSelectionTotal.current = null;
+    const selectionMatchesRefresh = reconciledSelection && pending.total === reportedTotal;
     if (!selectionMatchesRefresh && selected.size > 0 && lastTotal != null && reportedTotal < lastTotal) {
       discardSelection();
       setSelectionChanged(true);
     }
-  }, [discardSelection, reportedTotal, selected.size]);
+  }, [catalogReadAt, discardSelection, reportedTotal, selected.size]);
   const staleCursor =
     Boolean(cursor) &&
     Boolean(
@@ -312,7 +315,7 @@ export default function ConversationTraceListPage() {
       setSelected(new Map(data.selection.map(({ session_id, access }) => [session_id, access !== "masked"])));
       setSelectionSnapshot(data.selection.length);
       if (data.total != null && data.total !== total) {
-        pendingSelectionTotal.current = data.total;
+        pendingSelectionTotal.current = { total: data.total, readAt: catalogReadAt };
         void refetch();
       }
     } catch (error) {
