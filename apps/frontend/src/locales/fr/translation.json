@@ -6872,7 +6872,7 @@
         },
         "sources": {
           "title": "Les sources",
-          "body": "Chaque carte est un passage sur lequel la réponse s'appuie. Après le parcours, cliquez sur une carte pour voir le dossier du document et lire le passage cité."
+          "body": "Chaque carte correspond à un passage retrouvé et affiche un chemin de dossier. Après le parcours, cliquez sur une carte pour lire le passage cité."
         },
         "trace": {
           "title": "La recherche de l'agent",

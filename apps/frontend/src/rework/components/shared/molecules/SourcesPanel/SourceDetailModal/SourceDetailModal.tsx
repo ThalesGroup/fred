@@ -15,6 +15,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
+import { getSourceProvenance } from "@rework/utils/conversationUtils";
 import type { VectorSearchHit } from "../../../../../../slices/runtime/runtimeOpenApi";
 import { MarkdownRenderer } from "../../MarkdownRenderer/MarkdownRenderer";
 import { Portal, uiPortalRoot } from "@shared/utils/Portal.tsx";
@@ -40,12 +41,8 @@ function MetaRow({ label, value }: { label: string; value: string | number | nul
 export function SourceDetailModal({ source, index, onClose }: SourceDetailModalProps) {
   const { t } = useTranslation();
   const score = typeof source.score === "number" ? Math.round(source.score * 100) : null;
-  const folderPaths = source.tag_full_paths?.filter(Boolean) ?? [];
+  const { folderPaths, isAttachment, repository } = getSourceProvenance(source);
   const hasFolders = folderPaths.length > 0;
-  // Knowledge Flow exposes the attachment source marker through file_path.
-  const isAttachment = source.file_path === "fast_ingest" && !source.repository && !source.tag_ids?.length;
-  const repository =
-    source.repository === "fred" && !source.pull_location && !source.repo_url ? undefined : source.repository;
   const originRef = useRef<HTMLSpanElement>(null);
   const [portalRoot, setPortalRoot] = useState<HTMLElement | null>(null);
 
@@ -99,7 +96,7 @@ export function SourceDetailModal({ source, index, onClose }: SourceDetailModalP
                     value={folderPaths.join("\n")}
                   />
                 )}
-                {!hasFolders && isAttachment && (
+                {isAttachment && (
                   <MetaRow label={t("chatbot.sourceDetails.source")} value={t("chatbot.sourceDetails.attachment")} />
                 )}
                 {!hasFolders && !isAttachment && <MetaRow label="Repository" value={repository} />}

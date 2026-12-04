@@ -2199,8 +2199,9 @@ _(none yet)_
 **Spec:** [`CHAT-COMPONENT-SPECS.md §7`](../design/CHAT-COMPONENT-SPECS.md)
 **Status:** `Functional`
 
-The citation detail lists the available library folder paths, including nested
-folders. A chunk from a chat attachment shows "Attachment" as its source.
+Each card under a chat answer represents one retrieved chunk and shows the first
+available library folder path. The citation detail lists all available paths.
+Chunks from files attached to the chat show "Attachment" in both views.
 
 #### Open UX issues
 

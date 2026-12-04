@@ -6872,7 +6872,7 @@
         },
         "sources": {
           "title": "The sources",
-          "body": "Each card is a passage the answer relies on. After the tour, click a card to see the document's folder and read the quoted passage."
+          "body": "Each card represents a retrieved passage and shows one folder path. After the tour, click a card to read the quoted passage."
         },
         "trace": {
           "title": "The agent's search",
