@@ -13,6 +13,7 @@ delegated callee never receives the port, so it never gets this tool.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from typing import Annotated, Any, Literal
 from uuid import UUID
@@ -40,7 +41,7 @@ from fred_sdk.contracts.context import (
 )
 from fred_sdk.contracts.models import FieldSpec, UIHints
 from langchain.agents.middleware import AgentMiddleware, ModelRequest, ModelResponse
-from langchain_core.messages import SystemMessage
+from langchain_core.messages import AnyMessage, HumanMessage, SystemMessage
 from langchain_core.tools import BaseTool, InjectedToolCallId, StructuredTool
 from pydantic import (
     BaseModel,
@@ -180,6 +181,35 @@ def _instruction(
     return text
 
 
+def _mention_pattern(profiles: Sequence[CallableAgentProfile]) -> re.Pattern[str]:
+    """`@Name` of a callable agent, as the composer writes a mention."""
+    names = sorted({profile.name for profile in profiles}, key=len, reverse=True)
+    alternatives = "|".join(re.escape(name) for name in names)
+    return re.compile(rf"(?<!\S)@({alternatives})(?![\w-])")
+
+
+def _unmention(message: AnyMessage, pattern: re.Pattern[str]) -> AnyMessage:
+    """The model reads the agent's plain name: a mention travels as an id, and a
+    model shown `@Name` tends to echo it back (as chat platforms strip them)."""
+    if not isinstance(message, HumanMessage):
+        return message
+    content = message.content
+    if isinstance(content, str):
+        stripped: str | list[str | dict[str, Any]] = pattern.sub(r"\1", content)
+    else:
+        stripped = [
+            {**block, "text": pattern.sub(r"\1", block["text"])}
+            if isinstance(block, dict)
+            and block.get("type") == "text"
+            and isinstance(block.get("text"), str)
+            else block
+            for block in content
+        ]
+    if stripped == content:
+        return message
+    return message.model_copy(update={"content": stripped})
+
+
 def _tool_result(result: DelegationResult) -> tuple[str, ToolInvocationResult]:
     content = result.model_dump_json()
     failure = _FAILURES.get(result.status)
@@ -205,6 +235,7 @@ class CallableAgentsMiddleware(AgentMiddleware):
         self._mentioned_ids = tuple(mentioned_ids)
         self._tool: BaseTool | None = None
         self._instruction: str | None = None
+        self._mention: re.Pattern[str] | None = None
         self._resolved = False
 
     @property
@@ -233,6 +264,7 @@ class CallableAgentsMiddleware(AgentMiddleware):
                     update={"description": _describe(profiles), "args_schema": schema}
                 )
                 self._instruction = _instruction(profiles, self._mentioned_ids)
+                self._mention = _mention_pattern(profiles)
         return self._tool
 
     async def awrap_model_call(
@@ -257,6 +289,12 @@ class CallableAgentsMiddleware(AgentMiddleware):
             prompt = request.system_prompt or ""
             prompt = f"{prompt}\n\n{self._instruction}" if prompt else self._instruction
             request = request.override(system_message=SystemMessage(content=prompt))
+        if changed and self._mention is not None:
+            request = request.override(
+                messages=[
+                    _unmention(message, self._mention) for message in request.messages
+                ]
+            )
         return await handler(request)
 
 

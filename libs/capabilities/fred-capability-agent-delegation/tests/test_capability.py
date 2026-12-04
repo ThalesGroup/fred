@@ -26,6 +26,7 @@ from fred_sdk.contracts.capability import (
 )
 from fred_sdk.contracts.runtime import RuntimeServices
 from langchain.agents.middleware import ModelRequest
+from langchain_core.messages import AIMessage, HumanMessage
 from langchain_core.tools import BaseTool
 from pydantic import BaseModel
 
@@ -184,6 +185,32 @@ async def test_callable_agents_are_described_once_per_turn_in_the_schema():
     # The system prompt names the callable agents so the model links a name to the tool.
     assert seen[0].system_prompt is not None
     assert "can ask with the delegate tool: Legal." in seen[0].system_prompt
+
+
+@pytest.mark.asyncio
+async def test_the_model_reads_a_mentioned_agent_without_its_at_sign():
+    port = Port()
+    tool = AgentDelegationCapability().tools(context(port))[0]
+    seen: list[ModelRequest] = []
+
+    async def handler(request):
+        seen.append(request)
+        return cast(Any, None)
+
+    messages = [
+        HumanMessage(content="What does @Legal think? Mail me at a@Legal.org"),
+        HumanMessage(content=[{"type": "text", "text": "@Legal, and @Legality?"}]),
+        AIMessage(content="@Legal stays as the model wrote it."),
+    ]
+    await CallableAgentsMiddleware(port, [LEGAL], [LEGAL]).awrap_model_call(
+        ModelRequest(model=cast(Any, None), messages=messages, tools=[tool]), handler
+    )
+    sent = seen[0].messages
+    assert sent[0].content == "What does Legal think? Mail me at a@Legal.org"
+    assert sent[1].content == [{"type": "text", "text": "Legal, and @Legality?"}]
+    assert sent[2].content == "@Legal stays as the model wrote it."
+    # The stored conversation is untouched: only the model call changes.
+    assert messages[0].content.startswith("What does @Legal")
 
 
 @pytest.mark.asyncio
