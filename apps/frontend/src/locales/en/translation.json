@@ -6358,14 +6358,14 @@
       "tutorial-menu": {
         "profile": {
           "title": "Explore the platform",
-          "body": "Open your profile to find Discover. More topics will be added soon.",
+          "body": "Open your profile to find Discover. More tours will be added soon.",
           "title_newTours": "Something new to explore",
-          "body_newTours": "New topics are available. Open your profile to find them under Discover."
+          "body_newTours": "New tours are available. Open your profile to find them under Discover."
         },
         "tutorial": {
           "title": "Choose what to explore",
           "title_newTours": "Explore what's new",
-          "body": "Click Discover to choose a topic."
+          "body": "Click Discover to choose a tour."
         }
       },
       "replay-hint": {

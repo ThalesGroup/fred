@@ -517,12 +517,19 @@ export function buildTourSteps(
       ? sections.filter((section) => section.index < index && section.anchor !== currentSection)
       : [];
     const back = earlier.length ? moveBackWhenShown(earlier) : undefined;
+    // The opening spotlight is already a visual cue for this automatic focus.
+    const focusWithoutRing = tour.focusTarget && index === 0 && step.focus !== "none";
     return {
       ...step,
       ...(step.waitForElement ? { onWaitingForElement: catchUpFrom(steps) } : {}),
-      ...(forward || gone || back
+      ...(focusWithoutRing ? { focus: "none" as const } : {}),
+      ...(focusWithoutRing || forward || gone || back
         ? {
             onHighlighted: (...args: Parameters<NonNullable<DriveStep["onHighlighted"]>>) => {
+              const [target] = args;
+              if (focusWithoutRing && target instanceof HTMLElement) {
+                target.focus({ preventScroll: true, focusVisible: false } as FocusOptions);
+              }
               forward?.(...args);
               gone?.(...args);
               back?.(...args);
