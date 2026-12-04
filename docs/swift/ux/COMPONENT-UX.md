@@ -116,6 +116,13 @@ advances the tour after the form closes. Cancel closes the
 tour without marking it done and is unavailable while saving. Optional sections
 use lazy steps to skip tabs absent from a template; reopening an earlier tab
 brings the tour back to that section.
+The capability-packs tour opens the personal-space creation form and highlights
+the configurable template with the broadest pack coverage. It follows the
+actual order of the Simple view and explains the capabilities granted in each
+visible pack, including document source differences. It ends at the Advanced
+switch for individual settings. It leaves the form available to cancel and
+does not create an assistant or open a conversation.
+
 The prompt creation tour also offers Next to scroll to and highlight Create,
 and Previous to return to the form. After saving, the tour guides the user to
 open a conversation from any available card in their personal space. The user

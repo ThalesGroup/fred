@@ -16,10 +16,11 @@ import { useMemo } from "react";
 import { useFrontendBootstrap } from "../../../hooks/useFrontendBootstrap";
 import { useGetTeamAgentTemplatesControlPlaneV1TeamsTeamIdAgentTemplatesGetQuery } from "../../../slices/controlPlane/controlPlaneOpenApi";
 import { useWikiAvailabilityQuery } from "../../../slices/controlPlane/controlPlaneApiEnhancements";
+import { findToolPackTemplate } from "@components/pages/TeamAgentsPage/AgentFormModal/toolPackLogic";
 import { CAP_TEAM_WIKI } from "@components/pages/TeamAgentsPage/AgentFormModal/toolPacks";
 import { personalTeamId } from "@components/shared/utils/teamId";
 import { useUserCapabilities } from "@core/hooks/useUserCapabilities";
-import { CONVERSATION_TRACES_FEATURE } from "./tours";
+import { CAPABILITY_PACKS_FEATURE, CONVERSATION_TRACES_FEATURE } from "./tours";
 
 export interface PersonalSpaceFeatures {
   /** Features that the current user can follow in a guided tour. */
@@ -51,6 +52,7 @@ export function usePersonalSpaceFeatures(skip = false): PersonalSpaceFeatures {
     );
     if (wiki.data?.enabled === true) features.add(CAP_TEAM_WIKI);
     else features.delete(CAP_TEAM_WIKI);
+    if (findToolPackTemplate(templates.data ?? [])) features.add(CAPABILITY_PACKS_FEATURE);
     if (canManageConversationTraces) features.add(CONVERSATION_TRACES_FEATURE);
     // A failed answer counts as an answer: the tours needing it stay hidden, the rest show.
     const settled = (query: { isLoading: boolean; isUninitialized: boolean }) =>

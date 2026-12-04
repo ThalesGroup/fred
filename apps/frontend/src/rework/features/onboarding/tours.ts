@@ -13,7 +13,11 @@
 // limitations under the License.
 
 import type { IconType } from "@shared/utils/Type";
-import { CAP_DOCUMENT_ACCESS, CAP_TEAM_WIKI } from "@components/pages/TeamAgentsPage/AgentFormModal/toolPacks";
+import {
+  CAP_DOCUMENT_ACCESS,
+  CAP_TEAM_WIKI,
+  TOOL_PACK_SECTIONS,
+} from "@components/pages/TeamAgentsPage/AgentFormModal/toolPacks";
 import { TOUR_ANCHORS, type TourAnchor } from "./tourAnchors";
 
 export type TourSide = "top" | "right" | "bottom" | "left";
@@ -22,6 +26,10 @@ export type TourSide = "top" | "right" | "bottom" | "left";
 export type TourGroup = "starter" | "discover";
 
 export interface TourStep {
+  /** Use the highlighted item's title, with the step's own body. */
+  titleKey?: string;
+  /** Detail texts shown when their id is listed by the highlighted element. */
+  details?: readonly { id: string; labelKey: string; bodyKey: string }[];
   /** i18n key segment: texts live at `rework.onboarding.<tourId>.<key>.{title,body}`. */
   key: string;
   /** No anchor: a centred popover. A missing or hidden anchor skips the step. */
@@ -688,6 +696,70 @@ const CONVERSATION_TRACES_TOUR: TourDefinition = {
   steps: [{ key: "outcomes", anchor: TOUR_ANCHORS.conversationTraceResults, side: "top", lookOnly: true }],
 };
 
+export const CAPABILITY_PACKS_FEATURE = "capability-packs";
+
+export const CAPABILITY_PACKS_TOUR: TourDefinition = {
+  id: CAPABILITY_PACKS_FEATURE,
+  version: 1,
+  group: "discover",
+  icon: "extension",
+  requiresFeature: CAPABILITY_PACKS_FEATURE,
+  spansPages: true,
+  hideProgress: true,
+  steps: [
+    { key: "intro", helpPage: "features/capabilities" },
+    ...toPersonalSpace({ page: TOUR_ANCHORS.agentsPage, nav: TOUR_ANCHORS.navAgents }),
+    {
+      key: "create",
+      textFrom: "create-agent",
+      anchor: TOUR_ANCHORS.agentCreate,
+      side: "bottom",
+      waitFor: true,
+      clickToContinue: true,
+    },
+    {
+      key: "template",
+      anchor: TOUR_ANCHORS.agentCapabilityTemplate,
+      side: "right",
+      waitFor: true,
+      clickToContinue: true,
+    },
+    {
+      key: "capabilities",
+      anchor: TOUR_ANCHORS.agentCapabilitiesTab,
+      side: "bottom",
+      waitFor: true,
+      clickToContinue: true,
+    },
+    ...TOOL_PACK_SECTIONS.flatMap(({ packs }) =>
+      packs.map(
+        (pack): TourStep => ({
+          key: `packs.${pack.id}`,
+          titleKey: pack.titleKey,
+          anchor: `${TOUR_ANCHORS.agentCapabilityPack}:${pack.id}`,
+          side: "left",
+          lazy: true,
+          lookOnly: true,
+          details: pack.includes
+            .filter(({ capabilityId }) => capabilityId !== CAP_DOCUMENT_ACCESS)
+            .map(({ capabilityId, labelKey }) => ({
+              id: capabilityId,
+              labelKey,
+              bodyKey: `rework.onboarding.capability-packs.details.${capabilityId}`,
+            })),
+        }),
+      ),
+    ),
+    {
+      key: "advanced",
+      anchor: TOUR_ANCHORS.agentAdvancedCapabilities,
+      side: "left",
+      lazy: true,
+      helpPage: "features/capabilities",
+    },
+  ],
+};
+
 const INITIAL_DISCOVER_TOURS: readonly TourDefinition[] = [
   ADVANCED_CHAT_TOUR,
   TEAM_TOUR,
@@ -699,7 +771,7 @@ const INITIAL_DISCOVER_TOURS: readonly TourDefinition[] = [
 ];
 
 /** Add subsequent tours here so existing accounts get a one-time Discover offer. */
-export const NEW_DISCOVER_TOURS: readonly TourDefinition[] = [CONVERSATION_TRACES_TOUR];
+export const NEW_DISCOVER_TOURS: readonly TourDefinition[] = [CONVERSATION_TRACES_TOUR, CAPABILITY_PACKS_TOUR];
 
 export const DISCOVER_TOURS: readonly TourDefinition[] = [...INITIAL_DISCOVER_TOURS, ...NEW_DISCOVER_TOURS];
 

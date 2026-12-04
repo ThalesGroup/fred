@@ -166,6 +166,7 @@ interface StepData {
   /** The step waits for the user to act (click, type, open something). */
   action: boolean;
   suggestions: TourSuggestionsContent["items"];
+  details?: readonly { id: string; label: string; body: string }[];
 }
 
 /**
@@ -398,6 +399,12 @@ export function buildTourSteps(
       value: t(`${base}.suggest.${field}.value`, values),
     }));
     if (suggestions.length) description += "<div data-tour-suggestions></div>";
+    const details = step.details?.map(({ id, labelKey, bodyKey }) => ({
+      id,
+      label: t(labelKey, values),
+      body: t(bodyKey, values),
+    }));
+    if (details?.length) description += '<dl class="fred-tour-details"></dl>';
     if (step.download) {
       const href = escapeHtml(tutorialAssetHref(step.download));
       description += `<a class="fred-tour-download" href="${href}" download>${escapeHtml(t("rework.onboarding.download"))}</a>`;
@@ -406,7 +413,7 @@ export function buildTourSteps(
       step.clickToContinue || step.typeToContinue || step.continueWhenShown || step.continueWhenGone,
     );
     const popover = {
-      title: escapeHtml(t(`${base}.title`, values)),
+      title: escapeHtml(t(step.titleKey ?? `${base}.title`, values)),
       description,
       side: step.side,
       align: "start" as const,
@@ -501,6 +508,7 @@ export function buildTourSteps(
           watched: watchedAnchor,
           allowSend: step.allowSend,
           suggestions,
+          details,
         } satisfies StepData,
       },
     ];
@@ -580,7 +588,21 @@ export function startTour(
     allowedElements: ERROR_TOAST_SELECTOR,
     onPopoverRender: ({ description, wrapper }: PopoverDOM, { index }) => {
       const step = index === undefined ? undefined : steps[index];
-      const items = (step?.data as StepData | undefined)?.suggestions;
+      const data = step?.data as StepData | undefined;
+      const list = description.querySelector("dl.fred-tour-details");
+      if (list && data?.details) {
+        const ids = instance.getActiveElement()?.getAttribute("data-tour-details")?.split(" ") ?? [];
+        for (const { id, label, body } of data.details) {
+          if (!ids.includes(id)) continue;
+          const term = document.createElement("dt");
+          term.textContent = label;
+          const definition = document.createElement("dd");
+          definition.textContent = body;
+          list.append(term, definition);
+        }
+        if (list.childElementCount) description.tabIndex = 0;
+      }
+      const items = data?.suggestions;
       const target = description.querySelector<HTMLElement>("[data-tour-suggestions]");
       onSuggestionsChange?.(
         items?.length && target

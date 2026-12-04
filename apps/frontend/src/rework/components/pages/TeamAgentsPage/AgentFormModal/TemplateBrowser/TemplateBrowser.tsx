@@ -16,6 +16,7 @@ import ButtonGroup from "@shared/atoms/ButtonGroup/ButtonGroup.tsx";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { AgentTemplateSummary } from "../../../../../../slices/controlPlane/controlPlaneOpenApi.ts";
+import { findToolPackTemplate } from "../toolPackLogic";
 import { TemplateCard } from "../TemplateCard/TemplateCard.tsx";
 import styles from "./TemplateBrowser.module.css";
 import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
@@ -40,6 +41,7 @@ export function TemplateBrowser({ templates, selectedId, onSelect }: TemplateBro
     return <p className={styles.emptyNotice}>{t("rework.teams.formAgent.noTemplates")}</p>;
   }
 
+  const capabilityTemplate = findToolPackTemplate(filtered);
   const podFilterItems = [{ label: t("rework.teams.agents.podFilter.all") }, ...podIds.map((id) => ({ label: id }))];
 
   return (
@@ -68,6 +70,7 @@ export function TemplateBrowser({ templates, selectedId, onSelect }: TemplateBro
             key={tpl.template_id}
             template={tpl}
             selected={tpl.template_id === selectedId}
+            tourAnchor={tpl === capabilityTemplate ? TOUR_ANCHORS.agentCapabilityTemplate : undefined}
             onSelect={() => onSelect(tpl.template_id)}
           />
         ))}

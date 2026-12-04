@@ -6666,6 +6666,81 @@
           "body": "Click Create to save the prompt. If the button is unavailable or you need to change a field, click Previous to return to the form."
         }
       },
+      "capability-packs": {
+        "label": "Explore capability packs",
+        "summary": "See what each pack does, which sources it uses and how to configure individual capabilities.",
+        "intro": {
+          "title": "Explore capability packs",
+          "body": "Capabilities give an assistant specific tools and data sources. Open an assistant form in your personal space and explore the packs available there. You can follow the guide without saving an assistant or starting a conversation."
+        },
+        "goHome": {
+          "title": "Go to Home",
+          "body": "Open Home to find your personal space."
+        },
+        "openPersonal": {
+          "title": "Open your personal space",
+          "body": "Click Personal space to find your assistants and open the creation form."
+        },
+        "openPage": {
+          "title": "Open {{agentsNicknamePlural}}",
+          "body": "Click {{agentsNicknamePlural}} in the personal space menu."
+        },
+        "template": {
+          "title": "Choose an assistant template",
+          "body": "Open the highlighted template. It exposes the most pack capabilities among the templates available here."
+        },
+        "capabilities": {
+          "title": "Open Capabilities",
+          "body": "Open Capabilities. A pack switch activates its available capabilities together. The arrow shows which ones are available or already active. The guide highlights each available pack in turn."
+        },
+        "packs": {
+          "attachments": {
+            "body": "Enable this pack to add files with the + button in a conversation. Files stay in that conversation. Ask a question such as 'What is the notice period in the attached contract?' to find and cite relevant passages."
+          },
+          "team_documents": {
+            "body": "Upload files to Resources and let them finish indexing. Enable this pack to search the team's corpus, optionally limited to selected folders. Ask, for example, 'Who should I contact about an incident according to our procedures?' Sources link back to the relevant documents."
+          },
+          "team_wiki": {
+            "body": "Enable this pack to use the wiki in the same space. Choose its access mode in the pack settings."
+          },
+          "word_document": {
+            "body": "Enable this pack to draft a new text document from a request, notes or sources available to the assistant."
+          },
+          "word_template": {
+            "body": "Enable this pack to reuse an existing .docx layout. Configure the template library here, then name the template you want to use in a conversation."
+          },
+          "powerpoint_document": {
+            "body": "Enable this pack and upload a prepared .pptx template in its settings. The slide comments describe the placeholders the assistant should fill."
+          },
+          "presentation_builder": {
+            "body": "Enable this pack to assemble a new presentation. You can configure a company template with example slides or use the built-in theme."
+          },
+          "spreadsheet": {
+            "body": "Enable this pack to produce a downloadable Excel workbook from data you provide or data the assistant can access."
+          },
+          "web_page": {
+            "body": "Enable this pack to turn information into a standalone web page you can preview and export."
+          }
+        },
+        "details": {
+          "mcp-knowledge-flow-mcp-tabular": "Query compatible CSV or Excel data with read-only SQL and get a table or chart. For example, calculate monthly sales by region.",
+          "document_summarize": "Pick a document and optionally give it a focus. Ask for the main risks in a report, for example. You can adjust the length and whether to confirm before running.",
+          "document_verbatim": "Ask for the exact wording of a passage. The tool reads the text extracted from the specific file, including OCR text for a scanned page.",
+          "document_extract": "Name the document and what to collect, such as deadlines and their owners. The tool collects and deduplicates items, and flags incomplete results when it reaches its limits.",
+          "document_similarity": "Give a reference passage and identify the documents to compare. For example, find the parts of an indexed manual that best match a requirement.",
+          "team_wiki": "Use Read only to look up team conventions or apply wiki rules. Use Read and propose to draft a wiki change for someone to approve before it is published.",
+          "writable_document": "Ask for meeting minutes from your notes. Review and edit the result in the document panel, then export it to Word or Markdown.",
+          "word_template": "Ask it to fill the standard minutes template with participants and decisions. You get an editable .docx that keeps the template's styles, layout and fixed text.",
+          "ppt_filler": "Ask it to complete the five slides of the monthly report. It fills the predefined text and image slots and returns a .pptx you can preview and download.",
+          "ppt_builder": "Describe the goal, audience and content, such as a quarterly report for leadership. The assistant selects layouts and assembles a .pptx. You can ask to approve the outline first.",
+          "spreadsheet": "Ask for a monthly budget with a summary sheet and totals. The assistant can create typed columns, filters and formulas, and revise the last workbook it generated.",
+          "html_artifact": "Ask for a one-page dashboard of key indicators. The assistant creates a static HTML/CSS preview you can export as HTML, PDF or an image."
+        },
+        "advanced": {
+          "title": "Fine-tune in Advanced",
+          "body": "Turn on Advanced to enable capabilities individually and adjust the settings each one offers, such as document sources, folders, or approval before an action. Both views edit the same configuration. Click Done to leave the guide, then Cancel to close the form."
+        }
+      },
       "conversation-traces": {
         "label": "Conversation traces",
         "summary": "Understand content block outcomes in the technical console.",

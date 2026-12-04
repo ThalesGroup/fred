@@ -6666,6 +6666,81 @@
           "body": "Cliquez sur Créer pour enregistrer le prompt. Si le bouton est désactivé ou si vous souhaitez modifier un champ, cliquez sur Précédent pour revenir au formulaire."
         }
       },
+      "capability-packs": {
+        "label": "Explorer les packs de capacités",
+        "summary": "Découvrez ce que fait chaque pack, quelles sources il utilise et comment régler les capacités une par une.",
+        "intro": {
+          "title": "Explorez les packs de capacités",
+          "body": "Les capacités donnent à un assistant des outils et des sources de données. Ouvrez un formulaire d'assistant dans votre espace personnel pour découvrir les packs disponibles. Vous pouvez suivre le guide sans enregistrer d'assistant ni ouvrir de conversation."
+        },
+        "goHome": {
+          "title": "Allez à l'accueil",
+          "body": "Ouvrez l'accueil pour retrouver votre espace personnel."
+        },
+        "openPersonal": {
+          "title": "Ouvrez votre espace personnel",
+          "body": "Cliquez sur Espace personnel pour retrouver vos assistants et ouvrir le formulaire de création."
+        },
+        "openPage": {
+          "title": "Ouvrez {{agentsNicknamePlural}}",
+          "body": "Cliquez sur {{agentsNicknamePlural}} dans le menu de l'espace personnel."
+        },
+        "template": {
+          "title": "Choisissez un modèle d'assistant",
+          "body": "Ouvrez le modèle mis en surbrillance. Parmi les modèles disponibles ici, c'est celui qui donne accès au plus grand nombre de capacités des packs."
+        },
+        "capabilities": {
+          "title": "Ouvrez Capacités",
+          "body": "Ouvrez l'onglet Capacités. L'interrupteur d'un pack active ensemble ses capacités disponibles. La flèche permet de voir lesquelles sont disponibles ou déjà actives. Le guide met chaque pack disponible en surbrillance à tour de rôle."
+        },
+        "packs": {
+          "attachments": {
+            "body": "Activez ce pack pour joindre des fichiers avec le bouton + d'une conversation. Les fichiers restent dans cette conversation. Demandez par exemple \"Quel est le délai de préavis dans le contrat joint ?\" pour retrouver et citer les passages pertinents."
+          },
+          "team_documents": {
+            "body": "Importez des fichiers dans Ressources et attendez la fin de leur indexation. Activez ce pack pour consulter le corpus de l'équipe, éventuellement limité à certains dossiers. Demandez par exemple \"D'après nos procédures, qui contacter en cas d'incident ?\" Les sources renvoient aux documents concernés."
+          },
+          "team_wiki": {
+            "body": "Activez ce pack pour utiliser le wiki du même espace. Choisissez son mode d'accès dans les réglages du pack."
+          },
+          "word_document": {
+            "body": "Activez ce pack pour rédiger un nouveau document texte à partir d'une demande, de notes ou de sources accessibles à l'assistant."
+          },
+          "word_template": {
+            "body": "Activez ce pack pour reprendre la mise en page d'un fichier .docx. Configurez la bibliothèque de modèles ici, puis indiquez le modèle à utiliser dans une conversation."
+          },
+          "powerpoint_document": {
+            "body": "Activez ce pack et chargez un modèle .pptx préparé dans ses réglages. Les commentaires des diapositives décrivent les zones que l'assistant doit remplir."
+          },
+          "presentation_builder": {
+            "body": "Activez ce pack pour assembler une nouvelle présentation. Vous pouvez configurer un modèle d'entreprise avec des diapositives d'exemple ou utiliser le thème intégré."
+          },
+          "spreadsheet": {
+            "body": "Activez ce pack pour produire un classeur Excel téléchargeable à partir de données que vous fournissez ou auxquelles l'assistant a accès."
+          },
+          "web_page": {
+            "body": "Activez ce pack pour présenter des informations dans une page web autonome que vous pouvez prévisualiser et exporter."
+          }
+        },
+        "details": {
+          "mcp-knowledge-flow-mcp-tabular": "Interrogez des données CSV ou Excel compatibles avec des requêtes SQL en lecture seule et obtenez un tableau ou un graphique. Par exemple, calculez le total mensuel des ventes par région.",
+          "document_summarize": "Choisissez un document et, si besoin, un angle. Demandez par exemple les principaux risques d'un rapport. Vous pouvez régler la longueur et demander une confirmation avant l'exécution.",
+          "document_verbatim": "Demandez le libellé exact d'un passage. L'outil lit le texte extrait du fichier choisi, y compris le texte reconnu par OCR sur une page numérisée.",
+          "document_extract": "Indiquez le document et les éléments à relever, comme les échéances et leurs responsables. L'outil collecte et dédoublonne les éléments trouvés. Il signale les résultats incomplets lorsqu'il atteint ses limites.",
+          "document_similarity": "Donnez un passage de référence et identifiez les documents à comparer. Retrouvez par exemple les passages d'un manuel indexé qui correspondent le mieux à une exigence.",
+          "team_wiki": "En Lecture seule, consultez les conventions ou appliquez les règles du wiki. En Lecture et proposition, demandez un projet de modification qu'une personne devra approuver avant publication.",
+          "writable_document": "Demandez un compte rendu à partir de vos notes. Relisez et modifiez le résultat dans le panneau du document, puis exportez-le en Word ou Markdown.",
+          "word_template": "Demandez de remplir le procès-verbal standard avec les participants et les décisions. Vous obtenez un .docx modifiable qui conserve les styles, la mise en page et le texte fixe du modèle.",
+          "ppt_filler": "Demandez de compléter les cinq diapositives du bilan mensuel. L'assistant remplit les zones de texte et d'image prévues et produit un .pptx à prévisualiser et télécharger.",
+          "ppt_builder": "Précisez le but, le public et le contenu, par exemple un bilan trimestriel pour la direction. L'assistant choisit les mises en page et assemble un .pptx. Vous pouvez demander à valider le plan d'abord.",
+          "spreadsheet": "Demandez un budget mensuel avec un onglet de synthèse et des totaux. L'assistant peut créer des colonnes typées, des filtres et des formules, puis réviser le dernier classeur généré.",
+          "html_artifact": "Demandez une fiche d'indicateurs d'une page. L'assistant crée un aperçu HTML/CSS statique, exportable en HTML, PDF ou image."
+        },
+        "advanced": {
+          "title": "Affinez vos réglages avec Avancé",
+          "body": "Activez Avancé pour choisir les capacités une par une et ajuster leurs réglages, par exemple les sources documentaires, les dossiers ou l'approbation avant une action. Les deux vues modifient la même configuration. Cliquez sur Terminer pour quitter le guide, puis sur Annuler pour fermer le formulaire."
+        }
+      },
       "conversation-traces": {
         "label": "Traces de conversation",
         "summary": "Comprendre les statuts de blocage dans la console technique.",

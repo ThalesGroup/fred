@@ -19,6 +19,7 @@
 import { describe, expect, it } from "vitest";
 import en from "../../../locales/en/translation.json";
 import fr from "../../../locales/fr/translation.json";
+import { TOOL_PACK_SECTIONS } from "@components/pages/TeamAgentsPage/AgentFormModal/toolPacks";
 import { TOUR_ANCHORS } from "./tourAnchors";
 import { LISTED_TOURS, REPLAY_HINT, TUTORIAL_MENU_HINT } from "./tours";
 
@@ -90,7 +91,8 @@ describe("tutorial tours", () => {
     for (const tour of ALL_TOURS) {
       for (const step of tour.steps) {
         const texts = `rework.onboarding.${step.textFrom ?? tour.id}.${step.key}`;
-        keys.push(`${texts}.title`, `${texts}.body`);
+        keys.push(step.titleKey ?? `${texts}.title`, `${texts}.body`);
+        for (const detail of step.details ?? []) keys.push(detail.labelKey, detail.bodyKey);
         if (step.showNext === true) keys.push(`${texts}.nextUnavailable`);
         for (const field of step.suggestions ?? []) {
           const suggest = `${texts}.suggest.${field}`;
@@ -111,7 +113,10 @@ describe("tutorial tours", () => {
   });
 
   it("point every tour at declared anchors only", () => {
-    const declared = new Set<string>(Object.values(TOUR_ANCHORS));
+    const declared = new Set<string>([
+      ...Object.values(TOUR_ANCHORS),
+      ...TOOL_PACK_SECTIONS.flatMap(({ packs }) => packs.map(({ id }) => `${TOUR_ANCHORS.agentCapabilityPack}:${id}`)),
+    ]);
     const referenced = ALL_TOURS.flatMap((tour) => [
       ...(tour.page ? [tour.page] : []),
       ...tour.steps.flatMap((step) => [

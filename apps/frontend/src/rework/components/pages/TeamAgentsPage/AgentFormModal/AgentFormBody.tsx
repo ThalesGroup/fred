@@ -549,7 +549,7 @@ export function AgentFormBody({
                       {t("rework.teams.formAgent.capabilities.learnMore")}
                     </Link>
                   </div>
-                  <label className={styles.advancedToggle}>
+                  <label className={styles.advancedToggle} data-tour={TOUR_ANCHORS.agentAdvancedCapabilities}>
                     <span>{t("rework.teams.formAgent.capabilities.viewToggle.advanced")}</span>
                     <Switch
                       size="small"

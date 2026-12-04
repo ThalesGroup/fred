@@ -40,6 +40,20 @@
   white-space: pre-line;
 }
 
+.fred-tour .fred-tour-details:not(:empty) {
+  display: grid;
+  gap: var(--spacing-2xs);
+  margin: var(--spacing-s) 0 0;
+}
+
+.fred-tour .fred-tour-details dt {
+  font: var(--font-label-medium);
+}
+
+.fred-tour .fred-tour-details dd {
+  margin: 0 0 var(--spacing-xs);
+}
+
 .driver-popover.fred-tour-chat-wait {
   width: min(14rem, calc(100vw - 24px));
   min-width: 0;

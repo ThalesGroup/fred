@@ -80,6 +80,9 @@ export const TOUR_ANCHORS = {
   resourcesExplorer: "resources-explorer",
   resourcesUpload: "resources-upload",
   agentTemplates: "agent-templates",
+  agentCapabilityTemplate: "agent-capability-template",
+  agentCapabilityPack: "agent-capability-pack",
+  agentAdvancedCapabilities: "agent-advanced-capabilities",
   agentAssistant: "agent-assistant",
   agentInstructions: "agent-instructions",
   agentCommitments: "agent-commitments",
@@ -90,6 +93,7 @@ export const TOUR_ANCHORS = {
   conversationTraceResults: "conversation-trace-results",
 } as const;
 
-export type TourAnchor = (typeof TOUR_ANCHORS)[keyof typeof TOUR_ANCHORS];
+type StaticTourAnchor = (typeof TOUR_ANCHORS)[keyof typeof TOUR_ANCHORS];
+export type TourAnchor = StaticTourAnchor | `${typeof TOUR_ANCHORS.agentCapabilityPack}:${string}`;
 
 export const tourAnchorSelector = (anchor: TourAnchor): string => `[data-tour="${anchor}"]`;
