@@ -12,11 +12,16 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import type { AgentTemplateSummary } from "../../../slices/controlPlane/controlPlaneOpenApi";
+import { CAPABILITY_SETTINGS_FEATURE, capabilitySettingsSteps } from "./capabilitySettingsGuide";
 import type { IconType } from "@shared/utils/Type";
 import {
   CAP_DOCUMENT_ACCESS,
   CAP_TEAM_WIKI,
+  DOC_ACCESS_ATTACHMENTS,
+  DOC_ACCESS_TEAM_DOCUMENTS,
   TOOL_PACK_SECTIONS,
+  type ToolPackIncludedCapability,
 } from "@components/pages/TeamAgentsPage/AgentFormModal/toolPacks";
 import { TOUR_ANCHORS, type TourAnchor } from "./tourAnchors";
 
@@ -28,6 +33,10 @@ export type TourGroup = "starter" | "discover";
 export interface TourStep {
   /** Use the highlighted item's title, with the step's own body. */
   titleKey?: string;
+  /** A description supplied by the capability catalogue. */
+  bodyKey?: string;
+  /** Keep action steps keyboard-accessible on the highlighted control. */
+  focusAnchor?: boolean;
   /** Detail texts shown when their id is listed by the highlighted element. */
   details?: readonly { id: string; labelKey: string; bodyKey: string }[];
   /** i18n key segment: texts live at `rework.onboarding.<tourId>.<key>.{title,body}`. */
@@ -698,6 +707,25 @@ const CONVERSATION_TRACES_TOUR: TourDefinition = {
 
 export const CAPABILITY_PACKS_FEATURE = "capability-packs";
 
+const capabilityPacks = TOOL_PACK_SECTIONS.flatMap(({ packs }) => packs);
+const attachmentMembers =
+  capabilityPacks.find(({ documentSource }) => documentSource === DOC_ACCESS_ATTACHMENTS)?.includes ?? [];
+const teamMembers =
+  capabilityPacks.find(({ documentSource }) => documentSource === DOC_ACCESS_TEAM_DOCUMENTS)?.includes ?? [];
+const sharedDocumentMembers = attachmentMembers.filter(({ capabilityId }) =>
+  teamMembers.some((member) => member.capabilityId === capabilityId),
+);
+const sharedDocumentIds = new Set(sharedDocumentMembers.map(({ capabilityId }) => capabilityId));
+
+function packToolDetails(members: readonly ToolPackIncludedCapability[]): TourStep["details"] {
+  return members.map(({ capabilityId, labelKey }) => ({
+    id: capabilityId,
+    labelKey:
+      capabilityId === CAP_DOCUMENT_ACCESS ? "rework.onboarding.capability-packs.documentTools.search" : labelKey,
+    bodyKey: `rework.onboarding.capability-packs.details.${capabilityId}`,
+  }));
+}
+
 export const CAPABILITY_PACKS_TOUR: TourDefinition = {
   id: CAPABILITY_PACKS_FEATURE,
   version: 1,
@@ -731,25 +759,28 @@ export const CAPABILITY_PACKS_TOUR: TourDefinition = {
       waitFor: true,
       clickToContinue: true,
     },
-    ...TOOL_PACK_SECTIONS.flatMap(({ packs }) =>
-      packs.map(
-        (pack): TourStep => ({
-          key: `packs.${pack.id}`,
-          titleKey: pack.titleKey,
-          anchor: `${TOUR_ANCHORS.agentCapabilityPack}:${pack.id}`,
+    ...capabilityPacks.flatMap((pack): TourStep[] => {
+      const step: TourStep = {
+        key: `packs.${pack.id}`,
+        titleKey: pack.titleKey,
+        anchor: `${TOUR_ANCHORS.agentCapabilityPack}:${pack.id}`,
+        side: "left",
+        lazy: true,
+        lookOnly: true,
+        details: packToolDetails(pack.includes.filter(({ capabilityId }) => !sharedDocumentIds.has(capabilityId))),
+      };
+      if (pack.documentSource !== DOC_ACCESS_TEAM_DOCUMENTS) return [step];
+      return [
+        step,
+        {
+          key: "documentTools",
+          anchor: `${TOUR_ANCHORS.agentCapabilityPackContents}:${pack.id}`,
           side: "left",
           lazy: true,
-          lookOnly: true,
-          details: pack.includes
-            .filter(({ capabilityId }) => capabilityId !== CAP_DOCUMENT_ACCESS)
-            .map(({ capabilityId, labelKey }) => ({
-              id: capabilityId,
-              labelKey,
-              bodyKey: `rework.onboarding.capability-packs.details.${capabilityId}`,
-            })),
-        }),
-      ),
-    ),
+          details: packToolDetails(sharedDocumentMembers),
+        },
+      ];
+    }),
     {
       key: "advanced",
       anchor: TOUR_ANCHORS.agentAdvancedCapabilities,
@@ -759,6 +790,63 @@ export const CAPABILITY_PACKS_TOUR: TourDefinition = {
     },
   ],
 };
+
+export const CAPABILITY_SETTINGS_TOUR: TourDefinition = {
+  id: CAPABILITY_SETTINGS_FEATURE,
+  version: 1,
+  group: "discover",
+  icon: "tune",
+  requiresFeature: CAPABILITY_SETTINGS_FEATURE,
+  spansPages: true,
+  hideProgress: true,
+  steps: [
+    { key: "intro", helpPage: "features/capabilities" },
+    ...toPersonalSpace({ page: TOUR_ANCHORS.agentsPage, nav: TOUR_ANCHORS.navAgents }).map(
+      (step): TourStep => ({ ...step, textFrom: CAPABILITY_PACKS_FEATURE }),
+    ),
+    {
+      key: "create",
+      textFrom: "create-agent",
+      anchor: TOUR_ANCHORS.agentCreate,
+      side: "bottom",
+      waitFor: true,
+      clickToContinue: true,
+    },
+    {
+      key: "template",
+      anchor: TOUR_ANCHORS.agentTemplates,
+      side: "right",
+      waitFor: true,
+      continueWhenShown: TOUR_ANCHORS.agentCapabilitiesTab,
+    },
+    {
+      key: "capabilities",
+      textFrom: CAPABILITY_PACKS_FEATURE,
+      anchor: TOUR_ANCHORS.agentCapabilitiesTab,
+      side: "bottom",
+      waitFor: true,
+      clickToContinue: true,
+    },
+    {
+      key: "advanced",
+      anchor: TOUR_ANCHORS.agentAdvancedCapabilities,
+      side: "left",
+      waitFor: true,
+      continueWhenShown: TOUR_ANCHORS.agentAdvancedCapabilityList,
+      nextClick: TOUR_ANCHORS.agentAdvancedCapabilities,
+      focusAnchor: true,
+    },
+    { key: "finish", anchor: TOUR_ANCHORS.agentAdvancedCapabilities, side: "left", lazy: true, lookOnly: true },
+  ],
+};
+
+export function prepareCapabilitySettingsTour(templates: readonly AgentTemplateSummary[]): TourDefinition {
+  const { steps } = CAPABILITY_SETTINGS_TOUR;
+  return {
+    ...CAPABILITY_SETTINGS_TOUR,
+    steps: [...steps.slice(0, -1), ...capabilitySettingsSteps(templates), ...steps.slice(-1)],
+  };
+}
 
 const INITIAL_DISCOVER_TOURS: readonly TourDefinition[] = [
   ADVANCED_CHAT_TOUR,
@@ -771,7 +859,11 @@ const INITIAL_DISCOVER_TOURS: readonly TourDefinition[] = [
 ];
 
 /** Add subsequent tours here so existing accounts get a one-time Discover offer. */
-export const NEW_DISCOVER_TOURS: readonly TourDefinition[] = [CONVERSATION_TRACES_TOUR, CAPABILITY_PACKS_TOUR];
+export const NEW_DISCOVER_TOURS: readonly TourDefinition[] = [
+  CONVERSATION_TRACES_TOUR,
+  CAPABILITY_PACKS_TOUR,
+  CAPABILITY_SETTINGS_TOUR,
+];
 
 export const DISCOVER_TOURS: readonly TourDefinition[] = [...INITIAL_DISCOVER_TOURS, ...NEW_DISCOVER_TOURS];
 

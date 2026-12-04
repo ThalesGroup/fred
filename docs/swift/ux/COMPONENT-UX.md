@@ -119,9 +119,13 @@ brings the tour back to that section.
 The capability-packs tour opens the personal-space creation form and highlights
 the configurable template with the broadest pack coverage. It follows the
 actual order of the Simple view and explains the capabilities granted in each
-visible pack, including document source differences. It ends at the Advanced
-switch for individual settings. It leaves the form available to cancel and
-does not create an assistant or open a conversation.
+visible pack. It introduces attachments and team documents separately and
+explains their shared tools once. It ends at the Advanced switch.
+The advanced capability settings tour opens the same form with the template
+that offers the most settings first. It follows the controls and capabilities
+available on the selected template, including document sources, search
+policies, result count and reranking. Users can try settings in the draft and
+cancel the form at the end of either tour.
 
 The prompt creation tour also offers Next to scroll to and highlight Create,
 and Previous to return to the form. After saving, the tour guides the user to

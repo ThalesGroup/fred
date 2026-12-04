@@ -50,6 +50,7 @@ type TuningFieldRendererProps = {
   onPickerExplicitChange?: (value: boolean | null) => void;
   /** Size of a boolean field's switch; capability cards use "small". */
   switchSize?: "small" | "medium";
+  selectMenuTourAnchor?: string;
 };
 
 export function TuningFieldRenderer({
@@ -63,6 +64,7 @@ export function TuningFieldRenderer({
   pickerExplicit: pickerExplicitProp,
   onPickerExplicitChange,
   switchSize,
+  selectMenuTourAnchor,
 }: TuningFieldRendererProps) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language.split("-")[0];
@@ -129,6 +131,7 @@ export function TuningFieldRenderer({
           disabled={disabled}
           error={error}
           placeholder={t("rework.teams.formAgent.selectPlaceholder")}
+          menuTourAnchor={selectMenuTourAnchor}
         />
         {fieldDescription && <p className={styles.hint}>{fieldDescription}</p>}
       </div>

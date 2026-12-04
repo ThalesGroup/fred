@@ -20,10 +20,73 @@ import { describe, expect, it } from "vitest";
 import en from "../../../locales/en/translation.json";
 import fr from "../../../locales/fr/translation.json";
 import { TOOL_PACK_SECTIONS } from "@components/pages/TeamAgentsPage/AgentFormModal/toolPacks";
+import type { AgentTemplateSummary, CapabilityCatalogEntry } from "../../../slices/controlPlane/controlPlaneOpenApi";
+import { capabilitySettingsEntries, capabilitySettingsTemplates } from "./capabilitySettingsGuide";
 import { TOUR_ANCHORS } from "./tourAnchors";
-import { LISTED_TOURS, REPLAY_HINT, TUTORIAL_MENU_HINT } from "./tours";
+import {
+  CAPABILITY_PACKS_TOUR,
+  CAPABILITY_SETTINGS_TOUR,
+  LISTED_TOURS,
+  REPLAY_HINT,
+  TUTORIAL_MENU_HINT,
+  prepareCapabilitySettingsTour,
+} from "./tours";
 
-const ALL_TOURS = [...LISTED_TOURS, REPLAY_HINT, TUTORIAL_MENU_HINT];
+function capability(id: string, fields: string[] = [], name = `capability.${id}.name`): CapabilityCatalogEntry {
+  return {
+    id,
+    version: "1",
+    name,
+    description: `capability.${id}.description`,
+    icon: "extension",
+    config_fields: fields.map((key) => ({ key, type: "string", title: key })),
+  };
+}
+
+const documents = capability("document_access", [
+  "attachments",
+  "team_documents",
+  "show_library_selection",
+  "bind_libraries",
+  "library_tag_ids",
+  "show_document_selection",
+  "default_top_k",
+  "rerank",
+  "min_source_score_ratio",
+  "search_policy",
+  "show_search_policy_control",
+  "default_rag_scope",
+  "show_rag_scope_control",
+]);
+const template: AgentTemplateSummary = {
+  template_id: "runtime:assistant",
+  source_runtime_id: "runtime",
+  source_agent_id: "assistant",
+  display_name: "Assistant",
+  description: "Configurable",
+  category: "Assistant",
+  supports_capabilities: true,
+  available_capabilities: [
+    documents,
+    capability("document_similarity", ["default_top_k"]),
+    capability("document_verbatim", ["page_max_chars"]),
+    capability("document_summarize", ["require_confirmation", "summarize_max_chars"]),
+    capability("document_extract", ["require_confirmation"]),
+    capability("ppt_builder", ["validate_plan"]),
+    capability("document_label_search"),
+    capability("web_research"),
+    capability("open_writable_document"),
+    capability("platform_postgres", ["statement_timeout_s"]),
+    capability("mcp-knowledge-flow-opensearch-ops", [], "mcp.servers.search_opensearch.name"),
+    capability("mcp-knowledge-flow-prometheus-ops", [], "mcp.servers.prometheus.name"),
+  ],
+};
+const configuredSettingsTour = prepareCapabilitySettingsTour([template]);
+const ALL_TOURS = [
+  ...LISTED_TOURS.map((tour) => (tour.id === CAPABILITY_SETTINGS_TOUR.id ? configuredSettingsTour : tour)),
+  REPLAY_HINT,
+  TUTORIAL_MENU_HINT,
+];
 
 const sources = import.meta.glob(["../../**/*.tsx", "!../../**/*.test.tsx", "!./**"], {
   query: "?raw",
@@ -91,7 +154,7 @@ describe("tutorial tours", () => {
     for (const tour of ALL_TOURS) {
       for (const step of tour.steps) {
         const texts = `rework.onboarding.${step.textFrom ?? tour.id}.${step.key}`;
-        keys.push(step.titleKey ?? `${texts}.title`, `${texts}.body`);
+        keys.push(step.titleKey ?? `${texts}.title`, step.bodyKey ?? `${texts}.body`);
         for (const detail of step.details ?? []) keys.push(detail.labelKey, detail.bodyKey);
         if (step.showNext === true) keys.push(`${texts}.nextUnavailable`);
         for (const field of step.suggestions ?? []) {
@@ -115,7 +178,24 @@ describe("tutorial tours", () => {
   it("point every tour at declared anchors only", () => {
     const declared = new Set<string>([
       ...Object.values(TOUR_ANCHORS),
-      ...TOOL_PACK_SECTIONS.flatMap(({ packs }) => packs.map(({ id }) => `${TOUR_ANCHORS.agentCapabilityPack}:${id}`)),
+      ...TOOL_PACK_SECTIONS.flatMap(({ packs }) =>
+        packs.flatMap(({ id }) => [
+          `${TOUR_ANCHORS.agentCapabilityPack}:${id}`,
+          `${TOUR_ANCHORS.agentCapabilityPackContents}:${id}`,
+        ]),
+      ),
+      ...(template.available_capabilities ?? []).flatMap(({ id, config_fields }) => [
+        ...[
+          TOUR_ANCHORS.agentCapabilityCard,
+          TOUR_ANCHORS.agentCapabilityOpen,
+          TOUR_ANCHORS.agentCapabilityConfig,
+          TOUR_ANCHORS.agentCapabilityDisclosure,
+          TOUR_ANCHORS.agentCapabilityAdvanced,
+        ].map((anchor) => `${anchor}:${id}`),
+        ...(config_fields ?? []).map(({ key }) => `${TOUR_ANCHORS.agentCapabilityField}:${id}:${key}`),
+      ]),
+      `${TOUR_ANCHORS.agentCapabilityGroup}:document_access:search_policy`,
+      `${TOUR_ANCHORS.agentCapabilityGroup}:document_access:rag_scope`,
     ]);
     const referenced = ALL_TOURS.flatMap((tour) => [
       ...(tour.page ? [tour.page] : []),
@@ -124,6 +204,7 @@ describe("tutorial tours", () => {
         ...(step.section ? [step.section] : []),
         ...(step.onlyWhenShown ? [step.onlyWhenShown] : []),
         ...(step.nextBlockedBy ? [step.nextBlockedBy] : []),
+        ...[step.nextClick ?? []].flat(),
         ...(step.allowedAnchors ?? []),
         ...[step.continueWhenShown ?? []].flat(),
       ]),
@@ -132,5 +213,41 @@ describe("tutorial tours", () => {
     expect(ALL_TOURS.flatMap((tour) => tour.steps).filter((step) => step.showNext && !step.continueWhenShown)).toEqual(
       [],
     );
+  });
+
+  it("explains tools shared by both document packs once", () => {
+    const idsFor = (key: string) =>
+      CAPABILITY_PACKS_TOUR.steps.find((step) => step.key === key)?.details?.map(({ id }) => id);
+    expect(idsFor("packs.attachments")).toEqual([]);
+    expect(idsFor("packs.team_documents")).toEqual(["document_similarity"]);
+    expect(idsFor("documentTools")).toEqual(
+      expect.arrayContaining([
+        "document_access",
+        "document_extract",
+        "document_summarize",
+        "document_verbatim",
+        "mcp-knowledge-flow-mcp-tabular",
+      ]),
+    );
+    expect(idsFor("documentTools")).toHaveLength(5);
+  });
+
+  it("offers the broadest configurable template first and follows the selected template's grants", () => {
+    const connector = capability("mcp-example", ["query"]);
+    const narrow = {
+      ...template,
+      template_id: "runtime:limited",
+      available_capabilities: [documents, connector, capability("spreadsheet")],
+    };
+    const fixed = { ...template, template_id: "runtime:fixed", supports_capabilities: false };
+    expect(capabilitySettingsEntries(fixed)).toEqual([]);
+    expect(capabilitySettingsEntries(narrow).map(({ id }) => id)).toEqual([documents.id, connector.id]);
+    expect(capabilitySettingsTemplates([narrow, fixed, template])).toEqual([template, narrow]);
+    const { steps } = prepareCapabilitySettingsTour([narrow, fixed, template]);
+    expect(steps.filter((step) => step.key === "topK")).toHaveLength(1);
+    expect(steps.find((step) => step.key === "catalogueCapability")).toMatchObject({
+      bodyKey: connector.description,
+      onlyWhenShown: `${TOUR_ANCHORS.agentCapabilityCard}:${connector.id}`,
+    });
   });
 });

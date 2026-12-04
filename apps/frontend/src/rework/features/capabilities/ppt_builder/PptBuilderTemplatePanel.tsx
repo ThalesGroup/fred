@@ -172,7 +172,7 @@ export function PptBuilderTemplatePanel({ disabled, analysis, vision, configValu
 
       <PptBuilderPlanSettings disabled={disabled} configValues={configValues} onConfigChange={onConfigChange} />
 
-      <AdvancedSettingsSection>
+      <AdvancedSettingsSection capabilityId="ppt_builder">
         {reviewRow && !needsReview && <div className={styles.settingCard}>{reviewRow}</div>}
         <PptBuilderVisionSettings
           disabled={disabled}

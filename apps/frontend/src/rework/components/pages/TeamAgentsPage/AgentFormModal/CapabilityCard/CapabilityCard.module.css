@@ -79,10 +79,14 @@
 }
 
 /* Sub-form revealed when the capability is active and declares config_fields */
-.subForm {
+.subForm,
+.fieldGroup {
   display: flex;
   flex-direction: column;
   gap: var(--spacing-m);
+}
+
+.subForm {
   border-top: 1px solid var(--outline-muted);
   background: var(--surface-container);
   padding: var(--spacing-m);

@@ -388,7 +388,7 @@ export function buildTourSteps(
       return [];
     }
     const base = `rework.onboarding.${step.textFrom ?? tour.id}.${step.key}`;
-    let description = escapeHtml(t(`${base}.body`, values));
+    let description = escapeHtml(t(step.bodyKey ?? `${base}.body`, values));
     if (step.helpPage && helpHref) {
       const href = escapeHtml(helpHref(step.helpPage));
       description += `<a class="fred-tour-help" href="${href}" target="_blank">${escapeHtml(t("rework.onboarding.learnMore"))}</a>`;
@@ -428,11 +428,21 @@ export function buildTourSteps(
       // from a waiting step would point at what the opened dialog now covers.
       ...(step.nextClick
         ? {
-            showButtons: ["next" as const, "close" as const],
+            showButtons: step.showPrevious
+              ? ["previous" as const, "next" as const, "close" as const]
+              : ["next" as const, "close" as const],
             ...(step.nextBlockedBy ? { disableButtons: ["next" as const] } : {}),
             doneBtnText: t("rework.onboarding.next"),
             onNextClick: (_element: Element | undefined, _step: DriveStep, { driver: instance }: HookOpts) => {
               if (step.nextBlockedBy && findAnchor(step.nextBlockedBy, document)) return;
+              if (
+                !Array.isArray(step.nextClick) &&
+                step.continueWhenShown &&
+                [step.continueWhenShown].flat().some((anchor) => findAnchor(anchor, document))
+              ) {
+                instance.moveNext();
+                return;
+              }
               const anchors = [step.nextClick].flat();
               const targets = anchors
                 .map((anchor) => findAnchor(anchor, document))
@@ -489,6 +499,7 @@ export function buildTourSteps(
         ...(step.lookOnly ? { disableActiveInteraction: "clicks" as const } : {}),
         // The composer is always on screen: scrolling to it would only shift the chat.
         ...(step.keepFocus ? { focus: "none" as const, scrollIntoView: false } : {}),
+        ...(step.focusAnchor ? { focus: "element" as const } : {}),
         onElementMissing,
         ...(step.waitBesideChat
           ? {
@@ -591,7 +602,8 @@ export function startTour(
       const data = step?.data as StepData | undefined;
       const list = description.querySelector("dl.fred-tour-details");
       if (list && data?.details) {
-        const ids = instance.getActiveElement()?.getAttribute("data-tour-details")?.split(" ") ?? [];
+        const owner = instance.getActiveElement()?.closest("[data-tour-details]");
+        const ids = owner?.getAttribute("data-tour-details")?.split(" ") ?? [];
         for (const { id, label, body } of data.details) {
           if (!ids.includes(id)) continue;
           const term = document.createElement("dt");

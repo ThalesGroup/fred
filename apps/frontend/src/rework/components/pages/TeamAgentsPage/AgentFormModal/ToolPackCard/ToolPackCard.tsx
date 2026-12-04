@@ -163,6 +163,7 @@ export function ToolPackCard({
           <button
             type="button"
             className={styles.expand}
+            data-tour={`${TOUR_ANCHORS.agentCapabilityPackContents}:${pack.id}`}
             aria-label={t("rework.teams.formAgent.capabilities.included.expandLabel", { pack: title })}
             aria-expanded={expanded}
             aria-controls={expanded ? includedId : undefined}

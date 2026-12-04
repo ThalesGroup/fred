@@ -81,8 +81,14 @@ import { useMediaQuery } from "@core/hooks/useMediaQuery";
 import styles from "./TeamAgentsPage.module.css";
 import type { StagedAssetFile } from "../../../features/capabilities/types.ts";
 import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
-import { isTourRunning, stopTour } from "@rework/features/onboarding/runTour";
-import { CAPABILITY_PACKS_TOUR, CREATE_AGENT_TOUR, RAG_TOUR } from "@rework/features/onboarding/tours";
+import { isTourRunning, stopTour, useTourIsRunning } from "@rework/features/onboarding/runTour";
+import {
+  CAPABILITY_PACKS_TOUR,
+  CAPABILITY_SETTINGS_TOUR,
+  CREATE_AGENT_TOUR,
+  RAG_TOUR,
+} from "@rework/features/onboarding/tours";
+import { capabilitySettingsTemplates } from "@rework/features/onboarding/capabilitySettingsGuide";
 import { clearTourRequest } from "@rework/features/onboarding/tutorialStore";
 
 type AgentRequestTuningFieldValues = NonNullable<CreateAgentInstanceRequest["tuning_field_values"]>;
@@ -204,6 +210,11 @@ export default function TeamAgentsPage() {
     { skip: !teamId || !canManageAgents },
   );
   const availableTemplates = currentTemplates ?? [];
+  const settingsTour = useTourIsRunning(CAPABILITY_SETTINGS_TOUR.id);
+  const formTemplates =
+    settingsTour && isPersonalTeam && !editingInstance
+      ? capabilitySettingsTemplates(availableTemplates)
+      : availableTemplates;
 
   // Must stay above the early returns below - a hook after them renders a
   // different hook count when a query errors, which React refuses.
@@ -729,9 +740,14 @@ export default function TeamAgentsPage() {
         // "Personal space" label (follows the user's profile language).
         teamName={isPersonalTeam ? undefined : team?.name}
         teamId={teamId}
-        templates={availableTemplates}
+        templates={formTemplates}
         onClose={() => {
-          const cancelledTour = [CREATE_AGENT_TOUR.id, RAG_TOUR.id, CAPABILITY_PACKS_TOUR.id].find(isTourRunning);
+          const cancelledTour = [
+            CREATE_AGENT_TOUR.id,
+            RAG_TOUR.id,
+            CAPABILITY_PACKS_TOUR.id,
+            CAPABILITY_SETTINGS_TOUR.id,
+          ].find(isTourRunning);
           if (cancelledTour) {
             stopTour(cancelledTour);
             clearTourRequest();

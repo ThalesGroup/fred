@@ -18,7 +18,7 @@ import ButtonGroup from "@shared/atoms/ButtonGroup/ButtonGroup.tsx";
 import Switch from "@shared/atoms/Switch/Switch.tsx";
 import { IconType } from "@shared/utils/Type.ts";
 import { capabilityPreparingKey } from "@shared/utils/capabilityPreparing.ts";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import { useDispatch } from "react-redux";
@@ -56,6 +56,7 @@ import styles from "./AgentFormBody.module.css";
 import type { StagedAssetFile } from "../../../../features/capabilities/types.ts";
 import { BetaBadge } from "@shared/atoms/BetaBadge/BetaBadge";
 import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
+import { capabilitySettingsEntries, hasCapabilitySettings } from "@rework/features/onboarding/capabilitySettingsGuide";
 
 export type SectionKey = "general" | "prompts" | "tools" | "commitments";
 
@@ -221,6 +222,10 @@ export function AgentFormBody({
   const selectedTemplate = templates.find((tpl) => tpl.template_id === templateId);
   const templateMissing = mode === "edit" && !selectedTemplate;
   const capabilities = selectedTemplate?.available_capabilities ?? [];
+  const settingsGuideIds = useMemo(
+    () => new Set(capabilitySettingsEntries(selectedTemplate).map(({ id }) => id)),
+    [selectedTemplate],
+  );
   // False: `capabilities` are included with the agent, always on, only configured.
   const supportsCapabilities = selectedTemplate?.supports_capabilities ?? true;
 
@@ -572,7 +577,7 @@ export function AgentFormBody({
                     renderPackOptions={renderPackOptions}
                   />
                 ) : (
-                  <ul className={styles.toolsList}>
+                  <ul className={styles.toolsList} data-tour={TOUR_ANCHORS.agentAdvancedCapabilityList}>
                     {capabilities.map((capability) => {
                       const name = t(capability.name, { defaultValue: capability.name });
                       const description = t(capability.description, { defaultValue: capability.description });
@@ -598,6 +603,8 @@ export function AgentFormBody({
                         <CapabilityCard
                           key={capability.id}
                           name={name}
+                          tourCapabilityId={settingsGuideIds.has(capability.id) ? capability.id : undefined}
+                          tourConfigurable={hasCapabilitySettings(capability)}
                           description={description}
                           checked={checked}
                           disabled={isSubmitting}

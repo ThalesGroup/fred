@@ -64,7 +64,8 @@
 }
 
 body:has(:is([data-tour="chat-trace-details"], [data-tour="chat-source-details"]).driver-allowed-element)
-  .fred-tour-chat-wait {
+  .fred-tour-chat-wait,
+body:has([data-tour="agent-capability-options"].driver-allowed-element) .fred-tour {
   visibility: hidden;
   pointer-events: none;
 }
@@ -87,7 +88,8 @@ body:has(.fred-tour-chat-wait-docked) [data-tour-chat-stage] {
   :is(
     [data-tour="chat-prompt-preview"],
     [data-tour="chat-trace-details"],
-    [data-tour="chat-source-details"]
+    [data-tour="chat-source-details"],
+    [data-tour="agent-capability-options"]
   ).driver-allowed-element {
   z-index: var(--driver-allowed-z-index, 10001);
 }
