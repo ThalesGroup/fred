@@ -283,3 +283,24 @@ def test_native_workbook_identity_overrides_filenames(tmp_path):
     assert not errors
     assert len(saved) == 4
     assert {p.read_bytes() for p in final_files(outputs, ".xlsx")} == {b"b", b"c", b"d"}
+
+
+def test_unavailable_profile_never_creates_a_session_or_uploads(tmp_path):
+    def handle(request):
+        assert request.method == "GET" and request.url.path.endswith(
+            "/effective-chat-model"
+        )
+        return httpx.Response(200, json={"selectable_models": []})
+
+    with httpx.Client(transport=httpx.MockTransport(handle)) as client:
+        runner = FredSession(client, "http://cp", "http://kf", "http://pod")
+        with pytest.raises(ValueError, match="unavailable"):
+            runner.run(
+                "team",
+                "instance",
+                "question",
+                [tmp_path / "private.xlsx"],
+                tmp_path / "attempt",
+                chat_profile_id="missing",
+            )
+    assert not (tmp_path / "attempt").exists()

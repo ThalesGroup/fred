@@ -458,6 +458,37 @@ class FredSession:
         (outputs / "artifacts.json").write_text(json.dumps(saved, indent=2))
         return list(saved), errors
 
+    def resolve_model(
+        self, team_id: str, instance_id: str, chat_profile_id: str | None
+    ) -> tuple[Json, Json]:
+        team = f"{self.control}/teams/{team_id}"
+        model = (
+            self.client.get(
+                f"{team}/routing-policy/effective-chat-model",
+                params={"agent_instance_id": instance_id},
+            )
+            .raise_for_status()
+            .json()
+        )
+        selected = next(
+            (
+                m
+                for m in model.get("selectable_models", [])
+                if (
+                    m["profile_id"] == chat_profile_id
+                    if chat_profile_id
+                    else m["capability_id"] == model.get("capability_id")
+                )
+            ),
+            None,
+        )
+        if chat_profile_id and (not selected or model.get("choice_locked")):
+            raise ValueError(
+                f"Profile {chat_profile_id} is unavailable in the UI model selector"
+            )
+        selected = selected or model
+        return model, selected
+
     def run(
         self,
         team_id: str,
@@ -469,6 +500,7 @@ class FredSession:
         library_ids: list[str] | None = None,
         chat_profile_id: str | None = None,
     ) -> Json:
+        model, selected = self.resolve_model(team_id, instance_id, chat_profile_id)
         directory.mkdir(mode=0o700, parents=True, exist_ok=True)
         outputs = directory / "outputs"
         outputs.mkdir(mode=0o700)
@@ -510,31 +542,6 @@ class FredSession:
             raise ValueError(
                 "Prepared execution does not match the configured team, instance and pod"
             )
-        model = (
-            self.client.get(
-                f"{team}/routing-policy/effective-chat-model",
-                params={"agent_instance_id": instance_id},
-            )
-            .raise_for_status()
-            .json()
-        )
-        selected = next(
-            (
-                m
-                for m in model.get("selectable_models", [])
-                if (
-                    m["profile_id"] == chat_profile_id
-                    if chat_profile_id
-                    else m["capability_id"] == model.get("capability_id")
-                )
-            ),
-            None,
-        )
-        if chat_profile_id and (not selected or model.get("choice_locked")):
-            raise ValueError(
-                f"Profile {chat_profile_id} is unavailable in the UI model selector"
-            )
-        selected = selected or model
         payload: Json = {
             "agent_instance_id": instance_id,
             "input": prompt.strip(),

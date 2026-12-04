@@ -124,7 +124,8 @@ def report(directory):
 
 def run(args, client, session, selected):
     directory = args.directory
-    directory.mkdir(parents=True, exist_ok=False)
+    if directory.exists():
+        raise FileExistsError(directory)
     matrix = [
         dict(case=k, agent=a, pack=pack_for(case, args.packs), repeat=i + 1)
         for i in range(args.repeat)
@@ -153,6 +154,7 @@ def run(args, client, session, selected):
     instances = {(x["agent"], x["pack"]): None for x in matrix}
     for key in instances:
         instances[key] = enroll(client, args.team, *key)
+        session.resolve_model(args.team, instances[key]["agent_instance_id"], profile)
 
     for pack in {p for _, p in instances}:
         configs = [
@@ -164,6 +166,7 @@ def run(args, client, session, selected):
     def git(*cmd):
         return subprocess.check_output(["git", *cmd], text=True).strip()
 
+    directory.mkdir(parents=True, exist_ok=False)
     save(
         directory / "manifest.json",
         dict(
