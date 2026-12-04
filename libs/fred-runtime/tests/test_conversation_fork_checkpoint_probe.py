@@ -669,6 +669,12 @@ async def test_internal_fork_copy_requires_an_authorized_service(
         assert not await history.get(target, "owner")
         response = await client.post(path, json=body)
         assert response.status_code == 200
+        receipt = {
+            "final_rank": 0,
+            "composer_settings": {"reasoning": False},
+            "attachment_ids": [],
+        }
+        assert response.json() == receipt
         caller = caller.model_copy(
             update={"service_account": False, "roles": ["service_agent"]}
         )
@@ -678,10 +684,7 @@ async def test_internal_fork_copy_requires_an_authorized_service(
         for retry in (body, body | {"reconcile_only": True}):
             response = await client.post(path, json=retry)
             assert response.status_code == 200
-            assert response.json() == {
-                "final_rank": 0,
-                "composer_settings": {"reasoning": False},
-            }
+            assert response.json() == receipt
     assert [row.rank for row in await history.get(target, "owner")] == [0]
     assert await _run_graph(reader, target, "read") == "keep this state"
 
