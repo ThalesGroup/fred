@@ -1,0 +1,91 @@
+# Copyright Thales 2026
+# SPDX-License-Identifier: Apache-2.0
+"""Agent-to-agent delegation within one space (#3799).
+
+The caller agent sends a structured brief to another agent of its space and gets
+back a structured result. Identity, admission, the callee conversation and the
+limits stay in the platform adapter; the tool only names a callee and a brief.
+The result follows A2A task states, so a remote callee only changes the transport.
+"""
+
+from __future__ import annotations
+
+from abc import ABC, abstractmethod
+from collections.abc import Sequence
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+DelegationStatus = Literal["done", "needs_input", "failed", "timed_out", "busy"]
+
+
+class DelegationBrief(BaseModel):
+    """The callee's only input: no caller history crosses over."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    objective: str = Field(min_length=1, max_length=4000)
+    expected_output: str = Field(min_length=1, max_length=2000)
+    constraints: str | None = Field(default=None, max_length=2000)
+
+
+class CallableAgentProfile(BaseModel):
+    """Current name and description of one callable agent, read at turn start."""
+
+    model_config = ConfigDict(frozen=True)
+
+    agent_instance_id: str
+    name: str
+    description: str | None = None
+
+
+class DelegationSource(BaseModel):
+    """A document the callee grounded its answer on."""
+
+    model_config = ConfigDict(frozen=True)
+
+    uid: str
+    title: str
+    page: int | None = None
+
+
+class DelegationResult(BaseModel):
+    """What enters the caller's context; the full exchange stays in the child session."""
+
+    model_config = ConfigDict(frozen=True)
+
+    status: DelegationStatus
+    agent_instance_id: str
+    agent_name: str | None = None
+    answer: str = ""
+    truncated: bool = False
+    sources: tuple[DelegationSource, ...] = ()
+    child_session_id: str | None = None
+    # Why a call did not finish; a stable code, never upstream content.
+    reason: str | None = None
+    # Reserved and always empty in V1: callee outputs as artifacts come later.
+    artifacts: tuple[str, ...] = ()
+
+
+class AgentDelegationPort(ABC):
+    """Run another agent instance of the same space for the current person.
+
+    The runtime offers this port only to a top-level run: a callee never gets it,
+    so a callee cannot delegate again.
+    """
+
+    @abstractmethod
+    async def profiles(
+        self, agent_instance_ids: Sequence[str]
+    ) -> list[CallableAgentProfile]:
+        """Describe the callable agents the person can currently use."""
+
+    @abstractmethod
+    async def delegate(
+        self,
+        *,
+        agent_instance_id: str,
+        brief: DelegationBrief,
+        call_id: str,
+    ) -> DelegationResult:
+        """Run one call; every callee stop becomes a result, never a caller error."""

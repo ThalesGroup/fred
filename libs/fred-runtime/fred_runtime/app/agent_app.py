@@ -56,6 +56,7 @@ from collections.abc import (
 from contextlib import asynccontextmanager, nullcontext, suppress
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
+from functools import partial
 from pathlib import PurePosixPath
 from typing import Any, Literal, cast
 from urllib.parse import quote
@@ -353,10 +354,18 @@ from ..runtime_support import (
 )
 from ..runtime_support.run_scope import (
     complete_cleanup,
+    in_nested_run,
     reset_owner_execution,
     set_owner_execution,
 )
 from . import creation_assistant, starter_prompts
+from .agent_delegation import (
+    DEEP_TIMEOUT_SECONDS,
+    REACT_TIMEOUT_SECONDS,
+    AgentDelegationService,
+    CalleeRefused,
+    CalleeRequest,
+)
 from .chat_input_limit import validate_runtime_request
 from .config import AgentPodConfig, ConversationFilesystemQuotaConfig
 from .container import build_pod_container
@@ -1252,6 +1261,13 @@ def _build_runtime_services(
         ),
         conversation_filesystem=conversation_port,
         skills=governed_skills,
+        # Depth 1 (#3799): a delegated callee is never offered delegation.
+        agent_delegation=(
+            runtime_config.agent_delegation_factory(binding, credential_provider)
+            if runtime_config.agent_delegation_factory is not None
+            and not in_nested_run()
+            else None
+        ),
     )
 
 
@@ -2175,8 +2191,11 @@ def _discard_run_record(credentials: OutboundCredentialProvider | None) -> None:
 
     A person is named for exactly as long as a run needs them: the record goes
     when the run does, whether it ended or was refused on its way out of
-    admission.
+    admission. A delegated callee shares its caller's record: only the caller
+    releases it.
     """
+    if in_nested_run():
+        return
     delegation = get_delegation_runtime()
     run_id = getattr(credentials, "run_id", None)
     if delegation is not None and isinstance(run_id, str):
@@ -2184,7 +2203,12 @@ def _discard_run_record(credentials: OutboundCredentialProvider | None) -> None:
 
 
 def _mark_run_terminal(credentials: OutboundCredentialProvider | None) -> None:
-    """Refuse a run that is ending any further credential, before it unwinds."""
+    """Refuse a run that is ending any further credential, before it unwinds.
+
+    A delegated callee ending never ends the caller run it shares a record with.
+    """
+    if in_nested_run():
+        return
     delegation = get_delegation_runtime()
     run_id = getattr(credentials, "run_id", None)
     if delegation is not None and isinstance(run_id, str):
@@ -4582,6 +4606,110 @@ async def _stream(
                 occurred_at=datetime.now(timezone.utc),
             )
         )
+
+
+def _callee_refusal(exc: HTTPException) -> CalleeRefused:
+    """A callee the platform would not start becomes a delegation result."""
+
+    detail = exc.detail
+    code = detail.get("code") if isinstance(detail, dict) else None
+    if code == "conversation_busy":
+        return CalleeRefused("busy", "callee_busy")
+    if isinstance(code, str):
+        return CalleeRefused("failed", code)
+    return CalleeRefused("failed", "callee_unavailable")
+
+
+async def _run_delegated_callee(
+    request: CalleeRequest,
+    *,
+    container: PodApplicationContext,
+    registry: Mapping[str, ReActAgentDefinition | GraphAgentDefinition],
+    capability_registry: CapabilityRegistry | None,
+) -> list[dict[str, Any]]:
+    """Run one delegated callee turn on its child conversation (#3799).
+
+    The same admission and streaming path as an ordinary turn: the callee is
+    admitted by Control Plane with its own configuration under the caller run's
+    record, holds its own conversation lease, writes its own history and reports
+    its own usage. Runs inside the callee task, after `enter_nested_run()`.
+    """
+
+    config = get_runtime_context().config
+    internal_req = _AgentExecuteRequest.model_construct(
+        agent_id=None,
+        agent_instance_id=request.agent_instance_id,
+        message=request.message,
+        context={
+            "user_id": request.user_id,
+            "session_id": request.session_id,
+            "space_id": request.space_id,
+            "language": request.language,
+        },
+    )
+    try:
+        target = await _resolve_agent_instance(
+            request=internal_req,
+            registry=registry,
+            access_token=None,
+            control_plane_url=config.control_plane_url,
+            http_client=container.get_control_plane_http_client(),
+            credentials=request.credentials,
+        )
+    except HTTPException as exc:
+        raise _callee_refusal(exc) from None
+    exchange_id = str(uuid4())
+    try:
+        await _take_active_turn(internal_req, target.definition, container)
+        prewritten_initial = await _claim_initial_opening(
+            config.history_store,
+            internal_req,
+            request.session_id,
+            request.user_id,
+            request.space_id,
+            exchange_id,
+        )
+    except BaseException as exc:
+        if internal_req._turn_authority is not None:
+            internal_req._turn_authority.close()
+        if internal_req._active_turn is not None:
+            await complete_cleanup(internal_req._active_turn.release())
+        if isinstance(exc, HTTPException):
+            raise _callee_refusal(exc) from None
+        raise
+    stream = _stream(
+        target.definition,
+        internal_req,
+        access_token=None,
+        registry=registry,
+        container=container,
+        tuning=target.tuning,
+        capability_registry=capability_registry,
+        team_settings=target.team_settings,
+        platform_prompt=target.platform_prompt,
+        credential_provider=request.credentials,
+        trace_eligible=target.trace_eligible,
+        exchange_id=exchange_id,
+        prewritten_initial=prewritten_initial,
+    )
+    timeout = (
+        DEEP_TIMEOUT_SECONDS
+        if isinstance(target.definition, DeepAgentDefinition)
+        else REACT_TIMEOUT_SECONDS
+    )
+    payloads: list[dict[str, Any]] = []
+    try:
+        async with asyncio.timeout(timeout):
+            async for frame in stream:
+                payloads.append(json.loads(frame.removeprefix("data: ")))
+    finally:
+        await complete_cleanup(stream.aclose())
+        # Idempotent: covers a stream cancelled before its body ran.
+        if internal_req._turn_authority is not None:
+            internal_req._turn_authority.close()
+        if internal_req._active_turn is not None:
+            await complete_cleanup(internal_req._active_turn.release())
+    return payloads
 
 
 def _build_capability_save_services(
@@ -8037,6 +8165,14 @@ def create_agent_app(
                             if container.web_research
                             else None
                         ),
+                        agent_delegation_factory=AgentDelegationService(
+                            partial(
+                                _run_delegated_callee,
+                                container=container,
+                                registry=registry,
+                                capability_registry=capability_registry,
+                            )
+                        ).bind,
                     )
                 )
             )

@@ -1,0 +1,526 @@
+# Copyright Thales 2026
+# SPDX-License-Identifier: Apache-2.0
+"""Agent delegation (#3799): a callee runs isolated, bounded and depth 1."""
+
+import asyncio
+import json
+from types import SimpleNamespace
+from typing import Any, cast
+
+import httpx
+import pytest
+from conftest import MockIdentityProvider
+from fred_core.security.delegation import DelegationConfig
+from fred_runtime.app import agent_app, agent_delegation
+from fred_runtime.app.agent_delegation import (
+    ANSWER_CHAR_LIMIT,
+    AgentDelegationService,
+    CalleeRefused,
+    CalleeRequest,
+    child_session_id,
+)
+from fred_runtime.app.conversation_trace import _ACTIVE_CAPTURE
+from fred_runtime.app.conversation_trace_otel import _TRACE_SEED
+from fred_runtime.common.outbound_credentials import (
+    DelegatedCredentialProvider,
+    DelegationRuntime,
+    RunRecord,
+)
+from fred_runtime.react.middleware.frame import build_react_platform_middleware_frame
+from fred_runtime.react.middleware.hitl import DeepChildHitlMiddleware
+from fred_runtime.runtime_context import (
+    RuntimeConfig,
+    RuntimeContext,
+    set_runtime_context,
+)
+from fred_runtime.runtime_support.authority import AuthorityLostError
+from fred_runtime.runtime_support.run_scope import (
+    RunScope,
+    enter_nested_run,
+    in_nested_run,
+)
+from fred_runtime.runtime_support.tool_capture import active_tool_capture
+from fred_sdk.authoring import ReActAgent
+from fred_sdk.contracts.agent_delegation import DelegationBrief
+from fred_sdk.contracts.context import (
+    BoundRuntimeContext,
+    PortableContext,
+    PortableEnvironment,
+)
+from fred_sdk.contracts.context import RuntimeContext as TurnContext
+from fred_sdk.contracts.models import ToolApprovalPolicy
+from weaver_fixtures import INSTANCE_ID, SPACE_ID, active_turn
+
+pytestmark = pytest.mark.asyncio
+
+PERSON = "alice"
+CALLER = INSTANCE_ID
+CALLEE = "00000000-0000-0000-0000-0000000000c1"
+PARENT_SESSION = "00000000-0000-0000-0000-0000000000a1"
+BRIEF = DelegationBrief(objective="Check clause 4.", expected_output="A verdict.")
+
+
+class Pod:
+    """A caller turn of `alice` with a live delegated run record and a fake CP."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, *, cp_status: int = 201):
+        identity = MockIdentityProvider(monkeypatch, *(["workload"] * 20))
+        self.delegation = DelegationRuntime(
+            config=DelegationConfig(act_for_people=True),
+            token_provider=identity.provider,
+        )
+        self.delegation.records.admit(
+            RunRecord(run_id="run", person_id=PERSON, agent_id=CALLER)
+        )
+        self.credentials = DelegatedCredentialProvider(
+            runtime=self.delegation, run_id="run", agent_id=CALLER
+        )
+        self.requests: list[httpx.Request] = []
+        self.cp_status = cp_status
+        self.client = httpx.AsyncClient(transport=httpx.MockTransport(self._cp))
+        context = RuntimeContext(
+            RuntimeConfig(
+                knowledge_flow_url="https://kf.invalid",
+                service_name="pod",
+                control_plane_url="https://cp.invalid/api",
+                control_plane_http_client=self.client,
+            )
+        )
+        monkeypatch.setattr(agent_delegation, "get_runtime_context", lambda: context)
+        self.binding = cast(
+            BoundRuntimeContext,
+            SimpleNamespace(
+                runtime_context=SimpleNamespace(
+                    session_id=PARENT_SESSION,
+                    space_id=SPACE_ID,
+                    exchange_id="exchange-1",
+                    user_id=PERSON,
+                    language="fr",
+                )
+            ),
+        )
+
+    def _cp(self, request: httpx.Request) -> httpx.Response:
+        self.requests.append(request)
+        if request.url.path.endswith("/profiles"):
+            return httpx.Response(
+                200,
+                json=[
+                    {
+                        "agent_instance_id": CALLEE,
+                        "display_name": "Legal",
+                        "description": None,
+                        "runtime_id": "pod",
+                    },
+                    {
+                        "agent_instance_id": "other",
+                        "display_name": "Elsewhere",
+                        "description": None,
+                        "runtime_id": "another-pod",
+                    },
+                ],
+            )
+        if self.cp_status == 409:
+            return httpx.Response(409, json={"code": "agent_capability_pending"})
+        return httpx.Response(
+            self.cp_status, json={"agent_display_name": "Legal", "session_id": "x"}
+        )
+
+    def port(self, runner, **kwargs: Any):
+        return AgentDelegationService(runner, **kwargs).bind(
+            self.binding, self.credentials
+        )
+
+
+def final(content: str, **extra: Any) -> list[dict[str, Any]]:
+    return [{"kind": "final", "content": content, **extra}]
+
+
+async def test_a_callee_runs_in_its_own_scope_detached_from_the_caller_trace(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pod = Pod(monkeypatch)
+    seen: dict[str, Any] = {}
+
+    async def runner(request: CalleeRequest) -> list[dict[str, Any]]:
+        seen["scope"] = RunScope.current()
+        seen["nested"] = in_nested_run()
+        seen["capture"] = _ACTIVE_CAPTURE.get()
+        seen["tool"] = active_tool_capture.get()
+        seen["seed"] = _TRACE_SEED.get()
+        seen["request"] = request
+        seen["task"] = asyncio.current_task()
+        # The callee opens its own scope instead of joining the caller's.
+        with RunScope.open() as own:
+            seen["own"] = own
+        return final("Clause 4 is fine.", sources=[{"uid": "d1", "title": "Contract"}])
+
+    with RunScope.open() as caller_scope:
+        _ACTIVE_CAPTURE.set(cast(Any, "caller-capture"))
+        active_tool_capture.set(cast(Any, "caller-tool"))
+        _TRACE_SEED.set("caller-seed")
+        result = await pod.port(runner).delegate(
+            agent_instance_id=CALLEE, brief=BRIEF, call_id="call-1"
+        )
+        # The caller's own context is untouched by the callee's reset.
+        assert _ACTIVE_CAPTURE.get() == "caller-capture"
+        assert _TRACE_SEED.get() == "caller-seed"
+        assert not in_nested_run()
+        assert RunScope.current() is caller_scope
+
+    assert seen["scope"] is None and seen["own"] is not caller_scope
+    assert seen["nested"] is True
+    assert (seen["capture"], seen["tool"], seen["seed"]) == (None, None, None)
+    request = seen["request"]
+    assert isinstance(request.credentials, DelegatedCredentialProvider)
+    assert request.credentials.run_id == "run"
+    assert request.credentials.agent_id == CALLEE
+    assert "Check clause 4." in request.message
+    assert result.status == "done"
+    assert result.answer == "Clause 4 is fine."
+    assert result.agent_name == "Legal"
+    assert result.sources[0].uid == "d1"
+    assert result.child_session_id == child_session_id(
+        PARENT_SESSION, "exchange-1", "call-1"
+    )
+    # The child conversation is opened for the caller agent, idempotent per call.
+    create = pod.requests[0]
+    assert create.url.path.endswith(f"/sessions/{PARENT_SESSION}/children")
+    assert create.url.params["agent"] == CALLER
+    assert create.url.params["person"] == PERSON
+    body = json.loads(create.content)
+    assert body["parent_exchange_id"] == "exchange-1"
+    assert body["session_id"] == result.child_session_id
+    assert body["agent_instance_id"] == CALLEE
+
+
+async def test_ending_the_caller_run_cancels_the_callee(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pod = Pod(monkeypatch)
+    started, cancelled = asyncio.Event(), asyncio.Event()
+
+    async def runner(_request: CalleeRequest) -> list[dict[str, Any]]:
+        started.set()
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            cancelled.set()
+            raise
+        return []
+
+    with RunScope.open() as caller_scope:
+        call = asyncio.create_task(
+            pod.port(runner).delegate(
+                agent_instance_id=CALLEE, brief=BRIEF, call_id="call-1"
+            )
+        )
+        await started.wait()
+        caller_scope.cancel_children()
+        with pytest.raises(asyncio.CancelledError):
+            await call
+    assert cancelled.is_set()
+
+
+@pytest.mark.parametrize(
+    ("outcome", "status", "reason"),
+    [
+        (CalleeRefused("busy", "callee_busy"), "busy", "callee_busy"),
+        (
+            CalleeRefused("failed", "agent_configuration_changed"),
+            "failed",
+            "agent_configuration_changed",
+        ),
+        (TimeoutError(), "timed_out", "timeout"),
+        (AuthorityLostError(), "failed", "authority_lost"),
+        (RuntimeError("boom"), "failed", "callee_error"),
+        (
+            [{"kind": "execution_error", "reason": "cancelled", "message": "x"}],
+            "failed",
+            "cancelled",
+        ),
+        (
+            [{"kind": "awaiting_human", "request": {"question": "Which contract?"}}],
+            "needs_input",
+            "human_input_required",
+        ),
+        (final("NEEDS_INPUT: Which contract?"), "needs_input", None),
+    ],
+)
+async def test_every_callee_stop_is_a_result_and_never_ends_the_caller(
+    monkeypatch: pytest.MonkeyPatch, outcome: Any, status: str, reason: str | None
+) -> None:
+    pod = Pod(monkeypatch)
+
+    async def runner(_request: CalleeRequest) -> list[dict[str, Any]]:
+        if isinstance(outcome, BaseException):
+            raise outcome
+        return outcome
+
+    with RunScope.open():
+        result = await pod.port(runner).delegate(
+            agent_instance_id=CALLEE, brief=BRIEF, call_id="call-1"
+        )
+    assert (result.status, result.reason) == (status, reason)
+    if status == "needs_input":
+        assert result.answer == "Which contract?"
+    record = pod.delegation.records.get("run")
+    assert record is not None and not record.terminal
+
+
+async def test_a_long_answer_is_capped_and_flagged(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pod = Pod(monkeypatch)
+
+    async def runner(_request: CalleeRequest) -> list[dict[str, Any]]:
+        return final("x" * (ANSWER_CHAR_LIMIT + 10))
+
+    result = await pod.port(runner).delegate(
+        agent_instance_id=CALLEE, brief=BRIEF, call_id="call-1"
+    )
+    assert result.truncated and len(result.answer) == ANSWER_CHAR_LIMIT
+
+
+async def test_a_refused_child_conversation_is_a_failed_result(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pod = Pod(monkeypatch, cp_status=409)
+
+    async def runner(_request: CalleeRequest) -> list[dict[str, Any]]:
+        raise AssertionError("no callee may run without its conversation")
+
+    result = await pod.port(runner).delegate(
+        agent_instance_id=CALLEE, brief=BRIEF, call_id="call-1"
+    )
+    assert (result.status, result.reason) == ("failed", "agent_capability_pending")
+
+
+async def test_a_turn_makes_at_most_three_calls_two_at_a_time(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pod = Pod(monkeypatch)
+    running = 0
+    peak = 0
+
+    async def runner(_request: CalleeRequest) -> list[dict[str, Any]]:
+        nonlocal running, peak
+        running += 1
+        peak = max(peak, running)
+        await asyncio.sleep(0.01)
+        running -= 1
+        return final("ok")
+
+    port = pod.port(runner)
+    results = await asyncio.gather(
+        *(
+            port.delegate(agent_instance_id=CALLEE, brief=BRIEF, call_id=f"c{i}")
+            for i in range(4)
+        )
+    )
+    assert peak == 2
+    assert [r.status for r in results].count("done") == 3
+    assert [r.reason for r in results].count("call_limit_reached") == 1
+
+
+async def test_a_saturated_pod_answers_busy_instead_of_queueing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pod = Pod(monkeypatch)
+    release = asyncio.Event()
+
+    async def runner(_request: CalleeRequest) -> list[dict[str, Any]]:
+        await release.wait()
+        return final("ok")
+
+    service = AgentDelegationService(runner, max_nested_runs=1)
+    first_turn = service.bind(pod.binding, pod.credentials)
+    second_turn = service.bind(pod.binding, pod.credentials)
+    first = asyncio.create_task(
+        first_turn.delegate(agent_instance_id=CALLEE, brief=BRIEF, call_id="a")
+    )
+    await asyncio.sleep(0.01)
+    busy = await second_turn.delegate(
+        agent_instance_id=CALLEE, brief=BRIEF, call_id="b"
+    )
+    release.set()
+    assert (busy.status, busy.reason) == ("busy", "pod_saturated")
+    assert (await first).status == "done"
+    # The slot is released: the pod accepts the next call.
+    again = await second_turn.delegate(
+        agent_instance_id=CALLEE, brief=BRIEF, call_id="c"
+    )
+    assert again.status == "done"
+
+
+async def test_profiles_offer_only_callees_this_runtime_can_run(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pod = Pod(monkeypatch)
+
+    async def runner(_request: CalleeRequest) -> list[dict[str, Any]]:
+        return []
+
+    profiles = await pod.port(runner).profiles([CALLEE, "other"])
+    assert [p.agent_instance_id for p in profiles] == [CALLEE]
+    assert pod.requests[0].url.params["agent"] == CALLER
+
+
+async def test_a_callee_never_ends_or_releases_the_caller_run_record(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pod = Pod(monkeypatch)
+
+    async def callee() -> None:
+        enter_nested_run()
+        agent_app._mark_run_terminal(pod.credentials)
+        agent_app._discard_run_record(pod.credentials)
+
+    await asyncio.create_task(callee())
+    record = pod.delegation.records.get("run")
+    assert record is not None and not record.terminal
+
+
+class _Template(ReActAgent):
+    agent_id: str = "template"
+    role: str = "Assistant"
+    description: str = "Example"
+    system_prompt_template: str = "Answer."
+
+
+def _binding() -> BoundRuntimeContext:
+    return BoundRuntimeContext(
+        runtime_context=TurnContext(
+            user_id=PERSON, session_id="s", space_id=SPACE_ID, agent_instance_id=CALLER
+        ),
+        portable_context=PortableContext(
+            request_id="r",
+            correlation_id="c",
+            actor=PERSON,
+            tenant=SPACE_ID,
+            environment=PortableEnvironment.DEV,
+        ),
+    )
+
+
+async def test_only_a_top_level_run_is_offered_delegation(
+    restore_pod_security: None,
+) -> None:
+    port = object()
+    set_runtime_context(
+        RuntimeContext(
+            RuntimeConfig(
+                knowledge_flow_url="https://kf.invalid",
+                agent_delegation_factory=lambda _binding, _credentials: cast(Any, port),
+            )
+        )
+    )
+    definition = _Template()
+
+    def services() -> object:
+        with active_turn(definition.agent_id, session="s"):
+            return agent_app._build_runtime_services(
+                definition, _binding()
+            ).agent_delegation
+
+    async def nested() -> object:
+        enter_nested_run()
+        return services()
+
+    assert services() is port
+    assert await asyncio.create_task(nested()) is None
+
+
+async def test_a_callee_frame_hides_gated_tools_instead_of_asking_a_human() -> None:
+    def frame() -> list[Any]:
+        return build_react_platform_middleware_frame(
+            binding=_binding(),
+            approval_policy=ToolApprovalPolicy(),
+            available_tool_names=(),
+            tracer=None,
+            kpi=None,
+            max_history_messages=None,
+        )
+
+    async def nested() -> list[Any]:
+        enter_nested_run()
+        return frame()
+
+    assert not any(isinstance(m, DeepChildHitlMiddleware) for m in frame())
+    assert any(
+        isinstance(m, DeepChildHitlMiddleware)
+        for m in await asyncio.create_task(nested())
+    )
+
+
+async def test_the_runner_maps_admission_refusals_and_reads_the_callee_stream(
+    monkeypatch: pytest.MonkeyPatch, restore_pod_security: None
+) -> None:
+    from fastapi import HTTPException
+
+    request = CalleeRequest(
+        agent_instance_id=CALLEE,
+        session_id="child",
+        user_id=PERSON,
+        space_id=SPACE_ID,
+        message="brief",
+        language=None,
+        credentials=cast(Any, None),
+    )
+    container = cast(Any, SimpleNamespace(get_control_plane_http_client=lambda: None))
+    set_runtime_context(
+        RuntimeContext(RuntimeConfig(knowledge_flow_url="https://kf.invalid"))
+    )
+
+    async def refuse(**_kwargs: Any) -> Any:
+        raise HTTPException(
+            status_code=409, detail={"code": "agent_configuration_changed"}
+        )
+
+    monkeypatch.setattr(agent_app, "_resolve_agent_instance", refuse)
+    with pytest.raises(CalleeRefused) as refused:
+        await agent_app._run_delegated_callee(
+            request, container=container, registry={}, capability_registry=None
+        )
+    assert (refused.value.status, refused.value.reason) == (
+        "failed",
+        "agent_configuration_changed",
+    )
+
+    async def resolve(**_kwargs: Any) -> Any:
+        return SimpleNamespace(
+            definition=_Template(),
+            tuning=None,
+            team_settings={},
+            platform_prompt="",
+            trace_eligible=None,
+        )
+
+    async def busy(*_args: Any) -> None:
+        raise HTTPException(status_code=409, detail={"code": "conversation_busy"})
+
+    monkeypatch.setattr(agent_app, "_resolve_agent_instance", resolve)
+    monkeypatch.setattr(agent_app, "_take_active_turn", busy)
+    with pytest.raises(CalleeRefused) as refused:
+        await agent_app._run_delegated_callee(
+            request, container=container, registry={}, capability_registry=None
+        )
+    assert (refused.value.status, refused.value.reason) == ("busy", "callee_busy")
+
+    async def take(*_args: Any) -> None:
+        return None
+
+    async def claim(*_args: Any) -> bool:
+        return True
+
+    async def stream(*_args: Any, **kwargs: Any):
+        assert kwargs["prewritten_initial"] is True
+        yield agent_app._sse(json.dumps({"kind": "final", "content": "ok"}))
+
+    monkeypatch.setattr(agent_app, "_take_active_turn", take)
+    monkeypatch.setattr(agent_app, "_claim_initial_opening", claim)
+    monkeypatch.setattr(agent_app, "_stream", stream)
+    payloads = await agent_app._run_delegated_callee(
+        request, container=container, registry={}, capability_registry=None
+    )
+    assert payloads == [{"kind": "final", "content": "ok"}]

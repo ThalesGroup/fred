@@ -31,13 +31,14 @@ from fred_sdk.contracts.models import ToolApprovalPolicy
 from fred_sdk.contracts.runtime import TracerPort
 from langchain.agents.middleware import AgentMiddleware, ToolCallLimitMiddleware
 
+from fred_runtime.runtime_support.run_scope import in_nested_run
 from fred_runtime.runtime_support.tool_approval import CapabilityHitlBinding
 from fred_runtime.runtime_support.turn_steering import TurnSteeringMiddleware
 
 from .checkpoint_hygiene import CheckpointHygieneMiddleware
 from .current_date import CurrentDateMiddleware
 from .dynamic_prompt import DynamicPromptMiddleware
-from .hitl import FredHitlMiddleware
+from .hitl import DeepChildHitlMiddleware, FredHitlMiddleware
 from .rate_limit_retry import RateLimitRetryMiddleware
 from .tool_call_recovery import ToolCallTextRecoveryMiddleware
 from .tool_observability import ToolObservabilityMiddleware
@@ -131,7 +132,8 @@ def build_react_platform_middleware_frame(
         # gate has already let the call through (a HITL-refused proposal
         # never reaches here, so it never produces a "started" event).
         ToolObservabilityMiddleware(kpi=kpi, binding=binding, tracer=tracer),
-        FredHitlMiddleware(
+        # A delegated callee has no human to ask: gated tools are hidden (#3799).
+        (DeepChildHitlMiddleware if in_nested_run() else FredHitlMiddleware)(
             binding=binding,
             approval_policy=approval_policy,
             available_tool_names=available_tool_names,
