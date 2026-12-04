@@ -28,6 +28,10 @@ def summarize(rows):
     }
 
 
+def identity(row):
+    return tuple(row[k] for k in ("case", "agent", "pack", "repeat"))
+
+
 def compare(directories):
     definitions = {}
     table = {}
@@ -38,6 +42,14 @@ def compare(directories):
             json.loads(line)
             for line in (directory / "results.jsonl").read_text().splitlines()
         ]
+        planned_ids = {identity(item) for item in manifest["matrix"]}
+        recorded = {identity(row): row for row in rows}
+        if (
+            len(planned_ids) != len(manifest["matrix"])
+            or len(recorded) != len(rows)
+            or not recorded.keys() <= planned_ids
+        ):
+            raise ValueError(f"Duplicate or unexpected attempt in {directory}")
         for case in manifest["cases"]:
             key = case["id"]
             signature = (case["prompt"], case["files"], case["provenance"])
@@ -53,14 +65,7 @@ def compare(directories):
             )
             for item in planned:
                 cell = table.setdefault(item["case"], {}).setdefault(label, [])
-                row = next(
-                    (
-                        r
-                        for r in actual
-                        if all(r[k] == item[k] for k in ("case", "pack", "repeat"))
-                    ),
-                    None,
-                )
+                row = recorded.get(identity(item))
                 entry = dict(
                     pack=item["pack"], repeat=item["repeat"], verdict="missing"
                 )
@@ -75,6 +80,8 @@ def compare(directories):
                                 "delegations",
                                 "path",
                                 "model_name",
+                                "configuration_limit",
+                                "failure_category",
                             )
                             if k in row
                         }

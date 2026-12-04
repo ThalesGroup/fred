@@ -1,4 +1,4 @@
-"""Inspect the platform Word default, or install the sample in an empty local slot."""
+"""Inspect the platform Word default, or install the sample in an empty local slot. Use exclusive admin access during setup."""
 
 import argparse
 import json

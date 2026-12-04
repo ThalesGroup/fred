@@ -61,7 +61,7 @@ Run `python -m managed.template` to inspect the local platform selection.
 On an isolated development deployment with an empty slot, a platform manager
 can run `python -m managed.template --install-platform-default`. This changes
 the shared default for **all** local Word-enabled agents without their own
-library. The helper refuses to replace active or pending templates. The same
+library. Run setup with only one administrator making changes. The helper checks for existing templates before upload, but the API cannot prevent a concurrent upload from being replaced. The same
 operation is available in Admin under the Word template capability. Run the
 inspection command again and wait for the active asset hash to match the file.
 Keep the template fixed across runs. Its catalog can affect non-Word prompts.

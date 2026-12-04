@@ -188,6 +188,14 @@ def run(args, client, session, selected):
             team_docs = module is public_retrieval
             folder = directory / f"{n:03}-{item['case']}-{item['agent']}"
             row = dict(item, path=folder.name, checks={})
+            if case["metadata"].get("suffix") == ".docx" and not templates.get(
+                "active"
+            ):
+                config = instances[item["agent"], item["pack"]]["capability_config"][
+                    "word_template"
+                ]["config"]
+                if not config.get("template_library"):
+                    row["configuration_limit"] = "No Word template configured"
             start = monotonic()
             try:
                 result = session.run(
@@ -285,6 +293,8 @@ def main():
             save(args.library, record)
             emit(record)
             return 0
+        if args.agent and len(set(args.agent)) != len(args.agent):
+            p.error("Use --repeat for multiple attempts per agent")
         available = cases(args.case)
         if args.repeat < 1 or set(args.case or []) - available.keys():
             p.error("Invalid repeat or case")

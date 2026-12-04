@@ -137,3 +137,25 @@ def test_rate_limit_is_visible_separately_from_task_failure():
     )
     assert result["status"] == "execution_error"
     assert result["failure_category"] == "http_429"
+
+
+def test_first_pause_retains_usage_across_multiple_cards():
+    from managed.session import summarize
+
+    events = [
+        dict(kind="awaiting_human", model_name="m", token_usage={"input_tokens": 8}),
+        dict(kind="awaiting_human"),
+    ]
+    result, _ = summarize(iter(events), "team", "agent", "session")
+    assert result["usage"] == {"input_tokens": 8}
+
+
+def test_compare_rejects_duplicate_attempts(tmp_path):
+    import json
+    from managed.compare import compare
+
+    item = dict(case="one", agent="react", pack="all", repeat=1)
+    (tmp_path / "manifest.json").write_text(json.dumps(dict(matrix=[item, item])))
+    (tmp_path / "results.jsonl").write_text("")
+    with pytest.raises(ValueError, match="Duplicate"):
+        compare([tmp_path])

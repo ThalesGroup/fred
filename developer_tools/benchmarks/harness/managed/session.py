@@ -201,7 +201,7 @@ def summarize(
             error = kind
             failure_category = event.get("trace_failure_category") or failure_category
         elif kind in {"awaiting_human", "execution_interrupted"}:
-            pause = event
+            pause = pause or event
         elif kind == "final":
             final = event
         for part in event.get("ui_parts") or []:
