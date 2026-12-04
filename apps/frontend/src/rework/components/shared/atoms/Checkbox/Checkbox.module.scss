@@ -71,6 +71,7 @@
   --checkbox-border-color: var(--outline);
   --checkbox-background-color: transparent;
   position: relative;
+  flex-shrink: 0;
   border: 2px solid var(--checkbox-border-color);
   border-radius: var(--radius-xs);
   background-color: var(--checkbox-background-color);

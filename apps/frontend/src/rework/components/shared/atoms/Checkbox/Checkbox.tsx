@@ -13,15 +13,22 @@
 // limitations under the License.
 
 import styles from "./Checkbox.module.scss";
-import { ComponentPropsWithRef, useEffect, useRef } from "react";
+import { ComponentPropsWithRef, type ReactNode, useEffect, useRef } from "react";
 
 export interface CheckboxProps extends ComponentPropsWithRef<"input"> {
   /** Neither checked nor unchecked — e.g. a "select all" header checkbox when
    *  only some rows on the page are selected. */
   indeterminate?: boolean;
+  label?: ReactNode;
 }
 
-export default function Checkbox({ ref: externalRef, indeterminate = false, className, ...rest }: CheckboxProps) {
+export default function Checkbox({
+  ref: externalRef,
+  indeterminate = false,
+  className,
+  label,
+  ...rest
+}: CheckboxProps) {
   const containerClasses = [styles["checkbox-container"]];
   if (className) containerClasses.push(className);
 
@@ -62,6 +69,7 @@ export default function Checkbox({ ref: externalRef, indeterminate = false, clas
           )}
         </div>
       </div>
+      {label}
     </label>
   );
 }

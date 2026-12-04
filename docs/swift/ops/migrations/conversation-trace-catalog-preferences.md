@@ -1,0 +1,28 @@
+---
+schema: 1
+title: "Conversation trace catalog filters and selection"
+impact: none
+configuration: none
+configuration_reason: "The catalog uses existing trace storage and browser-local preferences."
+no_action_reason: "No operator data or configuration migration is required."
+---
+## Applicability
+
+Deployments with access to the conversation trace catalog.
+
+## Upgrade
+
+Roll out Control Plane before the frontend so the new catalog queries and turn
+error details are available to operators.
+
+## Validation
+
+Filter to personal spaces and the last 24 hours. Change the page size, select
+all matching conversations and verify the selection on the next page. Hover an
+error badge and check the recorded turns and badge colors. Reload the catalog
+and verify the saved filter and page size.
+
+## Rollback
+
+Deploy the previous frontend before rolling back Control Plane. The previous
+catalog continues to use its original API and defaults.

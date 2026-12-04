@@ -6407,8 +6407,10 @@ _(none)_
 
 ## Conversation traces in Admin (2026-11-19)
 
-The catalog opens with Failed and Shared selected by default. All, Done, and
-Failed share the same selection as the searchable outcome picker next to Consent.
+The catalog opens with All, Shared and All results selected by default. The
+state and consent filters work alongside the searchable result picker. The
+picker offers checkboxes to select all errors or all normal outcomes at once.
+Content blocks are grouped with normal outcomes.
 Table rows, filters, and the inspector use the same labeled badges.
 The catalog and inspector show **Content blocked 400** or **Content blocked 422**
 when the provider status is known. **Content blocked** covers unknown or other
@@ -6417,12 +6419,24 @@ The Conversation traces tutorial explains these labels to trace readers.
 A conversation with a recorded failure keeps its latest failed badge even
 after a successful follow-up.
 The catalog reuses the Analytics team and time controls and fetches filtered
-and sorted pages from Control Plane. One search box covers users, agents,
+and sorted pages from Control Plane. The team filter includes Personal spaces
+and the calendar includes the last 24 hours. One search box covers users, agents,
 conversations, error references, and outcome categories. If a search with
 an outcome filter returns no rows, the catalog offers to search all
 outcomes with the same query.
 The catalog URL carries search text, filters, and sort order for sharing.
-Pagination is restored from the browser history entry.
+The browser remembers filters, sort, page size, column widths and the refresh
+interval for each user. Explicit URL values take precedence. Pagination is
+restored from the browser history entry.
+
+The table supports 20, 50, 100 or 200 conversations per page and shows the
+visible range and total below the rows. The header checkbox selects all matches
+across pages. Conversation displays the selected count beside its heading. Drag
+column boundaries to resize them. When refresh detects fewer matches, the
+catalog clears the selection and tells the operator. The Turns column counts recorded exchanges,
+and Last recording shows the local time with seconds above the date. Hover or
+focus an error badge to see the recorded errors per turn. The panel opens above
+the badge and aligns with the start of the Result column.
 
 An authorized title appears above the agent instance name on one line, with
 an ellipsis when needed and the full title on hover. When Control Plane
@@ -6432,7 +6446,8 @@ hover and to screen readers. Operators can filter by sharing consent. The
 table fills the available content area and scrolls its rows. The capture
 status badge appears beside the Capture settings button in both states. The
 user column shows the person's name when available. Evidence availability
-appears below the outcome.
+appears below the outcome. Partial evidence indicates that the recorded turn
+is unfinished or has incomplete diagnostic evidence.
 
 The inspector retains the main navigation rail. A compact card above the
 inspector columns puts the name allowed by title consent and conversation ID

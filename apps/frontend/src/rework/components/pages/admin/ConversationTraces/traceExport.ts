@@ -111,43 +111,50 @@ export async function downloadFilteredTraceArchive(
     }
   } while (cursor);
   if (!sessionIds.size) throw new TraceExportError("exportAllEmpty");
+  await downloadTraceArchives([...sessionIds], mode, reportProgress, signal);
+}
 
+export async function downloadTraceArchives(
+  ids: string[],
+  mode: TraceContentExportMode,
+  reportProgress: (done: number, total: number) => void,
+  signal: AbortSignal,
+) {
   const files: DownloadableFile[] = [];
   let totalBytes = 0;
   let done = 0;
   const timestamp = new Date().toISOString().replaceAll(/[-:]|\.\d{3}/g, "");
   const filename = `conversation-traces-${mode === "masked_content" ? "masked" : "full"}-${timestamp}`;
-  reportProgress(done, sessionIds.size);
+  reportProgress(done, ids.length);
 
-  async function collectBatch(ids: string[]) {
+  async function collectBatch(batch: string[]) {
     signal.throwIfAborted();
     let archive: Awaited<ReturnType<typeof requestTraceArchive>>;
     try {
-      archive = await requestTraceArchive({ session_ids: ids, mode }, signal);
+      archive = await requestTraceArchive({ session_ids: batch, mode }, signal);
     } catch (error) {
       const key = exportErrorKey(error);
       if (key !== "exportTooLarge" && key !== "exportTimeout") throw error;
-      if (ids.length === 1) {
+      if (batch.length === 1) {
         throw new TraceExportError(
           key === "exportTimeout" ? "exportAllSingleTimeout" : "exportAllSingleTooLarge",
-          ids[0],
+          batch[0],
         );
       }
       // The service caps turns, evidence bytes and assembly time. Retry each half sequentially.
-      const middle = Math.floor(ids.length / 2);
-      await collectBatch(ids.slice(0, middle));
-      await collectBatch(ids.slice(middle));
+      const middle = Math.floor(batch.length / 2);
+      await collectBatch(batch.slice(0, middle));
+      await collectBatch(batch.slice(middle));
       return;
     }
     totalBytes += archive.blob.size;
     if (totalBytes > traceExportBundleLimitMiB * 1024 * 1024) throw new TraceExportError("exportAllTooLarge");
     const part = String(files.length + 1).padStart(3, "0");
     files.push({ filename: `${filename}-part-${part}.zip`, fetchBlob: () => Promise.resolve(archive.blob) });
-    done += ids.length;
-    reportProgress(done, sessionIds.size);
+    done += batch.length;
+    reportProgress(done, ids.length);
   }
 
-  const ids = [...sessionIds];
   for (let start = 0; start < ids.length; start += batchSize) {
     await collectBatch(ids.slice(start, start + batchSize));
   }

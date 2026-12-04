@@ -47,7 +47,10 @@ export function FilteredTraceExportButton({ filters, disabled }: { filters: Expo
     try {
       await downloadFilteredTraceArchive(
         (cursor, limit) =>
-          readOnce((options) => dispatch(listConversationTraces.initiate({ ...scope, cursor, limit }, options))),
+          readOnce(
+            (options) => dispatch(listConversationTraces.initiate({ ...scope, cursor, limit }, options)),
+            request.signal,
+          ),
         mode,
         (done, total) => {
           if (!request.signal.aborted) setPhase({ done, total });

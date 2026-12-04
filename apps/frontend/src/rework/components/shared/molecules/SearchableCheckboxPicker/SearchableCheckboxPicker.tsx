@@ -1,7 +1,7 @@
 // Copyright Thales 2026
 // SPDX-License-Identifier: Apache-2.0
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import Button from "@shared/atoms/Button/Button";
 import Checkbox from "@shared/atoms/Checkbox/Checkbox";
 import Icon, { type IconProps } from "@shared/atoms/Icon/Icon";
@@ -13,6 +13,12 @@ export interface CheckboxOption<T extends string> {
   label: string;
   content?: ReactNode;
   detail?: ReactNode;
+}
+
+export interface CheckboxOptionGroup<T extends string> {
+  label: string;
+  values: readonly T[];
+  tone?: "error" | "success";
 }
 
 type Labels = Record<
@@ -51,6 +57,9 @@ export default function SearchableCheckboxPicker<T extends string>({
   labels,
   triggerLabel,
   loading = false,
+  groups,
+  compact,
+  ariaLabel,
 }: {
   icon: IconProps["type"];
   value: readonly T[];
@@ -59,12 +68,17 @@ export default function SearchableCheckboxPicker<T extends string>({
   labels: Labels;
   triggerLabel: string;
   loading?: boolean;
+  groups?: readonly CheckboxOptionGroup<T>[];
+  compact?: boolean;
+  ariaLabel?: string;
 }) {
   const [isOpen, setIsOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [draft, setDraft] = useState<Set<T>>(new Set());
+  const fieldId = useId();
   const container = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
 
   function close() {
     setIsOpen(false);
@@ -82,6 +96,20 @@ export default function SearchableCheckboxPicker<T extends string>({
       document.removeEventListener("mousedown", dismissOutside);
       document.removeEventListener("focusin", dismissOutside);
     };
+  }, [isOpen]);
+
+  useLayoutEffect(() => {
+    if (!isOpen || !panel.current || !container.current) return;
+    const dropdown = panel.current;
+    const anchor = container.current;
+    function place() {
+      const left = anchor.getBoundingClientRect().left;
+      const maxLeft = window.innerWidth - dropdown.offsetWidth - 8;
+      dropdown.style.left = `${Math.max(8, Math.min(left, maxLeft)) - left}px`;
+    }
+    place();
+    window.addEventListener("resize", place);
+    return () => window.removeEventListener("resize", place);
   }, [isOpen]);
 
   function toggle(value: T) {
@@ -104,13 +132,33 @@ export default function SearchableCheckboxPicker<T extends string>({
     close();
   }
 
+  function toggleGroup(values: readonly T[]) {
+    setDraft((previous) => {
+      const next = new Set(previous);
+      const clear = values.every((value) => next.has(value));
+      for (const value of values) {
+        if (clear) next.delete(value);
+        else next.add(value);
+      }
+      return next;
+    });
+  }
+
   const { selected, others } = groupCheckboxOptions(options, value, search);
+  const visible = new Set([...selected, ...others].map((option) => option.value));
   const row = (option: CheckboxOption<T>) => (
-    <label key={option.value} className={styles.row}>
-      <Checkbox checked={draft.has(option.value)} onChange={() => toggle(option.value)} />
-      <span className={styles.rowLabel}>{option.content ?? option.label}</span>
-      {option.detail != null && <span className={styles.rowMeta}>{option.detail}</span>}
-    </label>
+    <Checkbox
+      key={option.value}
+      className={styles.row}
+      checked={draft.has(option.value)}
+      onChange={() => toggle(option.value)}
+      label={
+        <span className={styles.rowLabel}>
+          <span>{option.content ?? option.label}</span>
+          {option.detail != null && <span className={styles.rowMeta}>{option.detail}</span>}
+        </span>
+      }
+    />
   );
 
   return (
@@ -118,6 +166,8 @@ export default function SearchableCheckboxPicker<T extends string>({
       className={styles.container}
       ref={container}
       data-open={isOpen}
+      data-compact={compact || undefined}
+      data-grouped={Boolean(groups) || undefined}
       onKeyDown={(event) => {
         if (!isOpen || event.defaultPrevented || event.key !== "Escape") return;
         event.preventDefault();
@@ -132,6 +182,7 @@ export default function SearchableCheckboxPicker<T extends string>({
         onClick={isOpen ? close : open}
         aria-haspopup="dialog"
         aria-expanded={isOpen}
+        aria-label={ariaLabel}
         title={triggerLabel}
       >
         <Icon category="outlined" type={icon} />
@@ -139,33 +190,77 @@ export default function SearchableCheckboxPicker<T extends string>({
         <Icon category="outlined" type="arrow_drop_down" />
       </button>
       {isOpen && (
-        <div className={styles.panel} role="dialog" aria-label={labels.title}>
-          <SearchInput
-            value={search}
-            onChange={setSearch}
-            placeholder={labels.searchPlaceholder}
-            ariaLabel={labels.search}
-            clearAriaLabel={labels.clearSearch}
-            size="xs"
-            autoFocus
-          />
-          <label className={`${styles.row} ${styles.platformRow}`}>
-            <Checkbox checked={draft.size === 0} onChange={() => setDraft(new Set())} />
-            <span className={styles.rowLabel}>{labels.reset}</span>
-          </label>
+        <div ref={panel} className={styles.panel} role="dialog" aria-label={labels.title}>
+          <div className={styles.panelControls}>
+            <SearchInput
+              value={search}
+              onChange={setSearch}
+              placeholder={labels.searchPlaceholder}
+              ariaLabel={labels.search}
+              clearAriaLabel={labels.clearSearch}
+              focusStyle={groups ? "border" : undefined}
+              size="xs"
+              autoFocus
+            />
+            <Checkbox
+              className={groups ? styles.row : `${styles.row} ${styles.platformRow}`}
+              checked={groups ? options.length > 0 && draft.size === options.length : draft.size === 0}
+              indeterminate={Boolean(groups) && draft.size > 0 && draft.size < options.length}
+              onChange={() => (groups ? toggleGroup(options.map(({ value }) => value)) : setDraft(new Set()))}
+              label={<span className={styles.rowLabel}>{labels.reset}</span>}
+            />
+          </div>
           <div className={styles.separator} />
-          <div className={styles.list}>
-            {selected.length > 0 && <span className={styles.groupLabel}>{labels.selected}</span>}
-            {selected.map(row)}
-            {selected.length > 0 && others.length > 0 && <span className={styles.groupLabel}>{labels.others}</span>}
-            {others.map(row)}
+          <div className={styles.list} data-grouped={Boolean(groups) || undefined}>
+            {groups ? (
+              groups.map((group, index) => {
+                const rows = options.filter(
+                  (option) => visible.has(option.value) && group.values.includes(option.value),
+                );
+                if (!rows.length) return null;
+                const checked = group.values.every((value) => draft.has(value));
+                return (
+                  <section key={group.label} data-tone={group.tone} className={styles.optionGroup}>
+                    <div className={styles.groupToggle}>
+                      {group.values.length > 1 ? (
+                        <>
+                          <Checkbox
+                            id={`${fieldId}-group-${index}`}
+                            checked={checked}
+                            indeterminate={!checked && group.values.some((value) => draft.has(value))}
+                            onChange={() => toggleGroup(group.values)}
+                          />
+                          <label htmlFor={`${fieldId}-group-${index}`}>{group.label}</label>
+                        </>
+                      ) : (
+                        <span>{group.label}</span>
+                      )}
+                    </div>
+                    {rows.map(row)}
+                  </section>
+                );
+              })
+            ) : (
+              <>
+                {selected.length > 0 && <span className={styles.groupLabel}>{labels.selected}</span>}
+                {selected.map(row)}
+                {selected.length > 0 && others.length > 0 && <span className={styles.groupLabel}>{labels.others}</span>}
+                {others.map(row)}
+              </>
+            )}
             {selected.length + others.length === 0 && <p className={styles.empty}>{labels.empty}</p>}
           </div>
           <div className={styles.footer}>
             <Button variant="text" color="primary" size="small" onClick={close}>
               {labels.cancel}
             </Button>
-            <Button variant="filled" color="primary" size="small" onClick={apply} disabled={loading}>
+            <Button
+              variant="filled"
+              color="primary"
+              size="small"
+              onClick={apply}
+              disabled={loading || (Boolean(groups) && !draft.size)}
+            >
               {labels.apply}
             </Button>
           </div>

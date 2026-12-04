@@ -374,7 +374,8 @@ async def test_catalog_admission_finalization_and_erasure_through_api(
             "degraded": False,
             "degradation_reason": None,
         }
-        for path in (_ADMIN, f"{_ADMIN}/session", f"{_ADMIN}/settings"):
+        failures_path = f"{_ADMIN}/session/failures"
+        for path in (_ADMIN, f"{_ADMIN}/session", f"{_ADMIN}/settings", failures_path):
             assert (await client.get(path)).status_code == 403
         assert (
             await client.put(f"{_ADMIN}/settings", json={"enabled": True})
@@ -498,6 +499,21 @@ async def test_catalog_admission_finalization_and_erasure_through_api(
                 json=failed,
             )
         ).status_code == 204
+        failures = await client.get(failures_path, headers=_READER)
+        assert failures.status_code == 200
+        assert failures.headers["Cache-Control"] == "no-store"
+        assert failures.json() == (
+            []
+            if category == "content_policy_blocked"
+            else [
+                {
+                    "exchange_id": admission["exchange_id"],
+                    "turn_number": 2,
+                    "outcome": "http_400",
+                    "http_status": None,
+                }
+            ]
+        )
         spans_path = f"{_ADMIN}/session/spans/{admission['exchange_id']}"
         assert (await client.get(spans_path)).status_code == 403
         spans = await client.get(spans_path, headers=_READER)
@@ -852,6 +868,96 @@ async def test_catalog_in_progress_requires_one_unfinished_first_turn(
         )
     )
     assert [row.session_id for row in searched.conversations] == ["running"]
+
+
+@pytest.mark.asyncio
+async def test_catalog_page_and_selection_share_scope_and_failure_details(
+    control_plane_sql_engine: AsyncEngine,
+) -> None:
+    engine = control_plane_sql_engine
+    async with async_sessionmaker(engine).begin() as session:
+        teams = {"retry": "personal-user", "blocked": "personal-user", "other": "team"}
+        session.add_all(
+            SessionMetadataRow(session_id=id_, team_id=team, user_id="owner")
+            for id_, team in teams.items()
+        )
+        await session.flush()
+        for id_, exchange, number, outcome, category, blocked, attempts, calls in (
+            ("retry", "first", 1, "failed", "http_5xx", False, [{"status": 504}], []),
+            (
+                "retry",
+                "next",
+                2,
+                "completed",
+                None,
+                False,
+                [{"status": 200, "failure_stage": "response_body"}],
+                [{"outcome": "error"}],
+            ),
+            (
+                "blocked",
+                "first",
+                1,
+                "failed",
+                "http_other_4xx",
+                True,
+                [{"status": 422}],
+                [],
+            ),
+            ("other", "first", 1, "failed", "http_5xx", False, [{"status": 503}], []),
+        ):
+            session.add(
+                ConversationTraceTurnRow(
+                    capture_id=str(uuid4()),
+                    session_id=id_,
+                    exchange_id=exchange,
+                    turn_number=number,
+                    runtime_id="fred-agents",
+                    agent_display_name="Assistant",
+                    history_rank=number,
+                    completed_at=utcnow(),
+                    outcome=outcome,
+                    failure_category=category,
+                    content_policy_blocked=blocked,
+                    http_attempts=attempts,
+                    tool_calls=calls,
+                )
+            )
+    store = ConversationTraceStore(engine)
+    filters = TraceCatalogFilters(
+        failed_only=False, personal_spaces=True, include_total=True, limit=1
+    )
+    page = await store.list_conversations(filters)
+    assert (page.total, page.offset) == (2, 0)
+    assert page.next_cursor is not None
+    next_page = await store.list_conversations(
+        filters, cursor=page.next_cursor.rsplit("|", 1)[-1]
+    )
+    assert (next_page.total, next_page.offset) == (2, 1)
+    counts = {
+        row.session_id: row.recorded_turn_count
+        for row in [*page.conversations, *next_page.conversations]
+    }
+    assert counts == {"retry": 2, "blocked": 1}
+    selection = await store.list_conversations(
+        filters.model_copy(update={"selection_only": True})
+    )
+    assert selection.total == 2
+    assert selection.selection is not None
+    assert {row.session_id for row in selection.selection} == counts.keys()
+    errors = await store.list_conversations(
+        filters.model_copy(update={"technical_failures_only": True})
+    )
+    assert [row.session_id for row in errors.conversations] == ["retry"]
+    assert await store.catalog_turn_failures("blocked") == []
+    assert {
+        (item.turn_number, item.outcome, item.http_status)
+        for item in await store.catalog_turn_failures("retry")
+    } == {
+        (1, "http_5xx", 504),
+        (2, "stream_interrupted", None),
+        (2, "tool_or_capability", None),
+    }
 
 
 @pytest.mark.asyncio
