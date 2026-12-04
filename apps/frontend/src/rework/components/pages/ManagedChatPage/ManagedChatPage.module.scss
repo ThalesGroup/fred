@@ -160,6 +160,11 @@
   min-width: 0;
 }
 
+.pendingEditLabel {
+  color: var(--text-secondary);
+  font-size: 0.875rem;
+}
+
 /* First child, not the name itself: a Tooltip may wrap it. The agent chip never
    shrinks for the title; only a very long agent name truncates, past 40%. */
 .topBarTitle > :first-child {

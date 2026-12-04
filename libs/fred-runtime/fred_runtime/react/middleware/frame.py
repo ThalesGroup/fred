@@ -96,6 +96,7 @@ def build_react_platform_middleware_frame(
                     binding.portable_context.baggage.get("exchange_id"),
                     binding.runtime_context.user_id,
                     binding.portable_context.baggage.get("agent_instance_id"),
+                    binding.portable_context.request_id,
                 ),
             )
             if binding.portable_context.baggage.get("steering_enabled") == "true"

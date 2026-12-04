@@ -106,6 +106,10 @@ class SessionHistoryRow(Base):
     metadata_json: Mapped[dict | None] = mapped_column(JsonColumn, nullable=True)
     message_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     delivery_state: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    claim_token: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    claim_expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
 
 class SessionTraceIncidentRow(Base):

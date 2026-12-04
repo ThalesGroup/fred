@@ -3841,6 +3841,7 @@ async def _rank_runtime_event(
                 rank=positions.require_row(),
                 exchange_id=exchange_id,
                 expected_content=payload["content"],
+                claim_token=str(current_context().get("request_id") or "") or None,
             )
             if delivered is None:
                 raise RuntimeError("Steered message disappeared before delivery")
@@ -6134,6 +6135,9 @@ async def _iterate_runtime_event_payloads_inner(
 
     runtime: ReActRuntime | DeepAgentRuntime | GraphRuntime | None = None
     error_phase = "capability_setup"
+    claim_session_id = execution_config.session_id or ""
+    opening_claimed = False
+    claim_heartbeat: asyncio.Task[None] | None = None
     owner_token = set_owner_execution(owns_run_record)
     checkpoint_session_token = active_managed_checkpoint_session.set(
         execution_config.session_id
@@ -6180,6 +6184,45 @@ async def _iterate_runtime_event_payloads_inner(
                 else None,
             )
         error_phase = "runtime_setup"
+        if (
+            request.pending_message_id
+            and request.agent_instance_id
+            and claim_session_id
+        ):
+            history = turn_messages.require_history()
+            await history.claim_pending_steered_messages(
+                session_id=claim_session_id,
+                user_id=ctx.get("user_id") or "unknown",
+                agent_instance_id=request.agent_instance_id,
+                claim_token=request_id,
+                message_id=request.pending_message_id,
+                expected_content=request.message,
+            )
+            opening_claimed = True
+        if (
+            claim_session_id
+            and request.agent_instance_id
+            and (steering_enabled or opening_claimed)
+        ):
+            history = turn_messages.require_history()
+            owner_task = asyncio.current_task()
+
+            async def renew_pending_claims() -> None:
+                while True:
+                    await asyncio.sleep(30)
+                    try:
+                        await history.renew_steered_claims(
+                            session_id=claim_session_id,
+                            user_id=ctx.get("user_id") or "unknown",
+                            claim_token=request_id,
+                        )
+                    except Exception:
+                        logger.exception("Failed to renew pending message claim")
+                        if owner_task is not None:
+                            owner_task.cancel()
+                        return
+
+            claim_heartbeat = asyncio.create_task(renew_pending_claims())
         if isinstance(definition, GraphAgentDefinition):
             runtime = GraphRuntime(
                 definition=definition,
@@ -6362,6 +6405,17 @@ async def _iterate_runtime_event_payloads_inner(
             else None,
         ).model_dump(mode="json")
     finally:
+        if claim_heartbeat is not None:
+            claim_heartbeat.cancel()
+            await asyncio.gather(claim_heartbeat, return_exceptions=True)
+        if claim_heartbeat is not None:
+            await complete_cleanup(
+                turn_messages.require_history().release_steered_claims(
+                    session_id=claim_session_id,
+                    user_id=ctx.get("user_id") or "unknown",
+                    claim_token=request_id,
+                )
+            )
         if owns_run_record:
             _mark_run_terminal(credential_provider)
             scope = RunScope.current()
@@ -8499,6 +8553,107 @@ def _build_agent_router(
             )
         except ValueError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    @router.delete("/sessions/{session_id}/steer")
+    async def retract_steered_message(
+        session_id: str,
+        request: RuntimeExecuteRequest,
+        http_request: Request,
+        message_id: str = Query(..., min_length=1, max_length=128),
+        authenticated_user: KeycloakUser | AssertedUser | None = Depends(
+            _execution_subject
+        ),
+        container: PodApplicationContext = Depends(get_pod_container),
+    ) -> ChatMessage:
+        _refuse_reserved_session_id(session_id)
+        if request.session_id != session_id or not request.agent_instance_id:
+            raise HTTPException(status_code=422, detail="invalid_steering_request")
+        await _enforce_session_ownership(
+            session_id,
+            authenticated_user,
+            container,
+            agent_instance_id=request.agent_instance_id,
+        )
+        await _authorize_execution_or_raise(request, authenticated_user, container)
+        await _reject_removed_session(
+            session_id,
+            authenticated_user,
+            container,
+            http_request.headers.get("Authorization"),
+        )
+        history = turn_messages.require_history()
+        if (
+            await history.session_agent_instance_id(session_id)
+            != request.agent_instance_id
+        ):
+            raise HTTPException(status_code=409, detail="session_agent_mismatch")
+        user_id = (
+            authenticated_user.uid if authenticated_user is not None else "unknown"
+        )
+        try:
+            return await history.retract_steered_message(
+                session_id=session_id, user_id=user_id, message_id=message_id
+            )
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=404 if str(exc) == "pending_message_not_found" else 409,
+                detail=str(exc),
+            ) from exc
+
+    @router.patch("/sessions/{session_id}/steer")
+    async def edit_steered_message(
+        session_id: str,
+        request: RuntimeExecuteRequest,
+        http_request: Request,
+        message_id: str = Query(..., min_length=1, max_length=128),
+        action: str = Query(..., pattern="^(begin|save|cancel)$"),
+        authenticated_user: KeycloakUser | AssertedUser | None = Depends(
+            _execution_subject
+        ),
+        container: PodApplicationContext = Depends(get_pod_container),
+    ) -> ChatMessage:
+        _refuse_reserved_session_id(session_id)
+        if request.session_id != session_id or not request.agent_instance_id:
+            raise HTTPException(status_code=422, detail="invalid_steering_request")
+        if action == "save":
+            if not request.input.strip():
+                raise HTTPException(status_code=422, detail="empty_message")
+            _enforce_chat_input_limit(request)
+        await _enforce_session_ownership(
+            session_id,
+            authenticated_user,
+            container,
+            agent_instance_id=request.agent_instance_id,
+        )
+        await _authorize_execution_or_raise(request, authenticated_user, container)
+        await _reject_removed_session(
+            session_id,
+            authenticated_user,
+            container,
+            http_request.headers.get("Authorization"),
+        )
+        history = turn_messages.require_history()
+        if (
+            await history.session_agent_instance_id(session_id)
+            != request.agent_instance_id
+        ):
+            raise HTTPException(status_code=409, detail="session_agent_mismatch")
+        user_id = (
+            authenticated_user.uid if authenticated_user is not None else "unknown"
+        )
+        try:
+            return await history.edit_steered_message(
+                session_id=session_id,
+                user_id=user_id,
+                message_id=message_id,
+                action=action,
+                content=request.input,
+            )
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=404 if str(exc) == "pending_message_not_found" else 409,
+                detail=str(exc),
+            ) from exc
 
     @router.post(
         "/execute/stream",

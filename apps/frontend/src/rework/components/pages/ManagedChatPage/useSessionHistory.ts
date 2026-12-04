@@ -21,7 +21,7 @@ import { getCachedSessionHistory, setCachedSessionHistory } from "./sessionHisto
 interface UseSessionHistoryArgs {
   sessionId: string | null;
   messagesUrl: string | null | undefined;
-  onLoaded: (messages: ChatMessage[]) => void;
+  onLoaded: (messages: ChatMessage[], fromCache?: boolean) => void;
   // True while a streamed turn is in progress. A history response — cached or
   // fetched — must never replace a live turn: history necessarily lacks the
   // in-flight exchange, so applying it would visibly eat the user's message.
@@ -71,7 +71,7 @@ export function useSessionHistory({ sessionId, messagesUrl, onLoaded, isTurnActi
     // Cached history remains readable while session routing is resolved.
     const cached = getCachedSessionHistory(sessionId);
     if ((enteringSession || reloadVersion === 0) && cached !== undefined && cached.length > 0 && !isTurnActive())
-      onLoaded(cached);
+      onLoaded(cached, true);
 
     if (messagesUrl === undefined) {
       requestVersionRef.current += 1;

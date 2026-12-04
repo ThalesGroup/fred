@@ -54,6 +54,7 @@ class TurnSteeringMiddleware(AgentMiddleware):
         exchange_id: str | None = None,
         user_id: str | None = None,
         agent_instance_id: str | None = None,
+        claim_token: str | None = None,
     ) -> None:
         super().__init__()
         self._session_id = session_id
@@ -61,14 +62,18 @@ class TurnSteeringMiddleware(AgentMiddleware):
         self._exchange_id = exchange_id
         self._user_id = user_id
         self._agent_instance_id = agent_instance_id
+        self._claim_token = claim_token or exchange_id
         self._pending_delivery: tuple[tuple[str, str], ...] = ()
 
     async def abefore_model(self, state, runtime) -> dict | None:
-        if not self._session_id or not self._agent_instance_id:
+        if not self._session_id or not self._agent_instance_id or not self._claim_token:
             return None
         history = turn_messages.require_history()
-        pending = await history.pending_steered_messages(
-            self._session_id, self._user_id, self._agent_instance_id
+        pending = await history.claim_pending_steered_messages(
+            session_id=self._session_id,
+            user_id=self._user_id or "unknown",
+            agent_instance_id=self._agent_instance_id,
+            claim_token=self._claim_token,
         )
         if not pending:
             self._pending_delivery = ()

@@ -38,6 +38,8 @@ interface ConversationThreadProps {
   traceConsentTeamId?: string;
   onRetryHitlAvailability?: () => void;
   onRetryPendingMessage?: (messageId: string) => void;
+  onEditPendingMessage?: (messageId: string) => void;
+  onDeletePendingMessage?: (messageId: string) => void;
   messages: ThreadMessage[];
   sessionAttachments?: readonly SessionAttachment[];
   pendingHitl: RuntimeAwaitingHumanEvent | null;
@@ -79,6 +81,8 @@ export const ConversationThread = memo(function ConversationThread({
   traceConsentTeamId,
   onRetryHitlAvailability,
   onRetryPendingMessage,
+  onEditPendingMessage,
+  onDeletePendingMessage,
   messages,
   sessionAttachments,
   pendingHitl,
@@ -139,6 +143,16 @@ export const ConversationThread = memo(function ConversationThread({
               turnId={msg.role === "user" ? msg.id : undefined}
               text={key ? t(key) : msg.text}
               steeringState={msg.steeringState}
+              onEdit={
+                !readOnly && msg.pendingMessageAccepted && retryId && onEditPendingMessage
+                  ? () => onEditPendingMessage(retryId)
+                  : undefined
+              }
+              onDeletePending={
+                !readOnly && msg.steeringState && msg.pendingMessageAccepted && retryId && onDeletePendingMessage
+                  ? () => onDeletePendingMessage(retryId)
+                  : undefined
+              }
               onRetryPending={
                 !readOnly && !isStreaming && !pendingHitl && retryId && onRetryPendingMessage
                   ? () => onRetryPendingMessage(retryId)

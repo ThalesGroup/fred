@@ -464,7 +464,7 @@ export default function ManagedChatPage() {
     hitlHoldsComposer(chat.pendingHitl, chat.sessionId) ||
     (chat.sessionId !== null && chat.resumingAgentQuestionSessionId === chat.sessionId);
   // Drop and paste reach the whole page: they follow the composer, held while a question waits.
-  const acceptsDroppedFiles = allowChatAttachments && !awaitingHumanAnswer;
+  const acceptsDroppedFiles = allowChatAttachments && !awaitingHumanAnswer && !chat.pendingEdit;
 
   // The rail's attachments launcher. Offered when the agent still exposes
   // attaching OR the conversation already holds files: an older session whose
@@ -592,7 +592,7 @@ export default function ManagedChatPage() {
   };
 
   const handleFilesSelected = (files: FileList | null) => {
-    if (!allowChatAttachments) return;
+    if (!allowChatAttachments || chat.pendingEdit) return;
     const selected = Array.from(files ?? []);
     if (selected.length > 0) addAttachments(selected, "picker");
   };
@@ -666,15 +666,17 @@ export default function ManagedChatPage() {
   );
   const composerControlsDisabled =
     chat.executionDisabled ||
+    !!chat.pendingEdit ||
     chat.waitResponse ||
     chat.isLoadingHistory ||
     (chat.sessionId !== null && chat.isHydratingAttachments) ||
-    awaitingHumanAnswer;
+    (!chat.pendingEdit && awaitingHumanAnswer);
   const composerInputDisabled =
     chat.executionDisabled ||
+    chat.pendingEditBusy ||
     chat.isLoadingHistory ||
-    (chat.sessionId !== null && chat.isHydratingAttachments) ||
-    awaitingHumanAnswer;
+    (!chat.pendingEdit && chat.sessionId !== null && chat.isHydratingAttachments) ||
+    (!chat.pendingEdit && awaitingHumanAnswer);
   // A question asked from the home page: copied into the composer, then sent
   // under the same conditions as the send button, once the agent is known.
   useInitialPrompt({
@@ -682,7 +684,11 @@ export default function ManagedChatPage() {
     setInput: chat.setInput,
     send: () => void chat.handleSend(),
     ready:
-      !composerInputDisabled && !chat.waitResponse && !chat.attachmentsUploading && chat.agentInstance !== undefined,
+      !chat.pendingEdit &&
+      !composerInputDisabled &&
+      !chat.waitResponse &&
+      !chat.attachmentsUploading &&
+      chat.agentInstance !== undefined,
   });
   // Slash commands and inline skills. Owns the menu and resolves the
   // first token on submit, so `Tab` then `Enter` and `Enter` from the open
@@ -773,100 +779,134 @@ export default function ManagedChatPage() {
   const tourBlocksSend = useTourBlocksSend(demoPromptReady);
   const composer = (
     <RichInputField
-      tourAnchor={composerTourAnchor}
-      sendTourAnchor={userTurnCount === 0 && !chat.executionDisabled ? TOUR_ANCHORS.chatSend : undefined}
-      value={commands.composerValue}
-      onChange={commands.onComposerChange}
-      onSend={() => {
-        if (!tourBlocksSend) commands.submit();
-      }}
-      onInterrupt={chat.waitResponse && !chat.waitingForContentExplanation ? chat.handleAbort : undefined}
-      placeholder={
-        chat.isReadOnly
-          ? t("chatbot.readOnlyComposerPlaceholder")
-          : (commands.selectedSkillArgumentHint ??
-            t(commands.selectedSkills.length ? "chatbot.skills.requestPlaceholder" : "chatbot.composerPlaceholder"))
+      tourAnchor={chat.pendingEdit ? undefined : composerTourAnchor}
+      sendTourAnchor={
+        userTurnCount === 0 && !chat.executionDisabled && !chat.pendingEdit ? TOUR_ANCHORS.chatSend : undefined
       }
-      accessibleDescription={t(chat.isReadOnly ? "chatbot.deletedAgentTooltip" : "chatbot.composerPlaceholder", {
-        agentsNicknameSingular,
-      })}
-      commandTrigger={commands.trigger}
-      onRecallKeyDown={recallKeyDown}
+      value={chat.pendingEdit ? chat.input : commands.composerValue}
+      onChange={chat.pendingEdit ? chat.setInput : commands.onComposerChange}
+      onSend={() => {
+        if (tourBlocksSend) return;
+        if (chat.pendingEdit) void chat.handleSend();
+        else commands.submit();
+      }}
+      onInterrupt={
+        !chat.pendingEdit && chat.waitResponse && !chat.waitingForContentExplanation ? chat.handleAbort : undefined
+      }
+      placeholder={
+        chat.pendingEdit
+          ? t("chatbot.steering.editPlaceholder")
+          : chat.isReadOnly
+            ? t("chatbot.readOnlyComposerPlaceholder")
+            : (commands.selectedSkillArgumentHint ??
+              t(commands.selectedSkills.length ? "chatbot.skills.requestPlaceholder" : "chatbot.composerPlaceholder"))
+      }
+      accessibleDescription={
+        chat.pendingEdit
+          ? t("chatbot.steering.editPlaceholder")
+          : t(chat.isReadOnly ? "chatbot.deletedAgentTooltip" : "chatbot.composerPlaceholder", {
+              agentsNicknameSingular,
+            })
+      }
+      commandTrigger={chat.pendingEdit ? undefined : commands.trigger}
+      onRecallKeyDown={chat.pendingEdit ? undefined : recallKeyDown}
       aboveFieldSlot={
-        !chat.executionDisabled && commands.menu ? <CommandMenu {...commands.menu} teamName={team?.name} /> : undefined
+        !chat.pendingEdit && !chat.executionDisabled && commands.menu ? (
+          <CommandMenu {...commands.menu} teamName={team?.name} />
+        ) : undefined
       }
       disabled={composerInputDisabled}
       sendDisabled={
         composerInputDisabled ||
-        chat.attachmentsUploading ||
+        (!chat.pendingEdit && chat.attachmentsUploading) ||
         chat.inputTooLong ||
         chat.waitingForContentExplanation ||
         tourBlocksSend
       }
+      sendButtonLabel={chat.pendingEdit ? t("chatbot.steering.saveEdit") : undefined}
       characterCount={chat.inputCharacterCount}
       characterLimit={chat.maxChatInputChars}
-      enableVoiceInput
+      enableVoiceInput={!chat.pendingEdit}
       onTranscribeAudio={handleTranscribeAudio}
       voiceInputDisabled={composerControlsDisabled}
       onVoiceInputError={reportVoiceInputError}
       focusEndRequestId={focusEndRequestId}
       showSendButton
-      inlineSkills={{
-        promptTokens: commands.selectedPrompts.map((prompt) => ({ ...prompt, teamName: team?.name })),
-        onOpenPrompt: openPromptPreview,
-        tokens: commands.selectedSkills.map((token) => ({
-          ...token,
-          ...commands.skillSummaries.get(token.name),
-          onOpen: openSkill,
-        })),
-      }}
+      inlineSkills={
+        chat.pendingEdit
+          ? undefined
+          : {
+              promptTokens: commands.selectedPrompts.map((prompt) => ({ ...prompt, teamName: team?.name })),
+              onOpenPrompt: openPromptPreview,
+              tokens: commands.selectedSkills.map((token) => ({
+                ...token,
+                ...commands.skillSummaries.get(token.name),
+                onOpen: openSkill,
+              })),
+            }
+      }
       aboveTextSlot={
-        chat.attachments.length > 0 ? (
+        chat.pendingEdit ? (
+          <span className={styles.pendingEditLabel}>{t("chatbot.steering.editing")}</span>
+        ) : chat.attachments.length > 0 ? (
           <AttachmentChips attachments={chat.attachments} onRemove={chat.removeAttachment} />
         ) : undefined
       }
       rightExtraSlot={
-        <ReasoningChip
-          chatControls={chat.chatControls}
-          composer={composerState}
-          disabled={composerControlsDisabled}
-          effectiveModel={effectiveChatModel}
-          chatProfileId={chat.chatProfileId}
-          onChatProfileChange={chat.setChatProfileId}
-        />
+        chat.pendingEdit ? undefined : (
+          <ReasoningChip
+            chatControls={chat.chatControls}
+            composer={composerState}
+            disabled={composerControlsDisabled}
+            effectiveModel={effectiveChatModel}
+            chatProfileId={chat.chatProfileId}
+            onChatProfileChange={chat.setChatProfileId}
+          />
+        )
       }
       leftSlot={
-        <>
-          <ComposerActionsMenu disabled={composerControlsDisabled} tourAnchor={TOUR_ANCHORS.chatActions}>
-            {({ closeMenu }) => (
-              <ComposerControlSlot
-                part="primary"
-                chatControls={chat.chatControls}
-                onRequestClose={closeMenu}
-                composer={composerState}
-              />
-            )}
-          </ComposerActionsMenu>
-          {hasToolControls && (
-            <ComposerActionsMenu
-              disabled={composerControlsDisabled}
-              icon={{ category: "outlined", type: "tune" }}
-              tourAnchor={TOUR_ANCHORS.chatTools}
-              openAriaLabel={t("chatbot.composerActions.tuneOpenAria")}
-              dialogAriaLabel={t("chatbot.composerActions.tuneDialogAria")}
-              badge={hasPonctualDocumentScope}
-            >
+        chat.pendingEdit ? (
+          <IconButton
+            variant="icon"
+            size="small"
+            icon={{ category: "outlined", type: "close" }}
+            aria-label={t("chatbot.steering.cancelEdit")}
+            onClick={() => void chat.cancelPendingEdit()}
+            disabled={chat.pendingEditBusy || !chat.isHistorySettled}
+          />
+        ) : (
+          <>
+            <ComposerActionsMenu disabled={composerControlsDisabled} tourAnchor={TOUR_ANCHORS.chatActions}>
               {({ closeMenu }) => (
                 <ComposerControlSlot
-                  part="tools"
+                  part="primary"
                   chatControls={chat.chatControls}
                   onRequestClose={closeMenu}
                   composer={composerState}
                 />
               )}
             </ComposerActionsMenu>
-          )}
-        </>
+            {hasToolControls && (
+              <ComposerActionsMenu
+                disabled={composerControlsDisabled}
+                icon={{ category: "outlined", type: "tune" }}
+                tourAnchor={TOUR_ANCHORS.chatTools}
+                openAriaLabel={t("chatbot.composerActions.tuneOpenAria")}
+                dialogAriaLabel={t("chatbot.composerActions.tuneDialogAria")}
+                badge={hasPonctualDocumentScope}
+              >
+                {({ closeMenu }) => (
+                  <ComposerControlSlot
+                    part="tools"
+                    chatControls={chat.chatControls}
+                    onRequestClose={closeMenu}
+                    composer={composerState}
+                  />
+                )}
+              </ComposerActionsMenu>
+            )}
+          </>
+        )
       }
     />
   );
@@ -1039,7 +1079,17 @@ export default function ManagedChatPage() {
                         readOnly={chat.executionDisabled}
                         traceConsentTeamId={teamId}
                         onRetryHitlAvailability={chat.retryHitlAvailability}
-                        onRetryPendingMessage={chat.retryPendingMessage}
+                        onRetryPendingMessage={
+                          chat.isHistorySettled && !chat.pendingEditBusy ? chat.retryPendingMessage : undefined
+                        }
+                        onEditPendingMessage={
+                          chat.isHistorySettled && !chat.pendingEdit && !chat.pendingEditBusy
+                            ? chat.beginPendingEdit
+                            : undefined
+                        }
+                        onDeletePendingMessage={
+                          chat.isHistorySettled && !chat.pendingEditBusy ? chat.deletePendingMessage : undefined
+                        }
                         messages={chat.threadMessages}
                         sessionAttachments={chat.persistedAttachments}
                         pendingHitl={chat.pendingHitl}

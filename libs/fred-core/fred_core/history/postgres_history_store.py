@@ -46,7 +46,7 @@ import asyncio
 import logging
 import time
 from collections.abc import Awaitable, Callable, Sequence
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from functools import partial
 from typing import TYPE_CHECKING, Any, List
 
@@ -104,6 +104,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 _MESSAGE_PARTS_ADAPTER: TypeAdapter[List[MessagePart]] = TypeAdapter(List[MessagePart])
+_STEERED_CLAIM_TTL = timedelta(minutes=2)
 
 
 def _dialect_insert(engine: AsyncEngine):
@@ -509,7 +510,8 @@ class PostgresHistoryStore(BaseHistoryStore):
         """
         async with use_session(self._sessions, session) as s:
             q = select(SessionHistoryRow).where(
-                SessionHistoryRow.session_id == session_id
+                SessionHistoryRow.session_id == session_id,
+                SessionHistoryRow.delivery_state.is_distinct_from("cancelled"),
             )
             if user_id is not None:
                 q = q.where(SessionHistoryRow.user_id == user_id)
@@ -1213,6 +1215,8 @@ class PostgresHistoryStore(BaseHistoryStore):
                     if existing is not None:
                         if existing.agent_instance_id != agent_instance_id:
                             raise ValueError("message_id_reused_for_another_agent")
+                        if existing.delivery_state == "cancelled":
+                            raise ValueError("pending_message_cancelled")
                         if existing.parts_json != parts_json:
                             raise ValueError("message_id_reused_with_different_content")
                         return self._steered_row(existing)
@@ -1240,7 +1244,9 @@ class PostgresHistoryStore(BaseHistoryStore):
                             select(func.count()).where(
                                 SessionHistoryRow.session_id == session_id,
                                 SessionHistoryRow.user_id == user_id,
-                                SessionHistoryRow.delivery_state == "pending",
+                                SessionHistoryRow.delivery_state.in_(
+                                    ("pending", "editing")
+                                ),
                             )
                         )
                     ).scalar_one()
@@ -1338,6 +1344,220 @@ class PostgresHistoryStore(BaseHistoryStore):
             ).scalar_one_or_none()
             return self._steered_row(row) if row is not None else None
 
+    @staticmethod
+    def _live_steered_claim(row: SessionHistoryRow, now: datetime) -> bool:
+        return bool(
+            row.claim_token
+            and row.claim_expires_at
+            and _normalize_ts(row.claim_expires_at) > now
+        )
+
+    async def _steered_now(self, session: AsyncSession) -> datetime:
+        if self._engine.dialect.name == "postgresql":
+            value = await session.scalar(select(func.clock_timestamp()))
+            assert isinstance(value, datetime)
+            return _normalize_ts(value)
+        return datetime.now(timezone.utc)
+
+    async def claim_pending_steered_messages(
+        self,
+        *,
+        session_id: str,
+        user_id: str,
+        agent_instance_id: str,
+        claim_token: str,
+        message_id: str | None = None,
+        expected_content: str | None = None,
+    ) -> list[ChatMessage]:
+        """Fence withdrawal before pending text enters a runtime turn."""
+        async with runtime_stage_timer(self._kpi, "history_steering_claim"):
+            async with self._sessions.begin() as session:
+                await self._lock_conversation(session, session_id)
+                query = (
+                    select(SessionHistoryRow)
+                    .where(
+                        SessionHistoryRow.session_id == session_id,
+                        SessionHistoryRow.user_id == user_id,
+                        SessionHistoryRow.agent_instance_id == agent_instance_id,
+                        SessionHistoryRow.delivery_state == "pending",
+                    )
+                    .order_by(SessionHistoryRow.rank.desc())
+                    .limit(32)
+                    .with_for_update()
+                )
+                if message_id is not None:
+                    query = query.where(SessionHistoryRow.message_id == message_id)
+                rows = (await session.execute(query)).scalars().all()
+                if message_id is not None and rows:
+                    oldest_id = await session.scalar(
+                        select(SessionHistoryRow.message_id)
+                        .where(
+                            SessionHistoryRow.session_id == session_id,
+                            SessionHistoryRow.user_id == user_id,
+                            SessionHistoryRow.delivery_state == "pending",
+                        )
+                        .order_by(SessionHistoryRow.rank.desc())
+                        .limit(1)
+                    )
+                    if oldest_id != message_id:
+                        raise ValueError("pending_message_no_longer_available")
+                if expected_content is not None:
+                    parts = rows[0].parts_json if len(rows) == 1 else None
+                    first = parts[0] if parts else None
+                    if (
+                        not isinstance(first, dict)
+                        or first.get("type") != "text"
+                        or first.get("text") != expected_content
+                    ):
+                        raise ValueError("pending_message_no_longer_available")
+                now = await self._steered_now(session)
+                if any(
+                    self._live_steered_claim(row, now)
+                    and row.claim_token != claim_token
+                    for row in rows
+                ):
+                    raise ValueError("pending_message_already_claimed")
+                for row in rows:
+                    row.claim_token = claim_token
+                    row.claim_expires_at = now + _STEERED_CLAIM_TTL
+                    metadata = dict(row.metadata_json or {})
+                    extras = dict(metadata.get("extras") or {})
+                    extras["steering_taken"] = True
+                    metadata["extras"] = extras
+                    row.metadata_json = metadata
+                await session.flush()
+                return [self._steered_row(row) for row in rows]
+
+    async def renew_steered_claims(
+        self, *, session_id: str, user_id: str, claim_token: str
+    ) -> None:
+        async with runtime_stage_timer(self._kpi, "history_steering_renew"):
+            async with self._sessions.begin() as session:
+                now = await self._steered_now(session)
+                await session.execute(
+                    update(SessionHistoryRow)
+                    .where(
+                        SessionHistoryRow.session_id == session_id,
+                        SessionHistoryRow.user_id == user_id,
+                        SessionHistoryRow.delivery_state == "pending",
+                        SessionHistoryRow.claim_token == claim_token,
+                        SessionHistoryRow.claim_expires_at > now,
+                    )
+                    .values(claim_expires_at=now + _STEERED_CLAIM_TTL)
+                )
+
+    async def release_steered_claims(
+        self, *, session_id: str, user_id: str, claim_token: str
+    ) -> None:
+        async with self._sessions.begin() as session:
+            await session.execute(
+                update(SessionHistoryRow)
+                .where(
+                    SessionHistoryRow.session_id == session_id,
+                    SessionHistoryRow.user_id == user_id,
+                    SessionHistoryRow.delivery_state == "pending",
+                    SessionHistoryRow.claim_token == claim_token,
+                )
+                .values(claim_token=None, claim_expires_at=None)
+            )
+
+    async def retract_steered_message(
+        self, *, session_id: str, user_id: str, message_id: str
+    ) -> ChatMessage:
+        async with self._sessions.begin() as session:
+            await self._lock_conversation(session, session_id)
+            row = (
+                await session.execute(
+                    select(SessionHistoryRow)
+                    .where(
+                        SessionHistoryRow.session_id == session_id,
+                        SessionHistoryRow.user_id == user_id,
+                        SessionHistoryRow.message_id == message_id,
+                    )
+                    .with_for_update()
+                )
+            ).scalar_one_or_none()
+            if row is None:
+                raise ValueError("pending_message_not_found")
+            if row.delivery_state == "cancelled":
+                return self._steered_row(row)
+            extras = (row.metadata_json or {}).get("extras") or {}
+            if row.delivery_state not in (
+                "pending",
+                "editing",
+            ) or extras.get("steering_taken"):
+                raise ValueError("pending_message_already_claimed")
+            metadata = dict(row.metadata_json or {})
+            extras = dict(metadata.get("extras") or {})
+            extras["steering_state"] = "cancelled"
+            metadata["extras"] = extras
+            row.delivery_state = "cancelled"
+            row.claim_token = None
+            row.claim_expires_at = None
+            row.metadata_json = metadata
+            await session.flush()
+            return self._steered_row(row)
+
+    async def edit_steered_message(
+        self,
+        *,
+        session_id: str,
+        user_id: str,
+        message_id: str,
+        action: str,
+        content: str | None = None,
+    ) -> ChatMessage:
+        if action not in ("begin", "save", "cancel"):
+            raise ValueError("invalid_edit_action")
+        normalized_content = (content or "").strip()
+        if action == "save" and not normalized_content:
+            raise ValueError("empty_message")
+        async with self._sessions.begin() as session:
+            await self._lock_conversation(session, session_id)
+            row = (
+                await session.execute(
+                    select(SessionHistoryRow)
+                    .where(
+                        SessionHistoryRow.session_id == session_id,
+                        SessionHistoryRow.user_id == user_id,
+                        SessionHistoryRow.message_id == message_id,
+                    )
+                    .with_for_update()
+                )
+            ).scalar_one_or_none()
+            if row is None:
+                raise ValueError("pending_message_not_found")
+            if action == "begin":
+                if row.delivery_state == "editing":
+                    return self._steered_row(row)
+                extras = (row.metadata_json or {}).get("extras") or {}
+                if row.delivery_state != "pending" or extras.get("steering_taken"):
+                    raise ValueError("pending_message_already_claimed")
+                state = "editing"
+            elif action == "cancel":
+                if row.delivery_state != "editing":
+                    raise ValueError("pending_message_not_editing")
+                state = "pending"
+            else:
+                if row.delivery_state != "editing":
+                    raise ValueError("pending_message_not_editing")
+                parts, _ = _serialize_history_payload(
+                    [{"type": "text", "text": normalized_content}],
+                    row.metadata_json or {},
+                )
+                row.parts_json = parts
+                state = "pending"
+            metadata = dict(row.metadata_json or {})
+            extras = dict(metadata.get("extras") or {})
+            extras["steering_state"] = state
+            metadata["extras"] = extras
+            row.delivery_state = state
+            row.claim_token = None
+            row.claim_expires_at = None
+            row.metadata_json = metadata
+            await session.flush()
+            return self._steered_row(row)
+
     async def deliver_steered_message(
         self,
         *,
@@ -1348,6 +1568,7 @@ class PostgresHistoryStore(BaseHistoryStore):
         exchange_id: str,
         expected_content: str | None = None,
         require_pending: bool = False,
+        claim_token: str | None = None,
     ) -> ChatMessage | None:
         async with self._sessions.begin() as session:
             await self._lock_conversation(session, session_id)
@@ -1375,6 +1596,13 @@ class PostgresHistoryStore(BaseHistoryStore):
                 if row.exchange_id != exchange_id:
                     raise ValueError("pending_message_delivered_in_another_exchange")
                 return self._steered_row(row)
+            if row.delivery_state != "pending":
+                raise ValueError("pending_message_cancelled")
+            if claim_token is not None and (
+                row.claim_token != claim_token
+                or not self._live_steered_claim(row, await self._steered_now(session))
+            ):
+                raise ValueError("pending_message_claim_lost")
             metadata = dict(row.metadata_json or {})
             extras = dict(metadata.get("extras") or {})
             extras["steering_state"] = "delivered"
@@ -1390,12 +1618,16 @@ class PostgresHistoryStore(BaseHistoryStore):
                     rank=rank,
                     exchange_id=exchange_id,
                     delivery_state="delivered",
+                    claim_token=None,
+                    claim_expires_at=None,
                     metadata_json=metadata,
                 )
             )
             row.rank = rank
             row.exchange_id = exchange_id
             row.delivery_state = "delivered"
+            row.claim_token = None
+            row.claim_expires_at = None
             row.metadata_json = metadata
             return self._steered_row(row)
 
