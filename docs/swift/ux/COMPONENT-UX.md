@@ -76,7 +76,8 @@ and leaves tour progress unchanged. Tours already available when this guide is
 offered appear in its catalogue. A tour that becomes available later prompts
 the same two-click guidance once per account at the next page load, with a
 message announcing the new tours. The second click opens **Discover** with every
-available tour and keeps the checks on completed tours. The profile menu's
+available tour and keeps the checks on completed tours. The dialog takes focus
+when it opens, and Tab moves to the selected tab. The profile menu's
 **Discover** entry always opens the guide with both tabs.
 A manually selected tour waits for its page
 and tells the user where to go. The dimmed page ignores clicks. Progress is

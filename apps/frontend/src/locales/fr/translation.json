@@ -6329,7 +6329,7 @@
         },
         "profile": {
           "title": "Votre profil",
-          "body": "Retrouvez vos réglages (langue, thème, photo), les nouveautés et les parcours de prise en main dans votre profil. Ouvrez ensuite un agent depuis l'accueil ou une équipe pour découvrir les conversations."
+          "body": "Retrouvez vos réglages (langue, thème, photo), les nouveautés et le menu Découvrir dans votre profil. Ouvrez ensuite un agent depuis l'accueil ou une équipe pour découvrir les conversations."
         },
         "label": "Découvrir la plateforme",
         "summary": "Équipes, accueil, marketplace et aide : se repérer en une minute."
@@ -6357,21 +6357,21 @@
       "gotIt": "Compris",
       "tutorial-menu": {
         "profile": {
-          "title": "Les parcours de prise en main sont disponibles",
-          "body": "Ouvrez votre profil pour découvrir les parcours guidés. De nouveaux parcours seront ajoutés prochainement.",
-          "title_newTours": "De nouveaux parcours sont disponibles",
-          "body_newTours": "Ouvrez votre profil pour les retrouver dans Découvrir."
+          "title": "Explorez la plateforme",
+          "body": "Ouvrez votre profil pour accéder à Découvrir. De nouveaux sujets y seront ajoutés prochainement.",
+          "title_newTours": "Du nouveau à explorer",
+          "body_newTours": "De nouveaux sujets sont disponibles. Ouvrez votre profil pour les retrouver dans Découvrir."
         },
         "tutorial": {
-          "title": "Découvrez les parcours",
-          "title_newTours": "Découvrez les nouveaux parcours",
-          "body": "Cliquez sur Découvrir pour voir les parcours disponibles."
+          "title": "Choisissez quoi explorer",
+          "title_newTours": "Explorez les nouveautés",
+          "body": "Cliquez sur Découvrir pour choisir un sujet."
         }
       },
       "replay-hint": {
         "profile": {
-          "title": "Parcours mis de côté",
-          "body": "Retrouvez les parcours à tout moment dans Découvrir, depuis votre profil."
+          "title": "Explorez à votre rythme",
+          "body": "Vous pouvez revenir à tout moment dans Découvrir, depuis votre profil."
         }
       },
       "close": "Fermer",
@@ -6383,7 +6383,7 @@
         "title": "Que voulez-vous explorer ?",
         "close": "Fermer",
         "restart": "Tout recommencer",
-        "tabsAria": "Parcours de prise en main",
+        "tabsAria": "Sections à explorer",
         "tabs": {
           "starter": "Démarrage",
           "discover": "À découvrir"
