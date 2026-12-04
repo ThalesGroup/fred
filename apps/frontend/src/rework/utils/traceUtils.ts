@@ -186,9 +186,12 @@ const TOOL_LABEL_GROUPS: Record<string, readonly string[]> = {
   "capabilities.teamWiki": [
     "wiki_list_pages",
     "wiki_read_page",
+    "wiki_edit_page",
+    "wiki_create_page",
+    "wiki_publish_proposal",
+    // Retired names, kept so earlier conversations still group their calls.
     "wiki_propose_page_text",
     "wiki_propose_page",
-    "wiki_publish_proposal",
   ],
   "capabilities.htmlArtifact": ["render_html_artifact"],
   "capabilities.geo": ["geo_render_points"],

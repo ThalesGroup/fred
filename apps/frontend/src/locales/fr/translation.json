@@ -3692,6 +3692,8 @@
           "teamWiki": {
             "wiki_list_pages": "Liste des pages du wiki",
             "wiki_read_page": "Lecture d'une page du wiki",
+            "wiki_edit_page": "Modification d'une page du wiki",
+            "wiki_create_page": "Création d'une page du wiki",
             "wiki_propose_page_text": "Préparation d'une modification du wiki",
             "wiki_propose_page": "Préparation d'une nouvelle page du wiki",
             "wiki_publish_proposal": "Demande de validation d'une page du wiki"
