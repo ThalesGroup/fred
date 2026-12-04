@@ -608,7 +608,7 @@ export function useComposerCommands(params: {
   const complete = useCallback(
     (entry: CommandMenuEntry) => {
       const activeRange = commandRangeRef.current;
-      if (!activeRange) return;
+      if (!activeRange || entry.kind === "agent") return;
       const input = paramsRef.current.input;
       const range = completionRange(input, activeRange);
       const name = entry.command;

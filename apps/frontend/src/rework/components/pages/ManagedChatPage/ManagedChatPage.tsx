@@ -71,6 +71,7 @@ import { ChatNavPanelToggle } from "./ChatNavPanelToggle";
 import { hitlHoldsComposer } from "./hitlHoldsComposer";
 import { useManagedChat } from "./useManagedChat";
 import { useComposerCommands } from "./useComposerCommands";
+import { useComposerMentions } from "./useComposerMentions";
 import type { ThreadMessage } from "@rework/types/thread";
 import { useComposerRecall } from "./useComposerRecall";
 import { useInitialPrompt } from "./useInitialPrompt";
@@ -806,6 +807,15 @@ function ManagedChatContent({
       }),
   });
 
+  // `@` mentions of the agents this one may ask, over the same field and menu.
+  const mentions = useComposerMentions({
+    agents: chat.callableAgents,
+    enabled: !chat.executionDisabled,
+    value: commands.composerValue,
+    onChange: commands.onComposerChange,
+    trigger: commands.trigger,
+  });
+
   // A composer prompt token opens its own prompt; a second click closes it.
   const [fetchPromptPreview, promptPreview] = useLazyGetPromptQuery();
   // One identity for every token and across keystrokes, so no token is
@@ -847,7 +857,7 @@ function ManagedChatContent({
   const recallKeyDown = useComposerRecall({
     messages: chat.threadMessages,
     input: chat.input,
-    menuOpen: commands.trigger.open,
+    menuOpen: mentions.trigger.open,
     disabled: composerControlsDisabled,
     onRecall: recallLine,
   });
@@ -899,10 +909,12 @@ function ManagedChatContent({
         accessibleDescription={t(chat.isReadOnly ? "chatbot.deletedAgentTooltip" : "chatbot.composerPlaceholder", {
           agentsNicknameSingular,
         })}
-        commandTrigger={commands.trigger}
+        commandTrigger={mentions.trigger}
         onRecallKeyDown={recallKeyDown}
         aboveFieldSlot={
-          !chat.executionDisabled && commands.menu ? (
+          chat.executionDisabled ? undefined : mentions.menu ? (
+            <CommandMenu {...mentions.menu} ariaLabel={t("chatbot.mentions.ariaLabel")} />
+          ) : commands.menu ? (
             <CommandMenu {...commands.menu} teamName={team?.name} />
           ) : undefined
         }
@@ -926,6 +938,7 @@ function ManagedChatContent({
         inlineSkills={{
           promptTokens: commands.selectedPrompts.map((prompt) => ({ ...prompt, teamName: team?.name })),
           onOpenPrompt: openPromptPreview,
+          mentionTokens: mentions.tokens,
           tokens: commands.selectedSkills.map((token) => ({
             ...token,
             description: commands.skillSummaries.get(token.skillId)?.description,
@@ -1214,6 +1227,7 @@ function ManagedChatContent({
                         onOpenCommandPrompt={openCommandPrompt}
                         onOpenSkill={openSkill}
                         skillSummaries={commands.skillSummaries}
+                        mentionableAgents={chat.callableAgents}
                       />
                     )}
                   </div>

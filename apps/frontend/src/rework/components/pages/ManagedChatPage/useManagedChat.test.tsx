@@ -116,6 +116,7 @@ let capturedOnBackgroundTurnSettled: ((sessionId: string, messages: unknown[]) =
 // Mutable so the #2239 departure-snapshot test below can put a displayed
 // thread on screen; reset to [] in beforeEach.
 let chatSseMessages: unknown[] = [];
+let agentInstanceItems: unknown[] | undefined;
 let chatSseMaxChatInputChars: number | undefined;
 let chatSseChatControls: unknown[] = [];
 let hostModels: PreparationModels | undefined;
@@ -289,7 +290,10 @@ function deferred<T>() {
 vi.mock("../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
   enhancedControlPlaneApi: { util: { invalidateTags: (tags: unknown) => ({ type: "invalidate", payload: tags }) } },
   useGetContextPromptsEarlyControlPlaneV1TeamsTeamIdPromptsContextGetQuery: () => ({ data: [] }),
-  useListAgentInstancesQuery: () => ({ data: [] }),
+  useListAgentInstancesQuery: () => ({
+    data: [],
+    currentData: agentInstanceItems && { items: agentInstanceItems, next_cursor: null },
+  }),
   useGetSessionQuery: () => ({
     data: sessionData,
     currentData:
@@ -787,6 +791,53 @@ describe("useManagedChat — session write reliability", () => {
 
     expect(latest.inputTooLong).toBe(false);
     expect(sendMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends the agents the message mentions, read from the callable agents of the agent", async () => {
+    agentInstanceItems = [
+      {
+        agent_instance_id: "agent-1",
+        display_name: "Caller",
+        status: "enabled",
+        selected_capability_ids: ["agent_delegation"],
+        capability_config: {
+          agent_delegation: {
+            callable_agents: [
+              { agent_instance_id: "legal", invocation_mode: "on_request" },
+              { agent_instance_id: "finance", invocation_mode: "autonomous" },
+            ],
+          },
+        },
+      },
+      { agent_instance_id: "legal", display_name: "Legal", status: "enabled", capability_config: {} },
+      { agent_instance_id: "finance", display_name: "Finance", status: "enabled", capability_config: {} },
+    ];
+    try {
+      mount();
+      expect(latest.callableAgents.map((agent) => agent.id)).toEqual(["legal", "finance"]);
+      act(() => {
+        latest.setInput("@Legal what about clause 4?");
+      });
+      rerender();
+      await act(async () => {
+        await latest.handleSend();
+      });
+      expect(sendMock.mock.calls[0][2]).toMatchObject({ mentioned_agent_ids: ["legal"] });
+    } finally {
+      agentInstanceItems = undefined;
+    }
+  });
+
+  it("sends no mention for a message that names no callable agent", async () => {
+    mount();
+    act(() => {
+      latest.setInput("@Legal what about clause 4?");
+    });
+    rerender();
+    await act(async () => {
+      await latest.handleSend();
+    });
+    expect(sendMock.mock.calls[0][2]).not.toHaveProperty("mentioned_agent_ids");
   });
 
   it.each([true, false])("does not send unadvertised ask_user control on the Weaver path (%s)", async (askUser) => {

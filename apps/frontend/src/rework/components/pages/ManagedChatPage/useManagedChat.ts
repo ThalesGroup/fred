@@ -51,6 +51,7 @@ import { markSessionRead, setSessionAwaitingInput } from "@core/hooks/background
 import { hasToolApprovalGrants, rememberToolApprovalGrants } from "@core/utils/toolApprovalGrants";
 import { KeyCloakService } from "../../../../security/KeycloakService";
 import type { AttachmentSource } from "@rework/types/attachments";
+import { mentionableAgents, mentionedAgentIds } from "@rework/utils/agentMentions";
 import type { HitlQuestionState } from "@shared/molecules/HitlPrompt/HitlPrompt";
 
 type StagedHitlAnswer = {
@@ -259,6 +260,11 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
   // Capabilities active in this session — drives the capability side-panel slot
   // (#1979, RFC §9 item 3). The host resolves each id against the plugin index.
   const capabilityIds = agentInstance?.selected_capability_ids ?? [];
+  // The agents this one may ask (#3799), which the user can mention with `@`.
+  const callableAgents = useMemo(
+    () => mentionableAgents(agentInstance, agentInstances?.items),
+    [agentInstance, agentInstances],
+  );
 
   useEffect(() => {
     const attempt = sendAttemptRef.current;
@@ -986,12 +992,16 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
           command: turnCommand,
           skills,
         };
+        // The mentions are read from the text that is sent, so a restart
+        // mentions the same agents.
+        const mentioned = mentionedAgentIds(text, callableAgents);
         return send(
           text,
           sid,
           {
             ...runtimeContext,
             ...(turnCommand ? { command: turnCommand } : {}),
+            ...(mentioned.length ? { mentioned_agent_ids: mentioned } : {}),
             ...(skills?.length ? { skills } : {}),
           },
           undefined,
@@ -1030,6 +1040,7 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
       notifySessionSaveFailed,
       showError,
       t,
+      callableAgents,
     ],
   );
 
@@ -1506,6 +1517,7 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
     retryHitlAvailability,
     agentInstance,
     capabilityIds,
+    callableAgents,
     chatControls,
     models: preparation?.models,
     skills: preparation?.skills?.availability === "unavailable" ? undefined : (preparation?.skills ?? undefined),
