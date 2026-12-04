@@ -6,6 +6,7 @@
 //! A deleted session is retired at once and absent from every read below.
 
 mod attachments;
+mod children;
 pub(crate) mod title;
 pub(crate) mod usage;
 
@@ -70,6 +71,7 @@ pub(crate) struct SessionRecord {
     updated_at: DateTime<Utc>,
     agent_deleted: bool,
     agent_disabled: bool,
+    parent_session_id: Option<Uuid>,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -93,17 +95,20 @@ pub struct SessionDetails {
     /// Null if this runtime has no enabled, platform-approved public route.
     #[schema(required = true)]
     pub messages_url: Option<String>,
+    /// Caller conversation of a delegated call; null for a conversation the person started.
+    #[schema(required = true)]
+    pub parent_session_id: Option<Uuid>,
 }
 
 const SELECT: &str = "select s.session_id, s.user_id, s.space_id, s.agent_instance_id,
     s.agent_configuration_revision, a.configuration_revision as current_agent_configuration_revision,
     s.template_id, s.runtime_id, coalesce(a.display_name, s.agent_display_name) as agent_display_name,
     s.title, s.created_at, s.updated_at, a.agent_instance_id is null as agent_deleted,
-    coalesce(not a.enabled, false) as agent_disabled
+    coalesce(not a.enabled, false) as agent_disabled, s.parent_session_id
     from session_metadata s left join agent_instance a
     on a.agent_instance_id = s.agent_instance_id and a.space_id = s.space_id
     where s.space_id = $1 and s.user_id = $2 and ($3::uuid is null or s.session_id = $3)
-      and s.deletion_id is null
+      and s.deletion_id is null and ($4 or s.parent_session_id is null)
     order by s.updated_at desc, s.session_id";
 
 fn validate_title(title: Option<&str>) -> AppResult<()> {
@@ -121,10 +126,12 @@ pub(crate) async fn owned<'e>(
     user_id: &str,
     session_id: Uuid,
 ) -> AppResult<SessionRecord> {
+    // A delegated child conversation stays readable and admissible by its owner.
     sqlx::query_as(SELECT)
         .bind(space_id)
         .bind(user_id)
         .bind(session_id)
+        .bind(true)
         .fetch_optional(ex)
         .await?
         .ok_or(AppError::NotFound)
@@ -220,6 +227,7 @@ fn details(state: &AppState, record: SessionRecord, base: &str) -> SessionDetail
         agent_deleted: record.agent_deleted,
         agent_disabled: record.agent_disabled,
         messages_url,
+        parent_session_id: record.parent_session_id,
     }
 }
 
@@ -231,6 +239,7 @@ pub fn routes() -> utoipa_axum::router::OpenApiRouter<AppState> {
         .routes(utoipa_axum::routes!(update_session))
         .routes(utoipa_axum::routes!(delete_session))
         .merge(attachments::routes())
+        .merge(children::routes())
         .merge(title::routes())
         .merge(usage::routes())
 }
@@ -333,10 +342,12 @@ async fn list_sessions(
     ApiPath(space_id): ApiPath<Uuid>,
 ) -> AppResult<impl IntoResponse> {
     authorization::authorize(&s.pool, &user.uid, space_id, Permission::Read).await?;
+    // The sidebar lists top-level conversations; delegated children open from their tool row.
     let records: Vec<SessionRecord> = sqlx::query_as(SELECT)
         .bind(space_id)
         .bind(&user.uid)
         .bind(None::<Uuid>)
+        .bind(false)
         .fetch_all(&s.pool)
         .await?;
     let records: Vec<_> = records

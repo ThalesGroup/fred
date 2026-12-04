@@ -169,6 +169,65 @@ struct RuntimeApi;
 pub(super) fn routes() -> utoipa_axum::router::OpenApiRouter<AppState> {
     utoipa_axum::router::OpenApiRouter::with_openapi(<RuntimeApi as utoipa::OpenApi>::openapi())
         .routes(utoipa_axum::routes!(resolve_runtime, admit_runtime))
+        .routes(utoipa_axum::routes!(agent_profiles))
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AgentProfilesRequest {
+    #[schema(max_items = 20)]
+    pub agent_instance_ids: Vec<Uuid>,
+}
+
+#[derive(Serialize, sqlx::FromRow, ToSchema)]
+pub struct AgentProfile {
+    pub agent_instance_id: Uuid,
+    pub display_name: String,
+    #[schema(required = true)]
+    pub description: Option<String>,
+    pub runtime_id: String,
+}
+
+/// Current names and descriptions of the requested agents of a space, for a runtime
+/// acting for a person: only enabled, ready agents that person can use are returned.
+/// Agent delegation (#3799) describes its callable agents with them at turn start.
+#[utoipa::path(post, path = "/spaces/{space_id}/agent-instances/profiles",
+    params(("space_id" = Uuid, Path), ("person" = String, Query), ("run" = String, Query),
+        ("agent" = String, Query)),
+    request_body = AgentProfilesRequest,
+    responses((status = 200, body = [AgentProfile]),
+        (status = 400, body = crate::error::ErrorBody), (status = 401, body = crate::error::ErrorBody),
+        (status = 403, body = crate::error::ErrorBody), (status = 404, body = crate::error::ErrorBody),
+        (status = 409, body = crate::error::ErrorBody), (status = 422, body = crate::error::ErrorBody),
+        (status = 500, body = crate::error::ErrorBody), (status = 503, body = crate::error::ErrorBody))) ]
+async fn agent_profiles(
+    State(state): State<AppState>,
+    authorization::DecisionUser(subject): authorization::DecisionUser,
+    ApiPath(space_id): ApiPath<Uuid>,
+    crate::extract::ApiJson(body): crate::extract::ApiJson<AgentProfilesRequest>,
+) -> AppResult<impl IntoResponse> {
+    if body.agent_instance_ids.len() > 20 {
+        return Err(AppError::Unprocessable(
+            "At most 20 agents can be described at once.".into(),
+        ));
+    }
+    let space = authorization::authorize(&state.pool, &subject, space_id, Permission::Read).await?;
+    super::require_instance_space(space.kind)?;
+    let profiles: Vec<AgentProfile> = sqlx::query_as(
+        "select a.agent_instance_id, a.display_name, a.description,
+            a.source_runtime_id as runtime_id
+         from agent_instance a join agent_template_policy policy
+            on policy.template_id = a.template_id and policy.organization_id = $2
+         where a.space_id = $1 and a.agent_instance_id = any($3)
+            and a.enabled and a.preparation_state = 'ready'
+         order by a.display_name, a.agent_instance_id",
+    )
+    .bind(space.id)
+    .bind(space.organization)
+    .bind(&body.agent_instance_ids)
+    .fetch_all(&state.pool)
+    .await?;
+    Ok(([(header::CACHE_CONTROL, "no-store")], Json(profiles)))
 }
 
 #[utoipa::path(
