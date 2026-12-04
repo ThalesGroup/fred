@@ -6357,18 +6357,21 @@
       "gotIt": "Got it",
       "tutorial-menu": {
         "profile": {
-          "title": "The platform guide is available",
-          "body": "Open your profile to find the guided tours. More tours will be added soon."
+          "title": "Explore the platform",
+          "body": "Open your profile to find Discover. More tours will be added soon.",
+          "title_newTours": "Something new to explore",
+          "body_newTours": "New tours are available. Open your profile to find them under Discover."
         },
         "tutorial": {
-          "title": "Explore the guided tours",
-          "body": "Click Discover to see the available tours."
+          "title": "Choose what to explore",
+          "title_newTours": "Explore what's new",
+          "body": "Click Discover to choose a tour."
         }
       },
       "replay-hint": {
         "profile": {
-          "title": "Tour set aside",
-          "body": "Find the tours anytime in your profile under Discover."
+          "title": "Explore at your own pace",
+          "body": "You can return to Discover anytime from your profile."
         }
       },
       "close": "Close",
@@ -6380,7 +6383,7 @@
         "title": "What would you like to explore?",
         "close": "Close",
         "restart": "Start over",
-        "tabsAria": "Platform guide tours",
+        "tabsAria": "Sections to explore",
         "tabs": {
           "starter": "Getting started",
           "discover": "Discover"

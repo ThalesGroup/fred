@@ -5790,11 +5790,12 @@ when the one-time guidance is pending for an existing account that did not enter
 Getting started. The offer records the supplied tours as part of the account's
 initial Discover catalogue. On later automatic requests, the API grants
 `discover` for newly supplied, incomplete tours and records each ID at most
-once per account. Menu guidance and
-Discover announcements are stored separately from completion progress so replay
-does not restore them. `POST /control-plane/v1/users/me/onboarding/complete`
-atomically closes the pending starter. It grants `discover` on completion and
-closes the offer on skip. It merges any submitted `completed_tours` into the
-same preference row in that transaction, keeping the highest version per tour.
+once per account. The frontend shows the profile menu guidance with a new-tours
+message for this startup offer. Menu guidance and Discover announcements are
+stored separately from completion progress so replay does not restore them.
+`POST /control-plane/v1/users/me/onboarding/complete` atomically closes the
+pending starter. A `discover` response from completion opens the catalogue.
+Skipping closes the offer. Submitted `completed_tours` merge into the same
+preference row in that transaction, keeping the highest version per tour.
 A non-empty `completed_tours` preferences patch also merges by highest version
 to retain completions across tabs. An empty map or null resets progress.

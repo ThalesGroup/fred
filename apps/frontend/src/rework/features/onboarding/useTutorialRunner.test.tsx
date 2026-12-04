@@ -137,7 +137,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-it("offers Discover once after the startup notes, without starting a tour", async () => {
+it("offers the new tours hint once after the startup notes and leaves the catalogue closed", async () => {
   state.settled = false;
   const newTour = { ...WIKI_TOUR, requiresFeature: undefined };
   state.newTours.push(newTour);
@@ -150,14 +150,21 @@ it("offers Discover once after the startup notes, without starting a tour", asyn
   expect(state.begin).toHaveBeenCalledExactlyOnceWith({
     onboardingRequest: { automatic: true, tutorial_menu_hint: true, discover_tour_ids: [newTour.id] },
   });
-  expect(dialog).toBe("discover");
-  expect(state.start).not.toHaveBeenCalled();
+  advanceTour();
+  expect(dialog).toBeNull();
+  expect(state.start).toHaveBeenCalledExactlyOnceWith(
+    TUTORIAL_MENU_HINT,
+    expect.objectContaining({ values: expect.objectContaining({ context: "newTours" }) }),
+  );
 
-  act(() => closeTutorialDialog());
+  await act(async () => state.start.mock.calls[0][1].onFinish(false));
   state.features = new Set(["team_wiki"]);
   await render();
+  advanceTour();
   expect(dialog).toBeNull();
   expect(state.begin).toHaveBeenCalledTimes(1);
+  expect(state.start).toHaveBeenCalledTimes(1);
+  expect(state.persist).not.toHaveBeenCalled();
 });
 
 it("claims only new tours that are available in the user's space", async () => {
@@ -238,15 +245,32 @@ it("keeps the existing startup offer when a control-plane pod rejects the new op
   expect(state.start).toHaveBeenCalledExactlyOnceWith(WELCOME_TOUR, expect.anything());
 });
 
-it("keeps the Discover offer while the user is in the manual starter dialog", async () => {
+it("waits for the manual Getting started tab to close before showing the new tours hint", async () => {
   openTutorialDialog("starter");
   state.begin.mockReturnValue(returnedOffer("discover"));
   await render();
+  advanceTour();
   expect(dialog).toBe("starter");
+  expect(state.start).not.toHaveBeenCalled();
+
   act(() => closeTutorialDialog());
+  advanceTour();
+  expect(dialog).toBeNull();
+  expect(state.start).toHaveBeenCalledExactlyOnceWith(
+    TUTORIAL_MENU_HINT,
+    expect.objectContaining({ values: expect.objectContaining({ context: "newTours" }) }),
+  );
+});
+
+it("consumes the new tours offer if Discover is already open", async () => {
+  openTutorialDialog("discover");
+  state.begin.mockReturnValue(returnedOffer("discover"));
+  await render();
   expect(dialog).toBe("discover");
   act(() => closeTutorialDialog());
+  advanceTour();
   expect(dialog).toBeNull();
+  expect(state.start).not.toHaveBeenCalled();
 });
 
 it("resumes the pending starter and offers Discover on completion", async () => {
@@ -273,6 +297,7 @@ it("resumes the pending starter and offers Discover on completion", async () => 
     },
   });
   expect(dialog).toBe("discover");
+  expect(state.start).toHaveBeenCalledTimes(1);
 });
 
 it("ends automatic onboarding when the user skips it", async () => {
