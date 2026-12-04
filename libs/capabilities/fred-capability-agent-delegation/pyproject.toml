@@ -1,0 +1,42 @@
+[project]
+name = "fred-capability-agent-delegation"
+version = "5.0.0"
+description = "Fred delegation to another agent of the same space"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+license = { text = "Apache-2.0" }
+dependencies = ["fred-sdk[agents]>=5.0.0,<6", "langchain>=1.4.2", "langchain-core>=1.6.5", "pydantic>=2.7,<3"]
+
+[project.entry-points."fred.capabilities"]
+agent_delegation = "fred_capability_agent_delegation.capability:AgentDelegationCapability"
+
+[project.optional-dependencies]
+dev = [
+  "bandit>=1.8.6",
+  "basedpyright==1.31.0",
+  "detect-secrets>=1.5.0",
+  # fred-runtime hosts the capability registry the tests drive.
+  "fred-runtime[app]>=5.0.0,<6",
+  "pytest>=8.4.2",
+  "pytest-asyncio>=1.2.0",
+  "pytest-cov>=6.2.1",
+  "pytest-socket>=0.7.0",
+  "ruff>=0.12.5",
+]
+
+[build-system]
+requires = ["setuptools>=61", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["fred_capability_agent_delegation*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+
+[tool.uv.sources]
+fred-pod = { path = "../../fred-pod", editable = true }
+fred-core = { path = "../../fred-core", editable = true }
+fred-sdk = { path = "../../fred-sdk", editable = true }
+fred-runtime = { path = "../../fred-runtime", editable = true }
