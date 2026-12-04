@@ -374,7 +374,8 @@ async def test_catalog_admission_finalization_and_erasure_through_api(
             "degraded": False,
             "degradation_reason": None,
         }
-        for path in (_ADMIN, f"{_ADMIN}/session", f"{_ADMIN}/settings"):
+        failures_path = f"{_ADMIN}/session/failures"
+        for path in (_ADMIN, f"{_ADMIN}/session", f"{_ADMIN}/settings", failures_path):
             assert (await client.get(path)).status_code == 403
         assert (
             await client.put(f"{_ADMIN}/settings", json={"enabled": True})
@@ -498,6 +499,21 @@ async def test_catalog_admission_finalization_and_erasure_through_api(
                 json=failed,
             )
         ).status_code == 204
+        failures = await client.get(failures_path, headers=_READER)
+        assert failures.status_code == 200
+        assert failures.headers["Cache-Control"] == "no-store"
+        assert failures.json() == (
+            []
+            if category == "content_policy_blocked"
+            else [
+                {
+                    "exchange_id": admission["exchange_id"],
+                    "turn_number": 2,
+                    "outcome": "http_400",
+                    "http_status": None,
+                }
+            ]
+        )
         spans_path = f"{_ADMIN}/session/spans/{admission['exchange_id']}"
         assert (await client.get(spans_path)).status_code == 403
         spans = await client.get(spans_path, headers=_READER)
