@@ -56,3 +56,22 @@ def test_pinned_import():
         assert case["metadata"]["question"] in case["prompt"]
         for answer in case["metadata"]["references"]:
             assert grade(case, f"Final answer: {answer}", Path())["answer_exact"]
+
+
+def test_millions_only_when_requested_and_without_changing_scale():
+    case = dict(
+        provenance=dict(benchmark="FinQA"),
+        metadata=dict(question="Change in millions of revenue?", references=["688"]),
+    )
+    for value in ("+$688 million", "+688 million dollars", "688"):
+        assert grade(case, "Final answer: " + value, Path())["answer_exact"]
+    for wrong in (
+        "688 billion",
+        "688000000 million",
+        "-688 million",
+        "688%",
+        "688 million or less",
+    ):
+        assert not grade(case, wrong, Path())["answer_exact"]
+    case["metadata"]["question"] = "Change in dollars?"
+    assert not grade(case, "688 million", Path())["answer_exact"]

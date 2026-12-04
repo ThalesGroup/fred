@@ -124,3 +124,12 @@ attempts visible and rejects matching IDs with different prompts, files or
 provenance. It does not check deployed settings or grader equivalence. Inspect
 the manifests before comparing. Median stream time includes unsuccessful
 turns with recorded timings. Compare efficiency on shared successes too.
+
+After a grader fix, use `python -m managed.regrade runs/small runs/small-reviewed`
+and repeat for every model. This offline command uses the saved case metadata
+and current Python graders, preserves execution errors and links to the original
+attempt directories. Keep the originals and their private reference cache in
+place. Treat saved inputs and outputs as immutable. Replay checks pinned Office
+references and the batch input, but cannot authenticate edited traces or answers.
+Compare the new directories together. The replay manifest records grader file
+hashes separately from the original runner revision.

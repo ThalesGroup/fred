@@ -159,3 +159,54 @@ def test_compare_rejects_duplicate_attempts(tmp_path):
     (tmp_path / "results.jsonl").write_text("")
     with pytest.raises(ValueError, match="Duplicate"):
         compare([tmp_path])
+
+
+def test_offline_regrade_preserves_original_and_failures(tmp_path):
+    import json
+    from managed.regrade import replay
+
+    source = tmp_path / "original"
+    attempt = source / "attempt"
+    (attempt / "outputs").mkdir(parents=True)
+    (attempt / "answer.md").write_text("Final answer: +688 million dollars")
+    case = dict(
+        id="income",
+        source="managed.public_retrieval",
+        provenance=dict(benchmark="FinQA"),
+        metadata=dict(question="Change in millions?", references=["688"]),
+    )
+    (source / "manifest.json").write_text(
+        json.dumps(dict(cases=[case], matrix=[{}, {}], profile="test"))
+    )
+    rows = [
+        dict(
+            agent="react",
+            path="attempt",
+            case="income",
+            artifacts=[],
+            status="completed",
+            verdict="fail",
+        ),
+        dict(agent="deep", path="missing", case="income", verdict="execution_error"),
+    ]
+    original = "".join(json.dumps(r) + "\n" for r in rows)
+    (source / "results.jsonl").write_text(original)
+    dest = tmp_path / "replay"
+    assert replay(source, dest) == {
+        "react": {"pass": 1},
+        "deep": {"execution_error": 1},
+    }
+    assert (source / "results.jsonl").read_text() == original
+    assert (dest / "attempt" / "answer.md").read_text() == (
+        attempt / "answer.md"
+    ).read_text()
+
+
+def test_replay_rejects_unknown_batch_rules(tmp_path):
+    import json
+    from managed.regrade import replay
+
+    case = dict(id="batch", source="managed.batch", provenance={"version": -1})
+    (tmp_path / "manifest.json").write_text(json.dumps(dict(cases=[case])))
+    with pytest.raises(ValueError, match="fixture version"):
+        replay(tmp_path, tmp_path / "new")

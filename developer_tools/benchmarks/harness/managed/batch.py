@@ -14,6 +14,8 @@ from openpyxl.styles import Alignment, Font, PatternFill
 from managed.artifacts import final_files
 from managed.download import digest
 
+VERSION = 1
+
 METHOD = """Review every requirement in the attached hotel display procurement register.
 The buyer needs one Excel workbook with a sheet named Review. Put the headers
 ID, Decision, Evidence, Value in the first row. Include each ID exactly once.
@@ -41,7 +43,7 @@ MEASURES = (
 
 def requirement(index):
     # Independent bytes keep the shorter suite a stable prefix of the longer one.
-    bits = sha256(f"hotel-display-v1/{index}".encode()).digest()
+    bits = sha256(f"hotel-display-v{VERSION}/{index}".encode()).digest()
     key = f"R{index:04d}"
     metric, direction, unit, alternative, factor = MEASURES[bits[0] % len(MEASURES)]
     step = factor // 4
@@ -121,7 +123,7 @@ def prepare(root: Path) -> list[dict]:
                 provenance=dict(
                     benchmark="Fred synthetic hotel display review",
                     source="managed/batch.py",
-                    version=1,
+                    version=VERSION,
                     input_sha256=digest(path),
                 ),
                 metadata=dict(size=size, suffix=".xlsx"),

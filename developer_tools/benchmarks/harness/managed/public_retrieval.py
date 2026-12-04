@@ -120,10 +120,12 @@ def prepare(root: Path, selection: Path = SELECTION) -> list[dict]:
     return [dict(case, inputs=inputs) for case, _ in pairs]
 
 
-def normalized(value):
+def normalized(value, *, millions=False):
     value = (
         " ".join(value.casefold().split()).strip(" *`").removesuffix(".").strip(" *`")
     )
+    if millions:
+        value = re.sub(r"\s+millions?(?: (?:us )?dollars| usd)?$", "", value)
     if re.fullmatch(r"[-+]?\$?(?:(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?|\.\d+)%?", value):
         number = Decimal(value.rstrip("%").replace(",", "").replace("$", ""))
         return number, value.endswith("%")
@@ -135,8 +137,14 @@ def grade(case: dict, answer: str, outputs: Path) -> dict[str, bool | None]:
     lines = answer.strip().splitlines()
     last = lines[-1].replace("*", "").strip() if lines else ""
     match = re.fullmatch(r"Final answer:\s*(.+)", last, re.IGNORECASE)
-    value = normalized(match[1] if match else last if len(lines) == 1 else "")
-    references = {normalized(v) for v in case["metadata"]["references"]}
+    meta = case["metadata"]
+    millions = case.get("provenance", {}).get("benchmark") == "FinQA" and bool(
+        re.search(r"\bin millions\b", meta.get("question", ""), re.I)
+    )
+    value = normalized(
+        match[1] if match else last if len(lines) == 1 else "", millions=millions
+    )
+    references = {normalized(v, millions=millions) for v in meta["references"]}
     return {"answer_exact": bool(value) and value in references}
 
 

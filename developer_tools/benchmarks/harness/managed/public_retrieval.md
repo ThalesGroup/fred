@@ -43,7 +43,7 @@ for evidence and a short final answer. Naming the file restores the source
 context of these document-specific questions and makes document selection
 easier. The local check compares the last `Final answer:` line (or a standalone
 answer) with any annotated reference, ignoring case, spacing, basic Markdown,
-and numeric display differences. It distinguishes percentages and treats
+and numeric display differences. For FinQA questions explicitly asking for amounts in millions, the same unit may be repeated after the number. No magnitude conversion is inferred. It distinguishes percentages and treats
 `unanswerable` separately from `no`. Inspect traces and evidence manually for
 grounding, synonyms and formatting misses. These scores measure final answer
 agreement on a small shared corpus. Neither official benchmark metric is used.

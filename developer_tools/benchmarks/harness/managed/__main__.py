@@ -133,6 +133,7 @@ def run(args, client, session, selected):
         for a in (args.agent or list(TEMPLATES))
     ]
     profile = PROFILES[args.model]
+    expected = {"small": "mistral-small-latest", "sol": "gpt-6.2-sol"}[args.model]
     library = json.loads(args.library.read_text()) if args.library.exists() else None
     live_documents = verify_corpus(client, args.team, library)
     libraries = []
@@ -154,7 +155,11 @@ def run(args, client, session, selected):
     instances = {(x["agent"], x["pack"]): None for x in matrix}
     for key in instances:
         instances[key] = enroll(client, args.team, *key)
-        session.resolve_model(args.team, instances[key]["agent_instance_id"], profile)
+        _, choice = session.resolve_model(
+            args.team, instances[key]["agent_instance_id"], profile
+        )
+        if choice.get("name") != expected:
+            raise ValueError("UI profile points to a different model")
 
     for pack in {p for _, p in instances}:
         configs = [
@@ -212,9 +217,6 @@ def run(args, client, session, selected):
                 )
                 answer = result.pop("answer")
                 row.update(result)
-                expected = {"small": "mistral-small-latest", "sol": "gpt-6.2-sol"}[
-                    args.model
-                ]
                 observed = result.get("model_name") or ""
                 if result["status"] == "completed" and not (
                     observed == expected or observed.startswith(expected + "-")
