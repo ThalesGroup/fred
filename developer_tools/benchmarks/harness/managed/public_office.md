@@ -39,5 +39,6 @@ case's prompt and `inputs` to the agent.
   importer supports one Word, Excel or PowerPoint deliverable. A missing
   deliverable fails. A matching Office package only clears a structural check.
   Review its content against the original weighted `metadata.rubric` text and
-  keep pending cases separate from passes. For one filename family the highest native `-vN` revision wins. Multiple distinct files need
+  keep pending cases separate from passes. For one workbook ID the highest
+  version recorded in `outputs/artifacts.json` wins. Multiple distinct files need
   review. We do not send reference solutions or rubrics to the agent.

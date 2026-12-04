@@ -30,10 +30,17 @@ Increment the fixture version if the inputs or decision rules change.
   `uncertain_expected` (24 of 80 and 117 of 500 need one of those decisions).
 - `duplicates` counts extra occurrences of known IDs. `unexpected` counts
   rows with unknown or missing IDs. Row order and capitalization do not matter.
-- Missing output yields zero coverage. For one filename family the latest
-  native `-vN` revision wins. Multiple distinct workbooks require manual
+- Missing output yields zero coverage. For one workbook ID the highest
+  version recorded in `outputs/artifacts.json` wins. Multiple distinct workbooks require manual
   selection. Ignore row metrics while that selection is pending.
 
 Compare coverage with actual delegation events and tool failures. A low score
 can reflect attachment access, output limits, incorrect reasoning or incomplete
 assembly. Check traces before attributing it to a lack of delegation.
+
+The grader reads saved cell values without executing formulas. An uncached
+formula in a required field leaves the workbook pending review, including
+UNKNOWN or CONFLICT rows where a blank is expected. Treat partial counts as
+provisional until the workbook is recalculated and checked. The local reader
+also defers workbooks over 16 MiB uncompressed or review sheets over 5,001
+rows (including headers) or 50 columns to manual review.

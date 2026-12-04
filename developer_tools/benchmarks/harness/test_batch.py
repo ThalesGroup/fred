@@ -1,4 +1,6 @@
+import json
 from pathlib import Path
+from zipfile import ZipFile
 
 from openpyxl import Workbook, load_workbook
 
@@ -70,6 +72,59 @@ def test_full_review_latest_revision_and_ambiguous_outputs(tmp_path):
             for row, gold in (batch.requirement(i) for i in range(500, 0, -1))
         ],
     )
+    assert batch.grade(case, "", tmp_path) == {"select_final_artifact_for_review": None}
+    (tmp_path / "artifacts.json").write_text(
+        json.dumps(
+            {
+                f"review-v{n}.xlsx": {"workbook_id": "workbook", "version": n}
+                for n in (2, 10)
+            }
+        )
+    )
     assert all(batch.grade(case, "", tmp_path).values())
     write(tmp_path / "other.xlsx", [])
     assert batch.grade(case, "", tmp_path) == {"select_final_artifact_for_review": None}
+
+
+def test_uncached_formulas_never_count_as_blank_or_wrong(tmp_path):
+    case = {"metadata": {"size": 80}}
+    write(
+        tmp_path / "review.xlsx",
+        [
+            ("R0004", "UNKNOWN", "NONE", "=1"),
+            ("R0013", "CONFLICT", "BOTH", '=IF(TRUE,"",1)'),
+            ("R0001", "PASS", "A", "=7.25*60"),
+            ("R0002", "FAIL", "A", 8000),
+        ],
+    )
+    m = batch.metrics(case, tmp_path)
+    assert m["uncached_formula"] == 1
+    assert (m["correct"], m["uncertain_correct"]) == (1, 0)
+    assert batch.grade(case, "", tmp_path) == {"review_uncached_formula": None}
+
+
+def test_sparse_oversize_sheet_requires_review(tmp_path):
+    book = Workbook()
+    book.active.title = "Review"
+    book.active["A1048576"] = "R0001"
+    book.save(tmp_path / "review.xlsx")
+    assert batch.grade({"metadata": {"size": 80}}, "", tmp_path) == {
+        "review_large_workbook": None
+    }
+
+
+def test_saved_formula_value_is_graded(tmp_path):
+    original = tmp_path / "source.zip"
+    write(original, [("R0001", "PASS", "A", "=7.25*60")])
+    # openpyxl writes no formula cache. Simulate a recalculated native revision.
+    with (
+        ZipFile(original) as source,
+        ZipFile(tmp_path / "review-v2.xlsx", "w") as target,
+    ):
+        for name in source.namelist():
+            data = source.read(name)
+            if name == "xl/worksheets/sheet1.xml":
+                data = data.replace(b"</f><v></v>", b"</f><v>435</v>")
+            target.writestr(name, data)
+    m = batch.metrics({"metadata": {"size": 80}}, tmp_path)
+    assert (m["uncached_formula"], m["correct"]) == (0, 1)

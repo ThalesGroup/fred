@@ -1,0 +1,102 @@
+# Managed Fred evaluation
+
+Use this suite for product comparisons. It sends the same kind of requests as
+the English web chat to a real local deployment. It does not drive a browser.
+Rendering, clicking citations, follow-up messages and accepting approvals are
+outside this single-turn test. No evaluation tools or special system prompts
+are added. Leave Deep's filesystem separate to measure its current behavior.
+
+## Prepare a dedicated local team
+
+1. Start the production-profile Control Plane, Knowledge Flow and Fred Agents
+   APIs and workers on the usual local ports, with their backing services,
+   [delegation](../../../../scripts/README-local-delegation.md), working embeddings,
+   and system LibreOffice on PATH. Use the same revision for all services.
+   Keep Knowledge Flow configured identically when switching chat models.
+2. Log in with the Fred CLI. The runner reads its refreshing Keycloak session
+   (override the cache path with FRED_AGENT_TOKEN_FILE). Use an empty test team
+   where you can edit agents and libraries. Enable both assistant templates,
+   the intended chat profiles and the five Simple packs listed below for that
+   team. The runner never changes permissions. Indexing creates a persistent
+   library. Running enrolls named instances if missing and leaves sessions and
+   files in the local services, visible in the UI.
+3. Use only approved public inputs. The pod sends prompts and tool results to
+   its model provider. Knowledge Flow can also call its configured providers.
+   Keep credentials in the services. Never put provider keys in case YAML.
+   The pod uses one OPENAI_API_KEY for OpenAI-compatible profiles. When changing
+   provider, use a separately configured pod or restart the local test pod with
+   the correct key and a provider-only catalog via FRED_MODELS_CATALOG_FILE.
+   Disable discovery against other providers and set the matching chat default.
+   Do not expose an OpenAI key to Mistral discovery or vice versa.
+4. From the repo root, prepare the Python environment and inspect the plan.
+
+```sh
+uv sync --project apps/fred-agents --locked --extra dev
+py="$PWD/apps/fred-agents/.venv/bin/python"
+uv pip install --python "$py" openpyxl==3.1.5 pyarrow requests PyYAML
+cd developer_tools/benchmarks/harness
+"$py" -m managed plan
+"$py" -m managed index --team "$TEAM"
+"$py" -m managed run --team "$TEAM" runs/small
+"$py" -m managed report runs/small
+```
+
+Use a fresh output directory. Index once, keeping runs/library.json for later
+runs. Use --library to name another manifest. Use a fresh empty team for a
+different corpus. Hybrid chat can search team documents even during attachment
+tasks. The runner checks that the only team library is the recorded one, checks
+live names, hashes and vector status, and rejects unrelated libraries. Use a
+dedicated identity without unrelated shared data. Keep the team unchanged
+during a campaign. If ingestion fails partway, inspect the new library before
+retrying. No automatic cleanup deletes data.
+
+## Matrix
+
+Both instances get the Simple switches Attachments, Team documents, Fill in
+your Word templates, Generate a presentation and Generate an Excel file.
+[access.py](access.py) mirrors the union in
+[toolPacks.ts](../../../../apps/frontend/src/rework/components/pages/TeamAgentsPage/AgentFormModal/toolPacks.ts).
+Both document sources are on. Presentation uses ppt_builder. Word uses
+word_template and requires an instance or platform template. Enabling the pack
+alone does not supply one. Record missing templates as a configuration limit.
+No old Word converter, web pack, custom submit tool or orchestration hint.
+The runtime can expose additional built-ins and Deep's native tools.
+
+- [Five retrieval cases](public_retrieval.md) share one selected team library.
+  Check grounding and abstention manually alongside exact final answers.
+- [Five Office cases](public_office.md) use chat attachments. Keep GDPval
+  rubric review separate from the structural artifact check.
+- [Two synthetic long reviews](batch.md) use attached workbooks. Compare correct
+  rows, missing rows, uncertainty and duplicates alongside delegation. The
+  smaller register is a prefix of the larger one.
+
+The default is one fresh session per case per assistant on chat.mistral.small.
+Choose --model sol for chat.openai.gpt-6.2-sol after configuring the pod.
+Repeat --case or --agent to filter. Use --repeat 3 for independent sessions.
+Use --packs focused for a separate comparison retaining both document packs
+and only the requested output pack (none for retrieval). Match case hashes,
+model, platform settings and deployment revision before attributing differences.
+The UI model picker must offer the requested profile. Do not silently substitute.
+
+## Read results
+
+Commands print JSON. Run streams one JSON object per attempt and writes
+results.jsonl incrementally. Report reads it even during a run. The manifest
+records local runner revision, source hashes, case provenance, intended matrix
+and instance settings. Record the deployed revision and admin prompt/template
+changes separately. A local checkout hash cannot prove which server is running.
+
+Start with verdict, checks and metrics. Inspect request.json, preparation.json,
+events.jsonl, answer.md and outputs for surprising attempts. These private files
+can contain model reasoning, user identifiers, reference answers and documents.
+Keep runs out of Git. Only trust local Python graders and reviewed input files.
+
+A pass means the automated checks passed. Review means a rubric, formula or
+artifact choice still needs inspection. An approval pause is awaiting_human.
+Execution, setup and collection errors stay separate. Report all denominators.
+The command exits nonzero on infrastructure or execution errors. Task failures
+are data. Parent SSE usage, elapsed time, tool calls and pending task intervals
+do not establish total provider cost, child work or actual parallelism. A task
+call counts an attempted delegation. Verify child success in traces. Never
+reward delegation alone. These small adapted selections have no official
+leaderboard score.

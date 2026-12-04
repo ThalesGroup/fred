@@ -1,5 +1,14 @@
 # Compare Fred's ReAct and Deep harnesses
 
+Start with the [managed product evaluation](managed/README.md). It uses the
+application APIs, Knowledge Flow, Simple capability packs and public imports.
+
+## Historical in-process experiment
+
+The commands below reproduce the original fixture experiment. Its custom
+retrieval and submission tools, prompts and cases differ from managed chat.
+Keep its scores separate from the product baseline.
+
 Run one turn per case and harness. Start with `plan` to inspect everything that
 will be sent. The default experiment makes 24 attempts. Each can make multiple
 billable calls to Mistral. Only use trusted cases and run directories. Graders

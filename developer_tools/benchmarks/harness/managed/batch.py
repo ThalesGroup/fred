@@ -1,5 +1,6 @@
 """Original synthetic procurement reviews. No private team data or tools."""
 
+from contextlib import closing
 from datetime import datetime
 from hashlib import sha256
 from io import BytesIO
@@ -133,25 +134,69 @@ def norm(value):
     return str(value or "").strip().upper()
 
 
+UNCACHED = object()
+MAX_ROWS = 5001
+MAX_COLUMNS = 50
+MAX_BYTES = 16 * 1024 * 1024
+
+
+class ReviewLimit(Exception):
+    """A workbook beyond the local reader's limits needs manual review."""
+
+
+def sheet_rows(book):
+    sheet = next((s for s in book if norm(s.title) == "REVIEW"), None)
+    if sheet is None:
+        return
+    if (sheet.max_row or 0) > MAX_ROWS or (sheet.max_column or 0) > MAX_COLUMNS:
+        raise ReviewLimit
+    # Writers can omit or understate dimensions. Stream actual rows with a
+    # fixed width and stop at the first overflow instead of expanding gaps.
+    sheet.reset_dimensions()
+    for i, row in enumerate(sheet.iter_rows(max_col=MAX_COLUMNS + 1), start=1):
+        if i > MAX_ROWS or row[-1].value is not None:
+            raise ReviewLimit
+        yield row[:-1]
+
+
 def read_rows(path):
-    book = load_workbook(path, read_only=True, data_only=True, keep_links=False)
-    try:
-        sheet = next((s for s in book if norm(s.title) == "REVIEW"), None)
-        if sheet is None:
-            return None
-        rows = sheet.iter_rows(values_only=True)
-        header = list(map(norm, next(rows, ())))
+    with ZipFile(path) as archive:
+        if sum(item.file_size for item in archive.infolist()) > MAX_BYTES:
+            raise ReviewLimit
+    with (
+        closing(
+            load_workbook(path, read_only=True, data_only=True, keep_links=False)
+        ) as cached,
+        closing(
+            load_workbook(path, read_only=True, data_only=False, keep_links=False)
+        ) as raw,
+    ):
+        pairs = zip(sheet_rows(cached), sheet_rows(raw), strict=True)
+        values, formulas = next(pairs, ((), ()))
+        if any(
+            f.data_type == "f" and v.value is None
+            for v, f in zip(values, formulas, strict=True)
+        ):
+            return None, True
+        header = [norm(cell.value) for cell in values]
         fields = ("ID", "DECISION", "EVIDENCE", "VALUE")
         if any(header.count(k) != 1 for k in fields):
-            return None
+            return None, False
         indexes = [header.index(k) for k in fields]
-        return [
-            tuple(row[i] if i < len(row) else None for i in indexes)
-            for row in rows
-            if any(v is not None and v != "" for v in row)
-        ]
-    finally:
-        book.close()
+        rows = []
+        pending = False
+        for values, formulas in pairs:
+            if all(cell.value in (None, "") for cell in formulas):
+                continue
+            row = tuple(
+                UNCACHED
+                if formulas[i].data_type == "f" and values[i].value is None
+                else values[i].value
+                for i in indexes
+            )
+            pending |= UNCACHED in row
+            rows.append(row)
+        return rows, pending
 
 
 def metrics(case: dict, outputs: Path) -> dict:
@@ -160,8 +205,12 @@ def metrics(case: dict, outputs: Path) -> dict:
         row[0]: result for row, result in (requirement(i) for i in range(1, size + 1))
     }
     files = final_files(outputs, ".xlsx")
+    pending = limited = False
     try:
-        rows = read_rows(files[0]) if len(files) == 1 else None
+        rows, pending = read_rows(files[0]) if len(files) == 1 else (None, False)
+    except ReviewLimit:
+        rows = None
+        limited = True
     except (BadZipFile, OSError, KeyError, ValueError, SyntaxError):
         rows = None
     seen = {}
@@ -190,6 +239,8 @@ def metrics(case: dict, outputs: Path) -> dict:
                 unknown_correct += int(want in ("UNKNOWN", "CONFLICT"))
     return dict(
         workbooks=len(files),
+        uncached_formula=int(pending),
+        reader_limit=int(limited),
         valid_sheet=int(rows is not None),
         expected=size,
         covered=len(seen),
@@ -215,6 +266,10 @@ def grade(case: dict, answer: str, outputs: Path) -> dict[str, bool | None]:
     m = metrics(case, outputs)
     if m["workbooks"] > 1:
         return {"select_final_artifact_for_review": None}
+    if m["uncached_formula"]:
+        return {"review_uncached_formula": None}
+    if m["reader_limit"]:
+        return {"review_large_workbook": None}
     return dict(
         review_sheet=bool(m["valid_sheet"]),
         all_ids_once=not (m["missing"] or m["duplicates"] or m["unexpected"]),

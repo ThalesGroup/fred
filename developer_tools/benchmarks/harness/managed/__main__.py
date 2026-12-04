@@ -1,0 +1,292 @@
+"""Run from the harness directory with python -m managed --help."""
+
+import argparse
+import json
+import os
+import subprocess
+from collections import Counter
+from contextlib import closing
+from pathlib import Path
+from time import monotonic
+
+import httpx
+
+from . import public_retrieval
+from .access import (
+    CONTROL,
+    KNOWLEDGE,
+    POD,
+    Login,
+    TEMPLATES,
+    WRITE,
+    instance,
+    verify_corpus,
+)
+from .download import digest
+from .session import FredSession
+
+PROFILES = {"small": "chat.mistral.small", "sol": "chat.openai.gpt-6.2-sol"}
+DATA = Path("runs/data")
+
+
+def save(path, value):
+    path.write_text(json.dumps(value, indent=2) + "\n")
+
+
+def emit(value):
+    print(json.dumps(value), flush=True)
+
+
+def cases(keys=None):
+    from . import batch
+
+    modules = []
+    if not keys or any(k.startswith(("qasper-", "finqa-")) for k in keys):
+        modules.append(public_retrieval)
+    if not keys or any(k.startswith(("spreadsheetbench-", "gdpval-")) for k in keys):
+        from . import public_office
+
+        modules.append(public_office)
+    if not keys or any(k.startswith("batch-") for k in keys):
+        modules.append(batch)
+    result = {}
+    for module in modules:
+        for case in module.prepare(DATA.resolve()):
+            key = case["id"]
+            if key in result or Path(key).name != key or key in ("", ".", ".."):
+                raise ValueError(key)
+            case["source"] = module.__name__
+            case["files"] = {Path(p).name: digest(Path(p)) for p in case["inputs"]}
+            result[key] = (case, module)
+    return result
+
+
+def pack_for(case, mode):
+    if mode == "all":
+        return "all"
+    if case["source"] == public_retrieval.__name__:
+        return "read"
+    return WRITE[case["metadata"].get("suffix", ".xlsx")]
+
+
+def enroll(client, team, agent, pack):
+    url = f"{CONTROL}/teams/{team}/agent-instances"
+    body = instance(agent, pack)
+    existing = client.get(url).raise_for_status().json()
+    row = next((x for x in existing if x["display_name"] == body["display_name"]), None)
+    if row is None:
+        row = client.post(url, json=body).raise_for_status().json()
+    config = (
+        row.get("capability_config", {}).get("document_access", {}).get("config", {})
+    )
+    if (
+        row["template_id"] != body["template_id"]
+        or row["status"] != "enabled"
+        or row.get("suspension_reason")
+        or row.get("tuning_field_values")
+        or set(row["selected_capability_ids"]) != set(body["capability_ids"])
+        or not config.get("attachments")
+        or not config.get("team_documents")
+        or config.get("bind_libraries")
+    ):
+        raise ValueError("Unexpected or disabled instance")
+    return row
+
+
+def verdict(status, checks):
+    if status != "completed":
+        return status
+    if False in checks.values():
+        return "fail"
+    if not checks or None in checks.values():
+        return "review"
+    return "pass"
+
+
+def report(directory):
+    manifest = json.loads((directory / "manifest.json").read_text())
+    rows = [
+        json.loads(line)
+        for line in (directory / "results.jsonl").read_text().splitlines()
+    ]
+    return dict(
+        profile=manifest["profile"],
+        expected=len(manifest["matrix"]),
+        recorded=len(rows),
+        by_agent={
+            a: dict(Counter(r["verdict"] for r in rows if r["agent"] == a))
+            for a in TEMPLATES
+        },
+        attempts=rows,
+    )
+
+
+def run(args, client, session, selected):
+    directory = args.directory
+    directory.mkdir(parents=True, exist_ok=False)
+    matrix = [
+        dict(case=k, agent=a, pack=pack_for(case, args.packs), repeat=i + 1)
+        for i in range(args.repeat)
+        for k, (case, _) in selected.items()
+        for a in (args.agent or list(TEMPLATES))
+    ]
+    profile = PROFILES[args.model]
+    library = json.loads(args.library.read_text()) if args.library.exists() else None
+    live_documents = verify_corpus(client, args.team, library)
+    libraries = []
+    if any(m is public_retrieval for _, m in selected.values()):
+        if not library:
+            raise ValueError("Index the retrieval corpus first")
+        if library["team"] != args.team or any(
+            c["files"] != library["files"]
+            for c, m in selected.values()
+            if m is public_retrieval
+        ):
+            raise ValueError(
+                "Library team or input hashes differ. Index the selected corpus again."
+            )
+        libraries = library["ids"]
+    instances = {(x["agent"], x["pack"]): None for x in matrix}
+    for key in instances:
+        instances[key] = enroll(client, args.team, *key)
+
+    for pack in {p for _, p in instances}:
+        configs = [
+            row["capability_config"] for (_, p), row in instances.items() if p == pack
+        ]
+        if any(c != configs[0] for c in configs):
+            raise ValueError("Paired agents have different capability settings")
+
+    def git(*cmd):
+        return subprocess.check_output(["git", *cmd], text=True).strip()
+
+    save(
+        directory / "manifest.json",
+        dict(
+            revision=git("rev-parse", "HEAD"),
+            dirty=bool(git("status", "--porcelain")),
+            runner_hashes={
+                p.name: digest(p) for p in Path(__file__).parent.glob("*.py")
+            },
+            team=args.team,
+            profile=profile,
+            libraries=libraries,
+            live_documents=live_documents,
+            instances=list(instances.values()),
+            matrix=matrix,
+            cases=[c for c, _ in selected.values()],
+        ),
+    )
+    with (directory / "results.jsonl").open("x") as ledger:
+        for n, item in enumerate(matrix):
+            case, module = selected[item["case"]]
+            team_docs = module is public_retrieval
+            folder = directory / f"{n:03}-{item['case']}-{item['agent']}"
+            row = dict(item, path=folder.name, checks={})
+            start = monotonic()
+            try:
+                result = session.run(
+                    args.team,
+                    instances[item["agent"], item["pack"]]["agent_instance_id"],
+                    case["prompt"],
+                    [] if team_docs else list(map(Path, case["inputs"])),
+                    folder,
+                    library_ids=libraries if team_docs else [],
+                    chat_profile_id=profile,
+                )
+                answer = result.pop("answer")
+                row.update(result)
+                expected = {"small": "mistral-small-latest", "sol": "gpt-6.2-sol"}[
+                    args.model
+                ]
+                observed = result.get("model_name") or ""
+                if result["status"] == "completed" and not (
+                    observed == expected or observed.startswith(expected + "-")
+                ):
+                    raise ValueError("Unexpected or unverified model: " + observed)
+                outputs = folder / "outputs"
+                row["checks"] = module.grade(case, answer, outputs)
+                if hasattr(module, "metrics"):
+                    row["metrics"] = module.metrics(case, outputs)
+                row["verdict"] = verdict(result["status"], row["checks"])
+            except Exception as exc:
+                row.update(verdict="error", error=type(exc).__name__)
+                if isinstance(exc, httpx.HTTPStatusError):
+                    row.update(
+                        http_status=exc.response.status_code,
+                        endpoint=exc.request.url.path,
+                    )
+                elif isinstance(exc, (ValueError, RuntimeError, TimeoutError)):
+                    row["detail"] = str(exc)[:400]
+            row["elapsed_s"] = round(monotonic() - start, 3)
+            print(json.dumps(row), file=ledger, flush=True)
+            emit(row)
+    summary = report(directory)
+    save(directory / "report.json", summary)
+    return int(
+        any(
+            r["verdict"]
+            in ("error", "execution_error", "collection_error", "execution_interrupted")
+            for r in summary["attempts"]
+        )
+    )
+
+
+def main():
+    os.umask(0o077)
+    p = argparse.ArgumentParser(description=__doc__)
+    sub = p.add_subparsers(dest="op", required=True)
+    sub.add_parser("plan")
+    sub.add_parser("report").add_argument("directory", type=Path)
+    for name in ("index", "run"):
+        cmd = sub.add_parser(name)
+        cmd.add_argument("--team", required=True)
+        cmd.add_argument("--library", type=Path, default=Path("runs/library.json"))
+    cmd.add_argument("directory", type=Path)
+    cmd.add_argument("--case", action="append")
+    cmd.add_argument("--agent", choices=TEMPLATES, action="append")
+    cmd.add_argument("--model", choices=PROFILES, default="small")
+    cmd.add_argument("--packs", choices=["all", "focused"], default="all")
+    cmd.add_argument("--repeat", type=int, default=1)
+    args = p.parse_args()
+    if args.op == "report":
+        emit(report(args.directory))
+        return 0
+    if args.op == "plan":
+        emit(
+            [
+                {k: v for k, v in c.items() if k != "metadata"}
+                for c, _ in cases().values()
+            ]
+        )
+        return 0
+    with (
+        httpx.Client(auth=(auth := Login()), timeout=180, trust_env=False) as client,
+        closing(auth.session),
+    ):
+        session = FredSession(client, CONTROL, KNOWLEDGE, POD)
+        if args.op == "index":
+            if args.library.exists():
+                p.error("Choose a new --library path")
+            verify_corpus(client, args.team, None)
+            files = list(
+                map(Path, public_retrieval.prepare(DATA.resolve())[0]["inputs"])
+            )
+            record = dict(
+                team=args.team,
+                files={f.name: digest(f) for f in files},
+                ids=session.index(args.team, files),
+            )
+            save(args.library, record)
+            emit(record)
+            return 0
+        available = cases(args.case)
+        if args.repeat < 1 or set(args.case or []) - available.keys():
+            p.error("Invalid repeat or case")
+        return run(
+            args, client, session, {k: available[k] for k in args.case or available}
+        )
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
