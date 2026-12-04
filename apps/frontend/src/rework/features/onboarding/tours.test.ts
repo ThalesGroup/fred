@@ -178,12 +178,7 @@ describe("tutorial tours", () => {
   it("point every tour at declared anchors only", () => {
     const declared = new Set<string>([
       ...Object.values(TOUR_ANCHORS),
-      ...TOOL_PACK_SECTIONS.flatMap(({ packs }) =>
-        packs.flatMap(({ id }) => [
-          `${TOUR_ANCHORS.agentCapabilityPack}:${id}`,
-          `${TOUR_ANCHORS.agentCapabilityPackContents}:${id}`,
-        ]),
-      ),
+      ...TOOL_PACK_SECTIONS.flatMap(({ packs }) => packs.map(({ id }) => `${TOUR_ANCHORS.agentCapabilityPack}:${id}`)),
       ...(template.available_capabilities ?? []).flatMap(({ id, config_fields }) => [
         ...[
           TOUR_ANCHORS.agentCapabilityCard,
@@ -215,21 +210,26 @@ describe("tutorial tours", () => {
     );
   });
 
-  it("explains tools shared by both document packs once", () => {
-    const idsFor = (key: string) =>
-      CAPABILITY_PACKS_TOUR.steps.find((step) => step.key === key)?.details?.map(({ id }) => id);
-    expect(idsFor("packs.attachments")).toEqual([]);
-    expect(idsFor("packs.team_documents")).toEqual(["document_similarity"]);
-    expect(idsFor("documentTools")).toEqual(
-      expect.arrayContaining([
+  it("frames both document packs and describes each source before the shared tools", () => {
+    const steps = CAPABILITY_PACKS_TOUR.steps.filter((step) => step.anchor === TOUR_ANCHORS.agentDocumentPacks);
+    expect(steps.map(({ key }) => key)).toEqual(["packs.attachments", "packs.team_documents", "documentTools"]);
+    expect(steps.map(({ allowedAnchors }) => allowedAnchors)).toEqual([
+      [`${TOUR_ANCHORS.agentCapabilityPack}:attachments`],
+      [`${TOUR_ANCHORS.agentCapabilityPack}:team_documents`],
+      undefined,
+    ]);
+    expect(steps.map(({ details }) => details?.map(({ id }) => id))).toEqual([
+      undefined,
+      undefined,
+      [
         "document_access",
-        "document_extract",
+        "mcp-knowledge-flow-mcp-tabular",
         "document_summarize",
         "document_verbatim",
-        "mcp-knowledge-flow-mcp-tabular",
-      ]),
-    );
-    expect(idsFor("documentTools")).toHaveLength(5);
+        "document_extract",
+        "document_similarity",
+      ],
+    ]);
   });
 
   it("offers the broadest configurable template first and follows the selected template's grants", () => {

@@ -708,14 +708,17 @@ const CONVERSATION_TRACES_TOUR: TourDefinition = {
 export const CAPABILITY_PACKS_FEATURE = "capability-packs";
 
 const capabilityPacks = TOOL_PACK_SECTIONS.flatMap(({ packs }) => packs);
-const attachmentMembers =
-  capabilityPacks.find(({ documentSource }) => documentSource === DOC_ACCESS_ATTACHMENTS)?.includes ?? [];
+const attachmentMemberIds = new Set(
+  capabilityPacks
+    .find(({ documentSource }) => documentSource === DOC_ACCESS_ATTACHMENTS)
+    ?.includes.map(({ capabilityId }) => capabilityId),
+);
 const teamMembers =
   capabilityPacks.find(({ documentSource }) => documentSource === DOC_ACCESS_TEAM_DOCUMENTS)?.includes ?? [];
-const sharedDocumentMembers = attachmentMembers.filter(({ capabilityId }) =>
-  teamMembers.some((member) => member.capabilityId === capabilityId),
-);
-const sharedDocumentIds = new Set(sharedDocumentMembers.map(({ capabilityId }) => capabilityId));
+const documentTools = [
+  ...teamMembers.filter(({ capabilityId }) => attachmentMemberIds.has(capabilityId)),
+  ...teamMembers.filter(({ capabilityId }) => !attachmentMemberIds.has(capabilityId)),
+];
 
 function packToolDetails(members: readonly ToolPackIncludedCapability[]): TourStep["details"] {
   return members.map(({ capabilityId, labelKey }) => ({
@@ -760,24 +763,26 @@ export const CAPABILITY_PACKS_TOUR: TourDefinition = {
       clickToContinue: true,
     },
     ...capabilityPacks.flatMap((pack): TourStep[] => {
+      const packAnchor = `${TOUR_ANCHORS.agentCapabilityPack}:${pack.id}` as const;
       const step: TourStep = {
         key: `packs.${pack.id}`,
         titleKey: pack.titleKey,
-        anchor: `${TOUR_ANCHORS.agentCapabilityPack}:${pack.id}`,
+        anchor: pack.documentSource ? TOUR_ANCHORS.agentDocumentPacks : packAnchor,
         side: "left",
         lazy: true,
         lookOnly: true,
-        details: packToolDetails(pack.includes.filter(({ capabilityId }) => !sharedDocumentIds.has(capabilityId))),
+        ...(pack.documentSource ? { allowedAnchors: [packAnchor] } : { details: packToolDetails(pack.includes) }),
       };
       if (pack.documentSource !== DOC_ACCESS_TEAM_DOCUMENTS) return [step];
       return [
         step,
         {
           key: "documentTools",
-          anchor: `${TOUR_ANCHORS.agentCapabilityPackContents}:${pack.id}`,
+          anchor: TOUR_ANCHORS.agentDocumentPacks,
           side: "left",
           lazy: true,
-          details: packToolDetails(sharedDocumentMembers),
+          lookOnly: true,
+          details: packToolDetails(documentTools),
         },
       ];
     }),

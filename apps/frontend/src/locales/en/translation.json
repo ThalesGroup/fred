@@ -6705,10 +6705,10 @@
         },
         "packs": {
           "attachments": {
-            "body": "Attach a file with the + button in the chat. The file stays in that conversation."
+            "body": "Attach a file with the + button in chat. When the assistant identifies a text attachment, it starts by reading it directly. The file stays in that conversation."
           },
           "team_documents": {
-            "body": "Upload files to Resources and let them finish indexing. The assistant usually starts with Knowledge search. You can name a file to narrow the search."
+            "body": "The corpus contains documents uploaded and indexed in Resources. The assistant searches it for passages relevant to your question. You can name a file to narrow the search."
           },
           "team_wiki": {
             "body": "Enable this pack to use the wiki in the same space. Choose its access mode in the pack settings."
@@ -6734,16 +6734,16 @@
         },
         "documentTools": {
           "title": "Tools available to the assistant",
-          "body": "The assistant picks the tools it needs. Both packs can use the tools listed here, depending on what your space offers.",
+          "body": "Both packs share these tools. The assistant picks which to use based on the request and what is available.",
           "search": "Knowledge search"
         },
         "details": {
           "document_access": "Finds passages in accessible documents. For example, ask about your refund policy. This is the retrieval step in RAG.",
           "mcp-knowledge-flow-mcp-tabular": "Queries compatible CSV or Excel files with read-only SQL, for example to calculate sales by region.",
           "document_summarize": "Summarizes a document around your request, such as the main risks in a report.",
-          "document_verbatim": "Reads the converted text in order and can cover the entire document. This is the first tool used for an identified text attachment.",
+          "document_verbatim": "Reads the document's text in order and can cover the entire document.",
           "document_extract": "Collects the information you request, such as deadlines and the people responsible.",
-          "document_similarity": "Give a reference passage and identify the documents to compare. For example, find the parts of an indexed manual that best match a requirement.",
+          "document_similarity": "Similarity search is currently available for corpus documents only.",
           "team_wiki": "Use Read only to look up team conventions or apply wiki rules. Use Read and propose to draft a wiki change for someone to approve before it is published.",
           "writable_document": "Ask for meeting minutes from your notes. Review and edit the result in the document panel, then export it to Word or Markdown.",
           "word_template": "Ask it to fill the standard minutes template with participants and decisions. You get an editable .docx that keeps the template's styles, layout and fixed text.",

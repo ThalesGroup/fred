@@ -602,10 +602,13 @@ export function startTour(
       const data = step?.data as StepData | undefined;
       const list = description.querySelector("dl.fred-tour-details");
       if (list && data?.details) {
-        const owner = instance.getActiveElement()?.closest("[data-tour-details]");
-        const ids = owner?.getAttribute("data-tour-details")?.split(" ") ?? [];
+        const anchor = instance.getActiveElement();
+        const owners = anchor?.hasAttribute("data-tour-details")
+          ? [anchor]
+          : Array.from(anchor?.querySelectorAll("[data-tour-details]") ?? []);
+        const ids = new Set(owners.flatMap((owner) => owner.getAttribute("data-tour-details")?.split(" ") ?? []));
         for (const { id, label, body } of data.details) {
-          if (!ids.includes(id)) continue;
+          if (!ids.has(id)) continue;
           const term = document.createElement("dt");
           term.textContent = label;
           const definition = document.createElement("dd");

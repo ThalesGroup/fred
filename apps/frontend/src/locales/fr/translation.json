@@ -6705,10 +6705,10 @@
         },
         "packs": {
           "attachments": {
-            "body": "Joignez un fichier avec le bouton + dans le chat. Le fichier reste dans cette conversation."
+            "body": "Joignez un fichier avec le bouton + dans le chat. L'assistant commence par lire le texte de la pièce jointe qu'il identifie. Le fichier reste dans cette conversation."
           },
           "team_documents": {
-            "body": "Importez vos fichiers dans Ressources et attendez la fin de l'indexation. L'assistant commence généralement par la recherche dans les documents. Vous pouvez nommer un fichier pour cibler la recherche."
+            "body": "Le corpus regroupe les documents importés et indexés dans Ressources. L'assistant y cherche les passages utiles à sa réponse. Vous pouvez nommer un fichier pour cibler la recherche."
           },
           "team_wiki": {
             "body": "Activez ce pack pour utiliser le wiki du même espace. Choisissez son mode d'accès dans les réglages du pack."
@@ -6734,16 +6734,16 @@
         },
         "documentTools": {
           "title": "Les outils à disposition de l'agent",
-          "body": "L'assistant choisit les outils selon la demande. Les deux packs utilisent ces outils selon les capacités disponibles dans votre espace.",
+          "body": "Les deux packs partagent ces outils. L'assistant choisit lesquels utiliser selon la demande et les capacités disponibles.",
           "search": "Recherche dans les documents (Knowledge search)"
         },
         "details": {
           "document_access": "Repère des passages dans les documents accessibles. Demandez par exemple quelles sont les conditions de remboursement. C'est l'étape de recherche du RAG.",
           "mcp-knowledge-flow-mcp-tabular": "Interroge vos CSV ou Excel compatibles avec du SQL en lecture seule, par exemple pour calculer les ventes par région.",
           "document_summarize": "Résume un document selon l'angle demandé, par exemple les principaux risques d'un rapport.",
-          "document_verbatim": "Lit le texte converti dans l'ordre et peut le parcourir en entier. C'est le premier outil utilisé pour une pièce jointe textuelle identifiée.",
+          "document_verbatim": "Lit le texte du document dans l'ordre et peut le parcourir en entier.",
           "document_extract": "Relève les informations demandées, par exemple les échéances et les personnes responsables.",
-          "document_similarity": "Donnez un passage de référence et identifiez les documents à comparer. Retrouvez par exemple les passages d'un manuel indexé qui correspondent le mieux à une exigence.",
+          "document_similarity": "La recherche de similarité est pour l'instant réservée au corpus.",
           "team_wiki": "En Lecture seule, consultez les conventions ou appliquez les règles du wiki. En Lecture et proposition, demandez un projet de modification qu'une personne devra approuver avant publication.",
           "writable_document": "Demandez un compte rendu à partir de vos notes. Relisez et modifiez le résultat dans le panneau du document, puis exportez-le en Word ou Markdown.",
           "word_template": "Demandez de remplir le procès-verbal standard avec les participants et les décisions. Vous obtenez un .docx modifiable qui conserve les styles, la mise en page et le texte fixe du modèle.",

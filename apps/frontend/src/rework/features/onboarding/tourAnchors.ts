@@ -82,7 +82,7 @@ export const TOUR_ANCHORS = {
   agentTemplates: "agent-templates",
   agentCapabilityTemplate: "agent-capability-template",
   agentCapabilityPack: "agent-capability-pack",
-  agentCapabilityPackContents: "agent-capability-pack-contents",
+  agentDocumentPacks: "agent-document-packs",
   agentAdvancedCapabilities: "agent-advanced-capabilities",
   agentCapabilityCard: "agent-capability-card",
   agentCapabilityOpen: "agent-capability-open",
@@ -108,7 +108,6 @@ export type TourAnchor = StaticTourAnchor | `${AgentCapabilityAnchor}:${string}`
 
 type AgentCapabilityAnchor = (typeof TOUR_ANCHORS)[
   | "agentCapabilityPack"
-  | "agentCapabilityPackContents"
   | "agentCapabilityCard"
   | "agentCapabilityOpen"
   | "agentCapabilityConfig"
