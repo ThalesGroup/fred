@@ -6358,10 +6358,13 @@
       "tutorial-menu": {
         "profile": {
           "title": "The platform guide is available",
-          "body": "Open your profile to find the guided tours. More tours will be added soon."
+          "body": "Open your profile to find the guided tours. More tours will be added soon.",
+          "title_newTours": "New guided tours are available",
+          "body_newTours": "Open your profile to find them under Discover."
         },
         "tutorial": {
           "title": "Explore the guided tours",
+          "title_newTours": "Explore the new guided tours",
           "body": "Click Discover to see the available tours."
         }
       },

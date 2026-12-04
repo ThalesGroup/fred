@@ -6358,10 +6358,13 @@
       "tutorial-menu": {
         "profile": {
           "title": "Les parcours de prise en main sont disponibles",
-          "body": "Ouvrez votre profil pour découvrir les parcours guidés. De nouveaux parcours seront ajoutés prochainement."
+          "body": "Ouvrez votre profil pour découvrir les parcours guidés. De nouveaux parcours seront ajoutés prochainement.",
+          "title_newTours": "De nouveaux parcours sont disponibles",
+          "body_newTours": "Ouvrez votre profil pour les retrouver dans Découvrir."
         },
         "tutorial": {
           "title": "Découvrez les parcours",
+          "title_newTours": "Découvrez les nouveaux parcours",
           "body": "Cliquez sur Découvrir pour voir les parcours disponibles."
         }
       },
