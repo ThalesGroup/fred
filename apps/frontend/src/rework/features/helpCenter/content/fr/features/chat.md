@@ -82,6 +82,15 @@ Pour utiliser son nom de commande, tapez `/` dans le
 champ de saisie, même s'il contient déjà du texte : voir
 [Les commandes](/help/fr/features/commands).
 
+## Mentionner un agent
+
+Quand l'agent peut solliciter d'autres agents de l'espace, tapez `@` dans le
+champ de saisie pour les lister, puis choisissez-en un : son nom apparaît en
+badge dans votre message, et l'agent le sollicite avant de répondre. Supprimez
+le badge pour annuler la mention. Un agent réglé **Sur demande** n'est
+sollicité que si vous le mentionnez. Voir
+[Les capacités](/help/fr/features/capabilities#solliciter-d-autres-agents).
+
 ## Reprendre un message envoyé
 
 Dans un champ vide, la flèche du haut remet votre dernier message de la

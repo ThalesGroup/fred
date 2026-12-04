@@ -77,6 +77,14 @@ To use its command name, type `/` in the input field,
 even when it already contains text: see
 [Commands](/help/en/features/commands).
 
+## Mentioning an agent
+
+When the agent can ask other agents of the space, type `@` in the input field
+to list them, then pick one: its name appears as a badge in your message, and
+the agent asks it before answering. Remove the badge to cancel the mention.
+An agent set to **On request** is only asked when you mention it. See
+[Capabilities](/help/en/features/capabilities#asking-other-agents).
+
 ## Reusing a sent message
 
 In an empty field, the up arrow brings back your last message of the

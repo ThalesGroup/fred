@@ -297,6 +297,23 @@ recherche simple, davantage sur une analyse en plusieurs étapes.
 **Un exemple** — comparer deux offres sur une dizaine de critères et justifier
 un classement.
 
+### Solliciter d'autres agents
+
+**Ce qu'elle fait** — l'agent peut confier une tâche à d'autres agents de
+l'espace, qui répondent avec leurs propres instructions, documents et
+connecteurs. Dans le formulaire de l'agent, choisissez les agents qu'il peut
+solliciter et, pour chacun, comment : **Autonome** (l'agent décide quand le
+solliciter) ou **Sur demande** (seulement quand l'utilisateur le mentionne avec
+`@` dans un message, voir
+[Les conversations](/help/fr/features/chat#mentionner-un-agent)).
+
+**Ses limites** — l'autre agent ne reçoit que la demande que l'agent rédige
+pour lui, jamais la conversation. Il ne peut ni vous poser de questions ni
+lancer d'actions qui demandent votre accord.
+
+**Un exemple** — un assistant commercial qui demande à l'agent juridique de
+vérifier une clause avant de rédiger sa réponse.
+
 ## En dehors des packs
 
 La vue **Simple** présente des packs : des ensembles cohérents, activés d'un
