@@ -100,3 +100,10 @@ do not establish total provider cost, child work or actual parallelism. A task
 call counts an attempted delegation. Verify child success in traces. Never
 reward delegation alone. These small adapted selections have no official
 leaderboard score.
+
+Compare saved runs with `python -m managed.compare runs/small runs/sol`.
+The JSON groups outcomes by case, run and agent, keeps repeats and missing
+attempts visible and rejects matching IDs with different prompts, files or
+provenance. It does not check deployed settings or grader equivalence. Inspect
+the manifests before comparing. Median stream time includes unsuccessful
+turns with recorded timings. Compare efficiency on shared successes too.

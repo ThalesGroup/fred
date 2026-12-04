@@ -69,3 +69,34 @@ def test_reject_unrelated_or_changed_team_documents():
         tags.append({"id": "other"})
         with pytest.raises(ValueError, match="isolated"):
             verify_corpus(client, "team", record)
+
+
+def test_compare_keeps_missing_attempts_and_rejects_changed_inputs(tmp_path):
+    import json
+    from managed.compare import compare
+
+    plan = dict(case="one", agent="deep", pack="all", repeat=1)
+    case = dict(id="one", prompt="question", files={"input": "hash"}, provenance={})
+    manifest = dict(
+        profile="model",
+        revision="rev",
+        cases=[case],
+        matrix=[plan, dict(plan, repeat=2)],
+    )
+    (tmp_path / "manifest.json").write_text(json.dumps(manifest))
+    (tmp_path / "results.jsonl").write_text(
+        json.dumps(dict(plan, verdict="review", delegations=2))
+    )
+    result = compare([tmp_path])
+    assert result["runs"][0]["agents"]["deep"]["observed_task_calls"] == 2
+    assert [r["verdict"] for r in next(iter(result["cases"]["one"].values()))] == [
+        "review",
+        "missing",
+    ]
+    other = tmp_path / "other"
+    other.mkdir()
+    case["prompt"] = "different"
+    (other / "manifest.json").write_text(json.dumps(manifest))
+    (other / "results.jsonl").write_text("")
+    with pytest.raises(ValueError, match="Different task"):
+        compare([tmp_path, other])
