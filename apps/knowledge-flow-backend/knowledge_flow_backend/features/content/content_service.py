@@ -297,6 +297,11 @@ class ContentService:
         try:
             document_metadata = await self.get_document_metadata(user, document_uid)
         except (FileNotFoundError, AuthorizationError):
+            if session_id is not None:
+                from knowledge_flow_backend.features.ingestion.attachment_references import session_attachment_uids
+
+                if document_uid not in await session_attachment_uids(session_id, user.uid):
+                    raise
             attachment = await self.metadata_store.get_metadata_by_uid(document_uid)
             if (
                 attachment is not None
@@ -312,7 +317,7 @@ class ContentService:
             # caller's OWN session chunks, so a denied corpus document is never
             # readable back through its vectors - empty re-raises the denial.
             try:
-                text = await asyncio.to_thread(self._session_attachment_text, user, document_uid, session_id)
+                text = await asyncio.to_thread(self._session_attachment_text, user, document_uid, None)
             except Exception:
                 # An unreachable or misconfigured vector store must not rewrite
                 # the caller's 403/404 into some unrelated status.

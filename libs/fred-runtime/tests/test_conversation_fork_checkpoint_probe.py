@@ -715,6 +715,253 @@ async def test_fork_deadline_includes_cold_checkpointer_initialization(
 
 
 @pytest.mark.asyncio
+async def test_fork_copies_only_live_attachment_entries_through_the_anchor(
+    savers: tuple[FredSqlCheckpointer, FredSqlCheckpointer],
+) -> None:
+    from datetime import timedelta
+
+    writer, reader = savers
+    history = PostgresHistoryStore(writer.store.engine)
+    source, target = f"source-{uuid4().hex}", f"branch-{uuid4().hex}"
+    owner: _ForkOwner = {
+        "user_id": "owner",
+        "team_id": "team",
+        "agent_instance_id": "agent",
+    }
+    checkpoint = await writer.aput(_config(source), empty_checkpoint(), {}, {})
+
+    def question(exchange: str, rank: int, names: list[str]):
+        message = make_user_text(source, exchange, rank, "Question")
+        message.metadata.extras = {
+            "attachments": [{"attachment_id": name, "name": name} for name in names]
+        }
+        return message
+
+    legacy_question = make_user_text(source, "legacy", 0, "Question")
+    sent_question = question("selected", 1, ["sent", "removed", "replaced"])
+    sent_question.timestamp += timedelta(seconds=10)
+    assert await history.save_managed_turn(
+        session_id=source,
+        **owner,
+        fork_checkpoint_id=checkpoint["configurable"]["checkpoint_id"],
+        messages=[
+            legacy_question,
+            sent_question,
+            make_assistant_final(source, "selected", 2, "Answer"),
+        ],
+    )
+    assert await history.save_managed_turn(
+        session_id=source,
+        **owner,
+        messages=[question("later", 3, ["later"])],
+    )
+    kwargs = dict(
+        source=source, target=target, exchange_id="selected", graph=False, **owner
+    )
+    receipt = await copy_managed_runtime_fork(
+        reader,
+        attachment_ids=["sent", "later", "legacy", "replaced"],
+        attachment_created_at={
+            "legacy": legacy_question.timestamp - timedelta(seconds=1),
+            "replaced": sent_question.timestamp + timedelta(seconds=1),
+        },
+        **kwargs,
+    )
+    assert receipt.attachment_ids == ["legacy", "sent"]
+    retry = await copy_managed_runtime_fork(reader, reconcile_only=True, **kwargs)
+    assert retry == receipt
+    rows = await history.get(target, "owner")
+    assert rows[1].metadata.extras["attachments"] == [
+        {"attachment_id": "sent", "name": "sent"}
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.integration_postgres
+@pytest.mark.parametrize("savers", ["postgres"], indirect=True)
+async def test_fork_restores_the_selected_editing_version(savers):
+    import json
+    from datetime import UTC, datetime
+
+    from fred_capability_ppt_filler.builder.capability import PptBuilderCapability
+    from fred_capability_ppt_filler.builder.deck_plans import DeckPlanRow
+    from fred_capability_spreadsheet.capability import SpreadsheetCapability
+    from fred_capability_spreadsheet.store import WorkbookRow
+    from fred_capability_word_template.capability import WordTemplateCapability
+    from fred_capability_word_template.store import (
+        WordTemplateBatch,
+        WordTemplateImage,
+        WordTemplateSession,
+        WordTemplateSnapshot,
+    )
+    from fred_runtime.capabilities.registry import CapabilityRegistry
+    from fred_runtime.runtime_support.conversation_editing import (
+        EDITING_VERSIONS_KEY,
+        capture_editing_versions,
+        editing_tables,
+        erase_editing_state,
+    )
+
+    writer, reader = savers
+    history = PostgresHistoryStore(writer.store.engine)
+    owner: _ForkOwner = {
+        "user_id": "owner",
+        "team_id": "team",
+        "agent_instance_id": "agent",
+    }
+    source, target = f"src-{uuid4().hex}", f"fork-{uuid4().hex}"
+    registry = CapabilityRegistry()
+    for capability in (
+        SpreadsheetCapability(),
+        WordTemplateCapability(),
+        PptBuilderCapability(),
+    ):
+        registry.register(capability)
+    tables = editing_tables(registry, registry.ids())
+    assert len(tables) == 3
+
+    async with writer.store.engine.begin() as conn:
+        for model in (
+            WorkbookRow,
+            DeckPlanRow,
+            WordTemplateSession,
+            WordTemplateBatch,
+            WordTemplateImage,
+            WordTemplateSnapshot,
+        ):
+            await conn.run_sync(model.__table__.create)
+    rows = WorkbookRow.__table__
+    decks = DeckPlanRow.__table__
+    word = WordTemplateSession.__table__
+    images = WordTemplateImage.__table__
+
+    async def capture(session):
+        return {
+            EDITING_VERSIONS_KEY: await capture_editing_versions(
+                session, source, "owner", "agent", tables
+            )
+        }
+
+    configured = _config(source)
+    for version in (1, 2):
+        async with writer.store.engine.begin() as conn:
+            now = datetime.now(UTC)
+            label = str(version)
+            if version == 2:
+                await conn.execute(rows.delete().where(rows.c.session_id == source))
+                await conn.execute(decks.delete().where(decks.c.session_id == source))
+                await conn.execute(word.delete().where(word.c.session_id == source))
+            await conn.execute(
+                rows.insert().values(
+                    session_id=source,
+                    agent_instance_id="agent",
+                    workbook_id="workbook",
+                    version=version,
+                    file_name="report",
+                    spec_json=json.dumps({"version": version}),
+                    updated_at=now,
+                )
+            )
+            await conn.execute(
+                decks.insert().values(
+                    session_id=source,
+                    agent_instance_id="agent",
+                    plan_json=label,
+                    updated_at=now,
+                )
+            )
+            await conn.execute(
+                word.insert().values(
+                    session_id=source,
+                    agent_instance_id="agent",
+                    user_id="owner",
+                    team_id="team",
+                    template_key="base",
+                    base_content=label.encode(),
+                    pinned_at=now,
+                    updated_at=now,
+                )
+            )
+            if version == 1:
+                await conn.execute(
+                    images.insert().values(
+                        session_id=source,
+                        image_id="img1",
+                        filename="draft.png",
+                        content_type="image/png",
+                        sha256="draft",
+                        size=5,
+                        content=b"draft",
+                        created_at=now,
+                    )
+                )
+        configured = await writer.aput(configured, empty_checkpoint(), {}, {})
+        assert await history.save_managed_turn(
+            session_id=source,
+            **owner,
+            messages=[
+                make_assistant_final(source, f"edit-{version}", version - 1, "Edited")
+            ],
+            fork_checkpoint_id=configured["configurable"]["checkpoint_id"],
+            capture_fork_settings=capture,
+        )
+
+    receipt = await copy_managed_runtime_fork(
+        reader,
+        source=source,
+        target=target,
+        exchange_id="edit-1",
+        graph=False,
+        capability_registry=registry,
+        **owner,
+    )
+    assert receipt.composer_settings == {}
+    async with reader.store.engine.begin() as conn:
+        assert (
+            await conn.scalar(select(rows.c.version).where(rows.c.session_id == target))
+            == 1
+        )
+        assert (
+            await conn.scalar(select(rows.c.version).where(rows.c.session_id == source))
+            == 2
+        )
+        assert (
+            await conn.scalar(
+                select(decks.c.plan_json).where(decks.c.session_id == target)
+            )
+            == "1"
+        )
+        assert (
+            await conn.scalar(
+                select(word.c.base_content).where(word.c.session_id == target)
+            )
+            == b"1"
+        )
+        assert (
+            await conn.scalar(
+                select(images.c.image_id).where(images.c.session_id == target)
+            )
+            is None
+        )
+
+    async def erase(session):
+        await erase_editing_state(session, source, registry)
+
+    await history.delete_session(source, "owner", cleanup_editing_state=erase)
+    replay = await copy_managed_runtime_fork(
+        reader,
+        source=source,
+        target=target,
+        exchange_id="edit-1",
+        graph=False,
+        capability_registry=registry,
+        reconcile_only=True,
+        **owner,
+    )
+    assert replay == receipt
+
+
+@pytest.mark.asyncio
 async def test_fork_copies_full_legacy_prefix_at_history_limit(
     savers: tuple[FredSqlCheckpointer, FredSqlCheckpointer],
 ) -> None:

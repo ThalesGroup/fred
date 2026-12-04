@@ -6,7 +6,7 @@ import type { VectorSearchHit } from "../../../../../slices/runtime/runtimeOpenA
 export function forkResources(sources: VectorSearchHit[], localDocumentIds: ReadonlySet<string>) {
   const hiddenCitations = new Set<number>();
   for (const [index, source] of sources.entries()) {
-    if (source.file_path !== "fast_ingest") continue;
+    if (source.file_path !== "fast_ingest" || !localDocumentIds.has(source.uid)) continue;
     hiddenCitations.add(index + 1);
   }
   function omitResource(href: string): boolean {

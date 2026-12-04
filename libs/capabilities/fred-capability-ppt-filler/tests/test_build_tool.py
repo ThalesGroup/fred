@@ -22,6 +22,7 @@ import asyncio
 import io
 import itertools
 import json
+from hashlib import sha256
 from pathlib import Path
 from typing import Any, cast
 
@@ -301,12 +302,15 @@ async def test_build_returns_preview_part_and_uploads_deck(monkeypatch, preview_
     # Another call is allowed: it rebuilds the whole deck.
     assert "do not call again" not in text
     assert "send only `changes` numbered on the file's slides (1 to 2" in text
-    # Keyed by the deck's name: a model that splits one deck across calls, or
-    # retries one, lands on the same key and the reader sees one presentation.
+    # A later edit to this deck must leave this delivery downloadable.
     paths = [w["path"] for w in workspace.writes]
+    directory = (
+        "outputs/sess-9/office-versions/"
+        + sha256(workspace.writes[0]["content"]).hexdigest()
+    )
     assert paths == [
-        "outputs/sess-9/Kick off 2026.pptx",
-        "outputs/sess-9/Kick off 2026.pdf",
+        f"{directory}/Kick off 2026.pptx",
+        f"{directory}/Kick off 2026.pdf",
     ]
     deck = Presentation(io.BytesIO(workspace.writes[0]["content"]))
     assert [cast(Any, s.shapes.title).text for s in deck.slides] == ["Kick-off", "Plan"]

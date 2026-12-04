@@ -148,17 +148,20 @@ class ConversationErasureService:
         # row-delete failure records ok=false and never aborts the fan-out.
         attachment_store = deps.get_session_attachment_store()
         try:
-            attachments = await attachment_store.list_for_session(session_id)
+            attachments = await attachment_store.list_for_session(
+                session_id, include_released=True
+            )
             for attachment in attachments:
-                await product_service._delete_knowledge_flow_attachment(
-                    deps=deps,
-                    authorization=authorization,
-                    document_uid=attachment.document_uid,
-                    storage_key=attachment.storage_key,
-                    session_id=session_id,
-                    token_provider=self._token_provider,
+                _, pending = await attachment_store.release(
+                    session_id, attachment.attachment_id
                 )
-            await attachment_store.delete_for_session(session_id)
+                if pending is not None:
+                    await product_service.purge_released_attachment(
+                        deps,
+                        pending,
+                        authorization,
+                        self._token_provider,
+                    )
             receipt.stores.append(
                 StoreErasureResult(
                     store=STORE_ATTACHMENTS,

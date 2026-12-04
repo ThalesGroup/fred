@@ -68,6 +68,7 @@ from .preparation import PreparationContext, PreparationResult
 
 if TYPE_CHECKING:
     from langchain_core.tools import BaseTool
+    from sqlalchemy.ext.asyncio import AsyncConnection
 
 ConfigT = TypeVar("ConfigT", bound=BaseModel)
 StoredT = TypeVar("StoredT", bound=BaseModel)
@@ -121,6 +122,20 @@ class AgentCapability(ABC, Generic[ConfigT, StoredT, TurnOptionsT]):
     StoredConfigModel: ClassVar[type[BaseModel]]
     TurnOptionsModel: ClassVar[type[BaseModel]] = EmptyModel
     TeamSettingsModel: ClassVar[type[BaseModel]] = EmptyModel
+    # Owned manifest tables that hold the active editable state for a session.
+    conversation_state_tables: ClassVar[tuple[str, ...]] = ()
+    conversation_cleanup_tables: ClassVar[tuple[str, ...]] = ()
+    conversation_export: ClassVar[tuple[str, str] | None] = None
+
+    async def conversation_state_keys(
+        self, connection: AsyncConnection, session_id: str
+    ) -> Mapping[tuple[str, str], Sequence[str]]:
+        return {}
+
+    async def render_conversation_version(
+        self, state: Mapping[str, Any]
+    ) -> bytes | None:
+        return None
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)

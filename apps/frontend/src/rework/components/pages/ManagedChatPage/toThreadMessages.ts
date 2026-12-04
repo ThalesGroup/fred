@@ -28,6 +28,7 @@ import type { RuntimeAwaitingHumanEvent } from "@hooks/useChatSse";
 import type { RawUiPart } from "@rework/types/parts";
 import type { ThreadMessage } from "@rework/types/thread";
 import type { TokenUsage } from "@rework/types/conversation";
+import type { SessionAttachment } from "@rework/types/attachments";
 import {
   canonicalPart,
   humanizeToolName,
@@ -267,13 +268,17 @@ export function toThreadMessages(
   messages: ChatMessage[],
   isStreaming: boolean,
   forkFinalRank?: number | null,
+  forkAttachments: readonly SessionAttachment[] = [],
 ): ThreadMessage[] {
   const inheritedLocalDocuments = new Set<string>();
+  const attachedIds = new Set(forkAttachments.map((file) => file.attachmentId));
+  const attachedDocuments = new Set(forkAttachments.map((file) => file.documentUid));
   if (forkFinalRank != null) {
     for (const message of messages) {
       if (message.rank > forkFinalRank) continue;
       for (const source of message.metadata?.sources ?? []) {
-        if (source.file_path === "fast_ingest") inheritedLocalDocuments.add(source.uid);
+        if (source.file_path === "fast_ingest" && !attachedDocuments.has(source.uid))
+          inheritedLocalDocuments.add(source.uid);
       }
     }
   }
@@ -372,7 +377,9 @@ export function toThreadMessages(
           const load = skillLoadOf(message);
           return load?.origin === "user" && !load.child && load.builtin ? [load.name] : [];
         }),
-        attachments: turnAttachmentsOf(userMsg.metadata?.extras?.attachments),
+        attachments: turnAttachmentsOf(userMsg.metadata?.extras?.attachments)?.filter(
+          (file) => forkFinalRank == null || userMsg.rank > forkFinalRank || attachedIds.has(file.attachment_id),
+        ),
       });
     }
 
