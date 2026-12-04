@@ -1,6 +1,6 @@
 # Conversation Fork RFC
 
-**Status:** Proposed - context-only scope agreed, Runtime copy implemented
+**Status:** Context-only path implemented. File inheritance scope agreed, implementation pending.
 **Tracking:** [#3769](https://github.com/ThalesGroup/fred/issues/3769), part of [#2833](https://github.com/ThalesGroup/fred/issues/2833)
 **Date:** 2026-12-02
 
@@ -12,20 +12,38 @@ messages through the selected reply and resumes from that reply's exact
 committed Runtime checkpoint. It carries the applicable composer settings.
 External side effects already performed by the source remain in place.
 
-Session-local resources stay with the source: attachments and their indexed
-or tabular data, Deep files and scratchpad, writable documents, and Office
-or other generated files. The copied history omits their attachment entries,
-preview cards, and file actions, without an empty or disabled placeholder.
-Message text and excerpts already in the transcript or model context are
-preserved. The target starts with empty session-local stores. If a later
-request requires an omitted file, the agent should ask the user to attach or
-recreate it in the branch.
+The branch inherits sent attachments and published Office exports from the
+copied history that are still available in the source when the user forks.
+Each inherited attachment offers the same access the source had, including
+search or tabular queries when supported. Deep workspace files and scratchpad
+stay with the source. Copied messages show file cards and actions for
+available versions and retain their original text and excerpts.
 
 Team resources and prompt-library items remain live under current access
 rules. Keep applicable settings and use the recommended model with a notice
 if the historical choice is unavailable. A context-prompt selection can be
 restored from the selected reply if its IDs are available and still authorized.
 The current source selection is not evidence of the selection at an old reply.
+
+## Attachment and Office preparation
+
+Use the existing `session_attachments` rows as per-conversation references to
+the same ingested document and its available content. Knowledge Flow checks
+attachment access for the current conversation and reuses the existing
+search index and tabular data. When a user removes an attachment or erases a
+conversation, release that conversation's reference. Physical cleanup starts
+after the last reference is released. Serialize reference creation and last
+release for the same document, and track cleanup durably until it succeeds.
+
+Associate delivered Office files and their previews with immutable versions
+in the transcript. Give the branch its own download links to those versions.
+For capabilities with chat editing, restore the active document at the
+checkpoint into independent branch state. Preserve the Word template and
+edit batches, the PowerPoint Builder deck plan, or the Excel workbook
+definition as applicable. Earlier exports remain downloadable. An older
+reply with a verifiable export but missing editing state still forks with
+that download. Establish the exact version before showing historical file
+actions. The same rules apply when branching from a branch.
 
 ## Eligibility and rollout
 
@@ -53,10 +71,13 @@ startup.
    a parent-session reference, and a durable preparing state. The chat opens
    the target, shows preparation, and blocks sending until ready.
 3. Prepare the Runtime history and checkpoint in a bounded transaction.
-   Copy only delivered rows through the requested anchor. A later source
-   turn and queued user messages do not join the branch. Project the copied
-   history so inherited controls for absent resources are omitted.
-4. Commit the target as ready only when it can resume independently.
+   Copy delivered rows through the requested anchor. Use that prefix to
+   determine which attachment references and Office versions are eligible.
+4. Prepare the branch attachment references, Office downloads and independent
+   editing state through the existing Temporal workflow. Reuse completed
+   work on retry. Show only file actions resolved in the branch.
+5. Commit the target as ready when its history and inherited resources are
+   usable.
    Transient failures can be retried on the same target. Terminal failures
    remain visible. Refreshing or reopening a preparing target recovers its
    current status. If the source is being erased before Runtime copying
@@ -72,7 +93,7 @@ provenance label links to the source if accessible, shows a grey
 non-clickable deleted label after deletion, and shows an unavailable label
 if access is lost. No per-message link or branch tree is required.
 
-## Implemented Runtime foundation
+## Implemented context-only baseline
 
 The nullable checkpoint link and composer snapshot share the final history
 row's commit and erasure lifecycle. The snapshot keeps the effective model,
@@ -103,8 +124,7 @@ verified rollback on size and checkpoint limits, lock contention, a
 The [checkpoint tests](../../../libs/fred-runtime/tests/test_conversation_fork_checkpoint_probe.py)
 cover isolated ReAct, Graph, and native Deep continuation. They verify
 continuation after source erasure, exclusion of later work, and two
-independent database pools. This is Runtime evidence. The public flow
-and multi-pod readiness are still unverified.
+independent database pools.
 
 The Control Plane publishes eligible exchange IDs and stores reservations
 and readiness in shared session metadata. The existing Control Plane worker
@@ -118,8 +138,21 @@ against the current configuration and referenced corpus. Inherited replies
 mask session-local resource controls and citations. Fork document tools read
 attachments only from the branch session.
 
-Deployment verification covers managed HITL resumes, mixed-version rollouts,
-and retries and source deletion during preparation across Kubernetes replicas.
+A two-node k3d test with two Control Plane API and worker replicas verified
+the spinner across reload, completion after worker restart, recursive
+forking, and continuation after source erasure for the context-only path.
 
-Use one scoped migration per PR. No new resource-version store or
-independent file-copy workflow is needed for this scope.
+## Verification for file inheritance
+
+- Fork with a sent attachment, a later upload and a removed attachment.
+  Verify the retained file works in the branch and stays accessible after
+  source erasure. Close the last reference and verify physical cleanup.
+- Fork an Office document at an older version and ask the chat to edit it.
+  Verify that the branch starts from the selected version and that the
+  source and branch can receive independent edits. Check historical
+  downloads, legacy exports with missing edit state, and recursive forks.
+- Exercise worker restart, retries, and concurrent fork and deletion across
+  Kubernetes replicas. Cover large files, managed HITL resumes, and
+  mixed-version rollouts.
+
+Use one scoped migration per PR.
