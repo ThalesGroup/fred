@@ -159,6 +159,17 @@ def test_double_registration_trips_boot_invariant() -> None:
         registry.register(DocumentSimilarityCapability())
 
 
+def test_catalogue_fields_share_the_runtime_defaults() -> None:
+    config = DocumentSimilarityCapability.ConfigModel().model_dump()
+    fields = {
+        field.key: field.default
+        for field in DocumentSimilarityCapability.manifest.config_fields
+    }
+
+    assert fields["default_top_k"] == config["default_top_k"] == 10
+    assert fields["rerank"] == config["rerank"] is True
+
+
 def test_tool_schema_exposes_only_llm_arguments() -> None:
     """The hard split (RFC §3.5): config and identity reach the tool through the
     closure, never the schema the model sees."""
