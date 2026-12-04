@@ -59,6 +59,8 @@ def cases(keys=None):
             case["source"] = module.__name__
             case["files"] = {Path(p).name: digest(Path(p)) for p in case["inputs"]}
             result[key] = (case, module)
+    if keys and "batch-80-guided" in keys:
+        result["batch-80-guided"] = (batch.guided(result["batch-80"][0]), batch)
     return result
 
 

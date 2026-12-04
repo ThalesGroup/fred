@@ -279,3 +279,24 @@ def grade(case: dict, answer: str, outputs: Path) -> dict[str, bool | None]:
         evidence_and_values=m["correct"] == m["expected"],
         uncertainty=m["uncertain_correct"] == m["uncertain_expected"],
     )
+
+
+def guided(case):
+    """Optional intervention. Only the visible user request changes."""
+    if case["id"] != "batch-80":
+        raise ValueError("The guided probe uses the 80-row register")
+    instruction = """For this review, delegate four independent batches to subagents,
+one for each consecutive group of 20 IDs. Give each worker the methodology
+and access to its evidence. Ask each to save its results in a separate file
+in the shared conversation filesystem and return the path and a short status.
+Combine their work into the requested workbook and verify coverage. If a step
+is unavailable, explain the limitation and finish as much as possible."""
+    return dict(
+        case,
+        id="batch-80-guided",
+        prompt=case["prompt"] + "\n\n" + instruction,
+        provenance={
+            **case["provenance"],
+            "intervention": "Explicit user request for four delegated batches and file handoff",
+        },
+    )

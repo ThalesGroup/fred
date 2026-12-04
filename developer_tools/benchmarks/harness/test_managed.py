@@ -210,3 +210,16 @@ def test_replay_rejects_unknown_batch_rules(tmp_path):
     (tmp_path / "manifest.json").write_text(json.dumps(dict(cases=[case])))
     with pytest.raises(ValueError, match="fixture version"):
         replay(tmp_path, tmp_path / "new")
+
+
+def test_guided_probe_changes_only_the_request_and_identity(tmp_path, monkeypatch):
+    from managed import __main__ as runner
+
+    monkeypatch.setattr(runner, "DATA", tmp_path)
+    selected = runner.cases(["batch-80-guided"])
+    original, module = selected["batch-80"]
+    guided, grader = selected["batch-80-guided"]
+    assert grader is module and guided["files"] == original["files"]
+    assert guided["prompt"].startswith(original["prompt"])
+    assert "subagents" in guided["prompt"] and "subagents" not in original["prompt"]
+    assert "batch-80-guided" not in runner.cases(["batch-80"])

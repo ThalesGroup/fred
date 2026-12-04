@@ -44,3 +44,13 @@ UNKNOWN or CONFLICT rows where a blank is expected. Treat partial counts as
 provisional until the workbook is recalculated and checked. The local reader
 also defers workbooks over 16 MiB uncompressed or review sheets over 5,001
 rows (including headers) or 50 columns to manual review.
+
+## Optional delegation probe
+
+Run `python -m managed run --team "$TEAM" --agent deep --case batch-80-guided runs/guided`.
+Add `--model sol` on the Sol deployment. This case is excluded from the default
+matrix. It appends a visible user request for four groups of 20, separate worker
+files and a final combined workbook. The input, methodology, grading, packs
+and system prompt stay unchanged. Compare its coverage with batch-80. Inspect
+task results, file access and handoff failures before inferring that workers
+helped. A correct workbook alone cannot establish that delegation worked.
