@@ -75,9 +75,7 @@ class ConversationForkUnavailable(ValueError):
 class RuntimeForkReceipt(BaseModel):
     final_rank: int
     composer_settings: dict[str, JsonValue] | None = None
-    attachment_ids: list[str] = Field(
-        default_factory=list, exclude_if=lambda items: not items
-    )
+    attachment_ids: list[str] = Field(default_factory=list)
 
 
 async def list_runtime_fork_anchors(
