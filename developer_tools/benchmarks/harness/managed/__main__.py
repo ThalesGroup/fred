@@ -24,6 +24,7 @@ from .access import (
 )
 from .download import digest
 from .session import FredSession
+from .template import selection
 
 PROFILES = {"small": "chat.mistral.small", "sol": "chat.openai.gpt-6.2-sol"}
 DATA = Path("runs/data")
@@ -146,6 +147,9 @@ def run(args, client, session, selected):
                 "Library team or input hashes differ. Index the selected corpus again."
             )
         libraries = library["ids"]
+    templates = selection(client)
+    if templates.get("candidate"):
+        raise ValueError("Wait for the platform Word template preparation to settle")
     instances = {(x["agent"], x["pack"]): None for x in matrix}
     for key in instances:
         instances[key] = enroll(client, args.team, *key)
@@ -172,6 +176,7 @@ def run(args, client, session, selected):
             profile=profile,
             libraries=libraries,
             live_documents=live_documents,
+            platform_word_templates=templates.get("active"),
             instances=list(instances.values()),
             matrix=matrix,
             cases=[c for c, _ in selected.values()],

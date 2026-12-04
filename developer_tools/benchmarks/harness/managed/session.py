@@ -178,6 +178,7 @@ def summarize(
     final = None
     pause = None
     error = None
+    failure_category = None
     for event in events:
         kind = event["kind"]
         if kind in {"tool_call", "tool_result"}:
@@ -198,6 +199,7 @@ def summarize(
                 )
         elif kind in {"execution_error", "node_error", "error"}:
             error = kind
+            failure_category = event.get("trace_failure_category") or failure_category
         elif kind in {"awaiting_human", "execution_interrupted"}:
             pause = event
         elif kind == "final":
@@ -223,6 +225,7 @@ def summarize(
         if pause
         else "completed",
         "error_kind": error,
+        "failure_category": failure_category,
         "session_id": session,
         "answer": final.get("content") or "",
         "tools": tools,

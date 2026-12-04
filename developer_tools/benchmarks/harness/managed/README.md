@@ -50,6 +50,23 @@ dedicated identity without unrelated shared data. Keep the team unchanged
 during a campaign. If ingestion fails partway, inspect the new library before
 retrying. No automatic cleanup deletes data.
 
+## Shared Word template
+
+For a company-style default, use the included
+[General business document](General%20business%20document.docx). Northbridge
+is fictional. The template has editable headings and body placeholders,
+a header and automatic page numbering. It contains no case-specific hints.
+
+Run `python -m managed.template` to inspect the local platform selection.
+On an isolated development deployment with an empty slot, a platform manager
+can run `python -m managed.template --install-platform-default`. This changes
+the shared default for **all** local Word-enabled agents without their own
+library. The helper refuses to replace active or pending templates. The same
+operation is available in Admin under the Word template capability. Run the
+inspection command again and wait for the active asset hash to match the file.
+Keep the template fixed across runs. Its catalog can affect non-Word prompts.
+The runner records the active selection in the manifest.
+
 ## Matrix
 
 Both instances get the Simple switches Attachments, Team documents, Fill in

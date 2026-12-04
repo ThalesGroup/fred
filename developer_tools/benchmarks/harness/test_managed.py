@@ -100,3 +100,40 @@ def test_compare_keeps_missing_attempts_and_rejects_changed_inputs(tmp_path):
     (other / "results.jsonl").write_text("")
     with pytest.raises(ValueError, match="Different task"):
         compare([tmp_path, other])
+
+
+def test_platform_template_is_explicit_and_never_replaces_an_existing_library():
+    from managed.template import install, SAMPLE
+    from managed.download import digest
+
+    current = {"active": None, "candidate": None}
+
+    def handle(request):
+        if request.method == "GET":
+            return httpx.Response(200, json=current)
+        assert request.method == "PUT"
+        assert digest(SAMPLE).encode() in request.content
+        assert SAMPLE.read_bytes() in request.content
+        current["candidate"] = {"state": "pending"}
+        return httpx.Response(200, json=current)
+
+    with httpx.Client(transport=httpx.MockTransport(handle)) as client:
+        assert install(client)["candidate"]["state"] == "pending"
+        with pytest.raises(ValueError):
+            install(client)
+        current.update(active={"state": "succeeded"}, candidate=None)
+        with pytest.raises(ValueError):
+            install(client)
+
+
+def test_rate_limit_is_visible_separately_from_task_failure():
+    from managed.session import summarize
+
+    result, _ = summarize(
+        iter([dict(kind="execution_error", trace_failure_category="http_429")]),
+        "team",
+        "agent",
+        "session",
+    )
+    assert result["status"] == "execution_error"
+    assert result["failure_category"] == "http_429"
