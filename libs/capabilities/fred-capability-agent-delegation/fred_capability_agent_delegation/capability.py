@@ -5,13 +5,15 @@
 The configuration lists the callable agents. Their names and descriptions are
 read at the start of each turn and only reach the model through the tool's
 schema, so a rename is seen at the next turn and nothing is snapshotted.
+An `autonomous` agent is offered on every turn; an `on_request` one only on a
+turn whose user message mentions it with `@`.
 The runtime port owns admission, the child conversation, limits and depth: a
 delegated callee never receives the port, so it never gets this tool.
 """
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
@@ -59,8 +61,7 @@ class CallableAgent(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     agent_instance_id: str
-    # Stored now; only `autonomous` agents are offered to the model until the
-    # composer can mention an agent (`on_request`).
+    # `on_request`: offered only on a turn whose message mentions the agent.
     invocation_mode: InvocationMode = "autonomous"
 
     @field_validator("agent_instance_id")
@@ -84,12 +85,34 @@ class AgentDelegationConfig(BaseModel):
             raise ValueError("Each callable agent can be listed only once.")
         return value
 
-    def autonomous_ids(self) -> list[str]:
+    def mentioned_ids(self, mentioned: Iterable[str]) -> list[str]:
+        """The listed agents a message mentions; any other id is ignored."""
+        wanted = _uuids(mentioned)
+        return [
+            agent.agent_instance_id
+            for agent in self.callable_agents
+            if agent.agent_instance_id in wanted
+        ]
+
+    def turn_ids(self, mentioned: Iterable[str]) -> list[str]:
+        """The agents of one turn: the autonomous ones and the mentioned ones."""
+        wanted = set(self.mentioned_ids(mentioned))
         return [
             agent.agent_instance_id
             for agent in self.callable_agents
             if agent.invocation_mode == "autonomous"
+            or agent.agent_instance_id in wanted
         ]
+
+
+def _uuids(values: Iterable[str]) -> set[str]:
+    result: set[str] = set()
+    for value in values:
+        try:
+            result.add(str(UUID(value)))
+        except (ValueError, TypeError, AttributeError):
+            continue
+    return result
 
 
 class DelegateArguments(BaseModel):
@@ -135,14 +158,26 @@ def _describe(profiles: Sequence[CallableAgentProfile]) -> str:
     return "\n".join(lines)
 
 
-def _instruction(profiles: Sequence[CallableAgentProfile]) -> str:
+def _instruction(
+    profiles: Sequence[CallableAgentProfile], mentioned: Sequence[str] = ()
+) -> str:
     """Name the callable agents in the system prompt, where models look first."""
     names = ", ".join(profile.name for profile in profiles)
-    return (
+    text = (
         f"Other agents of your space you can ask with the {TOOL_NAME} tool: {names}. "
         "When the user names one of them, asks what it thinks, or asks something "
         "about it, call that agent rather than searching for its name."
     )
+    asked = [
+        profile.name for profile in profiles if profile.agent_instance_id in mentioned
+    ]
+    if asked:
+        text += (
+            " In this message the user explicitly asked to consult "
+            f"{', '.join(asked)}: call {'that agent' if len(asked) == 1 else 'each of them'} "
+            f"with the {TOOL_NAME} tool before answering."
+        )
+    return text
 
 
 def _tool_result(result: DelegationResult) -> tuple[str, ToolInvocationResult]:
@@ -158,10 +193,16 @@ def _tool_result(result: DelegationResult) -> tuple[str, ToolInvocationResult]:
 class CallableAgentsMiddleware(AgentMiddleware):
     """Describe the callable agents in the tool schema, read once per turn."""
 
-    def __init__(self, port: AgentDelegationPort, agent_ids: Sequence[str]) -> None:
+    def __init__(
+        self,
+        port: AgentDelegationPort,
+        agent_ids: Sequence[str],
+        mentioned_ids: Sequence[str] = (),
+    ) -> None:
         super().__init__()
         self._port = port
         self._agent_ids = tuple(agent_ids)
+        self._mentioned_ids = tuple(mentioned_ids)
         self._tool: BaseTool | None = None
         self._instruction: str | None = None
         self._resolved = False
@@ -191,7 +232,7 @@ class CallableAgentsMiddleware(AgentMiddleware):
                 self._tool = tool.model_copy(
                     update={"description": _describe(profiles), "args_schema": schema}
                 )
-                self._instruction = _instruction(profiles)
+                self._instruction = _instruction(profiles, self._mentioned_ids)
         return self._tool
 
     async def awrap_model_call(
@@ -264,9 +305,13 @@ class AgentDelegationCapability(
         self, ctx: CapabilityContext[AgentDelegationConfig, EmptyModel]
     ) -> Sequence[BaseTool]:
         port = ctx.services.agent_delegation
-        allowed = set(ctx.config.autonomous_ids())
         # A delegated callee has no port: it never delegates again.
-        if port is None or not allowed:
+        if port is None:
+            return ()
+        # The same per-turn set as the tool's schema: an `on_request` agent the
+        # message does not mention cannot be called even by a guessed id.
+        allowed = set(ctx.config.turn_ids(port.mentioned_agent_ids))
+        if not allowed:
             return ()
 
         async def delegate(
@@ -309,7 +354,12 @@ class AgentDelegationCapability(
         self, ctx: CapabilityContext[AgentDelegationConfig, EmptyModel]
     ) -> Sequence[AgentMiddleware]:
         port = ctx.services.agent_delegation
-        ids = ctx.config.autonomous_ids()
-        if port is None or not ids:
+        if port is None:
             return []
-        return [CallableAgentsMiddleware(port, ids)]
+        mentioned = port.mentioned_agent_ids
+        ids = ctx.config.turn_ids(mentioned)
+        if not ids:
+            return []
+        return [
+            CallableAgentsMiddleware(port, ids, ctx.config.mentioned_ids(mentioned))
+        ]

@@ -32,19 +32,28 @@ from pydantic import BaseModel
 LEGAL, LATER = str(uuid4()), str(uuid4())
 
 
+PROFILES = {
+    LEGAL: CallableAgentProfile(
+        agent_instance_id=LEGAL, name="Legal", description="Checks clauses."
+    ),
+    LATER: CallableAgentProfile(agent_instance_id=LATER, name="Later"),
+}
+
+
 class Port(AgentDelegationPort):
-    def __init__(self, status: str = "done") -> None:
+    def __init__(self, status: str = "done", mentioned: Sequence[str] = ()) -> None:
         self.status = status
+        self.mentioned = tuple(mentioned)
         self.calls: list[tuple[str, DelegationBrief, str]] = []
         self.described: list[Sequence[str]] = []
 
+    @property
+    def mentioned_agent_ids(self) -> tuple[str, ...]:
+        return self.mentioned
+
     async def profiles(self, agent_instance_ids):
         self.described.append(agent_instance_ids)
-        return [
-            CallableAgentProfile(
-                agent_instance_id=LEGAL, name="Legal", description="Checks clauses."
-            )
-        ]
+        return [PROFILES[i] for i in agent_instance_ids if i in PROFILES]
 
     async def delegate(self, *, agent_instance_id, brief, call_id):
         self.calls.append((agent_instance_id, brief, call_id))
@@ -68,10 +77,17 @@ def config() -> AgentDelegationConfig:
     )
 
 
-def context(port: AgentDelegationPort | None) -> CapabilityContext:
+ON_REQUEST_ONLY = AgentDelegationConfig.model_validate(
+    {"callable_agents": [{"agent_instance_id": LATER, "invocation_mode": "on_request"}]}
+)
+
+
+def context(
+    port: AgentDelegationPort | None, stored: AgentDelegationConfig | None = None
+) -> CapabilityContext:
     return CapabilityContext(
         identity=CapabilityIdentity(user_id="alice"),
-        config=config(),
+        config=stored or config(),
         turn_options=EmptyModel(),
         services=RuntimeServices(agent_delegation=port),
     )
@@ -204,3 +220,87 @@ async def test_configuration_rejects_self_and_duplicate_agents():
         AgentDelegationConfig.model_validate(
             {"callable_agents": [{"agent_instance_id": LEGAL}] * 2}
         )
+
+
+async def described_request(
+    port: Port, stored: AgentDelegationConfig | None = None
+) -> ModelRequest:
+    """The model request one turn produces through the capability's own hooks."""
+    capability = AgentDelegationCapability()
+    tools = capability.tools(context(port, stored))
+    (middleware,) = capability.middleware(context(port, stored))
+    seen: list[ModelRequest] = []
+
+    async def handler(request):
+        seen.append(request)
+        return cast(Any, None)
+
+    await middleware.awrap_model_call(
+        ModelRequest(model=cast(Any, None), messages=[], tools=list(tools)), handler
+    )
+    return seen[0]
+
+
+def enum_of(request: ModelRequest) -> list[str]:
+    tool = cast(BaseTool, request.tools[0])
+    schema = cast(type[BaseModel], tool.tool_call_schema).model_json_schema()
+    return schema["properties"]["agent"]["enum"]
+
+
+@pytest.mark.asyncio
+async def test_an_on_request_agent_joins_the_turn_only_when_mentioned():
+    request = await described_request(Port())
+    assert enum_of(request) == [LEGAL]
+    assert "Later" not in (request.system_prompt or "")
+    assert "explicitly asked" not in (request.system_prompt or "")
+
+    request = await described_request(Port(mentioned=[LATER]))
+    assert enum_of(request) == [LEGAL, LATER]
+    assert request.system_prompt is not None
+    assert "can ask with the delegate tool: Legal, Later." in request.system_prompt
+    assert (
+        "the user explicitly asked to consult Later: call that agent"
+        in request.system_prompt
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_mentioned_on_request_agent_can_be_called_that_turn():
+    port = Port(mentioned=[LATER])
+    tool = AgentDelegationCapability().tools(context(port))[0]
+    message = await tool.ainvoke(call(LATER))
+    assert json.loads(message.content)["status"] == "done"
+    assert port.calls[0][0] == LATER
+
+
+@pytest.mark.asyncio
+async def test_a_mentioned_autonomous_agent_is_marked_as_requested():
+    request = await described_request(Port(mentioned=[LEGAL]))
+    assert enum_of(request) == [LEGAL]
+    assert "explicitly asked to consult Legal" in (request.system_prompt or "")
+
+
+def test_only_on_request_agents_and_no_mention_hide_the_tool():
+    capability = AgentDelegationCapability()
+    assert capability.tools(context(Port(), ON_REQUEST_ONLY)) == ()
+    assert capability.middleware(context(Port(), ON_REQUEST_ONLY)) == []
+
+
+@pytest.mark.asyncio
+async def test_only_on_request_agents_and_a_mention_offer_the_tool():
+    request = await described_request(Port(mentioned=[LATER]), ON_REQUEST_ONLY)
+    assert enum_of(request) == [LATER]
+
+
+@pytest.mark.asyncio
+async def test_mentions_outside_the_allowlist_are_ignored():
+    foreign = str(uuid4())
+    port = Port(mentioned=[foreign, "not-an-id"])
+    request = await described_request(port)
+    assert enum_of(request) == [LEGAL]
+    assert "explicitly asked" not in (request.system_prompt or "")
+    tool = AgentDelegationCapability().tools(context(port))[0]
+    for agent in (foreign, LATER):
+        message = await tool.ainvoke(call(agent))
+        assert json.loads(message.content)["reason"] == "agent_not_callable"
+    assert port.calls == []
