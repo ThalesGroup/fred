@@ -75,10 +75,17 @@ behavior. If a mechanism is introduced and removed within the same PR, remove
 tests that only cover that intermediate step. This also applies when the PR
 will be squash-merged.
 
-A user-facing feature, page or capability ships with its guided tour, or an
-update of the existing one: see the Guided tutorial entry of
-`docs/swift/ux/COMPONENT-UX.md`. `tours.test.ts` fails on a missing text or
-an anchor the UI no longer places.
+## Guided tutorials
+
+Add or extend a guided tour in the same PR as a new user-facing feature, page
+or capability. For every user-facing change, check which existing tours it
+affects, including tours that pass through shared screens or navigation.
+Update or remove outdated steps in the same PR. Keep navigation, availability
+conditions, `data-tour` anchors, and French and English text aligned with the UI.
+
+Before merging, replay the affected tours in the UI and run `tours.test.ts` to
+check translations and anchor references. See the [Guided tutorial
+instructions](docs/swift/ux/COMPONENT-UX.md#guided-tutorial-featuresonboarding---functional).
 
 ## Author review before readiness
 
