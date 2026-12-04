@@ -72,11 +72,11 @@ resumes at the first unfinished tour. Completing it offers **Discover**, and
 skipping it ends the automatic welcome. Existing accounts get a one-time guide
 after page load that highlights their profile, then **Discover**. The second
 click opens the guide on the **Discover** tab. The guide has no step counter
-and leaves tour progress unchanged. A newly published tour opens **Discover** once per account at the
-next page load if the tour is available to the user, taking precedence over the
-menu guide. The dialog lists every available Discover tour and keeps the checks
-on completed tours. The profile menu's **Discover** entry always opens the guide
-with both tabs.
+and leaves tour progress unchanged. Tours already available when this guide is
+offered appear in its catalogue. A tour that becomes available later opens
+**Discover** once per account at the next page load. The dialog lists every
+available Discover tour and keeps the checks on completed tours. The profile
+menu's **Discover** entry always opens the guide with both tabs.
 A manually selected tour waits for its page
 and tells the user where to go. The dimmed page ignores clicks. Progress is
 `users_preferences.completed_tours` (id -> version).

@@ -303,9 +303,11 @@ class UserPreferencesStore:
                 ]
             if row.onboarding_state == "starter":
                 return "starter"
+            if hint_due:
+                return "tutorial-menu"
             if any(tour_id not in row.completed_tours for tour_id in additions):
                 return "discover"
-            return "tutorial-menu" if hint_due else "none"
+            return "none"
 
     async def complete_onboarding(
         self,
