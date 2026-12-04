@@ -43,10 +43,11 @@
   gap: var(--spacing-2xs);
 }
 
-/* Checkbox and name on one line; the connectors line aligns under the name. */
+/* Checkbox, name and invocation mode on one line; the connectors line aligns
+   under the name. */
 .row {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-columns: auto minmax(0, 1fr) auto;
   column-gap: var(--spacing-xs);
   align-items: center;
 }
@@ -61,7 +62,7 @@
 }
 
 .connectors {
-  grid-column: 2;
+  grid-column: 2 / -1;
   color: var(--on-surface-retreat);
   font: var(--font-body-small);
 }

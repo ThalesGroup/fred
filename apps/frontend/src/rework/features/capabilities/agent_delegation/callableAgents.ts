@@ -57,6 +57,15 @@ export function toggleCallableAgent(current: readonly CallableAgent[], agentId: 
     : [...current, { agent_instance_id: agentId, invocation_mode: "autonomous" }];
 }
 
+/** Changes how one stored agent is asked, leaving the others untouched. */
+export function setInvocationMode(
+  current: readonly CallableAgent[],
+  agentId: string,
+  mode: InvocationMode,
+): CallableAgent[] {
+  return current.map((agent) => (agent.agent_instance_id === agentId ? { ...agent, invocation_mode: mode } : agent));
+}
+
 /** The connectors an agent reaches, by their catalog names. */
 export function connectorNames(instance: ManagedAgentInstanceSummary | undefined): string[] {
   return Object.values(instance?.selected_capability_names ?? {}).filter(Boolean);

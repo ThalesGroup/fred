@@ -916,6 +916,11 @@
       "noCandidates": "Aucun autre agent actif de cet espace ne peut encore être sollicité.",
       "loading": "Chargement des agents…",
       "loadFailed": "Les agents de cet espace n'ont pas pu être chargés.",
+      "mode": {
+        "label": "Comment {{name}} est sollicité",
+        "autonomous": "Autonome",
+        "on_request": "Sur demande"
+      },
       "unavailableAgent": "Agent plus disponible"
     }
   },
@@ -935,6 +940,11 @@
       "previewLoading": "Chargement du prompt…",
       "previewEmpty": "Ce prompt est vide.",
       "previewError": "Ce prompt ne peut pas être affiché. Il a peut-être été supprimé, ou vous n'y avez plus accès."
+    },
+    "mentions": {
+      "ariaLabel": "Agents que vous pouvez mentionner",
+      "section": "Agents",
+      "badge": "Mentionne {{name}}"
     },
     "commandMenu": {
       "ariaLabel": "Commandes disponibles",

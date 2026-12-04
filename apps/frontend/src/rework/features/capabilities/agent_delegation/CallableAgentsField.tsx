@@ -14,11 +14,12 @@
 
 // Picks the agents of the space this agent may ask (#3799). Under each pick, the
 // connectors it reaches: asking it gives the caller indirect use of them.
-// Every pick is stored as autonomous; asking on request comes with mentions.
+// Each pick is asked autonomously, or only when the user mentions it with `@`.
 
 import { useId, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import Checkbox from "@shared/atoms/Checkbox/Checkbox";
+import ButtonGroup from "@shared/atoms/ButtonGroup/ButtonGroup";
 import { useListAgentInstancesQuery } from "../../../../slices/controlPlane/controlPlaneApiEnhancements";
 import type { CapabilityConfigWidgetProps } from "../types";
 import {
@@ -26,11 +27,14 @@ import {
   callableAgentCandidates,
   connectorNames,
   readCallableAgents,
+  setInvocationMode,
   toggleCallableAgent,
+  type InvocationMode,
 } from "./callableAgents";
 import styles from "./CallableAgentsField.module.css";
 
 const FIELD_KEY = "callable_agents";
+const MODES: readonly InvocationMode[] = ["autonomous", "on_request"];
 
 export function CallableAgentsField({
   runtimeId,
@@ -80,6 +84,7 @@ export function CallableAgentsField({
         <div className={styles.list}>
           {rows.map(({ id, name, instance }) => {
             const checked = selectedIds.has(id);
+            const mode = selected.find((agent) => agent.agent_instance_id === id)?.invocation_mode;
             const connectors = connectorNames(instance);
             const inputId = `${idPrefix}-${id}`;
             return (
@@ -93,6 +98,23 @@ export function CallableAgentsField({
                 <label htmlFor={inputId} className={styles.name}>
                   {name}
                 </label>
+                {mode && (
+                  <ButtonGroup
+                    size="2xs"
+                    color="on-surface"
+                    variant="radio"
+                    aria-label={t("capability.agent_delegation.mode.label", { name })}
+                    surface="surface-container-high"
+                    selectedIndex={MODES.indexOf(mode)}
+                    onSelectedIndexChange={(index) =>
+                      onConfigChange(FIELD_KEY, setInvocationMode(selected, id, MODES[index]))
+                    }
+                    items={MODES.map((value) => ({
+                      label: t(`capability.agent_delegation.mode.${value}`),
+                      disabled,
+                    }))}
+                  />
+                )}
                 {checked && instance && (
                   <span className={styles.connectors}>
                     {connectors.length > 0
