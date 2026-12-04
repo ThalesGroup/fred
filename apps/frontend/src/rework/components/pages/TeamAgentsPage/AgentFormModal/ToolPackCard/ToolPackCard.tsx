@@ -20,6 +20,7 @@ import { useTranslation } from "react-i18next";
 import { includedCapabilityStatus, type IncludedCapabilityStatus } from "../toolPackLogic.ts";
 import { BETA_CAPABILITY_IDS, type ToolPack } from "../toolPacks.ts";
 import { BetaBadge } from "@shared/atoms/BetaBadge/BetaBadge";
+import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
 import styles from "./ToolPackCard.module.css";
 
 interface ToolPackCardProps {
@@ -113,7 +114,15 @@ export function ToolPackCard({
   const missingLabel = t("rework.teams.formAgent.capabilities.included.missing");
 
   return (
-    <li className={styles.card} data-checked={checked}>
+    <li
+      className={styles.card}
+      data-checked={checked}
+      data-tour={`${TOUR_ANCHORS.agentCapabilityPack}:${pack.id}`}
+      data-tour-details={pack.includes
+        .filter(({ capabilityId }) => availableIds.has(capabilityId))
+        .map(({ capabilityId }) => capabilityId)
+        .join(" ")}
+    >
       {/* Two click zones with their own hover: the card body is the pack's
           switch, the end segment expands the included capabilities. */}
       <div className={styles.header}>

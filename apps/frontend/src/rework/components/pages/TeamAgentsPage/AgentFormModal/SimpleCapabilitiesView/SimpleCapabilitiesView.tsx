@@ -14,6 +14,7 @@
 
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
 import type { CapabilityCatalogEntry } from "../../../../../../slices/controlPlane/controlPlaneOpenApi.ts";
 import { CapabilityCard } from "../CapabilityCard/CapabilityCard.tsx";
 import { ToolPackCard } from "../ToolPackCard/ToolPackCard.tsx";
@@ -66,6 +67,18 @@ export function SimpleCapabilitiesView({
 }: SimpleCapabilitiesViewProps) {
   const { t } = useTranslation();
   const activeIds = new Set(selection.selectedCapabilityIds);
+  const renderPack = (pack: ToolPack) => (
+    <ToolPackCard
+      key={pack.id}
+      pack={pack}
+      checked={derivePackChecked(pack, selection, availableIds)}
+      disabled={disabled}
+      availableIds={availableIds}
+      activeIds={activeIds}
+      onToggle={(nextOn) => onSelectionChange(applyPackToggle(pack, nextOn, selection, availableIds))}
+      options={renderPackOptions?.(pack)}
+    />
+  );
 
   return (
     <div className={styles.view}>
@@ -77,24 +90,23 @@ export function SimpleCapabilitiesView({
         // unexplained: the form's suspension banner names it.
         const visiblePacks = section.packs.filter((pack) => isPackSelectable(pack, availableIds));
         if (visiblePacks.length === 0) return null;
+        const documentPacks = visiblePacks.filter((pack) => pack.documentSource);
+        const otherPacks = visiblePacks.filter((pack) => !pack.documentSource);
 
         return (
           <section key={section.id} className={styles.section}>
             <h3 className={styles.sectionHeader}>{t(section.titleKey)}</h3>
-            <ul className={styles.packList}>
-              {visiblePacks.map((pack) => (
-                <ToolPackCard
-                  key={pack.id}
-                  pack={pack}
-                  checked={derivePackChecked(pack, selection, availableIds)}
-                  disabled={disabled}
-                  availableIds={availableIds}
-                  activeIds={activeIds}
-                  onToggle={(nextOn) => onSelectionChange(applyPackToggle(pack, nextOn, selection, availableIds))}
-                  options={renderPackOptions?.(pack)}
-                />
-              ))}
-            </ul>
+            <div className={styles.packGroups}>
+              {documentPacks.length > 0 && (
+                <ul
+                  className={`${styles.packList} ${styles.documentPacks}`}
+                  data-tour={TOUR_ANCHORS.agentDocumentPacks}
+                >
+                  {documentPacks.map(renderPack)}
+                </ul>
+              )}
+              {otherPacks.length > 0 && <ul className={styles.packList}>{otherPacks.map(renderPack)}</ul>}
+            </div>
           </section>
         );
       })}

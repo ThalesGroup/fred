@@ -70,6 +70,7 @@ export interface SelectProps<T> {
   emptyMessage?: string;
   /** Adds a filter field at the top of the menu, for long lists. */
   search?: { placeholder: string; noMatchMessage: string };
+  menuTourAnchor?: string;
 }
 
 /** Case- and accent-insensitive, so "eleve" finds "Élève". */
@@ -92,6 +93,7 @@ export default function Select<T>({
   size,
   emptyMessage,
   search,
+  menuTourAnchor,
 }: SelectProps<T>) {
   const [isOpen, setIsOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -350,6 +352,7 @@ export default function Select<T>({
             role="presentation"
             style={popoverStyle}
             data-searchable={search ? "true" : undefined}
+            data-tour={menuTourAnchor}
           >
             {search && (
               <div className={styles["menu-search"]}>

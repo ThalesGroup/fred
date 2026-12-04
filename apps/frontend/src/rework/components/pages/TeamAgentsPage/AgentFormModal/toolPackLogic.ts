@@ -14,6 +14,7 @@
 
 /** Pure selection logic shared by the Simple pack switches. */
 
+import type { AgentTemplateSummary } from "../../../../../slices/controlPlane/controlPlaneOpenApi";
 import {
   CAP_DOCUMENT_ACCESS,
   DOC_ACCESS_ATTACHMENTS,
@@ -80,6 +81,28 @@ export function applyDocumentAccessConfigChange(
 export function isPackSelectable(pack: ToolPack, availableIds: ReadonlySet<string>): boolean {
   if (pack.documentSource) return availableIds.has(CAP_DOCUMENT_ACCESS);
   return pack.enablesCapabilityIds.some((id) => availableIds.has(id));
+}
+
+/** Choose the configurable template that exposes the most pack capabilities. */
+export function findToolPackTemplate(templates: readonly AgentTemplateSummary[]): AgentTemplateSummary | undefined {
+  let best: AgentTemplateSummary | undefined;
+  let bestCount = 0;
+  for (const template of templates) {
+    if (template.status === "unavailable" || template.supports_capabilities === false) continue;
+    const availableIds = new Set(template.available_capabilities?.map(({ id }) => id));
+    const visibleMembers = new Set(
+      TOOL_PACK_SECTIONS.flatMap(({ packs }) =>
+        packs
+          .filter((pack) => isPackSelectable(pack, availableIds))
+          .flatMap((pack) => pack.includes.map(({ capabilityId }) => capabilityId)),
+      ).filter((id) => availableIds.has(id)),
+    );
+    if (visibleMembers.size > bestCount) {
+      best = template;
+      bestCount = visibleMembers.size;
+    }
+  }
+  return best;
 }
 
 /** Read a pack's switch from the current selection, including Advanced edits. */

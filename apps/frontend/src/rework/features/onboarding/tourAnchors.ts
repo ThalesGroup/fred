@@ -80,6 +80,19 @@ export const TOUR_ANCHORS = {
   resourcesExplorer: "resources-explorer",
   resourcesUpload: "resources-upload",
   agentTemplates: "agent-templates",
+  agentCapabilityTemplate: "agent-capability-template",
+  agentCapabilityPack: "agent-capability-pack",
+  agentDocumentPacks: "agent-document-packs",
+  agentAdvancedCapabilities: "agent-advanced-capabilities",
+  agentCapabilityCard: "agent-capability-card",
+  agentCapabilityOpen: "agent-capability-open",
+  agentCapabilityConfig: "agent-capability-config",
+  agentCapabilityDisclosure: "agent-capability-disclosure",
+  agentCapabilityAdvanced: "agent-capability-advanced",
+  agentCapabilityField: "agent-capability-field",
+  agentCapabilityGroup: "agent-capability-group",
+  agentCapabilityOptions: "agent-capability-options",
+  agentAdvancedCapabilityList: "agent-advanced-capability-list",
   agentAssistant: "agent-assistant",
   agentInstructions: "agent-instructions",
   agentCommitments: "agent-commitments",
@@ -90,6 +103,18 @@ export const TOUR_ANCHORS = {
   conversationTraceResults: "conversation-trace-results",
 } as const;
 
-export type TourAnchor = (typeof TOUR_ANCHORS)[keyof typeof TOUR_ANCHORS];
+type StaticTourAnchor = (typeof TOUR_ANCHORS)[keyof typeof TOUR_ANCHORS];
+export type TourAnchor = StaticTourAnchor | `${AgentCapabilityAnchor}:${string}`;
 
-export const tourAnchorSelector = (anchor: TourAnchor): string => `[data-tour="${anchor}"]`;
+type AgentCapabilityAnchor = (typeof TOUR_ANCHORS)[
+  | "agentCapabilityPack"
+  | "agentCapabilityCard"
+  | "agentCapabilityOpen"
+  | "agentCapabilityConfig"
+  | "agentCapabilityDisclosure"
+  | "agentCapabilityAdvanced"
+  | "agentCapabilityGroup"
+  | "agentCapabilityField"];
+
+export const tourAnchorSelector = (anchor: TourAnchor): string =>
+  `[data-tour="${anchor.replace(/["\\\r\n\f]/g, (char) => `\\${char.charCodeAt(0).toString(16)} `)}"]`;

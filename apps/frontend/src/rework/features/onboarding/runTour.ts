@@ -166,6 +166,7 @@ interface StepData {
   /** The step waits for the user to act (click, type, open something). */
   action: boolean;
   suggestions: TourSuggestionsContent["items"];
+  details?: readonly { id: string; label: string; body: string }[];
 }
 
 /**
@@ -387,7 +388,7 @@ export function buildTourSteps(
       return [];
     }
     const base = `rework.onboarding.${step.textFrom ?? tour.id}.${step.key}`;
-    let description = escapeHtml(t(`${base}.body`, values));
+    let description = escapeHtml(t(step.bodyKey ?? `${base}.body`, values));
     if (step.helpPage && helpHref) {
       const href = escapeHtml(helpHref(step.helpPage));
       description += `<a class="fred-tour-help" href="${href}" target="_blank">${escapeHtml(t("rework.onboarding.learnMore"))}</a>`;
@@ -398,6 +399,12 @@ export function buildTourSteps(
       value: t(`${base}.suggest.${field}.value`, values),
     }));
     if (suggestions.length) description += "<div data-tour-suggestions></div>";
+    const details = step.details?.map(({ id, labelKey, bodyKey }) => ({
+      id,
+      label: t(labelKey, values),
+      body: t(bodyKey, values),
+    }));
+    if (details?.length) description += '<dl class="fred-tour-details"></dl>';
     if (step.download) {
       const href = escapeHtml(tutorialAssetHref(step.download));
       description += `<a class="fred-tour-download" href="${href}" download>${escapeHtml(t("rework.onboarding.download"))}</a>`;
@@ -406,7 +413,7 @@ export function buildTourSteps(
       step.clickToContinue || step.typeToContinue || step.continueWhenShown || step.continueWhenGone,
     );
     const popover = {
-      title: escapeHtml(t(`${base}.title`, values)),
+      title: escapeHtml(t(step.titleKey ?? `${base}.title`, values)),
       description,
       side: step.side,
       align: "start" as const,
@@ -421,11 +428,21 @@ export function buildTourSteps(
       // from a waiting step would point at what the opened dialog now covers.
       ...(step.nextClick
         ? {
-            showButtons: ["next" as const, "close" as const],
+            showButtons: step.showPrevious
+              ? ["previous" as const, "next" as const, "close" as const]
+              : ["next" as const, "close" as const],
             ...(step.nextBlockedBy ? { disableButtons: ["next" as const] } : {}),
             doneBtnText: t("rework.onboarding.next"),
             onNextClick: (_element: Element | undefined, _step: DriveStep, { driver: instance }: HookOpts) => {
               if (step.nextBlockedBy && findAnchor(step.nextBlockedBy, document)) return;
+              if (
+                !Array.isArray(step.nextClick) &&
+                step.continueWhenShown &&
+                [step.continueWhenShown].flat().some((anchor) => findAnchor(anchor, document))
+              ) {
+                instance.moveNext();
+                return;
+              }
               const anchors = [step.nextClick].flat();
               const targets = anchors
                 .map((anchor) => findAnchor(anchor, document))
@@ -482,6 +499,7 @@ export function buildTourSteps(
         ...(step.lookOnly ? { disableActiveInteraction: "clicks" as const } : {}),
         // The composer is always on screen: scrolling to it would only shift the chat.
         ...(step.keepFocus ? { focus: "none" as const, scrollIntoView: false } : {}),
+        ...(step.focusAnchor ? { focus: "element" as const } : {}),
         onElementMissing,
         ...(step.waitBesideChat
           ? {
@@ -501,6 +519,7 @@ export function buildTourSteps(
           watched: watchedAnchor,
           allowSend: step.allowSend,
           suggestions,
+          details,
         } satisfies StepData,
       },
     ];
@@ -580,7 +599,25 @@ export function startTour(
     allowedElements: ERROR_TOAST_SELECTOR,
     onPopoverRender: ({ description, wrapper }: PopoverDOM, { index }) => {
       const step = index === undefined ? undefined : steps[index];
-      const items = (step?.data as StepData | undefined)?.suggestions;
+      const data = step?.data as StepData | undefined;
+      const list = description.querySelector("dl.fred-tour-details");
+      if (list && data?.details) {
+        const anchor = instance.getActiveElement();
+        const owners = anchor?.hasAttribute("data-tour-details")
+          ? [anchor]
+          : Array.from(anchor?.querySelectorAll("[data-tour-details]") ?? []);
+        const ids = new Set(owners.flatMap((owner) => owner.getAttribute("data-tour-details")?.split(" ") ?? []));
+        for (const { id, label, body } of data.details) {
+          if (!ids.has(id)) continue;
+          const term = document.createElement("dt");
+          term.textContent = label;
+          const definition = document.createElement("dd");
+          definition.textContent = body;
+          list.append(term, definition);
+        }
+        if (list.childElementCount) description.tabIndex = 0;
+      }
+      const items = data?.suggestions;
       const target = description.querySelector<HTMLElement>("[data-tour-suggestions]");
       onSuggestionsChange?.(
         items?.length && target

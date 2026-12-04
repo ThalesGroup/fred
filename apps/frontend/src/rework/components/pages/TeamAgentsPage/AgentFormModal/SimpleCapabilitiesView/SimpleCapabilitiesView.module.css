@@ -37,13 +37,28 @@
   font: var(--font-title-small);
 }
 
+.packGroups,
 .packList {
   display: flex;
   flex-direction: column;
   gap: var(--spacing-xs);
+}
+
+.packList {
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+.documentPacks:global(.driver-active-element) {
+  outline: 1px solid var(--outline-variant);
+  outline-offset: 3px;
+  border-radius: var(--radius-s);
+}
+
+.documentPacks:global(.driver-active-element) > :global(.driver-allowed-element) {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
 }
 
 .emptyState {

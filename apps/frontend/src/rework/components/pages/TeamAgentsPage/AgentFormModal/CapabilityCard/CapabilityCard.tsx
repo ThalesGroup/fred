@@ -21,10 +21,13 @@ import { configWidgetFor } from "../../../../../features/capabilities/configWidg
 import type { CapabilityCatalogEntry } from "../../../../../../slices/controlPlane/controlPlaneOpenApi.ts";
 import { TuningFieldRenderer } from "../TuningFieldRenderer.tsx";
 import styles from "./CapabilityCard.module.css";
+import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
 import type { StagedAssetFile } from "../../../../../features/capabilities/types.ts";
 
 type CapabilityCardProps = {
   name: string;
+  tourCapabilityId?: string;
+  tourConfigurable?: boolean;
   description?: string;
   /** Shown right after the name, e.g. a Beta badge. */
   badge?: ReactNode;
@@ -47,6 +50,8 @@ type CapabilityCardProps = {
  */
 export function CapabilityCard({
   name,
+  tourCapabilityId,
+  tourConfigurable,
   description,
   checked,
   disabled,
@@ -67,7 +72,11 @@ export function CapabilityCard({
     </div>
   );
   return (
-    <li className={styles.card} data-checked={active}>
+    <li
+      className={styles.card}
+      data-checked={active}
+      data-tour={tourCapabilityId ? `${TOUR_ANCHORS.agentCapabilityCard}:${tourCapabilityId}` : undefined}
+    >
       {included ? (
         <div className={`${styles.header} ${styles.headerStatic}`}>
           {meta}
@@ -78,13 +87,27 @@ export function CapabilityCard({
            wrapping the Switch as a descendant (same pattern as SwitchRow), not
            a plain <div> whose padding sits outside a smaller inner <label>'s
            box and swallows clicks near the card's edges. */
-        <label className={styles.header}>
+        <label
+          className={styles.header}
+          data-tour={
+            tourCapabilityId && tourConfigurable && !checked
+              ? `${TOUR_ANCHORS.agentCapabilityOpen}:${tourCapabilityId}`
+              : undefined
+          }
+        >
           <Switch size="small" checked={checked} onChange={onToggle} disabled={disabled} aria-label={name} />
           {meta}
         </label>
       )}
 
-      {subForm && <div className={styles.subForm}>{subForm}</div>}
+      {subForm && (
+        <div
+          className={styles.subForm}
+          data-tour={tourCapabilityId ? `${TOUR_ANCHORS.agentCapabilityConfig}:${tourCapabilityId}` : undefined}
+        >
+          {subForm}
+        </div>
+      )}
     </li>
   );
 }
@@ -148,56 +171,81 @@ export function CapabilityConfigForm({
 
   const renderedWidgets = new Set<string>();
 
-  const renderGrouped = (fields: typeof visibleFields) =>
-    fields.map((field, index) => {
-      const Widget = configWidgetFor(capability.id, field.ui?.widget);
-      if (Widget) {
-        const widgetId = field.ui?.widget as string;
-        if (renderedWidgets.has(widgetId)) return null;
-        renderedWidgets.add(widgetId);
-        return (
-          <Fragment key={widgetId}>
-            {index > 0 && field.ui?.group !== fields[index - 1].ui?.group && <hr className={styles.sectionDivider} />}
-            <Widget
-              capabilityId={capability.id}
-              runtimeId={capability.runtime_id ?? runtimeId}
-              teamId={teamId}
-              agentInstanceId={agentInstanceId}
-              agentDisplayName={agentDisplayName}
-              disabled={disabled}
-              configValues={configValues}
-              onConfigChange={onConfigChange}
-              assetFiles={assetFiles}
-              onAssetFileChange={onAssetFileChange}
-              onBlockingErrorChange={onBlockingErrorChange}
-            />
-          </Fragment>
-        );
-      }
+  const renderField = (field: (typeof visibleFields)[number]) => {
+    const Widget = configWidgetFor(capability.id, field.ui?.widget);
+    if (Widget) {
+      const widgetId = field.ui?.widget as string;
+      if (renderedWidgets.has(widgetId)) return null;
+      renderedWidgets.add(widgetId);
       return (
-        <Fragment key={field.key}>
-          {index > 0 && field.ui?.group !== fields[index - 1].ui?.group && <hr className={styles.sectionDivider} />}
-          {/* A ui.visible_when field only exists under its gating sibling — a
-              slight indent makes the subordination readable. */}
-          <div className={field.ui?.visible_when ? styles.dependentField : undefined}>
-            <TuningFieldRenderer
-              field={field}
-              value={configValues[field.key]}
-              onChange={onConfigChange}
-              disabled={disabled}
-              teamId={teamId}
-              allValues={effectiveValues}
-              switchSize="small"
-            />
+        <Widget
+          key={widgetId}
+          capabilityId={capability.id}
+          runtimeId={capability.runtime_id ?? runtimeId}
+          teamId={teamId}
+          agentInstanceId={agentInstanceId}
+          agentDisplayName={agentDisplayName}
+          disabled={disabled}
+          configValues={configValues}
+          onConfigChange={onConfigChange}
+          assetFiles={assetFiles}
+          onAssetFileChange={onAssetFileChange}
+          onBlockingErrorChange={onBlockingErrorChange}
+        />
+      );
+    }
+    return (
+      <div
+        key={field.key}
+        className={field.ui?.visible_when ? styles.dependentField : undefined}
+        data-tour={`${TOUR_ANCHORS.agentCapabilityField}:${capability.id}:${field.key}`}
+      >
+        <TuningFieldRenderer
+          field={field}
+          value={configValues[field.key]}
+          onChange={onConfigChange}
+          disabled={disabled}
+          teamId={teamId}
+          allValues={effectiveValues}
+          switchSize="small"
+          selectMenuTourAnchor={TOUR_ANCHORS.agentCapabilityOptions}
+        />
+      </div>
+    );
+  };
+
+  const renderGrouped = (fields: typeof visibleFields) => {
+    const groups: (typeof visibleFields)[] = [];
+    for (const field of fields) {
+      const current = groups[groups.length - 1];
+      if (current && current[0].ui?.group === field.ui?.group) current.push(field);
+      else groups.push([field]);
+    }
+
+    return groups
+      .map((group) => ({ first: group[0], fields: group.map(renderField).filter(Boolean) }))
+      .filter(({ fields }) => fields.length > 0)
+      .map(({ first, fields }, index) => (
+        <Fragment key={first.key}>
+          {index > 0 && <hr className={styles.sectionDivider} />}
+          <div
+            className={styles.fieldGroup}
+            data-tour={
+              first.ui?.group ? `${TOUR_ANCHORS.agentCapabilityGroup}:${capability.id}:${first.ui.group}` : undefined
+            }
+          >
+            {fields}
           </div>
         </Fragment>
-      );
-    });
+      ));
+  };
 
   return (
     <>
       {renderGrouped(mainFields)}
-      {advancedFields.length > 0 && <AdvancedSettingsSection>{renderGrouped(advancedFields)}</AdvancedSettingsSection>}
+      {advancedFields.length > 0 && (
+        <AdvancedSettingsSection capabilityId={capability.id}>{renderGrouped(advancedFields)}</AdvancedSettingsSection>
+      )}
     </>
   );
 }

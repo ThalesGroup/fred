@@ -269,7 +269,12 @@
         },
         "search_policy": {
           "title": "Default search policy",
-          "description": "Search strategy used when the user has not overridden it (enforced as-is when the picker is hidden)."
+          "description": "Search strategy used when the user has not overridden it (enforced as-is when the picker is hidden).",
+          "options": {
+            "strict": "$t(search.strict)",
+            "hybrid": "$t(search.hybrid)",
+            "semantic": "$t(search.semantic)"
+          }
         },
         "show_rag_scope_control": {
           "title": "RAG scope picker in chat",
@@ -277,7 +282,12 @@
         },
         "default_rag_scope": {
           "title": "Default RAG scope",
-          "description": "Scope used when the user has not overridden it."
+          "description": "Scope used when the user has not overridden it.",
+          "options": {
+            "corpus_only": "$t(chatbot.composerSettings.scopeCorpus)",
+            "hybrid": "$t(chatbot.composerSettings.scopeCorpusAndWeb)",
+            "general_only": "$t(chatbot.composerSettings.scopeGeneral)"
+          }
         }
       }
     },
@@ -6670,6 +6680,202 @@
         "submit": {
           "title": "Create your prompt",
           "body": "Click Create to save the prompt. If the button is unavailable or you need to change a field, click Previous to return to the form."
+        }
+      },
+      "capability-packs": {
+        "label": "Explore capability packs",
+        "summary": "Explore the available packs, their sources, and the tools your assistant can use.",
+        "intro": {
+          "title": "Explore capability packs",
+          "body": "Capabilities give an assistant specific tools and data sources. Open an assistant form in your personal space and explore the packs available there. You can follow the guide without saving an assistant or starting a conversation."
+        },
+        "goHome": {
+          "title": "Go to Home",
+          "body": "Open Home to find your personal space."
+        },
+        "openPersonal": {
+          "title": "Open your personal space",
+          "body": "Click Personal space to find your assistants and open the creation form."
+        },
+        "openPage": {
+          "title": "Open {{agentsNicknamePlural}}",
+          "body": "Click {{agentsNicknamePlural}} in the personal space menu."
+        },
+        "template": {
+          "title": "Choose an assistant template",
+          "body": "Open the highlighted template. It exposes the most pack capabilities among the templates available here."
+        },
+        "capabilities": {
+          "title": "Open Capabilities",
+          "body": "Open Capabilities. A pack switch activates its available capabilities together. The arrow shows which ones are available or already active. The guide highlights each available pack in turn."
+        },
+        "packs": {
+          "attachments": {
+            "body": "Attach a file with the + button in chat. When the assistant identifies a text attachment, it starts by reading it directly. The file stays in that conversation."
+          },
+          "team_documents": {
+            "body": "The corpus contains documents uploaded and indexed in Resources. The assistant searches it for passages relevant to your question. You can name a file to narrow the search."
+          },
+          "team_wiki": {
+            "body": "Enable this pack to use the wiki in the same space. Choose its access mode in the pack settings."
+          },
+          "word_document": {
+            "body": "Enable this pack to draft a new text document from a request, notes or sources available to the assistant."
+          },
+          "word_template": {
+            "body": "Reuse a .docx layout from the assistant's library or the platform default. Name the template you want to use in a conversation."
+          },
+          "powerpoint_document": {
+            "body": "Upload a .pptx template with placeholders described in the slide notes."
+          },
+          "presentation_builder": {
+            "body": "Build a new presentation from your own .pptx template or the built-in template."
+          },
+          "spreadsheet": {
+            "body": "Enable this pack to produce a downloadable Excel workbook from data you provide or data the assistant can access."
+          },
+          "web_page": {
+            "body": "Enable this pack to turn information into a standalone web page you can preview and export."
+          }
+        },
+        "documentTools": {
+          "title": "Tools available to the assistant",
+          "body": "Both packs share these tools. The assistant picks which to use based on the request and what is available.",
+          "search": "Knowledge search"
+        },
+        "details": {
+          "document_access": "Finds passages in accessible documents. For example, ask about your refund policy. This is the retrieval step in RAG.",
+          "mcp-knowledge-flow-mcp-tabular": "Queries compatible CSV or Excel files with read-only SQL, for example to calculate sales by region.",
+          "document_summarize": "Summarizes a document around your request, such as the main risks in a report.",
+          "document_verbatim": "Reads the document's text in order and can cover the entire document.",
+          "document_extract": "Collects the information you request, such as deadlines and the people responsible.",
+          "document_similarity": "Similarity search is currently available for corpus documents only.",
+          "team_wiki": "Use Read only to look up team conventions or apply wiki rules. Use Read and propose to draft a wiki change for someone to approve before it is published.",
+          "writable_document": "Ask for meeting minutes from your notes. Review and edit the result in the document panel, then export it to Word or Markdown.",
+          "word_template": "Ask it to fill the standard minutes template with participants and decisions. You get an editable .docx that keeps the template's styles, layout and fixed text.",
+          "ppt_filler": "Ask it to complete the five slides of the monthly report. It fills the predefined text and image slots and returns a .pptx you can preview and download.",
+          "ppt_builder": "Describe the audience and content, such as a quarterly report for leadership. Enable plan validation in the pack settings to approve the first presentation's outline before it is built.",
+          "spreadsheet": "Ask for a monthly budget with a summary sheet and totals. The assistant can create typed columns, filters and formulas, and revise the last workbook it generated.",
+          "html_artifact": "Ask for a one-page dashboard of key indicators. The assistant creates a static HTML/CSS preview you can export as HTML, PDF or PNG."
+        },
+        "advanced": {
+          "title": "Advanced settings",
+          "body": "Switch to Advanced to configure capabilities individually. Both views change the same configuration. Click Done, then Cancel to close the form."
+        }
+      },
+      "capability-settings": {
+        "label": "Advanced capability settings",
+        "summary": "Explore sources, document search, and the other capability settings available in your space.",
+        "intro": {
+          "title": "Explore advanced settings",
+          "body": "Open a draft in your personal space and try the settings for the capabilities you have access to. You can close the form without saving."
+        },
+        "template": {
+          "title": "Choose an assistant template",
+          "body": "The template with the most settings appears first. You can choose a different template to explore its capabilities."
+        },
+        "capabilities": {
+          "title": "Open Capabilities",
+          "body": "The Capabilities tab contains packs and individual settings for your assistant.",
+          "document_label_search": {
+            "body": "The assistant finds files with a given label. Use it to narrow down documents categorized by topic or project."
+          },
+          "web_research": {
+            "body": "The assistant can find public information on the web with the search engine configured on the platform."
+          },
+          "open_writable_document": {
+            "body": "The assistant can reopen an existing Markdown document from the conversation workspace in the editing pane."
+          },
+          "platform_postgres": {
+            "body": "The assistant can inspect tables and run read-only queries against the platform database within its configured access."
+          },
+          "mcp-knowledge-flow-opensearch-ops": {
+            "body": "This connector lets the assistant inspect the configured OpenSearch instance and its indices, and run searches."
+          },
+          "mcp-knowledge-flow-prometheus-ops": {
+            "body": "This connector lets the assistant read metrics from the configured Prometheus instance, for example to see how a measurement changes over time."
+          }
+        },
+        "advanced": {
+          "title": "Switch to Advanced",
+          "body": "Turn on Advanced to configure each capability separately. You can also click Next."
+        },
+        "openCard": {
+          "body": "Turn on this capability in the draft to see its settings. You can also click Next."
+        },
+        "openAdvanced": {
+          "body": "Open Advanced settings to see the next controls. You can also click Next."
+        },
+        "documentSources": {
+          "title": "Choose the document sources",
+          "body": "Enable attachments, team documents, or both. For team search, you can restrict accessible folders and show the library and document pickers in chat."
+        },
+        "topK": {
+          "title": "Number of results (top_k)",
+          "body": "Knowledge search finds the passages used in RAG. Try changing the default from 8 to 12 results to give the assistant more passages."
+        },
+        "rerank": {
+          "title": "Rerank results",
+          "body": "Reranking is off by default. At 8 results, it can examine up to 40 passages and keep the 8 most relevant. This extra step takes time. You can turn it on here to try it."
+        },
+        "sourceRatio": {
+          "title": "Filter displayed sources",
+          "body": "A ratio of 0.5 shows sources scoring at least half the top score. This filter applies to the Sources panel. The assistant still receives the passages returned by search."
+        },
+        "searchPolicy": {
+          "title": "Search policy",
+          "body": "Strict prioritizes the query's words. Semantic finds passages with a similar meaning. Hybrid combines both. Show the picker to let users change the policy in chat."
+        },
+        "ragScope": {
+          "title": "Search scope",
+          "body": "Set the default scope to Documents only, General knowledge + documents, or General knowledge. Show the scope picker to let users choose in chat."
+        },
+        "compare": {
+          "title": "Number of matching passages",
+          "body": "The assistant finds passages similar to a reference text in selected documents. The default allows up to 10 matches per call."
+        },
+        "compareAdvanced": {
+          "title": "Relevance of the matches",
+          "body": "Comparison reranking is on by default. You can also set a minimum score from 0 to 1 to filter out weaker matches."
+        },
+        "readLength": {
+          "title": "Reading chunk length",
+          "body": "The reader goes through a document's text in chunks of 8,000 characters by default. Adjust the chunk length to suit the density and amount of text."
+        },
+        "summaryConfirmation": {
+          "title": "Confirm a summary request",
+          "body": "By default, the assistant asks for confirmation before running the summary tool. You can switch this off in the draft."
+        },
+        "summaryLength": {
+          "title": "Summary length",
+          "body": "Set a maximum character count for summaries if you need a custom limit."
+        },
+        "extractConfirmation": {
+          "title": "Confirm an extraction",
+          "body": "By default, the assistant asks for confirmation before extracting information. You can switch this off in the draft."
+        },
+        "presentationPlan": {
+          "title": "Approve a presentation plan",
+          "body": "You can choose a PowerPoint template and require plan approval before the first presentation is generated in a conversation."
+        },
+        "presentationAdvanced": {
+          "title": "Analyze and vary slides",
+          "body": "When available, a vision model can analyze the PowerPoint template. The variety settings limit reuse of the same layout or slide type."
+        },
+        "sqlTimeout": {
+          "title": "SQL query timeout",
+          "body": "SQL queries are read-only. They time out after 15 seconds by default. You can set a timeout from 1 to 120 seconds."
+        },
+        "catalogueSettings": {
+          "title": "Connector settings",
+          "body": "The connector provides these fields. Read their descriptions before changing the draft configuration."
+        },
+        "catalogueCapability": {
+          "body": "This capability is available with this template. Its card describes what it does."
+        },
+        "finish": {
+          "title": "Close your draft",
+          "body": "You've seen the settings available with this template. Click Done, then Cancel to close the form without saving."
         }
       },
       "conversation-traces": {

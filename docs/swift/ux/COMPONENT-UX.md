@@ -116,6 +116,19 @@ advances the tour after the form closes. Cancel closes the
 tour without marking it done and is unavailable while saving. Optional sections
 use lazy steps to skip tabs absent from a template; reopening an earlier tab
 brings the tour back to that section.
+The capability-packs tour opens the personal-space creation form and highlights
+the configurable template with the broadest pack coverage. It follows the
+actual order of the Simple view and explains the capabilities granted in each
+visible pack. It frames both document packs and highlights each source as it
+explains it. It then describes their shared tools together and briefly notes
+that similarity search is available for corpus documents only. It ends at the
+Advanced switch.
+The advanced capability settings tour opens the same form with the template
+that offers the most settings first. It follows the controls and capabilities
+available on the selected template, including document sources, search
+policies, result count and reranking. Users can try settings in the draft and
+cancel the form at the end of either tour.
+
 The prompt creation tour also offers Next to scroll to and highlight Create,
 and Previous to return to the form. After saving, the tour guides the user to
 open a conversation from any available card in their personal space. The user

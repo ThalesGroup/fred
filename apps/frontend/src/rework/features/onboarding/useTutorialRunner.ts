@@ -48,7 +48,9 @@ import {
   TUTORIAL_MENU_HINT,
   findTour,
   isOffered,
+  prepareCapabilitySettingsTour,
 } from "./tours";
+import { CAPABILITY_SETTINGS_FEATURE } from "./capabilitySettingsGuide";
 import { clearTourRequest, openTutorialDialog, useTutorialState } from "./tutorialStore";
 import { usePersonalSpaceFeatures } from "./usePersonalSpaceFeatures";
 
@@ -87,7 +89,10 @@ export function useTutorialRunner(onSuggestionsChange: (content: TourSuggestions
   const patchNoteSettled = usePatchNoteSettled();
   const [automatic] = useState(isAutomaticOnboardingEnabled);
   const needsFeatures = NEW_DISCOVER_TOURS.some((tour) => tour.requiresFeature);
-  const { features, loaded } = usePersonalSpaceFeatures(!automatic || !patchNoteSettled || !needsFeatures);
+  const requestedSettings = requestedTourId === CAPABILITY_SETTINGS_FEATURE;
+  const { features, loaded, templates } = usePersonalSpaceFeatures(
+    !requestedSettings && (!automatic || !patchNoteSettled || !needsFeatures),
+  );
   const waitingForFeatures = needsFeatures && !loaded;
   const hasTerms = getGcuVersion() !== null;
   const initialized = useCurrentUserPreference("initialized", undefined);
@@ -104,9 +109,18 @@ export function useTutorialRunner(onSuggestionsChange: (content: TourSuggestions
   const menuHint = newToursHint || offer === "tutorial-menu";
   const offeredTour = menuHint ? TUTORIAL_MENU_HINT : offer === "starter" ? pendingStarter : undefined;
   const autoTour = dialogTab === null ? offeredTour : undefined;
-  const tour = (requestedTourId ? findTour(requestedTourId) : undefined) ?? autoTour;
+  const tour = useMemo(() => {
+    if (requestedSettings) {
+      return loaded && features.has(CAPABILITY_SETTINGS_FEATURE) ? prepareCapabilitySettingsTour(templates) : undefined;
+    }
+    return (requestedTourId ? findTour(requestedTourId) : undefined) ?? autoTour;
+  }, [autoTour, features, loaded, requestedSettings, requestedTourId, templates]);
   const requested = tour !== undefined && tour.id === requestedTourId;
   const noticeFor = useRef<string | number | null>(null);
+
+  useEffect(() => {
+    if (requestedSettings && loaded && !tour && !isTourRunning(CAPABILITY_SETTINGS_FEATURE)) clearTourRequest();
+  }, [loaded, requestedSettings, tour]);
 
   useEffect(() => {
     if ((!automatic || (!hasTerms && !patchNoteSettled)) && !visitRecorded.current) {
