@@ -1,0 +1,110 @@
+// Copyright Thales 2026
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+// Picks the agents of the space this agent may ask (#3799). Under each pick, the
+// connectors it reaches: asking it gives the caller indirect use of them.
+// Every pick is stored as autonomous; asking on request comes with mentions.
+
+import { useId, useMemo } from "react";
+import { useTranslation } from "react-i18next";
+import Checkbox from "@shared/atoms/Checkbox/Checkbox";
+import { useListAgentInstancesQuery } from "../../../../slices/controlPlane/controlPlaneApiEnhancements";
+import type { CapabilityConfigWidgetProps } from "../types";
+import {
+  MAX_CALLABLE_AGENTS,
+  callableAgentCandidates,
+  connectorNames,
+  readCallableAgents,
+  toggleCallableAgent,
+} from "./callableAgents";
+import styles from "./CallableAgentsField.module.css";
+
+const FIELD_KEY = "callable_agents";
+
+export function CallableAgentsField({
+  runtimeId,
+  teamId,
+  agentInstanceId,
+  disabled,
+  configValues,
+  onConfigChange,
+}: CapabilityConfigWidgetProps) {
+  const { t } = useTranslation();
+  const idPrefix = useId();
+  const { currentData, isFetching, isError } = useListAgentInstancesQuery({ spaceId: teamId ?? "" }, { skip: !teamId });
+  const instances = useMemo(() => currentData?.items ?? [], [currentData]);
+  const selected = readCallableAgents(configValues[FIELD_KEY]);
+  const selectedIds = new Set(selected.map((agent) => agent.agent_instance_id));
+  const candidates = useMemo(
+    () => callableAgentCandidates(instances, { selfId: agentInstanceId, runtimeId }),
+    [instances, agentInstanceId, runtimeId],
+  );
+  // A stored pick that is no longer callable stays listed, so it can be removed.
+  const stale = selected.filter((agent) => !candidates.some((c) => c.agent_instance_id === agent.agent_instance_id));
+  const rows = [
+    ...candidates.map((instance) => ({ id: instance.agent_instance_id, name: instance.display_name, instance })),
+    ...stale.map((agent) => {
+      const instance = instances.find((candidate) => candidate.agent_instance_id === agent.agent_instance_id);
+      return {
+        id: agent.agent_instance_id,
+        name: instance?.display_name ?? t("capability.agent_delegation.unavailableAgent"),
+        instance: undefined,
+      };
+    }),
+  ];
+  const full = selected.length >= MAX_CALLABLE_AGENTS;
+
+  return (
+    <fieldset className={styles.field} disabled={disabled}>
+      <legend className={styles.label}>{t("capability.agent_delegation.fields.callable_agents.title")}</legend>
+      {rows.length === 0 ? (
+        <span className={styles.hint}>
+          {isFetching
+            ? t("capability.agent_delegation.loading")
+            : isError
+              ? t("capability.agent_delegation.loadFailed")
+              : t("capability.agent_delegation.noCandidates")}
+        </span>
+      ) : (
+        <div className={styles.list}>
+          {rows.map(({ id, name, instance }) => {
+            const checked = selectedIds.has(id);
+            const connectors = connectorNames(instance);
+            const inputId = `${idPrefix}-${id}`;
+            return (
+              <div key={id} className={styles.row}>
+                <Checkbox
+                  id={inputId}
+                  checked={checked}
+                  disabled={disabled || (!checked && full)}
+                  onChange={() => onConfigChange(FIELD_KEY, toggleCallableAgent(selected, id))}
+                />
+                <label htmlFor={inputId} className={styles.name}>
+                  {name}
+                </label>
+                {checked && instance && (
+                  <span className={styles.connectors}>
+                    {connectors.length > 0
+                      ? t("capability.agent_delegation.connectors", { names: connectors.join(", ") })
+                      : t("capability.agent_delegation.noConnectors")}
+                  </span>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </fieldset>
+  );
+}

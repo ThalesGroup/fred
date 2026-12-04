@@ -902,6 +902,21 @@
         "patternsPdf": "PDF des slides",
         "pdfError": "Le PDF des slides n'a pas pu être téléchargé."
       }
+    },
+    "agent_delegation": {
+      "name": "Solliciter d'autres agents",
+      "description": "Permet à l'agent de demander de l'aide à d'autres agents de l'espace. Chacun répond avec ses propres instructions, documents et connecteurs.",
+      "fields": {
+        "callable_agents": {
+          "title": "Agents qu'il peut solliciter"
+        }
+      },
+      "connectors": "Connecteurs : {{names}}",
+      "noConnectors": "Aucun connecteur",
+      "noCandidates": "Aucun autre agent actif de cet espace ne peut encore être sollicité.",
+      "loading": "Chargement des agents…",
+      "loadFailed": "Les agents de cet espace n'ont pas pu être chargés.",
+      "unavailableAgent": "Agent plus disponible"
     }
   },
   "chatbot": {

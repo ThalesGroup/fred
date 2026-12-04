@@ -902,6 +902,21 @@
         "patternsPdf": "Slides PDF",
         "pdfError": "The slides PDF could not be downloaded."
       }
+    },
+    "agent_delegation": {
+      "name": "Ask other agents",
+      "description": "Lets the agent ask other agents of the space for help. Each one answers with its own instructions, documents and connectors.",
+      "fields": {
+        "callable_agents": {
+          "title": "Agents it can ask"
+        }
+      },
+      "connectors": "Connectors: {{names}}",
+      "noConnectors": "No connectors",
+      "noCandidates": "No other active agent in this space can be asked yet.",
+      "loading": "Loading agents…",
+      "loadFailed": "The agents of this space could not be loaded.",
+      "unavailableAgent": "Agent no longer available"
     }
   },
   "chatbot": {
