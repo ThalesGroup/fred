@@ -167,6 +167,7 @@ export function TraceEntryRow({ entry, index = null, pendingToolCallIds, hitlAns
         <IconButton
           variant="icon"
           size="2xs"
+          color="primary"
           icon={{ category: "outlined", type: "forum" }}
           title={t("rework.chatTrace.delegation.open")}
           onClick={(event) => {
