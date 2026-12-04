@@ -3893,7 +3893,10 @@ _(none yet)_
 **Location:** `src/rework/components/shared/molecules/SourceCard/SourceCard.tsx`
 **Status:** `Functional`
 
-`FaviconIcon` + optional index `NumberedChip` + optional `RestrictedBadge` + 2-line title + domain label. Clickable when `onClick` is provided. Renders `<button>` or `<div>` based on `onClick` presence.
+The card shows a favicon, optional index and restricted badge, and a two-line
+title. Its optional subtitle shows one folder path, the attachment label, or a
+source location. It renders as a `<button>` when `onClick` is provided and as a
+`<div>` otherwise.
 
 #### Open UX issues
 
