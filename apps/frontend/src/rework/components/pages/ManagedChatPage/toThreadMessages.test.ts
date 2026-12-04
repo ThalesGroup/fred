@@ -325,6 +325,14 @@ describe("explicit skill selection on user turns", () => {
       expect(turn.command).toEqual(command);
     },
   );
+  it.each([false, true])("carries the mentioned agents to the user turn (optimistic: %s)", (optimistic) => {
+    const [turn] = toThreadMessages(
+      [{ ...user(), metadata: { mentioned_agent_ids: ["legal"], extras: { optimistic_user: optimistic } } }],
+      optimistic,
+    );
+    expect(turn.mentionedAgentIds).toEqual(["legal"]);
+    expect(toThreadMessages([user()], false)[0].mentionedAgentIds).toBeUndefined();
+  });
   it.each([false, true])("carries the prompt list of a command turn to the thread (optimistic: %s)", (optimistic) => {
     const command = {
       command: "summary",

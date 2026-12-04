@@ -31,6 +31,7 @@ import { ChatMessagesArea } from "@shared/organisms/ChatMessagesArea/ChatMessage
 import type { SkillSummary } from "../../../../../slices/controlPlane/controlPlaneOpenApi";
 import { hitlResponseKey } from "../toThreadMessages";
 import { ContentPolicyNotice, TechnicalFailureNotice } from "./ContentPolicyNotice";
+import type { MentionableAgent } from "@rework/utils/agentMentions";
 
 interface ConversationThreadProps {
   readOnly?: boolean;
@@ -65,6 +66,8 @@ interface ConversationThreadProps {
    *  Must keep a stable identity: it is handed to every memoized row. */
   onOpenSkill?: (name: string) => void;
   skillSummaries?: ReadonlyMap<string, SkillSummary>;
+  /** The agents a user turn can have mentioned; keep one identity. */
+  mentionableAgents?: readonly MentionableAgent[];
   onOpenCommandPrompt?: (turn: { text: string; command: CommandDescriptor; promptIndex?: number }) => void;
 }
 
@@ -96,6 +99,7 @@ export const ConversationThread = memo(function ConversationThread({
   onOpenCommandPrompt,
   onOpenSkill,
   skillSummaries,
+  mentionableAgents,
   maxChatInputChars,
   hitlFreeText,
   onHitlFreeTextChange,
@@ -142,6 +146,8 @@ export const ConversationThread = memo(function ConversationThread({
                   : undefined
               }
               command={msg.command}
+              mentionedAgentIds={msg.mentionedAgentIds}
+              mentionableAgents={mentionableAgents}
               skillNames={msg.skillNames}
               skillInvocations={msg.skillInvocations}
               builtinSkillIds={msg.builtinSkillIds}

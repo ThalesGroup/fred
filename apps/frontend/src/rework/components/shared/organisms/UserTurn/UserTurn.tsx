@@ -25,6 +25,7 @@ import { ActionBar } from "@shared/molecules/ActionBar/ActionBar";
 import Icon from "@shared/atoms/Icon/Icon.tsx";
 import type { Action } from "@shared/molecules/ActionBar/ActionBar";
 import type { SkillSummary } from "../../../../../slices/controlPlane/controlPlaneOpenApi";
+import type { MentionableAgent } from "@rework/utils/agentMentions";
 import styles from "./UserTurn.module.css";
 import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
 
@@ -40,6 +41,9 @@ interface UserTurnProps {
   /** Present when the turn was launched by a prompt command: the bubble then
    *  shows the command, and `onOpenCommand` reveals the text that was sent. */
   command?: CommandDescriptor | null;
+  /** Agents mentioned in the message, shown by the name `mentionableAgents` gives. */
+  mentionedAgentIds?: string[];
+  mentionableAgents?: readonly MentionableAgent[];
   skillName?: SkillInvocation["name"] | null;
   skillNames?: SkillInvocation["name"][];
   skillInvocations?: SkillInvocation[];
@@ -63,6 +67,8 @@ export const UserTurn = memo(function UserTurn({
   turnId,
   onEdit,
   command,
+  mentionedAgentIds,
+  mentionableAgents,
   skillName,
   skillNames,
   skillInvocations,
@@ -124,6 +130,8 @@ export const UserTurn = memo(function UserTurn({
       <UserMessage
         text={text}
         command={command}
+        mentionedAgentIds={mentionedAgentIds}
+        mentionableAgents={mentionableAgents}
         skillNames={skillNames}
         skillInvocations={skillInvocations}
         builtinSkillIds={builtinSkillIds}

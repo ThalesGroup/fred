@@ -375,6 +375,9 @@ export function toThreadMessages(
         sources: [],
         uiParts: [],
         command: userMsg.metadata?.command ?? null,
+        mentionedAgentIds: Array.isArray(userMsg.metadata?.mentioned_agent_ids)
+          ? userMsg.metadata.mentioned_agent_ids.filter((id): id is string => typeof id === "string")
+          : undefined,
         skillName: skillNames[0] ?? null,
         skillNames,
         skillInvocations: Array.isArray(selections)
