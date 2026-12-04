@@ -6695,10 +6695,10 @@
         },
         "packs": {
           "attachments": {
-            "body": "Ce pack regroupe plusieurs outils pour exploiter les fichiers joints à la conversation avec le bouton +.\n\nAvec l'outil Lire le texte d'un document, l'assistant commence par lire la pièce jointe textuelle qu'il a identifiée. Il avance dans l'ordre jusqu'à avoir assez d'éléments pour répondre. Pour une demande exhaustive, il lit tout le texte disponible. Vous pouvez indiquer le nom du fichier pour l'aider à le retrouver plus vite. La recherche de passages (RAG) est aussi disponible."
+            "body": "Ce pack regroupe des outils pour les fichiers joints avec le bouton +. Avec Lire le texte d'un document, l'assistant commence par lire la pièce jointe dans l'ordre et peut parcourir tout le texte disponible. La recherche de passages (RAG) est aussi disponible."
           },
           "team_documents": {
-            "body": "Ce pack regroupe plusieurs outils pour consulter les documents de l'équipe. Importez vos fichiers dans Ressources et attendez la fin de leur indexation.\n\nPosez votre question avec ou sans nom de fichier. L'assistant peut trouver les documents utiles et lire tout leur texte disponible. Vous pouvez indiquer le nom d'un fichier pour l'aider à le retrouver plus vite."
+            "body": "Importez vos fichiers dans Ressources et attendez la fin de leur indexation. Si l'outil Recherche dans les documents est disponible, l'assistant s'en sert généralement en premier pour repérer les passages utiles. Vous pouvez nommer un fichier pour cibler la recherche."
           },
           "team_wiki": {
             "body": "Activez ce pack pour utiliser le wiki du même espace. Choisissez son mode d'accès dans les réglages du pack."
@@ -6707,13 +6707,13 @@
             "body": "Activez ce pack pour rédiger un nouveau document texte à partir d'une demande, de notes ou de sources accessibles à l'assistant."
           },
           "word_template": {
-            "body": "Activez ce pack pour reprendre la mise en page d'un fichier .docx. Configurez la bibliothèque de modèles ici, puis indiquez le modèle à utiliser dans une conversation."
+            "body": "Reprenez la mise en page d'un .docx depuis la bibliothèque de l'assistant ou la bibliothèque par défaut de la plateforme. Indiquez le modèle à utiliser dans la conversation."
           },
           "powerpoint_document": {
-            "body": "Activez ce pack et chargez un modèle .pptx préparé dans ses réglages. Les commentaires des diapositives décrivent les zones que l'assistant doit remplir."
+            "body": "Chargez un modèle .pptx dont les zones à remplir sont décrites dans les notes des diapositives."
           },
           "presentation_builder": {
-            "body": "Activez ce pack pour assembler une nouvelle présentation. Vous pouvez configurer un modèle d'entreprise avec des diapositives d'exemple ou utiliser le thème intégré."
+            "body": "Créez une nouvelle présentation à partir de votre modèle .pptx ou du modèle intégré."
           },
           "spreadsheet": {
             "body": "Activez ce pack pour produire un classeur Excel téléchargeable à partir de données que vous fournissez ou auxquelles l'assistant a accès."
@@ -6725,16 +6725,16 @@
         "details": {
           "mcp-knowledge-flow-mcp-tabular": "Interrogez des données CSV ou Excel compatibles avec des requêtes SQL en lecture seule et obtenez un tableau ou un graphique. Par exemple, calculez le total mensuel des ventes par région.",
           "document_summarize": "Obtenez une synthèse d'un document. Vous pouvez préciser l'angle, par exemple les principaux risques d'un rapport. La longueur du résumé et la confirmation avant exécution sont réglables.",
-          "document_verbatim": "La lecture directe peut parcourir tout le texte disponible d'un document converti, du début à la fin, par portions successives. Par exemple, demandez à l'assistant de lire un contrat en entier et d'expliquer ses conditions de renouvellement.",
+          "document_verbatim": "Lit le texte converti dans l'ordre et peut le parcourir en entier. Par exemple, demandez de lire un contrat et d'expliquer ses conditions de renouvellement.",
           "document_extract": "Dites à l'assistant quoi relever dans un document, par exemple les échéances et leurs responsables. L'outil collecte les éléments qui correspondent, dédoublonne les résultats et signale les limites rencontrées. Certains éléments peuvent lui échapper.",
           "document_similarity": "Donnez un passage de référence et identifiez les documents à comparer. Retrouvez par exemple les passages d'un manuel indexé qui correspondent le mieux à une exigence.",
           "team_wiki": "En Lecture seule, consultez les conventions ou appliquez les règles du wiki. En Lecture et proposition, demandez un projet de modification qu'une personne devra approuver avant publication.",
           "writable_document": "Demandez un compte rendu à partir de vos notes. Relisez et modifiez le résultat dans le panneau du document, puis exportez-le en Word ou Markdown.",
           "word_template": "Demandez de remplir le procès-verbal standard avec les participants et les décisions. Vous obtenez un .docx modifiable qui conserve les styles, la mise en page et le texte fixe du modèle.",
           "ppt_filler": "Demandez de compléter les cinq diapositives du bilan mensuel. L'assistant remplit les zones de texte et d'image prévues et produit un .pptx à prévisualiser et télécharger.",
-          "ppt_builder": "Précisez le but, le public et le contenu, par exemple un bilan trimestriel pour la direction. L'assistant choisit les mises en page et assemble un .pptx. Vous pouvez demander à valider le plan d'abord.",
+          "ppt_builder": "Précisez le public et le contenu, par exemple un bilan trimestriel pour la direction. Activez la validation du plan dans les réglages pour approuver le plan de la première présentation avant sa génération.",
           "spreadsheet": "Demandez un budget mensuel avec un onglet de synthèse et des totaux. L'assistant peut créer des colonnes typées, des filtres et des formules, puis réviser le dernier classeur généré.",
-          "html_artifact": "Demandez une fiche d'indicateurs d'une page. L'assistant crée un aperçu HTML/CSS statique, exportable en HTML, PDF ou image."
+          "html_artifact": "Demandez une fiche d'indicateurs d'une page. L'assistant crée un aperçu HTML/CSS statique, exportable en HTML, PDF ou PNG."
         },
         "advanced": {
           "title": "Affinez vos réglages avec Avancé",

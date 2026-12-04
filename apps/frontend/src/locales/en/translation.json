@@ -6695,10 +6695,10 @@
         },
         "packs": {
           "attachments": {
-            "body": "This pack groups several tools for working with files attached to the conversation using the + button.\n\nWith Read document text, the assistant starts by reading the text attachment it has identified. It reads in order until it has enough information to answer. For an exhaustive request, it reads all the available text. You can mention the filename to help the assistant get to it faster. Passage search (RAG) is also available."
+            "body": "This pack groups tools for files attached with +. With Read document text, the assistant starts by reading the attachment in order and can cover all its available text. Passage search (RAG) is also available."
           },
           "team_documents": {
-            "body": "This pack groups several tools for working with team documents. Upload files in Resources and wait for indexing to finish.\n\nAsk your question with or without a filename. The assistant can find the relevant documents and read their full available text. You can mention a filename to help it find the right document faster."
+            "body": "Upload files to Resources and let them finish indexing. When available, Knowledge search is the usual starting point for finding relevant passages in team documents. You can name a file to narrow the search."
           },
           "team_wiki": {
             "body": "Enable this pack to use the wiki in the same space. Choose its access mode in the pack settings."
@@ -6707,13 +6707,13 @@
             "body": "Enable this pack to draft a new text document from a request, notes or sources available to the assistant."
           },
           "word_template": {
-            "body": "Enable this pack to reuse an existing .docx layout. Configure the template library here, then name the template you want to use in a conversation."
+            "body": "Reuse a .docx layout from the assistant's library or the platform default. Name the template you want to use in a conversation."
           },
           "powerpoint_document": {
-            "body": "Enable this pack and upload a prepared .pptx template in its settings. The slide comments describe the placeholders the assistant should fill."
+            "body": "Upload a .pptx template with placeholders described in the slide notes."
           },
           "presentation_builder": {
-            "body": "Enable this pack to assemble a new presentation. You can configure a company template with example slides or use the built-in theme."
+            "body": "Build a new presentation from your own .pptx template or the built-in template."
           },
           "spreadsheet": {
             "body": "Enable this pack to produce a downloadable Excel workbook from data you provide or data the assistant can access."
@@ -6725,16 +6725,16 @@
         "details": {
           "mcp-knowledge-flow-mcp-tabular": "Query compatible CSV or Excel data with read-only SQL and get a table or chart. For example, calculate monthly sales by region.",
           "document_summarize": "Get a concise overview of a document. You can give it a focus, such as the main risks in a report. You can adjust the summary length and the confirmation setting.",
-          "document_verbatim": "Direct reading can cover the entire available text of a converted document, from beginning to end, one portion at a time. For example, ask the assistant to read a contract in full and explain its renewal terms.",
+          "document_verbatim": "Reads the converted text in order and can cover it in full. For example, ask it to read a contract and explain its renewal terms.",
           "document_extract": "Tell the assistant what to look for across a document, such as deadlines and their owners. The tool collects matching items, removes duplicates and reports any limits it reaches. Some items may be missed.",
           "document_similarity": "Give a reference passage and identify the documents to compare. For example, find the parts of an indexed manual that best match a requirement.",
           "team_wiki": "Use Read only to look up team conventions or apply wiki rules. Use Read and propose to draft a wiki change for someone to approve before it is published.",
           "writable_document": "Ask for meeting minutes from your notes. Review and edit the result in the document panel, then export it to Word or Markdown.",
           "word_template": "Ask it to fill the standard minutes template with participants and decisions. You get an editable .docx that keeps the template's styles, layout and fixed text.",
           "ppt_filler": "Ask it to complete the five slides of the monthly report. It fills the predefined text and image slots and returns a .pptx you can preview and download.",
-          "ppt_builder": "Describe the goal, audience and content, such as a quarterly report for leadership. The assistant selects layouts and assembles a .pptx. You can ask to approve the outline first.",
+          "ppt_builder": "Describe the audience and content, such as a quarterly report for leadership. Enable plan validation in the pack settings to approve the first presentation's outline before it is built.",
           "spreadsheet": "Ask for a monthly budget with a summary sheet and totals. The assistant can create typed columns, filters and formulas, and revise the last workbook it generated.",
-          "html_artifact": "Ask for a one-page dashboard of key indicators. The assistant creates a static HTML/CSS preview you can export as HTML, PDF or an image."
+          "html_artifact": "Ask for a one-page dashboard of key indicators. The assistant creates a static HTML/CSS preview you can export as HTML, PDF or PNG."
         },
         "advanced": {
           "title": "Fine-tune in Advanced",
