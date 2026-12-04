@@ -277,8 +277,6 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel, mo
   // (#1979, RFC §9 item 3). The host resolves each id against the plugin index.
   const capabilityIds = agentInstance?.selected_capability_ids ?? [];
 
-  const attachments = useChatAttachments({ teamId, sessionId, capabilityIds });
-
   useEffect(() => {
     const attempt = sendAttemptRef.current;
     if (attempt && sessionId !== attempt.sessionId && sessionId !== attempt.originSessionId) attempt.cancelled = true;
@@ -295,6 +293,13 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel, mo
     sessionUnavailable,
     refetchSession,
   } = useConversationAvailability(teamId, agentInstanceId, sessionId, locallyCreatingSession);
+  const attachments = useChatAttachments({
+    teamId,
+    sessionId,
+    capabilityIds,
+    skipInventory: !sessionData || sessionData.fork_status === "preparing",
+    refreshInventory: sessionData?.fork_status === "ready",
+  });
   const {
     settings: inheritedComposer,
     loading: checkingForkScope,
@@ -302,7 +307,10 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel, mo
   } = useForkComposerScope(teamId, sessionData?.fork_composer_settings);
   const checksInheritedModel = typeof inheritedComposer?.chat_profile_id === "string";
   const executionDisabled =
-    sessionExecutionDisabled || checkingForkScope || (checksInheritedModel && !effectiveChatModel && !modelReadFailed);
+    sessionExecutionDisabled ||
+    checkingForkScope ||
+    (sessionData?.fork_status === "ready" && attachments.isHydratingAttachments) ||
+    (checksInheritedModel && !effectiveChatModel && !modelReadFailed);
   const agentDisplayName =
     (isReadOnly ? sessionData?.agent_display_name : (agentInstance?.display_name ?? sessionData?.agent_display_name)) ??
     t("rework.sidebar.chatList.unknownAgent", { agentsNicknameSingular });
@@ -641,8 +649,8 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel, mo
 
   const forkFinalRank = sessionData?.fork_final_rank;
   const threadMessages = useMemo(
-    () => toThreadMessages(messages, waitResponse, forkFinalRank),
-    [messages, waitResponse, forkFinalRank],
+    () => toThreadMessages(messages, waitResponse, forkFinalRank, attachments.persistedAttachments),
+    [messages, waitResponse, forkFinalRank, attachments.persistedAttachments],
   );
   const inputCharacterCount = useMemo(() => countUnicodeCodePoints(input.trim()), [input]);
   const inputTooLong = maxChatInputChars !== undefined && inputCharacterCount > maxChatInputChars;

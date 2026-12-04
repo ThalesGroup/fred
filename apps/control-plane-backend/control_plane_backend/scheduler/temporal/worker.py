@@ -26,6 +26,7 @@ from temporalio.contrib.pydantic import pydantic_data_converter
 from temporalio.worker import Worker
 
 from control_plane_backend.capability_preparations.dispatcher import run_dispatcher
+from control_plane_backend.product.service import purge_released_attachment
 from control_plane_backend.scheduler.dependencies import LifecycleActionDependencies
 from control_plane_backend.scheduler.temporal.activities import (
     LifecycleActivities,
@@ -128,6 +129,7 @@ async def run_worker(
                         client, fork_deps.get_sql_session_factory(), queue
                     )
                 ),
+                tasks.create_task(_retry_attachment_releases(fork_deps)),
             ]
         try:
             await worker.run()
@@ -135,3 +137,26 @@ async def run_worker(
             stop.set()
             for task in fork_tasks:
                 task.cancel()
+
+
+async def _retry_attachment_releases(deps: ProductServiceDependencies) -> None:
+    if deps.get_service_bearer is None:
+        return
+    while True:
+        try:
+            store = deps.get_session_attachment_store()
+            pending = await store.pending_releases()
+            if pending:
+                bearer = await deps.get_service_bearer()
+                for attachment in pending:
+                    try:
+                        await purge_released_attachment(deps, attachment, bearer)
+                    except Exception:
+                        await store.defer_release(attachment)
+                        logger.warning(
+                            "Conversation attachment cleanup will be retried",
+                            exc_info=True,
+                        )
+        except Exception:
+            logger.exception("Conversation attachment cleanup pass failed")
+        await asyncio.sleep(15)

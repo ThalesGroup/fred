@@ -19,6 +19,7 @@ from control_plane_backend.agent_instances.store import AgentInstanceStore
 from control_plane_backend.config.models import RuntimeCatalogSourceConfig
 from control_plane_backend.models.agent_instance_models import AgentInstanceRow
 from control_plane_backend.models.base import utcnow
+from control_plane_backend.models.session_attachment_models import SessionAttachmentRow
 from control_plane_backend.models.session_metadata_models import (
     SessionContextPromptRow,
     SessionMetadataRow,
@@ -32,6 +33,10 @@ from control_plane_backend.product.service import (
     list_sessions,
 )
 from control_plane_backend.product.session_details import get_session
+from control_plane_backend.sessions.attachment_store import (
+    SessionAttachmentRecord,
+    SessionAttachmentStore,
+)
 from control_plane_backend.sessions.erasure_service import ConversationErasureService
 from control_plane_backend.sessions.fork_dispatcher import dispatch_forks
 from control_plane_backend.sessions.fork_preparation import (
@@ -106,6 +111,7 @@ async def engines(
                 AgentInstanceRow,
                 SessionMetadataRow,
                 SessionContextPromptRow,
+                SessionAttachmentRow,
             ):
                 await conn.run_sync(cast(Table, table.__table__).create)
         async with make_session_factory(first)() as session, session.begin():
@@ -152,6 +158,7 @@ def _dependencies(
         ProductServiceDependencies,
         SimpleNamespace(
             get_session_metadata_store=lambda: store,
+            get_session_attachment_store=lambda: SessionAttachmentStore(engine),
             get_agent_instance_store=lambda: agents,
             get_sql_session_factory=lambda: make_session_factory(engine),
             get_runtime_http_client=lambda: client,
@@ -188,6 +195,11 @@ async def test_fork_visibility_and_preparation_across_database_pools(
     copy_started = asyncio.Event()
     release_copy = asyncio.Event()
     copied: list[str] = []
+    attachment_store = SessionAttachmentStore(first)
+    for name in ("sent", "later"):
+        await attachment_store.save(
+            SessionAttachmentRecord(SOURCE, name, name, "", document_uid=name)
+        )
     read_scope = product_service._in_read_session
 
     async def scoped_reads(deps, reads):
@@ -210,12 +222,14 @@ async def test_fork_visibility_and_preparation_across_database_pools(
             )
             return httpx.Response(200, json=offered)
         copied.append(data["target_session_id"])
+        assert set(data["attachment_ids"]) == {"sent", "later"}
         copy_started.set()
         await release_copy.wait()
         return httpx.Response(
             200,
             json={
                 "final_rank": 9,
+                "attachment_ids": ["sent"],
                 "composer_settings": {
                     "reasoning": False,
                     "selected_document_uids": ["source-file"],
@@ -286,6 +300,15 @@ async def test_fork_visibility_and_preparation_across_database_pools(
             assert await processing is None
 
         assert copied == [target.session_id]
+        branch_files = SessionAttachmentStore(second)
+        assert [
+            row.document_uid
+            for row in await branch_files.list_for_session(target.session_id)
+        ] == ["sent"]
+        assert await attachment_store.release(SOURCE, "sent") == (True, None)
+        _, cleanup = await branch_files.release(target.session_id, "sent")
+        assert cleanup is not None and cleanup.document_uid == "sent"
+        assert await branch_files.list_for_session(target.session_id) == []
         details = await get_session(
             team_id=TEAM, session_id=target.session_id, user_id=OWNER, deps=api
         )
@@ -417,12 +440,16 @@ async def test_expiry_and_manual_retry_fence_the_previous_workflow(
         assert retry.fork is not None and retry.fork.generation == 1
         assert retry.fork_status == "preparing"
         await finish_fork(
-            api, ForkWork(target.session_id, 0), receipt=ForkReceipt(final_rank=123)
+            api,
+            ForkWork(target.session_id, 0),
+            receipt=ForkReceipt(final_rank=123, attachment_ids=[]),
         )
         current = await api.get_session_metadata_store().get(target.session_id)
         assert current is not None and current.fork_status == "preparing"
         await finish_fork(
-            worker, ForkWork(target.session_id, 1), receipt=ForkReceipt(final_rank=456)
+            worker,
+            ForkWork(target.session_id, 1),
+            receipt=ForkReceipt(final_rank=456, attachment_ids=[]),
         )
         ready = await api.get_session_metadata_store().get(target.session_id)
         assert (
@@ -473,7 +500,7 @@ async def test_erased_source_allows_only_a_prior_committed_receipt(
             return httpx.Response(200, json=["selected"])
         reconcile_requests.append(json.loads(req.content)["reconcile_only"])
         if copy_committed:
-            return httpx.Response(200, json={"final_rank": 3})
+            return httpx.Response(200, json={"final_rank": 3, "attachment_ids": []})
         return httpx.Response(409, json={"detail": "fork_receipt_missing"})
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(runtime)) as client:
@@ -578,7 +605,9 @@ async def test_erasing_a_preparing_fork_fences_the_runtime_before_metadata_remov
             deletion_fenced.set()
             assert await pending == "target_erased"
         await finish_fork(
-            worker, ForkWork(target.session_id, 0), receipt=ForkReceipt(final_rank=9)
+            worker,
+            ForkWork(target.session_id, 0),
+            receipt=ForkReceipt(final_rank=9, attachment_ids=[]),
         )
         assert await worker.get_session_metadata_store().get(target.session_id) is None
 
@@ -606,7 +635,7 @@ async def test_temporal_retries_a_lost_runtime_receipt_on_another_worker(
                 first_attempt.set()
                 raise httpx.ReadTimeout("response lost after copy")
             assert json.loads(request.content)["reconcile_only"] is True
-            return httpx.Response(200, json={"final_rank": 9})
+            return httpx.Response(200, json={"final_rank": 9, "attachment_ids": []})
 
         return httpx.MockTransport(respond)
 
@@ -663,7 +692,7 @@ async def test_temporal_exhaustion_and_manual_retry_keep_the_same_target(
             return httpx.Response(200, json=["selected"])
         copies += 1
         if allow_copy:
-            return httpx.Response(200, json={"final_rank": 9})
+            return httpx.Response(200, json={"final_rank": 9, "attachment_ids": []})
         return httpx.Response(503)
 
     temporal = await Client.connect(address, data_converter=pydantic_data_converter)

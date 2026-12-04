@@ -6,7 +6,8 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from datetime import datetime, timezone
 from itertools import batched
 from typing import TypeVar, cast
 
@@ -17,7 +18,7 @@ from fred_core.history.managed_session_erasure import (
     open_managed_session_write_fence,
 )
 from fred_core.sql.async_session import make_session_factory
-from pydantic import BaseModel, JsonValue
+from pydantic import BaseModel, Field, JsonValue
 from sqlalchemy import (
     LargeBinary,
     Text,
@@ -36,9 +37,15 @@ from sqlalchemy.sql import ColumnElement
 from sqlalchemy.sql.dml import Insert
 from sqlalchemy.sql.schema import Table
 
+from fred_runtime.capabilities.registry import CapabilityRegistry
 from fred_runtime.runtime_support.checkpoints import (
     graph_thread_id,
     graph_thread_prefix,
+)
+from fred_runtime.runtime_support.conversation_editing import (
+    EDITING_VERSIONS_KEY,
+    copy_editing_versions,
+    editing_tables,
 )
 from fred_runtime.runtime_support.sql_checkpointer import FredSqlCheckpointer
 
@@ -48,6 +55,7 @@ _MAX_COPY_BYTES = 128 * 1024 * 1024
 _MAX_DECODE_BYTES = 8 * 1024 * 1024
 _MAX_VALUE_ROWS = 100_000
 _COPY_TIMEOUT_SECONDS = 15
+_ATTACHMENT_IDS_KEY = "_fork_attachment_ids"
 _BATCH = 100
 
 _FILE_CARD_TYPES = (
@@ -67,6 +75,9 @@ class ConversationForkUnavailable(ValueError):
 class RuntimeForkReceipt(BaseModel):
     final_rank: int
     composer_settings: dict[str, JsonValue] | None = None
+    attachment_ids: list[str] = Field(
+        default_factory=list, exclude_if=lambda items: not items
+    )
 
 
 async def list_runtime_fork_anchors(
@@ -148,17 +159,55 @@ def _json_bytes(value: ColumnElement, *, sqlite: bool) -> ColumnElement[int]:
     return func.coalesce(length, 0)
 
 
-def _keep_ui_part(part_type: ColumnElement, kind: ColumnElement) -> ColumnElement[bool]:
+def _keep_ui_part(
+    part_type: ColumnElement,
+    kind: ColumnElement,
+    href: ColumnElement,
+    pptx_href: ColumnElement,
+    xlsx_href: ColumnElement,
+) -> ColumnElement[bool]:
     # The built-in renderer treats every non-citation link part as a file action.
     file_link = (part_type == "link") & kind.is_distinct_from("citation")
-    return ~func.coalesce(part_type.in_(_FILE_CARD_TYPES) | file_link, False)
+    versioned = (
+        ((part_type == "ppt_preview") & pptx_href.contains("/office-versions/"))
+        | ((part_type == "spreadsheet_preview") & xlsx_href.contains("/spreadsheets/"))
+        | (
+            file_link
+            & (href.contains("/office-versions/") | href.contains("/spreadsheets/"))
+        )
+    )
+    return func.coalesce(versioned, False) | ~func.coalesce(
+        part_type.in_(_FILE_CARD_TYPES) | file_link, False
+    )
 
 
-def _fork_history_metadata(history: Table, *, sqlite: bool) -> ColumnElement:
+def _fork_history_metadata(
+    history: Table, *, sqlite: bool, attachment_ids: Sequence[str] = ()
+) -> ColumnElement:
     """Keep transcript prose and omit controls for files absent from the branch."""
     metadata = history.c.metadata_json
     if sqlite:
         stripped = func.json_remove(metadata, "$.extras.attachments")
+        if attachment_ids:
+            attachments = func.json_each(metadata, "$.extras.attachments").table_valued(
+                "value", "type"
+            )
+            item = case(
+                (attachments.c.type == "object", attachments.c.value), else_="{}"
+            )
+            kept = (
+                select(func.json_group_array(func.json(item)))
+                .where(func.json_extract(item, "$.attachment_id").in_(attachment_ids))
+                .correlate(history)
+                .scalar_subquery()
+            )
+            stripped = case(
+                (
+                    func.json_type(metadata, "$.extras.attachments") == "array",
+                    func.json_set(stripped, "$.extras.attachments", func.json(kept)),
+                ),
+                else_=stripped,
+            )
         original_parts = func.json_extract(metadata, "$.ui_parts")
         part_type = func.json_type(metadata, "$.ui_parts")
         items = func.json_each(
@@ -172,6 +221,9 @@ def _fork_history_metadata(history: Table, *, sqlite: bool) -> ColumnElement:
                 _keep_ui_part(
                     func.json_extract(obj, "$.type"),
                     func.json_extract(obj, "$.kind"),
+                    func.json_extract(obj, "$.href"),
+                    func.json_extract(obj, "$.pptx_download_url"),
+                    func.json_extract(obj, "$.xlsx_download_url"),
                 ),
             )
             .order_by(items.c.key)
@@ -196,6 +248,30 @@ def _fork_history_metadata(history: Table, *, sqlite: bool) -> ColumnElement:
         ),
         else_=metadata,
     )
+    if attachment_ids:
+        original = metadata["extras"]["attachments"]
+        attachment_type = func.jsonb_typeof(original)
+        attachments = func.jsonb_array_elements(
+            case((attachment_type == "array", original), else_=func.jsonb_build_array())
+        ).table_valued(column("value", JSONB), with_ordinality="ordinality")
+        item = attachments.c.value
+        kept = (
+            select(func.jsonb_agg(aggregate_order_by(item, attachments.c.ordinality)))
+            .where(item["attachment_id"].astext.in_(attachment_ids))
+            .correlate(history)
+            .scalar_subquery()
+        )
+        stripped = case(
+            (
+                attachment_type == "array",
+                func.jsonb_set(
+                    stripped,
+                    array(["extras", "attachments"]),
+                    func.coalesce(kept, func.jsonb_build_array()),
+                ),
+            ),
+            else_=stripped,
+        )
     original_parts = metadata["ui_parts"]
     part_type = func.jsonb_typeof(original_parts)
     items = func.jsonb_array_elements(
@@ -206,7 +282,13 @@ def _fork_history_metadata(history: Table, *, sqlite: bool) -> ColumnElement:
         select(func.jsonb_agg(aggregate_order_by(obj, items.c.ordinality)))
         .where(
             func.jsonb_typeof(obj) == "object",
-            _keep_ui_part(obj["type"].astext, obj["kind"].astext),
+            _keep_ui_part(
+                obj["type"].astext,
+                obj["kind"].astext,
+                obj["href"].astext,
+                obj["pptx_download_url"].astext,
+                obj["xlsx_download_url"].astext,
+            ),
         )
         .correlate(history)
         .scalar_subquery()
@@ -249,6 +331,9 @@ async def copy_managed_runtime_fork(
     agent_instance_id: str,
     graph: bool,
     reconcile_only: bool = False,
+    attachment_ids: Sequence[str] = (),
+    attachment_created_at: Mapping[str, datetime] | None = None,
+    capability_registry: CapabilityRegistry | None = None,
 ) -> RuntimeForkReceipt:
     """Prepare a reserved target after product authorization."""
     if source == target:
@@ -310,9 +395,15 @@ async def copy_managed_runtime_fork(
             )
         ).all()
         if len(receipt) == 1:
+            retained = (receipt[0].fork_settings_json or {}).get(_ATTACHMENT_IDS_KEY)
             return RuntimeForkReceipt(
                 final_rank=receipt[0].rank,
-                composer_settings=receipt[0].fork_settings_json,
+                composer_settings=_composer_only(receipt[0].fork_settings_json),
+                attachment_ids=retained
+                if isinstance(retained, list)
+                else await _copied_attachment_ids(
+                    conn, history, target, user_id, receipt[0].rank
+                ),
             )
         if reconcile_only:
             raise ConversationForkUnavailable("fork_receipt_missing")
@@ -331,7 +422,7 @@ async def copy_managed_runtime_fork(
             raise ConversationForkUnavailable("reply_unavailable")
         rank, checkpoint_id, composer_settings = anchors[0]
         result = RuntimeForkReceipt(
-            final_rank=rank, composer_settings=composer_settings
+            final_rank=rank, composer_settings=_composer_only(composer_settings)
         )
         if (
             await conn.scalar(select(h.rank).where(h.session_id == target).limit(1))
@@ -385,6 +476,50 @@ async def copy_managed_runtime_fork(
             raise ConversationForkUnavailable("history_copy_limit")
         if scope_error:
             raise ConversationForkUnavailable("history_scope_mismatch")
+        if attachment_ids:
+            result.attachment_ids = await _sent_attachment_ids(
+                conn,
+                history,
+                source,
+                user_id,
+                rank,
+                set(attachment_ids),
+                attachment_created_at or {},
+            )
+        selected_versions = (composer_settings or {}).get(EDITING_VERSIONS_KEY)
+        selected_versions = (
+            [v for v in selected_versions if isinstance(v, str)]
+            if isinstance(selected_versions, list)
+            else []
+        )
+        if postgres and (
+            selected_versions
+            or (
+                capability_registry
+                and editing_tables(capability_registry, capability_registry.ids())
+            )
+        ):
+            stored = h.fork_settings_json[EDITING_VERSIONS_KEY]
+            refs = select(
+                func.jsonb_array_elements_text(
+                    case(
+                        (func.jsonb_typeof(stored) == "array", stored),
+                        else_=func.jsonb_build_array(),
+                    )
+                )
+            ).where(prefix)
+            try:
+                await copy_editing_versions(
+                    conn,
+                    source,
+                    target,
+                    user_id,
+                    refs,
+                    selected_versions,
+                    capability_registry,
+                )
+            except ValueError as exc:
+                raise ConversationForkUnavailable(str(exc)) from exc
         roots = await _copy_checkpoints(
             conn, checkpointer, source_thread, target_thread, checkpoint_id
         )
@@ -395,7 +530,9 @@ async def copy_managed_runtime_fork(
                 "session_id",
                 target,
                 prefix,
-                metadata_json=_fork_history_metadata(history, sqlite=sqlite),
+                metadata_json=_fork_history_metadata(
+                    history, sqlite=sqlite, attachment_ids=result.attachment_ids
+                ),
                 fork_copy_source_session_id=case((h.rank == rank, literal(source))),
                 fork_checkpoint_id=case((retained, h.fork_checkpoint_id)),
                 fork_settings_json=case((retained, h.fork_settings_json)),
@@ -408,7 +545,110 @@ async def copy_managed_runtime_fork(
             team_id=team_id,
             last_activity_at=func.now(),
         )
+        if result.attachment_ids:
+            await conn.execute(
+                history.update()
+                .where(h.session_id == target, h.user_id == user_id, h.rank == rank)
+                .values(
+                    fork_settings_json={
+                        **(composer_settings or {}),
+                        _ATTACHMENT_IDS_KEY: result.attachment_ids,
+                    }
+                )
+            )
         return result
+
+
+def _composer_only(
+    settings: dict[str, JsonValue] | None,
+) -> dict[str, JsonValue] | None:
+    if settings is not None and settings.keys() == {_ATTACHMENT_IDS_KEY}:
+        return None
+    return (
+        {
+            key: value
+            for key, value in settings.items()
+            if key not in (EDITING_VERSIONS_KEY, _ATTACHMENT_IDS_KEY)
+        }
+        if settings is not None
+        else None
+    )
+
+
+async def _copied_attachment_ids(
+    conn: AsyncConnection, history: Table, target: str, user_id: str, rank: int
+) -> list[str]:
+    h = history.c
+    rows = await conn.scalars(
+        select(h.metadata_json["extras"]["attachments"]).where(
+            h.session_id == target,
+            h.user_id == user_id,
+            h.rank.between(0, rank),
+            h.role == "user",
+            h.metadata_json.is_not(None),
+        )
+    )
+    return sorted(
+        {
+            item["attachment_id"]
+            for attachments in rows
+            if isinstance(attachments, list)
+            for item in attachments
+            if isinstance(item, dict) and isinstance(item.get("attachment_id"), str)
+        }
+    )
+
+
+async def _sent_attachment_ids(
+    conn: AsyncConnection,
+    history: Table,
+    source: str,
+    user_id: str,
+    rank: int,
+    candidates: set[str],
+    created_at: Mapping[str, datetime],
+) -> list[str]:
+    h = history.c
+    rows = await conn.execute(
+        select(h.timestamp, h.channel, h.metadata_json["extras"]).where(
+            h.session_id == source,
+            h.user_id == user_id,
+            h.rank.between(0, rank),
+            h.role == "user",
+        )
+    )
+    sent: set[str] = set()
+    latest_legacy: float | None = None
+    dates = {
+        key: (value if value.tzinfo else value.replace(tzinfo=timezone.utc)).timestamp()
+        for key, value in created_at.items()
+    }
+    for timestamp, channel, extras in rows:
+        when = (
+            timestamp if timestamp.tzinfo else timestamp.replace(tzinfo=timezone.utc)
+        ).timestamp()
+        extras = extras if isinstance(extras, dict) else {}
+        attachments = extras.get("attachments")
+        if isinstance(attachments, list):
+            for item in attachments:
+                key = item.get("attachment_id") if isinstance(item, dict) else None
+                if (
+                    isinstance(key, str)
+                    and key in candidates
+                    and (key not in dates or dates[key] <= when)
+                ):
+                    sent.add(key)
+        elif (
+            channel == "final"
+            and not extras.get("steered_message_id")
+            and not extras.get("optimistic_user")
+        ):
+            latest_legacy = when if latest_legacy is None else max(latest_legacy, when)
+    if latest_legacy is not None:
+        sent.update(
+            key for key in candidates if key in dates and dates[key] < latest_legacy
+        )
+    return sorted(sent)
 
 
 async def _copy_checkpoints(

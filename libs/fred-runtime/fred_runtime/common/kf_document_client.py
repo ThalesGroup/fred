@@ -35,7 +35,6 @@ from typing import Any, Dict, Optional, Sequence
 
 from fred_core.common import OwnerFilter
 from fred_core.history.history_schema import SESSION_BINDING_HEADER
-from fred_sdk.contracts.execution import is_managed_fork_session_id
 from pydantic import BaseModel
 
 from fred_runtime.common.kf_base_client import (
@@ -133,9 +132,7 @@ class KfDocumentClient(KfBaseClient):
         )
         session_id = agent.runtime_context.session_id if agent is not None else None
         self._attachment_scope_headers = (
-            {SESSION_BINDING_HEADER: session_id}
-            if session_id and is_managed_fork_session_id(session_id)
-            else {}
+            {SESSION_BINDING_HEADER: session_id} if session_id else {}
         )
         self._summarize_read_timeout = float(
             get_runtime_context().config.timeouts.summarize_read

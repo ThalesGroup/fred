@@ -318,6 +318,17 @@ class ScopedAreaFilesystem:
             root_prefix=target.root_prefix,
         )
 
+    async def erase_fork_office_exports(self, user: KeycloakUser, team: str, agent: str, session_id: str) -> None:
+        # Only the internal lifecycle endpoint can use the persisted CP ownership.
+        segments = (team, SUBAREA_AGENTS, agent, SUBAREA_USERS, user.uid, "outputs", session_id, "office-versions")
+        target = await self._resolve_target(user, segments, want_write=True, check_membership=False)
+        await self.scoped_storage.delete(
+            user,
+            target.subpath,
+            owner_override=target.owner_override,
+            root_prefix=target.root_prefix,
+        )
+
     async def grep_area(
         self,
         user: KeycloakUser,

@@ -72,7 +72,7 @@ from fastapi import (
     status,
 )
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import Response, StreamingResponse
+from fastapi.responses import RedirectResponse, Response, StreamingResponse
 from fred_core.common.config_loader import get_config
 from fred_core.common.fastapi_handlers import (
     ACCOUNT_STATUS_UNAVAILABLE_CAUSE,
@@ -304,6 +304,19 @@ from fred_runtime.runtime_support.checkpoints import (
 )
 from fred_runtime.runtime_support.content_policy import (
     content_policy_error_from_exception,
+)
+from fred_runtime.runtime_support.conversation_editing import (
+    EDITING_VERSIONS_KEY,
+    EditingTables,
+    capture_editing_versions,
+    editing_tables,
+    erase_editing_state,
+)
+from fred_runtime.runtime_support.conversation_exports import (
+    erase_office_copies,
+    office_export_href,
+    prepare_office_copies,
+    scope_office_links,
 )
 from fred_runtime.runtime_support.conversation_fork import (
     ConversationForkUnavailable,
@@ -1510,6 +1523,10 @@ class _ConversationForkCopyRequest(_ConversationForkScope):
     target_session_id: str = Field(min_length=1, max_length=255)
     exchange_id: str = Field(min_length=1, max_length=255)
     reconcile_only: bool = False
+    attachment_ids: list[str] = Field(default_factory=list, max_length=10_000)
+    attachment_created_at: dict[str, datetime] = Field(
+        default_factory=dict, max_length=10_000
+    )
 
 
 class _ConversationForkAnchorsRequest(_ConversationForkScope):
@@ -3964,6 +3981,7 @@ async def _write_turn_history(
     observe_saved_rank: bool = False,
     fork_checkpoint_id: str | None = None,
     fork_context: dict[str, Any] | None = None,
+    fork_editing_tables: EditingTables | None = None,
 ) -> int | None:
     """
     Persist one agent turn to the history store.
@@ -4503,6 +4521,17 @@ async def _write_turn_history(
         if agent_instance_id is not None and isinstance(
             history_store, PostgresHistoryStore
         ):
+
+            async def capture_editing(session) -> dict[str, JsonValue]:
+                refs = await capture_editing_versions(
+                    session,
+                    session_id,
+                    user_id,
+                    agent_instance_id,
+                    fork_editing_tables or {},
+                )
+                return {EDITING_VERSIONS_KEY: list(refs)} if refs else {}
+
             if not await history_store.save_managed_turn(
                 session_id=session_id,
                 messages=messages,
@@ -4513,6 +4542,7 @@ async def _write_turn_history(
                 fork_settings=_fork_composer_settings(fork_context)
                 if fork_checkpoint_id is not None and fork_context is not None
                 else None,
+                capture_fork_settings=capture_editing if fork_editing_tables else None,
             ):
                 return None
         else:
@@ -5123,6 +5153,14 @@ async def _stream(
                         if execution_completed and checkpoint is not None
                         else None,
                         fork_context=ctx,
+                        fork_editing_tables=editing_tables(
+                            capability_registry,
+                            _effective_capability_ids(
+                                tuning, definition, capability_registry
+                            ),
+                        )
+                        if capability_registry is not None
+                        else None,
                     )
                 )
 
@@ -5288,6 +5326,15 @@ def _capability_registry_of(http_request: Request) -> CapabilityRegistry | None:
     """
 
     return getattr(http_request.app.state, "capability_registry", None)
+
+
+def _active_editing_tables(
+    request: Request, target: _ResolvedExecutionTarget
+) -> EditingTables:
+    registry = _capability_registry_of(request)
+    return editing_tables(
+        registry, _effective_capability_ids(target.tuning, target.definition, registry)
+    )
 
 
 def _effective_capability_ids(
@@ -7638,7 +7685,136 @@ def _build_agent_router(
             messages = await history_store.get(
                 session_id=session_id, user_id=caller_uid
             )
+        if (
+            caller_uid
+            and messages
+            and is_managed_fork_session_id(session_id)
+            and isinstance(history_store, PostgresHistoryStore)
+        ):
+            prefix = http_request.url.path.rsplit("/", 1)[0]
+            registry = _capability_registry_of(http_request)
+            anchor_rank = await history_store.inherited_final_rank(
+                session_id, caller_uid
+            )
+            inherited = [
+                message
+                for message in messages
+                if anchor_rank is not None and message.rank <= anchor_rank
+            ]
+            if inherited:
+                scope = await history_store.conversation_workspace_scope(
+                    session_id, caller_uid
+                )
+                copies = (
+                    await history_store.office_export_paths(session_id, caller_uid)
+                    or {}
+                )
+                scope_office_links(inherited, prefix, caller_uid, scope, copies)
+            if registry is not None and inherited:
+                anchored = dict(
+                    await history_store.editing_version_anchors(session_id, caller_uid)
+                )
+                versions = await history_store.editing_versions(session_id, caller_uid)
+                delivered: set[str] = set()
+                for message in inherited:
+                    for version in anchored.get(message.rank, {}).get(
+                        EDITING_VERSIONS_KEY, []
+                    ):
+                        cap_id = versions.get(version, "")
+                        if version in delivered or cap_id not in registry:
+                            continue
+                        export = registry.capability(cap_id).conversation_export
+                        if export:
+                            delivered.add(version)
+                            message.metadata.ui_parts.append(
+                                {
+                                    "type": "link",
+                                    "kind": "download",
+                                    "title": export[0],
+                                    "file_name": export[0],
+                                    "mime": export[1],
+                                    "href": f"{prefix}/edition/{version}",
+                                }
+                            )
         return await _annotate_hitl_availability(messages)
+
+    @router.get(
+        "/sessions/{session_id}/office/{rank}/{index}/{field}", include_in_schema=False
+    )
+    async def get_conversation_office_export(
+        session_id: str,
+        rank: int,
+        index: int,
+        field: str,
+        http_request: Request,
+        caller: KeycloakUser = Depends(require_own_credential_or_service),
+        container: PodApplicationContext = Depends(get_pod_container),
+    ) -> RedirectResponse:
+        history = get_runtime_context().config.history_store
+        if not isinstance(history, PostgresHistoryStore) or index < 0:
+            raise HTTPException(404)
+        rows = await history.get(
+            session_id,
+            caller.uid,
+            rank=rank,
+            hidden_sessions=partial(
+                hidden_managed_sessions,
+                container,
+                http_request.headers.get("Authorization"),
+            ),
+        )
+        parts = (rows[0].metadata.ui_parts or []) if rows else []
+        scope = (
+            await history.conversation_workspace_scope(session_id, caller.uid)
+            if index < len(parts)
+            else None
+        )
+        href = (
+            office_export_href(parts[index], field, caller.uid, scope)
+            if scope is not None
+            else None
+        )
+        if href is None:
+            raise HTTPException(404)
+        copies = await history.office_export_paths(session_id, caller.uid) or {}
+        if href not in copies:
+            raise HTTPException(404)
+        return RedirectResponse(copies[href])
+
+    @router.get("/sessions/{session_id}/edition/{version}", include_in_schema=False)
+    async def download_conversation_editing_version(
+        session_id: str,
+        version: str,
+        http_request: Request,
+        caller: KeycloakUser = Depends(require_own_credential_or_service),
+        container: PodApplicationContext = Depends(get_pod_container),
+    ) -> Response:
+        history = get_runtime_context().config.history_store
+        registry = _capability_registry_of(http_request)
+        if (
+            not isinstance(history, PostgresHistoryStore)
+            or registry is None
+            or session_id
+            in await hidden_managed_sessions(
+                container, http_request.headers.get("Authorization"), [session_id]
+            )
+        ):
+            raise HTTPException(404)
+        snapshot = await history.editing_version(session_id, caller.uid, version)
+        if snapshot is None or snapshot.capability_id not in registry:
+            raise HTTPException(404)
+        capability = registry.capability(snapshot.capability_id)
+        export = capability.conversation_export
+        if export is None:
+            raise HTTPException(404)
+        data = await capability.render_conversation_version(snapshot.state)
+        if data is None:
+            raise HTTPException(404)
+        return Response(
+            data,
+            media_type=export[1],
+            headers={"Content-Disposition": f'attachment; filename="{export[0]}"'},
+        )
 
     @router.delete(
         "/sessions/{session_id}",
@@ -7684,9 +7860,19 @@ def _build_agent_router(
             [session_id],
         ):
             return {"deleted": 0}
-        count = await history_store.delete_session(
-            session_id=session_id, user_id=caller_uid
-        )
+        registry = _capability_registry_of(http_request)
+        if isinstance(history_store, PostgresHistoryStore) and registry:
+            count = await history_store.delete_session(
+                session_id=session_id,
+                user_id=caller_uid,
+                cleanup_editing_state=lambda session: erase_editing_state(
+                    session, session_id, registry
+                ),
+            )
+        else:
+            count = await history_store.delete_session(
+                session_id=session_id, user_id=caller_uid
+            )
         return {"deleted": count}
 
     @router.delete(
@@ -7751,6 +7937,10 @@ def _build_agent_router(
             )
             await filesystem.purge_namespace("scratchpad")
             await filesystem.purge_namespace(".deep")
+            if is_managed_fork_session_id(session_id):
+                await erase_office_copies(
+                    session_id, http_request.headers.get("Authorization", "")
+                )
             trace_client = container.conversation_trace_client
             trace_store = trace_client.artifacts if trace_client is not None else None
             await (
@@ -7834,12 +8024,13 @@ def _build_agent_router(
     )
     async def copy_conversation_fork(
         request: _ConversationForkCopyRequest,
+        http_request: Request,
     ) -> RuntimeForkReceipt:
         """Prepare a target reserved for this owner by the Control Plane."""
         definition = _fork_definition(request)
         _refuse_reserved_session_id(request.target_session_id)
         try:
-            return await copy_managed_runtime_fork(
+            receipt = await copy_managed_runtime_fork(
                 _fork_checkpointer(),
                 source=request.source_session_id,
                 target=request.target_session_id,
@@ -7849,7 +8040,27 @@ def _build_agent_router(
                 agent_instance_id=request.agent_instance_id,
                 graph=isinstance(definition, GraphAgentDefinition),
                 reconcile_only=request.reconcile_only,
+                attachment_ids=request.attachment_ids,
+                attachment_created_at=request.attachment_created_at,
+                capability_registry=_capability_registry_of(http_request),
             )
+            history = getattr(get_runtime_context().config, "history_store", None)
+            if isinstance(history, PostgresHistoryStore):
+                failure = await prepare_office_copies(
+                    history,
+                    request.source_session_id,
+                    request.target_session_id,
+                    request.owner_user_id,
+                    request.team_id,
+                    request.agent_instance_id,
+                    receipt.final_rank,
+                    http_request.headers.get("Authorization", ""),
+                )
+                if failure:
+                    raise ConversationForkUnavailable(failure)
+            return receipt
+        except httpx.HTTPError as exc:
+            raise HTTPException(503, "office_copy_retryable") from exc
         except ConversationForkUnavailable as exc:
             error = str(exc)
             raise HTTPException(
@@ -8464,6 +8675,9 @@ def _build_agent_router(
                         if checkpoint is not None
                         else None,
                         fork_context=internal_req.context,
+                        fork_editing_tables=_active_editing_tables(
+                            http_request, target
+                        ),
                     )
         finally:
             if capture is not None and session_id is not None:
@@ -8631,6 +8845,7 @@ def _build_agent_router(
                     if checkpoint is not None
                     else None,
                     fork_context=internal_req.context,
+                    fork_editing_tables=_active_editing_tables(http_request, target),
                 )
         return _build_eval_trace(
             payloads=payloads,

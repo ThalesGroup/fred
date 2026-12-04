@@ -230,11 +230,19 @@ interface UseChatAttachmentsParams {
   sessionId: string | null;
   /** Capabilities active in this session - their `onChatAttachment` handlers see each file. */
   capabilityIds?: readonly string[];
+  skipInventory?: boolean;
+  refreshInventory?: boolean;
 }
 
 const NO_CAPABILITIES: readonly string[] = [];
 
-export function useChatAttachments({ teamId, sessionId, capabilityIds = NO_CAPABILITIES }: UseChatAttachmentsParams) {
+export function useChatAttachments({
+  teamId,
+  sessionId,
+  capabilityIds = NO_CAPABILITIES,
+  skipInventory = false,
+  refreshInventory = false,
+}: UseChatAttachmentsParams) {
   const dispatch = useDispatch();
   const store = useStore<{ capabilityRouting: CapabilityRoutingState }>();
   // Read at attach time, not captured: `addFiles` stays stable across renders.
@@ -307,7 +315,7 @@ export function useChatAttachments({ teamId, sessionId, capabilityIds = NO_CAPAB
   const { currentData: persistedAttachmentsData = [], isFetching: isHydratingAttachments } =
     useGetTeamSessionAttachmentsControlPlaneV1TeamsTeamIdSessionsSessionIdAttachmentsGetQuery(
       { teamId, sessionId: sessionId ?? "" },
-      { skip: !teamId || !sessionId },
+      { skip: !teamId || !sessionId || skipInventory, refetchOnMountOrArgChange: refreshInventory },
     );
 
   const [fastIngestMutation] = useFastIngestKnowledgeFlowV1FastIngestPostMutation();
