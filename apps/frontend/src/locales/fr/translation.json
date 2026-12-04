@@ -3872,7 +3872,19 @@
         "copyReference": "Copier la référence",
         "referenceCopied": "Référence copiée"
       },
-      "turnErrorLabel": "Erreur d'exécution"
+      "turnErrorLabel": "Erreur d'exécution",
+      "delegation": {
+        "asking": "Sollicite un autre agent",
+        "asked": "A sollicité {{name}}",
+        "askedUnnamed": "A sollicité un agent",
+        "open": "Voir l'échange",
+        "status": {
+          "needs_input": "A besoin de plus d'informations",
+          "failed": "N'a pas pu répondre",
+          "timed_out": "N'a pas répondu à temps",
+          "busy": "Indisponible pour le moment"
+        }
+      }
     },
     "collapse": "Réduire",
     "create": "Créer",

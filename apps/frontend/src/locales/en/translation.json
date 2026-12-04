@@ -3872,7 +3872,19 @@
         "copyReference": "Copy the reference",
         "referenceCopied": "Reference copied"
       },
-      "turnErrorLabel": "Execution error"
+      "turnErrorLabel": "Execution error",
+      "delegation": {
+        "asking": "Asking another agent",
+        "asked": "Asked {{name}}",
+        "askedUnnamed": "Asked an agent",
+        "open": "See the exchange",
+        "status": {
+          "needs_input": "Needs more information",
+          "failed": "Could not answer",
+          "timed_out": "Took too long to answer",
+          "busy": "Unavailable right now"
+        }
+      }
     },
     "collapse": "Collapse",
     "create": "Create",

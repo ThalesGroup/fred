@@ -13,9 +13,12 @@
 // limitations under the License.
 
 import { Tooltip } from "@shared/atoms/Tooltip/Tooltip";
+import IconButton from "@shared/atoms/IconButton/IconButton";
 import { useTranslation } from "react-i18next";
 import type { TraceEntry, TraceStatus } from "../../../../../utils/traceUtils";
+import { delegationStatusKey } from "../../../../../utils/agentDelegation";
 import {
+  delegationOf,
   entryLabel,
   inactiveHitlStatus,
   isCancelledByUser,
@@ -47,7 +50,7 @@ function DotStatus({ status }: { status: TraceStatus }) {
 
 export function TraceEntryRow({ entry, index = null, pendingToolCallIds, hitlAnswerSummary }: TraceEntryRowProps) {
   const { t } = useTranslation();
-  const { openTrace, entries } = useTraceDrawer();
+  const { openTrace, entries, openDelegation } = useTraceDrawer();
   const status = statusForEntry(entry, pendingToolCallIds);
   const label = entryLabel(entry, (key, values) => t(key, values), entries);
   const primary = primaryTextForEntry(entry);
@@ -90,7 +93,11 @@ export function TraceEntryRow({ entry, index = null, pendingToolCallIds, hitlAns
   // keep the red status dot but their own label/text, not the crash wording.
   const isCrashLine = entry.kind === "solo" && status === "error";
   const isCancelled = isCancelledByUser(entry);
-  const failure = entry.kind === "combo" && !isCancelled ? toolFailureDetail(entry) : null;
+  // Another agent's stop is said in plain words, not as a tool failure.
+  const delegation = delegationOf(entry);
+  const delegationStatus = delegation ? delegationStatusKey(delegation.status) : null;
+  const childSessionId = delegation?.childSessionId ?? null;
+  const failure = entry.kind === "combo" && !isCancelled && !delegation ? toolFailureDetail(entry) : null;
   const failureText = isCrashLine
     ? (executionFailureText(entry) ?? t("rework.chatTrace.failure.unexpected"))
     : failure
@@ -108,7 +115,7 @@ export function TraceEntryRow({ entry, index = null, pendingToolCallIds, hitlAns
       className={`${styles.row} ${hitlAnswerSummary || failureText ? styles.hasAnswer : ""}`}
       role="button"
       tabIndex={0}
-      aria-label={`${index !== null ? `${index}. ` : ""}${label}${primary ? `: ${primary}` : ""}${failureText ? `: ${failureText}` : ""}${hitlAnswerSummary ? `. ${hitlAnswerSummary.question}: ${hitlAnswerSummary.skipped ? t("rework.hitlPrompt.skipped") : (hitlAnswerSummary.answer ?? "")}` : ""}`}
+      aria-label={`${index !== null ? `${index}. ` : ""}${label}${primary ? `: ${primary}` : ""}${delegationStatus ? `: ${t(delegationStatus)}` : ""}${failureText ? `: ${failureText}` : ""}${hitlAnswerSummary ? `. ${hitlAnswerSummary.question}: ${hitlAnswerSummary.skipped ? t("rework.hitlPrompt.skipped") : (hitlAnswerSummary.answer ?? "")}` : ""}`}
       onClick={() => openTrace(entry)}
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === " ") {
@@ -139,19 +146,36 @@ export function TraceEntryRow({ entry, index = null, pendingToolCallIds, hitlAns
         {inactiveHitlStatus(entry)
           ? t(`rework.hitlPrompt.${inactiveHitlStatus(entry)}`)
           : primary ||
-            (isCancelled
-              ? t("rework.chatTrace.cancelledByUser")
-              : isAwaitingConfirmation
-                ? t("rework.chatTrace.awaitingConfirmation")
-                : isPending
-                  ? t("rework.chatTrace.running")
-                  : isCrashLine
-                    ? t("rework.chatTrace.turnFailed")
-                    : "")}
+            (delegationStatus
+              ? t(delegationStatus)
+              : isCancelled
+                ? t("rework.chatTrace.cancelledByUser")
+                : isAwaitingConfirmation
+                  ? t("rework.chatTrace.awaitingConfirmation")
+                  : isPending
+                    ? t("rework.chatTrace.running")
+                    : isCrashLine
+                      ? t("rework.chatTrace.turnFailed")
+                      : "")}
       </span>
 
       {/* A cancelled tool never ran — its latency is meaningless, so drop it. */}
       {secondary && !isCancelled && <span className={styles.secondary}>{secondary}</span>}
+      {/* The row itself opens the step's details; this opens what the other
+          agent did, so it stops the click from reaching the row. */}
+      {childSessionId && openDelegation && (
+        <IconButton
+          variant="icon"
+          size="2xs"
+          icon={{ category: "outlined", type: "forum" }}
+          title={t("rework.chatTrace.delegation.open")}
+          onClick={(event) => {
+            event.stopPropagation();
+            openDelegation({ childSessionId, agentName: delegation?.agentName ?? null });
+          }}
+          onKeyDown={(event) => event.stopPropagation()}
+        />
+      )}
       {failureText && <div className={styles.failureText}>{failureText}</div>}
       {hitlAnswerSummary && (
         <div className={styles.answerWrap}>
