@@ -26,6 +26,7 @@ import UserProfile from "@shared/molecules/UserProfile/UserProfile.tsx";
 import { useLocation, useMatches } from "react-router-dom";
 import MarketplaceNavbar from "./MarketplaceNavbar/MarketplaceNavbar.tsx";
 import AdminNavbar from "./AdminNavbar/AdminNavbar.tsx";
+import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
 export default function Sidebar({
   navigation = true,
   platformArea = false,
@@ -48,7 +49,12 @@ export default function Sidebar({
   return (
     <div className={styles["sidebar-container"]}>
       {navigation && !platformOnly && <BootstrapSubscription />}
-      <div className={styles["nav-panel-card"]} hidden={collapsed && isChatRoute(pathname)}>
+      <div
+        className={styles["nav-panel-card"]}
+        data-nav-panel
+        data-tour={TOUR_ANCHORS.navPanel}
+        hidden={collapsed && isChatRoute(pathname)}
+      >
         {navigation && !hideSectionNavigation && (
           <WorkingOrganizationRoute silent>
             <div className={styles["nav-panel-body"]}>

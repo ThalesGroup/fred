@@ -135,7 +135,93 @@
     "panelLoadFailed": "This panel could not load. Reload the page.",
     "web_research": {
       "name": "Search the web",
-      "description": "Search public sources and read web pages through controlled external access."
+      "description": "Search public sources and read web pages through controlled external access.",
+      "platform": {
+        "intro": "Values come from the deployment configuration. A filled field replaces it for the whole platform; an empty field uses the deployment value. The provider URL, key and proxy stay in the deployment configuration.",
+        "loading": "Loading web research settings...",
+        "loadError": "Web research settings could not be loaded.",
+        "disabled": "Web research is disabled in the deployment configuration (web_research.enabled).",
+        "default": "Deployment value: {{value}}",
+        "useDefault": "Deployment value ({{value}})",
+        "none": "none",
+        "unlimited": "unlimited",
+        "save": "Save",
+        "resetAll": "Use deployment values",
+        "saved": "Web research settings saved.",
+        "saveError": "Settings not saved",
+        "groups": {
+          "search": "Search",
+          "quota": "User quotas",
+          "limits": "Limits"
+        },
+        "options": {
+          "provider": {
+            "duckduckgo": "DuckDuckGo (keyless, no SLA)",
+            "brave": "Brave Search API",
+            "fixture": "Offline fixture (tests)"
+          },
+          "safesearch": {
+            "on": "Strict",
+            "moderate": "Moderate",
+            "off": "Off"
+          },
+          "quota_period": {
+            "day": "Per day (resets at midnight UTC)",
+            "month": "Per month (resets on the 1st, UTC)"
+          }
+        },
+        "fields": {
+          "provider": {
+            "label": "Search engine"
+          },
+          "fixture_file": {
+            "label": "Fixture file"
+          },
+          "safesearch": {
+            "label": "Minimum safe search"
+          },
+          "max_results": {
+            "label": "Results sent to the model per search"
+          },
+          "cost_per_1000_searches": {
+            "label": "Cost per 1,000 searches (USD)",
+            "help": "Used only for the cost estimate in Analytics."
+          },
+          "quota_period": {
+            "label": "Quota period"
+          },
+          "max_searches_per_user": {
+            "label": "Searches per user and period",
+            "help": "0 = unlimited."
+          },
+          "max_fetches_per_user": {
+            "label": "Page reads per user and period",
+            "help": "0 = unlimited."
+          },
+          "activity_retention_days": {
+            "label": "Activity retention (days)",
+            "help": "At least 31 for a monthly quota."
+          },
+          "max_chars_per_page": {
+            "label": "Characters sent to the model per page"
+          },
+          "max_bytes": {
+            "label": "Maximum page size (MB)"
+          },
+          "timeout_seconds": {
+            "label": "Request timeout (seconds)"
+          },
+          "max_concurrency": {
+            "label": "Concurrent requests"
+          },
+          "retries": {
+            "label": "Retries"
+          },
+          "purge_interval_seconds": {
+            "label": "Activity purge interval (seconds)"
+          }
+        }
+      }
     },
     "document_access": {
       "name": "Documents",
@@ -864,6 +950,7 @@
     "hideNavPanel": "Hide navigation panel",
     "showNavPanel": "Show navigation panel",
     "uiParts": {
+      "sources": "Sources",
       "ariaLabel": "Agent cards",
       "geoAria": "Map",
       "geoEnlarge": "Enlarge map",
@@ -1067,7 +1154,9 @@
       "hitlConflict": "Your answer could not be applied because the conversation is busy or has changed. Please try again, or reopen the conversation if the problem persists.",
       "toolApprovalSaveFailedSummary": "Approval not saved",
       "toolApprovalSaveFailedDetail": "This tool was approved once, but the conversation preference could not be saved.",
-      "agentErrorSummary": "Agent error"
+      "agentErrorSummary": "Agent error",
+      "streamInterruptedSummary": "Connection interrupted",
+      "streamInterrupted": "The connection was interrupted before the response finished."
     },
     "hitlOtherAnswerPlaceholder": "Other",
     "hitlOtherAnswerWithText": "Other: {{answer}}",
@@ -1145,9 +1234,7 @@
     "sessionTitleEditor": {
       "untitled": "Untitled conversation",
       "editAria": "Rename: {{title}}",
-      "popupLabel": "Rename conversation",
-      "inputAria": "New conversation name",
-      "save": "Save"
+      "inputAria": "New conversation name"
     },
     "startConversationHint": "Send a message to start the conversation.",
     "startConversationVariantAnalyze": "What's on the agenda today, {{username}}?",
@@ -1315,6 +1402,7 @@
     "vectorsColumn": "Vectors"
   },
   "dataTable": {
+    "resizeColumn": "Resize {{column}}: drag or use the left and right arrow keys. Double-click or press Enter to restore the original width.",
     "pagination": {
       "first": "First page",
       "itemsPerPage": "Items per page",
@@ -2014,11 +2102,6 @@
           "shared": "Shared",
           "masked": "Masked"
         },
-        "catalogAccess": {
-          "shared": "Shared",
-          "masked": "Masked",
-          "local": "Local access"
-        },
         "outcomePicker": {
           "count_one": "{{count}} outcome",
           "count_other": "{{count}} outcomes",
@@ -2039,21 +2122,19 @@
         "exportTitle": "Export conversation traces",
         "exportHelp_one": "Download a ZIP for one conversation.",
         "exportHelp_other": "Download a ZIP for {{count}} conversations.",
-        "exportContents": "ZIP contents",
         "exportMode": {
-          "metadata_only": {
-            "label": "Metadata only",
-            "help": "Includes turn details and an evidence availability manifest."
+          "masked_content": {
+            "label": "Masked export",
+            "help": "Includes masked copies of available evidence for every exported turn."
           },
           "shared_content": {
-            "label": "Metadata and shared content",
-            "help": "Includes evidence covered by current consent. Other turns remain masked."
+            "label": "Full export",
+            "help": "Includes full evidence where consent covers it and masked copies elsewhere."
           }
         },
-        "exportDownload": "Download ZIP",
         "exportPreparing": "Preparing ZIP...",
         "exportChanged": "Conversation access or evidence changed. Refresh and try again.",
-        "exportTooLarge": "This ZIP exceeds the export limit. Try a smaller selection or export metadata only.",
+        "exportTooLarge": "This ZIP exceeds the export limit.",
         "exportBusy": "Other ZIP exports are in progress. Try again shortly.",
         "exportError": "Could not download the ZIP. Try again.",
         "deleteSelected": "Delete selected diagnostics",
@@ -2091,7 +2172,7 @@
         "availability": "Evidence",
         "latestTurn": "Recorded turn",
         "all": "All",
-        "refresh": "Refresh",
+        "refresh": "Refresh now",
         "listError": "Conversation traces could not be loaded.",
         "catalogRestarted": "The results changed. Showing the first page with your filters and selection.",
         "noFailures": "No failed conversations were captured or shared.",
@@ -2149,14 +2230,18 @@
           "http_5xx": "Upstream HTTP 5xx",
           "http_429": "HTTP 429 rate limit",
           "http_400": "HTTP 400",
+          "content_policy_blocked": "Content blocked",
+          "content_policy_blocked_http": "Content blocked {{status}}",
           "http_other_4xx": "Other HTTP 4xx",
           "stream_interrupted": "Stream interrupted",
+          "stop_requested": "Stop requested",
           "timeout_or_connection": "Timeout or connection",
           "context_limit": "Context limit",
           "tool_or_capability": "Tool or capability",
           "internal_or_unknown": "Internal or unknown",
           "completed": "Completed",
           "failed": "Failed (category unavailable)",
+          "in_progress": "In progress",
           "paused": "Awaiting input",
           "unknown": "Unknown"
         },
@@ -2257,6 +2342,7 @@
           },
           "completeness": "HTTP evidence",
           "callId": "Call ID",
+          "traceId": "Trace ID",
           "upstreamId": "Upstream request ID",
           "masked": "Request and response content require consent for this turn.",
           "view": "View HTTP exchange",
@@ -2276,10 +2362,18 @@
             "python": "Python",
             "curl": "curl",
             "powershell": "curl (PowerShell)",
+            "maskedSetup": "Complete the provider URL, add any required authentication, and replace the required masked values.",
+            "maskedAuthentication": "Add any authentication or URL parameters your provider requires, and replace the required masked values.",
+            "maskedValues": "Replace any required masked values before running the snippet.",
+            "maskedToolSchemas": "The replay snippet substitutes names and empty schemas for masked function tools as needed.",
+            "maskedPath": "The provider path is masked.",
             "copyFailed": "Unable to copy the replay script to the clipboard.",
             "incomplete": "Replay requires a complete recorded request body.",
             "paged": "Replay requires the full request in one page.",
-            "unsupported": "Replay requires an OpenAI-compatible JSON request with bearer authentication and standard headers."
+            "manualSetup": "Edit the snippet to add any authentication, headers, or URL parameters your provider requires.",
+            "apimSetup": "Azure APIM detected. The Python script reads AZURE_APIM_SUBSCRIPTION_KEY and any required Microsoft Entra settings from .env.",
+            "urlSetup": "Part of the provider URL was omitted. Set FRED_REPLAY_URL to the complete URL in .env for Python, or in your shell for curl.",
+            "unsupported": "Replay requires an HTTP or HTTPS endpoint and a readable UTF-8 request body."
           },
           "emptyBody": "Empty HTTP body.",
           "partialBody": "The recorded body is incomplete.",
@@ -2372,7 +2466,7 @@
           "frameNavigation": "Use left and right to move along the selected timeline, or up and down to move through the list.",
           "noFramesInRange": "No events in this time window.",
           "framesNotRetained": "Fred recorded the stream summary. Individual events were not retained.",
-          "maskedFrameIndex": "Consent is required to load some streams' events.",
+          "maskedFrameIndex": "Select an event to inspect its masked payload.",
           "frameIndexUnavailable": "Some SSE events could not be loaded."
         },
         "evidence": {
@@ -2403,7 +2497,55 @@
         "exportShort": "Export",
         "deleteShort": "Delete",
         "storageUsedOfCap": "{{used}} of {{cap}}",
-        "observers": "Organization observers"
+        "observers": "Organization observers",
+        "cancel": "Cancel",
+        "exportAll": "Export all",
+        "exportAllTitle": "Export all matching conversations",
+        "exportAllHelp": "Download trace evidence for every conversation matching the current time range and filters, across all pages.",
+        "exportAllFinding": "Finding matching conversations...",
+        "exportAllProgress": "{{done, number}} of {{total, number}} conversations prepared...",
+        "exportAllEmpty": "No conversations currently match these filters. Refresh the list and try again.",
+        "exportAllTooLarge": "The export exceeds {{limit, number}} MiB. Choose a shorter time range or add filters and try again.",
+        "exportAllSingleTooLarge": "Conversation {{sessionId}} exceeds the export limit. Narrow the filters to export the other conversations.",
+        "exportAllSingleTimeout": "Exporting conversation {{sessionId}} timed out. Try again or narrow the filters to export the other conversations.",
+        "exportFullUnavailable": "This conversation has no shared content.",
+        "exportTimeout": "The ZIP took too long to prepare. Try again.",
+        "autoRefresh": "Auto-refresh",
+        "refreshOff": "Off",
+        "fullscreen": {
+          "enter": "View {{label}} fullscreen",
+          "exit": "Exit fullscreen",
+          "text": "Text",
+          "error": "Fullscreen is unavailable in this browser window."
+        },
+        "toggleTurnCalls": "Toggle calls for {{turn}}",
+        "turnEvidenceTabs": "Turn evidence views",
+        "masking": {
+          "loading": "Loading masked evidence...",
+          "unavailable": "Masked evidence is unavailable for this capture.",
+          "description": "Conversation content has been masked.",
+          "diagnosticJson": "Masked HTTP evidence for diagnosis.",
+          "toggle": "Show masking annotations",
+          "field": "{{field}} ({{type}}) - masked",
+          "validArguments": "{{field}} - masked (original was valid JSON)",
+          "invalidArguments": "{{field}} - masked (original was invalid JSON)",
+          "types": {
+            "array": "array",
+            "boolean": "boolean",
+            "null": "null",
+            "number": "number",
+            "object": "object",
+            "string": "string"
+          },
+          "documents": {
+            "request": "Masked request",
+            "response": "Masked response",
+            "model": "Masked LangChain evidence",
+            "tool": "Masked tool evidence",
+            "headers": "Masked stream headers",
+            "history": "Masked history"
+          }
+        }
       },
       "capabilities": {
         "title": "Features",
@@ -3496,7 +3638,7 @@
       "documents_one": "{{count}} document",
       "documents_other": "{{count}} documents",
       "executionTime": "Execution time: {{duration}}",
-      "turnFailed": "The turn failed — open for details",
+      "turnFailed": "View technical details",
       "hide": "Hide the agent's reasoning and tool calls",
       "matches_one": "{{count}} match",
       "matches_other": "{{count}} matches",
@@ -3676,8 +3818,9 @@
         "extractedText_one": "Extracted text ({{count}} character)",
         "extractedText_other": "Extracted text ({{count}} characters)",
         "truncated": "truncated",
-        "quotaSearches": "Searches left today: {{remaining}} / {{limit}}",
-        "quotaFetches": "Page reads left today: {{remaining}} / {{limit}}",
+        "quotaSearches": "Searches left: {{remaining}} / {{limit}}",
+        "quotaFetches": "Page reads left: {{remaining}} / {{limit}}",
+        "quotaResets": "Resets on {{date}}.",
         "errors": {
           "unavailable": "The site or the Internet could not be reached (network, DNS or proxy).",
           "timed_out": "The request timed out.",
@@ -3692,8 +3835,8 @@
           "busy": "Web research is busy, try again shortly.",
           "http_error": "The site returned an HTTP error (missing page or access denied).",
           "proxy_refused": "The network proxy refused this site (blocked by security policy).",
-          "quota_exceeded": "Daily web search quota reached, try again after midnight UTC.",
-          "quota_exceeded_fetch": "Daily page-read quota reached, try again after midnight UTC."
+          "quota_exceeded": "Web search quota reached.",
+          "quota_exceeded_fetch": "Page-read quota reached."
         }
       },
       "emptyQuerySuccess": "Query executed successfully: 0 rows matched the conditions.",
@@ -3707,7 +3850,8 @@
         "reference": "Reference:",
         "copyReference": "Copy the reference",
         "referenceCopied": "Reference copied"
-      }
+      },
+      "turnErrorLabel": "Execution error"
     },
     "collapse": "Collapse",
     "create": "Create",
@@ -3944,7 +4088,8 @@
       "contactSupport": "Contact support",
       "profile": "Profile",
       "trigger": "{{name}}'s account",
-      "whatsNew": "What's new"
+      "whatsNew": "What's new",
+      "tutorial": "Discover"
     },
     "promptCategories": {
       "loadError": "Could not load categories.",
@@ -5352,6 +5497,10 @@
         "subtitle": "Choose this organization’s home page and featured agents. Existing agent access rights remain unchanged.",
         "unavailableHint": "Unavailable: agent disabled, withdrawn, being prepared or no longer accessible.",
         "unsaved": "Unsaved changes"
+      },
+      "tutorial": {
+        "title": "Offer the platform guide automatically",
+        "hint": "Changes take effect when users open or reload the page. New users can start Getting started after accepting the terms for the first time. Existing users outside that tour are guided once to the Discover entry in their profile menu. The Discover tab opens once when a new tour is available. Everyone can open Discover from their profile."
       }
     },
     "platformPrompt": {
@@ -6798,6 +6947,646 @@
       "failed": "Could not create the project. Try again.",
       "avatarFailed": "The project was created, but its avatar could not be saved. You can add it from its settings.",
       "nameRequired": "Enter a name of up to 180 characters."
+    },
+    "contentPolicy": {
+      "prompt_blocked": {
+        "title": "Request blocked",
+        "description": "The provider's content filter blocked this request."
+      },
+      "output_filtered": {
+        "title": "Response interrupted",
+        "description": "The provider's filter triggered while the response was being generated."
+      },
+      "model_refusal": {
+        "title": "Response declined",
+        "description": "The model declined to answer this request."
+      },
+      "content_blocked": {
+        "title": "Content blocked",
+        "description": "The provider blocked content in this turn."
+      },
+      "thalesDataProtection": "The Thales data protection check blocked this request to the model.",
+      "explanation": {
+        "review_sharing": "Check which information you are allowed to share with the model before trying again.",
+        "contact_support": "Contact support for more details about this block."
+      },
+      "origin": {
+        "unknown": "The exact source of the block is unknown.",
+        "user_message": "The block applies to your message.",
+        "system_instructions": "The block applies to the assistant's instructions."
+      },
+      "filtersLabel": "Reported filters",
+      "toolDescription": "A tool blocked content during this turn.",
+      "toolDescriptionNamed": "The {{name}} tool reported a block during this turn.",
+      "context": {
+        "possibleCause": "The block may have been triggered by {{inputs}}.",
+        "alternatives": "{{others}} or {{last}}",
+        "inputs": {
+          "system_instructions": "the assistant's instructions",
+          "current_message": "your message",
+          "conversation_history": "conversation history",
+          "tool_results": "tool results",
+          "model_input": "the messages sent to the model"
+        },
+        "documents_one": "the contents of a document sent to the model",
+        "documents_other": "the combined contents of the documents sent to the model",
+        "blockedDocuments": "Documents reported by the tool",
+        "relatedDocuments": "Documents in the model context"
+      },
+      "technical": {
+        "title": "The response could not be completed",
+        "description": "A technical error interrupted this turn.",
+        "badRequest": "A service rejected the request (HTTP 400)."
+      },
+      "categories": {
+        "hate": "Hate speech",
+        "harassment": "Harassment",
+        "self_harm": "Self-harm",
+        "sexual": "Sexual content",
+        "violence": "Violence",
+        "dangerous": "Dangerous content",
+        "protected_material_code": "Protected code",
+        "protected_material_text": "Protected text",
+        "privacy": "Personal data",
+        "prompt_attack": "Prompt manipulation",
+        "blocklist": "Blocklist",
+        "illicit": "Illicit activity",
+        "health": "Health",
+        "financial": "Finance",
+        "legal": "Legal matters"
+      }
+    },
+    "onboarding": {
+      "next": "Next",
+      "nextUnavailable": "The next action is unavailable. Check the form fields or wait for them to finish loading, then try again.",
+      "previous": "Previous",
+      "done": "Done",
+      "skip": "Skip the tour",
+      "learnMore": "Learn more",
+      "welcome": {
+        "intro": {
+          "title": "Welcome to {{site}}",
+          "body": "{{site}} is your AI assistant platform. Each agent is specialized: it draws on your team's documents, uses tools (search, file reading, document generation...) and shows how it reached its answer. In one minute, let's see where to find your teams, your agents and help."
+        },
+        "panel": {
+          "title": "Your teams and their content",
+          "body": "Everything is organized by team. On the home page, this panel lists your teams and your personal space. Open a team to reach its agents, shared prompts, knowledge bases and wiki, plus its members and settings if you administer it."
+        },
+        "home": {
+          "title": "Home",
+          "body": "Your starting point: the agents you used recently and a search to quickly find an agent or a team."
+        },
+        "marketplace": {
+          "title": "Marketplace",
+          "body": "The platform's catalog. Browse open teams to join them, and discover the agents and prompts other teams have published so you can reuse them in yours."
+        },
+        "help": {
+          "title": "Help Center",
+          "body": "It opens in a new tab: first steps, how agents and commands work, step-by-step guides and fixes for common problems."
+        },
+        "profile": {
+          "title": "Your profile",
+          "body": "Open your profile for settings (language, theme, picture), news and the platform guide. Next, open an agent from the home page or a team to explore conversations."
+        },
+        "label": "Discover the platform",
+        "summary": "Teams, home, marketplace and help: find your way in one minute."
+      },
+      "chat": {
+        "composer": {
+          "title": "Ask your question",
+          "body": "Write your request as you would to a colleague: the more precise it is (context, expected format), the better the answer. You can also dictate it with the microphone. Type / to insert one of your team's prompt commands or one of the agent's skills: a ready-made procedure."
+        },
+        "actions": {
+          "title": "Add context",
+          "body": "The + button enriches your message: if the Attachments capability is enabled for this agent, you can attach files it will read during the conversation. You can also insert a prompt from the team library. Depending on the agent, a second button tunes its tools: search, document scope, reasoning level."
+        },
+        "panels": {
+          "title": "Conversation panels",
+          "body": "This column opens what comes with the exchange: attachments, documents the agent produced and the details of its reasoning. A button only shows up when there is something to display."
+        },
+        "newConversation": {
+          "title": "New conversation",
+          "body": "Start fresh with the same agent when you change topics, so contexts don't mix. Your previous conversations stay in the history."
+        },
+        "label": "Your first conversation",
+        "summary": "Ask a question, add context and find the conversation panels."
+      },
+      "gotIt": "Got it",
+      "tutorial-menu": {
+        "profile": {
+          "title": "The platform guide is available",
+          "body": "Open your profile to find the guided tours. More tours will be added soon."
+        },
+        "tutorial": {
+          "title": "Explore the guided tours",
+          "body": "Click Discover to see the available tours."
+        }
+      },
+      "replay-hint": {
+        "profile": {
+          "title": "Tour set aside",
+          "body": "Find the tours anytime in your profile under Discover."
+        }
+      },
+      "close": "Close",
+      "where": {
+        "chat": "Open a conversation with an agent: this part will start automatically.",
+        "conversationTraces": "Open conversation traces in the technical console."
+      },
+      "dialog": {
+        "title": "What would you like to explore?",
+        "close": "Close",
+        "restart": "Start over",
+        "tabsAria": "Platform guide tours",
+        "tabs": {
+          "starter": "Getting started",
+          "discover": "Discover"
+        },
+        "progress": "{{done}} / {{total}} done",
+        "done": "Done",
+        "todo": "To do"
+      },
+      "advanced-chat": {
+        "label": "Advanced chat",
+        "summary": "Use a skill with /, files, tool settings, reasoning and the agent's trace.",
+        "attachments": {
+          "title": "Files and library",
+          "body": "When the Attachments capability is enabled for this agent, use + to attach files to the conversation, or drag and drop or paste them into the page. The agent can read those files to answer you. The library inserts an existing prompt from your team."
+        },
+        "tools": {
+          "title": "Tool settings",
+          "body": "Depending on the agent, this button tunes its tools: turn search on, limit the documents it reads to a selection, and so on. A dot on the button means a one-off document selection is active."
+        },
+        "reasoning": {
+          "title": "Model and reasoning",
+          "body": "The model the agent uses. When available, set the reasoning effort to \"High\" for complex questions: the answer is slower but more thought through."
+        },
+        "trace": {
+          "title": "How the agent worked",
+          "body": "Under each answer, expand this summary to see the reasoning and the tools called. Click a step to see its details."
+        },
+        "title": {
+          "title": "Rename the conversation",
+          "body": "Click the title at the top of the conversation to edit it in place. Press Enter to save."
+        },
+        "typeSlash": {
+          "title": "Commands and skills",
+          "body": "Type / in the input field to open the command list."
+        },
+        "menu": {
+          "title": "The command list",
+          "body": "It gathers the team's prompts, yours and, under \"Platform skills\", the agent's skills. Pick one with ↑/↓ then Enter, or keep typing to filter."
+        },
+        "skill": {
+          "title": "Use a skill",
+          "body": "A skill gives the agent a procedure to follow, for example to write meeting minutes or analyze a document. Scroll to Platform skills, then choose one to insert it into your message."
+        },
+        "send": {
+          "title": "Send",
+          "body": "The chosen skill or command shows as a tag in your message; click it to review its content. Add your request and send: the agent follows the procedure."
+        }
+      },
+      "pending": {
+        "title": "Almost there"
+      },
+      "team": {
+        "label": "Teams",
+        "summary": "Roles, default teams, shared agents, documents and prompts.",
+        "header": {
+          "title": "A team",
+          "body": "A team brings together people, agents and shared documents. Here you see its name and your role: Member, Editor, Analyst or Admin. Some teams are assigned to you by default when you join: they offer the agents shared across the organization."
+        },
+        "agents": {
+          "title": "The team's agents",
+          "body": "The agents the team shares: open one to chat. Editors create and configure them for every member."
+        },
+        "resources": {
+          "title": "Resources",
+          "body": "The team's documents, organized in folders, which its agents can consult to answer you."
+        },
+        "prompts": {
+          "title": "Shared prompts",
+          "body": "The team's prompts. Those with a command start when you type / in the team's conversations."
+        },
+        "wiki": {
+          "title": "Wiki",
+          "body": "The team's knowledge base, which its agents can read and enrich."
+        },
+        "conversations": {
+          "title": "Your conversations",
+          "body": "Your recent conversations with this team's agents, to pick up an exchange where you left it."
+        },
+        "settings": {
+          "title": "Members and settings",
+          "body": "See who is in the team and each person's role. Admins invite members and set the team policy there."
+        },
+        "goHome": {
+          "title": "Head home",
+          "body": "Use the parent-space links at the top of the panel to return to your organization. Its home panel contains your personal space and teams."
+        },
+        "openTeam": {
+          "title": "Open a team",
+          "body": "Click one of your teams to enter it."
+        }
+      },
+      "personal-space": {
+        "label": "My personal space",
+        "summary": "Your private agents, documents and prompts, just for you.",
+        "header": {
+          "title": "Your personal space",
+          "body": "A team where you are the only member: nobody else can access it, not even a platform administrator. It is the ideal place to try agents and documents."
+        },
+        "agents": {
+          "title": "Your agents",
+          "body": "Create your own agents here, just for you. Once they work well, you can copy them to a team."
+        },
+        "resources": {
+          "title": "Your documents",
+          "body": "Upload private documents your agents can consult."
+        },
+        "prompts": {
+          "title": "Your prompts",
+          "body": "Your personal prompts. Give them a command: it follows you in all your conversations, whatever the agent."
+        },
+        "usage": {
+          "title": "Your usage",
+          "body": "Your token usage per agent and per model, with its footprint and estimated cost, plus the skills you use."
+        },
+        "goHome": {
+          "title": "Head home",
+          "body": "Use the parent-space links at the top of the panel to return to your organization. Its home panel contains your personal space and teams."
+        },
+        "openPersonal": {
+          "title": "Your personal space",
+          "body": "Click Personal space to enter it."
+        }
+      },
+      "create-agent": {
+        "label": "Create an agent",
+        "summary": "A complete path to create your first agent in your personal space.",
+        "create": {
+          "title": "Create an agent",
+          "body": "Click this button to open the creation form."
+        },
+        "intro": {
+          "title": "What is an agent?",
+          "body": "An agent is a specialized AI assistant: instructions that set its role and how it answers, a language model, and capabilities that give it tools (read your attachments, search documents, produce a Word document...). Follow the guide: we will build a simple agent together in your personal space."
+        },
+        "template": {
+          "title": "Pick a template",
+          "body": "A template sets the kind of agent and the capabilities it can get. For a general-purpose agent, take the most general template offered: click its card."
+        },
+        "general": {
+          "title": "The essentials",
+          "body": "Name, role and description: this is what the agent's users will see. Fill in these fields, then click Next to open the next section, or choose its tab above.",
+          "suggest": {
+            "name": {
+              "label": "Name",
+              "value": "Versatile assistant"
+            },
+            "role": {
+              "label": "Role",
+              "value": "Writing assistant"
+            },
+            "description": {
+              "label": "Description",
+              "value": "Answers everyday questions, writes, summarizes and rephrases texts."
+            }
+          }
+        },
+        "capabilities": {
+          "title": "Basic capabilities",
+          "body": "Turn on only what the agent needs: Attachments to read the conversation's files, Team documents to search its resources... A greyed-out capability is not enabled for your space. Can't find a capability? \"Advanced\" lists them all. Then click Next or open the Commitments tab."
+        },
+        "goHome": {
+          "title": "Head home",
+          "body": "Use the parent-space links at the top of the panel to return to your organization. Its home panel contains your personal space and teams."
+        },
+        "openPersonal": {
+          "title": "Your personal space",
+          "body": "Click Personal space: a space just for you, ideal to try things. You will land on your agents."
+        },
+        "openPage": {
+          "title": "Your agents",
+          "body": "Click {{agentsNicknamePlural}} to open the list."
+        },
+        "assistant": {
+          "title": "Did you know? The creation assistant",
+          "body": "The Assistant button saves time: describe in your own words what the agent should do, and it suggests a name, a role, a description, instructions and capabilities; you pick what to keep. It is turned off during this tour: try it for your next agent."
+        },
+        "instructions": {
+          "title": "The agent's instructions",
+          "body": "They set its role, tone and limits. Paste our suggestion into the instructions field, then click Next or open the Capabilities tab.",
+          "suggest": {
+            "instructions": {
+              "label": "Instructions",
+              "value": "You are a versatile writing assistant.\n- Answer clearly and concisely, in the language of the question.\n- Structure long answers with headings and lists.\n- If a request is ambiguous, ask a question before answering.\n- Never make information up: say so when you do not know."
+            }
+          }
+        },
+        "commitments": {
+          "title": "The use case, then Create",
+          "body": "Required: the agent's purpose, its users, the data it uses and the impact of a mistake. Paste our example in the Commitments tab. Click Next to highlight Create, or click Create directly to create the agent.",
+          "suggest": {
+            "usage": {
+              "label": "Use case",
+              "value": "Purpose: help write, summarize and rephrase everyday texts.\nUsers: only me, in my personal space.\nData used: only the texts and files provided in the conversation.\nOutputs: text suggestions, reviewed before any use.\nImpact of a mistake: low; an inaccurate wording is fixed on review."
+            }
+          }
+        },
+        "submit": {
+          "title": "Create your agent",
+          "body": "Click Create to create the agent. To correct a field first, click Previous to return to the form."
+        }
+      },
+      "prompts": {
+        "label": "Prompts and skills",
+        "summary": "Create a proofreading prompt and try it in a real conversation.",
+        "create": {
+          "title": "Create a prompt",
+          "body": "Click this button to open the form."
+        },
+        "intro": {
+          "title": "Prompts and skills: what are they?",
+          "body": "A prompt is a ready-made request you save to reuse: \"Proofread this text\", \"Summarize in 5 points\"... With a command, you start it by typing / in a conversation. A skill is a procedure the platform gives some agents. Before starting, make sure you can open a conversation from your personal space. Then create your first prompt."
+        },
+        "goHome": {
+          "title": "Head home",
+          "body": "Use the parent-space links at the top of the panel to return to your organization. Its home panel contains your personal space and teams."
+        },
+        "openPersonal": {
+          "title": "Your personal space",
+          "body": "Click Personal space: your personal prompts follow you in all your conversations."
+        },
+        "openPage": {
+          "title": "Your prompts",
+          "body": "Click Prompts to show your prompts."
+        },
+        "goAgents": {
+          "title": "Try your prompt in chat",
+          "body": "In your personal space, open {{agentsNicknamePlural}} to pick who to chat with."
+        },
+        "openAgent": {
+          "title": "Open a conversation",
+          "body": "Click Chat on any available card. Scroll through the list if needed."
+        },
+        "typeSlash": {
+          "title": "Open the command menu",
+          "body": "Type / in the message field to see your commands."
+        },
+        "selectPrompt": {
+          "title": "Select your proofreading prompt",
+          "body": "Choose a prompt from the / menu. Use the highlighted command to try the prompt you just saved. You can also click Next to see the example text."
+        },
+        "sendExample": {
+          "title": "Send a text to proofread",
+          "body": "Copy the example and paste it after your prompt. Click Next to find Send, or press Enter to send it directly.",
+          "suggest": {
+            "example": {
+              "label": "Text to proofread",
+              "value": "Yesterday we recieve the first draft of the report. The numbers looks correct but their are two missing sections. Can you send us the final version by friday?"
+            }
+          }
+        },
+        "answer": {
+          "title": "Read the result",
+          "body": "Compare the corrected text with the original. Your saved prompt supplied the proofreading instructions. Use the same command in another conversation to proofread a different text."
+        },
+        "commandHelp": "Enter a command so you can select this prompt from the / menu in the demo.",
+        "form": {
+          "title": "Your first prompt",
+          "body": "Fill in the form, then click Create or use Next to find the button. Use proofread as the command, or choose another short name if it is already taken.",
+          "suggest": {
+            "name": {
+              "label": "Name",
+              "value": "Proofreading"
+            },
+            "command": {
+              "label": "Command",
+              "value": "proofread"
+            },
+            "description": {
+              "label": "Description",
+              "value": "Fixes mistakes and makes a text clearer."
+            },
+            "text": {
+              "label": "Text",
+              "value": "Proofread the text below. Fix spelling, grammar and punctuation mistakes, then suggest a clearer version without changing its meaning. Give the corrected version first, then the list of main changes.\n\nText:"
+            }
+          }
+        },
+        "submit": {
+          "title": "Create your prompt",
+          "body": "Click Create to save the prompt. If the button is unavailable or you need to change a field, click Previous to return to the form."
+        }
+      },
+      "conversation-traces": {
+        "label": "Conversation traces",
+        "summary": "Understand content block outcomes in the technical console.",
+        "outcomes": {
+          "title": "Identify the code for a content block",
+          "body": "Content blocked 400 and Content blocked 422 show the confirmed provider response status. When the evidence does not identify a code, the console shows Content blocked."
+        }
+      },
+      "wiki": {
+        "label": "The team wiki",
+        "summary": "Your personal wiki: a page step by step, and your agents' rules.",
+        "tree": {
+          "title": "Wiki pages",
+          "body": "Your pages and subpages. Agents with wiki access read them to answer."
+        },
+        "newPage": {
+          "title": "New page",
+          "body": "Click New page to create one."
+        },
+        "rules": {
+          "title": "Rules for agents",
+          "body": "Every agent with wiki access reads this page before answering: your vocabulary, how to answer, what never to do. No agent can ever write to it."
+        },
+        "intro": {
+          "title": "What is the wiki?",
+          "body": "The wiki is a written memory: your processes, vocabulary and decisions, in simple pages. Agents with access read it to answer with your context, and can propose pages, which you then review. Let's create your first page in your personal space."
+        },
+        "title": {
+          "title": "Page title",
+          "body": "Give the page a title, then click Create page.",
+          "suggest": {
+            "title": {
+              "label": "Title",
+              "value": "Welcome to the team"
+            }
+          }
+        },
+        "edit": {
+          "title": "Write the content",
+          "body": "Click Edit to open the editor."
+        },
+        "content": {
+          "title": "The content",
+          "body": "Write plain text; headings and lists format themselves. Paste our outline, fill it in, then click Save: every version is kept in the history.",
+          "suggest": {
+            "content": {
+              "label": "Content",
+              "value": "## Our mission\nWhat the team does, in two sentences.\n\n## Who to contact\n- Lead: ...\n- Support: ...\n\n## Useful links\n- ..."
+            }
+          }
+        },
+        "goHome": {
+          "title": "Head home",
+          "body": "Use the parent-space links at the top of the panel to return to your organization. Its home panel contains your personal space and teams."
+        },
+        "openPersonal": {
+          "title": "Your personal space",
+          "body": "Click Personal space: your wiki is there."
+        },
+        "openPage": {
+          "title": "Open the wiki",
+          "body": "Click Wiki to open your personal wiki."
+        }
+      },
+      "copy": "Copy",
+      "copied": "Copied!",
+      "copyFailed": "Could not copy",
+      "download": "Download the sample",
+      "rag": {
+        "label": "Consult your documents",
+        "summary": "Two ways: upload documents for an agent to search (RAG), or attach them to a conversation.",
+        "intro": {
+          "title": "Two ways to consult your documents",
+          "body": "1. RAG: you upload your documents to your resources, and an agent searches them for the relevant passages at every question, citing its sources. Ideal for a lasting reference base.\n\n2. Attachment: when the Attachments capability is enabled, you add a file to a conversation with the + button, and the agent reads it for that conversation only. Ideal for a one-off document.\n\nThis tour walks you through the first one step by step: RAG."
+        },
+        "download": {
+          "title": "The sample document",
+          "body": "The discovery log of an imaginary research station (a vaccine, a comet, a new mineral...). Everything in it is invented: the agent can only answer by searching the document. Download it: you will upload it in a moment."
+        },
+        "goHome": {
+          "title": "Head home",
+          "body": "Use the parent-space links at the top of the panel to return to your organization. Its home panel contains your personal space and teams."
+        },
+        "openPersonal": {
+          "title": "Your personal space",
+          "body": "Click Personal space: your documents stay private there."
+        },
+        "openPage": {
+          "title": "Your resources",
+          "body": "Click Resources: that is where your documents live."
+        },
+        "newFolder": {
+          "title": "A folder for the sample",
+          "body": "Documents are kept in folders. Click New folder."
+        },
+        "folderName": {
+          "title": "Name the folder",
+          "body": "Give it a name, then click Create. If it already exists, close this window and simply open the folder.",
+          "suggest": {
+            "name": {
+              "label": "Folder name",
+              "value": "Tutorial"
+            }
+          }
+        },
+        "openFolder": {
+          "title": "Open the folder",
+          "body": "Scroll through the folders or use search to find Tutorial, then double-click it to continue."
+        },
+        "upload": {
+          "title": "Upload a document",
+          "body": "Click this button to upload a file into the folder."
+        },
+        "drop": {
+          "title": "Import the file",
+          "body": "Drag the downloaded file (aurora-station-discoveries.md) here, or click to pick it, then click Import. The \"Upload & process\" mode prepares it for agents."
+        },
+        "processing": {
+          "title": "Processing",
+          "body": "The document is split and indexed so agents can search it. This takes a few seconds to a few minutes: let's build the agent meanwhile."
+        },
+        "goAgents": {
+          "title": "Your agents",
+          "body": "Click {{agentsNicknamePlural}}."
+        },
+        "general": {
+          "title": "The essentials",
+          "body": "Fill in these fields, then click Next to open the next section, or choose its tab above.",
+          "suggest": {
+            "name": {
+              "label": "Name",
+              "value": "Discoveries expert"
+            },
+            "role": {
+              "label": "Role",
+              "value": "Document assistant"
+            },
+            "description": {
+              "label": "Description",
+              "value": "Answers questions about the Aurora station's discoveries from my documents."
+            }
+          }
+        },
+        "instructions": {
+          "title": "The agent's instructions",
+          "body": "Ask it to rely on the documents and cite its sources. Paste our suggestion, then click Next or open the Capabilities tab.",
+          "suggest": {
+            "instructions": {
+              "label": "Instructions",
+              "value": "You answer from the documents of this space.\n- Base every answer on precise passages and cite the source document.\n- If the information is not there, say so clearly instead of making it up.\n- Answer concisely, in the language of the question."
+            }
+          }
+        },
+        "commitments": {
+          "title": "The use case, then Create",
+          "body": "Required before creating the agent. Paste our example in the Commitments tab. Click Next to highlight Create, or click Create directly to create the agent.",
+          "suggest": {
+            "usage": {
+              "label": "Use case",
+              "value": "Purpose: answer questions from reference documents, citing the sources.\nUsers: only me, in my personal space.\nData used: the documents of my personal space.\nOutputs: sourced answers, checked before any use.\nImpact of a mistake: low; every answer cites the passage to check."
+            }
+          }
+        },
+        "submit": {
+          "title": "Finish creation",
+          "body": "Click Create. If Team documents is off, click Previous, then open Capabilities to turn it on. Use Previous to correct any highlighted fields."
+        },
+        "openAgent": {
+          "title": "Open your agent",
+          "body": "Scroll through the list if needed, then click Chat on the card you just created."
+        },
+        "ask": {
+          "title": "Ask your question",
+          "body": "Copy and paste the question. Click Next to find Send, or press Enter to send it directly.",
+          "suggest": {
+            "question": {
+              "label": "Question",
+              "value": "Who developed the Halden vaccine, when was it first tested, and on how many volunteers?"
+            }
+          }
+        },
+        "sendMessage": {
+          "title": "Send your message",
+          "body": "Click the highlighted button to send. If it's disabled, click Previous to finish your message."
+        },
+        "waitAnswer": {
+          "title": "Waiting for the answer",
+          "body": "Follow the response and any tool calls in the chat."
+        },
+        "capabilities": {
+          "title": "Team documents",
+          "body": "Turn on \"Team documents\" so the agent can search the documents in your space, including the one you just uploaded. Once it's on, click Next or open the Commitments tab.",
+          "requiredToCreate": "Turn on Team documents in Capabilities to enable Create."
+        },
+        "answer": {
+          "title": "The answer",
+          "body": "The agent searched your document and answers from what it found there: the answer exists nowhere else. The numbers in the text point to the passages used."
+        },
+        "sources": {
+          "title": "The sources",
+          "body": "Each card is a passage of the document the answer relies on. After the tour, click a card to read the exact passage and check the answer."
+        },
+        "trace": {
+          "title": "The agent's search",
+          "body": "This summary shows how the agent worked. After the tour, expand it to see the search it ran in your documents and the excerpts it found."
+        }
+      }
     }
   },
   "runtime": {

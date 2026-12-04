@@ -264,6 +264,7 @@ async def test_read_document_returns_page_and_continuation() -> None:
     assert "offset=200" in msg.content
     # content_and_artifact: the same text must ride the artifact blocks too.
     assert msg.artifact.blocks[0].text == msg.content
+    assert msg.artifact.blocks[0].data == {"document_uid": "u1"}
     assert msg.artifact.is_error is False
 
 
@@ -323,6 +324,7 @@ async def test_extract_makes_one_server_side_call_and_returns_the_list() -> None
     assert port.calls == [{"document_uid": _DOC, "instruction": "requirements"}]
     assert msg.content == "- req A\n- req B\n- req C"
     assert msg.artifact.blocks[0].text == msg.content
+    assert msg.artifact.blocks[0].data == {"document_uid": "u1"}
     assert msg.artifact.is_error is False
 
 

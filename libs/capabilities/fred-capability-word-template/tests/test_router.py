@@ -29,7 +29,7 @@ from fred_capability_word_template import store as store_module
 from fred_capability_word_template.router import build_router
 from fred_capability_word_template.session_document import save_snapshot
 from fred_capability_word_template.store import BaseRef, Writer
-from fred_core import KeycloakUser
+from fred_core import AssertedUser, KeycloakUser
 from fred_core.security.oidc import authenticate_request
 from port_fakes import FakeWordTemplateStore
 
@@ -59,7 +59,7 @@ def client(monkeypatch, form_bytes):
     app = FastAPI()
     app.include_router(build_router(), prefix=_PREFIX)
     app.dependency_overrides[authenticate_request] = lambda: KeycloakUser(
-        uid="u-1", username="u-1", roles=[]
+        uid="u-1", username="u-1", roles=[], first_name="Ada", last_name="Lovelace"
     )
     try:
         yield TestClient(app), fake, fetched
@@ -91,14 +91,19 @@ def test_session_state(client):
     assert body["edit_count"] == 1
 
 
-def test_download_replays_the_log_on_the_pinned_template(client):
+def test_download_replays_the_log_on_the_pinned_template(client, form_bytes):
     http, fake, fetched = client
     _seed(fake)
     response = http.get(f"{_PREFIX}/sessions/s-1/document.docx", headers=_AUTH)
     assert response.status_code == 200
-    assert response.headers["content-disposition"].endswith('.docx"')
+    assert (
+        response.headers["content-disposition"]
+        == 'attachment; filename="document.docx"'
+    )
     document = load(response.content)
     assert document.tables[0].cell(0, 1).text == "Week 41"
+    assert document.core_properties.author == "Ada Lovelace"
+    assert document.core_properties.last_modified_by == "Ada Lovelace"
     assert fetched == [
         {
             "session_id": "s-1",
@@ -106,25 +111,45 @@ def test_download_replays_the_log_on_the_pinned_template(client):
         }
     ]
     # The replay is persisted: the next refresh does not redo it.
-    assert fake.snapshots["s-1"].seq == 1
+    snapshot = fake.snapshots["s-1"]
+    assert snapshot.seq == 1
+    stored = load(snapshot.docx).core_properties
+    source = load(form_bytes).core_properties
+    assert stored.author == source.author
+    assert stored.last_modified_by == source.last_modified_by
 
 
-def test_download_uses_the_session_snapshot(client):
+@pytest.mark.parametrize("delegated", [False, True])
+def test_download_uses_the_session_snapshot(client, monkeypatch, delegated):
     http, fake, fetched = client
+    expected_author = "Ada Lovelace"
+    if delegated:
+        http.app.dependency_overrides[authenticate_request] = lambda: AssertedUser(
+            uid="u-1", client_id="caller", run_id="run-1", agent_id="a-1"
+        )
+        expected_author = "u-1"
+
     _seed(fake)
     marker = form_document()
     marker.tables[0].cell(0, 1).text = "From the snapshot"
+    marker.core_properties.author = "Template author"
+    marker.core_properties.last_modified_by = "Template editor"
+    snapshot = to_bytes(marker)
     asyncio.run(
         save_snapshot(
             "s-1",
             BaseRef("template", "tpl"),
             asyncio.run(fake.list_batches("s-1")),
-            to_bytes(marker),
+            snapshot,
         )
     )
     response = http.get(f"{_PREFIX}/sessions/s-1/document.docx", headers=_AUTH)
     assert response.status_code == 200
-    assert load(response.content).tables[0].cell(0, 1).text == "From the snapshot"
+    document = load(response.content)
+    assert document.tables[0].cell(0, 1).text == "From the snapshot"
+    assert document.core_properties.author == expected_author
+    assert document.core_properties.last_modified_by == expected_author
+    assert fake.snapshots["s-1"].docx == snapshot
     assert fetched == []  # neither the template fetch nor a replay
 
 

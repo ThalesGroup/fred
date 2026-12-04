@@ -60,6 +60,8 @@ def render_tool_result(result: ToolInvocationResult) -> str:
 
     rendered_blocks: list[str] = []
     for block in result.blocks:
+        if block.document_context_uids is not None:
+            continue
         if block.kind == ToolContentKind.TEXT and block.text is not None:
             rendered_blocks.append(block.text)
             continue

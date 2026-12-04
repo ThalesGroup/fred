@@ -134,10 +134,9 @@ const assistantButton = () =>
   ) as HTMLButtonElement;
 const lastBodyProps = () => h.body.mock.lastCall?.[0] as Record<string, unknown>;
 describe("Weaver creation assistant", () => {
-  it("opens only after an eligible template is selected", () => {
+  it("automatically selects the sole eligible template", () => {
     render("create");
-    expect(assistantButton()).toBeUndefined();
-    act(() => [...document.querySelectorAll("button")].find((node) => node.textContent === "pick-template")?.click());
+    expect([...document.querySelectorAll("button")].some((node) => node.textContent === "pick-template")).toBe(false);
     expect(assistantButton().disabled).toBe(false);
     act(() => assistantButton().click());
     expect(h.dialog.mock.lastCall?.[0]).toMatchObject({ open: true, spaceId: "team-1", templateId: "runtime:agent" });

@@ -27,7 +27,10 @@ from fred_runtime.runtime_support.llm_diagnostics import (
     MODEL_ID_METADATA,
     MODEL_ROUTE_METADATA,
 )
-from fred_runtime.support.reasoning_replay import with_mistral_reasoning_replay
+from fred_runtime.support.reasoning_replay import (
+    with_mistral_reasoning_replay,
+    with_openai_reasoning,
+)
 
 from .contracts import (
     ModelCapability,
@@ -235,6 +238,7 @@ class RoutedChatModelFactory(ChatModelFactoryPort):
                 raise ModelRoutingError(_TEMPERATURE_REFUSED)
             if connection.dialect == "mistral":
                 built = with_mistral_reasoning_replay(built)
+            built = with_openai_reasoning(built)
             model = guarded_model(built, authority.check)
             model.metadata = {
                 **(model.metadata or {}),

@@ -1,8 +1,8 @@
+import { readOnce } from "@rework/core/utils/readOnce";
 // Copyright Thales 2026
 // SPDX-License-Identifier: Apache-2.0
 import { cp, waitForDeletion } from "./resourceSupport";
 import type { Me, Role, SpacePermission } from "../../../../slices/controlPlane/controlPlaneOpenApi";
-import { FRESH } from "../deps/api";
 import { authedFetch } from "../useAuthzProbeRun";
 import { runStep, SkipStep } from "../step";
 import type { Reporter } from "../types";
@@ -73,7 +73,7 @@ export function validateJournal(value: CampaignJournal): void {
     throw new Error("Invalid recovery identifiers; manual inspection is required");
 }
 async function identity(context: WeaverChecks): Promise<Me> {
-  const me = await safe(() => context.dispatch(cp.me.initiate(undefined, FRESH)).unwrap());
+  const me = await safe(() => readOnce((options) => context.dispatch(cp.me.initiate(undefined, options))));
   if (me.user_id !== context.userId) throw new Error("The operator identity changed");
   return me;
 }
@@ -89,7 +89,7 @@ export async function recoverCampaign(
     const operator = await identity(context);
     if (operator.user_id !== journal.operatorId || !operator.platform_roles.includes("platform_admin"))
       throw new Error("Recovery requires the original operator with platform administration access");
-    const spaces = await safe(() => context.dispatch(cp.mySpaces.initiate(undefined, FRESH)).unwrap());
+    const spaces = await safe(() => readOnce((options) => context.dispatch(cp.mySpaces.initiate(undefined, options))));
     let matches = spaces.filter(
       (space) =>
         space.parent_id === journal.parentId &&
@@ -122,7 +122,9 @@ export async function recoverCampaign(
         if ((error as { status?: unknown })?.status !== 409)
           throw new Error("The exact disposable project could not be reconciled; retain recovery identifiers");
       }
-      const reconciled = await safe(() => context.dispatch(cp.mySpaces.initiate(undefined, FRESH)).unwrap());
+      const reconciled = await safe(() =>
+        readOnce((options) => context.dispatch(cp.mySpaces.initiate(undefined, options))),
+      );
       matches = reconciled.filter(
         (space) =>
           space.parent_id === journal.parentId &&
@@ -142,7 +144,9 @@ export async function recoverCampaign(
         );
       } else {
         receipt = await safe(() =>
-          context.dispatch(cp.projectDeletionStatus.initiate({ id: journal.projectId! }, FRESH)).unwrap(),
+          readOnce((options) =>
+            context.dispatch(cp.projectDeletionStatus.initiate({ id: journal.projectId! }, options)),
+          ),
         );
       }
       if (
@@ -156,7 +160,9 @@ export async function recoverCampaign(
       storage.save(journal);
     }
     const receipt = await safe(() =>
-      context.dispatch(cp.deletionStatus.initiate({ operationId: journal.deletionId! }, FRESH)).unwrap(),
+      readOnce((options) =>
+        context.dispatch(cp.deletionStatus.initiate({ operationId: journal.deletionId! }, options)),
+      ),
     );
     if (
       receipt.target_id !== journal.projectId ||
@@ -165,7 +171,7 @@ export async function recoverCampaign(
       receipt.target_kind !== "project"
     )
       throw new Error("Cleanup receipt does not match the project");
-    const visible = await safe(() => context.dispatch(cp.mySpaces.initiate(undefined, FRESH)).unwrap());
+    const visible = await safe(() => readOnce((options) => context.dispatch(cp.mySpaces.initiate(undefined, options))));
     if (visible.some((space) => space.id === journal.projectId))
       throw new Error("The retired project remains visible; retain recovery identifiers");
     storage.save(null);
@@ -195,7 +201,9 @@ export async function runCampaign(
     "Verify independent identities and parent eligibility",
     async () => {
       if (storage.read()) throw new Error("Recover the interrupted campaign first");
-      const configuration = await safe(() => context.dispatch(cp.frontendConfig.initiate(undefined, FRESH)).unwrap());
+      const configuration = await safe(() =>
+        readOnce((options) => context.dispatch(cp.frontendConfig.initiate(undefined, options))),
+      );
       if (!configuration.user_auth.enabled) throw new Error("The campaign requires real token authentication");
       const operator = await identity(context);
       if (!operator.platform_roles.includes("platform_admin"))
@@ -204,7 +212,9 @@ export async function runCampaign(
       const user = target.body as Me;
       if (target.status !== 200 || !user?.user_id || user.user_id === context.userId)
         throw new Error("Supply a different, authenticated test account");
-      const spaces = await safe(() => context.dispatch(cp.mySpaces.initiate(undefined, FRESH)).unwrap());
+      const spaces = await safe(() =>
+        readOnce((options) => context.dispatch(cp.mySpaces.initiate(undefined, options))),
+      );
       const parent = spaces.find((space) => space.id === context.spaceId);
       if (parent?.kind !== "team" || !parent.roles.includes("owner"))
         throw new Error("Select a team where the operator is an owner");

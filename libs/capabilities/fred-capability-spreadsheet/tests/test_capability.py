@@ -425,7 +425,7 @@ async def test_concurrent_builds_are_bounded_and_fail_fast(monkeypatch):
 
     original = capability.build_workbook
 
-    def blocking_build(request):
+    def blocking_build(request, *, author=""):
         entered.release()
         assert release.wait(timeout=5)
         return original(request)
@@ -464,12 +464,12 @@ async def test_cancelled_builds_hold_capacity_until_workers_finish(
     old_handler = loop.get_exception_handler()
     loop.set_exception_handler(lambda loop, context: unhandled.append(context))
 
-    def blocking_build(request, source):
+    def blocking_build(request, source, author):
         entered.release()
         assert release.wait(timeout=5)
         if worker_fails:
             raise RuntimeError("worker failed after cancellation")
-        return original(request, source)
+        return original(request, source, author)
 
     def build_finished(task):
         nonlocal completed

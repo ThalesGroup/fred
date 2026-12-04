@@ -1,3 +1,4 @@
+import { readOnce } from "@rework/core/utils/readOnce";
 // Copyright Thales 2026
 // SPDX-License-Identifier: Apache-2.0
 
@@ -8,7 +9,6 @@ import type {
   WikiPageDetail,
 } from "../../../../slices/controlPlane/controlPlaneOpenApi";
 import { normalizeApiError } from "@core/errors/normalizeApiError";
-import { FRESH } from "../deps/api";
 import { runStep, SkipStep } from "../step";
 import type { Scenario } from "../types";
 import type { WeaverChecks } from "./checks";
@@ -22,7 +22,9 @@ export const teamWiki: Scenario<WeaverChecks> = async (checks, report, signal) =
   try {
     const created = await runStep(report, "teams.wiki", "Create a disposable team wiki page", async () => {
       await requireWrite(checks, signal);
-      const availability = await checks.dispatch(cp.wikiAvailability.initiate({ spaceId }, FRESH)).unwrap();
+      const availability = await readOnce((options) =>
+        checks.dispatch(cp.wikiAvailability.initiate({ spaceId }, options)),
+      );
       if (!availability.enabled) throw new SkipStep("The wiki capability is not available in the disposable team.");
       signal.throwIfAborted();
       const page = await checks
@@ -56,14 +58,16 @@ export const teamWiki: Scenario<WeaverChecks> = async (checks, report, signal) =
         revised.revision_id && revised.revision_id !== created.revision_id,
         "Editing did not create a new wiki revision.",
       );
-      const saved = await checks.dispatch(cp.wikiPage.initiate({ spaceId, pageId: created.page.slug }, FRESH)).unwrap();
+      const saved = await readOnce((options) =>
+        checks.dispatch(cp.wikiPage.initiate({ spaceId, pageId: created.page.slug }, options)),
+      );
       assert(
         saved.page.page_id === created.page.page_id &&
           saved.content_md === revisedText &&
           saved.revision_id === revised.revision_id,
         "The wiki page readback does not match the revised content.",
       );
-      const history = await checks.dispatch(cp.wikiRevisions.initiate(pageArgs, FRESH)).unwrap();
+      const history = await readOnce((options) => checks.dispatch(cp.wikiRevisions.initiate(pageArgs, options)));
       for (const [revision, content, status] of [
         [created.revision_id!, initialText, "superseded"],
         [revised.revision_id, revisedText, "published"],
@@ -81,8 +85,10 @@ export const teamWiki: Scenario<WeaverChecks> = async (checks, report, signal) =
       const page = fixture.page.page;
       await runStep(report, "teams.wikiCleanup", "Delete the disposable wiki page", async () => {
         await checks.dispatch(cp.deleteWikiPage.initiate({ spaceId, pageId: page.page_id })).unwrap();
-        await expectAbsent(() => checks.dispatch(cp.wikiPage.initiate({ spaceId, pageId: page.slug }, FRESH)).unwrap());
-        const tree = await checks.dispatch(cp.wikiPages.initiate({ spaceId }, FRESH)).unwrap();
+        await expectAbsent(() =>
+          readOnce((options) => checks.dispatch(cp.wikiPage.initiate({ spaceId, pageId: page.slug }, options))),
+        );
+        const tree = await readOnce((options) => checks.dispatch(cp.wikiPages.initiate({ spaceId }, options)));
         assert(!tree.pages.some((item) => item.page_id === page.page_id), "The deleted wiki page remains listed.");
         return { value: true };
       });
@@ -151,9 +157,9 @@ export const promptPublication: Scenario<WeaverChecks> = async (checks, report, 
         "Organization Write must publish the submitted prompt without a separate decision.",
       );
       signal.throwIfAborted();
-      const entry = await checks
-        .dispatch(cp.marketplaceEntry.initiate({ marketplaceSpaceId, entryId: proposal.entry_id }, FRESH))
-        .unwrap();
+      const entry = await readOnce((options) =>
+        checks.dispatch(cp.marketplaceEntry.initiate({ marketplaceSpaceId, entryId: proposal.entry_id }, options)),
+      );
       assert(
         entry.proposal_id === proposal.proposal_id &&
           entry.publication_version === proposal.publication_version &&
@@ -176,7 +182,7 @@ export const promptPublication: Scenario<WeaverChecks> = async (checks, report, 
           const proposal =
             fixture.proposal ?? (await checks.dispatch(cp.submitMarketplaceProposal.initiate(submission)).unwrap());
           const args = { marketplaceSpaceId, proposalId: proposal.proposal_id };
-          const current = await checks.dispatch(cp.marketplaceProposal.initiate(args, FRESH)).unwrap();
+          const current = await readOnce((options) => checks.dispatch(cp.marketplaceProposal.initiate(args, options)));
           assert(
             current.proposal_id === proposal.proposal_id &&
               current.entry_id === proposal.entry_id &&
@@ -206,8 +212,12 @@ export const promptPublication: Scenario<WeaverChecks> = async (checks, report, 
               )
               .unwrap();
           }
-          await expectAbsent(() => checks.dispatch(cp.marketplaceEntry.initiate(entryArgs, FRESH)).unwrap());
-          await expectAbsent(() => checks.dispatch(cp.marketplaceProposal.initiate(args, FRESH)).unwrap());
+          await expectAbsent(() =>
+            readOnce((options) => checks.dispatch(cp.marketplaceEntry.initiate(entryArgs, options))),
+          );
+          await expectAbsent(() =>
+            readOnce((options) => checks.dispatch(cp.marketplaceProposal.initiate(args, options))),
+          );
           let removed = false;
           try {
             await checks.dispatch(cp.submitMarketplaceProposal.initiate(submission)).unwrap();
@@ -228,7 +238,7 @@ export const promptPublication: Scenario<WeaverChecks> = async (checks, report, 
       const args = { spaceId, promptId: fixture.prompt.prompt_id };
       await runStep(report, "prompts.publicationCleanup", "Delete the publication's source prompt", async () => {
         await checks.dispatch(cp.deletePrompt.initiate(args)).unwrap();
-        await expectAbsent(() => checks.dispatch(cp.getPrompt.initiate(args, FRESH)).unwrap());
+        await expectAbsent(() => readOnce((options) => checks.dispatch(cp.getPrompt.initiate(args, options))));
         return { value: true };
       });
     }

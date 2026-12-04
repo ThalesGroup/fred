@@ -1,3 +1,7 @@
+import { isTourRunning, stopTour } from "@rework/features/onboarding/runTour";
+import { CREATE_AGENT_TOUR, RAG_TOUR } from "@rework/features/onboarding/tours";
+import { clearTourRequest } from "@rework/features/onboarding/tutorialStore";
+import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
 import { stageWordLibrary } from "@rework/features/capabilities/word_template/librarySave";
 import { readTemplateLibrary } from "@rework/features/capabilities/word_template/templateLibrary";
 import {
@@ -98,7 +102,7 @@ function SpaceAgents({ space }: { space: MySpace }) {
     { skip: !offersManagement, refetchOnMountOrArgChange: true },
   );
   const managedInstances = instances.isError ? [] : (instances.currentData?.items ?? []);
-  const templates = catalog.isError ? [] : (catalog.data ?? []);
+  const templates = catalog.isError ? [] : (catalog.currentData ?? []);
   const [isEnrollOpen, setIsEnrollOpen] = useState(false);
   const [params] = useSearchParams();
   const [editingId, setEditingId] = useState<string | undefined>(params.get("resource") ?? undefined);
@@ -274,7 +278,7 @@ function SpaceAgents({ space }: { space: MySpace }) {
   const searched = sortAgents(filterAgents(managedInstances, search), sort);
   const names = new Set([...takenAgentNames(managedInstances, editingId), ...refusedNames]);
   return (
-    <div className={styles.teamAgentContainer} data-shell-scroll="none">
+    <div className={styles.teamAgentContainer} data-shell-scroll="none" data-tour={TOUR_ANCHORS.agentsPage}>
       <TeamDescriptionReminder space={space} />
       <PageHeader
         title={t(space.kind === "personal" ? "rework.teams.agents.titlePersonal" : "rework.teams.agents.title")}
@@ -292,6 +296,7 @@ function SpaceAgents({ space }: { space: MySpace }) {
                 icon={{ category: "outlined", type: "add" }}
                 disabled={!canCreate}
                 disabledReason={disabledReason}
+                data-tour={TOUR_ANCHORS.agentCreate}
                 onClick={() => setIsEnrollOpen(true)}
               >
                 {t("rework.teams.agents.create", { agentsNicknameSingular })}
@@ -344,7 +349,7 @@ function SpaceAgents({ space }: { space: MySpace }) {
         <div className={styles.emptySearch}>{t("rework.teams.agents.emptySearch")}</div>
       ) : (
         <div className={styles.agentListScroll}>
-          <div className={styles.agentList}>
+          <div className={styles.agentList} data-tour={TOUR_ANCHORS.agentList}>
             {searched.map((instance) => (
               <AgentCard
                 key={instance.agent_instance_id}
@@ -401,6 +406,12 @@ function SpaceAgents({ space }: { space: MySpace }) {
           editInstance={editing}
           takenNames={names}
           onClose={() => {
+            for (const tour of [CREATE_AGENT_TOUR, RAG_TOUR]) {
+              if (isTourRunning(tour.id)) {
+                stopTour(tour.id);
+                clearTourRequest();
+              }
+            }
             setIsEnrollOpen(false);
             setEditingId(undefined);
           }}

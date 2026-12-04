@@ -29,6 +29,7 @@ interface TeamSelectionListItemProps {
   redirection?: To;
   onActivate?: () => void;
   pending?: boolean;
+  tourAnchor?: string;
   /** Display name: the team name, or the personal-space label. */
   name: string;
   /** Optional context such as the space kind, above the roles. */
@@ -70,6 +71,7 @@ export default function TeamSelectionListItem({
   avatarName,
   avatarColor,
   avatarSpaceId,
+  tourAnchor,
 }: TeamSelectionListItemProps) {
   const { t } = useTranslation();
   const avatar = useGetTeamAvatarQuery(
@@ -114,11 +116,12 @@ export default function TeamSelectionListItem({
       aria-busy={pending}
       disabled={pending}
       onClick={onActivate}
+      data-tour={tourAnchor}
     >
       {content}
     </button>
   ) : (
-    <Link to={redirection!} className={className} aria-label={name}>
+    <Link data-tour={tourAnchor} to={redirection!} className={className} aria-label={name}>
       {content}
     </Link>
   );

@@ -113,14 +113,13 @@ class WebResearchActivityStore:
                 .values(**fields)
             )
 
-    async def count_today(self, user_id: str, operation: str) -> int:
-        """Requests this UTC day, the caller's own included; undispatched refusals excluded."""
-        midnight = utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
+    async def count_since(self, user_id: str, operation: str, start: datetime) -> int:
+        """Requests since `start`, the caller's own included; undispatched refusals excluded."""
         row = WebResearchActivityRow
         statement = select(func.count()).where(
             row.user_id == user_id,
             row.operation == operation,
-            row.created_at >= midnight,
+            row.created_at >= start,
             or_(
                 row.error_code.is_(None),
                 row.error_code.not_in(("quota_exceeded", "busy")),

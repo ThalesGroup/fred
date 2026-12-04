@@ -34,6 +34,7 @@ import { useTraceExpansion } from "../../../../core/hooks/useTraceExpansion";
 import { ReasoningRow } from "./ReasoningRow/ReasoningRow";
 import { TraceEntryRow } from "./TraceEntryRow/TraceEntryRow";
 import styles from "./ThoughtTrace.module.css";
+import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
 
 interface ThoughtTraceProps {
   messages: ChatMessage[];
@@ -121,7 +122,13 @@ export function ThoughtTrace({
       )}
       {hasActivities && (
         <Tooltip content={t(expanded ? "rework.chatTrace.hide" : "rework.chatTrace.show")} asChild>
-          <button type="button" className={styles.toggle} onClick={toggle} aria-expanded={expanded}>
+          <button
+            type="button"
+            className={styles.toggle}
+            onClick={toggle}
+            aria-expanded={expanded}
+            data-tour={TOUR_ANCHORS.chatTrace}
+          >
             <span className={styles.chevron} aria-hidden="true">
               <Icon category="outlined" type={expanded ? "expand_less" : "expand_more"} />
             </span>

@@ -45,6 +45,15 @@ export default [
       // Catches CodeQL's "Expression has no effect" (js/useless-expression) class
       // of bug locally instead of only via a GitHub Code Quality scan.
       "@typescript-eslint/no-unused-expressions": "error",
+      // An unsubscribed query entry can be removed by a tag invalidation while in
+      // flight, resolving the read to undefined: hold the subscription (readOnce).
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: "Property[key.name='subscribe'][value.value=false]",
+          message: "Use readOnce (rework/core/utils/readOnce) instead of `subscribe: false` for a one-shot read.",
+        },
+      ],
     },
   },
   {

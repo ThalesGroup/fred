@@ -24,9 +24,6 @@ export function useApiDispatch(): ApiDispatch {
   return useDispatch<ApiDispatch>();
 }
 
-/** A one-shot read: never served from cache, never kept subscribed. */
-export const FRESH = { subscribe: false, forceRefetch: true } as const;
-
 type ReadResult<T> = { isLoading: boolean; isSuccess: boolean; data?: T; error?: unknown };
 type ReadRequest<T> = PromiseLike<ReadResult<T>> & { unsubscribe: () => void };
 interface ReadEndpoint<Arg, Result> {

@@ -103,6 +103,7 @@ import {
   type DocumentOrdering,
   type DocumentSortField,
 } from "./documentOrdering.ts";
+import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
 
 import { startManagerProcessing } from "../../../../features/imports/managerImportRun";
 import {
@@ -2304,7 +2305,7 @@ function DocumentWorkspace({
           {t("rework.resources.empty.loadError")}
         </div>
       )}
-      <div className={styles.explorerLayout}>
+      <div className={styles.explorerLayout} data-tour={TOUR_ANCHORS.resourcesExplorer}>
         <ResourceTreeDrawer
           root={managerSpaceId ? managerTreeRoot : baseFull ? findNode(tree, baseFull) : tree}
           rootLabel={
@@ -2451,6 +2452,7 @@ function DocumentWorkspace({
                         icon={{ category: "outlined", type: "create_new_folder" }}
                         aria-label={t("rework.resources.menu.newFolder")}
                         onClick={() => setCreateOpen(true)}
+                        data-tour={TOUR_ANCHORS.resourcesNewFolder}
                       />
                     </Tooltip>
                     <Tooltip
@@ -2468,6 +2470,8 @@ function DocumentWorkspace({
                         aria-label={t("rework.resources.action.addFile")}
                         disabled={managerSpaceId ? !currentFull || !directory : !currentTag}
                         onClick={() => setUploadOpen(true)}
+                        // Anchored only once usable: a tour waits for it to know a folder is open.
+                        data-tour={currentTag ? TOUR_ANCHORS.resourcesUpload : undefined}
                       />
                     </Tooltip>
                   </>

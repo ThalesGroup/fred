@@ -90,6 +90,10 @@ export function commandQueryOf(
 }
 
 interface RichInputFieldProps {
+  /** `data-tour` anchor on the input box, for a guided tour to point at it. */
+  tourAnchor?: string;
+  /** `data-tour` anchor on the Send button. */
+  sendTourAnchor?: string;
   value: string;
   onChange: (value: string) => void;
   onSend: () => void;
@@ -196,6 +200,8 @@ export function RichInputField({
   onVoiceInputError,
   maxHeight = 200,
   focusEndRequestId,
+  tourAnchor,
+  sendTourAnchor,
 }: RichInputFieldProps) {
   const { t } = useTranslation();
   const characterInfoId = useId();
@@ -458,6 +464,7 @@ export function RichInputField({
 
   const sendButton = (
     <IconButton
+      data-tour={sendTourAnchor}
       variant="filled"
       color="primary"
       size="small"
@@ -519,7 +526,7 @@ export function RichInputField({
 
   return (
     <div className={styles.bar}>
-      <div className={styles.field}>
+      <div className={styles.field} data-tour={tourAnchor}>
         {aboveFieldSlot}
         {aboveTextSlot && <div className={styles.aboveTextSlot}>{aboveTextSlot}</div>}
         <div className={styles.textRow}>
