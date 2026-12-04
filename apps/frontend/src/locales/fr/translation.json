@@ -6695,10 +6695,10 @@
         },
         "packs": {
           "attachments": {
-            "body": "Activez ce pack pour joindre des fichiers avec le bouton + d'une conversation. Les fichiers restent dans cette conversation. Demandez par exemple \"Quel est le délai de préavis dans le contrat joint ?\" pour retrouver et citer les passages pertinents."
+            "body": "Ce pack regroupe plusieurs outils pour exploiter les fichiers joints à la conversation avec le bouton +.\n\nLa recherche documentaire (RAG) repère et cite les passages pertinents dans vos pièces jointes. L'assistant peut trouver le bon fichier à partir de votre question. Si vous connaissez son nom, indiquez-le pour l'aider à le retrouver plus vite."
           },
           "team_documents": {
-            "body": "Importez des fichiers dans Ressources et attendez la fin de leur indexation. Activez ce pack pour consulter le corpus de l'équipe, éventuellement limité à certains dossiers. Demandez par exemple \"D'après nos procédures, qui contacter en cas d'incident ?\" Les sources renvoient aux documents concernés."
+            "body": "Ce pack regroupe plusieurs outils pour consulter les documents de l'équipe. Importez vos fichiers dans Ressources et attendez la fin de leur indexation.\n\nVous pouvez poser votre question sans nommer de fichier. L'assistant utilise la recherche documentaire (RAG) pour repérer les documents et passages utiles dans le corpus accessible. Si vous connaissez le nom d'un fichier, indiquez-le pour cibler la recherche et gagner du temps."
           },
           "team_wiki": {
             "body": "Activez ce pack pour utiliser le wiki du même espace. Choisissez son mode d'accès dans les réglages du pack."
@@ -6724,9 +6724,9 @@
         },
         "details": {
           "mcp-knowledge-flow-mcp-tabular": "Interrogez des données CSV ou Excel compatibles avec des requêtes SQL en lecture seule et obtenez un tableau ou un graphique. Par exemple, calculez le total mensuel des ventes par région.",
-          "document_summarize": "Choisissez un document et, si besoin, un angle. Demandez par exemple les principaux risques d'un rapport. Vous pouvez régler la longueur et demander une confirmation avant l'exécution.",
-          "document_verbatim": "Demandez le libellé exact d'un passage. L'outil lit le texte extrait du fichier choisi, y compris le texte reconnu par OCR sur une page numérisée.",
-          "document_extract": "Indiquez le document et les éléments à relever, comme les échéances et leurs responsables. L'outil collecte et dédoublonne les éléments trouvés. Il signale les résultats incomplets lorsqu'il atteint ses limites.",
+          "document_summarize": "Obtenez une synthèse d'un document. Vous pouvez préciser l'angle, par exemple les principaux risques d'un rapport. La longueur du résumé et la confirmation avant exécution sont réglables.",
+          "document_verbatim": "La lecture directe suit le texte converti d'un fichier dans l'ordre, par portions successives, et peut le parcourir en entier. C'est par là que l'assistant commence pour une question sur une pièce jointe textuelle identifiée. Par exemple, demandez-lui de lire un contrat et d'expliquer ses conditions de renouvellement.",
+          "document_extract": "Dites à l'assistant quoi relever dans un document, par exemple les échéances et leurs responsables. L'outil collecte les éléments qui correspondent, dédoublonne les résultats et signale les limites rencontrées. Certains éléments peuvent lui échapper.",
           "document_similarity": "Donnez un passage de référence et identifiez les documents à comparer. Retrouvez par exemple les passages d'un manuel indexé qui correspondent le mieux à une exigence.",
           "team_wiki": "En Lecture seule, consultez les conventions ou appliquez les règles du wiki. En Lecture et proposition, demandez un projet de modification qu'une personne devra approuver avant publication.",
           "writable_document": "Demandez un compte rendu à partir de vos notes. Relisez et modifiez le résultat dans le panneau du document, puis exportez-le en Word ou Markdown.",

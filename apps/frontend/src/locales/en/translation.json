@@ -6695,10 +6695,10 @@
         },
         "packs": {
           "attachments": {
-            "body": "Enable this pack to add files with the + button in a conversation. Files stay in that conversation. Ask a question such as 'What is the notice period in the attached contract?' to find and cite relevant passages."
+            "body": "This pack groups several tools for working with files attached to the conversation using the + button.\n\nDocument search (RAG) finds and cites relevant passages in your attachments. The assistant can find the right file from your question. If you know the filename, mention it to help the assistant get to it faster."
           },
           "team_documents": {
-            "body": "Upload files to Resources and let them finish indexing. Enable this pack to search the team's corpus, optionally limited to selected folders. Ask, for example, 'Who should I contact about an incident according to our procedures?' Sources link back to the relevant documents."
+            "body": "This pack groups several tools for working with team documents. Upload files in Resources and wait for indexing to finish.\n\nAsk your question without naming a file. The assistant uses document search (RAG) to find relevant documents and passages in the available corpus. If you know a filename, mention it to narrow the search and save time."
           },
           "team_wiki": {
             "body": "Enable this pack to use the wiki in the same space. Choose its access mode in the pack settings."
@@ -6724,9 +6724,9 @@
         },
         "details": {
           "mcp-knowledge-flow-mcp-tabular": "Query compatible CSV or Excel data with read-only SQL and get a table or chart. For example, calculate monthly sales by region.",
-          "document_summarize": "Pick a document and optionally give it a focus. Ask for the main risks in a report, for example. You can adjust the length and whether to confirm before running.",
-          "document_verbatim": "Ask for the exact wording of a passage. The tool reads the text extracted from the specific file, including OCR text for a scanned page.",
-          "document_extract": "Name the document and what to collect, such as deadlines and their owners. The tool collects and deduplicates items, and flags incomplete results when it reaches its limits.",
+          "document_summarize": "Get a concise overview of a document. You can give it a focus, such as the main risks in a report. You can adjust the summary length and the confirmation setting.",
+          "document_verbatim": "Direct reading follows a file's converted text in order, one portion at a time, and can continue through the entire available text. The assistant starts here for questions about an identified text attachment. For example, ask it to read a contract and explain its renewal terms.",
+          "document_extract": "Tell the assistant what to look for across a document, such as deadlines and their owners. The tool collects matching items, removes duplicates and reports any limits it reaches. Some items may be missed.",
           "document_similarity": "Give a reference passage and identify the documents to compare. For example, find the parts of an indexed manual that best match a requirement.",
           "team_wiki": "Use Read only to look up team conventions or apply wiki rules. Use Read and propose to draft a wiki change for someone to approve before it is published.",
           "writable_document": "Ask for meeting minutes from your notes. Review and edit the result in the document panel, then export it to Word or Markdown.",
