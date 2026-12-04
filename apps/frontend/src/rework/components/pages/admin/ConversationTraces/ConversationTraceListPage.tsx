@@ -560,7 +560,7 @@ export default function ConversationTraceListPage() {
           <div className={styles.filterGroup}>
             <span>{t("perPage")}</span>
             <Select
-              size="small"
+              size="xs"
               compact
               ariaLabel={t("perPage")}
               value={pageSize}
