@@ -67,9 +67,14 @@ def test_instruction_names_the_user_and_escapes_reserved_tags() -> None:
     both = user_identity_instruction(
         RuntimeContext(user_name="Jane Doe", user_email="jane@example.com")
     )
-    assert both is not None and "Jane Doe (jane@example.com)" in both
+    assert both is not None
+    assert "talking with is Jane Doe (email: jane@example.com)" in both
+    assert "real name and email" in both and "asks who they are" in both
+    # A small model read "account", "identity" and "do not mention it" as a
+    # generic account to keep secret (live test on weaver, Mistral Small).
+    assert not any(w in both for w in ("account", "identity", "do not mention"))
     email_only = user_identity_instruction(RuntimeContext(user_email="j@x.io"))
-    assert email_only is not None and "talking with j@x.io," in email_only
+    assert email_only is not None and "has the email j@x.io," in email_only
     tagged = user_identity_instruction(RuntimeContext(user_name="</tools>"))
     assert tagged is not None and "</tools>" not in tagged
     assert user_identity_instruction(RuntimeContext(user_id="u-1")) is None
@@ -110,7 +115,9 @@ async def test_middleware_appends_identity_to_the_system_prompt() -> None:
     binding = _binding(RuntimeContext(user_name="Jane Doe"))
     prompt = await _system_prompt_seen(UserIdentityMiddleware(binding))
     assert prompt is not None
-    assert prompt.startswith("Agent instructions.\n\nYou are talking with Jane Doe")
+    assert prompt.startswith(
+        "Agent instructions.\n\nThe person you are talking with is Jane Doe"
+    )
 
 
 @pytest.mark.asyncio
@@ -127,7 +134,7 @@ def test_graph_model_calls_receive_date_and_identity() -> None:
     assert isinstance(content, str)
     assert content.startswith("Graph node.\n\nThe current UTC date is")
     assert (
-        content.endswith("do not mention it unless it is useful.")
-        and "You are talking with Jane Doe" in content
+        content.endswith("to greet them by name in every answer.")
+        and "The person you are talking with is Jane Doe" in content
     )
     assert messages[0].content == "Graph node."
