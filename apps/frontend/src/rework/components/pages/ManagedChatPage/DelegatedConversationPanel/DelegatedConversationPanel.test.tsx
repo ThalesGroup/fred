@@ -152,7 +152,7 @@ describe("DelegatedConversationPanel", () => {
     expect(markup).toContain("rework.delegatedConversation.unavailable");
   });
 
-  it("shows the caller's brief instead of the text written for the other model", () => {
+  it("labels the caller's brief above the exact message the other model received", () => {
     serve(BRIEF_MESSAGES);
     const markup = renderToStaticMarkup(
       <DelegatedConversationPanel
@@ -172,8 +172,9 @@ describe("DelegatedConversationPanel", () => {
     expect(markup).toContain("A verdict");
     expect(markup).toContain("rework.delegatedConversation.constraints");
     expect(markup).toContain("French law only");
-    expect(markup).not.toContain("Another agent of your space");
-    expect(markup).not.toContain("data-user");
+    expect(markup).toContain("data-user");
+    expect(markup).toContain("Another agent of your space");
+    expect(markup.indexOf("requestFrom")).toBeLessThan(markup.indexOf("Another agent of your space"));
     expect(markup).toContain(">The clause is fine.</div>");
   });
 

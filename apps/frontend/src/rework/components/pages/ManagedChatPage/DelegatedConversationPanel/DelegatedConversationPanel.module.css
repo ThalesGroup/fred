@@ -23,31 +23,27 @@
   min-width: 0;
 }
 
-/* The caller's request, in the user bubble: one block per field it wrote. */
+/* The caller's request, as small labels above the replay: one line per field. */
 .brief {
   display: flex;
   flex-direction: column;
-  gap: var(--spacing-s);
+  gap: var(--spacing-2xs);
+  color: var(--on-surface-retreat);
   user-select: text;
 }
 
 .briefTitle {
-  font: var(--font-title-small);
-}
-
-.briefSection {
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-2xs);
-}
-
-.briefLabel {
+  color: var(--on-surface);
   font: var(--font-label-medium);
 }
 
-.briefValue {
-  font: var(--font-body-large);
+.briefLine {
+  font: var(--font-body-small);
   white-space: pre-wrap;
+}
+
+.briefLabel {
+  font: var(--font-label-small);
 }
 
 .notice,
