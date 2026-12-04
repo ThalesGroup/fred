@@ -18,6 +18,7 @@
 
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { MessageBubble } from "@shared/atoms/MessageBubble/MessageBubble";
 import { Spinner } from "@shared/atoms/Spinner/Spinner";
 import ChatSidePanel from "@shared/molecules/ChatSidePanel/ChatSidePanel";
 import { TraceDrawerProvider, type TraceDrawerApi } from "@shared/molecules/ThoughtTrace/traceDrawerContext";
@@ -25,6 +26,7 @@ import { AssistantTurn } from "@shared/organisms/AssistantTurn/AssistantTurn";
 import { UserTurn } from "@shared/organisms/UserTurn/UserTurn";
 import { useGetSessionQuery } from "../../../../../slices/controlPlane/controlPlaneApiEnhancements";
 import type { ChatMessage } from "../../../../../slices/runtime/runtimeOpenApi";
+import type { DelegationBrief } from "../../../../utils/agentDelegation";
 import { toThreadMessages } from "../toThreadMessages";
 import { useSessionHistory } from "../useSessionHistory";
 import styles from "./DelegatedConversationPanel.module.css";
@@ -37,6 +39,11 @@ interface DelegatedConversationPanelProps {
   childSessionId: string | null;
   /** The name the delegate result carried, before the session is read. */
   agentName: string | null;
+  /** What the caller asked, from its `delegate` call: shown in place of the
+   *  first message, the text written for the other agent's model. */
+  brief: DelegationBrief | null;
+  /** The agent of the conversation that made the call. */
+  callerName: string;
 }
 
 const NO_MESSAGES: ChatMessage[] = [];
@@ -50,6 +57,8 @@ export function DelegatedConversationPanel({
   spaceId,
   childSessionId,
   agentName,
+  brief,
+  callerName,
 }: DelegatedConversationPanelProps) {
   const { t } = useTranslation();
   const [messages, setMessages] = useState<ChatMessage[]>(NO_MESSAGES);
@@ -92,8 +101,10 @@ export function DelegatedConversationPanel({
           )
         ) : (
           <div className={styles.thread}>
-            {thread.map((message) =>
-              message.role === "user" ? (
+            {thread.map((message, index) =>
+              message.role === "user" && index === 0 && brief ? (
+                <BriefTurn key={message.id} brief={brief} callerName={callerName} />
+              ) : message.role === "user" ? (
                 <UserTurn key={message.id} text={message.text} />
               ) : message.role === "assistant" ? (
                 <AssistantTurn
@@ -112,5 +123,29 @@ export function DelegatedConversationPanel({
         )}
       </TraceDrawerProvider>
     </ChatSidePanel>
+  );
+}
+
+function BriefTurn({ brief, callerName }: { brief: DelegationBrief; callerName: string }) {
+  const { t } = useTranslation();
+  const sections: [string, string | null][] = [
+    ["rework.delegatedConversation.objective", brief.objective],
+    ["rework.delegatedConversation.expectedOutput", brief.expectedOutput],
+    ["rework.delegatedConversation.constraints", brief.constraints],
+  ];
+  return (
+    <MessageBubble role="user">
+      <div className={styles.brief}>
+        <span className={styles.briefTitle}>{t("rework.delegatedConversation.requestFrom", { name: callerName })}</span>
+        {sections.map(([label, value]) =>
+          value ? (
+            <div key={label} className={styles.briefSection}>
+              <span className={styles.briefLabel}>{t(label)}</span>
+              <span className={styles.briefValue}>{value}</span>
+            </div>
+          ) : null,
+        )}
+      </div>
+    </MessageBubble>
   );
 }

@@ -16,7 +16,7 @@ import { Tooltip } from "@shared/atoms/Tooltip/Tooltip";
 import IconButton from "@shared/atoms/IconButton/IconButton";
 import { useTranslation } from "react-i18next";
 import type { TraceEntry, TraceStatus } from "../../../../../utils/traceUtils";
-import { delegationStatusKey } from "../../../../../utils/agentDelegation";
+import { delegationBriefOf, delegationStatusKey } from "../../../../../utils/agentDelegation";
 import {
   delegationOf,
   entryLabel,
@@ -26,6 +26,7 @@ import {
   secondaryTextForEntry,
   statusForEntry,
   skillLoadOf,
+  toolArgs,
   toolDiscriminator,
 } from "../../../../../utils/traceUtils";
 import { executionFailureText, toolFailureDetail } from "../../../../../utils/toolFailureTrace";
@@ -172,7 +173,11 @@ export function TraceEntryRow({ entry, index = null, pendingToolCallIds, hitlAns
           title={t("rework.chatTrace.delegation.open")}
           onClick={(event) => {
             event.stopPropagation();
-            openDelegation({ childSessionId, agentName: delegation?.agentName ?? null });
+            openDelegation({
+              childSessionId,
+              agentName: delegation?.agentName ?? null,
+              brief: entry.kind === "combo" ? delegationBriefOf(toolArgs(entry.call)) : null,
+            });
           }}
           onKeyDown={(event) => event.stopPropagation()}
         />

@@ -35,12 +35,12 @@ vi.mock("@shared/atoms/Icon/Icon", () => ({ default: ({ type }: { type: string }
 
 const base = { session_id: "s1", exchange_id: "e1", rank: 0, timestamp: "2026-01-01T00:00:00.000Z" };
 
-function entry(result: Record<string, unknown>): TraceEntry {
+function entry(result: Record<string, unknown>, args: Record<string, unknown> = { agent: "a-legal" }): TraceEntry {
   const call: ChatMessage = {
     ...base,
     role: "assistant",
     channel: "tool_call",
-    parts: [{ type: "tool_call", call_id: "c1", name: "delegate", args: { agent: "a-legal" } }],
+    parts: [{ type: "tool_call", call_id: "c1", name: "delegate", args }],
   };
   const content = JSON.stringify({ agent_instance_id: "a-legal", answer: "", sources: [], artifacts: [], ...result });
   return {
@@ -84,8 +84,25 @@ describe("TraceEntryRow for a delegate call", () => {
     const open = container!.querySelector<HTMLButtonElement>('button[aria-label="rework.chatTrace.delegation.open"]');
     expect(open).not.toBeNull();
     act(() => open!.click());
-    expect(openDelegation).toHaveBeenCalledWith({ childSessionId: "child-1", agentName: "Legal" });
+    expect(openDelegation).toHaveBeenCalledWith({ childSessionId: "child-1", agentName: "Legal", brief: null });
     expect(openTrace).not.toHaveBeenCalled();
+  });
+
+  it("hands the call's brief to the conversation it opens", () => {
+    const { openDelegation } = render(
+      entry(
+        { status: "done", agent_name: "Legal", child_session_id: "child-1" },
+        { agent: "a-legal", objective: "Check the clause", expected_output: "A verdict" },
+      ),
+    );
+    act(() =>
+      container!.querySelector<HTMLButtonElement>('button[aria-label="rework.chatTrace.delegation.open"]')!.click(),
+    );
+    expect(openDelegation).toHaveBeenCalledWith({
+      childSessionId: "child-1",
+      agentName: "Legal",
+      brief: { objective: "Check the clause", expectedOutput: "A verdict", constraints: null },
+    });
   });
 
   it("says why the agent did not answer instead of a tool failure", () => {

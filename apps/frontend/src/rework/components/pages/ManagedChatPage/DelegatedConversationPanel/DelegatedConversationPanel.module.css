@@ -23,6 +23,33 @@
   min-width: 0;
 }
 
+/* The caller's request, in the user bubble: one block per field it wrote. */
+.brief {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-s);
+  user-select: text;
+}
+
+.briefTitle {
+  font: var(--font-title-small);
+}
+
+.briefSection {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-2xs);
+}
+
+.briefLabel {
+  font: var(--font-label-medium);
+}
+
+.briefValue {
+  font: var(--font-body-large);
+  white-space: pre-wrap;
+}
+
 .notice,
 .loading {
   color: var(--on-surface-retreat);

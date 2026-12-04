@@ -13,6 +13,7 @@
 // limitations under the License.
 
 import { createContext, useContext } from "react";
+import type { DelegationBrief } from "../../../../utils/agentDelegation";
 import type { TraceEntry } from "../../../../utils/traceUtils";
 
 /**
@@ -29,7 +30,15 @@ export interface TraceDrawerApi {
   entries?: TraceEntry[];
   /** Opens the conversation another agent held for a `delegate` call. Absent
    *  where no such panel exists (the row then offers no open action). */
-  openDelegation?: (delegation: { childSessionId: string; agentName: string | null }) => void;
+  openDelegation?: (delegation: OpenedDelegation) => void;
+}
+
+/** A `delegate` call opened in the side panel: its brief is the call's own
+ *  arguments, shown instead of the text the other agent's model received. */
+export interface OpenedDelegation {
+  childSessionId: string;
+  agentName: string | null;
+  brief: DelegationBrief | null;
 }
 
 const TraceDrawerContext = createContext<TraceDrawerApi>({ openTrace: () => {} });

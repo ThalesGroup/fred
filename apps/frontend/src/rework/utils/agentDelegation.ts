@@ -51,6 +51,21 @@ export function parseDelegationResult(content: string): DelegationResult | null 
   };
 }
 
+/** What the caller asked, as it wrote it: the `delegate` call's arguments. */
+export type DelegationBrief = {
+  objective: string;
+  expectedOutput: string;
+  constraints: string | null;
+};
+
+/** Reads the `delegate` call's arguments, or null when they are not a brief. */
+export function delegationBriefOf(args: Record<string, unknown>): DelegationBrief | null {
+  const objective = text(args.objective);
+  const expectedOutput = text(args.expected_output);
+  if (!objective || !expectedOutput) return null;
+  return { objective, expectedOutput, constraints: text(args.constraints) };
+}
+
 /** The plain-words status shown next to the row, empty when the agent answered. */
 export function delegationStatusKey(status: DelegationStatus): string | null {
   return status === "done" ? null : `rework.chatTrace.delegation.status.${status}`;

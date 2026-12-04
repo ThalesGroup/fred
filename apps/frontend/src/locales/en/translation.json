@@ -7011,7 +7011,11 @@
       "unnamed": "Other agent",
       "loading": "Loading the exchange…",
       "empty": "This exchange is empty.",
-      "unavailable": "This exchange cannot be shown."
+      "unavailable": "This exchange cannot be shown.",
+      "requestFrom": "Request from {{name}}",
+      "objective": "Objective",
+      "expectedOutput": "Expected output",
+      "constraints": "Constraints"
     },
     "contentPolicy": {
       "prompt_blocked": {

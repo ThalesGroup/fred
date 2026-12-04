@@ -23,7 +23,11 @@ const mocks = vi.hoisted(() => ({
   history: vi.fn(),
 }));
 
-vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+vi.mock("react-i18next", () => ({
+  useTranslation: () => ({
+    t: (key: string, values?: Record<string, unknown>) => (values?.name ? `${key}(${String(values.name)})` : key),
+  }),
+}));
 vi.mock("../../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
   useGetSessionQuery: mocks.getSession,
 }));
@@ -48,6 +52,28 @@ const MESSAGES: ChatMessage[] = [
   { ...base, rank: 1, role: "assistant", channel: "final", parts: [{ type: "text", text: "The clause is fine." }] },
 ];
 
+const TEMPLATE = "Another agent of your space delegates this task to you.\n\nObjective:\nCheck the clause";
+const BRIEF_MESSAGES: ChatMessage[] = [
+  { ...base, rank: 0, role: "user", channel: "final", parts: [{ type: "text", text: TEMPLATE }] },
+  MESSAGES[1],
+];
+
+function serve(messages: ChatMessage[]) {
+  mocks.getSession.mockReturnValue({
+    currentData: { session_id: "child-1", messages_url: "/runtime/sessions/child-1/messages" },
+    isError: false,
+    isFetching: false,
+  });
+  let served = false;
+  mocks.history.mockImplementation(({ onLoaded, sessionId }) => {
+    if (sessionId && !served) {
+      served = true;
+      onLoaded(messages);
+    }
+    return { isLoading: false, isUnavailable: false };
+  });
+}
+
 beforeEach(() => {
   mocks.getSession.mockReset();
   mocks.history.mockReset();
@@ -70,7 +96,15 @@ describe("DelegatedConversationPanel", () => {
       return { isLoading: false, isUnavailable: false };
     });
     const markup = renderToStaticMarkup(
-      <DelegatedConversationPanel open onClose={() => {}} spaceId="space" childSessionId="child-1" agentName="Legal" />,
+      <DelegatedConversationPanel
+        open
+        onClose={() => {}}
+        spaceId="space"
+        childSessionId="child-1"
+        agentName="Legal"
+        brief={null}
+        callerName="Sales"
+      />,
     );
 
     expect(mocks.getSession).toHaveBeenCalledWith({ spaceId: "space", sessionId: "child-1" }, { skip: false });
@@ -93,6 +127,8 @@ describe("DelegatedConversationPanel", () => {
         spaceId="space"
         childSessionId="child-1"
         agentName={null}
+        brief={null}
+        callerName="Sales"
       />,
     );
     expect(mocks.getSession).toHaveBeenCalledWith({ spaceId: "space", sessionId: "child-1" }, { skip: true });
@@ -103,8 +139,75 @@ describe("DelegatedConversationPanel", () => {
     mocks.getSession.mockReturnValue({ currentData: undefined, isError: true, isFetching: false });
     mocks.history.mockReturnValue({ isLoading: false, isUnavailable: true });
     const markup = renderToStaticMarkup(
-      <DelegatedConversationPanel open onClose={() => {}} spaceId="space" childSessionId="child-1" agentName="Legal" />,
+      <DelegatedConversationPanel
+        open
+        onClose={() => {}}
+        spaceId="space"
+        childSessionId="child-1"
+        agentName="Legal"
+        brief={null}
+        callerName="Sales"
+      />,
     );
     expect(markup).toContain("rework.delegatedConversation.unavailable");
+  });
+
+  it("shows the caller's brief instead of the text written for the other model", () => {
+    serve(BRIEF_MESSAGES);
+    const markup = renderToStaticMarkup(
+      <DelegatedConversationPanel
+        open
+        onClose={() => {}}
+        spaceId="space"
+        childSessionId="child-1"
+        agentName="Legal"
+        brief={{ objective: "Check the clause", expectedOutput: "A verdict", constraints: "French law only" }}
+        callerName="Sales"
+      />,
+    );
+    expect(markup).toContain("rework.delegatedConversation.requestFrom(Sales)");
+    expect(markup).toContain("rework.delegatedConversation.objective");
+    expect(markup).toContain("Check the clause");
+    expect(markup).toContain("rework.delegatedConversation.expectedOutput");
+    expect(markup).toContain("A verdict");
+    expect(markup).toContain("rework.delegatedConversation.constraints");
+    expect(markup).toContain("French law only");
+    expect(markup).not.toContain("Another agent of your space");
+    expect(markup).not.toContain("data-user");
+    expect(markup).toContain(">The clause is fine.</div>");
+  });
+
+  it("leaves out constraints the caller did not write", () => {
+    serve(BRIEF_MESSAGES);
+    const markup = renderToStaticMarkup(
+      <DelegatedConversationPanel
+        open
+        onClose={() => {}}
+        spaceId="space"
+        childSessionId="child-1"
+        agentName="Legal"
+        brief={{ objective: "Check the clause", expectedOutput: "A verdict", constraints: null }}
+        callerName="Sales"
+      />,
+    );
+    expect(markup).not.toContain("rework.delegatedConversation.constraints");
+  });
+
+  it("shows the first message as it is without a brief", () => {
+    serve(BRIEF_MESSAGES);
+    const markup = renderToStaticMarkup(
+      <DelegatedConversationPanel
+        open
+        onClose={() => {}}
+        spaceId="space"
+        childSessionId="child-1"
+        agentName="Legal"
+        brief={null}
+        callerName="Sales"
+      />,
+    );
+    expect(markup).toContain("data-user");
+    expect(markup).toContain("Another agent of your space");
+    expect(markup).not.toContain("rework.delegatedConversation.requestFrom");
   });
 });

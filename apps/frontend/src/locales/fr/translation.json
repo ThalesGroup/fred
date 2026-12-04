@@ -7011,7 +7011,11 @@
       "unnamed": "Autre agent",
       "loading": "Chargement de l'échange…",
       "empty": "Cet échange est vide.",
-      "unavailable": "Cet échange ne peut pas être affiché."
+      "unavailable": "Cet échange ne peut pas être affiché.",
+      "requestFrom": "Demande de {{name}}",
+      "objective": "Objectif",
+      "expectedOutput": "Résultat attendu",
+      "constraints": "Contraintes"
     },
     "contentPolicy": {
       "prompt_blocked": {
