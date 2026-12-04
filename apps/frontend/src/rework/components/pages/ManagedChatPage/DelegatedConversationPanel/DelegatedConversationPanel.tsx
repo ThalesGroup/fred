@@ -100,7 +100,12 @@ export function DelegatedConversationPanel({
           )
         ) : (
           <div className={styles.thread}>
-            {brief && <BriefSummary brief={brief} callerName={callerName} />}
+            {/* Who asked; what was asked is the first bubble, as the other model received it. */}
+            {brief && (
+              <span className={styles.requestFrom}>
+                {t("rework.delegatedConversation.requestFrom", { name: callerName })}
+              </span>
+            )}
             {thread.map((message) =>
               message.role === "user" ? (
                 <UserTurn key={message.id} text={message.text} />
@@ -121,28 +126,5 @@ export function DelegatedConversationPanel({
         )}
       </TraceDrawerProvider>
     </ChatSidePanel>
-  );
-}
-
-/** What the caller asked, as small labels above the replay; the first bubble
- *  stays the exact message the other agent's model received. */
-function BriefSummary({ brief, callerName }: { brief: DelegationBrief; callerName: string }) {
-  const { t } = useTranslation();
-  const sections: [string, string | null][] = [
-    ["rework.delegatedConversation.objective", brief.objective],
-    ["rework.delegatedConversation.expectedOutput", brief.expectedOutput],
-    ["rework.delegatedConversation.constraints", brief.constraints],
-  ];
-  return (
-    <div className={styles.brief}>
-      <span className={styles.briefTitle}>{t("rework.delegatedConversation.requestFrom", { name: callerName })}</span>
-      {sections.map(([label, value]) =>
-        value ? (
-          <span key={label} className={styles.briefLine}>
-            <span className={styles.briefLabel}>{t(label)}</span> {value}
-          </span>
-        ) : null,
-      )}
-    </div>
   );
 }

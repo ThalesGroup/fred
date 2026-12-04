@@ -7012,10 +7012,7 @@
       "loading": "Chargement de l'échange…",
       "empty": "Cet échange est vide.",
       "unavailable": "Cet échange ne peut pas être affiché.",
-      "requestFrom": "Demande de {{name}}",
-      "objective": "Objectif",
-      "expectedOutput": "Résultat attendu",
-      "constraints": "Contraintes"
+      "requestFrom": "Demande de {{name}}"
     },
     "contentPolicy": {
       "prompt_blocked": {

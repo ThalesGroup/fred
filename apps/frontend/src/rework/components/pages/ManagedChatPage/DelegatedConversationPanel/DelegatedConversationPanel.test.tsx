@@ -152,7 +152,7 @@ describe("DelegatedConversationPanel", () => {
     expect(markup).toContain("rework.delegatedConversation.unavailable");
   });
 
-  it("labels the caller's brief above the exact message the other model received", () => {
+  it("names the caller above the exact message the other model received", () => {
     serve(BRIEF_MESSAGES);
     const markup = renderToStaticMarkup(
       <DelegatedConversationPanel
@@ -166,32 +166,11 @@ describe("DelegatedConversationPanel", () => {
       />,
     );
     expect(markup).toContain("rework.delegatedConversation.requestFrom(Sales)");
-    expect(markup).toContain("rework.delegatedConversation.objective");
-    expect(markup).toContain("Check the clause");
-    expect(markup).toContain("rework.delegatedConversation.expectedOutput");
-    expect(markup).toContain("A verdict");
-    expect(markup).toContain("rework.delegatedConversation.constraints");
-    expect(markup).toContain("French law only");
+    expect(markup).not.toContain("rework.delegatedConversation.objective");
     expect(markup).toContain("data-user");
     expect(markup).toContain("Another agent of your space");
     expect(markup.indexOf("requestFrom")).toBeLessThan(markup.indexOf("Another agent of your space"));
     expect(markup).toContain(">The clause is fine.</div>");
-  });
-
-  it("leaves out constraints the caller did not write", () => {
-    serve(BRIEF_MESSAGES);
-    const markup = renderToStaticMarkup(
-      <DelegatedConversationPanel
-        open
-        onClose={() => {}}
-        spaceId="space"
-        childSessionId="child-1"
-        agentName="Legal"
-        brief={{ objective: "Check the clause", expectedOutput: "A verdict", constraints: null }}
-        callerName="Sales"
-      />,
-    );
-    expect(markup).not.toContain("rework.delegatedConversation.constraints");
   });
 
   it("shows the first message as it is without a brief", () => {

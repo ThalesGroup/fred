@@ -23,27 +23,10 @@
   min-width: 0;
 }
 
-/* The caller's request, as small labels above the replay: one line per field. */
-.brief {
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-2xs);
+/* Who asked, as a small label above the replay. */
+.requestFrom {
   color: var(--on-surface-retreat);
-  user-select: text;
-}
-
-.briefTitle {
-  color: var(--on-surface);
   font: var(--font-label-medium);
-}
-
-.briefLine {
-  font: var(--font-body-small);
-  white-space: pre-wrap;
-}
-
-.briefLabel {
-  font: var(--font-label-small);
 }
 
 .notice,

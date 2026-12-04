@@ -7012,10 +7012,7 @@
       "loading": "Loading the exchange…",
       "empty": "This exchange is empty.",
       "unavailable": "This exchange cannot be shown.",
-      "requestFrom": "Request from {{name}}",
-      "objective": "Objective",
-      "expectedOutput": "Expected output",
-      "constraints": "Constraints"
+      "requestFrom": "Request from {{name}}"
     },
     "contentPolicy": {
       "prompt_blocked": {
