@@ -38,6 +38,7 @@ from fred_sdk.contracts.context import (
 )
 from fred_sdk.contracts.models import FieldSpec, UIHints
 from langchain.agents.middleware import AgentMiddleware, ModelRequest, ModelResponse
+from langchain_core.messages import SystemMessage
 from langchain_core.tools import BaseTool, InjectedToolCallId, StructuredTool
 from pydantic import (
     BaseModel,
@@ -134,6 +135,16 @@ def _describe(profiles: Sequence[CallableAgentProfile]) -> str:
     return "\n".join(lines)
 
 
+def _instruction(profiles: Sequence[CallableAgentProfile]) -> str:
+    """Name the callable agents in the system prompt, where models look first."""
+    names = ", ".join(profile.name for profile in profiles)
+    return (
+        f"Other agents of your space you can ask with the {TOOL_NAME} tool: {names}. "
+        "When the user names one of them, asks what it thinks, or asks something "
+        "about it, call that agent rather than searching for its name."
+    )
+
+
 def _tool_result(result: DelegationResult) -> tuple[str, ToolInvocationResult]:
     content = result.model_dump_json()
     failure = _FAILURES.get(result.status)
@@ -152,6 +163,7 @@ class CallableAgentsMiddleware(AgentMiddleware):
         self._port = port
         self._agent_ids = tuple(agent_ids)
         self._tool: BaseTool | None = None
+        self._instruction: str | None = None
         self._resolved = False
 
     @property
@@ -179,6 +191,7 @@ class CallableAgentsMiddleware(AgentMiddleware):
                 self._tool = tool.model_copy(
                     update={"description": _describe(profiles), "args_schema": schema}
                 )
+                self._instruction = _instruction(profiles)
         return self._tool
 
     async def awrap_model_call(
@@ -199,6 +212,10 @@ class CallableAgentsMiddleware(AgentMiddleware):
             tools.append(tool)
         if changed:
             request = request.override(tools=tools)
+        if changed and self._instruction is not None:
+            prompt = request.system_prompt or ""
+            prompt = f"{prompt}\n\n{self._instruction}" if prompt else self._instruction
+            request = request.override(system_message=SystemMessage(content=prompt))
         return await handler(request)
 
 

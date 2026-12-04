@@ -165,6 +165,9 @@ async def test_callable_agents_are_described_once_per_turn_in_the_schema():
     assert "Legal. Checks clauses." in described.description
     schema = cast(type[BaseModel], described.tool_call_schema).model_json_schema()
     assert schema["properties"]["agent"]["enum"] == [LEGAL]
+    # The system prompt names the callable agents so the model links a name to the tool.
+    assert seen[0].system_prompt is not None
+    assert "can ask with the delegate tool: Legal." in seen[0].system_prompt
 
 
 @pytest.mark.asyncio
@@ -185,6 +188,7 @@ async def test_no_usable_callable_agent_hides_the_tool():
         ModelRequest(model=cast(Any, None), messages=[], tools=[tool]), handler
     )
     assert seen[0].tools == []
+    assert not seen[0].system_prompt
 
 
 @pytest.mark.asyncio
