@@ -904,6 +904,12 @@
     }
   },
   "chatbot": {
+    "sourceDetails": {
+      "folder_one": "Dossier",
+      "folder_other": "Dossiers",
+      "source": "Source",
+      "attachment": "Pièce jointe"
+    },
     "artifactLinks": {
       "ariaLabel": "Fichiers générés",
       "downloadAria": "Télécharger {{name}}",
@@ -6866,7 +6872,7 @@
         },
         "sources": {
           "title": "Les sources",
-          "body": "Chaque carte est un passage du document sur lequel la réponse s'appuie. Après le parcours, cliquez sur une carte pour lire le passage exact et vérifier la réponse."
+          "body": "Chaque carte est un passage sur lequel la réponse s'appuie. Après le parcours, cliquez sur une carte pour voir le dossier du document et lire le passage cité."
         },
         "trace": {
           "title": "La recherche de l'agent",

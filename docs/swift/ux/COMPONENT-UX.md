@@ -2199,6 +2199,9 @@ _(none yet)_
 **Spec:** [`CHAT-COMPONENT-SPECS.md §7`](../design/CHAT-COMPONENT-SPECS.md)
 **Status:** `Functional`
 
+The citation detail lists the available library folder paths, including nested
+folders. A chunk from a chat attachment shows "Attachment" as its source.
+
 #### Open UX issues
 
 - **Max-width alignment** — `SourcesPanel` sits inside `.responseColumn` (flex: 1) without its own `max-width`. Validate whether the cards should be constrained to the same `680px` as the agent response text, or whether a wider layout is acceptable for sources.
