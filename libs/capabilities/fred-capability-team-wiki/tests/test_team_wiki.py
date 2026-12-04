@@ -1500,6 +1500,9 @@ def test_search_filters_and_server_continuation(
         ("support", filters.get("type"), filters.get("tag"), 12)
     ]
     assert "- Help | type=procedure | How to help | A plain excerpt" in text
+    # A small model answered from one excerpt and missed the page's other
+    # section: the result itself says to read the page before relying on it.
+    assert "read a page with wiki_read_page before answering" in text
     assert "internal-slug" not in text
     assert "next_offset=37 truncated=true" in text
     assert "refine the query" in text
@@ -1634,6 +1637,7 @@ def test_empty_search_and_empty_filters(
         port, "wiki_search", {"query": "absent", "type": "", "tag": ""}
     ).content
     assert "No results in this search batch" in text
+    assert "short excerpts" not in text
     assert f"next_offset={next_offset} truncated={str(truncated).lower()}" in text
     assert port.search_calls == [("absent", None, None, 0)]
     assert port.list_calls == 1

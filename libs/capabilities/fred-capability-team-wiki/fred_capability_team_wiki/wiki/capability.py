@@ -1152,7 +1152,8 @@ class TeamWikiCapability(AgentCapability[TeamWikiConfig, TeamWikiConfig, EmptyMo
 
             Returns up to ten paths, types, descriptions and plain-text excerpts.
             Optional `type` and `tag` filter results; empty values mean no filter.
-            Read relevant paths with wiki_read_page before relying on them.
+            Excerpts are short fragments of a page; read it with wiki_read_page
+            before relying on it.
             Files and rules are excluded; use wiki_list_pages to browse entries.
             Continue only with the returned next_offset, keeping query and filters.
             If truncated is true, refine the query: the candidate ceiling was reached.
@@ -1199,6 +1200,14 @@ class TeamWikiCapability(AgentCapability[TeamWikiConfig, TeamWikiConfig, EmptyMo
                 )
             if not result.hits:
                 lines.append("No results in this search batch.")
+            elif len(lines) > 0:
+                # A small model answered "my projects" from one excerpt and
+                # missed the page's other section: say so where it is read.
+                lines.append(
+                    "These are short excerpts, not whole pages: read a page with "
+                    "wiki_read_page before answering about its content or "
+                    "editing it."
+                )
             if omitted:
                 lines.append(
                     f"{omitted} search hit(s) omitted: their full paths could not "
