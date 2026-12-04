@@ -6457,7 +6457,7 @@
         },
         "fork": {
           "title": "Branch from a reply",
-          "body": "Use Branch to continue from this reply in a new conversation. The branch keeps the context through this reply, and conversation files stay with the source."
+          "body": "Use Branch to continue from this reply in a new conversation. The branch keeps the context, available attachments sent by then, and eligible Office exports."
         },
         "trace": {
           "title": "How the agent worked",

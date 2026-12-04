@@ -6457,7 +6457,7 @@
         },
         "fork": {
           "title": "Repartir d'une réponse",
-          "body": "Utilisez Brancher pour repartir de cette réponse dans une nouvelle conversation. Le contexte est repris jusqu'ici et les fichiers de la conversation restent dans la source."
+          "body": "Utilisez Brancher pour repartir de cette réponse dans une nouvelle conversation. La branche reprend le contexte, les pièces jointes envoyées jusque-là et encore disponibles, ainsi que les exports Office éligibles."
         },
         "trace": {
           "title": "Comment l'agent a travaillé",
