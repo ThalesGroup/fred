@@ -13,6 +13,7 @@ import subprocess
 import sys
 from collections import Counter
 from datetime import datetime, timezone
+from statistics import median
 
 import yaml
 
@@ -94,6 +95,20 @@ def score(root, attempt):
     return row
 
 
+def regrade(root):
+    manifest = json.loads((root / "manifest.json").read_text())
+    # Validate the entire suite before appending any scores. Some graders also
+    # consult their original fixture, e.g. the workbook preservation check.
+    for spec in manifest["definitions"]:
+        key = spec["id"]
+        if load_case(key)["fingerprint"] != spec["fingerprint"]:
+            raise ValueError(
+                f"Case {key} changed. Restore its recorded definition and inputs before regrading."
+            )
+    for attempt in rows(root / "attempts.jsonl"):
+        append(root / "scores.jsonl", score(root, attempt))
+
+
 def report(root):
     manifest = json.loads((root / "manifest.json").read_text())
     latest = (
@@ -117,7 +132,33 @@ def report(root):
             )
             counts.setdefault(h, Counter())[verdict] += 1
             matrix[case][h] = verdict
-    return dict(run=str(root), model=manifest["model"], counts=counts, cases=matrix)
+    paired = [
+        case
+        for case, results in matrix.items()
+        if all(v == "pass" for v in results.values())
+    ]
+    efficiency = {}
+    for h in manifest["harnesses"]:
+        metrics = [attempts[f"{case}-{h}"]["metrics"] for case in paired]
+        tokens = [(m.get("token_usage") or {}).get("total_tokens") for m in metrics]
+        efficiency[h] = {
+            "median_duration_ms": median(m["duration_ms"] for m in metrics)
+            if metrics and all("duration_ms" in m for m in metrics)
+            else None,
+            "tool_calls": sum(m["tool_calls"] for m in metrics)
+            if metrics and all("tool_calls" in m for m in metrics)
+            else None,
+            "reported_tokens": sum(tokens) if tokens and None not in tokens else None,
+        }
+    return dict(
+        run=str(root),
+        model=manifest["model"],
+        grading="automatic",
+        counts=counts,
+        cases=matrix,
+        common_passes=paired,
+        efficiency_on_common_passes=efficiency,
+    )
 
 
 async def execute(root, config, specs, run):
@@ -220,8 +261,10 @@ def main():
 
             asyncio.run(execute(args.directory.resolve(), config, specs, run))
     elif args.action == "regrade":
-        for attempt in rows(args.directory / "attempts.jsonl"):
-            append(args.directory / "scores.jsonl", score(args.directory, attempt))
+        try:
+            regrade(args.directory)
+        except ValueError as exc:
+            parser.error(str(exc))
     summary = report(args.directory)
     print(json.dumps(summary, indent=2))
     return int(

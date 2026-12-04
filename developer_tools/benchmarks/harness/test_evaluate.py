@@ -1,9 +1,10 @@
 import asyncio
 import tempfile
 import unittest
+import json
 from pathlib import Path
 
-from evaluate import append, execute, load_case, report, rows, score
+from evaluate import execute, load_case, report, rows, regrade
 
 
 class EvaluationTest(unittest.TestCase):
@@ -33,9 +34,16 @@ class EvaluationTest(unittest.TestCase):
             (root / "01-deep" / "answer.md").write_text(
                 '{"speed_percent":50,"arxiv_id":"2509.04100v1"}'
             )
-            append(root / "scores.jsonl", score(root, attempts[1]))
+            regrade(root)
             self.assertEqual(report(root)["cases"]["01"]["deep"], "pass")
-            self.assertEqual(len(rows(root / "scores.jsonl")), 3)
+            self.assertEqual(report(root)["common_passes"], [])
+            manifest = root / "manifest.json"
+            data = json.loads(manifest.read_text())
+            data["definitions"][0]["fingerprint"] = "changed"
+            manifest.write_text(json.dumps(data))
+            with self.assertRaisesRegex(ValueError, "Case 01 changed"):
+                regrade(root)
+            self.assertEqual(len(rows(root / "scores.jsonl")), 4)
             self.assertEqual(rows(root / "attempts.jsonl"), attempts)
 
     def test_reject_path_as_case(self):
