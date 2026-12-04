@@ -17,13 +17,17 @@ const CALLER = instance({
   display_name: "Caller",
   selected_capability_ids: ["agent_delegation"],
   capability_config: {
+    // The saved envelope, as the agent list returns it.
     agent_delegation: {
-      callable_agents: [
-        { agent_instance_id: "legal", invocation_mode: "autonomous" },
-        { agent_instance_id: "legal-ops", invocation_mode: "on_request" },
-        { agent_instance_id: "off", invocation_mode: "on_request" },
-        { agent_instance_id: "gone", invocation_mode: "on_request" },
-      ],
+      schema_version: "0.1.0",
+      config: {
+        callable_agents: [
+          { agent_instance_id: "legal", invocation_mode: "autonomous" },
+          { agent_instance_id: "legal-ops", invocation_mode: "on_request" },
+          { agent_instance_id: "off", invocation_mode: "on_request" },
+          { agent_instance_id: "gone", invocation_mode: "on_request" },
+        ],
+      },
     },
   },
 });

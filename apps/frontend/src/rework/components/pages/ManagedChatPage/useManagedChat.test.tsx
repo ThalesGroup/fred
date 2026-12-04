@@ -802,10 +802,13 @@ describe("useManagedChat — session write reliability", () => {
         selected_capability_ids: ["agent_delegation"],
         capability_config: {
           agent_delegation: {
-            callable_agents: [
-              { agent_instance_id: "legal", invocation_mode: "on_request" },
-              { agent_instance_id: "finance", invocation_mode: "autonomous" },
-            ],
+            schema_version: "0.1.0",
+            config: {
+              callable_agents: [
+                { agent_instance_id: "legal", invocation_mode: "on_request" },
+                { agent_instance_id: "finance", invocation_mode: "autonomous" },
+              ],
+            },
           },
         },
       },

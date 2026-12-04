@@ -28,7 +28,9 @@ export function mentionableAgents(
   instances: readonly ManagedAgentInstanceSummary[] | undefined,
 ): MentionableAgent[] {
   if (!agent?.selected_capability_ids?.includes(CAPABILITY_ID)) return [];
-  const listed = agent.capability_config?.[CAPABILITY_ID]?.callable_agents;
+  // Saved capability config is an envelope: `{schema_version, config}`.
+  const envelope = agent.capability_config?.[CAPABILITY_ID] as { config?: { callable_agents?: unknown } } | undefined;
+  const listed = envelope?.config?.callable_agents;
   if (!Array.isArray(listed)) return [];
   return listed.flatMap((item: unknown) => {
     const id = (item as { agent_instance_id?: unknown } | null)?.agent_instance_id;
