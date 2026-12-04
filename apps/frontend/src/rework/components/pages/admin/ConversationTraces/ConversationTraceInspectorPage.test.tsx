@@ -7,7 +7,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { Provider } from "react-redux";
 import { createMemoryRouter, MemoryRouter, Route, RouterProvider, Routes } from "react-router-dom";
-import { expect, it, vi } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 
 import { enhancedControlPlaneApi } from "../../../../../slices/controlPlane/controlPlaneApiEnhancements";
 import ConversationTraceInspectorPage from "./ConversationTraceInspectorPage";
@@ -25,6 +25,7 @@ const rightAttempt = ref(14);
 const earlierAttempt = ref(16);
 const catalogPath = "/control-plane/v1" + TRACE_LIST_PATH;
 const catalogRequest = vi.fn();
+beforeEach(() => localStorage.clear());
 const focusFixture = {
   pending: undefined as Promise<void> | undefined,
   shared: true,
@@ -74,8 +75,21 @@ vi.mock("../../../../../common/dynamicBaseQuery", () => ({
       const interrupted = url.includes("/interrupted");
       if (url === catalogPath) {
         catalogRequest(params);
+        if (params?.selection_only) {
+          return {
+            data: {
+              conversations: [],
+              next_cursor: null,
+              total: 2,
+              selection: [
+                { session_id: "session", access: "local" },
+                { session_id: "second", access: "masked" },
+              ],
+            },
+          };
+        }
         const row = {
-          session_id: "session",
+          session_id: params?.query === "cross-page" && params.cursor ? "second" : "session",
           title: params?.cursor ? "Second page conversation" : "First page conversation",
           user_display_name: "Support user",
           team_name: "Team",
@@ -102,6 +116,8 @@ vi.mock("../../../../../common/dynamicBaseQuery", () => ({
                   }))
                 : [row],
             next_cursor: params?.cursor ? null : "session|first",
+            total: 2,
+            offset: params?.cursor ? 1 : 0,
           },
         };
       }
@@ -300,7 +316,7 @@ it("refreshes a current calendar preset after five minutes and lets operators tu
     const selector = host.querySelector<HTMLButtonElement>('button[aria-label="autoRefresh"]');
     expect(selector?.textContent).toContain("5 min");
     const interval = selector?.closest('[title="autoRefresh"]');
-    expect(interval?.previousElementSibling?.getAttribute("aria-label")).toBe("refresh");
+    expect(interval?.nextElementSibling?.getAttribute("aria-label")).toBe("refresh");
     const exportActions = interval?.parentElement?.previousElementSibling;
     expect(exportActions?.textContent).toContain("exportSelected");
     const exportAll = [...host.querySelectorAll("button")].find((button) => button.textContent?.includes("exportAll"));
@@ -537,6 +553,47 @@ it("opens the interrupted HTTP 200 attempt and links back to it from the turn su
   }
 });
 
+it("selects identifiers across pages and keeps the count next to the conversation heading", async () => {
+  const store = createStore();
+  const router = createMemoryRouter([{ path: TRACE_LIST_PATH, element: <ConversationTraceListPage /> }], {
+    initialEntries: [TRACE_LIST_PATH + "?q=cross-page"],
+  });
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  const header = () => host.querySelector<HTMLInputElement>('input[aria-label="selectAllMatching"]');
+  const checks = () => [...host.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
+  const settle = async () => act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+  try {
+    await act(async () =>
+      root.render(
+        <Provider store={store}>
+          <RouterProvider router={router} />
+        </Provider>,
+      ),
+    );
+    await settle();
+    await act(async () => header()!.click());
+    await settle();
+    expect(catalogRequest).toHaveBeenLastCalledWith(
+      expect.objectContaining({ selection_only: true, query: "cross-page" }),
+    );
+    expect(header()?.checked).toBe(true);
+    expect(host.querySelector('[class*="header-with-accessory"]')?.textContent).toContain("2 / 2");
+    const next = [...host.querySelectorAll<HTMLButtonElement>("button")].find((item) => item.textContent === "next");
+    await act(async () => next!.click());
+    await settle();
+    expect(checks()[1]?.checked).toBe(true);
+    await act(async () => checks()[1].click());
+    expect(header()?.indeterminate).toBe(true);
+    expect(host.querySelector('[class*="header-with-accessory"]')?.textContent).toContain("1 / 2");
+  } finally {
+    act(() => root.unmount());
+    router.dispose();
+    store.dispatch(enhancedControlPlaneApi.util.resetApiState());
+    host.remove();
+  }
+});
+
 it("restores catalog filters, sort, search and page through either return path", async () => {
   const store = createStore();
   const router = createMemoryRouter(
@@ -589,8 +646,9 @@ it("restores catalog filters, sort, search and page through either return path",
     });
     await settleCatalog();
     expect(catalogRequest).toHaveBeenLastCalledWith(expect.objectContaining({ sort: "latest", direction: "desc" }));
-    expect(host.querySelector("time")?.textContent).toMatch(/^19\/11(?:\/26)? 21:08$/);
-    expect(button("quickStatus.failed")?.getAttribute("aria-pressed")).toBe("true");
+    expect(host.querySelector("time > span")?.textContent).toBe("21:08:30");
+    expect(host.querySelector("time > small")?.textContent).toBe("19 Nov 2026");
+    expect(button("quickStatus.all")?.getAttribute("aria-pressed")).toBe("true");
     expect(button("consentOptions.shared")?.getAttribute("aria-pressed")).toBe("true");
     expect(
       [...host.querySelectorAll('[data-outcome="content_policy_blocked"]')].map((badge) => badge.textContent),
@@ -599,7 +657,7 @@ it("restores catalog filters, sort, search and page through either return path",
       "outcome.content_policy_blocked_http:422",
       "outcome.content_policy_blocked",
     ]);
-    expect(catalogRequest).toHaveBeenCalledWith(expect.objectContaining({ failed_only: true }));
+    expect(catalogRequest).toHaveBeenCalledWith(expect.objectContaining({ failed_only: false, include_total: true }));
     await click(button("quickStatus.all"));
     await click(button("consentOptions.all"));
     await click(button("conversation"));
@@ -609,7 +667,16 @@ it("restores catalog filters, sort, search and page through either return path",
     await click(button("next"));
     const filteredSearch = router.state.location.search;
     expect(new URLSearchParams(filteredSearch)).toEqual(
-      new URLSearchParams({ status: "all", consent: "all", sort: "title", direction: "asc", q: "Support user" }),
+      new URLSearchParams({
+        status: "all",
+        outcome: "all",
+        consent: "all",
+        team: "",
+        period: "last30d",
+        sort: "title",
+        direction: "asc",
+        q: "Support user",
+      }),
     );
 
     await click(catalogLink());
@@ -650,7 +717,8 @@ it("restores catalog filters, sort, search and page through either return path",
     await typeSearch("Support user");
     await act(async () => router.navigate(TRACE_LIST_PATH));
     await settleCatalog();
-    expect(button("quickStatus.failed")?.getAttribute("aria-pressed")).toBe("true");
+    expect(button("quickStatus.all")?.getAttribute("aria-pressed")).toBe("true");
+    expect(button("consentOptions.all")?.getAttribute("aria-pressed")).toBe("true");
     expect(searchInput().value).toBe("");
   } finally {
     act(() => root.unmount());

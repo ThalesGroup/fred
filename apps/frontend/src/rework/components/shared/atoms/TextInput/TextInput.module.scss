@@ -92,6 +92,11 @@
   }
 }
 
+.input[data-focus-style="border"]:not(.error) input:not(:disabled):focus {
+  border-color: var(--outline);
+  --input-outline: transparent;
+}
+
 .label {
   --label-color: var(--on-surface-retreat);
   padding-left: var(--spacing-xs);
@@ -194,17 +199,17 @@
  * not a redefinition of the shared ComponentSize scale. */
 .input[data-size="small"] {
   input {
-    height: 2.5rem;
+    height: var(--text-input-small-height, 2.5rem);
   }
 
   .icon {
-    height: 2.5rem;
+    height: var(--text-input-small-height, 2.5rem);
     font-size: 1.25rem;
   }
 
   .suffix,
   .prefix {
-    height: 2.5rem;
+    height: var(--text-input-small-height, 2.5rem);
   }
 }
 

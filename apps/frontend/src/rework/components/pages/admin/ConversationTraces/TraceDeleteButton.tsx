@@ -1,10 +1,12 @@
 // Copyright Thales 2026
 // SPDX-License-Identifier: Apache-2.0
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useDispatch } from "react-redux";
 import Button from "@shared/atoms/Button/Button";
 import { ConfirmationDialog } from "@shared/molecules/ConfirmationDialog/ConfirmationDialog";
+import { enhancedControlPlaneApi } from "../../../../../slices/controlPlane/controlPlaneApiEnhancements";
 import {
   useDeleteConversationTracesMutation,
   useFlushConversationTraceCapturesMutation,
@@ -15,15 +17,20 @@ import { TRACE_TRANSLATION_PREFIX } from "./traceControls";
 type DeleteProps = {
   onDeleted: () => void;
   disabled?: boolean;
-} & ({ mode: "flush" } | { mode: "selected"; sessionIds: string[]; single?: boolean });
+} & (
+  | { mode: "flush" }
+  | { mode: "selected"; sessionIds: string[]; single?: boolean; onPartiallyDeleted?: (ids: string[]) => void }
+);
 
 export function TraceDeleteButton(props: DeleteProps) {
   const { t } = useTranslation(undefined, { keyPrefix: TRACE_TRANSLATION_PREFIX });
+  const dispatch = useDispatch();
   const [target, setTarget] = useState<string[] | null>(null);
   const [error, setError] = useState(false);
-  const [remove, removing] = useDeleteConversationTracesMutation();
-  const [flush, flushing] = useFlushConversationTraceCapturesMutation();
-  const busy = removing.isLoading || flushing.isLoading;
+  const [remove] = useDeleteConversationTracesMutation();
+  const [flush] = useFlushConversationTraceCapturesMutation();
+  const [busy, setBusy] = useState(false);
+  const pending = useRef(false);
   const isFlush = props.mode === "flush";
   const ids = props.mode === "selected" ? props.sessionIds : [];
   const label = t(isFlush ? "flushCaptures" : props.single ? "deleteDiagnostics" : "deleteSelected");
@@ -33,17 +40,37 @@ export function TraceDeleteButton(props: DeleteProps) {
   }
 
   async function confirm() {
-    if (target === null || busy) return;
+    if (target === null || pending.current) return;
+    pending.current = true;
+    setBusy(true);
     setError(false);
+    let start = 0;
     try {
       if (isFlush) {
         await flush().unwrap();
       } else {
-        await remove({ deleteConversationTracesRequest: { session_ids: target } }).unwrap();
+        for (; start < target.length; start += 100) {
+          await remove({ deleteConversationTracesRequest: { session_ids: target.slice(start, start + 100) } }).unwrap();
+        }
       }
     } catch {
       setError(true);
+      if (props.mode === "selected") {
+        setTarget(target.slice(start));
+        if (start > 0) props.onPartiallyDeleted?.(target.slice(0, start));
+      }
       return;
+    } finally {
+      if (start > 0) {
+        dispatch(
+          enhancedControlPlaneApi.util.invalidateTags([
+            "ConversationTraceCatalog",
+            ...target.slice(0, start).map((id) => ({ type: "ConversationTraceConsent" as const, id })),
+          ]),
+        );
+      }
+      pending.current = false;
+      setBusy(false);
     }
     setTarget(null);
     props.onDeleted();

@@ -1805,6 +1805,25 @@
     },
     "admin": {
       "conversationTraces": {
+        "personalSpace": "Personal space",
+        "personalSpaces": "Personal spaces",
+        "lastRecorded": "Last recording",
+        "turns": "Turns",
+        "recordedTurns": "Number of recorded turns",
+        "perPage": "Per page",
+        "visibleRange_one": "Showing {{start, number}} to {{end, number}} of {{count, number}} conversation",
+        "visibleRange_other": "Showing {{start, number}} to {{end, number}} of {{count, number}} conversations",
+        "emptyCount": "0 conversations",
+        "selectAllMatching": "Select all matching conversations",
+        "selectionError": "Could not select the conversations. Try again.",
+        "selectionTooLarge": "Too many conversations to select. Narrow the filters and try again.",
+        "failures": {
+          "title": "Errors by turn",
+          "close": "Close errors by turn",
+          "unknownTurn": "Unnumbered turn",
+          "empty": "No error details recorded.",
+          "error": "Could not load errors by turn."
+        },
         "filtersLabel": "Trace filters",
         "searchLabel": "Search traces",
         "searchPlaceholder": "User, agent, conversation, error reference, or outcome",
@@ -1827,6 +1846,10 @@
           "masked": "Masked"
         },
         "outcomePicker": {
+          "errors": "Errors",
+          "normal": "Normal operation",
+          "unknown": "Undetermined status",
+          "selectAll": "Select all",
           "count_one": "{{count}} outcome",
           "count_other": "{{count}} outcomes",
           "all": "All outcomes",
@@ -6665,10 +6688,10 @@
       },
       "conversation-traces": {
         "label": "Conversation traces",
-        "summary": "Understand content block outcomes in the technical console.",
+        "summary": "Browse outcomes and errors by turn in the technical console.",
         "outcomes": {
-          "title": "Identify the code for a content block",
-          "body": "Content blocked 400 and Content blocked 422 show the confirmed provider response status. When the evidence does not identify a code, the console shows Content blocked."
+          "title": "Filter outcomes and read errors",
+          "body": "In the Result filter, check Errors or Normal operation to select a group. Hover over an error badge to see the errors by turn. Content blocked 400 and Content blocked 422 show the confirmed provider response status."
         }
       },
       "wiki": {

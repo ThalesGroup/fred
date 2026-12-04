@@ -8,6 +8,27 @@ export function formatTraceDate(date: Date, withTime = false, { seconds = true }
   return withTime ? `${day} ${formatLocalTime(date, seconds)}` : day;
 }
 
+export function traceCatalogTimestampFormatter(language: string) {
+  const baseLanguage = language.split("-")[0];
+  const isEnglish = baseLanguage === "en";
+  const locale = isEnglish ? "en-GB" : baseLanguage === "fr" ? "fr-FR" : language;
+  const date = new Intl.DateTimeFormat(locale, {
+    day: isEnglish ? "numeric" : "2-digit",
+    month: isEnglish ? "short" : "2-digit",
+    year: "numeric",
+  });
+  const time = new Intl.DateTimeFormat(locale, {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23",
+  });
+  return (value: string) => {
+    const timestamp = new Date(value);
+    return { day: date.format(timestamp), clock: time.format(timestamp) };
+  };
+}
+
 export function traceDayHeadingFormatter(language: string) {
   const locale = language.split("-")[0] === "en" ? "en-GB" : language;
   const heading = new Intl.DateTimeFormat(locale, { weekday: "long", day: "numeric", month: "long" });

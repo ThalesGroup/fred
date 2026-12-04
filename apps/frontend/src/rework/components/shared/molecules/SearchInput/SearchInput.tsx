@@ -25,6 +25,7 @@ export interface SearchInputProps {
   ariaLabel?: string;
   clearAriaLabel?: string;
   autoFocus?: boolean;
+  focusStyle?: "border";
   /** Forwarded to the underlying input — e.g. for an auto-collapsing search
    * field that closes when it loses focus. */
   onBlur?: FocusEventHandler<HTMLInputElement>;
@@ -42,6 +43,7 @@ export default function SearchInput({
   ariaLabel,
   clearAriaLabel,
   autoFocus = false,
+  focusStyle,
   onBlur,
   size,
   maxLength,
@@ -64,6 +66,7 @@ export default function SearchInput({
         size={size}
         maxLength={maxLength}
         autoFocus={autoFocus}
+        focusStyle={focusStyle}
         onBlur={onBlur}
         icon={{ category: "outlined", type: "search" }}
         value={value}

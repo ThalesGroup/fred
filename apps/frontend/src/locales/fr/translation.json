@@ -1805,6 +1805,25 @@
     },
     "admin": {
       "conversationTraces": {
+        "personalSpace": "Espace personnel",
+        "personalSpaces": "Espaces personnels",
+        "lastRecorded": "Dernier enregistrement",
+        "turns": "Tours",
+        "recordedTurns": "Nombre de tours enregistrés",
+        "perPage": "Par page",
+        "visibleRange_one": "Affichage {{start, number}} à {{end, number}} sur {{count, number}} conversation",
+        "visibleRange_other": "Affichage {{start, number}} à {{end, number}} sur {{count, number}} conversations",
+        "emptyCount": "0 conversation",
+        "selectAllMatching": "Sélectionner toutes les conversations correspondant aux filtres",
+        "selectionError": "Impossible de sélectionner les conversations. Réessayez.",
+        "selectionTooLarge": "Trop de conversations à sélectionner. Affinez les filtres et réessayez.",
+        "failures": {
+          "title": "Erreurs par tour",
+          "close": "Fermer les erreurs par tour",
+          "unknownTurn": "Tour non numéroté",
+          "empty": "Aucun détail d'erreur enregistré.",
+          "error": "Impossible de charger les erreurs par tour."
+        },
         "filtersLabel": "Filtres des traces",
         "searchLabel": "Rechercher des traces",
         "searchPlaceholder": "Utilisateur, agent, conversation, référence d'erreur ou résultat",
@@ -1827,6 +1846,10 @@
           "masked": "Masquées"
         },
         "outcomePicker": {
+          "errors": "Erreurs",
+          "normal": "Fonctionnement normal",
+          "unknown": "Statut indéterminé",
+          "selectAll": "Tout sélectionner",
           "count_one": "{{count}} résultat",
           "count_other": "{{count}} résultats",
           "all": "Tous les résultats",
@@ -6665,10 +6688,10 @@
       },
       "conversation-traces": {
         "label": "Traces de conversation",
-        "summary": "Comprendre les statuts de blocage dans la console technique.",
+        "summary": "Parcourir les résultats et les erreurs par tour dans la console technique.",
         "outcomes": {
-          "title": "Reconnaître le code d'un blocage",
-          "body": "Contenu bloqué 400 et Contenu bloqué 422 indiquent le statut confirmé de la réponse du fournisseur. Quand les traces ne permettent pas d'identifier le code, la console affiche Contenu bloqué."
+          "title": "Filtrer les résultats et lire les erreurs",
+          "body": "Dans le filtre Résultat, cochez Erreurs ou Fonctionnement normal pour sélectionner un groupe. Survolez un badge d'erreur pour voir les erreurs par tour. Contenu bloqué 400 et Contenu bloqué 422 indiquent le code confirmé de la réponse du fournisseur."
         }
       },
       "wiki": {

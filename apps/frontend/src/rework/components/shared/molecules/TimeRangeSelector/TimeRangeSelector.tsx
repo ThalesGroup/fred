@@ -39,6 +39,8 @@ interface TimeRangeSelectorProps {
   /** Presets offered in the dropdown, in this order. */
   presetKeys?: TimePresetKey[];
   formatBoundary?: FormatBoundary;
+  compact?: boolean;
+  ariaLabel?: string;
 }
 
 const TWO_DAYS_MS = 2 * 24 * 60 * 60 * 1000;
@@ -116,6 +118,8 @@ export default function TimeRangeSelector({
   onChange,
   presetKeys = DEFAULT_PRESET_KEYS,
   formatBoundary,
+  compact,
+  ariaLabel,
 }: TimeRangeSelectorProps) {
   const { t, i18n } = useTranslation();
   const [isOpen, setIsOpen] = useState(false);
@@ -160,7 +164,7 @@ export default function TimeRangeSelector({
   const selectedMonthOffset = value.presetKey === "thisMonth" ? (value.offset ?? 0) : null;
 
   return (
-    <div className={styles.container} ref={containerRef} data-open={isOpen}>
+    <div className={styles.container} ref={containerRef} data-open={isOpen} data-compact={compact || undefined}>
       <IconButton
         variant="icon"
         size="small"
@@ -175,6 +179,7 @@ export default function TimeRangeSelector({
         onClick={() => setIsOpen((prev) => !prev)}
         aria-haspopup="true"
         aria-expanded={isOpen}
+        aria-label={ariaLabel ? `${ariaLabel}, ${label}` : undefined}
         title={label}
       >
         <div className={styles.triggerInner}>

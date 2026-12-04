@@ -235,6 +235,14 @@
   }
 }
 
+.header-with-accessory {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2xs);
+  min-width: 0;
+  overflow: hidden;
+}
+
 .sort-icon {
   display: flex;
   align-items: center;
