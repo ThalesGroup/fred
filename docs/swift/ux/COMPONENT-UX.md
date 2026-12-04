@@ -6423,7 +6423,8 @@ restored from the browser history entry.
 The table supports 20, 50, 100 or 200 conversations per page and shows the
 visible range and total below the rows. The header checkbox selects all matches
 across pages. Conversation displays the selected count beside its heading. Drag
-column boundaries to resize them. The Turns column counts recorded exchanges,
+column boundaries to resize them. When refresh detects fewer matches, the
+catalog clears the selection and tells the operator. The Turns column counts recorded exchanges,
 and Last recording shows the local time with seconds above the date. Hover or
 focus an error badge to see the recorded errors per turn. The panel opens above
 the badge and aligns with the start of the Result column.

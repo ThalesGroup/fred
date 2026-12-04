@@ -1815,6 +1815,7 @@
         "visibleRange_other": "Affichage {{start, number}} à {{end, number}} sur {{count, number}} conversations",
         "emptyCount": "0 conversation",
         "selectAllMatching": "Sélectionner toutes les conversations correspondant aux filtres",
+        "selectionChanged": "Le nombre de conversations a diminué. La sélection a été effacée.",
         "selectionError": "Impossible de sélectionner les conversations. Réessayez.",
         "selectionTooLarge": "Trop de conversations à sélectionner. Affinez les filtres et réessayez.",
         "failures": {

@@ -145,16 +145,21 @@ export default function ConversationTraceListPage() {
   const [selected, setSelected] = useState<ReadonlyMap<string, boolean>>(new Map());
   const [selectionSnapshot, setSelectionSnapshot] = useState<number>();
   const [selectionError, setSelectionError] = useState<"selectionError" | "selectionTooLarge">();
+  const [selectionChanged, setSelectionChanged] = useState(false);
+  const previousTotal = useRef<number | null>(null);
+  const pendingSelectionTotal = useRef<number | null>(null);
   const dispatch = useDispatch<typeof store.dispatch>();
   const [selecting, setSelecting] = useState(false);
   const selectionRequest = useRef<AbortController | null>(null);
   const discardSelection = useCallback(() => {
     selectionRequest.current?.abort();
     selectionRequest.current = null;
+    pendingSelectionTotal.current = null;
     setSelecting(false);
     setSelected(new Map());
     setSelectionSnapshot(undefined);
     setSelectionError(undefined);
+    setSelectionChanged(false);
   }, []);
   useEffect(() => () => selectionRequest.current?.abort(), []);
   const appliedQuery = params.get("q")?.slice(0, SEARCH_LIMIT) ?? "";
@@ -215,6 +220,19 @@ export default function ConversationTraceListPage() {
     { ...catalogFilters, cursor, limit: pageSize, includeTotal: true },
     { refetchOnMountOrArgChange: true },
   );
+  const reportedTotal = catalog.currentData?.total;
+  useEffect(() => {
+    if (reportedTotal == null) return;
+    const lastTotal = previousTotal.current;
+    if (reportedTotal === lastTotal) return;
+    previousTotal.current = reportedTotal;
+    const selectionMatchesRefresh = pendingSelectionTotal.current === reportedTotal;
+    pendingSelectionTotal.current = null;
+    if (!selectionMatchesRefresh && selected.size > 0 && lastTotal != null && reportedTotal < lastTotal) {
+      discardSelection();
+      setSelectionChanged(true);
+    }
+  }, [discardSelection, reportedTotal, selected.size]);
   const staleCursor =
     Boolean(cursor) &&
     Boolean(
@@ -279,6 +297,7 @@ export default function ConversationTraceListPage() {
       return;
     }
     setSelectionError(undefined);
+    setSelectionChanged(false);
     const request = new AbortController();
     const args = { ...catalogFilters, until: catalogFilters.until ?? new Date().toISOString(), selectionOnly: true };
     selectionRequest.current = request;
@@ -292,7 +311,10 @@ export default function ConversationTraceListPage() {
       if (!data.selection) throw new Error("Missing trace selection");
       setSelected(new Map(data.selection.map(({ session_id, access }) => [session_id, access !== "masked"])));
       setSelectionSnapshot(data.selection.length);
-      if (data.total !== total) void refetch();
+      if (data.total != null && data.total !== total) {
+        pendingSelectionTotal.current = data.total;
+        void refetch();
+      }
     } catch (error) {
       if (selectionRequest.current === request) {
         setSelectionError(
@@ -330,7 +352,7 @@ export default function ConversationTraceListPage() {
       headerAccessory: picked.length > 0 && (
         <span className={styles.selectionCount} aria-live="polite">
           <span aria-hidden="true">
-            {count.format(picked.length)} / {count.format(Math.max(total, picked.length))}
+            {count.format(picked.length)} / {count.format(total)}
           </span>
           <span className={styles.visuallyHidden}>{t("selectedCount", { count: picked.length })}</span>
         </span>
@@ -609,6 +631,7 @@ export default function ConversationTraceListPage() {
         </div>
       </div>
       <div className={styles.tableSection} data-tour={TOUR_ANCHORS.conversationTraceResults}>
+        {selectionChanged && <p role="status">{t("selectionChanged")}</p>}
         {selectionError && (
           <p role="alert" className={styles.error}>
             {t(selectionError)}

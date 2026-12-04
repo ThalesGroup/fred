@@ -882,8 +882,10 @@ async def catalog_rows(
         )
         return (
             rows,
-            (rows[0].total if rows else 0) if filters.include_total else None,
-            0,
+            (rows[0].total if rows else (0 if before is None else None))
+            if filters.include_total
+            else None,
+            0 if before is None else None,
         )
     # The anchor and page must come from the same snapshot. Retain an anchor
     # row even for a valid empty page so deletion is distinguishable.

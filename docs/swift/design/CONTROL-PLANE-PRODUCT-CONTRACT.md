@@ -5483,7 +5483,8 @@ The consent sort groups rows by active grants, including in the loopback
 profile where effective access can be local.
 
 The catalog accepts up to 200 rows per page. When requested, the catalog
-returns the total and the page's zero-based position in the same SQL snapshot.
+returns the total and the page's zero-based position in the same SQL snapshot
+for current keyset cursors. The legacy timestamp cursor omits the position.
 Each row counts distinct recorded exchanges visible in Control Plane. The count
 depends on capture and retained diagnostic history. A selection-only read uses
 the same filters and returns conversation IDs and effective access for up to

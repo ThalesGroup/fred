@@ -25,7 +25,11 @@ const rightAttempt = ref(14);
 const earlierAttempt = ref(16);
 const catalogPath = "/control-plane/v1" + TRACE_LIST_PATH;
 const catalogRequest = vi.fn();
-beforeEach(() => localStorage.clear());
+let crossPageCount = 2;
+beforeEach(() => {
+  localStorage.clear();
+  crossPageCount = 2;
+});
 const focusFixture = {
   pending: undefined as Promise<void> | undefined,
   shared: true,
@@ -116,7 +120,7 @@ vi.mock("../../../../../common/dynamicBaseQuery", () => ({
                   }))
                 : [row],
             next_cursor: params?.cursor ? null : "session|first",
-            total: 2,
+            total: params?.query === "cross-page" ? crossPageCount : 2,
             offset: params?.cursor ? 1 : 0,
           },
         };
@@ -586,6 +590,17 @@ it("selects identifiers across pages and keeps the count next to the conversatio
     await act(async () => checks()[1].click());
     expect(header()?.indeterminate).toBe(true);
     expect(host.querySelector('[class*="header-with-accessory"]')?.textContent).toContain("1 / 2");
+    const previous = [...host.querySelectorAll<HTMLButtonElement>("button")].find(
+      (item) => item.textContent === "previous",
+    );
+    await act(async () => previous!.click());
+    await settle();
+    crossPageCount = 1;
+    await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="refresh"]')!.click());
+    await settle();
+    expect(header()?.indeterminate).toBe(false);
+    expect(header()?.checked).toBe(false);
+    expect(host.textContent).toContain("selectionChanged");
   } finally {
     act(() => root.unmount());
     router.dispose();
