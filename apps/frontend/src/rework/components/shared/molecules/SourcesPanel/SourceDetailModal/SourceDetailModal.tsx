@@ -13,7 +13,9 @@
 // limitations under the License.
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
+import { getSourceProvenance } from "@rework/utils/conversationUtils";
 import type { VectorSearchHit } from "../../../../../../slices/runtime/runtimeOpenApi";
 import { MarkdownRenderer } from "../../MarkdownRenderer/MarkdownRenderer";
 import { Portal, uiPortalRoot } from "@shared/utils/Portal.tsx";
@@ -37,7 +39,10 @@ function MetaRow({ label, value }: { label: string; value: string | number | nul
 }
 
 export function SourceDetailModal({ source, index, onClose }: SourceDetailModalProps) {
+  const { t } = useTranslation();
   const score = typeof source.score === "number" ? Math.round(source.score * 100) : null;
+  const { folderPaths, isAttachment, repository } = getSourceProvenance(source);
+  const hasFolders = folderPaths.length > 0;
   const originRef = useRef<HTMLSpanElement>(null);
   const [portalRoot, setPortalRoot] = useState<HTMLElement | null>(null);
 
@@ -85,7 +90,16 @@ export function SourceDetailModal({ source, index, onClose }: SourceDetailModalP
                 <MetaRow label="Type" value={source.mime_type} />
                 <MetaRow label="Language" value={source.language} />
                 <MetaRow label="Author" value={source.author} />
-                <MetaRow label="Repository" value={source.repository} />
+                {hasFolders && (
+                  <MetaRow
+                    label={t("chatbot.sourceDetails.folder", { count: folderPaths.length })}
+                    value={folderPaths.join("\n")}
+                  />
+                )}
+                {isAttachment && (
+                  <MetaRow label={t("chatbot.sourceDetails.source")} value={t("chatbot.sourceDetails.attachment")} />
+                )}
+                {!hasFolders && !isAttachment && <MetaRow label="Repository" value={repository} />}
               </div>
 
               {source.content && (

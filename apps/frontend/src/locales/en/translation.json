@@ -904,6 +904,12 @@
     }
   },
   "chatbot": {
+    "sourceDetails": {
+      "folder_one": "Folder",
+      "folder_other": "Folders",
+      "source": "Source",
+      "attachment": "Attachment"
+    },
     "artifactLinks": {
       "ariaLabel": "Generated files",
       "downloadAria": "Download {{name}}",
@@ -6866,7 +6872,7 @@
         },
         "sources": {
           "title": "The sources",
-          "body": "Each card is a passage of the document the answer relies on. After the tour, click a card to read the exact passage and check the answer."
+          "body": "Each card represents a retrieved passage and shows one folder path when available. After the tour, click a card to read the quoted passage."
         },
         "trace": {
           "title": "The agent's search",

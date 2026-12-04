@@ -101,6 +101,33 @@ const A_TRACE_MESSAGE: ChatMessage = {
 const PROBE_CARD: RawUiPart = { type: "probe_card", title: "Probe card", body: "HELLO" };
 const UNKNOWN: RawUiPart = { type: "part_kind_from_the_future", payload: "??" };
 
+it("shows one folder per chunk card and labels chat attachments", () => {
+  const corpus = {
+    uid: "doc-1",
+    title: "Discovery log",
+    repository: "fred",
+    tag_full_paths: ["Aurora / Medicine", "Shared / Study notes"],
+    score: 1,
+  };
+  const html = renderToStaticMarkup(
+    <AssistantTurn
+      text="the answer"
+      traceMessages={[]}
+      sources={[
+        { ...corpus, content: "First passage" },
+        { ...corpus, content: "Second passage" },
+        { uid: "attachment-1", title: "Notes", file_path: "fast_ingest", content: "Attached passage", score: 1 },
+      ]}
+      uiParts={[]}
+      isStreaming={false}
+    />,
+  );
+  expect(html.match(/>Aurora \/ Medicine<\/p>/g)).toHaveLength(2);
+  expect(html).toContain(">chatbot.sourceDetails.attachment</p>");
+  expect(html).not.toContain("Shared / Study notes");
+  expect(html).not.toContain(">fred<");
+});
+
 describe("AssistantTurn × chat parts (#1977)", () => {
   it("renders a capability card inline with the answer", () => {
     const html = renderTurn([PROBE_CARD]);

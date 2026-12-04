@@ -22,12 +22,23 @@ import { isFinalChannel, isTraceChannel, textOf } from "./traceUtils.ts";
 
 // ── Source mapping ────────────────────────────────────────────────────────────
 
+export function getSourceProvenance(hit: VectorSearchHit) {
+  const folderPaths = hit.tag_full_paths?.filter(Boolean) ?? [];
+  // Knowledge Flow exposes the attachment source marker through file_path.
+  const isAttachment =
+    folderPaths.length === 0 && hit.file_path === "fast_ingest" && !hit.repository && !hit.tag_ids?.length;
+  const repository = hit.repository === "fred" && !hit.pull_location && !hit.repo_url ? undefined : hit.repository;
+  return { folderPaths, isAttachment, repository };
+}
+
 export function hitToSource(hit: VectorSearchHit, index: number): Source {
-  const domain = hit.repository ?? hit.file_path?.split("/")[0] ?? "document";
+  const { folderPaths, isAttachment, repository } = getSourceProvenance(hit);
+  const fallbackLocation = hit.repository ? undefined : (hit.file_path?.split("/", 1)[0] ?? "document");
   return {
     id: `${hit.uid}-${index}`,
     title: hit.title,
-    domain,
+    subtitle: isAttachment ? undefined : (folderPaths[0] ?? repository ?? fallbackLocation),
+    isAttachment,
     faviconUrl: undefined,
     url: hit.citation_url ?? hit.repo_url ?? undefined,
     restricted: hit.confidential ?? false,

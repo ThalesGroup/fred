@@ -2199,6 +2199,10 @@ _(none yet)_
 **Spec:** [`CHAT-COMPONENT-SPECS.md §7`](../design/CHAT-COMPONENT-SPECS.md)
 **Status:** `Functional`
 
+Each card under a chat answer represents one retrieved chunk and shows the first
+available library folder path. The citation detail lists all available paths.
+Chunks from files attached to the chat show "Attachment" in both views.
+
 #### Open UX issues
 
 - **Max-width alignment** — `SourcesPanel` sits inside `.responseColumn` (flex: 1) without its own `max-width`. Validate whether the cards should be constrained to the same `680px` as the agent response text, or whether a wider layout is acceptable for sources.
@@ -3889,7 +3893,10 @@ _(none yet)_
 **Location:** `src/rework/components/shared/molecules/SourceCard/SourceCard.tsx`
 **Status:** `Functional`
 
-`FaviconIcon` + optional index `NumberedChip` + optional `RestrictedBadge` + 2-line title + domain label. Clickable when `onClick` is provided. Renders `<button>` or `<div>` based on `onClick` presence.
+The card shows a favicon, optional index and restricted badge, and a two-line
+title. Its optional subtitle shows one folder path, the attachment label, or a
+source location. It renders as a `<button>` when `onClick` is provided and as a
+`<div>` otherwise.
 
 #### Open UX issues
 
