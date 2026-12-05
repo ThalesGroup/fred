@@ -1,6 +1,7 @@
 # Copyright Thales 2026
 # SPDX-License-Identifier: Apache-2.0
-"""One `delegate` tool to another agent of the same space (#3799).
+"""One `delegate` tool to another agent of the same space or, from a project,
+of its team (#3799).
 
 The configuration lists the callable agents. Their names and descriptions are
 read at the start of each turn and only reach the model through the tool's
@@ -157,7 +158,7 @@ class DelegateArguments(BaseModel):
 
 
 _DESCRIPTION = (
-    "Ask another agent of your space to handle a task with its own instructions, "
+    "Ask another agent to handle a task with its own instructions, "
     "documents and connectors, and get its answer back.\n\n"
     "The agent receives only your brief, never this conversation: write the "
     "request to the agent directly and put the facts it needs in the context. "
@@ -197,7 +198,7 @@ def _instruction(
     text = ""
     if on_mention:
         text = (
-            "Other agents of your space answer only when the user mentions them "
+            "Other agents answer only when the user mentions them "
             f"with @: {', '.join(profile.name for profile in on_mention)}. When the "
             "request needs one of them, tell the user to mention it; you cannot "
             "call it otherwise."
@@ -206,7 +207,7 @@ def _instruction(
         return text
     names = ", ".join(profile.name for profile in profiles)
     callable_text = (
-        f"Other agents of your space you can ask with the {TOOL_NAME} tool: {names}. "
+        f"Other agents you can ask with the {TOOL_NAME} tool: {names}. "
         "When the user names one of them, asks what it thinks, or asks something "
         "about it, call that agent rather than searching for its name."
     )

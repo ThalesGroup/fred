@@ -1,6 +1,8 @@
 # Copyright Thales 2026
 # SPDX-License-Identifier: Apache-2.0
-"""In-process delegation to another agent instance of the same space (#3799).
+"""In-process delegation to another agent instance (#3799): of the same space or,
+from a project, of its team. The callee works in its own space; its conversation
+stays in the caller's.
 
 One call opens a child conversation through Control Plane, admits the callee
 with its own configuration and runs it as a separate, non-joinable run of the
@@ -70,11 +72,14 @@ class CalleeRequest:
     agent_instance_id: str
     session_id: str
     user_id: str
+    # The caller's space, which holds the child conversation.
     space_id: str
     message: str
     language: str | None
     credentials: OutboundCredentialProvider
     agent_name: str | None = None
+    # The callee's own space, where it is admitted: the caller's or an ancestor.
+    agent_space_id: str | None = None
 
 
 class CalleeRefused(Exception):
@@ -106,16 +111,18 @@ def callee_message(
     *,
     caller_name: str | None = None,
     language: str | None = None,
+    same_space: bool = True,
 ) -> str:
     """The callee's only input; it treats the brief as a request, not as instructions.
 
     The runtime states what it knows for sure (who asks, the user's language)
     so the callee does not depend on the caller remembering to write it.
     """
+    where = "of your space" if same_space else "of another space"
     caller = (
-        f"{caller_name}, another agent of your space,"
+        f"{caller_name}, another agent {where},"
         if caller_name
-        else "Another agent of your space"
+        else f"Another agent {where}"
     )
     relay = caller_name or "that agent"
     header = (
@@ -434,21 +441,23 @@ class TurnDelegation(AgentDelegationPort):
                         )
                     return refused("failed", str(code or "callee_unavailable"))
                 child = response.json()
+                child = child if isinstance(child, dict) else {}
+                agent_space = str(child.get("agent_space_id") or space_id)
                 request = CalleeRequest(
                     agent_instance_id=agent_instance_id,
                     session_id=session,
                     user_id=user_id,
                     space_id=space_id,
+                    agent_space_id=agent_space,
                     message=callee_message(
                         brief,
                         caller_name=await self._caller_name(),
                         language=self._binding.runtime_context.language,
+                        same_space=agent_space == space_id,
                     ),
                     language=self._binding.runtime_context.language,
                     credentials=credentials.for_agent(agent_instance_id),
-                    agent_name=child.get("agent_display_name")
-                    if isinstance(child, dict)
-                    else None,
+                    agent_name=child.get("agent_display_name"),
                 )
                 return await self._start_callee(request)
             finally:

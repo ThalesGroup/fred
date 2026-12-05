@@ -1000,6 +1000,14 @@ class BoundRuntimeContext(FrozenModel):
 
     unavailable_skill_ids: tuple[str, ...] = ()
     is_resuming: bool = False
+    conversation_space_id: str | None = Field(
+        default=None,
+        description=(
+            "Space holding the conversation when it differs from the admitted "
+            "space: a delegated call to an agent of an ancestor space (#3799). "
+            "Bound from the Control Plane admission, never from the client."
+        ),
+    )
     runtime_context: RuntimeContext = Field(
         ...,
         description=(

@@ -3,6 +3,7 @@
 """Agent delegation (#3799): a callee runs isolated, bounded and depth 1."""
 
 import asyncio
+import dataclasses
 import json
 from types import SimpleNamespace
 from typing import Any, cast
@@ -118,8 +119,16 @@ class Pod:
         if self.cp_status == 409:
             return httpx.Response(409, json={"code": "agent_capability_pending"})
         return httpx.Response(
-            self.cp_status, json={"agent_display_name": "Legal", "session_id": "x"}
+            self.cp_status,
+            json={
+                "agent_display_name": "Legal",
+                "session_id": "x",
+                "agent_space_id": self.callee_space,
+            },
         )
+
+    # The callee's own space, as Control Plane records it on the child.
+    callee_space = SPACE_ID
 
     profiles: list[dict[str, Any]] = [
         {
@@ -211,6 +220,32 @@ async def test_a_callee_runs_in_its_own_scope_detached_from_the_caller_trace(
     assert body["parent_exchange_id"] == "exchange-1"
     assert body["session_id"] == result.child_session_id
     assert body["agent_instance_id"] == CALLEE
+    # A callee of the same space is admitted there.
+    assert (request.space_id, request.agent_space_id) == (SPACE_ID, SPACE_ID)
+
+
+async def test_a_team_callee_is_admitted_in_its_own_space_for_a_project_conversation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pod = Pod(monkeypatch)
+    team = "00000000-0000-0000-0000-0000000000f1"
+    pod.callee_space = team
+    seen: dict[str, CalleeRequest] = {}
+
+    async def runner(request: CalleeRequest) -> list[dict[str, Any]]:
+        seen["request"] = request
+        return final("Done.")
+
+    with RunScope.open():
+        result = await pod.port(runner).delegate(
+            agent_instance_id=CALLEE, brief=BRIEF, call_id="call-1"
+        )
+    assert result.status == "done"
+    request = seen["request"]
+    # The child conversation stays in the caller's space; the callee works in its own.
+    assert pod.requests[0].url.path.startswith(f"/api/spaces/{SPACE_ID}/sessions/")
+    assert (request.space_id, request.agent_space_id) == (SPACE_ID, team)
+    assert request.message.startswith("Writer, another agent of another space, asks")
 
 
 async def test_ending_the_caller_run_cancels_the_callee(
@@ -542,6 +577,23 @@ async def test_the_runner_maps_admission_refusals_and_reads_the_callee_stream(
         request, container=container, registry={}, capability_registry=None
     )
     assert payloads == [{"kind": "final", "content": "ok"}]
+
+    # A callee of an ancestor space is admitted there, on the caller's conversation.
+    admitted: dict[str, Any] = {}
+
+    async def resolve_in(**kwargs: Any) -> Any:
+        admitted.update(kwargs["request"].context)
+        return await resolve()
+
+    monkeypatch.setattr(agent_app, "_resolve_agent_instance", resolve_in)
+    team = "00000000-0000-0000-0000-0000000000f1"
+    await agent_app._run_delegated_callee(
+        dataclasses.replace(request, agent_space_id=team),
+        container=container,
+        registry={},
+        capability_registry=None,
+    )
+    assert (admitted["space_id"], admitted["session_id"]) == (team, "child")
 
 
 async def test_the_turn_port_reads_the_mentions_of_its_own_message() -> None:
