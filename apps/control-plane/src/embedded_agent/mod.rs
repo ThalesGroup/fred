@@ -128,6 +128,9 @@ async fn execute_stream(
                     "Document search provisioning is unavailable.",
                 )
             })?;
+        // A delegated call (#3799) runs a team agent in a project conversation: its
+        // consumption and title belong to the conversation's space.
+        let conversation_space = binding.conversation_space_id.unwrap_or(binding.space.id);
         let title = binding.title.map(|attempt| {
             title::generate(
                 &state,
@@ -135,7 +138,7 @@ async fn execute_stream(
                 title::TitledTurn {
                     subject_id: binding.subject_id.clone(),
                     instance_id,
-                    space_id,
+                    space_id: conversation_space,
                     session_id,
                 },
                 request.input.clone(),
@@ -162,7 +165,7 @@ async fn execute_stream(
         let pool = state.pool.clone();
         let provenance = crate::sessions::UsageProvenance {
             session_id,
-            space_id: binding.space.id,
+            space_id: conversation_space,
             user_id: binding.subject_id,
             agent_instance_id: binding.agent.instance_id,
         };

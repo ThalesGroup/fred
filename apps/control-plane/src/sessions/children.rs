@@ -42,6 +42,10 @@ pub struct CreateChildSessionRequest {
     pub title: String,
 }
 
+/// Delegated calls one parent exchange may open; mirrors the runtime's
+/// `MAX_CALLS_PER_TURN` (libs/fred-runtime/fred_runtime/app/agent_delegation.py).
+const MAX_CALLS_PER_EXCHANGE: i64 = 3;
+
 pub(super) fn routes() -> utoipa_axum::router::OpenApiRouter<AppState> {
     utoipa_axum::router::OpenApiRouter::new().routes(utoipa_axum::routes!(create_child_session))
 }
@@ -57,7 +61,8 @@ fn plain_identifier(value: &str) -> bool {
 /// conversation in this space with the asserted caller agent. The callee belongs to
 /// this space or an ancestor the person reads, never a child or sibling space, and
 /// passes the same checks as a conversation the person opens in its own space.
-/// Identical retries return 200.
+/// Identical retries return 200; a retired child is never recreated (404). One parent
+/// exchange opens at most three children.
 #[utoipa::path(post, path = "/spaces/{space_id}/sessions/{session_id}/children",
     params(("space_id" = Uuid, Path), ("session_id" = Uuid, Path, description = "Caller conversation"),
         ("person" = String, Query), ("run" = String, Query),
@@ -66,7 +71,8 @@ fn plain_identifier(value: &str) -> bool {
     responses((status = 201, body = super::SessionDetails), (status = 200, body = super::SessionDetails),
         (status = 400, body = crate::error::ErrorBody), (status = 401, body = crate::error::ErrorBody),
         (status = 403, body = crate::error::ErrorBody), (status = 404, body = crate::error::ErrorBody),
-        (status = 409, body = crate::error::ErrorBody), (status = 422, body = crate::error::ErrorBody),
+        (status = 409, description = "`delegation_depth_exceeded`, `call_limit_reached` (the parent exchange already opened three children) or an identifier bound to another call", body = crate::error::ErrorBody),
+        (status = 422, body = crate::error::ErrorBody),
         (status = 500, body = crate::error::ErrorBody), (status = 503, body = crate::error::ErrorBody))) ]
 async fn create_child_session(
     State(s): State<AppState>,
@@ -132,25 +138,44 @@ async fn create_child_session(
         ));
     }
 
-    // A retry of the same call matches its own row; any other row is a conflict.
-    let existing: Option<bool> = sqlx::query_scalar(
-        "select user_id = $2 and space_id = $3 and agent_instance_id = $4
-            and parent_session_id is not distinct from $5
-            and parent_exchange_id is not distinct from $6
-         from session_metadata where session_id = $1",
-    )
-    .bind(body.session_id)
-    .bind(&person)
-    .bind(space_id)
-    .bind(body.agent_instance_id)
-    .bind(parent_id)
-    .bind(&body.parent_exchange_id)
-    .fetch_optional(&mut *tx)
-    .await?;
-    let status = match existing {
+    // Serialize the calls of one parent exchange: the limit and identical retries
+    // are decided on a stable view of its children.
+    sqlx::query("select pg_advisory_xact_lock(hashtextextended($1, 0))")
+        .bind(format!(
+            "session_children:{parent_id}:{}",
+            body.parent_exchange_id
+        ))
+        .execute(&mut *tx)
+        .await?;
+    let status = match same_call(&mut tx, &body, &person, space_id, parent_id).await? {
         Some(true) => StatusCode::OK,
         Some(false) => return Err(association_conflict()),
         None => {
+            // A retired child is not recreated under its identifier.
+            let retired: bool = sqlx::query_scalar(
+                "select exists(select 1 from deletion where target_kind='session' and target_id=$1)",
+            )
+            .bind(body.session_id)
+            .fetch_one(&mut *tx)
+            .await?;
+            if retired {
+                return Err(AppError::NotFound);
+            }
+            let calls: i64 = sqlx::query_scalar(
+                "select count(*) from session_metadata
+                 where parent_session_id = $1 and parent_exchange_id = $2",
+            )
+            .bind(parent_id)
+            .bind(&body.parent_exchange_id)
+            .fetch_one(&mut *tx)
+            .await?;
+            if calls >= MAX_CALLS_PER_EXCHANGE {
+                return Err(AppError::problem(
+                    StatusCode::CONFLICT,
+                    "call_limit_reached",
+                    "This message already made the maximum number of delegated calls.",
+                ));
+            }
             // The callee works in its own space: this one or an ancestor (#3799).
             let (agent_space, instance) = agent_instances::callable_instance(
                 &mut tx,
@@ -160,12 +185,13 @@ async fn create_child_session(
             )
             .await?;
             agent_instances::require_executable(&s, &agent_space, &instance)?;
-            sqlx::query(
+            let inserted = sqlx::query(
                 "insert into session_metadata
                  (session_id, user_id, space_id, agent_instance_id, template_id, runtime_id,
                   agent_display_name, title, agent_configuration_revision,
                   parent_session_id, parent_exchange_id, agent_space_id)
-                 values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
+                 values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+                 on conflict (session_id) do nothing",
             )
             .bind(body.session_id)
             .bind(&person)
@@ -181,7 +207,13 @@ async fn create_child_session(
             .bind(agent_space.id)
             .execute(&mut *tx)
             .await?;
-            StatusCode::CREATED
+            if inserted.rows_affected() == 1 {
+                StatusCode::CREATED
+            } else if same_call(&mut tx, &body, &person, space_id, parent_id).await? == Some(true) {
+                StatusCode::OK
+            } else {
+                return Err(association_conflict());
+            }
         }
     };
     let record = owned(&mut *tx, space_id, &person, body.session_id).await?;
@@ -195,4 +227,29 @@ async fn create_child_session(
             nesting.as_ref().map_or("", |path| path.as_str()),
         )),
     ))
+}
+
+/// Whether `session_id` already records this call: `None` if absent, `Some(false)`
+/// if it belongs to another person, space, callee or parent exchange.
+async fn same_call(
+    tx: &mut sqlx::PgConnection,
+    body: &CreateChildSessionRequest,
+    person: &str,
+    space_id: Uuid,
+    parent_id: Uuid,
+) -> AppResult<Option<bool>> {
+    Ok(sqlx::query_scalar(
+        "select user_id = $2 and space_id = $3 and agent_instance_id = $4
+            and parent_session_id is not distinct from $5
+            and parent_exchange_id is not distinct from $6
+         from session_metadata where session_id = $1",
+    )
+    .bind(body.session_id)
+    .bind(person)
+    .bind(space_id)
+    .bind(body.agent_instance_id)
+    .bind(parent_id)
+    .bind(&body.parent_exchange_id)
+    .fetch_optional(tx)
+    .await?)
 }

@@ -251,13 +251,20 @@ A delegated call (#3799) opens one child of the caller's conversation, in the
 caller's space. The callee is an enabled agent of that space or of a readable
 ancestor (a project's team), never of a child or sibling space: Control Plane
 resolves it from `Space.path`, like the search scope. The child records the
-callee's space as `agent_space_id`. The callee is admitted there, with that space's
-corpus, models and policy; its conversation, files and history stay in the caller's
-space, which the binding names as `conversation_space_id` when it differs. Its
-token consumption is also counted there: a project pays for the team agents it
-calls, and a team's consumption already includes its projects'. Its turns, marked
-`delegated` in `agent.turn_completed`, count as the callee's activity, not as a
-conversation. Each admission checks Read on both spaces. A child never delegates again.
+callee's space as `agent_space_id`, where the callee is admitted with that space's
+corpus, models and policy. Each admission checks Read on both spaces, and a child
+never delegates again.
+
+The conversation, its files and its token consumption belong to the caller's
+space, which the binding names as `conversation_space_id` when it differs: a
+project pays for the team agents it calls, and a team's consumption already
+includes its projects'. The `space_id` of the callee's history rows and of its KPI
+dimensions is the agent's space. The callee's turns, marked `delegated` in
+`agent.turn_completed`, count as its activity, not as a conversation.
+
+Children are hidden from conversation lists and retired with their parent.
+Control Plane allows at most three delegated calls per user message (parent
+exchange); identical retries of an opened call do not count again.
 
 ## Memberships
 

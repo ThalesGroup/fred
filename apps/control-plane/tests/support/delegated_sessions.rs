@@ -213,6 +213,103 @@ async fn a_runtime_opens_a_child_conversation_only_for_the_parent_owner() {
     assert_eq!(status, 404);
 }
 
+// One user message opens at most three delegated calls (runtime MAX_CALLS_PER_TURN);
+// retries never count again, race into a conflict or recreate a retired child.
+#[tokio::test]
+#[ignore = "needs disposable Postgres: make test-integration"]
+async fn a_parent_exchange_opens_at_most_three_children_and_retries_stay_idempotent() {
+    let f = Fixture::new().await;
+    let call = |session: Uuid, exchange: &str| {
+        let mut body = f.child(session);
+        body["parent_exchange_id"] = json!(exchange);
+        body
+    };
+    // Identical concurrent retries both get the same conversation.
+    let first = Uuid::new_v4();
+    let retried = call(first, "limit");
+    let (a, b) = tokio::join!(
+        f.open_child(f.parent, "alice", f.caller, &retried),
+        f.open_child(f.parent, "alice", f.caller, &retried),
+    );
+    let mut statuses = [a.0, b.0];
+    statuses.sort();
+    assert_eq!(statuses, [200, 201], "{a:?} {b:?}");
+    let mut children = vec![first];
+    for _ in 0..2 {
+        let child = Uuid::new_v4();
+        let (status, body) = f
+            .open_child(f.parent, "alice", f.caller, &call(child, "limit"))
+            .await;
+        assert_eq!(status, 201, "{body}");
+        children.push(child);
+    }
+    let (status, body) = f
+        .open_child(f.parent, "alice", f.caller, &call(Uuid::new_v4(), "limit"))
+        .await;
+    assert_eq!(
+        (status, body["code"].as_str()),
+        (409, Some("call_limit_reached"))
+    );
+    for child in &children {
+        let (status, _) = f
+            .open_child(f.parent, "alice", f.caller, &call(*child, "limit"))
+            .await;
+        assert_eq!(status, 200);
+    }
+    // The limit is per exchange.
+    let (status, _) = f
+        .open_child(f.parent, "alice", f.caller, &call(Uuid::new_v4(), "next"))
+        .await;
+    assert_eq!(status, 201);
+
+    // A retired, then purged, child is not recreated by a runtime retry.
+    let mut lifecycle = control_plane::lifecycle::Lifecycle::default();
+    lifecycle.config.enabled = true;
+    let receipt = lifecycle
+        .accept_session(&f.pool, "alice", f.space, first, false)
+        .await
+        .unwrap();
+    let (status, _) = f
+        .open_child(f.parent, "alice", f.caller, &call(first, "limit"))
+        .await;
+    assert_eq!(status, 404);
+    sqlx::query("update deletion set due_at=requested_at where id=$1")
+        .bind(receipt.id)
+        .execute(&f.pool)
+        .await
+        .unwrap();
+    control_plane::lifecycle::cleanup::batch(&f.pool, receipt.id, &Default::default(), None)
+        .await
+        .unwrap();
+    let (status, _) = f
+        .open_child(f.parent, "alice", f.caller, &call(first, "limit"))
+        .await;
+    assert_eq!(status, 404);
+}
+
+// The parent link is part of the immutable association.
+#[tokio::test]
+#[ignore = "needs disposable Postgres: make test-integration"]
+async fn a_child_parent_link_is_immutable() {
+    let f = Fixture::new().await;
+    let child = Uuid::new_v4();
+    let (status, _) = f
+        .open_child(f.parent, "alice", f.caller, &f.child(child))
+        .await;
+    assert_eq!(status, 201);
+    for update in [
+        "update session_metadata set parent_session_id=null, parent_exchange_id=null where session_id=$1",
+        "update session_metadata set parent_exchange_id='exchange-2' where session_id=$1",
+    ] {
+        let error = sqlx::query(update)
+            .bind(child)
+            .execute(&f.pool)
+            .await
+            .unwrap_err();
+        assert!(error.to_string().contains("immutable"), "{error}");
+    }
+}
+
 #[tokio::test]
 #[ignore = "needs disposable Postgres: make test-integration"]
 async fn a_runtime_reads_profiles_of_usable_agents_for_the_person() {
