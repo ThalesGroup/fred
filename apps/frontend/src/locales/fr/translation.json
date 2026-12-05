@@ -930,10 +930,10 @@
       "edit": "Modifier",
       "apply": "Valider",
       "groups": {
-        "ownProject": "Ce projet",
-        "ownTeam": "Cette équipe",
-        "ownSpace": "Cet espace",
-        "team": "Équipe {{name}}",
+        "organization": "Organisation · {{name}}",
+        "team": "Équipe · {{name}}",
+        "project": "Projet · {{name}}",
+        "personal": "Espace personnel",
         "unavailable": "Plus disponibles"
       }
     }

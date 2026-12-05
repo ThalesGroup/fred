@@ -122,7 +122,7 @@ describe("CallableAgentsField", () => {
     renderField();
     openPicker();
     expect(Array.from(dialog()!.querySelectorAll("section")).map((section) => section.textContent)).toEqual([
-      expect.stringContaining("capability.agent_delegation.groups.ownProject"),
+      expect.stringContaining("capability.agent_delegation.groups.project"),
       expect.stringContaining("capability.agent_delegation.groups.team"),
     ]);
     const rowOf = (name: string) =>

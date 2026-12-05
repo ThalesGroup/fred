@@ -930,10 +930,10 @@
       "edit": "Edit",
       "apply": "Apply",
       "groups": {
-        "ownProject": "This project",
-        "ownTeam": "This team",
-        "ownSpace": "This space",
-        "team": "Team {{name}}",
+        "organization": "Organization · {{name}}",
+        "team": "Team · {{name}}",
+        "project": "Project · {{name}}",
+        "personal": "Personal space",
         "unavailable": "No longer available"
       }
     }

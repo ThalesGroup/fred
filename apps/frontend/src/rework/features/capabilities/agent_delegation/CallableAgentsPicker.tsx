@@ -13,7 +13,7 @@
 // limitations under the License.
 
 // The callable agents picker (#3799), shown in the configuration dialog: the
-// candidates grouped by space (this space first, then its team for a project),
+// candidates grouped by space (this space first, then its team for a project, each headed by its level),
 // each with its description, its invocation mode once picked, and the
 // connectors it reaches (asking it gives the caller indirect use of them).
 
@@ -42,14 +42,9 @@ interface Row {
   profile?: AgentProfile;
 }
 
+/** Says which level of the space tree the agents come from: organization, team or project. */
 function groupTitle(t: TFunction, group: CallableAgentGroup): string {
-  if (group.own) {
-    const own = group.spaceKind === "project" ? "ownProject" : group.spaceKind === "team" ? "ownTeam" : "ownSpace";
-    return t(`capability.agent_delegation.groups.${own}`);
-  }
-  return group.spaceKind === "team"
-    ? t("capability.agent_delegation.groups.team", { name: group.spaceName })
-    : group.spaceName;
+  return t(`capability.agent_delegation.groups.${group.spaceKind}`, { name: group.spaceName });
 }
 
 interface CallableAgentsPickerProps {
@@ -66,7 +61,7 @@ export function CallableAgentsPicker({ groups, stale, selected, onChange, disabl
   const idPrefix = useId();
   const selectedIds = new Set(selected.map((agent) => agent.agent_instance_id));
   const full = selected.length >= MAX_CALLABLE_AGENTS;
-  const sections: { key: string; title?: string; rows: Row[] }[] = groups.map((group) => ({
+  const sections: { key: string; title: string; rows: Row[] }[] = groups.map((group) => ({
     key: group.spaceId,
     title: groupTitle(t, group),
     rows: group.agents.map((profile) => ({ id: profile.agent_instance_id, name: profile.display_name, profile })),
@@ -81,9 +76,6 @@ export function CallableAgentsPicker({ groups, stale, selected, onChange, disabl
       })),
     });
   }
-  // A single group needs no heading: the dialog title already says what it lists.
-  const titled = sections.length > 1;
-
   const renderRow = ({ id, name, profile }: Row) => {
     const checked = selectedIds.has(id);
     const mode = selected.find((agent) => agent.agent_instance_id === id)?.invocation_mode;
@@ -128,20 +120,15 @@ export function CallableAgentsPicker({ groups, stale, selected, onChange, disabl
 
   return (
     <div className={styles.picker}>
-      {sections.map((section) =>
-        titled ? (
-          <section key={section.key} className={styles.group} aria-labelledby={`${idPrefix}-${section.key}`}>
-            <span id={`${idPrefix}-${section.key}`} className={styles.groupTitle}>
-              {section.title}
-            </span>
-            <div className={styles.list}>{section.rows.map(renderRow)}</div>
-          </section>
-        ) : (
-          <div key={section.key} className={styles.list}>
-            {section.rows.map(renderRow)}
-          </div>
-        ),
-      )}
+      {/* Always headed, even alone: the user sees which level each agent belongs to. */}
+      {sections.map((section) => (
+        <section key={section.key} className={styles.group} aria-labelledby={`${idPrefix}-${section.key}`}>
+          <span id={`${idPrefix}-${section.key}`} className={styles.groupTitle}>
+            {section.title}
+          </span>
+          <div className={styles.list}>{section.rows.map(renderRow)}</div>
+        </section>
+      ))}
     </div>
   );
 }
