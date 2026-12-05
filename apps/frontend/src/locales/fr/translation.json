@@ -960,10 +960,10 @@
       "section": "Agents",
       "badge": "Mentionne {{name}}",
       "groups": {
-        "organization": "Organisation · {{name}}",
-        "team": "Équipe · {{name}}",
-        "project": "Projet · {{name}}",
-        "personal": "Espace personnel"
+        "organization": "Agents de l'organisation · {{name}}",
+        "team": "Agents de l'équipe · {{name}}",
+        "project": "Agents du projet · {{name}}",
+        "personal": "Agents de l'espace personnel"
       }
     },
     "commandMenu": {

@@ -960,10 +960,10 @@
       "section": "Agents",
       "badge": "Mentions {{name}}",
       "groups": {
-        "organization": "Organization · {{name}}",
-        "team": "Team · {{name}}",
-        "project": "Project · {{name}}",
-        "personal": "Personal space"
+        "organization": "Organization agents · {{name}}",
+        "team": "Team agents · {{name}}",
+        "project": "Project agents · {{name}}",
+        "personal": "Personal space agents"
       }
     },
     "commandMenu": {
