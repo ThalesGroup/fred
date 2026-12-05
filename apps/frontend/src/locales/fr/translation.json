@@ -1187,9 +1187,9 @@
         "lunch": "ce midi",
         "afternoon": "cet après-midi",
         "evening": "ce soir",
-        "night": "cette nuit",
-        "weekStart": "en ce début de semaine",
-        "weekEnd": "en cette fin de semaine",
+        "night": "maintenant",
+        "weekStart": "cette semaine",
+        "weekEnd": "avant le week-end",
         "weekend": "ce week-end"
       }
     },
@@ -3997,8 +3997,16 @@
       },
       "pageTitle": "Accueil",
       "pageSubtitle": "Sélectionnez un espace dans le panneau de gauche pour commencer.",
-      "greeting": "Bonjour, que faisons-nous aujourd'hui ?",
-      "greetingNamed": "Bonjour {{name}}, que faisons-nous aujourd'hui ?",
+      "greeting": "{{salutation}} !",
+      "greetingNamed": "{{salutation}}, {{name}} !",
+      "salutations": {
+        "morning": "Bonjour",
+        "afternoon": "Bonjour",
+        "evening": "Bonsoir",
+        "welcome": "Bienvenue",
+        "weekStart": "Bon début de semaine",
+        "weekEnd": "Bonne fin de semaine"
+      },
       "subtitle": "Accédez à n'importe quel agent, équipe ou prompt à partir d'ici.",
       "tabs": {
         "aria": "Sections de l'accueil",

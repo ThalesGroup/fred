@@ -16,6 +16,7 @@ import type { TFunction } from "i18next";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { v5 } from "uuid";
+import { localWelcomeTime } from "@rework/utils/localWelcomeTime";
 import Icon from "@shared/atoms/Icon/Icon";
 import { resolveAgentIcon } from "@shared/utils/agentIcon";
 import { useFrontendProperties } from "../../../../hooks/useFrontendProperties";
@@ -40,8 +41,7 @@ const WEEKLY_VARIANTS: Partial<Record<number, WelcomeVariant>> = {
   6: { prompt: "explore", moment: "weekend" },
 };
 
-interface WelcomeContext {
-  date: Date;
+interface WelcomeContext extends ReturnType<typeof localWelcomeTime> {
   timeZone: string;
   firstName?: string;
 }
@@ -69,31 +69,21 @@ function welcomeText(
   });
 }
 
-function momentForHour(hour: number): string {
-  if (hour < 5 || hour >= 22) return "night";
-  if (hour < 12) return "morning";
-  if (hour < 13) return "lunch";
-  if (hour < 18) return "afternoon";
-  return "evening";
-}
-
 // Remember the rendered line across reloads without storing its text.
 function welcomeTextId(text: string): string {
   return v5(textEncoder.encode(text.replace(/\s+/g, " ").trim()), WELCOME_TEXT_NAMESPACE);
 }
 
 function pickWelcomeVariant(t: TFunction, context: WelcomeContext): WelcomeVariant {
-  const { date } = context;
+  const { moment, weekday } = context;
   const candidates: WelcomeVariant[] = [
     { prompt: "chatbot.startConversationVariantDraft" },
     { prompt: "chatbot.startConversationVariantExplore" },
     { prompt: "chatbot.startConversationVariantAnalyze" },
     { prompt: "chatbot.startConversationVariantSearch" },
-    ...["weekday", momentForHour(date.getHours())].flatMap((moment) =>
-      CONTEXTUAL_PROMPTS.map((prompt) => ({ prompt, moment })),
-    ),
+    ...["weekday", moment].flatMap((cue) => CONTEXTUAL_PROMPTS.map((prompt) => ({ prompt, moment: cue }))),
   ];
-  const weeklyVariant = WEEKLY_VARIANTS[date.getDay()];
+  const weeklyVariant = WEEKLY_VARIANTS[weekday];
   if (weeklyVariant) candidates.push(weeklyVariant);
 
   let previousPrompt: string | undefined;
@@ -119,7 +109,7 @@ export function ManagedChatWelcome({ agent }: { agent?: ManagedAgentInstanceSumm
   const { agentIconName } = useFrontendProperties();
   const [{ context, variant }] = useState(() => {
     const context: WelcomeContext = {
-      date: new Date(),
+      ...localWelcomeTime(),
       timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       firstName: KeyCloakService.GetUserGivenName()?.trim(),
     };

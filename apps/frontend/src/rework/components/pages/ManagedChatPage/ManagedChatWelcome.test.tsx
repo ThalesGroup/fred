@@ -61,7 +61,7 @@ describe("ManagedChatWelcome", () => {
   }
 
   it.each([
-    [4, 59, "cette nuit"],
+    [4, 59, "maintenant"],
     [5, 0, "ce matin"],
     [11, 59, "ce matin"],
     [12, 0, "ce midi"],
@@ -70,7 +70,7 @@ describe("ManagedChatWelcome", () => {
     [17, 59, "cet après-midi"],
     [18, 0, "ce soir"],
     [21, 59, "ce soir"],
-    [22, 0, "cette nuit"],
+    [22, 0, "maintenant"],
   ])("uses the time-appropriate expression at local %i:%i", (hour, minute, moment) => {
     vi.setSystemTime(new Date(2026, 11, 2, hour, minute));
     vi.spyOn(Math, "random").mockReturnValue(0.99);
@@ -106,8 +106,8 @@ describe("ManagedChatWelcome", () => {
 
   it.each([
     [6, "Une idée à creuser ce week-end ?"],
-    [7, "On lance quoi en ce début de semaine ?"],
-    [11, "On fait le point en cette fin de semaine ?"],
+    [7, "On lance quoi cette semaine ?"],
+    [11, "On fait le point avant le week-end ?"],
     [12, "Une idée à creuser ce week-end ?"],
   ])("can offer the special greeting on December %i", (day, expected) => {
     vi.setSystemTime(new Date(2026, 11, day, 10));
@@ -138,7 +138,15 @@ describe("ManagedChatWelcome", () => {
     vi.setSystemTime(new Date(2026, 11, 2, 12));
     vi.spyOn(Math, "random").mockReturnValue(0.69);
 
-    expect(showWelcome()).toBe("Where shall we start over lunch, Simon?");
+    expect(showWelcome()).toBe("Where shall we start at lunchtime, Simon?");
+  });
+
+  it("uses an immediate invitation in English after midnight", async () => {
+    await i18n.changeLanguage("en");
+    vi.setSystemTime(new Date(2026, 11, 2, 2));
+    vi.spyOn(Math, "random").mockReturnValue(0.99);
+
+    expect(showWelcome()).toBe("Something you'd like to clear up right now?");
   });
 
   it.each([

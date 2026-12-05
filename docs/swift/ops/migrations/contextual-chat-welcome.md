@@ -1,10 +1,10 @@
 ---
 schema: 1
-title: "Make the empty chat greeting fit the local day and time"
+title: "Show time-aware home and empty chat greetings"
 impact: none
 configuration: none
 configuration_reason: "Greeting selection and translation run in the browser."
-no_action_reason: "The updated empty chat greeting ships with the frontend and uses browser time and tab storage."
+no_action_reason: "The frontend uses the browser's local clock and stores the last chat greeting ID in the tab."
 ---
 ## Applicability
 
@@ -24,8 +24,9 @@ Follow the normal deployment procedure.
 
 ## Validation
 
-Open an empty chat and refresh the page in the same tab. Check that the welcome displays a
-different short greeting and that any weekday or time reference matches the browser's local time.
+Open Home and check that its short salutation matches the browser's local day and time. Open an
+empty chat and check that it invites a first message. Refresh the chat in the same tab and check
+that it displays a different invitation.
 
 ## Rollback
 

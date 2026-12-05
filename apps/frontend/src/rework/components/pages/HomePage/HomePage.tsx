@@ -15,6 +15,7 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import ButtonGroup from "@shared/atoms/ButtonGroup/ButtonGroup.tsx";
+import { localWelcomeTime } from "@rework/utils/localWelcomeTime";
 import { KeyCloakService } from "../../../../security/KeycloakService";
 import HomeSearch from "./HomeSearch/HomeSearch.tsx";
 import ActivityKpis from "./ActivityKpis/ActivityKpis.tsx";
@@ -33,6 +34,15 @@ export type HomePeriod = 7 | 30 | 90;
 const PERIODS: HomePeriod[] = [7, 30, 90];
 type HomeTab = "quickAccess" | "activity" | "trending";
 
+function homeSalutation() {
+  const { weekday, moment, beforeMorning } = localWelcomeTime();
+  if (weekday === 1 && moment === "morning") return "weekStart";
+  if (weekday === 5 && moment === "afternoon") return "weekEnd";
+  if (beforeMorning) return "welcome";
+  if (moment === "evening" || moment === "night") return "evening";
+  return moment === "morning" ? "morning" : "afternoon";
+}
+
 /**
  * Landing page behind the mainNavBar Home entry (`/home`, #2298). First pass of
  * the user dashboard: a "responsible AI" nudge panel and the top community
@@ -43,7 +53,12 @@ export default function HomePage() {
   // Same source as the chat welcome: the `given_name` claim. The bootstrap
   // payload has no first name and its `username` is an opaque identifier on
   // real realms, so no name here means the unnamed greeting, never an id.
-  const firstName = KeyCloakService.GetUserGivenName() || undefined;
+  const firstName = KeyCloakService.GetUserGivenName()?.trim();
+  const [salutationKey] = useState(homeSalutation);
+  const greeting = t(firstName ? "rework.home.greetingNamed" : "rework.home.greeting", {
+    name: firstName,
+    salutation: t(`rework.home.salutations.${salutationKey}`),
+  });
 
   // Default to 30 days (index 1 in PERIODS) — a fuller picture than 7 on landing.
   const [periodIndex, setPeriodIndex] = useState(1);
@@ -110,16 +125,14 @@ export default function HomePage() {
             featured={home?.featured ?? []}
             askAgent={home?.ask_agent}
             askMaxChars={home?.ask_max_chat_input_chars}
-            firstName={firstName}
+            greeting={greeting}
           />
         )}
 
         {tab === "quickAccess" && !homeLoading && !advanced && (
           <div className={styles.quickAccessTab}>
             <div className={styles.headerText}>
-              <h1 className={styles.title}>
-                {firstName ? t("rework.home.greetingNamed", { name: firstName }) : t("rework.home.greeting")}
-              </h1>
+              <h1 className={styles.title}>{greeting}</h1>
               <p className={styles.subtitle}>{t("rework.home.subtitle")}</p>
             </div>
             <HomeSearch />

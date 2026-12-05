@@ -166,6 +166,12 @@ successful empty state and partial history failure have separate messages. A
 partial failure preserves suggestions. Reopening home refreshes permissions
 and ranking. Legacy conversations have no inferred activity date.
 
+Both home layouts show a short salutation based on the browser's local day and time, with the
+given name when available. Monday morning and Friday afternoon have week-specific greetings.
+Home uses the afternoon salutation at lunchtime and a neutral welcome before 05:00. The time
+selection stays fixed while home is open. Themes can customize the heading with the existing
+home greeting translation keys.
+
 ### Advanced home
 
 **Locations:** `src/rework/components/pages/HomePage/` (`AdvancedQuickAccess`,
@@ -4151,12 +4157,13 @@ placement is iterated on); `leftSlot` holds the add/tune `ComposerActionsMenu` b
 policy, document scope, reasoning, library selection, when the agent exposes them). No
 `AgentOptionsPanel`, no `ConversationHeader`.
 
-The empty chat chooses one short greeting on load. The contextual greetings combine localized
-prompts with one expression for the browser's local day or time, and can include the user's given
-name. The time windows start at 05:00 (morning), 12:00 (lunch), 13:00 (afternoon), 18:00 (evening)
-and 22:00 (night). Monday, Friday and the weekend offer additional prompts. The greeting stays
-fixed while the welcome is on screen. On refresh, tab storage lets the next draw skip the previous
-text and prefer a different prompt when a different line is available.
+The empty chat chooses one short invitation to start the conversation. The contextual prompts
+share home's local clock and use one time or day expression, sometimes with the user's given name.
+The time windows start at 05:00 (morning), 12:00 (lunch), 13:00 (afternoon), 18:00 (evening) and
+22:00 (night). Night prompts use an immediate expression such as "right now". Monday, Friday and
+the weekend offer additional invitations. The prompt stays fixed while the welcome is on screen.
+On refresh, tab storage lets the next draw skip the previous text and prefer a different prompt
+when a different line is available.
 
 #### Open UX issues
 
