@@ -149,8 +149,6 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
     skills?: SkillInvocation[];
     mentions?: Mention[];
   } | null>(null);
-  // The agents a steered message mentioned, sent if it later starts its own turn.
-  const steeredMentionsRef = useRef(new Map<string, Mention[]>());
   const [pendingHitls, setPendingHitls] = useState<RuntimeAwaitingHumanEvent[]>([]);
   const pendingHitlsRef = useRef<RuntimeAwaitingHumanEvent[]>([]);
   const [selectedHitlKey, setSelectedHitlKey] = useState<string | null>(null);
@@ -1059,7 +1057,9 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
       const text = input.trim();
       if (!text || inputTooLong) return;
       if (waitResponse) {
+        // Mentions, like commands and skills, cannot join a running turn.
         if (
+          mentions?.length ||
           attachments.hasUploadingAttachments ||
           (attachmentPreparationsRef.current[activeSessionIdRef.current ?? ""] ?? 0) > 0
         ) {
@@ -1070,7 +1070,6 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
         if (!sid) return;
         const messageId = uuidv4();
         setInput("");
-        if (mentions?.length) steeredMentionsRef.current.set(messageId, mentions);
         const result = await steerActiveTurn(sid, messageId, text);
         if (result === "rejected" && activeSessionIdRef.current === sid) {
           setInput((current) => current || text);
@@ -1112,15 +1111,7 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
           return;
         }
       }
-      const accepted = await sendTurn(
-        text,
-        undefined,
-        undefined,
-        undefined,
-        messageId,
-        steeredMentionsRef.current.get(messageId),
-      );
-      if (accepted) steeredMentionsRef.current.delete(messageId);
+      const accepted = await sendTurn(text, undefined, undefined, undefined, messageId);
       if (!accepted && activeSessionIdRef.current === sessionId) {
         showWarn({ summary: t("chatbot.steering.unavailable") });
       }

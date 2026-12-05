@@ -80,6 +80,15 @@
   background: var(--state-on-surface-focused);
 }
 
+/* A step that opens nothing. */
+.row.inert {
+  cursor: default;
+}
+
+.row.inert:hover {
+  background: none;
+}
+
 /* Marks a delegate row whose action opens the other agent's exchange. */
 .exchangeIcon {
   display: flex;

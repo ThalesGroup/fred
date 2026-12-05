@@ -6,7 +6,7 @@
 import { Tooltip } from "@shared/atoms/Tooltip/Tooltip";
 import { useTranslation } from "react-i18next";
 import Icon from "@shared/atoms/Icon/Icon";
-import { mentionIcon } from "@rework/utils/agentMentions";
+import { mentionHint, mentionIcon, type MentionableAgent } from "@rework/utils/agentMentions";
 import type { MaterialIconType } from "@shared/utils/Type";
 import styles from "../SkillBadge/SkillBadge.module.css";
 
@@ -16,14 +16,16 @@ interface MentionBadgeProps {
   icon?: MaterialIconType;
   name: string;
   description?: string | null;
+  /** The agent's space, told in the tooltip: two agents may share a name. */
+  space?: MentionableAgent["space"];
 }
 
 /** An agent mentioned with `@` in a sent message (#3799): the same container
  *  as a skill or prompt badge, so the composer token reads the same once sent. */
-export function MentionBadge({ kind, icon, name, description }: MentionBadgeProps) {
+export function MentionBadge({ kind, icon, name, description, space }: MentionBadgeProps) {
   const { t } = useTranslation();
   return (
-    <Tooltip content={[name, description?.trim()].filter(Boolean).join("\n")} asChild>
+    <Tooltip content={mentionHint(t, { name, description, space })} asChild>
       <span
         className={styles.badge}
         data-kind={kind}

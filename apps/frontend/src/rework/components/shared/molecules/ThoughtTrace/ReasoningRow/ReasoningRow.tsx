@@ -67,12 +67,12 @@ export function ReasoningRow({ entry, text, restated }: { entry: TraceEntry; tex
   const previewText = restated ? t("rework.chatTrace.restatedReasoning") : text;
   const spokenLabel = [title, truncateForLabel(previewText), extras.conclusion].filter(Boolean).join(". ");
 
+  const Row = openTrace ? "button" : "div";
   return (
-    <button
-      type="button"
-      className={styles.row}
-      onClick={() => openTrace(entry)}
-      aria-label={spokenLabel || t("rework.chatTrace.openReasoning")}
+    <Row
+      {...(openTrace ? { type: "button" as const, onClick: () => openTrace(entry) } : {})}
+      className={`${styles.row} ${openTrace ? "" : styles.inert}`}
+      aria-label={openTrace ? spokenLabel || t("rework.chatTrace.openReasoning") : undefined}
     >
       <span className={`${styles.marker} ${isStreaming ? styles.markerLive : ""}`} aria-hidden="true">
         <Icon category="outlined" type="neurology" filled />
@@ -90,6 +90,6 @@ export function ReasoningRow({ entry, text, restated }: { entry: TraceEntry; tex
       </span>
 
       {durationMs != null && <span className={styles.duration}>{formatLatencyMs(durationMs)}</span>}
-    </button>
+    </Row>
   );
 }

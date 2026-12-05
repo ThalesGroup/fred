@@ -83,8 +83,11 @@ When the agent can ask other agents (of the space or, in a project, of its
 team), type `@` in the input field to list them, then pick one: its name
 appears as a badge in your message. The mention tells the agent you want that
 agent's help; the agent decides whether to ask it. Remove the badge to cancel
-the mention. An agent set to **On request** can only be asked when you mention
-it. See [Capabilities](/help/en/features/capabilities#asking-other-agents).
+the mention. Hover the badge to see which space the agent comes from, useful
+when two agents share a name. A message with a mention waits for the agent to
+finish its answer: it cannot join an answer in progress. An agent set to
+**On request** can only be asked when you mention it. See
+[Capabilities](/help/en/features/capabilities#asking-other-agents).
 
 ## Rereading an exchange with another agent
 

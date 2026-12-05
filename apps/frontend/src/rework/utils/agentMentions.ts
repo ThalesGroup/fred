@@ -14,6 +14,7 @@ import type {
 import type { Mention } from "../../slices/runtime/runtimeOpenApi";
 import type { MaterialIconType } from "@shared/utils/Type";
 import { resolveAgentIcon } from "@shared/utils/agentIcon";
+import type { TFunction } from "i18next";
 
 /** The mention kind of a callable agent; other kinds (documents, wiki pages,
  *  knowledge bases) are kept as sent and shown only once a reader knows them. */
@@ -34,6 +35,19 @@ export interface MentionableAgent {
   icon?: MaterialIconType;
   /** The space the agent belongs to: its own, its team, its organization. */
   space?: { id: string; name: string; kind: SpaceKind };
+}
+
+/** The space an agent belongs to, as the `@` menu heads its section. */
+export function agentSpaceLabel(t: TFunction, space: NonNullable<MentionableAgent["space"]>): string {
+  return t(`chatbot.mentions.groups.${space.kind}`, { name: space.name });
+}
+
+/** The hover hint of a mentioned agent: its name, its space (two agents may
+ *  share a name), its description. */
+export function mentionHint(t: TFunction, agent: Pick<MentionableAgent, "name" | "description" | "space">): string {
+  return [agent.name, agent.space && agentSpaceLabel(t, agent.space), agent.description?.trim()]
+    .filter(Boolean)
+    .join("\n");
 }
 
 export interface MentionToken {
@@ -100,7 +114,7 @@ export function isMentionTokenAt(text: string, from: number, name: string): bool
 }
 
 /** Every `@Name` of a known agent in a text. Longer names win. */
-export function findMentions(text: string, agents: readonly MentionableAgent[]): MentionToken[] {
+function findMentions(text: string, agents: readonly MentionableAgent[]): MentionToken[] {
   const byLength = [...agents].sort((a, b) => b.name.length - a.name.length);
   const tokens: MentionToken[] = [];
   for (let index = text.indexOf("@"); index >= 0; index = text.indexOf("@", index + 1)) {
@@ -113,9 +127,11 @@ export function findMentions(text: string, agents: readonly MentionableAgent[]):
   return tokens;
 }
 
-/** Where a sent message's mentioned agents stand in its text. Placed by name,
- *  but two agents sharing a name each take the `@Name` in the order they were
- *  mentioned, so the badge shows the agent the message mentioned. */
+/** Where a sent message's mentioned agents stand in its text. Each stored
+ *  mention takes, in order, the next `@Name` of its name; an `@Name` left
+ *  over (typed, never picked) stays plain text. Picks are not stored with
+ *  their offsets, so a typed `@Name` placed before a picked one of the same
+ *  name takes its badge. */
 export function placeMentions(
   text: string,
   mentions: readonly Mention[] | undefined,
@@ -123,12 +139,9 @@ export function placeMentions(
 ): MentionToken[] {
   const mentioned = mentionedAgentIdsOf(mentions).flatMap((id) => agents.find((agent) => agent.id === id) ?? []);
   const unplaced = [...mentioned];
-  const lastByName = new Map<string, MentionableAgent>();
-  return findMentions(text, mentioned).map((token) => {
+  return findMentions(text, mentioned).flatMap((token) => {
     const index = unplaced.findIndex((agent) => agent.name === token.agent.name);
-    const agent = index >= 0 ? unplaced.splice(index, 1)[0] : (lastByName.get(token.agent.name) ?? token.agent);
-    lastByName.set(agent.name, agent);
-    return { ...token, agent };
+    return index >= 0 ? [{ ...token, agent: unplaced.splice(index, 1)[0] }] : [];
   });
 }
 
@@ -142,6 +155,6 @@ export function storedMentions(raw: unknown): Mention[] | undefined {
 }
 
 /** The agent ids among a message's mentions. */
-export function mentionedAgentIdsOf(mentions: readonly Mention[] | undefined): string[] {
+function mentionedAgentIdsOf(mentions: readonly Mention[] | undefined): string[] {
   return (mentions ?? []).filter((mention) => mention.kind === AGENT_MENTION).map((mention) => mention.id);
 }

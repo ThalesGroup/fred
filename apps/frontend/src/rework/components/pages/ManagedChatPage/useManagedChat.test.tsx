@@ -1595,6 +1595,18 @@ describe("useManagedChat — session write reliability", () => {
     expect(latest.input).toBe("try again");
   });
 
+  it("keeps a line that mentions an agent in the composer while the agent is working", async () => {
+    chatSseWaitResponse = true;
+    mount();
+    bindSession("session-1");
+    act(() => latest.setInput("@Legal check clause 4"));
+    await act(async () => latest.handleSend([{ kind: "agent", id: "legal" }]));
+    expect(steerActiveTurnMock).not.toHaveBeenCalled();
+    expect(sendMock).not.toHaveBeenCalled();
+    expect(latest.input).toBe("@Legal check clause 4");
+    expect(showWarnMock).toHaveBeenCalledWith({ summary: "chatbot.steering.textOnly" });
+  });
+
   it("starts a persisted pending message as the next turn and retries the same identity", async () => {
     chatSseMessages = [
       {

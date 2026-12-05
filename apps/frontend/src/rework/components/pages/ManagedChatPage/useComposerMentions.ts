@@ -21,7 +21,7 @@ import type {
   DraftEdit,
 } from "@shared/molecules/RichInputField/RichInputField";
 import type { InlineMentionToken } from "@shared/molecules/RichInputField/InlineSkillInput";
-import { AGENT_MENTION, type MentionableAgent, type MentionToken } from "@rework/utils/agentMentions";
+import { AGENT_MENTION, agentSpaceLabel, type MentionableAgent, type MentionToken } from "@rework/utils/agentMentions";
 import { isChoiceTokenAt } from "@rework/utils/skillInvocation";
 import type { Mention } from "../../../../slices/runtime/runtimeOpenApi";
 import type { ComposerCommandsMenu, PickedMention } from "./useComposerCommands";
@@ -89,6 +89,7 @@ export function useComposerMentions(params: {
         name: agent.name,
         description: agent.description,
         icon: agent.icon,
+        space: agent.space,
       })),
     [picks],
   );
@@ -114,7 +115,7 @@ export function useComposerMentions(params: {
         icon: agent.icon,
         section: agent.space && {
           key: agent.space.id,
-          title: t(`chatbot.mentions.groups.${agent.space.kind}`, { name: agent.space.name }),
+          title: agentSpaceLabel(t, agent.space),
         },
         agentInstanceId: agent.id,
         promptId: agent.id,

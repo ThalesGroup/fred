@@ -135,6 +135,7 @@ export function UserMessage({
                   icon={token.agent.icon}
                   name={token.agent.name}
                   description={token.agent.description}
+                  space={token.agent.space}
                 />
               ) : token.kind === "prompt" ? (
                 <CommandTurn

@@ -88,8 +88,11 @@ Quand l'agent peut solliciter d'autres agents (de l'espace ou, dans un projet,
 de son équipe), tapez `@` dans le champ de saisie pour les lister, puis
 choisissez-en un : son nom apparaît en badge dans votre message. La mention
 indique à l'agent que vous voulez l'aide de cet agent ; c'est lui qui décide de
-le solliciter. Supprimez le badge pour annuler la mention. Un agent réglé
-**Sur demande** ne peut être sollicité que si vous le mentionnez. Voir
+le solliciter. Supprimez le badge pour annuler la mention. Survolez le badge
+pour voir l'espace d'où vient l'agent, utile quand deux agents portent le même
+nom. Un message avec une mention attend la fin de la réponse de l'agent : il ne
+peut pas rejoindre une réponse en cours. Un agent réglé **Sur demande** ne peut
+être sollicité que si vous le mentionnez. Voir
 [Les capacités](/help/fr/features/capabilities#solliciter-d-autres-agents).
 
 ## Relire l'échange avec un autre agent

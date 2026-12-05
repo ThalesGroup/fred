@@ -57,14 +57,14 @@ export function TraceEntryRow({ entry, index = null, pendingToolCallIds, hitlAns
   const secondary = secondaryTextForEntry(entry);
   const skill = entry.kind === "solo" ? skillLoadOf(entry.message) : null;
   const skillDisplay = skill ? skillPresentation(t, skill) : null;
-  if (skill)
+  if (skill) {
+    const SkillRow = openTrace ? "button" : "div";
     return (
       <Tooltip content={skillDisplay.description || skill.name} asChild>
-        <button
-          type="button"
-          className={`${styles.row} ${styles.skillRow}`}
-          aria-label={`${index !== null ? `${index}. ` : ""}${label}: ${skillDisplay.title}`}
-          onClick={() => openTrace(entry)}
+        <SkillRow
+          {...(openTrace ? { type: "button" as const, onClick: () => openTrace(entry) } : {})}
+          className={`${styles.row} ${styles.skillRow} ${openTrace ? "" : styles.inert}`}
+          aria-label={openTrace ? `${index !== null ? `${index}. ` : ""}${label}: ${skillDisplay.title}` : undefined}
         >
           <span className={styles.marker}>
             <DotStatus status="ok" />
@@ -83,9 +83,10 @@ export function TraceEntryRow({ entry, index = null, pendingToolCallIds, hitlAns
                   : "chatbot.skills.originAgent",
             )}
           </span>
-        </button>
+        </SkillRow>
       </Tooltip>
     );
+  }
   const isPending = status === "pending";
   const isAwaitingConfirmation = status === "awaiting_confirmation";
   // The turn-crash line is a solo error-channel entry (execution_error). A
@@ -103,7 +104,7 @@ export function TraceEntryRow({ entry, index = null, pendingToolCallIds, hitlAns
     childSessionId && openDelegation
       ? () => openDelegation({ childSessionId, agentName: delegation?.agentName ?? null })
       : null;
-  const open = openExchange ?? (() => openTrace(entry));
+  const open = openExchange ?? (openTrace ? () => openTrace(entry) : null);
   const failure = entry.kind === "combo" && !isCancelled && !delegation ? toolFailureDetail(entry) : null;
   const failureText = isCrashLine
     ? (executionFailureText(entry) ?? t("rework.chatTrace.failure.unexpected"))
@@ -119,17 +120,26 @@ export function TraceEntryRow({ entry, index = null, pendingToolCallIds, hitlAns
 
   return (
     <div
-      className={`${styles.row} ${hitlAnswerSummary || failureText ? styles.hasAnswer : ""}`}
-      role="button"
-      tabIndex={0}
-      aria-label={`${index !== null ? `${index}. ` : ""}${label}${primary ? `: ${primary}` : ""}${delegationStatus ? `: ${t(delegationStatus)}` : ""}${failureText ? `: ${failureText}` : ""}${hitlAnswerSummary ? `. ${hitlAnswerSummary.question}: ${hitlAnswerSummary.skipped ? t("rework.hitlPrompt.skipped") : (hitlAnswerSummary.answer ?? "")}` : ""}${openExchange ? `. ${t("rework.chatTrace.delegation.open")}` : ""}`}
-      onClick={open}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          open();
-        }
-      }}
+      className={`${styles.row} ${hitlAnswerSummary || failureText ? styles.hasAnswer : ""} ${open ? "" : styles.inert}`}
+      role={open ? "button" : undefined}
+      tabIndex={open ? 0 : undefined}
+      // An inert row is read from its visible text: a plain element takes no name.
+      aria-label={
+        open
+          ? `${index !== null ? `${index}. ` : ""}${label}${primary ? `: ${primary}` : ""}${delegationStatus ? `: ${t(delegationStatus)}` : ""}${failureText ? `: ${failureText}` : ""}${hitlAnswerSummary ? `. ${hitlAnswerSummary.question}: ${hitlAnswerSummary.skipped ? t("rework.hitlPrompt.skipped") : (hitlAnswerSummary.answer ?? "")}` : ""}${openExchange ? `. ${t("rework.chatTrace.delegation.open")}` : ""}`
+          : undefined
+      }
+      onClick={open ?? undefined}
+      onKeyDown={
+        open
+          ? (e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                open();
+              }
+            }
+          : undefined
+      }
     >
       {/* Own gap from .row's, so the marker cluster (dot + number) can sit
           closer together than the wider spacing before the label. */}

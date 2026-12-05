@@ -44,7 +44,7 @@ interface DelegatedConversationPanelProps {
 const NO_MESSAGES: ChatMessage[] = [];
 const notTurnActive = () => false;
 // Steps of the other agent are not this conversation's: their rows open nothing.
-const INERT_TRACE: TraceDrawerApi = { openTrace: () => {} };
+const INERT_TRACE: TraceDrawerApi = {};
 const STARTS_WITH_VOWEL = /^[aeiouyàâäéèêëîïôöùûüœæh]/i;
 
 export function DelegatedConversationPanel({

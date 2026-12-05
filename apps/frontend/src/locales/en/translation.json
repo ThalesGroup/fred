@@ -3915,6 +3915,7 @@
         "asking": "Asking another agent",
         "asked": "Asked {{name}}",
         "askedUnnamed": "Asked an agent",
+        "notAsked": "Could not ask an agent",
         "open": "See the exchange",
         "status": {
           "needs_input": "Needs more information",

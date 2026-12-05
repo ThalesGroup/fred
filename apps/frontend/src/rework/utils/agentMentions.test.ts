@@ -1,9 +1,10 @@
 // Copyright Thales 2026
 // Licensed under the Apache License, Version 2.0.
 
+import type { TFunction } from "i18next";
 import { describe, expect, it } from "vitest";
 import type { AgentProfile, ManagedAgentInstanceSummary } from "../../slices/controlPlane/controlPlaneOpenApi";
-import { findMentions, isMentionTokenAt, mentionQueryOf, mentionableAgents, placeMentions } from "./agentMentions";
+import { isMentionTokenAt, mentionHint, mentionQueryOf, mentionableAgents, placeMentions } from "./agentMentions";
 
 function instance(overrides: Partial<ManagedAgentInstanceSummary>): ManagedAgentInstanceSummary {
   return { status: "enabled", capability_config: {}, ...overrides } as ManagedAgentInstanceSummary;
@@ -84,19 +85,20 @@ describe("mentionableAgents", () => {
   });
 });
 
-describe("findMentions", () => {
+describe("placeMentions, by name", () => {
   const agents = mentionableAgents(CALLER, ALL);
+  const all = agents.map((agent) => ({ kind: "agent", id: agent.id }));
 
   it("finds each delimited @Name, the longest name first", () => {
     const text = "@Legal ops, then ask @Legal.";
-    expect(findMentions(text, agents).map(({ from, to, agent }) => [from, to, agent.id])).toEqual([
+    expect(placeMentions(text, all, agents).map(({ from, to, agent }) => [from, to, agent.id])).toEqual([
       [0, 10, "legal-ops"],
       [21, 27, "legal"],
     ]);
   });
 
   it("ignores an @ glued to a word or a name that runs on", () => {
-    expect(findMentions("mail@Legal @Legalese", agents)).toEqual([]);
+    expect(placeMentions("mail@Legal @Legalese", all, agents)).toEqual([]);
   });
 });
 
@@ -133,8 +135,40 @@ describe("placeMentions", () => {
     ]);
   });
 
+  it("badges only as many @Name as the message mentioned, in order", () => {
+    const mentions = [
+      { kind: "agent", id: "legal-project" },
+      { kind: "agent", id: "legal-team" },
+      { kind: "agent", id: "legal-project" },
+    ];
+    expect(
+      placeMentions("@Legal @Legal @Legal @Legal", mentions, twins).map(({ from, agent }) => [from, agent.id]),
+    ).toEqual([
+      [0, "legal-project"],
+      [7, "legal-team"],
+      [14, "legal-project"],
+    ]);
+    // A typed @Name never picked stays plain text.
+    expect(placeMentions("@Legal then @Legal", [{ kind: "agent", id: "legal-team" }], twins)).toHaveLength(1);
+  });
+
   it("places nothing for an agent the message did not mention", () => {
     expect(placeMentions("@Legal hi", [{ kind: "document", id: "legal-team" }], twins)).toEqual([]);
+  });
+});
+
+describe("mentionHint", () => {
+  const t = ((key: string, values?: { name?: string }) => `${key}(${values?.name ?? ""})`) as unknown as TFunction;
+
+  it("tells two same-name agents apart by their space", () => {
+    expect(
+      mentionHint(t, {
+        name: "Legal",
+        description: " Reviews clauses ",
+        space: { id: "t1", name: "Research", kind: "team" },
+      }),
+    ).toBe("Legal\nchatbot.mentions.groups.team(Research)\nReviews clauses");
+    expect(mentionHint(t, { name: "Legal" })).toBe("Legal");
   });
 });
 

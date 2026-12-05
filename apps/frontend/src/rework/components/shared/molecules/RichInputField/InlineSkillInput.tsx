@@ -19,7 +19,7 @@ import { Decoration, EditorView, keymap, WidgetType } from "@codemirror/view";
 import type { CommandChoice, CommandKeyEvent, CommandTriggerBinding, DraftEdit } from "./RichInputField";
 import { skillPresentation, skillTooltip } from "@rework/utils/skillPresentation";
 import { isChoiceTokenAt } from "@rework/utils/skillInvocation";
-import { mentionIcon } from "@rework/utils/agentMentions";
+import { mentionHint, mentionIcon, type MentionableAgent } from "@rework/utils/agentMentions";
 import type { MaterialIconType } from "@shared/utils/Type";
 import badgeStyles from "../SkillBadge/SkillBadge.module.css";
 import iconStyles from "../../atoms/Icon/Icon.module.scss";
@@ -51,6 +51,8 @@ export interface InlineMentionToken {
   description?: string | null;
   /** The mentioned object's own icon; the kind's icon when absent. */
   icon?: MaterialIconType;
+  /** The agent's space, told in the hint: two agents may share a name. */
+  space?: MentionableAgent["space"];
 }
 
 export interface InlineSkillToken {
@@ -405,7 +407,14 @@ export function InlineSkillInput(props: Props) {
     ]),
   );
   const mentionKey = JSON.stringify(
-    (props.mentionTokens ?? []).map((token) => [token.kind, token.from, token.to, token.name, token.description]),
+    (props.mentionTokens ?? []).map((token) => [
+      token.kind,
+      token.from,
+      token.to,
+      token.name,
+      token.description,
+      token.space?.id,
+    ]),
   );
   const onOpenPrompt = props.onOpenPrompt;
   const hasTrigger = Boolean(props.commandTrigger);
@@ -470,7 +479,7 @@ export function InlineSkillInput(props: Props) {
               token.kind,
               token.icon ?? mentionIcon(token.kind),
               token.name,
-              [token.name, token.description?.trim()].filter(Boolean).join("\n"),
+              mentionHint(t, token),
               t("chatbot.mentions.badge", { name: token.name }),
               tooltips,
             ),

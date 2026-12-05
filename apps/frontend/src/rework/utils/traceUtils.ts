@@ -774,7 +774,10 @@ export function entryLabel(entry: TraceEntry, translate?: TraceTranslate, entrie
       }
       if (toolName(entry.call) === DELEGATE_TOOL && translate) {
         if (!entry.result) return translate("rework.chatTrace.delegation.asking");
-        const name = delegationOf(entry)?.agentName;
+        const delegation = delegationOf(entry);
+        // Refused before any agent ran (invalid arguments, no delegation result).
+        if (!delegation) return translate("rework.chatTrace.delegation.notAsked");
+        const name = delegation.agentName;
         return name
           ? translate("rework.chatTrace.delegation.asked", { name })
           : translate("rework.chatTrace.delegation.askedUnnamed");

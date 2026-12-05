@@ -88,6 +88,12 @@ describe("delegation row", () => {
     expect(entryLabel(delegateEntry(content), translate)).toBe("rework.chatTrace.delegation.askedUnnamed");
   });
 
+  it("says the agent could not be asked when the call was refused before running", () => {
+    expect(entryLabel(delegateEntry("Invalid arguments: agent is required"), translate)).toBe(
+      "rework.chatTrace.delegation.notAsked",
+    );
+  });
+
   it("ignores other tools", () => {
     expect(delegationOf(delegateEntry(JSON.stringify(RESULT), "search_documents"))).toBeNull();
   });

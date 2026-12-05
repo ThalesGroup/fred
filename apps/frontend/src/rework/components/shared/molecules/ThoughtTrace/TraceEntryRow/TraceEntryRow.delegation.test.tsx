@@ -120,4 +120,20 @@ describe("TraceEntryRow for a delegate call", () => {
     expect(openTrace).toHaveBeenCalledOnce();
     expect(openDelegation).not.toHaveBeenCalled();
   });
+
+  it("is plain text, not focusable, where steps open nothing", () => {
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    act(() =>
+      createRoot(container!).render(
+        <TraceDrawerProvider value={{}}>
+          <TraceEntryRow entry={entry({ status: "done", agent_name: "Legal", child_session_id: "child-1" })} />
+        </TraceDrawerProvider>,
+      ),
+    );
+    expect(container.querySelector('[role="button"]')).toBeNull();
+    expect(container.querySelector("[tabindex]")).toBeNull();
+    expect(container.querySelector('[data-icon="forum"]')).toBeNull();
+    expect(container.textContent).toContain("rework.chatTrace.delegation.asked(Legal)");
+  });
 });
