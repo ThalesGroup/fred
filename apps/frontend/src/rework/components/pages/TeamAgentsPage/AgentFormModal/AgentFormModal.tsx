@@ -29,6 +29,14 @@ import type { FieldSpec as ManagedAgentFieldSpec } from "../../../../../slices/r
 import { CreationAssistantDialog } from "./CreationAssistantDialog/CreationAssistantDialog";
 import { applyRecommendedCapabilities, type AppliedDraft } from "./CreationAssistantDialog/creationAssistant";
 import { AgentFormBody, type SectionKey } from "./AgentFormBody.tsx";
+import {
+  StarterPromptsProgressDialog,
+  starterPromptsAssistantAvailable,
+  starterPromptsSource,
+  useSuggestStarterPrompts,
+} from "./StarterPromptsField/starterPromptsSuggestion";
+import { Dialog } from "@shared/molecules/Dialog/Dialog";
+import { useToast } from "@shared/molecules/Toast/ToastProvider";
 
 import ServiceNotice from "@shared/molecules/ServiceNotice/ServiceNotice";
 import styles from "./AgentFormModal.module.css";
@@ -46,6 +54,9 @@ export type AgentFormPayload = {
   role: string;
   description: string;
   usageStatement: string;
+  starterPrompts: string[];
+  /** The creation assistant writes the starter prompts when the agent is saved. */
+  starterPromptsAuto: boolean;
   discoverable?: boolean;
   recommendedModel: ModelOfferKey | null;
   tuningFieldValues: Record<string, unknown>;
@@ -92,6 +103,8 @@ type FormState = {
   role: string;
   description: string;
   usageStatement: string;
+  starterPrompts: string[];
+  starterPromptsAuto: boolean;
   discoverable?: boolean;
   recommendedModel: ModelOfferKey | null;
   tuningValues: Record<string, unknown>;
@@ -137,6 +150,8 @@ export function buildAgentFormSubmitPayload(
     role: form.role,
     description: form.description,
     usageStatement: form.usageStatement,
+    starterPrompts: form.starterPrompts.map((prompt) => prompt.trim()).filter(Boolean),
+    starterPromptsAuto: form.starterPromptsAuto,
     discoverable: form.discoverable,
     recommendedModel: form.recommendedModel,
     tuningFieldValues: form.tuningValues,
@@ -194,6 +209,7 @@ export default function AgentFormModal({
   collectiveSpace = false,
 }: AgentFormModalProps) {
   const { t, i18n } = useTranslation();
+  const { showWarn } = useToast();
   const { agentsNicknameSingular } = useFrontendProperties();
 
   // step 1 = choose template, step 2 = configure. Edit mode always starts at 2.
@@ -222,6 +238,8 @@ export default function AgentFormModal({
     role: "",
     description: "",
     usageStatement: "",
+    starterPrompts: [],
+    starterPromptsAuto: true,
     recommendedModel: null,
     tuningValues: {},
     selectedCapabilityIds: [],
@@ -256,6 +274,8 @@ export default function AgentFormModal({
         role: editInstance.role,
         description: editInstance.description ?? "",
         usageStatement: editInstance.usage_statement ?? "",
+        starterPrompts: editInstance.starter_prompts,
+        starterPromptsAuto: editInstance.starter_prompts_auto,
         discoverable: editInstance.discoverable,
         recommendedModel: editInstance.recommended_model ?? null,
         tuningValues: (editInstance.tuning_field_values as Record<string, unknown>) ?? {},
@@ -274,6 +294,8 @@ export default function AgentFormModal({
         role: "",
         description: "",
         usageStatement: "",
+        starterPrompts: [],
+        starterPromptsAuto: true,
         recommendedModel: null,
         tuningValues: {},
         selectedCapabilityIds: [],
@@ -296,6 +318,9 @@ export default function AgentFormModal({
         role: "",
         description: tpl?.description_by_lang?.[lang] ?? tpl?.description ?? "",
         usageStatement: "",
+        starterPrompts: [],
+        // Automatic only where the creation assistant can write them.
+        starterPromptsAuto: starterPromptsAssistantAvailable(tpl),
         recommendedModel: null,
         tuningValues: defaultTuningValues(tpl, lang),
         selectedCapabilityIds: defaultCapabilitySelection(tpl),
@@ -390,7 +415,9 @@ export default function AgentFormModal({
     !missingRequiredTeamDocuments &&
     reservedTagFields.length === 0 &&
     !nameTaken;
+  // Our own save moves the revision while the form waits for the starter prompts.
   const revisionChanged =
+    !isSubmitting &&
     mode === "edit" &&
     draftRevision !== null &&
     editInstance !== undefined &&
@@ -438,6 +465,25 @@ export default function AgentFormModal({
     if (!submittingRef.current) onClose();
   };
   const promptKey = selectedTemplate?.creation_assistant_prompt_key;
+  const promptsSource = starterPromptsSource(teamId, selectedTemplate, {
+    displayName: form.displayName,
+    description: form.description,
+    tuningValues: form.tuningValues,
+    selectedCapabilityIds: form.selectedCapabilityIds,
+  });
+  const suggestStarterPrompts = useSuggestStarterPrompts();
+  const [generatingStarterPrompts, setGeneratingStarterPrompts] = useState(false);
+  const [confirmReplacePrompts, setConfirmReplacePrompts] = useState(false);
+  const generateStarterPrompts = async () => {
+    setConfirmReplacePrompts(false);
+    if (!promptsSource || generatingStarterPrompts) return;
+    setGeneratingStarterPrompts(true);
+    const prompts = await suggestStarterPrompts(promptsSource);
+    setGeneratingStarterPrompts(false);
+    // A failure leaves the cards as they were; the author can try again.
+    if (prompts) setForm((prev) => ({ ...prev, starterPrompts: prompts }));
+    else showWarn({ summary: t("rework.teams.formAgent.starterPrompts.failed") });
+  };
   const assistantAvailable = !!teamId && !!promptKey && selectedTemplate?.status !== "dependency_unavailable";
   const applyDraft = (draft: AppliedDraft) => {
     if (!assistantAvailable || isSubmitting || revisionChanged) return;
@@ -490,7 +536,6 @@ export default function AgentFormModal({
   const subtitle = selectedTemplate
     ? t("rework.teams.formAgent.subtitleWithTemplate", { team: teamLabel, template: selectedTemplate.display_name })
     : t("rework.teams.formAgent.subtitle", { team: teamLabel });
-
   return (
     <>
       <SettingsModal
@@ -556,6 +601,19 @@ export default function AgentFormModal({
             role={form.role}
             description={form.description}
             usageStatement={form.usageStatement}
+            starterPrompts={{
+              value: form.starterPrompts,
+              // Any prompt the author writes, edits or removes ends the automatic mode.
+              onChange: (v) => setForm((prev) => ({ ...prev, starterPrompts: v, starterPromptsAuto: false })),
+              auto: form.starterPromptsAuto,
+              onAutoChange: (auto) => setForm((prev) => ({ ...prev, starterPromptsAuto: auto })),
+              assistant: !!teamId && starterPromptsAssistantAvailable(selectedTemplate),
+              canGenerate: !!promptsSource,
+              onGenerate: () => {
+                if (form.starterPrompts.length > 0) setConfirmReplacePrompts(true);
+                else void generateStarterPrompts();
+              },
+            }}
             discoverable={mode === "edit" && collectiveSpace ? (form.discoverable ?? false) : undefined}
             onDiscoverableChange={(discoverable) => setForm((prev) => ({ ...prev, discoverable }))}
             recommendedModel={form.recommendedModel}
@@ -596,6 +654,16 @@ export default function AgentFormModal({
           />
         )}
       </SettingsModal>
+      <StarterPromptsProgressDialog open={isOpen && generatingStarterPrompts} />
+      <Dialog
+        open={isOpen && confirmReplacePrompts}
+        title={t("rework.teams.formAgent.starterPrompts.replace.title")}
+        confirmLabel={t("rework.teams.formAgent.starterPrompts.replace.confirm")}
+        onConfirm={() => void generateStarterPrompts()}
+        onCancel={() => setConfirmReplacePrompts(false)}
+      >
+        <span>{t("rework.teams.formAgent.starterPrompts.replace.body")}</span>
+      </Dialog>
       {isOpen && assistantAvailable && !isSubmitting && !revisionChanged && selectedTemplate && teamId && promptKey && (
         <CreationAssistantDialog
           key={`${teamId}/${form.templateId}/${mode}/${editInstance?.agent_instance_id ?? ""}`}

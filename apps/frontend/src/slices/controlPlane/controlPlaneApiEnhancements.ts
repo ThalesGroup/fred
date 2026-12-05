@@ -855,6 +855,7 @@ export const enhancedControlPlaneApi = controlPlaneApi.enhanceEndpoints({
         error ? [] : [{ type: "OrganizationPrompts", id: organizationId }],
     },
     draftAgent: { extraOptions: { retryUnauthorized: false } },
+    suggestStarterPrompts: { extraOptions: { retryUnauthorized: false } },
     organizationModels: {
       providesTags: (_result, _error, { organizationId }) => [{ type: "OrganizationModels", id: organizationId }],
     },
@@ -1130,6 +1131,7 @@ export const {
   usePatchCreationAssistantSettingsMutation,
   useResetCreationAssistantPromptMutation,
   useDraftAgentMutation,
+  useSuggestStarterPromptsMutation,
   useGetCommonPromptSettingsQuery,
   usePutCommonPromptSettingsMutation,
   useOrganizationModelsQuery,

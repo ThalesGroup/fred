@@ -14,6 +14,12 @@ import type {
 import AgentFormModal, { type AgentFormPayload } from "./AgentFormModal";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+vi.mock("./StarterPromptsField/starterPromptsSuggestion", async (importActual) => ({
+  ...(await importActual<typeof import("./StarterPromptsField/starterPromptsSuggestion")>()),
+  useSuggestStarterPrompts: () => vi.fn(),
+  StarterPromptsProgressDialog: () => null,
+}));
+vi.mock("@shared/molecules/Toast/ToastProvider", () => ({ useToast: () => ({ showWarn: vi.fn() }) }));
 vi.mock("react-redux", () => ({ useDispatch: () => () => {} }));
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({

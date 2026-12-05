@@ -1337,6 +1337,10 @@
         }
       },
       "ambiguous": "Plusieurs skills portent ce nom. Choisissez leur espace dans le menu des commandes."
+    },
+    "starterPrompts": {
+      "ariaLabel": "Prompts de démarrage",
+      "label": "Prompt de démarrage"
     }
   },
   "mermaid": {
@@ -5202,7 +5206,6 @@
         "promptField": {
           "closeLibrary": "Fermer la bibliothèque",
           "libraryTitle": "Bibliothèque d'équipe",
-          "pickFromLibrary": "Choisir depuis la bibliothèque",
           "removeTagAria": "Retirer {{tag}}",
           "tagsPlaceholder": "Saisissez puis appuyez sur Entrée pour ajouter des tags..."
         },
@@ -5274,6 +5277,28 @@
         "titleEdit": "Editer {{agent}}",
         "validation": {
           "requiredFields": "Complétez les champs marqués d'un * avant d'enregistrer."
+        },
+        "starterPrompts": {
+          "title": "Starter prompts",
+          "add": "Ajouter",
+          "remove": "Supprimer",
+          "itemLabel": "Prompt de démarrage {{index}}",
+          "save": "Enregistrer",
+          "cancel": "Annuler",
+          "edit": "Modifier : {{prompt}}",
+          "auto": "Création automatique",
+          "autoHint": "Ils seront créés à l'enregistrement de l'agent, à partir de son prompt système.",
+          "generate": "Générer maintenant",
+          "failed": "Les starter prompts n'ont pas pu être créés.",
+          "replace": {
+            "title": "Remplacer les starter prompts ?",
+            "body": "Les starter prompts actuels seront remplacés par ceux de l'assistant.",
+            "confirm": "Remplacer"
+          },
+          "progress": {
+            "title": "Création des starter prompts",
+            "body": "L'assistant rédige les starter prompts de l'agent à partir de son prompt système et de ses capacités. Cela prend quelques secondes."
+          }
         }
       },
       "prompts": {
@@ -6927,8 +6952,8 @@
       "translationsHint": "Facultatif. Si ce champ est vide, Fred utilise le nom ou la description de l'onglet Général."
     },
     "resourceDiscovery": {
-      "visible": "Visible dans la recherche",
-      "visibilityHint": "Partager le nom et la description dans l’organisation, sans donner accès au contenu.",
+      "visible": "Visible dans la Marketplace",
+      "visibilityHint": "Les autres équipes voient son nom et sa description. Pour l'utiliser, il faut être membre de cette équipe.",
       "metadataOnly": "Ressource découvrable",
       "hint": "Ces ressources partagent leur nom et leur description. L’accès au contenu reste soumis aux droits de l’espace source.",
       "openSource": "Ouvrir dans son espace"

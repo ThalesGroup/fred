@@ -226,35 +226,38 @@ export function DialogPrimitive({
               >
                 {children}
               </div>
-              <div className={dense ? `${styles.actions} ${styles.dense}` : styles.actions}>
-                {footerStart && <div className={styles.actionsStart}>{footerStart}</div>}
-                {actionsAddon && <div className={styles.actionsAddon}>{actionsAddon}</div>}
-                {!hideCancel && (
-                  <Button
-                    type="button"
-                    color="on-surface"
-                    variant="text"
-                    size={dense ? "small" : "medium"}
-                    disabled={busy}
-                    onClick={onCancel}
-                  >
-                    {cancelLabel}
-                  </Button>
-                )}
-                {!hideConfirm && (
-                  <Button
-                    type="button"
-                    color={confirmColor}
-                    icon={confirmIcon}
-                    variant="filled"
-                    size={dense ? "small" : "medium"}
-                    disabled={confirmBlocked}
-                    onClick={onConfirm}
-                  >
-                    {confirmLabel}
-                  </Button>
-                )}
-              </div>
+              {/* A dialog with nothing to act on (a progress wait) has no action bar. */}
+              {(footerStart || actionsAddon || !hideCancel || !hideConfirm) && (
+                <div className={dense ? `${styles.actions} ${styles.dense}` : styles.actions}>
+                  {footerStart && <div className={styles.actionsStart}>{footerStart}</div>}
+                  {actionsAddon && <div className={styles.actionsAddon}>{actionsAddon}</div>}
+                  {!hideCancel && (
+                    <Button
+                      type="button"
+                      color="on-surface"
+                      variant="text"
+                      size={dense ? "small" : "medium"}
+                      disabled={busy}
+                      onClick={onCancel}
+                    >
+                      {cancelLabel}
+                    </Button>
+                  )}
+                  {!hideConfirm && (
+                    <Button
+                      type="button"
+                      color={confirmColor}
+                      icon={confirmIcon}
+                      variant="filled"
+                      size={dense ? "small" : "medium"}
+                      disabled={confirmBlocked}
+                      onClick={onConfirm}
+                    >
+                      {confirmLabel}
+                    </Button>
+                  )}
+                </div>
+              )}
             </div>
           </div>
         </Portal>

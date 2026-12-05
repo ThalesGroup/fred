@@ -50,6 +50,13 @@ import { isAgentNameConflict, normalizeAgentName, takenAgentNames } from "./agen
 import { useMediaQuery } from "@core/hooks/useMediaQuery";
 import { useSpaceAccess } from "@core/hooks/useSpaceAccess";
 import { agentErrorText, createAgentRequest, resolveAgentSpace, updateAgentRequest } from "./weaverAgents";
+import {
+  StarterPromptsProgressDialog,
+  rewriteStarterPrompts,
+  starterPromptsOutdated,
+  starterPromptsSource,
+  useSuggestStarterPrompts,
+} from "./AgentFormModal/StarterPromptsField/starterPromptsSuggestion";
 import MarketplaceProposalDialog from "../marketplace/MarketplaceProposalDialog";
 import styles from "./TeamAgentsPage.module.css";
 
@@ -72,7 +79,7 @@ function AgentNotice({ error }: { error: unknown }) {
 
 function SpaceAgents({ space }: { space: MySpace }) {
   const { t } = useTranslation();
-  const { showError, showSuccess } = useToast();
+  const { showError, showSuccess, showWarn } = useToast();
   const { showConfirmationDialog } = useConfirmationDialog();
   const { agentsNicknamePlural, agentsNicknameSingular } = useFrontendProperties();
   // Search ready on arrival with a mouse or trackpad; never on touch, where it would pop the keyboard.
@@ -124,6 +131,8 @@ function SpaceAgents({ space }: { space: MySpace }) {
   const editing = editingId ? detail.currentData : undefined;
   const [uploadTemplate, uploadingTemplate] = useUploadPowerpointTemplateMutation();
   const [savingTemplate, setSavingTemplate] = useState(false);
+  const suggestStarterPrompts = useSuggestStarterPrompts();
+  const [writingStarterPrompts, setWritingStarterPrompts] = useState(false);
   const templateFile = useResolvePowerpointTemplateQuery(
     { spaceId, agentInstanceId: editingId ?? "" },
     { skip: !editingId, refetchOnMountOrArgChange: true },
@@ -197,18 +206,39 @@ function SpaceAgents({ space }: { space: MySpace }) {
         : undefined;
       const powerpoint =
         staged || removeTemplate ? { file_id: staged?.id ?? null, expected_file_id: own?.id ?? null } : undefined;
+      const promptsSource = starterPromptsSource(spaceId, template, {
+        displayName: payload.displayName,
+        description: payload.description,
+        tuningValues: payload.tuningFieldValues,
+        selectedCapabilityIds: payload.selectedCapabilityIds,
+      });
+      // Automatic prompts the save made outdated are rewritten below.
+      const rewritePrompts = starterPromptsOutdated(payload.starterPromptsAuto, promptsSource, editing);
+      let saved;
       if (editing) {
-        await update({
+        saved = await update({
           spaceId,
           agentInstanceId: editing.agent_instance_id,
           updateAgentInstanceRequest: { ...updateAgentRequest(payload, editing), powerpoint, word_template },
         }).unwrap();
       } else if (isEnrollOpen) {
-        await create({
+        saved = await create({
           spaceId,
           createAgentInstanceRequest: { ...createAgentRequest(payload), powerpoint, word_template },
         }).unwrap();
       } else return;
+      if (!live.current) return;
+      if (rewritePrompts && promptsSource) {
+        // The form stays open behind the progress dialog: no conversation starts without them.
+        setWritingStarterPrompts(true);
+        const agentInstanceId = saved.agent_instance_id;
+        const written = await rewriteStarterPrompts(
+          () => suggestStarterPrompts(promptsSource),
+          (prompts) =>
+            update({ spaceId, agentInstanceId, updateAgentInstanceRequest: { starter_prompts: prompts } }).unwrap(),
+        ).finally(() => setWritingStarterPrompts(false));
+        if (!written && live.current) showWarn({ summary: t("rework.teams.formAgent.starterPrompts.failed") });
+      }
       if (!live.current) return;
       // As on swift: tag invalidation alone has left the list stale after a save.
       void instances.refetch();
@@ -419,6 +449,7 @@ function SpaceAgents({ space }: { space: MySpace }) {
           onDelete={editing && offersManagement ? () => handleDelete(editing) : undefined}
         />
       )}
+      <StarterPromptsProgressDialog open={writingStarterPrompts} />
     </div>
   );
 }

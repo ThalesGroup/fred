@@ -299,6 +299,7 @@ fn all_registered_routes_have_a_unique_operation_and_auth_contract() {
         "get /spaces/{space_id}/agent-templates",
         "post /spaces/{space_id}/agent-templates/{template_id}/creation-assistant/draft",
         "post /spaces/{space_id}/agent-templates/{template_id}/creation-assistant/runtime",
+        "post /spaces/{space_id}/agent-templates/{template_id}/creation-assistant/starter-prompts",
         "get /spaces/{organization_id}/prompt-settings/common",
         "put /spaces/{organization_id}/prompt-settings/common",
         "get /spaces/{organization_id}/prompt-settings/creation-assistant",

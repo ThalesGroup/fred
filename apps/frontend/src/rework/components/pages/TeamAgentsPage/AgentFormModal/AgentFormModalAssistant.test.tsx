@@ -29,6 +29,12 @@ const h = vi.hoisted(() => ({
   dialog: vi.fn(),
 }));
 
+vi.mock("./StarterPromptsField/starterPromptsSuggestion", async (importActual) => ({
+  ...(await importActual<typeof import("./StarterPromptsField/starterPromptsSuggestion")>()),
+  useSuggestStarterPrompts: () => vi.fn(),
+  StarterPromptsProgressDialog: () => null,
+}));
+vi.mock("@shared/molecules/Toast/ToastProvider", () => ({ useToast: () => ({ showWarn: vi.fn() }) }));
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key, i18n: { language: "en" } }),
 }));
@@ -39,11 +45,6 @@ vi.mock("../../../../../slices/legacyControlPlane/legacyControlPlaneApiEnhanceme
 }));
 vi.mock("../../../../../hooks/useFrontendProperties.ts", () => ({
   useFrontendProperties: () => ({ agentsNicknameSingular: "agent" }),
-}));
-// These form-only tests have no Redux provider; model selection is outside their scope.
-vi.mock("../../../../../slices/legacyControlPlane/legacyControlPlaneApiEnhancements.ts", () => ({
-  useTeamRoutingPolicyQuery: () => ({ currentData: undefined }),
-  useAvailableModelProfilesQuery: () => ({ currentData: undefined }),
 }));
 vi.mock("./AgentFormBody.tsx", () => ({
   AgentFormBody: (props: Record<string, unknown>) => {
@@ -138,6 +139,7 @@ describe("Weaver creation assistant", () => {
     render("create");
     expect([...document.querySelectorAll("button")].some((node) => node.textContent === "pick-template")).toBe(false);
     expect(assistantButton().disabled).toBe(false);
+    expect(lastBodyProps().starterPrompts).toMatchObject({ value: [], auto: true, assistant: true });
     act(() => assistantButton().click());
     expect(h.dialog.mock.lastCall?.[0]).toMatchObject({ open: true, spaceId: "team-1", templateId: "runtime:agent" });
   });

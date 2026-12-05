@@ -1337,6 +1337,10 @@
         }
       },
       "ambiguous": "Several skills have this name. Choose their space in the command menu."
+    },
+    "starterPrompts": {
+      "ariaLabel": "Starter prompts",
+      "label": "Starter prompt"
     }
   },
   "mermaid": {
@@ -5202,7 +5206,6 @@
         "promptField": {
           "closeLibrary": "Close library",
           "libraryTitle": "Team library",
-          "pickFromLibrary": "Pick from library",
           "removeTagAria": "Remove {{tag}}",
           "tagsPlaceholder": "Type and press Enter to add tags..."
         },
@@ -5274,6 +5277,28 @@
         "titleEdit": "Edit {{agent}}",
         "validation": {
           "requiredFields": "Complete the fields marked with * before saving."
+        },
+        "starterPrompts": {
+          "title": "Starter prompts",
+          "add": "Add",
+          "remove": "Delete",
+          "itemLabel": "Starter prompt {{index}}",
+          "save": "Save",
+          "cancel": "Cancel",
+          "edit": "Edit: {{prompt}}",
+          "auto": "Automatic creation",
+          "autoHint": "They will be created when the agent is saved, from its system prompt.",
+          "generate": "Generate now",
+          "failed": "The starter prompts could not be created.",
+          "replace": {
+            "title": "Replace the starter prompts?",
+            "body": "The current starter prompts will be replaced by the assistant's.",
+            "confirm": "Replace"
+          },
+          "progress": {
+            "title": "Creating starter prompts",
+            "body": "The assistant is writing the agent's starter prompts from its system prompt and capabilities. This takes a few seconds."
+          }
         }
       },
       "prompts": {
@@ -6927,8 +6952,8 @@
       "translationsHint": "Optional. When empty, Fred uses the name or description from the General tab."
     },
     "resourceDiscovery": {
-      "visible": "Visible in search",
-      "visibilityHint": "Share the name and description within the organization, without granting access to the content.",
+      "visible": "Visible in the Marketplace",
+      "visibilityHint": "Other teams see its name and description. Using it requires being a member of this team.",
       "metadataOnly": "Discoverable resource",
       "hint": "These resources share their name and description. Access to their content remains subject to source-space permissions.",
       "openSource": "Open in its space"

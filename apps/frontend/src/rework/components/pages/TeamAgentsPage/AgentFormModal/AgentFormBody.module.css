@@ -182,12 +182,6 @@
   gap: var(--spacing-m);
 }
 
-.metadataFooter {
-  margin: 0;
-  color: var(--on-surface-retreat);
-  font: var(--font-body-small);
-}
-
 .validationBanner {
   display: flex;
   align-items: center;
@@ -208,4 +202,39 @@
   padding: var(--spacing-s) var(--spacing-m);
   color: var(--on-error-container);
   font: var(--font-body-small);
+}
+
+/* Who created and last edited the agent: one line on a card, cut when too long,
+   with the same insets as the form's banners. */
+.authorship {
+  display: block;
+  /* Same air above as the name row keeps below it (section gap + its own top margin). */
+  flex-shrink: 0;
+  margin-top: var(--spacing-xs);
+  border-radius: var(--radius-s);
+  background: var(--surface-container);
+  padding: var(--spacing-s) var(--spacing-m);
+  /* Clips the cut line only; flex-shrink 0 keeps the section's flex column from
+     squeezing the card, which overflow would otherwise allow, down into its padding. */
+  overflow: hidden;
+  color: var(--on-surface-retreat);
+  font: var(--font-body-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* An agent-wide option set apart from the fields, with the authorship card's insets. */
+.optionCard {
+  cursor: pointer;
+  border-radius: var(--radius-s);
+  background: var(--surface-container);
+  padding: var(--spacing-s) var(--spacing-m);
+}
+
+.optionCard:hover:not([data-disabled]) {
+  background-image: linear-gradient(var(--state-on-surface-hover), var(--state-on-surface-hover));
+}
+
+.optionCard[data-disabled] {
+  cursor: not-allowed;
 }

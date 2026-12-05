@@ -202,7 +202,7 @@ pub(crate) async fn submit(
                     ));
                 }
                 (
-                    MarketplacePackage::Agent(export.package.clone()),
+                    MarketplacePackage::Agent(Box::new(export.package.clone())),
                     export.package.display_name.clone(),
                     export.package.description.clone().unwrap_or_default(),
                 )

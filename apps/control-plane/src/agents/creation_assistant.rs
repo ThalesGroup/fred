@@ -67,46 +67,57 @@ fn default_language() -> String {
     "en".into()
 }
 
+fn text(value: &mut String, min: usize, max: usize) -> AppResult<()> {
+    *value = value.trim().to_owned();
+    if !(min..=max).contains(&value.chars().count()) || value.contains('\0') {
+        return Err(AppError::Unprocessable(
+            "Invalid creation assistant input length.".into(),
+        ));
+    }
+    Ok(())
+}
+
+fn language(value: &mut String) -> AppResult<()> {
+    text(value, 2, 35)?;
+    let mut parts = value.split(['-', '_']);
+    if !parts
+        .next()
+        .is_some_and(|v| (2..=3).contains(&v.len()) && v.bytes().all(|c| c.is_ascii_alphabetic()))
+        || !parts
+            .all(|v| (2..=8).contains(&v.len()) && v.bytes().all(|c| c.is_ascii_alphanumeric()))
+    {
+        return Err(AppError::Unprocessable(
+            "Invalid creation assistant language.".into(),
+        ));
+    }
+    Ok(())
+}
+
+fn candidates(capabilities: &mut [AgentDraftCapabilityCandidate]) -> AppResult<()> {
+    if capabilities.len() > 500 {
+        return Err(AppError::Unprocessable(
+            "Too many draft capabilities.".into(),
+        ));
+    }
+    for candidate in capabilities {
+        text(&mut candidate.id, 1, 200)?;
+        text(&mut candidate.name, 1, 200)?;
+        text(&mut candidate.description, 0, 1000)?;
+    }
+    Ok(())
+}
+
 impl AgentDraftRequest {
     fn validate(&mut self) -> AppResult<()> {
-        fn text(value: &mut String, min: usize, max: usize) -> AppResult<()> {
-            *value = value.trim().to_owned();
-            if !(min..=max).contains(&value.chars().count()) || value.contains('\0') {
-                return Err(AppError::Unprocessable(
-                    "Invalid creation assistant input length.".into(),
-                ));
-            }
-            Ok(())
-        }
         text(&mut self.description, 1, 4000)?;
-        text(&mut self.language, 2, 35)?;
-        let mut language = self.language.split(['-', '_']);
-        if !language.next().is_some_and(|v| {
-            (2..=3).contains(&v.len()) && v.bytes().all(|c| c.is_ascii_alphabetic())
-        }) || !language
-            .all(|v| (2..=8).contains(&v.len()) && v.bytes().all(|c| c.is_ascii_alphanumeric()))
-        {
-            return Err(AppError::Unprocessable(
-                "Invalid creation assistant language.".into(),
-            ));
-        }
+        language(&mut self.language)?;
         if let Some(name) = &mut self.agent_name {
             text(name, 0, 200)?;
         }
         if let Some(role) = &mut self.agent_role {
             text(role, 0, 500)?;
         }
-        if self.capabilities.len() > 500 {
-            return Err(AppError::Unprocessable(
-                "Too many draft capabilities.".into(),
-            ));
-        }
-        for candidate in &mut self.capabilities {
-            text(&mut candidate.id, 1, 200)?;
-            text(&mut candidate.name, 1, 200)?;
-            text(&mut candidate.description, 0, 1000)?;
-        }
-        Ok(())
+        candidates(&mut self.capabilities)
     }
 }
 
@@ -200,6 +211,7 @@ fn offered(
 pub(super) fn routes() -> utoipa_axum::router::OpenApiRouter<AppState> {
     utoipa_axum::router::OpenApiRouter::new()
         .routes(utoipa_axum::routes!(draft))
+        .routes(utoipa_axum::routes!(starter_prompts))
         .routes(utoipa_axum::routes!(admit))
 }
 
@@ -222,17 +234,6 @@ async fn draft(
     input
         .capabilities
         .retain(|candidate| allowed.contains(&candidate.id));
-    let mut body = serde_json::to_value(&input).map_err(anyhow::Error::from)?;
-    body["space_id"] = serde_json::json!(space.id);
-    body["template_id"] = serde_json::json!(template.template_id);
-    let request = pod_request(
-        &s.agent_catalog,
-        &template.source_runtime_id,
-        headers.get(header::AUTHORIZATION),
-        "creation-assistant/draft",
-    )?
-    .timeout(Duration::from_secs(55))
-    .json(&body);
     let unavailable = || {
         AppError::problem(
             StatusCode::BAD_GATEWAY,
@@ -240,6 +241,57 @@ async fn draft(
             "The agent runtime could not draft the agent. Please try again.",
         )
     };
+    let bytes = relay(
+        &s,
+        &space,
+        &template,
+        &headers,
+        "creation-assistant/draft",
+        serde_json::to_value(&input).map_err(anyhow::Error::from)?,
+        "The agent could not be drafted. Your input is unchanged; please try again.",
+    )
+    .await?;
+    let mut result: AgentDraftResult = serde_json::from_slice(&bytes).map_err(|_| unavailable())?;
+    if result.system_prompt.trim().is_empty()
+        || [&result.name, &result.role, &result.description]
+            .into_iter()
+            .zip([60, 120, 300])
+            .any(|(value, max)| value.as_ref().is_some_and(|v| v.chars().count() > max))
+    {
+        return Err(unavailable());
+    }
+    result.capability_ids.retain(|id| {
+        input
+            .capabilities
+            .iter()
+            .any(|candidate| &candidate.id == id)
+    });
+    result.capability_ids.sort();
+    result.capability_ids.dedup();
+    Ok(Json(result))
+}
+
+/// One bounded call to the template's pod with the caller's bearer, for the
+/// creation assistant routes. The pod admits the call privately.
+async fn relay(
+    s: &AppState,
+    space: &Space,
+    template: &AgentTemplateSummary,
+    headers: &HeaderMap,
+    path: &str,
+    mut body: Value,
+    refused: &'static str,
+) -> AppResult<Vec<u8>> {
+    body["space_id"] = serde_json::json!(space.id);
+    body["template_id"] = serde_json::json!(template.template_id);
+    let request = pod_request(
+        &s.agent_catalog,
+        &template.source_runtime_id,
+        headers.get(header::AUTHORIZATION),
+        path,
+    )?
+    .timeout(Duration::from_secs(55))
+    .json(&body);
     let mut response = request.send().await.map_err(|error| {
         AppError::problem(
             if error.is_timeout() {
@@ -263,29 +315,108 @@ async fn draft(
         return Err(AppError::problem(
             status,
             "creation_assistant_failed",
-            "The agent could not be drafted. Your input is unchanged; please try again.",
+            refused,
         ));
     }
-    let bytes = read_limited(&mut response, 128 * 1024)
+    read_limited(&mut response, 128 * 1024)
         .await
-        .ok_or_else(unavailable)?;
-    let mut result: AgentDraftResult = serde_json::from_slice(&bytes).map_err(|_| unavailable())?;
-    if result.system_prompt.trim().is_empty()
-        || [&result.name, &result.role, &result.description]
-            .into_iter()
-            .zip([60, 120, 300])
-            .any(|(value, max)| value.as_ref().is_some_and(|v| v.chars().count() > max))
-    {
-        return Err(unavailable());
+        .ok_or_else(|| {
+            AppError::problem(
+                StatusCode::BAD_GATEWAY,
+                "creation_assistant_failed",
+                "The agent runtime returned an incomplete answer. Please try again.",
+            )
+        })
+}
+
+#[derive(Deserialize, Serialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct StarterPromptsRequest {
+    /// The agent's instructions as edited, saved or not.
+    #[schema(min_length = 1, max_length = 60000)]
+    system_prompt: String,
+    /// The author's interface language; the prompts are written in it.
+    #[serde(default = "default_language")]
+    #[schema(
+        default = "en",
+        min_length = 2,
+        max_length = 35,
+        pattern = "^[A-Za-z]{2,3}(?:[-_][A-Za-z0-9]{2,8})*$"
+    )]
+    language: String,
+    #[schema(max_length = 200)]
+    agent_name: Option<String>,
+    #[schema(max_length = 1000)]
+    agent_description: Option<String>,
+    /// The capabilities the agent has turned on, named in the author's language.
+    #[serde(default)]
+    #[schema(max_items = 500)]
+    capabilities: Vec<AgentDraftCapabilityCandidate>,
+}
+
+impl StarterPromptsRequest {
+    fn validate(&mut self) -> AppResult<()> {
+        text(&mut self.system_prompt, 1, 60_000)?;
+        language(&mut self.language)?;
+        if let Some(name) = &mut self.agent_name {
+            text(name, 0, 200)?;
+        }
+        if let Some(description) = &mut self.agent_description {
+            text(description, 0, 1000)?;
+        }
+        candidates(&mut self.capabilities)
     }
-    result.capability_ids.retain(|id| {
-        input
-            .capabilities
-            .iter()
-            .any(|candidate| &candidate.id == id)
-    });
-    result.capability_ids.sort();
-    result.capability_ids.dedup();
+}
+
+#[derive(Deserialize, Serialize, ToSchema)]
+pub struct StarterPromptsResult {
+    #[schema(max_items = 3)]
+    starter_prompts: Vec<String>,
+}
+
+#[utoipa::path(operation_id="suggest_starter_prompts", post, path="/spaces/{space_id}/agent-templates/{template_id}/creation-assistant/starter-prompts",
+    params(("space_id"=Uuid,Path),("template_id"=Uuid,Path)), request_body=StarterPromptsRequest,
+    responses((status=200,body=StarterPromptsResult),(status=401,body=crate::error::ErrorBody),(status=403,body=crate::error::ErrorBody),
+        (status=404,body=crate::error::ErrorBody),(status=409,body=crate::error::ErrorBody),(status=422,body=crate::error::ErrorBody),
+        (status=502,body=crate::error::ErrorBody),(status=503,body=crate::error::ErrorBody),(status=504,body=crate::error::ErrorBody)))]
+async fn starter_prompts(
+    State(s): State<AppState>,
+    AdmittedUser(user): AdmittedUser,
+    ApiPath((space_id, template_id)): ApiPath<(Uuid, Uuid)>,
+    headers: HeaderMap,
+    ApiJson(mut input): ApiJson<StarterPromptsRequest>,
+) -> AppResult<Json<StarterPromptsResult>> {
+    input.validate()?;
+    let (space, template) = target(&s, &user.uid, space_id, template_id).await?;
+    let policy = enablement::Policy::load_for_space(&s.pool, &space).await?;
+    let allowed = offered(&template, &policy, &space);
+    input
+        .capabilities
+        .retain(|candidate| allowed.contains(&candidate.id));
+    let bytes = relay(
+        &s,
+        &space,
+        &template,
+        &headers,
+        "creation-assistant/starter-prompts",
+        serde_json::to_value(&input).map_err(anyhow::Error::from)?,
+        "Starter prompts could not be suggested.",
+    )
+    .await?;
+    let unusable = || {
+        AppError::problem(
+            StatusCode::BAD_GATEWAY,
+            "creation_assistant_failed",
+            "The agent runtime returned no usable starter prompt.",
+        )
+    };
+    let mut result: StarterPromptsResult =
+        serde_json::from_slice(&bytes).map_err(|_| unusable())?;
+    crate::agent_instances::tuning::normalize_starter_prompts(&mut result.starter_prompts)
+        .map_err(|_| unusable())?;
+    if result.starter_prompts.is_empty() {
+        return Err(unusable());
+    }
     Ok(Json(result))
 }
 

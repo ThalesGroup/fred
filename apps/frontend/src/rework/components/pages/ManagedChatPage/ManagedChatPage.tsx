@@ -96,6 +96,7 @@ import { useFrontendProperties } from "../../../../hooks/useFrontendProperties";
 import { Tooltip } from "@shared/atoms/Tooltip/Tooltip";
 import { KeyCloakService } from "../../../../security/KeycloakService";
 import styles from "./ManagedChatPage.module.scss";
+import { StarterPromptTiles } from "./StarterPromptTiles/StarterPromptTiles";
 
 const WELCOME_VARIANT_KEYS = [
   "chatbot.startConversationVariantAnalyze",
@@ -605,6 +606,12 @@ function ManagedChatContent({
       });
       return false;
     }
+  };
+
+  // A starter prompt replaces the draft and is never sent.
+  const insertStarterPrompt = (text: string) => {
+    chat.setInput(text);
+    setFocusEndRequestId((n) => n + 1);
   };
 
   const reportVoiceInputError = (message: string) => {
@@ -1159,6 +1166,11 @@ function ManagedChatContent({
                         <div className={styles.initialComposer} data-tour={selectedPromptAnchor}>
                           {composerArea}
                           <div className={styles.aiDisclaimer}>{t("chatbot.aiDisclaimer")}</div>
+                          <StarterPromptTiles
+                            prompts={chat.agentInstance?.starter_prompts}
+                            onPick={insertStarterPrompt}
+                            disabled={chat.executionDisabled}
+                          />
                         </div>
                       </div>
                     ) : (

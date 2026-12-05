@@ -46,6 +46,31 @@ in the conversation (see [Conversations](/help/en/features/chat)).
 
 Reasoning is no longer set on the agent: it follows the chosen model.
 
+## Starter prompts
+
+In the **Prompts** section, below the instructions, you can add up to
+**3 starter prompts**: the questions people are most likely to ask this agent
+first. For example, for a weather agent: "What's the weather like today?".
+
+**Automatic creation** is on by default: when you save the agent, the
+creation assistant writes its 3 starter prompts from its instructions and
+capabilities. A window asks you to wait a few seconds. It rewrites them when
+you change the instructions or the capabilities. Without instructions, no
+starter prompt is created. If creating them fails, a message tells you and the
+previous starter prompts stay in place.
+
+To write your own, turn **Automatic creation** off: while it is on, the
+starter prompts cannot be edited. Click **Add**, next to the
+title, type the prompt (200 characters at most), then click **Save**. Click a
+starter prompt to edit or **Delete** it. **Generate now** suggests 3 starter
+prompts right away, which you can then adjust; if there are some already, you
+are asked to confirm before they are replaced. Like the other settings, they
+are kept only once the agent is saved.
+
+Starter prompts appear under the message box of a new conversation with the
+agent. Clicking one replaces the message box content with its text, so people
+can edit it before sending. They disappear after the first message.
+
 ## Let the creation assistant draft your agent
 
 Writing good instructions (the "system prompt") takes practice. In the agent

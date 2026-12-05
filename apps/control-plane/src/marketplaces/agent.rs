@@ -396,6 +396,20 @@ pub(super) async fn export(
             .and_then(Value::as_str)
             .ok_or_else(|| incompatible("Missing usage statement"))?
             .to_owned(),
+        starter_prompts: record
+            .tuning
+            .0
+            .get("starter_prompts")
+            .cloned()
+            .map(serde_json::from_value)
+            .transpose()
+            .map_err(|_| incompatible("Invalid starter prompts"))?
+            .unwrap_or_default(),
+        starter_prompts_auto: record
+            .tuning
+            .0
+            .get("starter_prompts_auto")
+            .and_then(Value::as_bool),
         tuning_field_values: serde_json::from_value(
             fields
                 .get("values")
@@ -757,6 +771,8 @@ pub(super) async fn prepare_install(
         description: package.description.clone(),
         role: Some(package.role.clone()),
         usage_statement: package.usage_statement.clone(),
+        starter_prompts: Some(package.starter_prompts.clone()),
+        starter_prompts_auto: package.starter_prompts_auto,
         tuning_field_values: Some(
             serde_json::from_value(json!(package.tuning_field_values))
                 .map_err(anyhow::Error::from)?,

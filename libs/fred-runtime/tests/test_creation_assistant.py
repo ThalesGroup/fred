@@ -504,7 +504,7 @@ def test_reasoning_uses_one_admitted_model_for_format_retry(kpi) -> None:
     )
     assert result.name == "Comparateur d'offres"
     assert model.methods == ["json_schema", "function_calling"]
-    assert model.schemas == [creation_assistant._DRAFT_JSON_SCHEMA]
+    assert model.schemas == [creation_assistant._GeneratedDraft.model_json_schema()]
 
 
 @pytest.fixture
@@ -605,7 +605,7 @@ async def test_draft_admits_once_with_workload_identity_and_preserves_policy(
         == f"/api/spaces/{admission.space.id}/agent-templates/{admission.template_id}/creation-assistant/runtime"
     )
     assert "Write the agent in français" in model.seen[0][0].content
-    assert model.schemas == [creation_assistant._DRAFT_JSON_SCHEMA]
+    assert model.schemas == [creation_assistant._GeneratedDraft.model_json_schema()]
     with pytest.raises(AuthorityLostError):
         authorities[0].check()
     (event,) = _usage_events(kpi)

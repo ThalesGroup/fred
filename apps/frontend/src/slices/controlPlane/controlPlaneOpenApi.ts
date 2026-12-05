@@ -1396,6 +1396,13 @@ const injectedRtkApi = api.injectEndpoints({
         },
       }),
     }),
+    suggestStarterPrompts: build.mutation<SuggestStarterPromptsApiResponse, SuggestStarterPromptsApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/spaces/${queryArg.spaceId}/agent-templates/${queryArg.templateId}/creation-assistant/starter-prompts`,
+        method: "POST",
+        body: queryArg.starterPromptsRequest,
+      }),
+    }),
     spaceApplications: build.query<SpaceApplicationsApiResponse, SpaceApplicationsApiArg>({
       query: (queryArg) => ({ url: `/control-plane/v1/spaces/${queryArg.spaceId}/applications` }),
     }),
@@ -3192,6 +3199,12 @@ export type AdmitAgentDraftApiArg = {
   person: string;
   run: string;
   agent: string;
+};
+export type SuggestStarterPromptsApiResponse = /** status 200 undefined */ StarterPromptsResult;
+export type SuggestStarterPromptsApiArg = {
+  spaceId: string;
+  templateId: string;
+  starterPromptsRequest: StarterPromptsRequest;
 };
 export type SpaceApplicationsApiResponse = /** status 200 undefined */ SpaceApplication[];
 export type SpaceApplicationsApiArg = {
@@ -6012,6 +6025,10 @@ export type AgentPackage = {
   recommended_model?: ModelOfferKey | null;
   role: string;
   runtime_id: string;
+  /** Absent in packages exported before starter prompts existed. */
+  starter_prompts?: string[];
+  /** Absent in older packages: on when they carry no starter prompt. */
+  starter_prompts_auto?: boolean | null;
   template_agent_id: string;
   /** Only fields certified exportable by the owning pod, never opaque saved tuning. */
   tuning_field_values: {
@@ -6258,6 +6275,9 @@ export type ManagedAgentInstanceSummary = {
   source_agent_id: string;
   source_runtime_id: string;
   space_id: string;
+  starter_prompts: string[];
+  /** The creation assistant rewrites the starter prompts when the agent is saved. */
+  starter_prompts_auto: boolean;
   /** Operator state only, not runtime availability. */
   status: AgentInstanceStatus;
   template_id: string;
@@ -6321,6 +6341,12 @@ export type CreateAgentInstanceRequest = {
   powerpoint?: FileChange | null;
   recommended_model?: ModelOfferKey | null;
   role?: string | null;
+  /** Up to 3 suggestions shown under a new conversation's composer.
+    Each is trimmed, empty entries are dropped, and each keeps at most 200 characters. */
+  starter_prompts?: string[] | null;
+  /** Starter prompts written by the creation assistant from the agent's
+    instructions. Omitted means on when no starter prompt is given. */
+  starter_prompts_auto?: boolean | null;
   /** Canonical UUID returned by this space's template catalog. */
   template_id: string;
   /** All values must match TuningValue before unknown keys are ignored.
@@ -6361,6 +6387,10 @@ export type UpdateAgentInstanceRequest = {
   powerpoint?: FileChange | null;
   recommended_model?: ModelOfferKey | null;
   role?: string | null;
+  /** Omitted keeps the saved list; [] clears it; same rules as on creation. */
+  starter_prompts?: string[] | null;
+  /** Omitted keeps the saved mode. */
+  starter_prompts_auto?: boolean | null;
   status?: AgentInstanceStatus | null;
   /** Omitted keeps values; null/{} clears them; an object replaces known values. */
   tuning_field_values?:
@@ -6639,6 +6669,19 @@ export type AgentDraftAdmission = {
   subject_id: string;
   template_id: string;
   template_key: string;
+};
+export type StarterPromptsResult = {
+  starter_prompts: string[];
+};
+export type StarterPromptsRequest = {
+  agent_description?: string | null;
+  agent_name?: string | null;
+  /** The capabilities the agent has turned on, named in the author's language. */
+  capabilities?: AgentDraftCapabilityCandidate[];
+  /** The author's interface language; the prompts are written in it. */
+  language?: string;
+  /** The agent's instructions as edited, saved or not. */
+  system_prompt: string;
 };
 export type SpaceApplication = ApplicationMetadata & {
   api_path?: string | null;
@@ -7556,6 +7599,7 @@ export const {
   useLazySpaceAgentTemplatesQuery,
   useDraftAgentMutation,
   useAdmitAgentDraftMutation,
+  useSuggestStarterPromptsMutation,
   useSpaceApplicationsQuery,
   useLazySpaceApplicationsQuery,
   useSpaceCapabilityPoliciesQuery,
