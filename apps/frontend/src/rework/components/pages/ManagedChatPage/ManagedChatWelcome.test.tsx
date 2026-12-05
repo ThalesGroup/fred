@@ -61,19 +61,30 @@ describe("ManagedChatWelcome", () => {
   }
 
   it.each([
-    [4, 59, "Une question à éclaircir cette nuit ?"],
-    [5, 0, "On commence par quoi ce matin ?"],
-    [11, 59, "On commence par quoi ce matin ?"],
-    [12, 0, "Une idée à creuser ce midi ?"],
-    [12, 59, "Une idée à creuser ce midi ?"],
-    [13, 0, "Sur quoi on avance cet après-midi ?"],
-    [17, 59, "Sur quoi on avance cet après-midi ?"],
-    [18, 0, "Qu'est-ce qu'on prépare ce soir ?"],
-    [21, 59, "Qu'est-ce qu'on prépare ce soir ?"],
-    [22, 0, "Une question à éclaircir cette nuit ?"],
-  ])("offers the time-appropriate greeting at local %i:%i", (hour, minute, expected) => {
+    [4, 59, "cette nuit"],
+    [5, 0, "ce matin"],
+    [11, 59, "ce matin"],
+    [12, 0, "ce midi"],
+    [12, 59, "ce midi"],
+    [13, 0, "cet après-midi"],
+    [17, 59, "cet après-midi"],
+    [18, 0, "ce soir"],
+    [21, 59, "ce soir"],
+    [22, 0, "cette nuit"],
+  ])("uses the time-appropriate expression at local %i:%i", (hour, minute, moment) => {
     vi.setSystemTime(new Date(2026, 11, 2, hour, minute));
     vi.spyOn(Math, "random").mockReturnValue(0.99);
+
+    expect(showWelcome()).toBe(`Un point à éclaircir ${moment} ?`);
+  });
+
+  it.each([
+    [0.69, "On lance quoi ce midi ?"],
+    [0.75, "Une idée à creuser ce midi ?"],
+    [0.85, "Et si on préparait quelque chose ce midi ?"],
+  ])("can combine a different prompt with the same lunchtime expression with a draw of %f", (draw, expected) => {
+    vi.setSystemTime(new Date(2026, 11, 2, 12));
+    vi.spyOn(Math, "random").mockReturnValue(draw);
 
     expect(showWelcome()).toBe(expected);
   });
@@ -88,19 +99,19 @@ describe("ManagedChatWelcome", () => {
     ["samedi", 12],
   ])("can name %s in the greeting", (weekday, day) => {
     vi.setSystemTime(new Date(2026, 11, day, 10));
-    vi.spyOn(Math, "random").mockReturnValue(0.5);
+    vi.spyOn(Math, "random").mockReturnValue(0.34);
 
-    expect(showWelcome()).toBe(`On avance sur quoi ce ${weekday} ?`);
+    expect(showWelcome()).toBe(`On lance quoi ce ${weekday} ?`);
   });
 
   it.each([
     [6, "Une idée à creuser ce week-end ?"],
-    [7, "Qu'est-ce qu'on lance cette semaine ?"],
-    [11, "On fait le point ce vendredi ?"],
+    [7, "On lance quoi en ce début de semaine ?"],
+    [11, "On fait le point en cette fin de semaine ?"],
     [12, "Une idée à creuser ce week-end ?"],
   ])("can offer the special greeting on December %i", (day, expected) => {
     vi.setSystemTime(new Date(2026, 11, day, 10));
-    vi.spyOn(Math, "random").mockReturnValue(0.7);
+    vi.spyOn(Math, "random").mockReturnValue(0.65);
 
     expect(showWelcome()).toBe(expected);
   });
@@ -108,53 +119,90 @@ describe("ManagedChatWelcome", () => {
   it("uses the interface language for the weekday and the rest of the sentence", async () => {
     await i18n.changeLanguage("en");
     vi.setSystemTime(new Date(2026, 11, 2, 10));
-    vi.spyOn(Math, "random").mockReturnValue(0.5);
+    vi.spyOn(Math, "random").mockReturnValue(0.34);
 
-    expect(showWelcome()).toBe("What are we tackling this Wednesday?");
+    expect(showWelcome()).toBe("Where shall we start this Wednesday?");
   });
 
   it("uses the given name in a contextual greeting when it is available", () => {
     firstName = "Simon";
     vi.setSystemTime(new Date(2026, 11, 2, 9));
-    vi.spyOn(Math, "random").mockReturnValue(0.99);
+    vi.spyOn(Math, "random").mockReturnValue(0.69);
 
-    expect(showWelcome()).toBe("On commence par quoi ce matin, Simon ?");
+    expect(showWelcome()).toBe("On lance quoi ce matin, Simon ?");
+  });
+
+  it("uses the English order and punctuation for a time expression and given name", async () => {
+    await i18n.changeLanguage("en");
+    firstName = "Simon";
+    vi.setSystemTime(new Date(2026, 11, 2, 12));
+    vi.spyOn(Math, "random").mockReturnValue(0.69);
+
+    expect(showWelcome()).toBe("Where shall we start over lunch, Simon?");
+  });
+
+  it.each([
+    [null, "On s'attaque à quoi ?"],
+    ["Simon", "On s'attaque à quoi, Simon ?"],
+  ])("composes the general greeting for a profile with given name %s", (name, expected) => {
+    firstName = name;
+    vi.setSystemTime(new Date(2026, 11, 2, 9));
+    vi.spyOn(Math, "random").mockReturnValue(0.2);
+
+    expect(showWelcome()).toBe(expected);
   });
 
   it("shows a different greeting on reload even when the draw and time are the same", () => {
     vi.setSystemTime(new Date(2026, 11, 2, 9));
     vi.spyOn(Math, "random").mockReturnValue(0.99);
 
-    expect(showWelcome()).toBe("On commence par quoi ce matin ?");
-    expect(reloadWelcome()).toBe("On avance sur quoi ce mercredi ?");
+    expect(showWelcome()).toBe("Un point à éclaircir ce matin ?");
+    expect(reloadWelcome()).toBe("Et si on préparait quelque chose ce matin ?");
   });
 
   it("uses the legacy name fallback in theme copy and skips duplicate themed greetings on reload", () => {
-    const draft = "chatbot.startConversationVariantDraft";
-    const explore = "chatbot.startConversationVariantExplore";
-    const defaultDraft = i18n.getResource("fr", "translation", draft);
-    const defaultExplore = i18n.getResource("fr", "translation", explore);
-    i18n.addResource("fr", "translation", draft, "{{username}} ! Une idée à explorer ?");
-    i18n.addResource("fr", "translation", explore, "{{username}} ! Une idée à  explorer ?");
+    const analyze = "chatbot.startConversationVariantAnalyze";
+    const search = "chatbot.startConversationVariantSearch";
+    const defaultAnalyze = i18n.getResource("fr", "translation", analyze);
+    const defaultSearch = i18n.getResource("fr", "translation", search);
+    i18n.addResource("fr", "translation", analyze, "{{username}} ! Une idée à explorer ?");
+    i18n.addResource("fr", "translation", search, "{{username}} ! Une idée à  explorer ?");
     try {
       vi.setSystemTime(new Date(2026, 11, 2, 9));
-      vi.spyOn(Math, "random").mockReturnValue(0);
+      vi.spyOn(Math, "random").mockReturnValue(0.2);
 
       expect(showWelcome()).toBe("Bonjour ! Une idée à explorer ?");
-      expect(reloadWelcome()).toBe("On avance sur quoi ce mercredi ?");
+      expect(reloadWelcome()).toBe("On lance quoi ce mercredi ?");
+    } finally {
+      i18n.addResource("fr", "translation", analyze, defaultAnalyze);
+      i18n.addResource("fr", "translation", search, defaultSearch);
+    }
+  });
+
+  it("avoids a repeated greeting after the local weekday changes", () => {
+    const draft = "chatbot.startConversationVariantDraft";
+    const defaultDraft = i18n.getResource("fr", "translation", draft);
+    i18n.addResource("fr", "translation", draft, "On lance quoi ce lundi ?");
+    try {
+      vi.setSystemTime(new Date(2026, 11, 7, 23, 59));
+      const draw = vi.spyOn(Math, "random").mockReturnValue(0.34);
+      expect(showWelcome()).toBe("On lance quoi ce lundi ?");
+
+      vi.setSystemTime(new Date(2026, 11, 8, 0));
+      draw.mockReturnValue(0);
+      expect(reloadWelcome()).toBe("Qu'est-ce qu'on explore ?");
     } finally {
       i18n.addResource("fr", "translation", draft, defaultDraft);
-      i18n.addResource("fr", "translation", explore, defaultExplore);
     }
   });
 
   it("keeps the greeting until reload and then reads the new local time", () => {
     vi.setSystemTime(new Date(2026, 11, 2, 11, 59));
     vi.spyOn(Math, "random").mockReturnValue(0.99);
-    expect(showWelcome()).toBe("On commence par quoi ce matin ?");
+    expect(showWelcome()).toBe("Un point à éclaircir ce matin ?");
 
     vi.setSystemTime(new Date(2026, 11, 2, 12));
-    expect(showWelcome()).toBe("On commence par quoi ce matin ?");
-    expect(reloadWelcome()).toBe("Une idée à creuser ce midi ?");
+    expect(showWelcome()).toBe("Un point à éclaircir ce matin ?");
+    expect(reloadWelcome()).toBe("Et si on préparait quelque chose ce midi ?");
   });
 });

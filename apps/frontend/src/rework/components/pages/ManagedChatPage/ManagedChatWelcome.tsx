@@ -24,11 +24,17 @@ import styles from "./ManagedChatPage.module.scss";
 
 const LAST_WELCOME_VARIANT = "chat.welcome.lastVariant";
 
-const WEEKLY_VARIANTS: Partial<Record<number, string>> = {
-  0: "chatbot.startConversationVariantWeekend",
-  1: "chatbot.startConversationVariantMonday",
-  5: "chatbot.startConversationVariantFriday",
-  6: "chatbot.startConversationVariantWeekend",
+interface WelcomeVariant {
+  prompt: string;
+  moment?: string;
+}
+
+const CONTEXTUAL_PROMPTS = ["start", "explore", "prepare", "clarify"];
+const WEEKLY_VARIANTS: Partial<Record<number, WelcomeVariant>> = {
+  0: { prompt: "explore", moment: "weekend" },
+  1: { prompt: "start", moment: "weekStart" },
+  5: { prompt: "review", moment: "weekEnd" },
+  6: { prompt: "explore", moment: "weekend" },
 };
 
 interface WelcomeContext {
@@ -37,50 +43,74 @@ interface WelcomeContext {
   firstName?: string;
 }
 
-function welcomeText(t: TFunction, key: string, { date, timeZone, firstName }: WelcomeContext): string {
-  return t(key, {
+function welcomeText(
+  t: TFunction,
+  { prompt, moment }: WelcomeVariant,
+  { date, timeZone, firstName }: WelcomeContext,
+): string {
+  const address = firstName ? t("chatbot.welcome.address", { username: firstName }) : "";
+  if (!moment) {
+    // Existing theme translations can interpolate the name in any of the original lines.
+    return t(prompt, { address, username: firstName || t("chatbot.welcomeFallback") });
+  }
+
+  const localizedMoment = t(`chatbot.welcome.moments.${moment}`, {
     date,
     // Per-field options keep the formatter cache independent of the timestamp.
     formatParams: { date: { timeZone } },
-    context: firstName ? "named" : undefined,
-    // Existing theme translations can interpolate the name in any of the original lines.
-    username: firstName || t("chatbot.welcomeFallback"),
+  });
+  return t("chatbot.welcome.question", {
+    prompt: t(`chatbot.welcome.prompts.${prompt}`),
+    moment: localizedMoment,
+    address: prompt === "start" ? address : "",
   });
 }
 
-function periodVariant(hour: number): string {
-  if (hour < 5 || hour >= 22) return "chatbot.startConversationVariantNight";
-  if (hour < 12) return "chatbot.startConversationVariantMorning";
-  if (hour < 13) return "chatbot.startConversationVariantLunch";
-  if (hour < 18) return "chatbot.startConversationVariantAfternoon";
-  return "chatbot.startConversationVariantEvening";
+function momentForHour(hour: number): string {
+  if (hour < 5 || hour >= 22) return "night";
+  if (hour < 12) return "morning";
+  if (hour < 13) return "lunch";
+  if (hour < 18) return "afternoon";
+  return "evening";
 }
 
-function pickWelcomeVariant(t: TFunction, context: WelcomeContext): string {
-  const { date, firstName } = context;
-  const candidates = [
-    "chatbot.startConversationVariantDraft",
-    "chatbot.startConversationVariantExplore",
-    "chatbot.startConversationVariantWeekday",
-  ];
-  if (firstName) {
-    candidates.push("chatbot.startConversationVariantAnalyze", "chatbot.startConversationVariantSearch");
+// Fingerprint visible copy across reloads without keeping the text in tab storage.
+function textFingerprint(text: string): string {
+  const normalized = text.replace(/\s+/g, " ").trim();
+  let hash = 0xcbf29ce484222325n;
+  for (let index = 0; index < normalized.length; index += 1) {
+    hash = BigInt.asUintN(64, (hash ^ BigInt(normalized.charCodeAt(index))) * 0x100000001b3n);
   }
+  return hash.toString(36);
+}
+
+function pickWelcomeVariant(t: TFunction, context: WelcomeContext): WelcomeVariant {
+  const { date } = context;
+  const candidates: WelcomeVariant[] = [
+    { prompt: "chatbot.startConversationVariantDraft" },
+    { prompt: "chatbot.startConversationVariantExplore" },
+    { prompt: "chatbot.startConversationVariantAnalyze" },
+    { prompt: "chatbot.startConversationVariantSearch" },
+    ...CONTEXTUAL_PROMPTS.map((prompt) => ({ prompt, moment: "weekday" })),
+  ];
   const weeklyVariant = WEEKLY_VARIANTS[date.getDay()];
   if (weeklyVariant) candidates.push(weeklyVariant);
-  candidates.push(periodVariant(date.getHours()));
+  const moment = momentForHour(date.getHours());
+  candidates.push(...CONTEXTUAL_PROMPTS.map((prompt) => ({ prompt, moment })));
 
-  let previous: string | null = null;
+  let previousPrompt: string | undefined;
+  let previousFingerprint: string | undefined;
   try {
-    previous = sessionStorage.getItem(LAST_WELCOME_VARIANT);
+    [previousPrompt, previousFingerprint] = sessionStorage.getItem(LAST_WELCOME_VARIANT)?.split("|") ?? [];
   } catch {
     // The browser can block tab storage.
   }
-  const eligible = candidates.filter((key) => key !== previous);
-  const comparableText = (key: string) => welcomeText(t, key, context).replace(/\s+/g, " ").trim();
-  const previousText = previous ? comparableText(previous) : null;
-  const distinct = eligible.filter((key) => previousText === null || comparableText(key) !== previousText);
-  const choices = distinct.length ? distinct : eligible;
+  const distinct = previousFingerprint
+    ? candidates.filter((variant) => textFingerprint(welcomeText(t, variant, context)) !== previousFingerprint)
+    : candidates;
+  const eligible = distinct.length ? distinct : candidates;
+  const newPrompts = eligible.filter((variant) => variant.prompt !== previousPrompt);
+  const choices = newPrompts.length ? newPrompts : eligible;
   return choices[Math.floor(Math.random() * choices.length)];
 }
 
@@ -97,14 +127,15 @@ export function ManagedChatWelcome({ agent }: { agent?: ManagedAgentInstanceSumm
     };
     return { context, variant: pickWelcomeVariant(t, context) };
   });
+  const text = welcomeText(t, variant, context);
 
   useEffect(() => {
     try {
-      sessionStorage.setItem(LAST_WELCOME_VARIANT, variant);
+      sessionStorage.setItem(LAST_WELCOME_VARIANT, `${variant.prompt}|${textFingerprint(text)}`);
     } catch {
       // Remembering the variant is optional when storage is unavailable.
     }
-  }, [variant]);
+  }, [variant.prompt, text]);
 
   return (
     <div className={styles.welcomeBlock}>
@@ -133,7 +164,7 @@ export function ManagedChatWelcome({ agent }: { agent?: ManagedAgentInstanceSumm
           )}
         </div>
       )}
-      <p className={styles.welcomeTitle}>{welcomeText(t, variant, context)}</p>
+      <p className={styles.welcomeTitle}>{text}</p>
     </div>
   );
 }
