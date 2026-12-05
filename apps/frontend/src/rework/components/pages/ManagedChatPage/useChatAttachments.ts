@@ -122,15 +122,21 @@ export function useChatAttachments({
     currentData: listedDocuments,
     isFetching,
     refetch,
-    error: listError,
+    error: queryError,
   } = useListAttachmentsQuery(
     { spaceId, sessionId: sessionId ?? "" },
     { skip: !enabled || !spaceId || !sessionId, refetchOnMountOrArgChange: true },
   );
+  // A new conversation is listed before its first message creates it: a missing
+  // conversation has no attachment yet, it is not a failure to verify them.
+  const notCreatedYet = (queryError as { status?: unknown } | undefined)?.status === 404;
+  const listError = notCreatedYet ? undefined : queryError;
   const documents = useMemo(
     () =>
-      listedDocuments?.filter((d) => acceptedDeletions.scope !== scope || !acceptedDeletions.ids.has(d.document_id)),
-    [acceptedDeletions, listedDocuments, scope],
+      (notCreatedYet ? [] : listedDocuments)?.filter(
+        (d) => acceptedDeletions.scope !== scope || !acceptedDeletions.ids.has(d.document_id),
+      ),
+    [acceptedDeletions, listedDocuments, notCreatedYet, scope],
   );
   // Replay capability copies from accepted originals after an uncertain upload or reload.
   // The capability's hash deduplication makes this harmless when the first copy succeeded.
