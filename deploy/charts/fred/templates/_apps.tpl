@@ -51,3 +51,49 @@ Returns the resolved application as YAML; callers pipe it through `fromYaml`.
 {{- $_ := unset $scheduler "temporal" -}}
 {{- $config | toYaml -}}
 {{- end -}}
+
+{{/* Include chart-managed ConfigMaps and Secrets this pod consumes, including shared resources. */}}
+{{- define "fred.deploymentConfigurationChecksum" -}}
+{{- $names := list -}}
+{{- range concat (.app.volumes | default list) (.app.extraVolumes | default list) -}}
+  {{- with .configMap -}}
+    {{- $names = append $names (printf "ConfigMap/%s" .name) -}}
+  {{- end -}}
+  {{- with .secret -}}
+    {{- $names = append $names (printf "Secret/%s" .secretName) -}}
+  {{- end -}}
+  {{- range (.projected | default dict).sources -}}
+    {{- with .configMap -}}
+      {{- $names = append $names (printf "ConfigMap/%s" .name) -}}
+    {{- end -}}
+    {{- with .secret -}}
+      {{- $names = append $names (printf "Secret/%s" .name) -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+{{- range concat (.app.env | default list) (.app.extraEnvVars | default list) -}}
+  {{- with (.valueFrom | default dict).configMapKeyRef -}}
+    {{- $names = append $names (printf "ConfigMap/%s" .name) -}}
+  {{- end -}}
+  {{- with (.valueFrom | default dict).secretKeyRef -}}
+    {{- $names = append $names (printf "Secret/%s" .name) -}}
+  {{- end -}}
+{{- end -}}
+{{- range .app.envFrom -}}
+  {{- with .configMapRef -}}
+    {{- $names = append $names (printf "ConfigMap/%s" .name) -}}
+  {{- end -}}
+  {{- with .secretRef -}}
+    {{- $names = append $names (printf "Secret/%s" .name) -}}
+  {{- end -}}
+{{- end -}}
+{{- $checksums := list -}}
+{{- range $names | uniq | sortAlpha -}}
+  {{- with get $.configurationChecksums . -}}
+    {{- $checksums = append $checksums . -}}
+  {{- end -}}
+{{- end -}}
+{{- if $checksums -}}
+  {{- $checksums | join "," | sha256sum -}}
+{{- end -}}
+{{- end -}}
