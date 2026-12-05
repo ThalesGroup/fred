@@ -921,14 +921,18 @@
         "on_request": "On request",
         "hint": {
           "autonomous": "Your agent asks it on its own when the request needs it.",
-          "on_request": "Asked only when the user mentions it with @ in the chat."
+          "on_request": "Can be asked only when the user mentions it with @ in the chat."
         }
       },
       "unavailableAgent": "Agent no longer available",
+      "unavailableHint": "These agents can no longer be asked. Uncheck them to remove them.",
+      "limitReached": "{{max}} agents maximum: uncheck one to choose another.",
       "summary": {
         "none": "No agent chosen",
         "count_one": "{{count}} agent it can ask",
-        "count_other": "{{count}} agents it can ask"
+        "count_other": "{{count}} agents it can ask",
+        "unavailable_one": "{{count}} agent no longer available",
+        "unavailable_other": "{{count}} agents no longer available"
       },
       "choose": "Choose agents",
       "edit": "Edit",

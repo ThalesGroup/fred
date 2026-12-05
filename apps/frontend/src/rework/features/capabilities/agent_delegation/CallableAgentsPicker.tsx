@@ -43,7 +43,12 @@ interface Row {
   id: string;
   name: string;
   profile?: AgentProfile;
+  /** Tells apart stale picks, whose stored config holds nothing but the id. */
+  idHint?: string;
 }
+
+/** A short piece of the id, enough to tell two unavailable agents apart. */
+const shortId = (id: string) => id.slice(0, 6);
 
 /** Says which level of the space tree the agents come from: organization, team or project. */
 function groupTitle(t: TFunction, group: CallableAgentGroup): string {
@@ -65,7 +70,7 @@ export function CallableAgentsPicker({ groups, stale, selected, onChange, disabl
   const { agentIconName } = useFrontendProperties();
   const selectedIds = new Set(selected.map((agent) => agent.agent_instance_id));
   const full = selected.length >= MAX_CALLABLE_AGENTS;
-  const sections: { key: string; title: string; rows: Row[] }[] = groups.map((group) => ({
+  const sections: { key: string; title: string; hint?: string; rows: Row[] }[] = groups.map((group) => ({
     key: group.spaceId,
     title: groupTitle(t, group),
     rows: group.agents.map((profile) => ({ id: profile.agent_instance_id, name: profile.display_name, profile })),
@@ -74,13 +79,15 @@ export function CallableAgentsPicker({ groups, stale, selected, onChange, disabl
     sections.push({
       key: "stale",
       title: t("capability.agent_delegation.groups.unavailable"),
+      hint: t("capability.agent_delegation.unavailableHint"),
       rows: stale.map((agent) => ({
         id: agent.agent_instance_id,
         name: t("capability.agent_delegation.unavailableAgent"),
+        idHint: shortId(agent.agent_instance_id),
       })),
     });
   }
-  const renderRow = ({ id, name, profile }: Row) => {
+  const renderRow = ({ id, name, profile, idHint }: Row) => {
     const checked = selectedIds.has(id);
     const mode = selected.find((agent) => agent.agent_instance_id === id)?.invocation_mode;
     const connectors = connectorNames(profile);
@@ -102,6 +109,7 @@ export function CallableAgentsPicker({ groups, stale, selected, onChange, disabl
         </span>
         <label htmlFor={inputId} className={styles.name}>
           {name}
+          {idHint && <span className={styles.idHint}> · {idHint}</span>}
         </label>
         {/* Always laid out, hidden until picked: the row keeps its height when checked. */}
         <span className={styles.mode} data-hidden={!mode}>
@@ -133,12 +141,19 @@ export function CallableAgentsPicker({ groups, stale, selected, onChange, disabl
 
   return (
     <div className={styles.picker}>
+      {/* Unchecked boxes are disabled at the limit: say why, only then. */}
+      {full && (
+        <span className={styles.hint} role="status">
+          {t("capability.agent_delegation.limitReached", { max: MAX_CALLABLE_AGENTS })}
+        </span>
+      )}
       {/* Always headed, even alone: the user sees which level each agent belongs to. */}
       {sections.map((section) => (
         <section key={section.key} className={styles.group} aria-labelledby={`${idPrefix}-${section.key}`}>
           <span id={`${idPrefix}-${section.key}`} className={styles.groupTitle}>
             {section.title}
           </span>
+          {section.hint && <span className={styles.hint}>{section.hint}</span>}
           <div className={styles.list}>{section.rows.map(renderRow)}</div>
         </section>
       ))}

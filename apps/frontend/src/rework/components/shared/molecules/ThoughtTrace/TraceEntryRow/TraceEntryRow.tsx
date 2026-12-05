@@ -13,7 +13,7 @@
 // limitations under the License.
 
 import { Tooltip } from "@shared/atoms/Tooltip/Tooltip";
-import IconButton from "@shared/atoms/IconButton/IconButton";
+import Icon from "@shared/atoms/Icon/Icon";
 import { useTranslation } from "react-i18next";
 import type { TraceEntry, TraceStatus } from "../../../../../utils/traceUtils";
 import { delegationStatusKey } from "../../../../../utils/agentDelegation";
@@ -97,6 +97,13 @@ export function TraceEntryRow({ entry, index = null, pendingToolCallIds, hitlAns
   const delegation = delegationOf(entry);
   const delegationStatus = delegation ? delegationStatusKey(delegation.status) : null;
   const childSessionId = delegation?.childSessionId ?? null;
+  // A delegate call that ran opens what the other agent did, which holds the brief
+  // and the answer; the row's one action, so no button sits inside a button.
+  const openExchange =
+    childSessionId && openDelegation
+      ? () => openDelegation({ childSessionId, agentName: delegation?.agentName ?? null })
+      : null;
+  const open = openExchange ?? (() => openTrace(entry));
   const failure = entry.kind === "combo" && !isCancelled && !delegation ? toolFailureDetail(entry) : null;
   const failureText = isCrashLine
     ? (executionFailureText(entry) ?? t("rework.chatTrace.failure.unexpected"))
@@ -115,12 +122,12 @@ export function TraceEntryRow({ entry, index = null, pendingToolCallIds, hitlAns
       className={`${styles.row} ${hitlAnswerSummary || failureText ? styles.hasAnswer : ""}`}
       role="button"
       tabIndex={0}
-      aria-label={`${index !== null ? `${index}. ` : ""}${label}${primary ? `: ${primary}` : ""}${delegationStatus ? `: ${t(delegationStatus)}` : ""}${failureText ? `: ${failureText}` : ""}${hitlAnswerSummary ? `. ${hitlAnswerSummary.question}: ${hitlAnswerSummary.skipped ? t("rework.hitlPrompt.skipped") : (hitlAnswerSummary.answer ?? "")}` : ""}`}
-      onClick={() => openTrace(entry)}
+      aria-label={`${index !== null ? `${index}. ` : ""}${label}${primary ? `: ${primary}` : ""}${delegationStatus ? `: ${t(delegationStatus)}` : ""}${failureText ? `: ${failureText}` : ""}${hitlAnswerSummary ? `. ${hitlAnswerSummary.question}: ${hitlAnswerSummary.skipped ? t("rework.hitlPrompt.skipped") : (hitlAnswerSummary.answer ?? "")}` : ""}${openExchange ? `. ${t("rework.chatTrace.delegation.open")}` : ""}`}
+      onClick={open}
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
-          openTrace(entry);
+          open();
         }
       }}
     >
@@ -138,21 +145,11 @@ export function TraceEntryRow({ entry, index = null, pendingToolCallIds, hitlAns
 
       <span className={`${styles.label} ${isCrashLine ? styles.errorText : ""}`}>{label}</span>
 
-      {/* Next to "Asked <agent>": the row itself opens the step's details; this
-          opens what the other agent did, so it stops the click from reaching the row. */}
-      {childSessionId && openDelegation && (
-        <IconButton
-          variant="icon"
-          size="2xs"
-          color="primary"
-          icon={{ category: "outlined", type: "forum" }}
-          title={t("rework.chatTrace.delegation.open")}
-          onClick={(event) => {
-            event.stopPropagation();
-            openDelegation({ childSessionId, agentName: delegation?.agentName ?? null });
-          }}
-          onKeyDown={(event) => event.stopPropagation()}
-        />
+      {/* Next to "Asked <agent>": this row opens the other agent's exchange, not the step details. */}
+      {openExchange && (
+        <span className={styles.exchangeIcon}>
+          <Icon category="outlined" type="forum" />
+        </span>
       )}
 
       {discriminatorText && <span className={styles.discriminator}>{discriminatorText}</span>}

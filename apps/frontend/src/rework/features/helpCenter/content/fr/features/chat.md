@@ -85,12 +85,33 @@ champ de saisie, même s'il contient déjà du texte : voir
 ## Mentionner un agent
 
 Quand l'agent peut solliciter d'autres agents (de l'espace ou, dans un projet,
-de son équipe), tapez `@` dans le
-champ de saisie pour les lister, puis choisissez-en un : son nom apparaît en
-badge dans votre message, et l'agent le sollicite avant de répondre. Supprimez
-le badge pour annuler la mention. Un agent réglé **Sur demande** n'est
-sollicité que si vous le mentionnez. Voir
+de son équipe), tapez `@` dans le champ de saisie pour les lister, puis
+choisissez-en un : son nom apparaît en badge dans votre message. La mention
+indique à l'agent que vous voulez l'aide de cet agent ; c'est lui qui décide de
+le solliciter. Supprimez le badge pour annuler la mention. Un agent réglé
+**Sur demande** ne peut être sollicité que si vous le mentionnez. Voir
 [Les capacités](/help/fr/features/capabilities#solliciter-d-autres-agents).
+
+## Relire l'échange avec un autre agent
+
+Quand l'agent en a sollicité un autre, la trace d'exécution montre une étape
+**A sollicité** suivie de son nom. Cliquez-la : l'échange s'ouvre dans un
+panneau à droite, avec la demande reçue par l'autre agent et sa réponse. Vous
+pouvez le relire, pas y répondre ; fermez le panneau pour revenir à la
+conversation.
+
+L'étape dit aussi comment l'appel s'est terminé :
+
+- sans autre indication : l'autre agent a répondu ;
+- **A besoin de plus d'informations** : il lui manque des éléments ; l'agent
+  les cherche ou vous les demande ;
+- **N'a pas pu répondre** : l'appel a échoué, par exemple quand l'agent a déjà
+  sollicité d'autres agents autant de fois que permis pour cette réponse ;
+- **N'a pas répondu à temps** : l'autre agent a mis trop longtemps ;
+- **Indisponible pour le moment** : l'autre agent n'a pas pu démarrer.
+
+Dans les trois derniers cas, l'agent continue sans cette aide et vous le
+signale.
 
 ## Reprendre un message envoyé
 

@@ -76,18 +76,23 @@ function render(traceEntry: TraceEntry, openDelegation = vi.fn(), openTrace = vi
 }
 
 describe("TraceEntryRow for a delegate call", () => {
-  it("names the agent and opens its conversation without opening the step details", () => {
+  it("names the agent and opens its conversation from the row, with no nested button", () => {
     const { openDelegation, openTrace } = render(
       entry({ status: "done", agent_name: "Legal", child_session_id: "child-1" }),
     );
     expect(container!.textContent).toContain("rework.chatTrace.delegation.asked(Legal)");
-    const open = container!.querySelector<HTMLButtonElement>('button[aria-label="rework.chatTrace.delegation.open"]');
-    expect(open).not.toBeNull();
-    act(() => open!.click());
+    const row = container!.querySelector<HTMLElement>('[role="button"]')!;
+    expect(row.querySelector("button")).toBeNull();
+    expect(row.getAttribute("aria-label")).toContain("rework.chatTrace.delegation.open");
+    // The exchange icon sits right after the "Asked <agent>" label.
+    expect(row.querySelector('[data-icon="forum"]')?.parentElement?.previousElementSibling?.textContent).toBe(
+      "rework.chatTrace.delegation.asked(Legal)",
+    );
+    act(() => row.click());
+    act(() => row.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+    expect(openDelegation).toHaveBeenCalledTimes(2);
     expect(openDelegation).toHaveBeenCalledWith({ childSessionId: "child-1", agentName: "Legal" });
     expect(openTrace).not.toHaveBeenCalled();
-    // The open action sits right after the "Asked <agent>" label.
-    expect(open!.previousElementSibling?.textContent).toBe("rework.chatTrace.delegation.asked(Legal)");
   });
 
   it("says why the agent did not answer instead of a tool failure", () => {
@@ -103,9 +108,16 @@ describe("TraceEntryRow for a delegate call", () => {
     expect(container!.textContent).not.toContain("Raw failure");
   });
 
-  it("offers no open action without a child conversation", () => {
-    render(entry({ status: "busy", agent_name: "Legal", child_session_id: null }));
+  it("opens the step details without a child conversation", () => {
+    const { openDelegation, openTrace } = render(
+      entry({ status: "busy", agent_name: "Legal", child_session_id: null }),
+    );
     expect(container!.textContent).toContain("rework.chatTrace.delegation.status.busy");
-    expect(container!.querySelector('button[aria-label="rework.chatTrace.delegation.open"]')).toBeNull();
+    expect(container!.querySelector('[data-icon="forum"]')).toBeNull();
+    const row = container!.querySelector<HTMLElement>('[role="button"]')!;
+    expect(row.getAttribute("aria-label")).not.toContain("rework.chatTrace.delegation.open");
+    act(() => row.click());
+    expect(openTrace).toHaveBeenCalledOnce();
+    expect(openDelegation).not.toHaveBeenCalled();
   });
 });

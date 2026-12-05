@@ -921,14 +921,18 @@
         "on_request": "Sur demande",
         "hint": {
           "autonomous": "Votre agent le sollicite de lui-même quand la demande le justifie.",
-          "on_request": "Sollicité seulement quand l'utilisateur le mentionne avec @ dans le chat."
+          "on_request": "Sollicitable seulement quand l'utilisateur le mentionne avec @ dans le chat."
         }
       },
       "unavailableAgent": "Agent plus disponible",
+      "unavailableHint": "Ces agents ne peuvent plus être sollicités. Décochez-les pour les retirer.",
+      "limitReached": "{{max}} agents maximum : décochez-en un pour en choisir un autre.",
       "summary": {
         "none": "Aucun agent choisi",
         "count_one": "{{count}} agent sollicitable",
-        "count_other": "{{count}} agents sollicitables"
+        "count_other": "{{count}} agents sollicitables",
+        "unavailable_one": "{{count}} agent plus disponible",
+        "unavailable_other": "{{count}} agents plus disponibles"
       },
       "choose": "Choisir les agents",
       "edit": "Modifier",

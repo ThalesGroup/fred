@@ -2,7 +2,7 @@
 // Copyright Thales 2026
 // SPDX-License-Identifier: Apache-2.0
 
-import { act } from "react";
+import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import { InlineDrawer } from "./InlineDrawer";
@@ -76,6 +76,61 @@ it("keeps a rail launcher available when its content is collapsed", () => {
 
   render(true);
   expect(parent.textContent).toContain("Folder tree");
+  act(() => root.unmount());
+  parent.remove();
+});
+
+function PanelHost() {
+  const [open, setOpen] = useState(false);
+  return (
+    <div>
+      <button type="button" id="trigger" onClick={() => setOpen((value) => !value)}>
+        See the exchange
+      </button>
+      <InlineDrawer open={open} onClose={() => setOpen(false)} title="Exchange" closeLabel="Close" layout="push">
+        <button type="button">In the panel</button>
+      </InlineDrawer>
+    </div>
+  );
+}
+
+it("moves focus into a push panel on open and gives it back to its trigger on close", () => {
+  const parent = document.createElement("div");
+  document.body.appendChild(parent);
+  const root = createRoot(parent);
+  act(() => root.render(<PanelHost />));
+  const trigger = parent.querySelector<HTMLButtonElement>("#trigger")!;
+  // Browsers ignore focus() on a body without tabindex; happy-dom moves focus to it, which
+  // undoes the focus React restores after the close commit.
+  const bodyFocus = vi.spyOn(document.body, "focus").mockImplementation(() => {});
+  const focus = vi.spyOn(HTMLElement.prototype, "focus");
+
+  // Opened by a click: focus lands on the panel's first control, its close button, without a ring.
+  act(() => {
+    trigger.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    trigger.focus();
+    trigger.click();
+  });
+  const close = parent.querySelector<HTMLButtonElement>('button[aria-label="Close"]')!;
+  expect(document.activeElement).toBe(close);
+  expect(focus.mock.lastCall?.[0]).toMatchObject({ focusVisible: false });
+  act(() => close.click());
+  expect(document.activeElement).toBe(trigger);
+
+  // Opened from the keyboard: focus goes in and comes back with its ring.
+  act(() => {
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+    trigger.click();
+  });
+  expect(document.activeElement).toBe(close);
+  act(() => {
+    close.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  });
+  expect(document.activeElement).toBe(trigger);
+  expect(focus.mock.lastCall?.[0]).toMatchObject({ focusVisible: true });
+
+  focus.mockRestore();
+  bodyFocus.mockRestore();
   act(() => root.unmount());
   parent.remove();
 });

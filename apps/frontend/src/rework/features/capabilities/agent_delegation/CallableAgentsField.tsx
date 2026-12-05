@@ -52,12 +52,26 @@ export function CallableAgentsField({
   const groups = useMemo(() => groupBySpace(candidates, teamId), [candidates, teamId]);
   const selected = readCallableAgents(configValues[FIELD_KEY]);
   const editing = draft ?? selected;
+  // Which picks are no longer callable is known only once the list answered.
+  const listed = currentData !== undefined;
+  const isCallable = (agent: CallableAgent) => candidates.some((c) => c.agent_instance_id === agent.agent_instance_id);
   // A stored pick that is no longer callable stays listed, so it can be removed.
-  const stale = editing.filter((agent) => !candidates.some((c) => c.agent_instance_id === agent.agent_instance_id));
+  const stale = listed ? editing.filter((agent) => !isCallable(agent)) : [];
+  const unavailableCount = listed ? selected.filter((agent) => !isCallable(agent)).length : 0;
+  const availableCount = selected.length - unavailableCount;
   const names = selected
     .map((agent) => candidates.find((c) => c.agent_instance_id === agent.agent_instance_id)?.display_name)
     .filter(Boolean)
     .join(", ");
+  const summary =
+    selected.length === 0
+      ? t(`${KEY}.summary.none`)
+      : [
+          availableCount > 0 && t(`${KEY}.summary.count`, { count: availableCount }),
+          unavailableCount > 0 && t(`${KEY}.summary.unavailable`, { count: unavailableCount }),
+        ]
+          .filter(Boolean)
+          .join(" · ");
   const title = t(`${KEY}.fields.callable_agents.title`);
 
   const apply = () => {
@@ -70,9 +84,7 @@ export function CallableAgentsField({
       <span className={styles.label}>{title}</span>
       <div className={styles.summary}>
         <div className={styles.summaryText}>
-          <span className={styles.count}>
-            {selected.length === 0 ? t(`${KEY}.summary.none`) : t(`${KEY}.summary.count`, { count: selected.length })}
-          </span>
+          <span className={styles.count}>{summary}</span>
           {names && <span className={styles.names}>{names}</span>}
         </div>
         <Button
@@ -96,19 +108,27 @@ export function CallableAgentsField({
         maxWidth={560}
         dividers
       >
-        {groups.length === 0 && stale.length === 0 ? (
-          <span className={styles.hint}>
-            {isFetching ? t(`${KEY}.loading`) : isError ? t(`${KEY}.loadFailed`) : t(`${KEY}.noCandidates`)}
-          </span>
-        ) : (
-          <CallableAgentsPicker
-            groups={groups}
-            stale={stale}
-            selected={editing}
-            onChange={setDraft}
-            disabled={disabled}
-          />
-        )}
+        <div className={styles.dialogBody}>
+          {/* Shown even with stale picks: the list could not say which agents remain callable. */}
+          {isError && (
+            <span className={styles.hint} role="alert">
+              {t(`${KEY}.loadFailed`)}
+            </span>
+          )}
+          {groups.length > 0 || stale.length > 0 ? (
+            <CallableAgentsPicker
+              groups={groups}
+              stale={stale}
+              selected={editing}
+              onChange={setDraft}
+              disabled={disabled}
+            />
+          ) : (
+            !isError && (
+              <span className={styles.hint}>{isFetching ? t(`${KEY}.loading`) : t(`${KEY}.noCandidates`)}</span>
+            )
+          )}
+        </div>
       </Dialog>
     </div>
   );

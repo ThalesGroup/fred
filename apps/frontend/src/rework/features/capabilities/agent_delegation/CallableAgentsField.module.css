@@ -61,6 +61,14 @@
   font: var(--font-body-small);
 }
 
+.dialogBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-s);
+  width: 100%;
+  min-width: 0;
+}
+
 .picker {
   display: flex;
   flex-direction: column;
@@ -112,6 +120,12 @@
   font: var(--font-title-small);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* The id piece of a stale pick, quieter than its name. */
+.idHint {
+  color: var(--on-surface-retreat);
+  font: var(--font-body-small);
 }
 
 .icon {
