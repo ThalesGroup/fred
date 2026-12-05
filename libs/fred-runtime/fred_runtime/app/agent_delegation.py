@@ -125,11 +125,14 @@ def callee_message(
     )
     if language:
         header += f" Answer in the user's language ({language})."
-    parts = [header, f"Request:\n{brief.objective}"]
+    # The request comes after what it builds on: models follow a request placed
+    # last more reliably than one buried before long context.
+    parts = [header]
     if brief.context:
         parts.append(f"Context:\n{brief.context}")
     if brief.documents:
         parts.append(f"Documents:\n{brief.documents}")
+    parts.append(f"Request:\n{brief.objective}")
     parts.append(f"Expected output:\n{brief.expected_output}")
     if brief.constraints:
         parts.append(f"Constraints:\n{brief.constraints}")
@@ -155,24 +158,53 @@ def child_session_id(parent_session_id: str, exchange_id: str, call_id: str) -> 
     )
 
 
-def _sources(raw: object) -> tuple[DelegationSource, ...]:
-    sources: list[DelegationSource] = []
-    seen: set[tuple[str, int | None]] = set()
-    for hit in raw if isinstance(raw, list) else ():
-        if not isinstance(hit, dict):
-            continue
-        hit = cast(dict[str, Any], hit)
-        uid, title, page = hit.get("uid"), hit.get("title"), hit.get("page")
-        if not isinstance(uid, str) or not isinstance(title, str):
-            continue
-        key = (uid, page if isinstance(page, int) else None)
-        if key in seen:
-            continue
-        seen.add(key)
-        sources.append(DelegationSource(uid=uid, title=title, page=key[1]))
-        if len(sources) == MAX_SOURCES:
-            break
-    return tuple(sources)
+def _hits(raw: object) -> list[dict[str, Any]]:
+    return [
+        cast(dict[str, Any], hit)
+        for hit in (raw if isinstance(raw, list) else ())
+        if isinstance(hit, dict) and isinstance(hit.get("uid"), str)
+    ]
+
+
+def _sources(payloads: Sequence[dict[str, Any]]) -> tuple[DelegationSource, ...]:
+    """What the callee grounded its answer on, read from its own run.
+
+    Retrieval hits carry a title; a document the callee read by uid has none
+    unless a hit named it. Failed tool calls count for nothing.
+    """
+    hits: list[dict[str, Any]] = []
+    read: list[str] = []
+    arguments: dict[str, dict[str, Any]] = {}
+    for payload in payloads:
+        kind = payload.get("kind")
+        if kind == "tool_call" and isinstance(payload.get("call_id"), str):
+            raw = payload.get("arguments")
+            arguments[payload["call_id"]] = raw if isinstance(raw, dict) else {}
+        elif kind == "tool_result" and not payload.get("failure"):
+            hits.extend(_hits(payload.get("sources")))
+            uid = arguments.get(str(payload.get("call_id")), {}).get("document_uid")
+            if isinstance(uid, str) and uid:
+                read.append(uid)
+        elif kind == "final":
+            hits.extend(_hits(payload.get("sources")))
+    titles = {
+        hit["uid"]: hit["title"] for hit in hits if isinstance(hit.get("title"), str)
+    }
+    # A document read whole stands for all its pages; a hit adds one page.
+    keys: list[tuple[str, int | None]] = list(
+        dict.fromkeys((uid, None) for uid in read)
+    )
+    read_uids = set(read)
+    for hit in hits:
+        page = hit.get("page")
+        key = (hit["uid"], page if isinstance(page, int) else None)
+        if hit["uid"] not in read_uids and key not in keys:
+            keys.append(key)
+    sources = [
+        DelegationSource(uid=uid, title=titles.get(uid), page=page)
+        for uid, page in keys
+    ]
+    return tuple(sources[:MAX_SOURCES])
 
 
 def reduce_callee_payloads(
@@ -187,13 +219,11 @@ def reduce_callee_payloads(
     status: DelegationStatus = "failed"
     answer = ""
     reason: str | None = "callee_no_answer"
-    sources: tuple[DelegationSource, ...] = ()
     for payload in payloads:
         kind = payload.get("kind")
         if kind == "final":
             status, reason = "done", None
             answer = str(payload.get("content") or "")
-            sources = _sources(payload.get("sources"))
         elif kind == "awaiting_human":
             # A callee cannot reach a human in V1; its pending question is its answer.
             request = payload.get("request")
@@ -214,7 +244,7 @@ def reduce_callee_payloads(
         agent_name=agent_name,
         answer=answer[:ANSWER_CHAR_LIMIT],
         truncated=truncated,
-        sources=sources,
+        sources=_sources(payloads),
         child_session_id=session_id,
         reason=reason,
     )

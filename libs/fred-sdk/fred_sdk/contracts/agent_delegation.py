@@ -44,12 +44,13 @@ class CallableAgentProfile(BaseModel):
 
 
 class DelegationSource(BaseModel):
-    """A document the callee grounded its answer on."""
+    """A document the callee read or retrieved while answering."""
 
     model_config = ConfigDict(frozen=True)
 
     uid: str
-    title: str
+    # Unknown when the callee only read the document by its uid.
+    title: str | None = None
     page: int | None = None
 
 

@@ -570,9 +570,9 @@ def test_the_brief_carries_context_and_reads_without_a_known_caller() -> None:
     assert "goes back to that agent" in message
     assert "Context:\nThe user pasted: clause 4 ..." in message
     assert "Answer in the user's language" not in message
-    # Context sits between the request and the expected output.
-    assert message.index("Request:") < message.index("Context:")
-    assert message.index("Context:") < message.index("Expected output:")
+    # The request comes last, right before the expected output.
+    assert message.index("Context:") < message.index("Request:")
+    assert message.index("Request:") < message.index("Expected output:")
 
 
 def test_the_brief_names_documents_and_sends_the_callee_to_its_tools_first() -> None:
@@ -583,8 +583,37 @@ def test_the_brief_names_documents_and_sends_the_callee_to_its_tools_first() -> 
     )
     message = agent_delegation.callee_message(brief)
     assert "Documents:\nimages-stats-1.png (uid 42)" in message
-    assert message.index("Request:") < message.index("Documents:")
-    assert message.index("Documents:") < message.index("Expected output:")
+    assert message.index("Documents:") < message.index("Request:")
+    assert message.index("Request:") < message.index("Expected output:")
     assert "Use your own tools first" in message
     assert "never before you have searched" in message
     assert "only after reading it" in message
+
+
+def test_sources_are_what_the_callee_read_or_retrieved() -> None:
+    payloads: list[dict[str, Any]] = [
+        {"kind": "tool_call", "call_id": "t1", "arguments": {"max_chars": 100}},
+        {"kind": "tool_result", "call_id": "t1", "content": "tree"},
+        {"kind": "tool_call", "call_id": "t2", "arguments": {"document_uid": "img"}},
+        {"kind": "tool_result", "call_id": "t2", "content": "A bar chart."},
+        {"kind": "tool_call", "call_id": "t3", "arguments": {"document_uid": "gone"}},
+        {"kind": "tool_result", "call_id": "t3", "failure": {"code": "not_found"}},
+        {"kind": "tool_call", "call_id": "t4", "arguments": {"query": "prices"}},
+        {
+            "kind": "tool_result",
+            "call_id": "t4",
+            "sources": [
+                {"uid": "img", "title": "images-stats-1.png", "page": 1},
+                {"uid": "pdf", "title": "Report", "page": 3},
+                {"uid": "pdf", "title": "Report", "page": 3},
+            ],
+        },
+        *final("A bar chart of souvenir prices."),
+    ]
+    result = agent_delegation.reduce_callee_payloads(
+        payloads, agent_instance_id=CALLEE, agent_name="Astra", session_id="child"
+    )
+    assert [(s.uid, s.title, s.page) for s in result.sources] == [
+        ("img", "images-stats-1.png", None),
+        ("pdf", "Report", 3),
+    ]
