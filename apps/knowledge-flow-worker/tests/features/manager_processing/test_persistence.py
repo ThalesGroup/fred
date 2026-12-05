@@ -13,6 +13,7 @@ from langchain_core.documents import Document
 from pydantic import ValidationError
 
 from knowledge_flow_worker.common.structures import ProcessingConfig, SchedulerConfig
+from knowledge_flow_worker.features.manager_processing.client import ManagerError
 from knowledge_flow_worker.features.manager_processing.contracts import Descriptor, Work
 from knowledge_flow_worker.features.manager_processing.persistence import ScopedVectors, _placement
 from knowledge_flow_worker.features.scheduler.export_contract import export
@@ -122,7 +123,9 @@ def test_adaptive_retry_ids_are_fenced_before_writes(descriptor, tmp_path, journ
         return assigned
 
     store.add_documents = add
-    store.get_chunk = lambda document, identifier: {"text": store.saved[identifier].page_content, "metadata": store.saved[identifier].metadata}
+    store.get_chunks_for_document = lambda document, *, chunk_ids: [
+        {"chunk_uid": identifier, "text": store.saved[identifier].page_content, "metadata": store.saved[identifier].metadata} for identifier in chunk_ids
+    ]
     vectors = ScopedVectors(store, descriptor, None, tmp_path, None)
     written = vectors.add_documents([Document(page_content="first second", metadata={"date_added": datetime.now(timezone.utc), "retrievable": True})])
     assert vectors.ordinals == [1, 2]
@@ -151,7 +154,9 @@ def test_descriptor_placement_overrides_extractor_values_on_every_chunk(descript
         return assigned
 
     store.add_documents = add
-    store.get_chunk = lambda document, identifier: {"text": store.saved[identifier].page_content, "metadata": store.saved[identifier].metadata}
+    store.get_chunks_for_document = lambda document, *, chunk_ids: [
+        {"chunk_uid": identifier, "text": store.saved[identifier].page_content, "metadata": store.saved[identifier].metadata} for identifier in chunk_ids
+    ]
     vectors = ScopedVectors(store, descriptor, None, tmp_path, None)
     vectors.add_documents([Document(page_content="first second", metadata={"retrievable": True, **forged})])
     assert [{key: doc.metadata[key] for key in placement} for doc in store.saved.values()] == [placement, placement]
@@ -200,7 +205,12 @@ def test_stored_chunk_with_another_space_fails_indexing(descriptor, tmp_path, jo
         saved.update(zip(ids, documents, strict=True))
         return ids
 
-    store = SimpleNamespace(add_documents=add, get_chunk=lambda _, identifier: {"text": saved[identifier].page_content, "metadata": {**saved[identifier].metadata, "space_id": str(uuid4())}})
+    store = SimpleNamespace(
+        add_documents=add,
+        get_chunks_for_document=lambda _, *, chunk_ids: [
+            {"chunk_uid": identifier, "text": saved[identifier].page_content, "metadata": {**saved[identifier].metadata, "space_id": str(uuid4())}} for identifier in chunk_ids
+        ],
+    )
     vectors = ScopedVectors(store, descriptor, None, tmp_path, None)
     with pytest.raises(RuntimeError, match="indexing_failed"):
         vectors.add_documents([Document(page_content="moved", metadata={"retrievable": True})])
@@ -227,7 +237,7 @@ def test_optional_pointer_failure_keeps_cleanup_journal_separate(descriptor, tmp
 
 
 def test_partial_store_success_cannot_publish_a_success_count(descriptor, tmp_path, journal):
-    store = SimpleNamespace(add_documents=lambda documents, ids: ids, get_chunk=lambda *_: {})
+    store = SimpleNamespace(add_documents=lambda documents, ids: ids, get_chunks_for_document=lambda *_, **__: [])
     vectors = ScopedVectors(store, descriptor, None, tmp_path, None)
     with pytest.raises(RuntimeError, match="indexing_failed"):
         vectors.add_documents([Document(page_content="lost")])
@@ -274,7 +284,7 @@ def test_actual_opensearch_resplit_preserves_concurrent_generation_scopes(descri
     store._cap_success_streak = 0
     store._embedding_model_name = "fixture"
     store._vs = SimpleNamespace(add_documents=write)
-    store.get_chunk = lambda _, identifier: {"text": saved[identifier].page_content, "metadata": saved[identifier].metadata}
+    store.get_chunks_for_document = lambda _, *, chunk_ids: [{"chunk_uid": identifier, "text": saved[identifier].page_content, "metadata": saved[identifier].metadata} for identifier in chunk_ids]
 
     def ingest(index):
         scoped = descriptor.model_copy(update={"generation": uuid4()})
@@ -1372,3 +1382,43 @@ def test_a_manager_call_failure_keeps_a_bounded_cause(failure, cause):
         client.request("GET", "/document-processing/cleanup?after=x")
     # The type or status names the cause; the message, body and query never appear.
     assert cleanup._cause(error.value) == cause
+
+
+@pytest.mark.parametrize("corruption", [None, "missing", "duplicate", "unexpected", "text", "chunk_uid", "document_uid", "retrievable", "space_id", "session_id", "folder_path"])
+def test_vector_verification_batches_exact_content_and_placement(descriptor, tmp_path, journal, corruption):
+    descriptor = descriptor.model_copy(update={"max_chunks": 1001, "max_output_bytes": 1000000})
+    saved = {}
+    calls = []
+
+    def add(documents, ids):
+        saved.update(zip(ids, documents, strict=True))
+        return ids
+
+    def read(document_uid, *, chunk_ids):
+        assert document_uid == str(descriptor.work.document_id)
+        calls.append(len(chunk_ids))
+        chunks = [{"chunk_uid": identifier, "text": saved[identifier].page_content, "metadata": dict(saved[identifier].metadata)} for identifier in reversed(chunk_ids)]
+        if corruption == "missing":
+            chunks.pop()
+        elif corruption == "duplicate":
+            chunks[-1] = chunks[0]
+        elif corruption == "unexpected":
+            chunks[0]["chunk_uid"] = "unexpected"
+        elif corruption == "text":
+            chunks[0]["text"] = "changed"
+        elif corruption:
+            chunks[0]["metadata"][corruption] = "changed"
+        return chunks
+
+    vectors = ScopedVectors(SimpleNamespace(add_documents=add, get_chunks_for_document=read), descriptor, None, tmp_path, None)
+    documents = [Document(page_content=str(i), metadata={"retrievable": True}) for i in range(1001)]
+    if corruption:
+        with pytest.raises(ManagerError, match="indexing_failed"):
+            vectors.add_documents(documents)
+        assert not (tmp_path / "chunks.jsonl").exists()
+        assert vectors.count == 0
+    else:
+        ids = vectors.add_documents(documents)
+        assert calls == [500, 500, 1]
+        assert vectors.count == 1001
+        assert [json.loads(line)["id"] for line in (tmp_path / "chunks.jsonl").read_text().splitlines()] == ids

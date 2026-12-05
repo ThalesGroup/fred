@@ -1528,6 +1528,13 @@ class WikiSearchResult(FrozenModel):
     truncated: bool
 
 
+class WikiPreparedPage(FrozenModel):
+    """Lossless page parts returned by the native Wiki format owner."""
+
+    frontmatter_prefix: str
+    body_md: str
+
+
 class WikiPageContent(FrozenModel):
     """One bounded page of a wiki page's Markdown (`[offset : offset+max_chars]`
     of `revision_id`'s content), with the identity needed to cite it and to
@@ -1696,7 +1703,9 @@ class TeamWikiPort(ABC):
         """
 
     @abstractmethod
-    async def prepare_page(self, *, content_md: str, page_type: str) -> str:
+    async def prepare_page(
+        self, *, content_md: str, page_type: str
+    ) -> WikiPreparedPage:
         """Apply a native type with the format owner's lossless header editor.
 
         Does not store or propose anything. Other metadata and the body stay

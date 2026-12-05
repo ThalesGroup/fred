@@ -5711,7 +5711,10 @@
         "file": "This agent proposes the file “{{title}}”.",
         "submitted": "Submitted to the space editors.",
         "published": "Published in the Wiki.",
-        "outdated": "The Wiki changed since this proposal, so it can no longer be accepted. Decline it and ask the agent for a new one."
+        "outdated": "The content changed since this proposal. Withdraw this proposal, then confirm to continue. Already published changes are kept.",
+        "withdrawOutdated": "Withdraw this proposal",
+        "alreadyPublished": "This proposal was already published. Approve to continue; declining cannot undo a publication.",
+        "closed": "This proposal was withdrawn or is no longer available. Continuing closes this call without publishing content."
       },
       "newPageDialog": {
         "title": "New wiki page",

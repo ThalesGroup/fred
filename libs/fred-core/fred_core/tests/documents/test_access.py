@@ -31,6 +31,7 @@ from fred_core.documents.access import (
     filter_candidates,
     is_live_document,
     published_artifact,
+    published_chunk_ids,
     verify_candidates,
 )
 from fred_core.documents.selection import DocumentScope
@@ -519,3 +520,42 @@ async def test_scope_distinguishes_missing_and_retired_space(row, error):
             user_id="alice",
         )
     conn.execute.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "row",
+    [
+        None,
+        document(visible=False),
+        document(space_id=PROJECT),
+        document(session_id=uuid4()),
+    ],
+)
+async def test_published_chunk_ids_refuses_invisible_documents(row):
+    conn = MagicMock(spec=AsyncConnection)
+    conn.execute = AsyncMock(return_value=MagicMock())
+    conn.execute.return_value.mappings.return_value.first.return_value = row
+    assert list(await published_chunk_ids(conn, SCOPE, uuid4())) == []
+
+
+@pytest.mark.asyncio
+async def test_published_chunk_ids_uses_current_generation_lazily(monkeypatch):
+    from fred_core.documents import access
+
+    row = document(vector_ordinals=range(100000))
+    conn = MagicMock(spec=AsyncConnection)
+    conn.execute = AsyncMock(return_value=MagicMock())
+    conn.execute.return_value.mappings.return_value.first.return_value = row
+    generated = []
+
+    def make_id(generation, ordinal):
+        generated.append(ordinal)
+        return uuid5(generation, ordinal)
+
+    monkeypatch.setattr(access, "uuid5", make_id)
+    ids = await published_chunk_ids(conn, SCOPE, row["id"])
+    assert generated == []
+    assert next(ids) == chunk(0)
+    assert generated == ["0"]
+    assert conn.execute.call_args.args[1] == {"document_ids": [row["id"]]}

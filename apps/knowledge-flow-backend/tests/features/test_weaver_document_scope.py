@@ -341,6 +341,7 @@ async def test_direct_attachment_chunks_require_sql_publication_and_requested_do
             vector_ordinals=[0],
         )
     ]
+    result.mappings.return_value.first.return_value = result.mappings.return_value.all.return_value[0]
     conn.execute = AsyncMock(return_value=result)
     monkeypatch.setattr(search_module.ApplicationContext, "get_instance", lambda: SimpleNamespace(get_pg_async_engine=lambda: engine))
     monkeypatch.setattr(search_module, "resolve_scope", AsyncMock(return_value=scope))
@@ -348,6 +349,13 @@ async def test_direct_attachment_chunks_require_sql_publication_and_requested_do
     service._to_hit = AsyncMock(side_effect=lambda doc, score, rank, user: doc.page_content)
     rows = [dict(text=str(i), metadata={"document_uid": str(DOC), "chunk_uid": str(uuid5(generation, str(i))), "chunk_index": i}) for i in (0, 2)]
     rows.append(dict(text="injected", metadata={"document_uid": str(FOLDER), "chunk_uid": str(uuid5(generation, "0")), "chunk_index": 0}))
-    service._corpus = AsyncMock(return_value=SimpleNamespace(get_chunks_for_document=lambda _: rows))
+    # Keep a corrupt projection response to exercise the final SQL and document
+    # guards as well as the exact published-ID prefilter passed to the store.
+    read_chunks = MagicMock(return_value=rows)
+    service._corpus = AsyncMock(return_value=SimpleNamespace(get_chunks_for_document=read_chunks))
     context = DocumentAccessContext(space_id=SPACE, authorized_space_ids=(SPACE,), document_scope=scope.document_scope, conversation_id=CONVERSATION, attachment_ids=(DOC,))
     assert await service.get_document_chunks_ordered(user=PERSON, document_uid=str(DOC), context=context, limit=10) == ["0"]
+    read_chunks.assert_called_once_with(str(DOC), chunk_ids=(str(uuid5(generation, "0")),), limit=10)
+    assert conn.execute.await_count == 2
+    for call in conn.execute.await_args_list:
+        assert call.args[1] == {"document_ids": [DOC]}

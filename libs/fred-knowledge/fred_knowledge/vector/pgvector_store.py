@@ -25,7 +25,7 @@ from fred_core.sql.base_sql import create_engine_from_config
 from langchain_core.documents import Document
 from langchain_core.embeddings import Embeddings
 from langchain_postgres.vectorstores import PGVector
-from sqlalchemy import text
+from sqlalchemy import bindparam, text
 
 from fred_knowledge.vector.base_vector_store import CHUNK_ID_FIELD, AnnHit, BaseVectorStore, SearchFilter
 
@@ -501,34 +501,33 @@ class PgVectorStoreAdapter(BaseVectorStore):
             logger.exception("failed to fetch vectors for document_uid=%s", document_uid)
             return []
 
-    def get_chunks_for_document(self, document_uid: str) -> List[Dict[str, Any]]:
-        """
-        Return all chunks (text + metadata) for the given document.
-        """
+    def get_chunks_for_document(self, document_uid: str, *, chunk_ids: Optional[Sequence[str]] = None, limit: Optional[int] = None) -> List[Dict[str, Any]]:
+        if chunk_ids is not None and not chunk_ids or limit is not None and limit <= 0:
+            return []
         try:
-            sql = text(
-                """
+            sql = """
                 SELECT e.cmetadata->>'chunk_uid', e.document, e.cmetadata
                 FROM langchain_pg_embedding e
                 JOIN langchain_pg_collection c ON e.collection_id = c.uuid
                 WHERE c.name = :collection
-                  AND e.cmetadata ? 'document_uid'
                   AND e.cmetadata ->> 'document_uid' = :doc_uid
                 """
-            )
+            params: Dict[str, Any] = {"collection": self.collection_name, "doc_uid": document_uid}
+            if chunk_ids is not None:
+                sql += " AND e.id IN :chunk_ids"
+                params["chunk_ids"] = [str(uuid.uuid5(uuid.NAMESPACE_URL, f"{self.collection_name}:{identifier}")) for identifier in chunk_ids]
+            if limit is not None:
+                sql += """ ORDER BY CASE WHEN jsonb_typeof(e.cmetadata->'chunk_index') = 'number'
+                    OR e.cmetadata->>'chunk_index' ~ '^-?[0-9]+$'
+                    THEN trunc((e.cmetadata->>'chunk_index')::numeric) END NULLS LAST,
+                    e.cmetadata->>'chunk_uid' LIMIT :limit"""
+                params["limit"] = limit
+            statement = text(sql)
+            if chunk_ids is not None:
+                statement = statement.bindparams(bindparam("chunk_ids", expanding=True))
             with self._engine.connect() as conn:
-                rows = conn.execute(sql, {"collection": self.collection_name, "doc_uid": document_uid}).fetchall()
-            out: List[Dict[str, Any]] = []
-            for cid, doc, meta in rows:
-                entry: Dict[str, Any] = {"chunk_uid": cid, "text": doc or "", "metadata": meta or {}}
-                out.append(entry)
-            logger.info(
-                "fetched %d chunks for document_uid=%s collection=%s",
-                len(out),
-                document_uid,
-                self.collection_name,
-            )
-            return out
+                rows = conn.execute(statement, params).fetchall()
+            return [{"chunk_uid": cid, "text": doc or "", "metadata": meta or {}} for cid, doc, meta in rows]
         except Exception:
             logger.exception("failed to fetch chunks for document_uid=%s", document_uid)
             raise RuntimeError("Failed to fetch chunks from PGVector.")

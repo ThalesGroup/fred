@@ -69,6 +69,7 @@ from fred_sdk.contracts.runtime import (
     WikiFileUnreadableError,
     WikiPageContent,
     WikiPageRef,
+    WikiPreparedPage,
     WikiProposalRef,
     WikiProposalStatus,
     WikiSearchHit,
@@ -105,6 +106,7 @@ class _FakePort(TeamWikiPort):
         self.propose_bases: list[str] = []
         self.prepare_types: list[str] = []
         self.prepared_content: str | None = None
+        self.prepared_body: str | None = None
         self.published: list[str] = []
         self.proposed_files: list[tuple[Any, ...]] = []
         # What the next status read reports, and where a published proposal
@@ -190,9 +192,15 @@ class _FakePort(TeamWikiPort):
             proposal_id="prop-1", title=title, summary=f"create “{title}”"
         )
 
-    async def prepare_page(self, *, content_md: str, page_type: str) -> str:
+    async def prepare_page(
+        self, *, content_md: str, page_type: str
+    ) -> WikiPreparedPage:
         self.prepare_types.append(page_type)
-        return content_md if self.prepared_content is None else self.prepared_content
+        content = content_md if self.prepared_content is None else self.prepared_content
+        body = content if self.prepared_body is None else self.prepared_body
+        return WikiPreparedPage(
+            frontmatter_prefix=content[: len(content) - len(body)], body_md=body
+        )
 
     async def propose_edit(
         self, *, slug: str, content_md: str, base_revision_id: str
@@ -2247,3 +2255,135 @@ def test_a_type_only_change_is_not_proposed_after_restoring_the_type() -> None:
     )
     assert "leave the page as it is" in message.content
     assert port.proposed == []
+
+
+@pytest.mark.parametrize("fence", ["```python", "~~~python", "````python", "   ~~~"])
+def test_section_edits_keep_fenced_code_together(fence: str) -> None:
+    close = fence.replace("python", "")
+    section = f"## A\n{fence}\n# comment\n## example\nvalue\n{close}\n\n"
+    page = "# T\n\n" + section + "## B\nKeep\n"
+
+    assert (
+        apply_page_edits(page, [WikiPageEdit(kind="delete_passage", anchor="## A")])
+        == "# T\n\n## B\nKeep\n"
+    )
+    assert (
+        apply_page_edits(
+            page, [WikiPageEdit(kind="move_passage", anchor="## A", after="## B")]
+        )
+        == "# T\n\n## B\nKeep\n\n" + section
+    )
+
+
+@pytest.mark.parametrize("fence", ["```", "~~~", "````", "   ~~~"])
+def test_a_code_comment_anchor_is_not_a_section(fence: str) -> None:
+    page = f"# T\n{fence}\n# comment\nvalue\n{fence}\n## End\nKeep\n"
+    assert apply_page_edits(
+        page, [WikiPageEdit(kind="delete_passage", anchor="# comment")]
+    ) == page.replace("# comment\n", "")
+    assert apply_page_edits(
+        page, [WikiPageEdit(kind="move_passage", anchor="# comment", after="value")]
+    ) == page.replace("# comment\nvalue", "value\n# comment")
+    assert (
+        cap_module._section_notes(
+            page, [WikiPageEdit(kind="delete_passage", anchor="# comment")]
+        )
+        == ""
+    )
+
+
+def test_section_boundaries_follow_markdown_fence_closing_rules() -> None:
+    page = "# T\n## A\n````python\n```\n# comment\n~~~~\n## B\nKeep\n"
+    assert (
+        apply_page_edits(page, [WikiPageEdit(kind="delete_passage", anchor="## A")])
+        == "# T\n"
+    )
+
+
+def test_landing_notes_ignore_code_comments() -> None:
+    page = "# T\n## A\n~~~python\n# comment\nvalue\n~~~\nadded\n"
+    notes = cap_module._landing_notes(
+        page, [WikiPageEdit(kind="insert_passage", text="added")]
+    )
+    assert "under '## A'" in notes
+    assert "under '# comment'" not in notes
+
+
+@pytest.mark.parametrize("remaining_body", ["", " \n\t\r\n"])
+@pytest.mark.parametrize(
+    "kind", ["delete_passage", "replace_passage", "replace_page_content"]
+)
+def test_the_tool_refuses_a_header_without_body(kind: str, remaining_body: str) -> None:
+    original = _TOPIC + "# T\n"
+    port = _FakePort(pages=(_page("t", "T"),), content=original, page_type="topic")
+    port.prepared_content = _TOPIC + remaining_body
+    port.prepared_body = remaining_body
+    turn = _tools(port, "read_write")
+    _call(port, "wiki_read_page", {"path": "T"}, turn)
+    message = _call(
+        port,
+        "wiki_edit_page",
+        {
+            "path": "T",
+            "edits": [
+                {
+                    "kind": kind,
+                    "anchor": "# T",
+                    "text": _TOPIC if kind == "replace_page_content" else "",
+                }
+            ],
+        },
+        turn,
+    )
+    assert message.artifact.is_error is True
+    assert "neither delete nor empty" in message.content
+    assert port.proposed == []
+    assert port.prepare_types == ["topic"]
+
+
+def test_a_nonempty_canonical_body_keeps_its_header_and_type() -> None:
+    prefix = "---\r\ntype: procedure\r\nx-extra: keep\r\n---\r\n"
+    port = _FakePort(
+        pages=(_page("t", "T"),), content=prefix + "old", page_type="procedure"
+    )
+    port.prepared_content = prefix + "new"
+    port.prepared_body = "new"
+    message = _call(
+        port,
+        "wiki_edit_page",
+        {
+            "path": "T",
+            "edits": [{"kind": "replace_passage", "anchor": "old", "text": "new"}],
+        },
+    )
+    assert message.artifact.is_error is False
+    assert port.proposed == [("t", prefix + "new")]
+    assert port.prepare_types == ["procedure"]
+
+
+@pytest.mark.parametrize("separator", ["\v", "\u2028", "\r\n"])
+def test_heading_offsets_follow_markdown_line_breaks(separator: str) -> None:
+    page = f"# T\nText{separator}continued\n## A\nRemove\n## B\nKeep\n"
+    assert (
+        apply_page_edits(page, [WikiPageEdit(kind="delete_passage", anchor="## A")])
+        == f"# T\nText{separator}continued\n## B\nKeep\n"
+    )
+
+
+@pytest.mark.parametrize("newline", ["\n", "\r\n"])
+def test_markdown_sections_ignore_code_fences_inside_yaml_scalars(newline: str) -> None:
+    header = "---\ntype: topic\ndescription: |\n  ---\n  ```\n  example\n---\n".replace(
+        "\n", newline
+    )
+    body = "# T\n## A\nRemove\n## B\nKeep\n".replace("\n", newline)
+    assert apply_page_edits(
+        header + body, [WikiPageEdit(kind="delete_passage", anchor="## A")]
+    ) == header + "# T\n## B\nKeep\n".replace("\n", newline)
+
+
+def test_a_markdown_rule_is_not_a_frontmatter_delimiter() -> None:
+    page = "----\n## A\nRemove\n----\n## B\nKeep\n"
+    assert (
+        apply_page_edits(page, [WikiPageEdit(kind="delete_passage", anchor="## A")])
+        == "----\n## B\nKeep\n"
+    )

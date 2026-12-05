@@ -1332,37 +1332,32 @@ class OpenSearchVectorStoreAdapter(BaseVectorStore):
             logger.exception("failed to fetch vectors for document_uid=%s", document_uid)
             return []
 
-    def get_chunks_for_document(self, document_uid: str) -> List[Dict[str, Any]]:
-        """
-        Return all chunks (text + metadata) for the given document.
-
-        Returns: [{"chunk_uid": str, "text": str, "metadata": dict}]
-        """
+    def get_chunks_for_document(self, document_uid: str, *, chunk_ids: Optional[Sequence[str]] = None, limit: Optional[int] = None) -> List[Dict[str, Any]]:
+        if chunk_ids is not None and not chunk_ids or limit is not None and limit <= 0:
+            return []
         try:
-            body = {
-                "size": 10000,
-                "query": {"term": {"metadata.document_uid": {"value": document_uid}}},
-                "_source": ["text", "metadata"],
-            }
-            res = self._client.search(index=self._index, body=body)
-            hits = res.get("hits", {}).get("hits", [])
-            out: List[Dict[str, Any]] = []
-            for h in hits:
-                src = h.get("_source", {}) or {}
-                out.append(
-                    {
-                        "chunk_uid": h.get("_id"),
-                        "text": src.get("text", ""),
-                        "metadata": src.get("metadata", {}) or {},
-                    }
-                )
-            logger.debug(
-                "fetched %d chunks for document_uid=%s from index=%s",
-                len(out),
-                document_uid,
-                self._index,
-            )
-            return out
+            if chunk_ids is not None and limit is None:
+                # mget is realtime; search may not see an ingestion write before refresh.
+                hits = self._client.mget(index=self._index, body={"ids": list(chunk_ids)}, params={"_source_includes": "text,metadata"}).get("docs", [])
+                if any(hit.get("error") for hit in hits):
+                    raise RuntimeError("Failed to fetch a chunk batch.")
+                hits = [hit for hit in hits if hit.get("found") is True]
+            else:
+                filters: List[Dict[str, Any]] = [{"term": {"metadata.document_uid": {"value": document_uid}}}]
+                if chunk_ids is not None:
+                    filters.append({"ids": {"values": list(chunk_ids)}})
+                body: Dict[str, Any] = {"size": limit if limit is not None else 10000, "query": {"bool": {"filter": filters}}, "_source": ["text", "metadata"]}
+                if limit is not None:
+                    body["sort"] = [{"metadata.chunk_index": {"order": "asc", "missing": "_last", "unmapped_type": "long"}}, {"metadata.chunk_uid": "asc"}]
+                res = self._client.search(index=self._index, body=body)
+                if res.get("timed_out") or res.get("_shards", {}).get("failed"):
+                    raise RuntimeError("Incomplete chunk search.")
+                hits = res.get("hits", {}).get("hits", [])
+            return [
+                {"chunk_uid": hit.get("_id"), "text": source.get("text", ""), "metadata": source.get("metadata", {}) or {}}
+                for hit in hits
+                if (source := hit.get("_source", {})) and (source.get("metadata") or {}).get("document_uid") == document_uid
+            ]
         except Exception:
             logger.exception("failed to fetch chunks for document_uid=%s", document_uid)
             raise RuntimeError("Failed to fetch chunks from OpenSearch.")

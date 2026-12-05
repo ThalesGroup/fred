@@ -43,7 +43,7 @@ vi.mock("../../../components/pages/TeamAgentsPage/weaverAgents", () => ({
 
 vi.mock("../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
   useMySpacesQuery: () => ({ currentData: [] }),
-  useWikiProposalQuery: () => ({ data: h.proposal, isFetching: false }),
+  useWikiProposalQuery: () => ({ currentData: h.proposal, isFetching: false }),
   useSubmitWikiProposalMutation: () => [vi.fn()],
   useWithdrawWikiProposalMutation: () => [vi.fn()],
 }));

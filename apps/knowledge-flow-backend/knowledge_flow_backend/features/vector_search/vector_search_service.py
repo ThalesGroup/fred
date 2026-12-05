@@ -18,12 +18,14 @@ import asyncio
 import logging
 from collections.abc import Sequence
 from datetime import datetime, timezone
+from itertools import batched
 from typing import Any, List, Optional, Protocol, cast, runtime_checkable
+from uuid import UUID
 
 from fastapi import HTTPException
 from fred_core import KeycloakUser
 from fred_core.common.platform_failure import PlatformFailure
-from fred_core.documents.access import Candidate, SearchScope, resolve_scope, verify_candidates
+from fred_core.documents.access import Candidate, SearchScope, published_chunk_ids, resolve_scope, verify_candidates
 from fred_core.documents.transport import DocumentAccessContext
 from fred_core.kpi import BaseKPIWriter, KPIActor
 from fred_core.security.delegation import AssertedUser
@@ -674,37 +676,34 @@ class VectorSearchService:
         every row of a large table comes back. The caller checked the space read;
         staged or retired chunks are dropped before the limit applies.
         """
-        store = await self._corpus(context)
-        if store is None:
+        if limit <= 0:
             return []
-        try:
-            raw_chunks = await asyncio.to_thread(store.get_chunks_for_document, document_uid)
-        except NotImplementedError:
-            logger.warning("store %s cannot fetch chunks by document", type(store).__name__)
-            return []
-        if not raw_chunks:
-            return []
-
-        def _order(chunk: dict) -> tuple[bool, int]:
-            # None last: an unindexed chunk degrades to the end rather than ahead of chunk 0.
-            index = _coerce_chunk_index((chunk.get("metadata") or {}).get("chunk_index"))
-            return (index is None, index or 0)
-
-        raw_chunks.sort(key=_order)
         engine = ApplicationContext.get_instance().get_pg_async_engine()
         async with engine.connect() as conn:
             scope = await resolve_scope(conn, context, user_id=user.uid)
+            chunk_ids = await published_chunk_ids(conn, scope, UUID(document_uid))
+        store = await self._corpus(context)
+        if store is None:
+            return []
+
+        def _order(chunk: dict) -> tuple[bool, int, str]:
+            index = _coerce_chunk_index((chunk.get("metadata") or {}).get("chunk_index"))
+            return (index is None, index or 0, str(chunk.get("chunk_uid") or ""))
+
+        raw_chunks = []
+        try:
+            # Adaptive splits can assign later ordinals to earlier chunk indexes.
+            # Compare bounded pages of published IDs instead of truncating ordinals.
+            for batch in batched(chunk_ids, 500):
+                raw_chunks.extend(await asyncio.to_thread(store.get_chunks_for_document, document_uid, chunk_ids=batch, limit=limit))
+                raw_chunks.sort(key=_order)
+                del raw_chunks[limit:]
+        except NotImplementedError:
+            logger.warning("store %s cannot fetch chunks by document", type(store).__name__)
+            return []
         documents = [
             (Document(page_content=entry.get("text") or "", metadata=entry.get("metadata") or {}), 0.0)
             for entry in raw_chunks
             if str((entry.get("metadata") or {}).get("document_uid")) == document_uid
         ]
-        hits = await self._visible_hits(scope, documents, user)
-        logger.info(
-            "document_uid=%s published=%d of %d truncated=%s",
-            document_uid,
-            len(hits),
-            len(raw_chunks),
-            len(hits) > limit,
-        )
-        return hits[:limit]
+        return await self._visible_hits(scope, documents, user)
