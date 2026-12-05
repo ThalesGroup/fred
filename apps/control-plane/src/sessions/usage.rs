@@ -120,9 +120,9 @@ async fn record_usage(
         "select session_id, agent_space_id as space_id, user_id, agent_instance_id from session_metadata
          where session_id=$1 and agent_space_id=$2
          union all
-         select target_id, target_parent_id, session_user_id, session_agent_instance_id
-         from deletion where target_kind='session' and target_id=$1 and target_parent_id=$2
-             and status='completed' and session_user_id is not null
+         select target_id, session_agent_space_id, session_user_id, session_agent_instance_id
+         from deletion where target_kind='session' and target_id=$1 and session_agent_space_id=$2
+             and status='completed'
          limit 1",
     )
     .bind(session_id)

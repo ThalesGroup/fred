@@ -406,3 +406,132 @@ async fn a_project_agent_calls_its_team_agents_never_downward_or_sideways() {
         .await;
     assert_eq!(status, 404);
 }
+
+// Deleting a conversation retires its hidden delegated children (#3799), and a late
+// usage report of a purged child still lands in the callee's ancestor space.
+#[tokio::test]
+#[ignore = "needs disposable Postgres: make test-integration"]
+async fn deleting_a_parent_retires_its_children_and_keeps_late_usage_in_the_agent_space() {
+    let f = Fixture::new().await;
+    let team = f.space;
+    let project = spaces::create_space(
+        &f.pool,
+        "alice",
+        SpaceKind::Project,
+        team,
+        "P".into(),
+        "alice",
+    )
+    .await
+    .unwrap();
+    let analyst = f.agent(project.id, "analyst").await;
+    sqlx::query("update agent_instance set tuning='{\"selected_capability_ids\":[]}' where agent_instance_id=$1")
+        .bind(f.callee).execute(&f.pool).await.unwrap();
+    let parent = Uuid::new_v4();
+    sqlx::query("insert into session_metadata(session_id,user_id,space_id,agent_instance_id,template_id,runtime_id,agent_display_name,agent_configuration_revision) select $1,'alice',$2,agent_instance_id,template_id,source_runtime_id,display_name,1 from agent_instance where agent_instance_id=$3")
+        .bind(parent).bind(project.id).bind(analyst).execute(&f.pool).await.unwrap();
+    let child = Uuid::new_v4();
+    let (status, body) = f
+        .post(
+            &format!("/spaces/{}/sessions/{parent}/children", project.id),
+            "alice",
+            analyst,
+            &json!({"session_id": child, "parent_exchange_id": "exchange-1",
+                "agent_instance_id": f.callee, "title": "Asked legal"}),
+        )
+        .await;
+    assert_eq!(status, 201, "{body}");
+
+    let mut lifecycle = control_plane::lifecycle::Lifecycle::default();
+    lifecycle.config.enabled = true;
+    let receipt = lifecycle
+        .accept_session(&f.pool, "alice", project.id, parent, false)
+        .await
+        .unwrap();
+    // The child is retired in the same transaction, under its own receipt and deadline.
+    let (operation, due_at, target_parent): (Uuid, chrono::DateTime<chrono::Utc>, Uuid) =
+        sqlx::query_as(
+            "select d.id, d.due_at, d.target_parent_id from session_metadata s
+             join deletion d on d.id = s.deletion_id and d.target_id = s.session_id
+             where s.session_id = $1 and d.target_kind = 'session'",
+        )
+        .bind(child)
+        .fetch_one(&f.pool)
+        .await
+        .unwrap();
+    assert_ne!(operation, receipt.id);
+    assert_eq!((due_at, target_parent), (receipt.due_at, project.id));
+    // A replay neither duplicates the child receipt nor fails.
+    lifecycle
+        .accept_session(&f.pool, "alice", project.id, parent, false)
+        .await
+        .unwrap();
+    let receipts: i64 = sqlx::query_scalar(
+        "select count(*) from deletion where target_kind='session' and target_id=$1",
+    )
+    .bind(child)
+    .fetch_one(&f.pool)
+    .await
+    .unwrap();
+    assert_eq!(receipts, 1);
+
+    // The same retirement pipeline purges both conversations.
+    sqlx::query("update deletion set due_at=requested_at where id = any($1)")
+        .bind([receipt.id, operation])
+        .execute(&f.pool)
+        .await
+        .unwrap();
+    for id in [receipt.id, operation] {
+        control_plane::lifecycle::cleanup::batch(&f.pool, id, &Default::default(), None)
+            .await
+            .unwrap();
+    }
+    let (completed, remaining): (i64, i64) = sqlx::query_as(
+        "select (select count(*) from deletion where id = any($1) and status='completed'),
+                (select count(*) from session_metadata where session_id = any($2))",
+    )
+    .bind([receipt.id, operation])
+    .bind([parent, child])
+    .fetch_one(&f.pool)
+    .await
+    .unwrap();
+    assert_eq!((completed, remaining), (2, 0));
+
+    // The callee's runtime reports usage late, in its own (team) space.
+    let usage = |space: Uuid, key: Uuid| {
+        Request::builder()
+            .method("POST")
+            .uri(format!(
+                "/spaces/{space}/sessions/{child}/exchanges/late-turn/usage"
+            ))
+            .header("authorization", format!("Bearer {}", f.workload))
+            .header("content-type", "application/json")
+            .header("Idempotency-Key", key.to_string())
+            .body(Body::from(
+                json!({"occurred_at": "2026-01-01T12:00:00Z", "models": [{
+                    "model_source_id": "test-source", "upstream_model_id": "test-model",
+                    "input_tokens": 10, "output_tokens": 3, "cache_read_tokens": 0,
+                    "cache_creation_tokens": 0}]})
+                .to_string(),
+            ))
+            .unwrap()
+    };
+    let report = Uuid::new_v4();
+    let response = f.app.clone().oneshot(usage(team, report)).await.unwrap();
+    assert_eq!(response.status().as_u16(), 204);
+    let response = f
+        .app
+        .clone()
+        .oneshot(usage(project.id, Uuid::new_v4()))
+        .await
+        .unwrap();
+    assert_eq!(response.status().as_u16(), 404);
+    let recorded: (Uuid, String, Uuid) = sqlx::query_as(
+        "select space_id, user_id, agent_instance_id from model_usage where report_id=$1",
+    )
+    .bind(report)
+    .fetch_one(&f.pool)
+    .await
+    .unwrap();
+    assert_eq!(recorded, (team, "alice".into(), f.callee));
+}

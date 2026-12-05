@@ -4,8 +4,8 @@
 -- Agent delegation (#3799): a delegated call runs the callee agent in its own
 -- conversation, a child of the caller's conversation and exchange. Same table
 -- rule as the parent identifiers: provenance only, no cascading foreign key.
--- Fresh Weaver initialization only; deleting a parent does not yet queue its
--- children (follow-up of #3799).
+-- Fresh Weaver initialization only. Deleting a parent retires its children in
+-- the same transaction, each under its own session receipt.
 alter table session_metadata
     add column parent_session_id uuid,
     add column parent_exchange_id text,
@@ -23,3 +23,11 @@ create index session_metadata_parent on session_metadata (parent_session_id)
 create index session_metadata_owner_top_level
     on session_metadata (space_id, user_id, updated_at desc, session_id)
     where parent_session_id is null and deletion_id is null;
+
+-- A late usage report names the agent's space, an ancestor of the conversation
+-- space for a delegated call. Cleanup captures it with the other attribution facts.
+alter table deletion
+    add column session_agent_space_id uuid,
+    add constraint deletion_session_agent_space check (
+        (session_agent_space_id is null) = (session_user_id is null)
+    );
