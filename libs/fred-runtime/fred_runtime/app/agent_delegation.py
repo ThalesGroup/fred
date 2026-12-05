@@ -299,6 +299,7 @@ class TurnDelegation(AgentDelegationPort):
         self._credentials = credentials
         self._calls = 0
         self._in_flight = asyncio.Semaphore(MAX_IN_FLIGHT_PER_TURN)
+        self._caller_name_lock = asyncio.Lock()
         self._caller_name_read = False
         self._caller_name_value: str | None = None
 
@@ -382,17 +383,20 @@ class TurnDelegation(AgentDelegationPort):
         ]
 
     async def _caller_name(self) -> str | None:
-        """The calling agent's current name, read once per turn; None if unknown."""
-        if self._caller_name_read:
+        """The calling agent's current name, read once per turn; None if unknown.
+
+        Parallel calls wait for the same read, so each brief names the caller.
+        """
+        async with self._caller_name_lock:
+            if not self._caller_name_read:
+                own = self._binding.runtime_context.agent_instance_id
+                if own:
+                    profiles = await self.profiles([own])
+                    self._caller_name_value = next(
+                        (p.name for p in profiles if p.agent_instance_id == own), None
+                    )
+                self._caller_name_read = True
             return self._caller_name_value
-        self._caller_name_read = True
-        own = self._binding.runtime_context.agent_instance_id
-        if own:
-            profiles = await self.profiles([own])
-            self._caller_name_value = next(
-                (p.name for p in profiles if p.agent_instance_id == own), None
-            )
-        return self._caller_name_value
 
     async def delegate(
         self,

@@ -349,6 +349,36 @@ async def test_a_refused_child_conversation_is_a_failed_result(
     assert (result.status, result.reason) == ("failed", "agent_capability_pending")
 
 
+async def test_parallel_calls_all_name_the_caller(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pod = Pod(monkeypatch)
+    messages: list[str] = []
+
+    async def runner(request: CalleeRequest) -> list[dict[str, Any]]:
+        messages.append(request.message)
+        return final("ok")
+
+    port = pod.port(runner)
+    read_profiles = port.profiles
+
+    async def slow_profiles(ids: list[str]) -> Any:
+        # Control Plane answers over the network: the other call runs meanwhile.
+        await asyncio.sleep(0.01)
+        return await read_profiles(ids)
+
+    monkeypatch.setattr(port, "profiles", slow_profiles)
+    await asyncio.gather(
+        *(
+            port.delegate(agent_instance_id=CALLEE, brief=BRIEF, call_id=f"c{i}")
+            for i in range(2)
+        )
+    )
+    # The second call waits for the name the first one is reading.
+    assert len(messages) == 2
+    assert all(message.startswith("Writer, ") for message in messages)
+
+
 async def test_a_turn_makes_at_most_three_calls_two_at_a_time(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
