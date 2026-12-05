@@ -196,7 +196,7 @@ describe("the mention token in the editor", () => {
   it("shows an @Name as a badge and removes it whole with Backspace", () => {
     act(() => root.render(<Host agents={AGENTS} initial="@Legal hi" inline />));
     const badge = container.querySelector('[data-kind="agent"]');
-    expect(badge?.textContent).toBe("support_agent@Legal");
+    expect(badge?.textContent).toBe("auto_awesomeLegal");
     expect(badge?.getAttribute("aria-label")).toBe("chatbot.mentions.badge");
     const view = EditorView.findFromDOM(container.querySelector(".cm-editor") as HTMLElement)!;
     act(() => view.dispatch({ selection: { anchor: 6 } }));

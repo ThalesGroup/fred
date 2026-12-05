@@ -187,12 +187,12 @@ class MentionWidget extends WidgetType {
     token.setAttribute("aria-label", this.label);
     const icon = document.createElement("span");
     icon.className = `material-symbols-outlined ${iconStyles.icon}`;
-    icon.textContent = "support_agent";
+    icon.textContent = "auto_awesome";
     icon.setAttribute("aria-hidden", "true");
     icon.setAttribute("translate", "no");
     const name = document.createElement("span");
     name.className = badgeStyles.name;
-    name.textContent = `@${this.name}`;
+    name.textContent = this.name;
     token.append(icon, name);
     this.tooltips.add(token, this.hint);
     return token;

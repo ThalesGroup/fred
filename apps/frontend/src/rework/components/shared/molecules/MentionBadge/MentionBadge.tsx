@@ -27,8 +27,8 @@ export function MentionBadge({ name, description }: MentionBadgeProps) {
         tabIndex={0}
         aria-label={t("chatbot.mentions.badge", { name })}
       >
-        <Icon category="outlined" type="support_agent" />
-        <span className={styles.name}>@{name}</span>
+        <Icon category="outlined" type="auto_awesome" />
+        <span className={styles.name}>{name}</span>
       </span>
     </Tooltip>
   );
