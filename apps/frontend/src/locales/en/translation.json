@@ -918,7 +918,11 @@
       "mode": {
         "label": "How {{name}} is asked",
         "autonomous": "Autonomous",
-        "on_request": "On request"
+        "on_request": "On request",
+        "hint": {
+          "autonomous": "Your agent asks it on its own when the request needs it.",
+          "on_request": "Asked only when the user mentions it with @ in the chat."
+        }
       },
       "unavailableAgent": "Agent no longer available",
       "summary": {

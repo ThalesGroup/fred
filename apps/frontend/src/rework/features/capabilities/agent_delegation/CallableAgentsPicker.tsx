@@ -115,6 +115,7 @@ export function CallableAgentsPicker({ groups, stale, selected, onChange, disabl
             onSelectedIndexChange={(index) => onChange(setInvocationMode(selected, id, MODES[index]))}
             items={MODES.map((value) => ({
               label: t(`capability.agent_delegation.mode.${value}`),
+              title: t(`capability.agent_delegation.mode.hint.${value}`),
               disabled: disabled || !mode,
             }))}
           />

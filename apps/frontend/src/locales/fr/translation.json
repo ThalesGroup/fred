@@ -918,7 +918,11 @@
       "mode": {
         "label": "Comment {{name}} est sollicité",
         "autonomous": "Autonome",
-        "on_request": "Sur demande"
+        "on_request": "Sur demande",
+        "hint": {
+          "autonomous": "Votre agent le sollicite de lui-même quand la demande le justifie.",
+          "on_request": "Sollicité seulement quand l'utilisateur le mentionne avec @ dans le chat."
+        }
       },
       "unavailableAgent": "Agent plus disponible",
       "summary": {
