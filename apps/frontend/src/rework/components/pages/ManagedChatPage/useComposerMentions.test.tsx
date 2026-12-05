@@ -161,7 +161,7 @@ describe("the mention menu", () => {
   it("heads the agents of each space with its level, own space first", () => {
     render([
       { id: "draft", name: "Drafter", space: { id: "p", name: "Tender", kind: "project" } },
-      { id: "legal", name: "Legal", space: { id: "t", name: "Bids", kind: "team" } },
+      { id: "legal", name: "Legal", icon: "gavel", space: { id: "t", name: "Bids", kind: "team" } },
       { id: "brief", name: "Briefer", space: { id: "p", name: "Tender", kind: "project" } },
     ]);
     type("@");
@@ -171,6 +171,9 @@ describe("the mention menu", () => {
       "chatbot.mentions.groups.team",
     ]);
     expect(labels()).toEqual(["@Drafter", "@Briefer", "@Legal"]);
+    // Each agent shows its own icon, the generic one when it has none.
+    const icons = Array.from(container.querySelectorAll('[role="option"] [class*=rowIcon]'));
+    expect(icons.map((icon) => icon.textContent)).toEqual(["support_agent", "support_agent", "gavel"]);
   });
 
   it("filters on the typed name and ignores an @ inside a word", () => {

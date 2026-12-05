@@ -103,7 +103,7 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
   const { showError, showWarn } = useToast();
   const { notifyApiError } = useApiErrorToast();
   const { t } = useTranslation();
-  const { agentsNicknameSingular } = useFrontendProperties();
+  const { agentsNicknameSingular, agentIconName } = useFrontendProperties();
 
   const sessionId = searchParams.get("session");
   const actorRef = useRef(KeyCloakService.GetSessionIdentity());
@@ -269,8 +269,8 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
     { skip: !spaceId || !delegates, refetchOnMountOrArgChange: true },
   );
   const callableAgents = useMemo(
-    () => mentionableAgents(agentInstance, callableProfiles),
-    [agentInstance, callableProfiles],
+    () => mentionableAgents(agentInstance, callableProfiles, agentIconName),
+    [agentInstance, callableProfiles, agentIconName],
   );
 
   useEffect(() => {

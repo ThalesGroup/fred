@@ -132,7 +132,12 @@ export function UserMessage({
             <Fragment key={token.from}>
               {displayedText.slice(index ? tokens[index - 1].to : 0, token.from)}
               {token.kind === "mention" ? (
-                <MentionBadge kind={AGENT_MENTION} name={token.agent.name} description={token.agent.description} />
+                <MentionBadge
+                  kind={AGENT_MENTION}
+                  icon={token.agent.icon}
+                  name={token.agent.name}
+                  description={token.agent.description}
+                />
               ) : token.kind === "prompt" ? (
                 <CommandTurn
                   command={token.shown}

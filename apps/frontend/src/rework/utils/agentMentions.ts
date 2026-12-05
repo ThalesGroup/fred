@@ -12,6 +12,7 @@ import type {
 } from "../../slices/controlPlane/controlPlaneOpenApi";
 import type { Mention } from "../../slices/runtime/runtimeOpenApi";
 import type { MaterialIconType } from "@shared/utils/Type";
+import { resolveAgentIcon } from "@shared/utils/agentIcon";
 
 /** The mention kind of a callable agent; other kinds (documents, wiki pages,
  *  knowledge bases) are kept as sent and shown only once a reader knows them. */
@@ -28,6 +29,8 @@ export interface MentionableAgent {
   id: string;
   name: string;
   description?: string | null;
+  /** The agent's own icon, the one its card shows. */
+  icon?: MaterialIconType;
   /** The space the agent belongs to: its own, its team, its organization. */
   space?: { id: string; name: string; kind: SpaceKind };
 }
@@ -46,6 +49,8 @@ const CAPABILITY_ID = "agent_delegation";
 export function mentionableAgents(
   agent: ManagedAgentInstanceSummary | undefined,
   callable: readonly AgentProfile[] | undefined,
+  /** The configured default agent icon, as agent cards fall back to it. */
+  defaultIcon = "smart_toy",
 ): MentionableAgent[] {
   if (!agent?.selected_capability_ids?.includes(CAPABILITY_ID)) return [];
   // Saved capability config is an envelope: `{schema_version, config}`.
@@ -61,6 +66,7 @@ export function mentionableAgents(
             id: profile.agent_instance_id,
             name: profile.display_name,
             description: profile.description,
+            icon: resolveAgentIcon(profile, defaultIcon),
             space: { id: profile.space_id, name: profile.space_name, kind: profile.space_kind },
           },
         ]

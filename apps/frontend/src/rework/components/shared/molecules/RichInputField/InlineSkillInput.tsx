@@ -20,6 +20,7 @@ import type { CommandChoice, CommandKeyEvent, CommandTriggerBinding, DraftEdit }
 import { skillPresentation, skillTooltip } from "@rework/utils/skillPresentation";
 import { isCommandTokenAt } from "@rework/utils/skillInvocation";
 import { mentionIcon } from "@rework/utils/agentMentions";
+import type { MaterialIconType } from "@shared/utils/Type";
 import badgeStyles from "../SkillBadge/SkillBadge.module.css";
 import iconStyles from "../../atoms/Icon/Icon.module.scss";
 import styles from "./InlineSkillInput.module.css";
@@ -48,6 +49,8 @@ export interface InlineMentionToken {
   to: number;
   name: string;
   description?: string | null;
+  /** The mentioned object's own icon; the kind's icon when absent. */
+  icon?: MaterialIconType;
 }
 
 export interface InlineSkillToken {
@@ -171,6 +174,7 @@ class PromptWidget extends WidgetType {
 class MentionWidget extends WidgetType {
   constructor(
     readonly kind: string,
+    readonly icon: MaterialIconType,
     readonly name: string,
     readonly hint: string,
     readonly label: string,
@@ -180,7 +184,11 @@ class MentionWidget extends WidgetType {
   }
   eq(other: MentionWidget) {
     return (
-      this.kind === other.kind && this.name === other.name && this.hint === other.hint && this.label === other.label
+      this.kind === other.kind &&
+      this.icon === other.icon &&
+      this.name === other.name &&
+      this.hint === other.hint &&
+      this.label === other.label
     );
   }
   toDOM() {
@@ -192,7 +200,7 @@ class MentionWidget extends WidgetType {
     token.setAttribute("aria-label", this.label);
     const icon = document.createElement("span");
     icon.className = `material-symbols-outlined ${iconStyles.icon}`;
-    icon.textContent = mentionIcon(this.kind);
+    icon.textContent = this.icon;
     icon.setAttribute("aria-hidden", "true");
     icon.setAttribute("translate", "no");
     const name = document.createElement("span");
@@ -461,6 +469,7 @@ export function InlineSkillInput(props: Props) {
           Decoration.replace({
             widget: new MentionWidget(
               token.kind,
+              token.icon ?? mentionIcon(token.kind),
               token.name,
               [token.name, token.description?.trim()].filter(Boolean).join("\n"),
               t("chatbot.mentions.badge", { name: token.name }),

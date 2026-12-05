@@ -6431,6 +6431,8 @@ export type AgentProfile = {
   connector_names: string[];
   description: string | null;
   display_name: string;
+  /** What the agent does, set by its editor; the display name when unset. */
+  role: string;
   runtime_id: string;
   /** The agent's own space: the calling space or one of its ancestors. */
   space_id: string;

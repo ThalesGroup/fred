@@ -191,6 +191,8 @@ pub struct AgentProfile {
     pub display_name: String,
     #[schema(required = true)]
     pub description: Option<String>,
+    /// What the agent does, set by its editor; the display name when unset.
+    pub role: String,
     pub runtime_id: String,
     /// The agent's own space: the calling space or one of its ancestors.
     pub space_id: Uuid,
@@ -205,6 +207,7 @@ struct AgentProfileRow {
     agent_instance_id: Uuid,
     display_name: String,
     description: Option<String>,
+    role: String,
     runtime_id: String,
     space_id: Uuid,
     space_name: String,
@@ -228,6 +231,7 @@ pub(crate) async fn callable_profiles(
     let readable = authorization::readable_path(&mut *conn, subject, &space.path, None).await?;
     let rows: Vec<AgentProfileRow> = sqlx::query_as(
         "select a.agent_instance_id, a.display_name, a.description,
+            coalesce(a.tuning ->> 'role', a.display_name) as role,
             a.source_runtime_id as runtime_id, s.id as space_id, s.name as space_name,
             s.kind as space_kind, a.tuning -> 'selected_capability_ids' as selected
          from agent_instance a join space s on s.id = a.space_id
@@ -264,6 +268,7 @@ pub(crate) async fn callable_profiles(
                 agent_instance_id: row.agent_instance_id,
                 display_name: row.display_name,
                 description: row.description,
+                role: row.role,
                 runtime_id: row.runtime_id,
                 space_id: row.space_id,
                 space_name: row.space_name,

@@ -63,6 +63,7 @@ export function useComposerMentions(params: {
         to,
         name: agent.name,
         description: agent.description,
+        icon: agent.icon,
       })),
     [mentions],
   );
@@ -81,6 +82,7 @@ export function useComposerMentions(params: {
       .map((agent) => ({
         kind: "agent",
         source: "agents",
+        icon: agent.icon,
         section: agent.space && {
           key: agent.space.id,
           title: t(`chatbot.mentions.groups.${agent.space.kind}`, { name: agent.space.name }),

@@ -31,6 +31,7 @@ function profile(overrides: Partial<AgentProfile>): AgentProfile {
     space_id: "project",
     space_name: "Tender",
     space_kind: "project",
+    role: "",
     connector_names: [],
     ...overrides,
   };

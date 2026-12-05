@@ -18,6 +18,7 @@ function profile(id: string, name: string, overrides: Partial<AgentProfile> = {}
     space_id: "project",
     space_name: "Tender",
     space_kind: "project",
+    role: "",
     connector_names: [],
     ...overrides,
   };
@@ -49,6 +50,7 @@ const ALL = [
   profile("legal-ops", "Legal ops"),
   profile("legal", "Legal", {
     description: "Checks clauses.",
+    role: "Contract review",
     space_id: "team",
     space_name: "Bids",
     space_kind: "team",
@@ -62,9 +64,17 @@ describe("mentionableAgents", () => {
         id: "legal-ops",
         name: "Legal ops",
         description: null,
+        icon: "smart_toy",
         space: { id: "project", name: "Tender", kind: "project" },
       },
-      { id: "legal", name: "Legal", description: "Checks clauses.", space: { id: "team", name: "Bids", kind: "team" } },
+      {
+        id: "legal",
+        name: "Legal",
+        description: "Checks clauses.",
+        // The icon its card shows, guessed from what it does.
+        icon: "gavel",
+        space: { id: "team", name: "Bids", kind: "team" },
+      },
     ]);
   });
 

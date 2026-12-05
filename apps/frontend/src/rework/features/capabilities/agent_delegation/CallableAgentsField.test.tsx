@@ -35,6 +35,7 @@ vi.mock("../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
         space_id: "project",
         space_name: "Tender",
         space_kind: "project",
+        role: "",
         connector_names: [],
       },
       {
@@ -45,6 +46,7 @@ vi.mock("../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
         space_id: "team",
         space_name: "Bids",
         space_kind: "team",
+        role: "",
         connector_names: [],
       },
     ],

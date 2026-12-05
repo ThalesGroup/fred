@@ -17,6 +17,7 @@ import { memo, useEffect, useId, useRef, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import Icon from "@shared/atoms/Icon/Icon";
 import { skillTooltip } from "@rework/utils/skillPresentation";
+import type { MaterialIconType } from "@shared/utils/Type";
 import styles from "./CommandMenu.module.css";
 import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
 import { isTourDemoPrompt } from "@rework/features/onboarding/runTour";
@@ -30,6 +31,8 @@ export type CommandMenuEntry = {
   name: string;
   description?: string | null;
   emoji?: string | null;
+  /** The entry's own icon (an agent's), instead of its kind's. */
+  icon?: MaterialIconType;
   /** A finer section within the source, with its own heading (an agent's space). */
   section?: { key: string; title: string };
 } & (
@@ -189,7 +192,7 @@ export const CommandMenu = memo(function CommandMenu({
                   {entry.kind === "skill" ? (
                     <Icon category="outlined" type="customPlatformSkill" />
                   ) : entry.kind === "agent" ? (
-                    <Icon category="outlined" type="support_agent" />
+                    <Icon category="outlined" type={entry.icon ?? "support_agent"} />
                   ) : (
                     <Icon category="outlined" type="chat" />
                   )}
