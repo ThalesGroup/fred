@@ -45,11 +45,15 @@ from fred_runtime.runtime_support.run_scope import (
 )
 from fred_runtime.runtime_support.tool_approval import GatedToolCall
 from fred_runtime.runtime_support.tool_capture import active_tool_capture
-from fred_runtime.runtime_support.tool_execution import result_failure
+from fred_runtime.runtime_support.tool_execution import (
+    describe_failure,
+    result_failure,
+)
 from fred_sdk.authoring import ReActAgent
 from fred_sdk.contracts.agent_delegation import DelegationBrief
 from fred_sdk.contracts.context import (
     BoundRuntimeContext,
+    FailureReason,
     Mention,
     PortableContext,
     PortableEnvironment,
@@ -380,6 +384,13 @@ def test_the_child_title_is_the_objective_on_one_line_cut_at_a_word() -> None:
     title = agent_delegation.child_title(long)
     assert len(title) <= 120 and title.endswith("word")
     assert agent_delegation.child_title("x" * 200) == "x" * 120
+    # Plain text: no Markdown marks, file names keep their underscores.
+    assert (
+        agent_delegation.child_title(
+            '- Relire **"[QA] Fiche"**\n## Puis `vérifier` a_b'
+        )
+        == 'Relire "[QA] Fiche" Puis vérifier a_b'
+    )
 
 
 async def test_parallel_calls_all_name_the_caller(
@@ -760,11 +771,19 @@ async def test_a_callee_calling_a_gated_tool_reads_why_it_did_not_run() -> None:
     assert "needs a person's approval" in message.content
     assert "say what you prepared" in message.content
     # Typed, so the callee's event and history carry this text, not a generic one.
-    assert result_failure(message) == ToolFailure(code=ToolFailureCode.not_approved)
+    # The person reads why it did not run, not "declined by the user".
+    assert result_failure(message) == ToolFailure(
+        code=ToolFailureCode.not_approved,
+        reason=FailureReason.approval_unavailable,
+    )
+    assert "an agent called by another agent" in (
+        describe_failure(result_failure(message), "en").message or ""
+    )
     assert message.artifact.blocks[0].text == message.content
     # A native Deep child still hands the call back to its parent agent.
     (native,) = gate()._resolve_approval([call])["messages"]
     assert "Ask the parent agent" in native.content
+    assert result_failure(native) == ToolFailure(code=ToolFailureCode.not_approved)
 
 
 def test_a_delegated_citation_names_a_document_once() -> None:

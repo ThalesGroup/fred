@@ -192,16 +192,23 @@ async def test_a_stop_states_its_actual_reason(status, reason, code, says):
     assert says in result["note"]
     # Never the "document not found" of a resource failure.
     assert message.artifact.failure.code == code
+    # The person reads the limit, not "try again in a moment".
+    expected = "delegation_limit_reached" if reason == "call_limit_reached" else None
+    assert message.artifact.failure.reason == expected
 
 
 @pytest.mark.asyncio
-async def test_only_autonomous_allowlisted_agents_can_be_called():
+async def test_only_autonomous_allowlisted_agents_can_be_called(caplog):
     port = Port()
     tool = AgentDelegationCapability().tools(context(port))[0]
-    for agent in (LATER, str(uuid4())):
-        message = await tool.ainvoke(call(agent))
-        assert json.loads(message.content)["reason"] == "agent_not_callable"
+    with caplog.at_level("INFO"):
+        for agent in (LATER, str(uuid4())):
+            message = await tool.ainvoke(call(agent))
+            assert json.loads(message.content)["reason"] == "agent_not_callable"
     assert port.calls == []
+    # Refused before the port, still logged like every delegation outcome.
+    refusals = [r for r in caplog.messages if "reason=agent_not_callable" in r]
+    assert len(refusals) == 2 and f"callee_agent_id={LATER}" in refusals[0]
 
 
 @pytest.mark.asyncio

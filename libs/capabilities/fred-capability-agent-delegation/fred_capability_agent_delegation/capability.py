@@ -15,6 +15,7 @@ delegated callee never receives the port, so it never gets this tool.
 from __future__ import annotations
 
 import json
+import logging
 import re
 from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from typing import Annotated, Any, Literal
@@ -37,6 +38,7 @@ from fred_sdk.contracts.capability import (
     UploadedFile,
 )
 from fred_sdk.contracts.context import (
+    FailureReason,
     ToolContentBlock,
     ToolContentKind,
     ToolFailure,
@@ -56,6 +58,8 @@ from pydantic import (
     create_model,
     field_validator,
 )
+
+logger = logging.getLogger(__name__)
 
 TOOL_NAME = "delegate"
 MAX_CALLABLE_AGENTS = 20
@@ -231,6 +235,10 @@ _REASONS: Mapping[str, tuple[ToolFailureCode, str]] = {
         "The agent stopped without an answer.",
     ),
 }
+# The person's sentence, when the code alone would mislead them.
+_FAILURE_REASONS: Mapping[str, FailureReason] = {
+    "call_limit_reached": FailureReason.delegation_limit_reached,
+}
 # Any other reason, by status.
 _STATUSES: Mapping[str, tuple[ToolFailureCode, str]] = {
     "failed": (
@@ -375,7 +383,11 @@ def _tool_result(result: DelegationResult) -> tuple[str, ToolInvocationResult]:
         tool_ref=f"agent_delegation.{TOOL_NAME}",
         blocks=(ToolContentBlock(kind=ToolContentKind.TEXT, text=content),),
         sources=citations,
-        failure=ToolFailure(code=failure) if failure is not None else None,
+        failure=(
+            ToolFailure(code=failure, reason=_FAILURE_REASONS.get(result.reason or ""))
+            if failure is not None
+            else None
+        ),
     )
 
 
@@ -534,13 +546,19 @@ class AgentDelegationCapability(
             constraints: str | None = None,
         ) -> tuple[str, ToolInvocationResult]:
             if agent not in allowed:
-                return _tool_result(
-                    DelegationResult(
-                        status="failed",
-                        agent_instance_id=agent,
-                        reason="agent_not_callable",
-                    )
+                refused = DelegationResult(
+                    status="failed",
+                    agent_instance_id=agent,
+                    reason="agent_not_callable",
                 )
+                # Refused before the port: logged here, in the port's event shape.
+                logger.info(
+                    "event=agent_delegation outcome=%s reason=%s callee_agent_id=%s",
+                    refused.status,
+                    refused.reason,
+                    agent,
+                )
+                return _tool_result(refused)
             result = await port.delegate(
                 agent_instance_id=agent,
                 brief=DelegationBrief(

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import time
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
@@ -153,9 +154,15 @@ def callee_message(
     return "\n\n".join(parts)
 
 
+# Markdown a title shows literally: emphasis and code marks, heading and list
+# markers at a line start.
+_MARKUP = re.compile(r"\*+|`+|__|^\s*(?:#+|[-+>]|\d+[.)])\s+", re.MULTILINE)
+
+
 def child_title(objective: str) -> str:
-    """The child conversation's title: the objective on one line, cut at a word."""
-    title = " ".join(objective.split())
+    """The child conversation's title: the objective as plain text on one line,
+    cut at a word."""
+    title = " ".join(_MARKUP.sub(" ", objective).split())
     if len(title) <= _TITLE_LIMIT:
         return title
     head = title[: _TITLE_LIMIT + 1]

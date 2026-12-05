@@ -1019,6 +1019,10 @@ export type TurnCommand = {
   prompt_name?: string | null;
   prompts?: TurnCommandPrompt[] | null;
 };
+export type Mention = {
+  id: string;
+  kind: string;
+};
 export type SkillInvocation = {
   draft_offset?: number | null;
   name: string;
@@ -1505,7 +1509,7 @@ export type ToolFailureCode =
   | "service_error"
   | "unexpected";
 export type FailureOrigin = "knowledge_flow" | "object_storage" | "search_index" | "database";
-export type FailureReason = "not_a_document_uid";
+export type FailureReason = "not_a_document_uid" | "delegation_limit_reached" | "approval_unavailable";
 export type ToolFailure = {
   code: ToolFailureCode;
   message?: string | null;
@@ -1617,10 +1621,6 @@ export type ChatTokenUsage = {
   input_tokens?: number;
   output_tokens?: number;
   total_tokens?: number;
-};
-export type Mention = {
-  id: string;
-  kind: string;
 };
 export type ChatMetadata = {
   agent_id?: string | null;

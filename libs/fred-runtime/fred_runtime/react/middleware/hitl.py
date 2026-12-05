@@ -21,6 +21,7 @@ from typing import Any
 
 from fred_sdk.contracts.context import (
     BoundRuntimeContext,
+    FailureReason,
     ToolContentBlock,
     ToolContentKind,
     ToolFailure,
@@ -210,7 +211,13 @@ class DeepChildHitlMiddleware(FredHitlMiddleware):
             capability_hitl=capability_hitl,
         )
         # Built inside the callee task, so this reads the run it gates.
-        self._refusal = _DELEGATED_REFUSAL if in_nested_run() else _NATIVE_CHILD_REFUSAL
+        delegated = in_nested_run()
+        self._refusal = _DELEGATED_REFUSAL if delegated else _NATIVE_CHILD_REFUSAL
+        # The person reads why it was not run, not "declined by the user".
+        self._failure = ToolFailure(
+            code=ToolFailureCode.not_approved,
+            reason=FailureReason.approval_unavailable if delegated else None,
+        )
 
     async def awrap_model_call(
         self,
@@ -263,7 +270,7 @@ class DeepChildHitlMiddleware(FredHitlMiddleware):
                                 kind=ToolContentKind.TEXT, text=self._refusal
                             ),
                         ),
-                        failure=ToolFailure(code=ToolFailureCode.not_approved),
+                        failure=self._failure,
                     ),
                     tool_call_id=call.tool_call_id or "",
                     name=call.tool_name,

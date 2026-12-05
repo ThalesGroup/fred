@@ -208,6 +208,19 @@ class FailureReason(StrEnum):
 
     # The value is not a document uid: a file name, a path, a shortened uid.
     not_a_document_uid = "not_a_document_uid"
+    # The turn reached its limit of calls to other agents: retrying in this
+    # turn is refused too.
+    delegation_limit_reached = "delegation_limit_reached"
+    # An agent called by another agent cannot ask a person for an approval.
+    approval_unavailable = "approval_unavailable"
+
+
+# The one code each reason refines.
+_REASON_CODES: Dict[FailureReason, ToolFailureCode] = {
+    FailureReason.not_a_document_uid: ToolFailureCode.invalid_arguments,
+    FailureReason.delegation_limit_reached: ToolFailureCode.rate_limited,
+    FailureReason.approval_unavailable: ToolFailureCode.not_approved,
+}
 
 
 # The name of an environment variable; never its value.
@@ -263,11 +276,8 @@ class ToolFailure(BaseModel):
     def _facets_fit_code(self) -> "ToolFailure":
         if self.setting is not None and self.code is not ToolFailureCode.misconfigured:
             raise ValueError("a setting names what to correct in a misconfiguration")
-        if (
-            self.reason is not None
-            and self.code is not ToolFailureCode.invalid_arguments
-        ):
-            raise ValueError("a reason refines a refused call")
+        if self.reason is not None and self.code is not _REASON_CODES[self.reason]:
+            raise ValueError("a reason refines the one code it belongs to")
         return self
 
     def platform_explanation(self) -> Optional[str]:
