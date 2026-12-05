@@ -176,6 +176,7 @@ async def test_read_page_preserves_the_revision_id_exactly() -> None:
             "page": {"slug": "p", "title": "P"},
             "content_md": "body",
             "revision_id": "rev-abc123",
+            "format": {"page_type": "procedure"},
         }
     )
     adapter = _adapter(client)
@@ -183,6 +184,7 @@ async def test_read_page_preserves_the_revision_id_exactly() -> None:
     page = await adapter.read_page("p")
 
     assert page.revision_id == "rev-abc123"
+    assert page.page_type == "procedure"
 
 
 async def test_read_page_slices_the_requested_window() -> None:

@@ -3766,6 +3766,8 @@
             "wiki_search": "Searching the wiki",
             "wiki_read_page": "Reading a wiki page",
             "wiki_read_file": "Reading a wiki file",
+            "wiki_edit_page": "Editing a wiki page",
+            "wiki_create_page": "Creating a wiki page",
             "wiki_propose_page_text": "Preparing a wiki page edit",
             "wiki_propose_page": "Preparing a new wiki page",
             "wiki_propose_file": "Preparing a wiki file",

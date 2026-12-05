@@ -2980,6 +2980,7 @@ class KPIWriterMetricsAdapter(MetricsProvider):
 # Control Plane routes the Wiki port calls, relative to `/spaces/{space_id}/wiki`.
 # The one place to reconcile with the Control Plane contract.
 _WIKI_ROUTES = {
+    "format": "/format",
     "search": "/search",
     "pages": "/pages",
     "page": "/pages/{slug}",
@@ -3240,6 +3241,7 @@ class TeamWikiAdapter(TeamWikiPort):
                     content = await self._file_text(title, payload.get("revision_id"))
                 cached = {
                     "as_file": as_file,
+                    "page_type": (payload.get("format") or {}).get("page_type") or "",
                     "slug": page.get("slug") or slug,
                     "title": title,
                     "content": content,
@@ -3254,6 +3256,7 @@ class TeamWikiAdapter(TeamWikiPort):
             slug=cached["slug"],
             title=cached["title"],
             content_md=text,
+            page_type=cached["page_type"],
             updated_at=cached["updated_at"],
             truncated=next_offset is not None,
             revision_id=cached["revision_id"],
@@ -3331,6 +3334,14 @@ class TeamWikiAdapter(TeamWikiPort):
     ) -> WikiProposalRef:
         body = {"title": title, "content_md": content_md, "parent_slug": parent_slug}
         return await self._propose("propose_page", body, verb="create")
+
+    async def prepare_page(self, *, content_md: str, page_type: str) -> str:
+        prepared = await self._request(
+            "POST",
+            _wiki_route("format"),
+            {"content_md": content_md, "properties": {"page_type": page_type}},
+        )
+        return prepared["frontmatter_prefix"] + prepared["body_md"]
 
     async def propose_edit(
         self, *, slug: str, content_md: str, base_revision_id: str

@@ -34,6 +34,7 @@ import asyncio
 from typing import Any
 
 import httpx
+import pytest
 from fred_capability_team_wiki.wiki.capability import (
     TeamWikiCapability,
     TeamWikiConfig,
@@ -165,12 +166,14 @@ def test_conflict_recovery_across_the_real_adapter_and_capability() -> None:
                 "content_md": "A",
                 "revision_id": "rev-A",
             },
+            {"frontmatter_prefix": "---\ntype: untyped\n---\n", "body_md": "new-A"},
             _conflict_response(current_revision_id="rev-B", current_content_md="B"),
             {
                 "page": {"slug": "s1", "title": "S"},
                 "content_md": "B",
                 "revision_id": "rev-B",
             },
+            {"frontmatter_prefix": "---\ntype: untyped\n---\n", "body_md": "new-B"},
             {"proposal_id": "prop-1", "title": "S", "slug": "s1"},
         ]
     )
@@ -180,14 +183,30 @@ def test_conflict_recovery_across_the_real_adapter_and_capability() -> None:
     assert "A" in first_read.content
 
     conflict = _call(
-        tools, "wiki_propose_page_text", {"path": "S", "content_md": "new-A"}
+        tools,
+        "wiki_edit_page",
+        {
+            "path": "S",
+            "edits": [
+                {"kind": "replace_page_content", "text": "---\ntype: topic\n---\nnew-A"}
+            ],
+        },
     )
     assert conflict.artifact.is_error is True
 
     second_read = _call(tools, "wiki_read_page", {"path": "S"})
     assert "B" in second_read.content
 
-    ok = _call(tools, "wiki_propose_page_text", {"path": "S", "content_md": "new-B"})
+    ok = _call(
+        tools,
+        "wiki_edit_page",
+        {
+            "path": "S",
+            "edits": [
+                {"kind": "replace_page_content", "text": "---\ntype: topic\n---\nnew-B"}
+            ],
+        },
+    )
     assert ok.artifact.is_error is False
 
     # The actual HTTP calls and the revisions that crossed the wire, not just
@@ -199,6 +218,15 @@ def test_conflict_recovery_across_the_real_adapter_and_capability() -> None:
         "rev-A",
         "rev-B",
     ]
+    assert [c["json"]["content_md"] for c in propose_calls] == [
+        "---\ntype: untyped\n---\nnew-A",
+        "---\ntype: untyped\n---\nnew-B",
+    ]
+    format_calls = [c for c in client.calls if c["url"].endswith("/format")]
+    assert len(format_calls) == 2
+    assert all(
+        c["json"]["properties"] == {"page_type": "untyped"} for c in format_calls
+    )
     read_calls = [c for c in client.calls if c["url"].endswith("/pages/s1")]
     assert len(read_calls) == 2  # the conflict forced a real second GET, not a replay
 
@@ -279,3 +307,81 @@ def test_search_then_read_uses_refreshed_paths_across_the_real_adapter() -> None
         "offset": "10",
         "session_id": "s-1",
     }
+
+
+@pytest.mark.parametrize(
+    "page_type",
+    ["topic", "procedure", "decision", "reference", "source", "hub", "untyped"],
+)
+def test_targeted_edit_preserves_the_decoded_type_across_the_adapter(
+    page_type: str,
+) -> None:
+    # The control plane decodes even aliased/quoted types. Its format response
+    # is the exact source sent to the proposal endpoint, with no YAML rewrite
+    # in the pod. Source spelling and unrelated metadata survive.
+    page = {"slug": "s1", "title": "S", "kind": "page"}
+    header = f"---\r\ntype: &kind '{page_type}' # retained\r\nx-kind: *kind\r\n---\r\n"
+    client = _ScriptedClient(
+        [
+            {"pages": [page]},
+            {
+                "page": page,
+                "content_md": header + "old",
+                "revision_id": "rev-1",
+                "format": {"page_type": page_type},
+            },
+            {"frontmatter_prefix": header, "body_md": "new"},
+            {"proposal_id": "prop-1", "title": "S", "slug": "s1"},
+        ]
+    )
+    message = _call(
+        _wired_tools(client),
+        "wiki_edit_page",
+        {
+            "path": "S",
+            "edits": [{"kind": "replace_passage", "anchor": "old", "text": "new"}],
+        },
+    )
+    assert message.artifact.is_error is False
+    assert client.calls[-2]["json"] == {
+        "content_md": header + "new",
+        "properties": {"page_type": page_type},
+    }
+    assert client.calls[-1]["json"] == {
+        "slug": "s1",
+        "content_md": header + "new",
+        "base_revision_id": "rev-1",
+    }
+    assert all(c["params"] == {"session_id": "s-1"} for c in client.calls)
+
+
+@pytest.mark.parametrize("status", [403, 422])
+def test_refused_preparation_does_not_send_a_proposal(status: int) -> None:
+    page = {"slug": "s1", "title": "S", "kind": "page"}
+    client = _ScriptedClient(
+        [
+            {"pages": [page]},
+            {
+                "page": page,
+                "content_md": "old",
+                "revision_id": "rev-1",
+                "format": {"page_type": "untyped"},
+            },
+            httpx.Response(
+                status,
+                json={"detail": "preparation refused"},
+                request=httpx.Request("POST", "https://control-plane.internal/format"),
+            ),
+        ]
+    )
+    message = _call(
+        _wired_tools(client),
+        "wiki_edit_page",
+        {
+            "path": "S",
+            "edits": [{"kind": "replace_passage", "anchor": "old", "text": "new"}],
+        },
+    )
+    assert message.artifact.is_error is True
+    assert len(client.calls) == 3
+    assert client.calls[-1]["url"].endswith("/format")

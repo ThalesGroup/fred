@@ -1845,6 +1845,12 @@ const injectedRtkApi = api.injectEndpoints({
         url: `/control-plane/v1/spaces/${queryArg.spaceId}/wiki/format`,
         method: "POST",
         body: queryArg.prepareWikiDocumentRequest,
+        params: {
+          person: queryArg.person,
+          run: queryArg.run,
+          agent: queryArg.agent,
+          session_id: queryArg.sessionId,
+        },
       }),
     }),
     wikiPages: build.query<WikiPagesApiResponse, WikiPagesApiArg>({
@@ -3589,7 +3595,12 @@ export type WikiAvailabilityApiArg = {
 };
 export type PrepareWikiDocumentApiResponse = /** status 200 undefined */ WikiFormat;
 export type PrepareWikiDocumentApiArg = {
+  person?: string;
+  run?: string;
+  agent?: string;
   spaceId: string;
+  /** The bound conversation of a delegated call */
+  sessionId?: string;
   prepareWikiDocumentRequest: PrepareWikiDocumentRequest;
 };
 export type WikiPagesApiResponse = /** status 200 undefined */ WikiPageTree;

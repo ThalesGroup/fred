@@ -1545,6 +1545,8 @@ class WikiPageContent(FrozenModel):
     slug: str
     title: str
     content_md: str = ""
+    # Native type decoded by the format owner (untyped for unclassified pages).
+    page_type: str = ""
     updated_at: str | None = None
     truncated: bool = False
     revision_id: str | None = None
@@ -1691,6 +1693,14 @@ class TeamWikiPort(ABC):
         Changes nothing until the person confirms and an editor accepts.
         Raises `TeamWikiPortError` with `status_code=404` when `parent_slug`
         names no page.
+        """
+
+    @abstractmethod
+    async def prepare_page(self, *, content_md: str, page_type: str) -> str:
+        """Apply a native type with the format owner's lossless header editor.
+
+        Does not store or propose anything. Other metadata and the body stay
+        unchanged; invalid content or unsafe alias edits are refused.
         """
 
     @abstractmethod
