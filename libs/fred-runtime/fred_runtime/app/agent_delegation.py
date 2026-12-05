@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import re
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from typing import Any, cast
@@ -167,10 +166,6 @@ def _hits(raw: object) -> list[dict[str, Any]]:
     ]
 
 
-# The paged document readers end a page that is not the last with this banner.
-_PARTIAL_READ = re.compile(r"More text remains\D+\d+\D(\d+) of (\d+) read")
-
-
 def _sources(payloads: Sequence[dict[str, Any]]) -> tuple[DelegationSource, ...]:
     """What the callee grounded its answer on, read from its own run.
 
@@ -179,9 +174,6 @@ def _sources(payloads: Sequence[dict[str, Any]]) -> tuple[DelegationSource, ...]
     """
     hits: list[dict[str, Any]] = []
     read: list[str] = []
-    # Furthest character read and document length, per document read in part.
-    progress: dict[str, tuple[int, int]] = {}
-    finished: set[str] = set()
     arguments: dict[str, dict[str, Any]] = {}
     for payload in payloads:
         kind = payload.get("kind")
@@ -193,13 +185,6 @@ def _sources(payloads: Sequence[dict[str, Any]]) -> tuple[DelegationSource, ...]
             uid = arguments.get(str(payload.get("call_id")), {}).get("document_uid")
             if isinstance(uid, str) and uid:
                 read.append(uid)
-                window = _PARTIAL_READ.search(str(payload.get("content") or ""))
-                if window is None:
-                    finished.add(uid)
-                else:
-                    end, total = int(window[1]), int(window[2])
-                    furthest = max(end, progress.get(uid, (0, total))[0])
-                    progress[uid] = (furthest, total)
         elif kind == "final":
             hits.extend(_hits(payload.get("sources")))
     titles = {
@@ -216,15 +201,8 @@ def _sources(payloads: Sequence[dict[str, Any]]) -> tuple[DelegationSource, ...]
         if hit["uid"] not in read_uids and key not in keys:
             keys.append(key)
     sources = [
-        DelegationSource(
-            uid=uid,
-            title=titles.get(uid),
-            page=page,
-            read_chars=progress[uid][0] if partial else None,
-            total_chars=progress[uid][1] if partial else None,
-        )
+        DelegationSource(uid=uid, title=titles.get(uid), page=page)
         for uid, page in keys
-        for partial in [uid in progress and uid not in finished and page is None]
     ]
     return tuple(sources[:MAX_SOURCES])
 

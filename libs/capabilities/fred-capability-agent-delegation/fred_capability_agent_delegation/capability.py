@@ -261,21 +261,6 @@ async def _named(
     return result.model_copy(update={"sources": sources})
 
 
-def _partial_note(result: DelegationResult) -> str | None:
-    partial = [
-        f"{source.title or source.uid} ({source.read_chars} of "
-        f"{source.total_chars} characters)"
-        for source in result.sources
-        if source.read_chars is not None
-    ]
-    if not partial:
-        return None
-    return (
-        "The agent read only part of " + "; ".join(partial) + ". Tell the user "
-        "its answer covers only that part."
-    )
-
-
 def _tool_result(result: DelegationResult) -> tuple[str, ToolInvocationResult]:
     # The callee's sources become the caller's own, so its answer cites them;
     # a source still unnamed stays in the result but is never cited.
@@ -291,20 +276,12 @@ def _tool_result(result: DelegationResult) -> tuple[str, ToolInvocationResult]:
         for rank, source in enumerate(result.sources, start=1)
         if source.title
     )
-    notes = [
-        note
-        for note in (
-            _NEEDS_INPUT_NOTE if result.status == "needs_input" else None,
-            _partial_note(result),
+    content = result.model_dump_json()
+    if result.status == "needs_input":
+        content = json.dumps(
+            {**result.model_dump(mode="json"), "note": _NEEDS_INPUT_NOTE},
+            ensure_ascii=False,
         )
-        if note
-    ]
-    payload = result.model_dump(mode="json")
-    content = (
-        json.dumps({**payload, "note": " ".join(notes)}, ensure_ascii=False)
-        if notes
-        else result.model_dump_json()
-    )
     failure = _FAILURES.get(result.status)
     return content, ToolInvocationResult(
         tool_ref=f"agent_delegation.{TOOL_NAME}",

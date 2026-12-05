@@ -391,7 +391,7 @@ class Sourced(Port):
             agent_instance_id=agent_instance_id,
             answer="A short summary.",
             sources=(
-                DelegationSource(uid=VIDEO, read_chars=5000, total_chars=58265),
+                DelegationSource(uid=VIDEO),
                 DelegationSource(uid="pdf", title="Report", page=3),
                 DelegationSource(uid="unknown"),
             ),
@@ -413,10 +413,9 @@ async def test_the_caller_cites_what_the_callee_read():
     assert cited == [(VIDEO, "harness.mp4", None), ("pdf", "Report", 3)]
     assert tree.calls == 1
     result = json.loads(message.content)
-    # The caller's model reads the resolved name, and a partial read is flagged.
+    # The caller's model reads the resolved name too.
     assert [source["title"] for source in result["sources"]] == [
         "harness.mp4",
         "Report",
         None,
     ]
-    assert "read only part of harness.mp4 (5000 of 58265 characters)" in result["note"]
