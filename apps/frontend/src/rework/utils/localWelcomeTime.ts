@@ -12,10 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-const MORNING_START = 5;
-
 function momentForHour(hour: number) {
-  if (hour < MORNING_START || hour >= 22) return "night";
+  if (hour < 5 || hour >= 22) return "night";
   if (hour < 12) return "morning";
   if (hour < 13) return "lunch";
   if (hour < 18) return "afternoon";
@@ -25,5 +23,10 @@ function momentForHour(hour: number) {
 /** Snapshot the browser's clock when a welcome screen opens. */
 export function localWelcomeTime(date = new Date()) {
   const hour = date.getHours();
-  return { date, weekday: date.getDay(), moment: momentForHour(hour), beforeMorning: hour < MORNING_START };
+  return {
+    date,
+    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    weekday: date.getDay(),
+    moment: momentForHour(hour),
+  };
 }

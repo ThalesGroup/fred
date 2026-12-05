@@ -1178,19 +1178,14 @@
         "start": "Where shall we start",
         "explore": "Anything to explore",
         "prepare": "Shall we put something together",
-        "clarify": "Something you'd like to clear up",
-        "review": "Anything to wrap up"
+        "clarify": "Something you'd like to clear up"
       },
       "moments": {
-        "weekday": "this {{date, datetime(weekday: long)}}",
         "morning": "this morning",
         "lunch": "at lunchtime",
         "afternoon": "this afternoon",
         "evening": "this evening",
-        "night": "right now",
-        "weekStart": "this week",
-        "weekEnd": "before the weekend",
-        "weekend": "this weekend"
+        "night": "right now"
       }
     },
     "stopRecording": "Stop recording",
@@ -4000,12 +3995,11 @@
       "greeting": "{{salutation}}!",
       "greetingNamed": "{{salutation}}, {{name}}!",
       "salutations": {
-        "morning": "Good morning",
-        "afternoon": "Good afternoon",
-        "evening": "Good evening",
+        "weekday": "Happy {{date, datetime(weekday: long)}}",
         "welcome": "Welcome",
-        "weekStart": "Happy Monday",
-        "weekEnd": "Happy Friday"
+        "weekStart": "Welcome to a new week",
+        "weekEnd": "The weekend is almost here",
+        "weekend": "Welcome to the weekend"
       },
       "subtitle": "Access any agent, team or prompt from here.",
       "tabs": {

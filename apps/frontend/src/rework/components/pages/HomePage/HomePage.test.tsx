@@ -96,7 +96,10 @@ beforeEach(async () => {
   kpi.available = true;
 });
 
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+});
 
 describe("HomePage quick access", () => {
   it("drops activity metrics without a KPI store but keeps cleanup available", () => {
@@ -123,20 +126,43 @@ describe("HomePage quick access", () => {
   });
 
   it.each([
+    [6, "dimanche", "Sunday"],
+    [7, "lundi", "Monday"],
+    [8, "mardi", "Tuesday"],
+    [9, "mercredi", "Wednesday"],
+    [10, "jeudi", "Thursday"],
+    [11, "vendredi", "Friday"],
+    [12, "samedi", "Saturday"],
+  ])("localizes the preferred weekday salutation on December %i", async (day, french, english) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(2026, 11, day, 9));
+    vi.spyOn(Math, "random").mockReturnValue(0.66);
+    givenName = "Ada";
+
+    expect(renderToStaticMarkup(<HomePage />)).toContain(`>Happy ${english}, Ada!</h1>`);
+
+    await i18n.changeLanguage("fr");
+    givenName = null;
+    homeQuery.current = { data: { layout: "advanced", featured: [] }, isLoading: false };
+    expect(renderToStaticMarkup(<HomePage />)).toContain(`>Bon ${french} !</h1>`);
+  });
+
+  it.each([
     ["classic", "fr", 7, 9, "Ada", "Bon début de semaine, Ada !"],
-    ["advanced", "en", 8, 9, "Ada", "Good morning, Ada!"],
-    ["classic", "en", 8, 12, null, "Good afternoon!"],
-    ["advanced", "fr", 8, 18, "Ada", "Bonsoir, Ada !"],
-    ["classic", "en", 8, 22, "Ada", "Good evening, Ada!"],
+    ["advanced", "en", 8, 9, "Ada", "Welcome, Ada!"],
+    ["classic", "fr", 8, 12, null, "Bienvenue !"],
     ["advanced", "en", 8, 2, "   ", "Welcome!"],
     ["classic", "fr", 11, 15, null, "Bonne fin de semaine !"],
-    ["advanced", "en", 11, 15, "Ada", "Happy Friday, Ada!"],
+    ["advanced", "en", 11, 15, "Ada", "The weekend is almost here, Ada!"],
+    ["classic", "fr", 6, 15, "Ada", "Bon week-end, Ada !"],
+    ["advanced", "en", 12, 19, "Ada", "Welcome to the weekend, Ada!"],
   ])(
     "localizes the %s home greeting in %s on December %i at %i:00",
     async (layout, language, day, hour, name, expected) => {
       await i18n.changeLanguage(language);
       vi.useFakeTimers({ toFake: ["Date"] });
       vi.setSystemTime(new Date(2026, 11, day, hour));
+      vi.spyOn(Math, "random").mockReturnValue(0.67);
       givenName = name;
       homeQuery.current = { data: { layout, featured: [] }, isLoading: false };
 

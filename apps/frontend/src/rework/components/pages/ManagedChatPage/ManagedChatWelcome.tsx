@@ -34,23 +34,8 @@ interface WelcomeVariant {
 }
 
 const CONTEXTUAL_PROMPTS = ["start", "explore", "prepare", "clarify"];
-const WEEKLY_VARIANTS: Partial<Record<number, WelcomeVariant>> = {
-  0: { prompt: "explore", moment: "weekend" },
-  1: { prompt: "start", moment: "weekStart" },
-  5: { prompt: "review", moment: "weekEnd" },
-  6: { prompt: "explore", moment: "weekend" },
-};
 
-interface WelcomeContext extends ReturnType<typeof localWelcomeTime> {
-  timeZone: string;
-  firstName?: string;
-}
-
-function welcomeText(
-  t: TFunction,
-  { prompt, moment }: WelcomeVariant,
-  { date, timeZone, firstName }: WelcomeContext,
-): string {
+function welcomeText(t: TFunction, { prompt, moment }: WelcomeVariant, firstName?: string): string {
   const address =
     firstName && (!moment || prompt === "start") ? t("chatbot.welcome.address", { username: firstName }) : "";
   if (!moment) {
@@ -60,11 +45,7 @@ function welcomeText(
 
   return t("chatbot.welcome.question", {
     prompt: t(`chatbot.welcome.prompts.${prompt}`),
-    moment: t(`chatbot.welcome.moments.${moment}`, {
-      date,
-      // Per-field options keep the formatter cache independent of the timestamp.
-      formatParams: { date: { timeZone } },
-    }),
+    moment: t(`chatbot.welcome.moments.${moment}`),
     address,
   });
 }
@@ -74,17 +55,14 @@ function welcomeTextId(text: string): string {
   return v5(textEncoder.encode(text.replace(/\s+/g, " ").trim()), WELCOME_TEXT_NAMESPACE);
 }
 
-function pickWelcomeVariant(t: TFunction, context: WelcomeContext): WelcomeVariant {
-  const { moment, weekday } = context;
+function pickWelcomeVariant(t: TFunction, moment: string, firstName?: string): WelcomeVariant {
   const candidates: WelcomeVariant[] = [
     { prompt: "chatbot.startConversationVariantDraft" },
     { prompt: "chatbot.startConversationVariantExplore" },
     { prompt: "chatbot.startConversationVariantAnalyze" },
     { prompt: "chatbot.startConversationVariantSearch" },
-    ...["weekday", moment].flatMap((cue) => CONTEXTUAL_PROMPTS.map((prompt) => ({ prompt, moment: cue }))),
+    ...CONTEXTUAL_PROMPTS.map((prompt) => ({ prompt, moment })),
   ];
-  const weeklyVariant = WEEKLY_VARIANTS[weekday];
-  if (weeklyVariant) candidates.push(weeklyVariant);
 
   let previousPrompt: string | undefined;
   let previousTextId: string | undefined;
@@ -94,12 +72,14 @@ function pickWelcomeVariant(t: TFunction, context: WelcomeContext): WelcomeVaria
     // The browser can block tab storage.
   }
   const distinct = previousTextId
-    ? candidates.filter((variant) => welcomeTextId(welcomeText(t, variant, context)) !== previousTextId)
+    ? candidates.filter((variant) => welcomeTextId(welcomeText(t, variant, firstName)) !== previousTextId)
     : candidates;
   const eligible = distinct.length ? distinct : candidates;
   const newPrompts = eligible.filter((variant) => variant.prompt !== previousPrompt);
   const choices = newPrompts.length ? newPrompts : eligible;
-  return choices[Math.floor(Math.random() * choices.length)];
+  const timed = choices.filter((variant) => variant.moment);
+  const weighted = [...choices, ...timed, ...timed];
+  return weighted[Math.floor(Math.random() * weighted.length)];
 }
 
 // The header's agent name is easy to miss, so the empty chat restates which
@@ -107,15 +87,11 @@ function pickWelcomeVariant(t: TFunction, context: WelcomeContext): WelcomeVaria
 export function ManagedChatWelcome({ agent }: { agent?: ManagedAgentInstanceSummary }) {
   const { t } = useTranslation();
   const { agentIconName } = useFrontendProperties();
-  const [{ context, variant }] = useState(() => {
-    const context: WelcomeContext = {
-      ...localWelcomeTime(),
-      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-      firstName: KeyCloakService.GetUserGivenName()?.trim(),
-    };
-    return { context, variant: pickWelcomeVariant(t, context) };
+  const [{ firstName, variant }] = useState(() => {
+    const firstName = KeyCloakService.GetUserGivenName()?.trim();
+    return { firstName, variant: pickWelcomeVariant(t, localWelcomeTime().moment, firstName) };
   });
-  const text = welcomeText(t, variant, context);
+  const text = welcomeText(t, variant, firstName);
 
   useEffect(() => {
     try {

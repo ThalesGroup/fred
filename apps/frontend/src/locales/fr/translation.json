@@ -1178,19 +1178,14 @@
         "start": "On lance quoi",
         "explore": "Une idée à creuser",
         "prepare": "Et si on préparait quelque chose",
-        "clarify": "Un point à éclaircir",
-        "review": "On fait le point"
+        "clarify": "Un point à éclaircir"
       },
       "moments": {
-        "weekday": "ce {{date, datetime(weekday: long)}}",
         "morning": "ce matin",
         "lunch": "ce midi",
         "afternoon": "cet après-midi",
         "evening": "ce soir",
-        "night": "maintenant",
-        "weekStart": "cette semaine",
-        "weekEnd": "avant le week-end",
-        "weekend": "ce week-end"
+        "night": "maintenant"
       }
     },
     "stopRecording": "Arrêter l'enregistrement",
@@ -4000,12 +3995,11 @@
       "greeting": "{{salutation}} !",
       "greetingNamed": "{{salutation}}, {{name}} !",
       "salutations": {
-        "morning": "Bonjour",
-        "afternoon": "Bonjour",
-        "evening": "Bonsoir",
+        "weekday": "Bon {{date, datetime(weekday: long)}}",
         "welcome": "Bienvenue",
         "weekStart": "Bon début de semaine",
-        "weekEnd": "Bonne fin de semaine"
+        "weekEnd": "Bonne fin de semaine",
+        "weekend": "Bon week-end"
       },
       "subtitle": "Accédez à n'importe quel agent, équipe ou prompt à partir d'ici.",
       "tabs": {
