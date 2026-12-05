@@ -18,16 +18,22 @@ interface FormatDateTimeOptions {
   seconds?: boolean;
 }
 
+const pad = (value: number) => String(value).padStart(2, "0");
+
+export function formatLocalDate(date: Date, withYear: boolean): string {
+  const day = `${pad(date.getDate())}/${pad(date.getMonth() + 1)}`;
+  return withYear ? `${day}/${pad(date.getFullYear() % 100)}` : day;
+}
+
+export function formatLocalTime(date: Date, withSeconds: boolean): string {
+  const time = `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  return withSeconds ? `${time}:${pad(date.getSeconds())}` : time;
+}
+
 /** Date + time for a table cell, e.g. `formatDateTime("2026-07-27T15:02:00Z")` -> `"27/07/26 - 15:02"`. */
 export function formatDateTime(iso: string | null | undefined, options: FormatDateTimeOptions = {}): string {
   if (!iso) return "—";
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "—";
-  const dd = String(date.getDate()).padStart(2, "0");
-  const mm = String(date.getMonth() + 1).padStart(2, "0");
-  const yy = String(date.getFullYear()).slice(-2);
-  const hh = String(date.getHours()).padStart(2, "0");
-  const min = String(date.getMinutes()).padStart(2, "0");
-  const ss = options.seconds ? `:${String(date.getSeconds()).padStart(2, "0")}` : "";
-  return `${dd}/${mm}/${yy} - ${hh}:${min}${ss}`;
+  return `${formatLocalDate(date, true)} - ${formatLocalTime(date, options.seconds ?? false)}`;
 }

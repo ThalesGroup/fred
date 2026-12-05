@@ -2712,6 +2712,7 @@ def test_execute_route_propagates_observability_context(monkeypatch, tmp_path) -
     assert seen["context"] == {
         "session_id": "session-1",
         "user_id": "alice",
+        "user_name": "alice",
         "team_id": SPACE_ID,
         "space_id": SPACE_ID,
         "agent_instance_id": INSTANCE_ID,

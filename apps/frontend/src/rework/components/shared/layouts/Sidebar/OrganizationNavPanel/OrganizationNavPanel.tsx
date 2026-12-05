@@ -1,3 +1,4 @@
+import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
 // Copyright Thales 2026
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
@@ -156,6 +157,7 @@ function WorkingOrganizationNavPanel() {
     <div className={styles.panel}>
       {/* Without an organization, the panel keeps the Home title. */}
       <SpaceHeader
+        tourAnchor={TOUR_ANCHORS.navHome}
         eyebrow={organization ? t("rework.manager.kinds.organization") : undefined}
         leading={organization && <Icon category="outlined" type="domain" />}
         title={organization?.name ?? t("rework.home.title")}
@@ -179,6 +181,7 @@ function WorkingOrganizationNavPanel() {
       <div className={styles.personalSpace}>
         <TeamSelectionListItem
           redirection="/marketplace"
+          tourAnchor={TOUR_ANCHORS.navMarketplace}
           name={t("rework.mainNav.marketplace")}
           icon="storefront"
           avatarName=""
@@ -189,6 +192,7 @@ function WorkingOrganizationNavPanel() {
               {...(personalSpace
                 ? { redirection: `/team/${personalSpace.id}/agents` }
                 : { onActivate: () => void activatePersonal(), pending: opening })}
+              tourAnchor={TOUR_ANCHORS.personalSpaceEntry}
               name={t("rework.home.personalSpace")}
               personal
               imgUrl={pictureUrl || undefined}
@@ -211,7 +215,7 @@ function WorkingOrganizationNavPanel() {
 
       {contentItems.length > 0 && <NavigationMenu items={contentItems} />}
 
-      <div className={styles.teamList}>
+      <div className={styles.teamList} data-tour={TOUR_ANCHORS.homeTeamList}>
         <div className={styles.teamListHeader}>
           <span className={styles.teamListHeaderLabel}>{t("rework.home.yourTeams")}</span>
           <span className={styles.teamListActions}>

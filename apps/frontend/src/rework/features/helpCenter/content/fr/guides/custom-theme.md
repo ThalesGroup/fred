@@ -80,7 +80,7 @@ Utilisez `data-calendar-date="YYYY-MM-DD"`, `data-calendar-day-of-year`
 Le sélecteur `data-theme-mode="system"` correspond à la préférence Système.
 L'attribut `data-theme` indique la palette claire ou sombre active.
 
-Pour que Fred change de palette en mode Système, ajoutez
+Pour que la plateforme change de palette en mode Système, ajoutez
 `"localDaylight": { "sunrise": "07:30", "sunset": "17:00" }` à l'entrée
 du thème dans le catalogue. Utilisez des heures locales au format 24 heures,
 avec le lever avant le coucher. Les choix Clair et Sombre s'appliquent à

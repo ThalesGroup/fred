@@ -292,8 +292,9 @@ describe("generated control-plane client", () => {
 it("allows same-account token refresh and refuses a late response after account change", async () => {
   const { store, fetch } = setup({ user_id: "operator", username: "Operator", platform_roles: [] });
   vi.mocked(KeyCloakService.GetUserId).mockReturnValueOnce(null);
-  const same = store.dispatch(api.endpoints.me.initiate(undefined, { subscribe: false, forceRefetch: true }));
+  const same = store.dispatch(api.endpoints.me.initiate(undefined, { forceRefetch: true }));
   expect((await same.unwrap()).user_id).toBe("operator");
+  same.unsubscribe();
   expect(fetch).toHaveBeenCalledTimes(1);
   let release!: () => void;
   const held = new Promise<void>((resolve) => {
@@ -303,13 +304,16 @@ it("allows same-account token refresh and refuses a late response after account 
     await held;
     return new Response(JSON.stringify({ user_id: "operator" }));
   });
-  const late = store.dispatch(api.endpoints.me.initiate(undefined, { subscribe: false, forceRefetch: true }));
+  const late = store.dispatch(api.endpoints.me.initiate(undefined, { forceRefetch: true }));
   await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
   vi.mocked(KeyCloakService.GetSessionIdentity).mockReturnValue("fixture/other");
   release();
   expect((await late).error).toEqual({ status: "CUSTOM_ERROR", error: "Account changed during request" });
   fetch.mockImplementationOnce(async () => new Response(JSON.stringify({ user_id: "other" })));
-  const other = await store.dispatch(api.endpoints.me.initiate(undefined, { subscribe: false })).unwrap();
+  late.unsubscribe();
+  const otherQuery = store.dispatch(api.endpoints.me.initiate(undefined, { forceRefetch: true }));
+  const other = await otherQuery.unwrap();
+  otherQuery.unsubscribe();
   expect(other.user_id).toBe("other");
   expect(fetch).toHaveBeenCalledTimes(3);
   vi.mocked(KeyCloakService.GetSessionIdentity).mockReturnValue("fixture/operator");

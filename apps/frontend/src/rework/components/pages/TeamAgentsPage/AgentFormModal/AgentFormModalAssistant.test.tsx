@@ -46,11 +46,6 @@ vi.mock("../../../../../slices/legacyControlPlane/legacyControlPlaneApiEnhanceme
 vi.mock("../../../../../hooks/useFrontendProperties.ts", () => ({
   useFrontendProperties: () => ({ agentsNicknameSingular: "agent" }),
 }));
-// These form-only tests have no Redux provider; model selection is outside their scope.
-vi.mock("../../../../../slices/legacyControlPlane/legacyControlPlaneApiEnhancements.ts", () => ({
-  useTeamRoutingPolicyQuery: () => ({ currentData: undefined }),
-  useAvailableModelProfilesQuery: () => ({ currentData: undefined }),
-}));
 vi.mock("./AgentFormBody.tsx", () => ({
   AgentFormBody: (props: Record<string, unknown>) => {
     h.body(props);
@@ -140,11 +135,11 @@ const assistantButton = () =>
   ) as HTMLButtonElement;
 const lastBodyProps = () => h.body.mock.lastCall?.[0] as Record<string, unknown>;
 describe("Weaver creation assistant", () => {
-  it("opens only after an eligible template is selected", () => {
+  it("automatically selects the sole eligible template", () => {
     render("create");
-    expect(assistantButton()).toBeUndefined();
-    act(() => [...document.querySelectorAll("button")].find((node) => node.textContent === "pick-template")?.click());
+    expect([...document.querySelectorAll("button")].some((node) => node.textContent === "pick-template")).toBe(false);
     expect(assistantButton().disabled).toBe(false);
+    expect(lastBodyProps().starterPrompts).toMatchObject({ value: [], auto: true, assistant: true });
     act(() => assistantButton().click());
     expect(h.dialog.mock.lastCall?.[0]).toMatchObject({ open: true, spaceId: "team-1", templateId: "runtime:agent" });
   });

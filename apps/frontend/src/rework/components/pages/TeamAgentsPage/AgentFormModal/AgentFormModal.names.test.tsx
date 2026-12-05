@@ -151,8 +151,8 @@ function type(value: string, input = nameInput()) {
   });
 }
 
-function chooseTemplate() {
-  act(() => (container.querySelector('[data-testid="pick-template"]') as HTMLButtonElement).click());
+function fillUsageStatement() {
+  expect(container.querySelector('[data-testid="pick-template"]')).toBeNull();
   type("Internal team use.", container.querySelector('[data-testid="usage"]') as HTMLInputElement);
 }
 
@@ -165,7 +165,7 @@ function leaveField() {
 describe("agent form name check", () => {
   it("warns on leaving the field, not while typing, and keeps Create disabled", () => {
     render({ mode: "create", takenNames: new Set(["writer"]) });
-    chooseTemplate();
+    fillUsageStatement();
 
     type("writer");
     expect(isTaken()).toBe(false);
@@ -183,7 +183,7 @@ describe("agent form name check", () => {
 
   it("requires a free display name when the template label is already used", () => {
     render({ mode: "create", takenNames: new Set(["analyst"]) });
-    chooseTemplate();
+    fillUsageStatement();
     expect(isTaken()).toBe(true);
     expect(nameInput().value).toBe("Analyst");
     expect(submitButton().disabled).toBe(true);
@@ -196,7 +196,7 @@ describe("agent form name check", () => {
 
   it("blocks a taken name on submit even before blur", () => {
     render({ mode: "create", takenNames: new Set(["simon"]) });
-    chooseTemplate();
+    fillUsageStatement();
     type(" SIMON ");
     act(() => submitButton().click());
     expect(onSubmit).not.toHaveBeenCalled();
@@ -217,7 +217,7 @@ describe("agent form name check", () => {
 
   it("shows a name the server refused once the page adds it to the taken names", () => {
     render({ mode: "create", takenNames: new Set() });
-    chooseTemplate();
+    fillUsageStatement();
     expect(isTaken()).toBe(false);
 
     type("analyst");

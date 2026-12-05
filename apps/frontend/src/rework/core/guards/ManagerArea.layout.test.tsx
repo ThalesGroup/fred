@@ -53,6 +53,7 @@ vi.mock("@core/hooks/useWorkingOrganization", () => ({
     loading: false,
   }),
 }));
+vi.mock("../../features/onboarding/TutorialHost", () => ({ default: () => null }));
 import ManagerArea from "./ManagerArea";
 import MainLayout from "@shared/layouts/MainLayout/MainLayout";
 

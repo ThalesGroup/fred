@@ -53,7 +53,7 @@ from collections.abc import (
     Mapping,
     Sequence,
 )
-from contextlib import asynccontextmanager, nullcontext
+from contextlib import asynccontextmanager, nullcontext, suppress
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import PurePosixPath
@@ -80,12 +80,14 @@ from fred_core.common.fastapi_handlers import (
 )
 from fred_core.conversation_trace import (
     TraceCheckpointStatus,
+    TraceOutcome,
 )
 from fred_core.diagnostics import install_gc_diagnostics
 from fred_core.documents.selection import DocumentScope
 from fred_core.history.history_schema import (
     ChatMessage,
     CommandDescriptor,
+    ContentNotice,
     HitlRequestPart,
     HitlResponsePart,
     TextPart,
@@ -176,6 +178,7 @@ from fred_sdk.contracts.runtime import (
     AgentInvokerPort,
     AwaitingHumanRuntimeEvent,
     ChatModelFactoryPort,
+    ContentPolicyExplanationRuntimeEvent,
     ConversationScratchpadFileNotFoundError,
     ConversationScratchpadInvalidPathError,
     ConversationScratchpadStorageError,
@@ -212,9 +215,11 @@ from pydantic import (
 )
 from starlette.background import BackgroundTask
 from starlette.datastructures import UploadFile as StarletteUploadFile
-from starlette.types import Receive, Scope, Send
+from starlette.requests import ClientDisconnect
+from starlette.types import Message, Receive, Scope, Send
 
 from fred_runtime.app.authorization import is_allowed, require_permission
+from fred_runtime.app.content_policy_explanation import content_policy_guidance
 from fred_runtime.app.conversation_trace import note_stream_failure
 from fred_runtime.app.history_access import (
     authorize_history_read,
@@ -301,6 +306,9 @@ from fred_runtime.runtime_support.checkpoints import (
     graph_thread_id,
     graph_thread_prefix,
     load_checkpoint,
+)
+from fred_runtime.runtime_support.content_policy import (
+    content_policy_error_from_exception,
 )
 from fred_runtime.runtime_support.hitl_batch import (
     BatchedHumanAnswer,
@@ -2211,17 +2219,110 @@ def _stream_finisher(
     return BackgroundTask(finish)
 
 
+_CHAT_TRACE_SEGMENT_HEADER = "X-Fred-Chat-Trace-Segment"
+_CHAT_TERMINAL_EVENTS = frozenset(
+    {
+        RuntimeEventKind.FINAL,
+        RuntimeEventKind.EXECUTION_ERROR,
+        RuntimeEventKind.AWAITING_HUMAN,
+        RuntimeEventKind.EXECUTION_INTERRUPTED,
+    }
+)
+
+
+@dataclass(slots=True)
+class _ManagedChatStream:
+    terminal_pending: bool = False
+    terminal_sent: bool = False
+    disconnected: bool = False
+    cancelled: bool = False
+    trace_segment_id: UUID | None = None
+
+
 class _RunStreamingResponse(StreamingResponse):
-    """Runs its `background` however the response ends. Starlette skips it when
-    the response raises or is cancelled, and a run must not outlive its response."""
+    def __init__(
+        self,
+        stream: AsyncGenerator[str | bytes, None],
+        *,
+        media_type: str | None = None,
+        background: BackgroundTask | None = None,
+        chat: _ManagedChatStream | None = None,
+        headers: Mapping[str, str] | None = None,
+    ) -> None:
+        super().__init__(
+            stream, media_type=media_type, background=background, headers=headers
+        )
+        self._chat = chat
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         finish, self.background = self.background, None
+        chat = self._chat
         try:
-            await super().__call__(scope, receive, send)
+            try:
+                if chat is None:
+                    await super().__call__(scope, receive, send)
+                else:
+                    await self._serve_chat(receive, send, chat)
+            finally:
+                # Starlette skips its background task when the response raises.
+                if finish is not None:
+                    await complete_cleanup(finish())
+        except asyncio.CancelledError:
+            if chat is not None:
+                chat.cancelled = True
+            raise
         finally:
-            if finish is not None:
-                await complete_cleanup(finish())
+            if chat is not None and not chat.terminal_sent:
+                if chat.disconnected or chat.cancelled:
+                    logger.info(
+                        "event=chat_stream_interrupted",
+                        extra={
+                            "reason": "downstream_disconnect"
+                            if chat.disconnected
+                            else "cancelled"
+                        },
+                    )
+
+    async def _serve_chat(
+        self, receive: Receive, send: Send, chat: _ManagedChatStream
+    ) -> None:
+        body_completed = False
+
+        async def observe_send(message: Message) -> None:
+            nonlocal body_completed
+            try:
+                await send(message)
+            except OSError as exc:
+                chat.disconnected = True
+                raise ClientDisconnect() from exc
+            if message["type"] == "http.response.body":
+                if chat.terminal_pending and not chat.disconnected:
+                    chat.terminal_sent = True
+                body_completed = not message.get("more_body", False)
+
+        async def observe_disconnect() -> None:
+            await self.listen_for_disconnect(receive)
+            # ASGI can return http.disconnect after a clean response EOF.
+            if not body_completed:
+                chat.disconnected = True
+
+        # Observe the disconnect while a provider read is still in flight,
+        # including with ASGI 2.4 servers that also report it on send.
+        producer = asyncio.create_task(self.stream_response(observe_send))
+        listener = asyncio.create_task(observe_disconnect())
+        tasks = (producer, listener)
+        try:
+            done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+            if producer in done:
+                await producer
+            else:
+                await listener
+        finally:
+            # A single cancel lets LangGraph finish closing its model request.
+            for task in tasks:
+                if not task.done() and not task.cancelling():
+                    task.cancel()
+            await complete_cleanup(asyncio.gather(*tasks, return_exceptions=True))
 
 
 def _admission_credentials(
@@ -2278,14 +2379,22 @@ async def _authorize_and_resolve(
     # caller-provided user_id / access_token / refresh_token.
     if authenticated_user is not None:
         base_ctx = request.runtime_context or RuntimeContext()
+        user_name, user_email = _person_identity(authenticated_user)
         request.runtime_context = base_ctx.model_copy(
             # F-B: neutralize body-supplied tokens (not secrets — set to None).
             update={
                 "user_id": authenticated_user.uid,
+                "user_name": user_name,
+                "user_email": user_email,
                 "access_token": access_token,
                 "refresh_token": None,  # nosec B105
                 "access_token_expires_at": None,  # nosec B105
             }
+        )
+    elif request.runtime_context is not None:
+        # No verified token: nothing may name the caller to the agent.
+        request.runtime_context = request.runtime_context.model_copy(
+            update={"user_name": None, "user_email": None}
         )
     await _enforce_session_ownership(
         request.effective_session_id(),
@@ -3624,11 +3733,21 @@ async def _write_turn_history(
             messages.append(hitl_message)
 
         elif kind in {"node_error", "execution_error"}:
+            error_rank = positions.require_row()
+            raw_notice = (
+                payload.get("content_notice") if kind == "execution_error" else None
+            )
+            notice = (
+                ContentNotice.model_validate(raw_notice)
+                if raw_notice is not None
+                else None
+            )
+            raw_context = payload.get("content_context") if notice is not None else None
             messages.append(
                 ChatMessage(
                     session_id=session_id,
                     exchange_id=exchange_id,
-                    rank=positions.require_row(),
+                    rank=error_rank,
                     timestamp=datetime.now(timezone.utc),
                     role=Role.assistant if kind == "execution_error" else Role.system,
                     channel=Channel.error,
@@ -3645,6 +3764,18 @@ async def _write_turn_history(
                     # shows it verbatim. Rows stored before may hold raw errors.
                     metadata=ChatMetadata.model_validate(
                         {
+                            "content_notice": notice,
+                            "content_context": raw_context,
+                            "content_policy_explanation": payload.get(
+                                "content_policy_explanation"
+                            )
+                            if notice is not None
+                            else None,
+                            "content_policy_reason": payload.get(
+                                "content_policy_reason"
+                            )
+                            if notice is not None
+                            else None,
                             "extras": {"platform_written": True},
                             "support_error_ref": payload.get("support_error_ref")
                             if kind == "execution_error"
@@ -4143,6 +4274,7 @@ async def _admit_managed_turn_capture(
     history_store: HistoryStorePort | None,
     resuming: bool,
     eligible: bool | None = None,
+    segment_id: UUID | None = None,
 ) -> ManagedTurnCapture | None:
     if not session_id or not instance_id:
         return None
@@ -4170,6 +4302,7 @@ async def _admit_managed_turn_capture(
         agent_instance_id=instance_id,
         history_rank=history_rank,
         resuming=resuming,
+        segment_id=segment_id,
     )
     if capture is not None:
         checkpointer = get_runtime_context().config.checkpointer
@@ -4200,9 +4333,12 @@ async def _stream(
     platform_prompt: str | None = None,
     credential_provider: OutboundCredentialProvider | None = None,
     trace_eligible: bool | None = None,
+    include_content_context: bool = False,
+    include_content_explanation: bool = False,
     exchange_id: str | None = None,
     prewritten_initial: bool = False,
     on_start: Callable[[], None] | None = None,
+    chat_stream: _ManagedChatStream | None = None,
     response_start: asyncio.Future[tuple[float, list[tuple[bytes, bytes]]]]
     | None = None,
 ) -> AsyncGenerator[str, None]:
@@ -4254,6 +4390,9 @@ async def _stream(
             history_store=history_store,
             resuming=request.resume_payload is not None,
             eligible=trace_eligible,
+            segment_id=chat_stream.trace_segment_id
+            if chat_stream is not None
+            else None,
         )
 
         resolved_team_id: str | None = ctx.get("team_id")
@@ -4303,6 +4442,15 @@ async def _stream(
                         exchange_id=exchange_id,
                         language=ctx.get("language"),
                     )
+                    if include_content_context and include_content_explanation:
+                        guidance = content_policy_guidance(
+                            payload.get("content_policy_reason")
+                        )
+                        if guidance is not None and payload.get("support_error_ref"):
+                            payload = {
+                                **payload,
+                                "content_policy_explanation": guidance,
+                            }
                     collected.append(payload)
                     if capture is not None:
                         capture.note_event(payload)
@@ -4310,6 +4458,10 @@ async def _stream(
                         terminal = payload
                     else:
                         frame = _sse(json.dumps(payload, ensure_ascii=False))
+                        if chat_stream is not None:
+                            chat_stream.terminal_pending = (
+                                payload.get("kind") in _CHAT_TERMINAL_EVENTS
+                            )
                         yield frame
                         if capture is not None and capture.http is not None:
                             capture.http.emit(
@@ -4358,10 +4510,29 @@ async def _stream(
             await complete_cleanup(request._active_turn.release())
             lease_released = True
         if terminal is not None:
-            frame = _sse(json.dumps(terminal, ensure_ascii=False))
+            wire_terminal = dict(terminal)
+            wire_terminal.pop("content_policy_explanation", None)
+            if not include_content_context:
+                for field in (
+                    "content_notice",
+                    "content_context",
+                    "content_policy_reason",
+                ):
+                    wire_terminal.pop(field, None)
+            elif not include_content_explanation:
+                wire_terminal.pop("content_policy_reason", None)
+            frame = _sse(json.dumps(wire_terminal, ensure_ascii=False))
+            if chat_stream is not None:
+                chat_stream.terminal_pending = True
             yield frame
             if capture is not None and capture.http is not None:
                 capture.http.emit(frame.encode("utf-8"), str(terminal.get("kind", "")))
+            if terminal.get("content_policy_explanation") is not None:
+                update = ContentPolicyExplanationRuntimeEvent(
+                    support_error_ref=terminal["support_error_ref"],
+                    explanation=terminal["content_policy_explanation"],
+                )
+                yield _sse(update.model_dump_json())
 
         _emit_turn_completed(
             container,
@@ -4384,6 +4555,14 @@ async def _stream(
         if capture is not None and session_id is not None:
             if not execution_started:
                 capture.discarded = True
+            if (
+                chat_stream is not None
+                and chat_stream.disconnected
+                and not chat_stream.terminal_sent
+                and not capture.discarded
+                and capture.outcome == TraceOutcome.UNKNOWN
+            ):
+                capture.failure_category = TraceFailureCategory.STREAM_INTERRUPTED
             capture.finish(
                 history_store,
                 session_id=session_id,
@@ -4525,7 +4704,7 @@ def _instance_bound_library_ids(
 ) -> list[str] | None:
     """
     The libraries this instance's active capabilities bind it to, from its
-    stored config. Enforced on `knowledge.search` whatever context the client
+    stored config. Enforced on `knowledge_search` whatever context the client
     sent, so a run without the chat UI cannot widen the binding.
     """
 
@@ -4584,6 +4763,29 @@ def _verified_keycloak_user(
     user: KeycloakUser | AssertedUser | None,
 ) -> KeycloakUser | None:
     return user if isinstance(user, KeycloakUser) else None
+
+
+def _person_identity(
+    user: KeycloakUser | AssertedUser,
+) -> tuple[str | None, str | None]:
+    """
+    Return the (name, email) the agent may address the caller by.
+
+    Only a person's verified token names them: a service account or a person
+    asserted by a workload yields (None, None), so the agent never greets a
+    client id or an unverified name.
+    """
+
+    if not isinstance(user, KeycloakUser) or user.service_account:
+        return None, None
+    full_name = " ".join(
+        part.strip()
+        for part in (user.first_name, user.last_name)
+        if part and part.strip()
+    )
+    name = full_name or user.username.strip() or None
+    email = user.email.strip() if user.email and user.email.strip() else None
+    return name, email
 
 
 def _build_capability_block(
@@ -5255,6 +5457,8 @@ async def _iterate_runtime_event_payloads_inner(
         # it for trace/log correlation, the same purpose this would have
         # served.
         user_id=ctx.get("user_id"),
+        user_name=ctx.get("user_name"),
+        user_email=ctx.get("user_email"),
         team_id=resolved_team_id,
         language=ctx.get("language"),
         access_token=access_token,
@@ -5554,6 +5758,7 @@ async def _iterate_runtime_event_payloads_inner(
             _mark_run_terminal(credential_provider)
         note_stream_failure(exc)
         error_ref = uuid4().hex
+        policy_error = content_policy_error_from_exception(exc)
         message = report_execution_error(
             logger,
             exc,
@@ -5565,6 +5770,11 @@ async def _iterate_runtime_event_payloads_inner(
             message=message,
             support_error_ref=error_ref,
             trace_failure_category=classify_terminal_failure(exc, error_phase),
+            content_notice=policy_error.notice if policy_error is not None else None,
+            content_context=policy_error.context if policy_error is not None else None,
+            content_policy_reason=policy_error.reason
+            if policy_error is not None
+            else None,
         ).model_dump(mode="json")
     finally:
         if owns_run_record:
@@ -6965,6 +7175,11 @@ def _build_agent_router(
         operation_id="execute_agent",
         dependencies=[Depends(_declare_grant_parameters)],
         response_model=RuntimeEvent | _RuntimeErrorPayload,
+        response_model_exclude={
+            "content_notice",
+            "content_context",
+            "content_policy_reason",
+        },
     )
     async def execute(
         request: RuntimeExecuteRequest,
@@ -7452,12 +7667,13 @@ def _build_agent_router(
         every event of the stream
 
         Stream termination:
-        - The stream ends by connection close after the `final` event is delivered.
-          There is no sentinel frame. `final` is the only reliable end-of-turn signal.
-        - If the execution pipeline raises an unhandled exception, a
-          `RuntimeErrorEvent` (kind="execution_error") is emitted instead of `final`,
-          and the stream closes immediately after. Clients dispatching on `kind` must
-          handle this case; otherwise agent crashes will be silently ignored.
+        - `final`, `execution_error`, `awaiting_human`, and `execution_interrupted`
+          settle the turn. An opted-in policy explanation can follow an execution error.
+          The connection closes without a sentinel frame.
+        - If the execution pipeline raises an unhandled exception, it emits a
+          `RuntimeErrorEvent` (kind="execution_error") before closing the stream.
+        - Pass `?content_context=1` to include the policy notice and its optional provenance.
+        - Add `&content_explanation=1` to receive an optional explanation after a policy notice.
         - A closed connection ends the run: when the response ends, however it
           ended, its children are cancelled and a delegated run's record is gone.
 
@@ -7523,17 +7739,31 @@ def _build_agent_router(
             raise
         provider = target.credential_provider
         stream_started = False
+        chat_stream = None
+        if internal_req.agent_instance_id:
+            chat_stream = _ManagedChatStream()
+            bind_operation_context(
+                session_id=request.effective_session_id(),
+                exchange_id=exchange_id,
+                agent_instance_id=internal_req.agent_instance_id,
+                team_id=target.team_id,
+            )
         response_start: (
             asyncio.Future[tuple[float, list[tuple[bytes, bytes]]]] | None
         ) = None
         if (
-            internal_req.agent_instance_id
+            chat_stream is not None
+            and exchange_id is not None
+            and request.effective_session_id()
             and container.conversation_trace_client is not None
             and (
                 target.trace_eligible is not False
                 or internal_req.resume_payload is not None
             )
         ):
+            if segment_header := http_request.headers.get(_CHAT_TRACE_SEGMENT_HEADER):
+                with suppress(ValueError):
+                    chat_stream.trace_segment_id = UUID(segment_header)
             response_start = asyncio.get_running_loop().create_future()
 
             def note_headers(at: float, headers: list[tuple[bytes, bytes]]) -> None:
@@ -7575,9 +7805,16 @@ def _build_agent_router(
             platform_prompt=target.platform_prompt,
             credential_provider=provider,
             trace_eligible=target.trace_eligible,
+            include_content_context=http_request.query_params.get("content_context")
+            == "1",
+            include_content_explanation=http_request.query_params.get(
+                "content_explanation"
+            )
+            == "1",
             exchange_id=exchange_id,
             prewritten_initial=prewritten_initial,
             on_start=mark_stream_started,
+            chat_stream=chat_stream,
             response_start=response_start,
         )
         response = _RunStreamingResponse(
@@ -7585,6 +7822,7 @@ def _build_agent_router(
             media_type="text/event-stream",
             headers={EXCHANGE_ID_HEADER: exchange_id},
             background=_stream_finisher(stream, provider, cleanup_unstarted),
+            chat=chat_stream,
         )
         return response
 
@@ -7869,7 +8107,7 @@ def create_agent_app(
             CORSMiddleware,
             allow_origins=authorized_origins,
             allow_methods=["GET", "POST"],
-            allow_headers=["Content-Type", "Authorization"],
+            allow_headers=["Content-Type", "Authorization", _CHAT_TRACE_SEGMENT_HEADER],
             expose_headers=[*REFERENCE_HEADERS, EXCHANGE_ID_HEADER],
         )
         logger.debug("CORS allow_origins=%s", authorized_origins)

@@ -33,6 +33,7 @@ import styles from "./Tooltip.module.scss";
 
 export interface TooltipProps {
   text?: string;
+  portalRoot?: HTMLElement;
   /**
    * Let the pointer travel INTO the panel and act on it — select the text,
    * click a button inside. A plain tooltip is inert (`pointer-events: none`)
@@ -114,6 +115,7 @@ if (typeof document !== "undefined") trackFocusModality();
 
 export const Tooltip = ({
   text,
+  portalRoot,
   content,
   children,
   interactive = false,
@@ -407,7 +409,7 @@ export const Tooltip = ({
       >
         {content ?? text}
       </span>,
-      uiPortalRoot(target ?? wrapperRef.current),
+      portalRoot ?? uiPortalRoot(target ?? wrapperRef.current),
     );
   if (target) return panel;
   if (asChild)

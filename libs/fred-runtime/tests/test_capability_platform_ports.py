@@ -3,12 +3,14 @@
 """Capability routes use CP decisions; optional vision never bypasses admission."""
 
 from dataclasses import replace
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import httpx
 import pytest
-from fastapi import HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request
+from fred_core import KeycloakUser
 from fred_runtime.capabilities import platform_ports
 from fred_runtime.runtime_context import RuntimeConfig, RuntimeContext
 from fred_sdk.contracts.runtime import (
@@ -27,6 +29,16 @@ def runtime_context(monkeypatch):
         platform_ports, "get_runtime_context", lambda: RuntimeContext(config)
     )
     return config
+
+
+@pytest.fixture
+def pod_app():
+    app = FastAPI()
+    app.state.pod_container = SimpleNamespace(web_research=None)
+    app.dependency_overrides[platform_ports.authenticate_request] = lambda: (
+        KeycloakUser(uid="person", username="person", roles=[])
+    )
+    return app
 
 
 @pytest.mark.asyncio
@@ -57,15 +69,19 @@ async def test_denied_or_unavailable_authority_never_grants_access(monkeypatch, 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("security_enabled", [False, True])
 async def test_binder_keeps_cp_checks_when_local_jwt_is_disabled(
-    monkeypatch, security_enabled
+    monkeypatch, security_enabled, pod_app
 ):
     check = AsyncMock(side_effect=HTTPException(403))
     monkeypatch.setattr(platform_ports, "require_permission", check)
     request = Request(
-        {"type": "http", "headers": [(b"authorization", b"Bearer person")]}
+        {
+            "type": "http",
+            "app": pod_app,
+            "headers": [(b"authorization", b"Bearer person")],
+        }
     )
     await platform_ports.team_authorizer_binder(security_enabled=security_enabled)(
-        request
+        request, KeycloakUser(uid="person", username="person", roles=[])
     )
     authorizer = getattr(request.state, CAPABILITY_TEAM_AUTHORIZER_STATE)
     with pytest.raises(HTTPException):
@@ -78,10 +94,10 @@ async def test_binder_keeps_cp_checks_when_local_jwt_is_disabled(
         await port.require_vision_profile("untrusted")
 
 
-def test_mounted_capability_router_receives_the_weaver_authorizer(monkeypatch):
+def test_mounted_capability_router_receives_the_weaver_authorizer(monkeypatch, pod_app):
     from unittest.mock import MagicMock
 
-    from fastapi import APIRouter, Depends, FastAPI
+    from fastapi import APIRouter, Depends
     from fastapi.testclient import TestClient
     from fred_runtime.app.agent_app import _mount_capability_routers
     from fred_sdk.contracts.runtime import (
@@ -104,7 +120,7 @@ def test_mounted_capability_router_receives_the_weaver_authorizer(monkeypatch):
     registry = MagicMock()
     registry.routers.return_value = [("test", router)]
     _mount_capability_routers(root, registry, security_enabled=False)
-    app = FastAPI()
+    app = pod_app
     app.include_router(root)
     with TestClient(app) as client:
         response = client.put(

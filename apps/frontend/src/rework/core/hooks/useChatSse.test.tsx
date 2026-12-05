@@ -2567,7 +2567,7 @@ describe("useChatSse — send() ordering barrier and prepare-execution failure h
     expect(fetchSpy).toHaveBeenCalledTimes(1);
     expect(String(fetchSpy.mock.calls[0][1]?.body)).not.toContain("reconnect");
     expect(onErrorMock).toHaveBeenCalledTimes(1);
-    expect(onErrorMock).toHaveBeenCalledWith(expect.stringContaining("stream dropped"));
+    expect(onErrorMock).toHaveBeenCalledWith("chatbot.errors.streamInterrupted:");
     fetchSpy.mockRestore();
   });
 
@@ -2651,6 +2651,7 @@ describe("useChatSse — send() ordering barrier and prepare-execution failure h
       const sentence = "L'agent a rencontré une erreur interne en traitant votre demande.";
       await act(async () => {
         stream.push({ kind: "node_error", node_id: "fetch", routed_to: "finalize", error_message: sentence });
+        stream.push({ kind: "final", content: "Recovered." });
         stream.close();
         await sendPromise;
       });

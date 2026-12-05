@@ -3,13 +3,17 @@
 """Capability administration delegates rights to Weaver's Control Plane."""
 
 from collections.abc import Awaitable, Callable, Sequence
+from typing import Annotated
 from uuid import UUID
 
 import httpx
-from fastapi import HTTPException, Request
+from fastapi import Depends, HTTPException, Request
+from fred_core import KeycloakUser
+from fred_core.security.oidc import authenticate_request
 from fred_sdk.contracts.runtime import (
     CAPABILITY_PLATFORM_MODEL_STATE,
     CAPABILITY_TEAM_AUTHORIZER_STATE,
+    CAPABILITY_WEB_RESEARCH_SETTINGS_STATE,
     CapabilityModelPort,
     CapabilityModelUnavailableError,
     CapabilityTeamAuthorizer,
@@ -88,7 +92,9 @@ class UnavailableCapabilityModelPort(CapabilityModelPort):
 
 def team_authorizer_binder(*, security_enabled: bool) -> Callable[..., Awaitable[None]]:
     # CP authorization stays mandatory even when the pod's local JWT check is off.
-    async def bind(request: Request) -> None:
+    async def bind(
+        request: Request, user: Annotated[KeycloakUser, Depends(authenticate_request)]
+    ) -> None:
         setattr(
             request.state,
             CAPABILITY_TEAM_AUTHORIZER_STATE,
@@ -99,5 +105,16 @@ def team_authorizer_binder(*, security_enabled: bool) -> Callable[..., Awaitable
             CAPABILITY_PLATFORM_MODEL_STATE,
             UnavailableCapabilityModelPort(),
         )
+
+        from fred_runtime.app.dependencies import get_pod_container_from_app
+        from fred_runtime.app.web_research import WebResearchSettingsAdapter
+
+        service = get_pod_container_from_app(request.app).web_research
+        if service is not None:
+            setattr(
+                request.state,
+                CAPABILITY_WEB_RESEARCH_SETTINGS_STATE,
+                WebResearchSettingsAdapter(service, user.uid),
+            )
 
     return bind

@@ -521,12 +521,12 @@ def _stored_formula(formula: str, expand_future_functions: bool = False) -> str:
     return formula[1:] if formula.startswith("=") else formula
 
 
-def build_workbook(prepared: PreparedWorkbook) -> bytes:
+def build_workbook(prepared: PreparedWorkbook, *, author: str = "Fred") -> bytes:
     """Return the `.xlsx` bytes of a prepared request."""
 
     buffer = io.BytesIO()
     workbook = xlsxwriter.Workbook(buffer, _WORKBOOK_OPTIONS)
-    workbook.set_properties({"author": "Fred"})
+    workbook.set_properties({"author": author[:255]})
     formats = _Formats(workbook)
     for sheet in prepared.sheets:
         worksheet = workbook.add_worksheet(sheet.name)

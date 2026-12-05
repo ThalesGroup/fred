@@ -111,7 +111,6 @@ function capability(id: string) {
 }
 function createForm(tpl = template) {
   render(tpl);
-  click(button("choose"));
   section("commitments");
   const input = container.querySelector("textarea")!;
   act(() => {

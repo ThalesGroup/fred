@@ -121,6 +121,16 @@ const injectedRtkApi = api.injectEndpoints({
         body: queryArg.updateOrganization,
       }),
     }),
+    platformUiSettings: build.query<PlatformUiSettingsApiResponse, PlatformUiSettingsApiArg>({
+      query: () => ({ url: `/control-plane/v1/admin/platform/ui-settings` }),
+    }),
+    setPlatformUiSettings: build.mutation<SetPlatformUiSettingsApiResponse, SetPlatformUiSettingsApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/admin/platform/ui-settings`,
+        method: "PUT",
+        body: queryArg.setPlatformUiSettingsRequest,
+      }),
+    }),
     teamRegistry: build.query<TeamRegistryApiResponse, TeamRegistryApiArg>({
       query: (queryArg) => ({
         url: `/control-plane/v1/admin/teams`,
@@ -2079,6 +2089,20 @@ const injectedRtkApi = api.injectEndpoints({
     deleteMyAvatar: build.mutation<DeleteMyAvatarApiResponse, DeleteMyAvatarApiArg>({
       query: () => ({ url: `/control-plane/v1/users/me/avatar`, method: "DELETE" }),
     }),
+    beginOnboarding: build.mutation<BeginOnboardingApiResponse, BeginOnboardingApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/users/me/onboarding`,
+        method: "POST",
+        body: queryArg.onboardingRequest,
+      }),
+    }),
+    completeOnboarding: build.mutation<CompleteOnboardingApiResponse, CompleteOnboardingApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/users/me/onboarding/complete`,
+        method: "POST",
+        body: queryArg.completeOnboardingRequest,
+      }),
+    }),
     getMyPreferences: build.query<GetMyPreferencesApiResponse, GetMyPreferencesApiArg>({
       query: () => ({ url: `/control-plane/v1/users/me/preferences` }),
     }),
@@ -2177,6 +2201,12 @@ export type UpdateOrganizationApiResponse = /** status 200 undefined */ Organiza
 export type UpdateOrganizationApiArg = {
   id: string;
   updateOrganization: UpdateOrganization;
+};
+export type PlatformUiSettingsApiResponse = /** status 200 undefined */ PlatformUiSettings;
+export type PlatformUiSettingsApiArg = void;
+export type SetPlatformUiSettingsApiResponse = /** status 200 undefined */ PlatformUiSettings;
+export type SetPlatformUiSettingsApiArg = {
+  setPlatformUiSettingsRequest: SetPlatformUiSettingsRequest;
 };
 export type TeamRegistryApiResponse = /** status 200 Success */ Space[];
 export type TeamRegistryApiArg = {
@@ -3758,6 +3788,14 @@ export type PutMyAvatarApiArg = {
 };
 export type DeleteMyAvatarApiResponse = unknown;
 export type DeleteMyAvatarApiArg = void;
+export type BeginOnboardingApiResponse = /** status 200 undefined */ OnboardingResponse;
+export type BeginOnboardingApiArg = {
+  onboardingRequest: OnboardingRequest;
+};
+export type CompleteOnboardingApiResponse = /** status 200 undefined */ OnboardingResponse;
+export type CompleteOnboardingApiArg = {
+  completeOnboardingRequest: CompleteOnboardingRequest;
+};
 export type GetMyPreferencesApiResponse = /** status 200 undefined */ UserPreferences;
 export type GetMyPreferencesApiArg = void;
 export type PatchMyPreferencesApiResponse = /** status 200 undefined */ UserPreferences;
@@ -3875,6 +3913,19 @@ export type UpdateOrganization = {
   admin_username?: string | null;
   name?: string | null;
   owner_username?: string | null;
+};
+export type PlatformUiSettings = {
+  default_theme?: string | null;
+  hidden_themes: string[];
+  onboarding_tour_enabled: boolean;
+  updated_at: string;
+  updated_by?: string | null;
+  updated_by_name?: string | null;
+};
+export type SetPlatformUiSettingsRequest = {
+  default_theme?: string | null;
+  hidden_themes?: string[] | null;
+  onboarding_tour_enabled?: boolean | null;
 };
 export type ToolFailureCode = "unexpected";
 export type ToolFailure = {
@@ -4661,6 +4712,11 @@ export type Preflight = {
   /** 1..200 files to check. */
   files: Candidate[];
 };
+export type PublicUiSettings = {
+  default_theme?: string | null;
+  hidden_themes: string[];
+  onboarding_tour_enabled: boolean;
+};
 export type PublicAuth = {
   client_id: string;
   enabled: boolean;
@@ -4671,8 +4727,10 @@ export type PublicAuth = {
 };
 export type FrontendConfig = {
   gcu_version?: string | null;
+  onboarding_tour_enabled: boolean;
   root_bootstrap_completed: boolean;
   root_bootstrap_required: boolean;
+  ui_themes: PublicUiSettings;
   user_auth: PublicAuth;
 };
 export type TermsRequest = {
@@ -7200,12 +7258,34 @@ export type TeamJoinPreview = {
   team_id: string;
   team_name: string;
 };
+export type OnboardingOffer = "none" | "starter" | "discover" | "tutorial-menu";
+export type OnboardingResponse = {
+  offer: OnboardingOffer;
+};
+export type OnboardingRequest = {
+  automatic: boolean;
+  discover_tour_ids?: string[];
+  tutorial_menu_hint?: boolean;
+};
+export type CompleteOnboardingRequest = {
+  completed_tours?:
+    | {
+        [key: string]: number;
+      }
+    | {
+        [key: string]: number;
+      };
+  skipped: boolean;
+};
 export type AgentSort = "name" | "created_at:desc" | "updated_at:desc";
 export type Language = "en" | "fr";
 export type TeamSortMode = "recent" | "alpha";
 export type ThemeMode = "light" | "dark" | "system";
 export type UserPreferences = {
   agent_sort: AgentSort;
+  completed_tours: {
+    [key: string]: number;
+  };
   initialized: boolean;
   language?: Language | null;
   sidebar_collapsed: boolean;
@@ -7215,6 +7295,13 @@ export type UserPreferences = {
 };
 export type PatchUserPreferences = {
   agent_sort?: AgentSort | null;
+  completed_tours?:
+    | {
+        [key: string]: number;
+      }
+    | {
+        [key: string]: number;
+      };
   language?: Language | null;
   sidebar_collapsed?: boolean | null;
   team_sort_mode?: TeamSortMode | null;
@@ -7246,6 +7333,9 @@ export const {
   useGetOrganizationQuery,
   useLazyGetOrganizationQuery,
   useUpdateOrganizationMutation,
+  usePlatformUiSettingsQuery,
+  useLazyPlatformUiSettingsQuery,
+  useSetPlatformUiSettingsMutation,
   useTeamRegistryQuery,
   useLazyTeamRegistryQuery,
   useExecuteStreamMutation,
@@ -7643,6 +7733,8 @@ export const {
   useLazyGetMyAvatarQuery,
   usePutMyAvatarMutation,
   useDeleteMyAvatarMutation,
+  useBeginOnboardingMutation,
+  useCompleteOnboardingMutation,
   useGetMyPreferencesQuery,
   useLazyGetMyPreferencesQuery,
   usePatchMyPreferencesMutation,

@@ -26,6 +26,7 @@ export interface ChatSidePanelProps {
   title: string;
   titleSize?: "small" | "large";
   closeLabel?: string;
+  tourAnchor?: string;
   resizeLabel?: string;
   /** Storage key for the drag-to-resize width. Must be unique per panel. */
   persistKey: string;
@@ -45,6 +46,7 @@ export default function ChatSidePanel({
   title,
   titleSize = "small",
   closeLabel,
+  tourAnchor,
   resizeLabel,
   persistKey,
   headerActions,
@@ -58,6 +60,7 @@ export default function ChatSidePanel({
       title={title}
       titleSize={titleSize}
       closeLabel={closeLabel}
+      tourAnchor={tourAnchor}
       headerActions={headerActions}
       layout="push"
       compactHeader

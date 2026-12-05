@@ -31,6 +31,7 @@ from fred_core.model.diagnostics import effective_model_settings, log_model_sett
 from fred_core.model.http_capture import observe_httpx_client
 from fred_core.model.http_clients import get_shared_stack, strip_transport_settings
 from fred_core.model.models import ModelProvider
+from fred_core.model.openai_chat import FredChatOpenAI
 from fred_core.model.streamed_tool_call_ids import (
     NORMALIZE_TOOL_CALL_IDS_SETTING,
     SKIP_TOOL_CALL_ID_NORMALIZATION_HEADER,
@@ -41,9 +42,7 @@ from langchain_core.output_parsers import PydanticOutputParser
 from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
 from langchain_ollama import ChatOllama, OllamaEmbeddings
 from langchain_openai import (
-    AzureChatOpenAI,
     AzureOpenAIEmbeddings,
-    ChatOpenAI,
     OpenAIEmbeddings,
 )
 from pydantic import BaseModel, SecretStr
@@ -207,6 +206,16 @@ def _require_env(var: str) -> str:
     return v
 
 
+def _resolve_apim_env_settings(settings: Dict[str, Any]) -> None:
+    for field, env_var in (
+        ("azure_tenant_id", "AZURE_TENANT_ID"),
+        ("azure_ad_client_id", "AZURE_AD_CLIENT_ID"),
+        ("azure_ad_client_scope", "AZURE_AD_CLIENT_SCOPE"),
+    ):
+        if settings.get(field) == f"${{{env_var}}}":
+            settings[field] = _require_env(env_var)
+
+
 def _require_settings(
     settings: Dict[str, Any], required: Iterable[str], context: str
 ) -> None:
@@ -285,6 +294,11 @@ def get_model(
     model = _create_model(
         cfg, inference_api_key=inference_api_key, wrap_clients=wrap_clients
     )
+    if cfg is not None and cfg.provider:
+        model.metadata = {
+            **(model.metadata or {}),
+            "fred_model_provider": cfg.provider.lower(),
+        }
     with suppress(Exception):
         log_model_settings(
             str(cfg.provider) if cfg else "unknown",
@@ -380,7 +394,7 @@ def _create_model(
             base_kwargs.get("timeout"),
             settings.get("stream_usage"),
         )
-        return ChatOpenAI(
+        return FredChatOpenAI(
             model=cfg.name,
             **base_kwargs,
             **settings,
@@ -405,7 +419,9 @@ def _create_model(
             "stream_usage=%s",
             settings.get("stream_usage"),
         )
-        return AzureChatOpenAI(
+        from fred_core.model.azure_chat import FredAzureChatOpenAI
+
+        return FredAzureChatOpenAI(
             azure_deployment=cfg.name,
             api_version=api_version,
             **base_kwargs,
@@ -414,6 +430,7 @@ def _create_model(
 
     # --- Provider: Azure APIM ---
     if provider == ModelProvider.AZURE_APIM.value:
+        _resolve_apim_env_settings(settings)
         required = [
             "azure_ad_client_id",
             "azure_ad_client_scope",
@@ -454,8 +471,11 @@ def _create_model(
             }
         else:
             endpoint = {
-                "azure_endpoint": f"{base}{path}/deployments/{cfg.name}/chat/completions?api-version={api_version}"
+                "openai_api_base": f"{base}{path}/deployments/{cfg.name}",
+                "model": cfg.name,
             }
+            # Keep LangChain from switching to Responses on the deployment URL.
+            passthrough["use_responses_api"] = False
         _info_provider(cfg, passthrough)
         logger.info(
             "Constructing AzureChatOpenAI (APIM) deployment=%s with explicit timeout=%s",
@@ -467,7 +487,9 @@ def _create_model(
             passthrough.get("stream_usage"),
         )
 
-        return AzureChatOpenAI(
+        from fred_core.model.azure_chat import FredAzureChatOpenAI
+
+        return FredAzureChatOpenAI(
             **endpoint,
             api_version=api_version,
             azure_ad_token_provider=_token_provider,
@@ -771,6 +793,7 @@ def get_embeddings(
         )
 
     if provider == ModelProvider.AZURE_APIM.value:
+        _resolve_apim_env_settings(settings)
         required = [
             "azure_ad_client_id",
             "azure_ad_client_scope",

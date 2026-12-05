@@ -1,0 +1,8 @@
+{
+  "schemaFile": "./openapi.json",
+  "apiFile": "./webResearchCapabilityApi.ts",
+  "apiImport": "webResearchCapabilityApi",
+  "outputFile": "webResearchCapabilityOpenApi.ts",
+  "exportName": "webResearchCapabilityApi",
+  "hooks": { "queries": true, "lazyQueries": true, "mutations": true }
+}

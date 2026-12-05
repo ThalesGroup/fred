@@ -108,6 +108,8 @@ struct FrontendConfig {
     gcu_version: Option<String>,
     root_bootstrap_required: bool,
     root_bootstrap_completed: bool,
+    onboarding_tour_enabled: bool,
+    ui_themes: crate::user_preferences::ui_settings::PublicUiSettings,
 }
 
 #[utoipa::path(get, path = "/frontend/config", security(()), responses(
@@ -116,6 +118,7 @@ struct FrontendConfig {
 ))]
 async fn frontend_config(State(s): State<AppState>) -> AppResult<axum::response::Response> {
     use axum::response::IntoResponse;
+    let ui_themes = crate::user_preferences::ui_settings::public_settings(&s.pool).await?;
     let completed = onboarding::bootstrap_completed(&s.pool).await?;
     Ok((
         [(header::CACHE_CONTROL, "no-store")],
@@ -128,6 +131,8 @@ async fn frontend_config(State(s): State<AppState>) -> AppResult<axum::response:
                 .filter(|_| s.auth.enabled()),
             root_bootstrap_required: s.auth.enabled() && !completed,
             root_bootstrap_completed: completed,
+            onboarding_tour_enabled: ui_themes.onboarding_tour_enabled,
+            ui_themes,
         }),
     )
         .into_response())

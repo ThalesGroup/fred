@@ -55,6 +55,7 @@ export interface ServerPagination {
 export interface DataTableLabels {
   selectAllOnPage: string;
   selectRow: string;
+  resizeColumn: (column: string) => string;
   pagination?: Partial<TablePaginationLabels>;
 }
 
@@ -122,14 +123,9 @@ export interface DataTableProps<T> {
    *  default, and pressing one column's header would visibly move the sort to
    *  another column. Pass `false` there. */
   sortClearable?: boolean;
-  /** Enables pointer drag handles between labeled column headers. A drag moves
-   *  the boundary: the next labeled column gives or takes the width, so the
-   *  table keeps its overall width and never overflows sideways. */
+  /** Enables drag and keyboard resize controls on labeled column headers. */
   resizableColumns?: boolean;
 }
-
-/** Narrowest a column can be dragged to; a column already narrower keeps its width. */
-const MIN_RESIZED_COLUMN_PX = 96;
 
 export interface DataTableColumn<T> {
   label: string;
@@ -206,9 +202,10 @@ export default function DataTable<T>({
    *  their sum is the space they shared at the time, so the table keeps its
    *  width and later scales them together with the window. */
   const [columnWidths, setColumnWidths] = useState<Record<number, number>>({});
+  const [resizingColumn, setResizingColumn] = useState<number | null>(null);
+  const initialWidths = useRef<Record<number, number> | null>(null);
   const resizeStart = useRef<{
     index: number;
-    neighbour: number;
     pointerId: number;
     x: number;
     widths: Record<number, number>;
@@ -327,12 +324,39 @@ export default function DataTable<T>({
     selectionAnchor.current = null;
   };
 
+  const readColumnWidths = (cell: HTMLElement) => {
+    const cells = Array.from(cell.parentElement!.children).slice(selectable ? 1 : 0);
+    const widths = Object.fromEntries(
+      columns.flatMap((column, index) => (column.label ? [[index, cells[index].getBoundingClientRect().width]] : [])),
+    );
+    initialWidths.current ??= widths;
+    return widths;
+  };
+
+  const resizePair = (index: number, widths: Record<number, number>, delta: number) => {
+    // Preserve every other boundary, including the fixed actions at the right edge.
+    const bounded = Math.max(
+      Math.min(96, widths[index]) - widths[index],
+      Math.min(delta, widths[index + 1] - Math.min(96, widths[index + 1])),
+    );
+    setColumnWidths({
+      ...widths,
+      [index]: widths[index] + bounded,
+      [index + 1]: widths[index + 1] - bounded,
+    });
+  };
+
+  const resetColumnWidth = (index: number, cell: HTMLElement) => {
+    const widths = readColumnWidths(cell);
+    const initial = initialWidths.current!;
+    const total = (values: Record<number, number>) => Object.values(values).reduce((sum, width) => sum + width, 0);
+    resizePair(index, widths, (initial[index] * total(widths)) / total(initial) - widths[index]);
+  };
+
   const tableGridLayout = [
     ...(selectable ? ["2.5rem"] : []),
     ...columns.map((column, index) =>
-      columnWidths[index]
-        ? `minmax(${Math.min(MIN_RESIZED_COLUMN_PX, columnWidths[index])}px, ${columnWidths[index]}fr)`
-        : (column.size ?? "1fr"),
+      columnWidths[index] ? `minmax(0, ${columnWidths[index]}fr)` : (column.size ?? "1fr"),
     ),
   ].join(" ");
 
@@ -364,13 +388,9 @@ export default function DataTable<T>({
         )}
         {columns.map((column, columnIndex) => {
           const isSorted = sortState?.columnLabel === column.label;
-          const neighbour = columns.findIndex((other, otherIndex) => otherIndex > columnIndex && !!other.label);
+          const canResize = resizableColumns && !!column.label && !!columns[columnIndex + 1]?.label;
           return (
-            <div
-              className={styles["datatable-cell"]}
-              key={columnIndex}
-              data-resizable={(resizableColumns && !!column.label && neighbour >= 0) || undefined}
-            >
+            <div className={styles["datatable-cell"]} key={columnIndex} data-resizable={canResize || undefined}>
               {column.sortable ? (
                 <button
                   type="button"
@@ -389,49 +409,59 @@ export default function DataTable<T>({
               ) : (
                 <span className={styles["header-content"]}>{column.label}</span>
               )}
-              {resizableColumns && column.label && neighbour >= 0 && (
-                <span
+              {canResize && (
+                <button
+                  type="button"
                   className={styles["column-resize-handle"]}
-                  aria-hidden="true"
+                  aria-label={labels?.resizeColumn?.(column.label) ?? `Resize ${column.label} column`}
+                  title={labels?.resizeColumn?.(column.label)}
+                  data-dragging={resizingColumn === columnIndex || undefined}
                   onPointerDown={(event) => {
+                    if (event.button !== 0) return;
                     event.preventDefault();
                     event.stopPropagation();
-                    // Measure every labeled column as rendered now, so turning
-                    // them all into weights changes nothing until the pointer moves.
-                    const cells = event.currentTarget.parentElement?.parentElement?.children;
-                    const offset = selectable ? 1 : 0;
-                    const widths: Record<number, number> = {};
-                    columns.forEach((other, otherIndex) => {
-                      if (other.label)
-                        widths[otherIndex] = Math.round(
-                          cells?.[otherIndex + offset]?.getBoundingClientRect().width ?? 0,
-                        );
-                    });
+                    const cell = event.currentTarget.parentElement!;
                     resizeStart.current = {
                       index: columnIndex,
-                      neighbour,
                       pointerId: event.pointerId,
                       x: event.clientX,
-                      widths,
+                      widths: readColumnWidths(cell),
                     };
+                    setResizingColumn(columnIndex);
                     event.currentTarget.setPointerCapture?.(event.pointerId);
                   }}
                   onPointerMove={(event) => {
                     const start = resizeStart.current;
                     if (!start || start.pointerId !== event.pointerId || start.index !== columnIndex) return;
-                    const own = start.widths[start.index];
-                    const next = start.widths[start.neighbour];
-                    const shift = Math.max(
-                      Math.min(MIN_RESIZED_COLUMN_PX, own) - own,
-                      Math.min(next - Math.min(MIN_RESIZED_COLUMN_PX, next), Math.round(event.clientX - start.x)),
-                    );
-                    setColumnWidths({ ...start.widths, [start.index]: own + shift, [start.neighbour]: next - shift });
+                    resizePair(columnIndex, start.widths, event.clientX - start.x);
                   }}
                   onPointerUp={(event) => {
-                    if (resizeStart.current?.pointerId === event.pointerId) resizeStart.current = null;
+                    if (resizeStart.current?.pointerId === event.pointerId) {
+                      resizeStart.current = null;
+                      setResizingColumn(null);
+                    }
+                  }}
+                  onLostPointerCapture={() => {
+                    resizeStart.current = null;
+                    setResizingColumn(null);
                   }}
                   onPointerCancel={() => {
                     resizeStart.current = null;
+                    setResizingColumn(null);
+                  }}
+                  onDoubleClick={(event) => {
+                    event.stopPropagation();
+                    resetColumnWidth(columnIndex, event.currentTarget.parentElement!);
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" || event.key === " ") {
+                      event.preventDefault();
+                      resetColumnWidth(columnIndex, event.currentTarget.parentElement!);
+                    } else if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+                      event.preventDefault();
+                      const cell = event.currentTarget.parentElement!;
+                      resizePair(columnIndex, readColumnWidths(cell), event.key === "ArrowRight" ? 16 : -16);
+                    }
                   }}
                 />
               )}
