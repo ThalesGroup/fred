@@ -31,6 +31,7 @@ import type { HitlBatchAnswer, InterruptedRunChoice, RuntimeAwaitingHumanEvent }
 import { hitlHoldsComposer } from "./hitlHoldsComposer";
 import {
   useListAgentInstancesQuery,
+  useListCallableAgentsQuery,
   useUpdateSessionMutation,
   useCreateSessionMutation,
 } from "../../../../slices/controlPlane/controlPlaneApiEnhancements";
@@ -260,10 +261,16 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
   // Capabilities active in this session — drives the capability side-panel slot
   // (#1979, RFC §9 item 3). The host resolves each id against the plugin index.
   const capabilityIds = agentInstance?.selected_capability_ids ?? [];
-  // The agents this one may ask (#3799), which the user can mention with `@`.
+  // The agents this one may ask (#3799), which the user can mention with `@`:
+  // of this space and, in a project, of its team.
+  const delegates = agentInstance?.selected_capability_ids?.includes("agent_delegation") ?? false;
+  const { currentData: callableProfiles } = useListCallableAgentsQuery(
+    { spaceId },
+    { skip: !spaceId || !delegates, refetchOnMountOrArgChange: true },
+  );
   const callableAgents = useMemo(
-    () => mentionableAgents(agentInstance, agentInstances?.items),
-    [agentInstance, agentInstances],
+    () => mentionableAgents(agentInstance, callableProfiles),
+    [agentInstance, callableProfiles],
   );
 
   useEffect(() => {

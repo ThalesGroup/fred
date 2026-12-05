@@ -5,7 +5,7 @@
 // the agents the current agent may ask; an `@Name` of one of them in the line
 // is a mention, sent beside the text as `mentions` of kind `agent`.
 
-import type { ManagedAgentInstanceSummary } from "../../slices/controlPlane/controlPlaneOpenApi";
+import type { AgentProfile, ManagedAgentInstanceSummary } from "../../slices/controlPlane/controlPlaneOpenApi";
 import type { Mention } from "../../slices/runtime/runtimeOpenApi";
 import type { MaterialIconType } from "@shared/utils/Type";
 
@@ -35,10 +35,11 @@ export interface MentionToken {
 const CAPABILITY_ID = "agent_delegation";
 
 /** The agents the current agent may ask, whatever their invocation mode,
- *  named as the space lists them now. None when delegation is off. */
+ *  named as Control Plane lists the space's callable agents now (its own and,
+ *  for a project, its team's). None when delegation is off. */
 export function mentionableAgents(
   agent: ManagedAgentInstanceSummary | undefined,
-  instances: readonly ManagedAgentInstanceSummary[] | undefined,
+  callable: readonly AgentProfile[] | undefined,
 ): MentionableAgent[] {
   if (!agent?.selected_capability_ids?.includes(CAPABILITY_ID)) return [];
   // Saved capability config is an envelope: `{schema_version, config}`.
@@ -47,9 +48,9 @@ export function mentionableAgents(
   if (!Array.isArray(listed)) return [];
   return listed.flatMap((item: unknown) => {
     const id = (item as { agent_instance_id?: unknown } | null)?.agent_instance_id;
-    const instance = instances?.find((candidate) => candidate.agent_instance_id === id);
-    return instance && instance.status === "enabled"
-      ? [{ id: instance.agent_instance_id, name: instance.display_name, description: instance.description }]
+    const profile = callable?.find((candidate) => candidate.agent_instance_id === id);
+    return profile
+      ? [{ id: profile.agent_instance_id, name: profile.display_name, description: profile.description }]
       : [];
   });
 }
