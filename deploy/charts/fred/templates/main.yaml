@@ -1,5 +1,7 @@
 {{- include "fred.validate-ingestion-worker-roles" $ }}
 {{- include "fred.validate-registrations" $ }}
+{{- $apps := dict }}
+{{- $configurationChecksums := dict }}
 {{- range $name, $rawApp := .Values.applications }}
   {{- $app := deepCopy $rawApp }}
   {{- if hasKey $rawApp "inheritFrom" }}
@@ -8,16 +10,29 @@
   {{- if eq $name "control-plane-backend" }}
     {{- $_ := set $app "configuration" (include "fred.managerConfiguration" $ | fromYaml) }}
   {{- end }}
-  {{- $appEnabled := true }}
-  {{- if hasKey $app "enabled" }}
-    {{- $appEnabled = $app.enabled }}
+  {{- if and (hasKey $app "enabled") (not $app.enabled) }}
+    {{- continue }}
   {{- end }}
-  {{- if $appEnabled }}
   {{- $databaseEnv := include "fred.postgres-env" (dict "app" $app "root" $ "name" $name) | fromYamlArray }}
   {{- if $databaseEnv }}
     {{- $_ := set $app "extraEnvVars" (concat ($app.extraEnvVars | default list) $databaseEnv) }}
   {{- end }}
+  {{- $_ := set $apps $name $app }}
   {{- $ctx := dict "app" $app "root" $ }}
+  {{- $templates := list "common-library.configmap-frontend" "common-library.configmap-kube" "common-library.configmap-backend" }}
+  {{- if ne $name "fred-agents-worker" }}
+    {{- $templates = concat $templates (list "common-library.configmap-catalog" "common-library.secrets-env") }}
+  {{- end }}
+  {{- range $template := $templates }}
+    {{- with include $template $ctx | trim }}
+      {{- $resource := fromYaml . }}
+      {{- $_ := set $configurationChecksums (printf "%s/%s" $resource.kind $resource.metadata.name) (sha256sum .) }}
+      {{- printf "\n%s\n" . }}
+    {{- end }}
+  {{- end }}
+{{- end }}
+{{- range $name, $app := $apps }}
+  {{- $ctx := dict "app" $app "root" $ "configurationChecksums" $configurationChecksums }}
   {{- include "common-library.service" $ctx }}
   {{- include "common-library.service-metrics" $ctx }}
   {{- include "common-library.service-monitor" $ctx }}
@@ -25,22 +40,12 @@
   {{- include "common-library.ingress" $ctx }}
   {{- include "common-library.http-route" $ctx }}
   {{- include "common-library.rbac" $ctx }}
-  {{- include "common-library.configmap-frontend" $ctx }}
-  {{- include "common-library.configmap-kube" $ctx }}
-  {{- include "common-library.configmap-backend" $ctx }}
-  {{- if ne $name "fred-agents-worker" }}
-  {{- include "common-library.configmap-catalog" $ctx }}
-  {{- end }}
   {{- include "common-library.pvc_pv" $ctx }}
   {{- include "common-library.deployment" $ctx }}
-  {{- if ne $name "fred-agents-worker" }}
-  {{- include "common-library.secrets-env" $ctx }}
-  {{- end }}
   {{- include "common-library.job" $ctx }}
   {{- if not (hasPrefix "knowledge-flow" $name) }}
   {{- include "common-library.hook-migration-rbac" $ctx }}
   {{- include "common-library.hook-scale-down" $ctx }}
   {{- include "common-library.hook-migration" $ctx }}
-  {{- end }}
   {{- end }}
 {{- end }}

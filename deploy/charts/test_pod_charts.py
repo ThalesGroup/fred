@@ -1,4 +1,4 @@
-"""Render the agent-pod and knowledge-base charts with helm; never a cluster."""
+"""Render the Fred and standalone pod charts with helm; never a cluster."""
 
 import json
 import shutil
@@ -35,6 +35,21 @@ KNOWLEDGE_BASE = {
         },
         "security": {"m2m": M2M},
     },
+}
+
+
+FRED = {
+    "applications": {
+        name: {"image": {"tag": "v5-test"}}
+        for name in (
+            "fred-agents",
+            "frontend",
+            "knowledge-flow-backend",
+            "knowledge-flow-worker",
+            "control-plane-backend",
+            "monitor",
+        )
+    }
 }
 
 
@@ -363,6 +378,170 @@ class PodChartTests(unittest.TestCase):
                         ),
                         f"configuration.observability.{exporter}.prometheus.address",
                     )
+
+    def test_fred_rolls_only_consumers_of_changed_chart_resources(self):
+        workers = tuple(
+            f"knowledge-flow-worker-extraction-{profile}"
+            for profile in ("fast", "medium", "rich")
+        )
+        values = merged(
+            FRED,
+            {
+                "applications": {
+                    **{
+                        name: {"enabled": True, "deployment": {"enabled": True}}
+                        for name in workers
+                    },
+                    "knowledge-flow-worker": {
+                        "configuration": {"scheduler": {"worker_roles": ["common"]}}
+                    },
+                    "knowledge-flow-backend": {
+                        "extraVolumes": [
+                            {
+                                "name": "shared-catalog",
+                                "configMap": {"name": "control-plane-backend-catalog"},
+                            }
+                        ],
+                        "extraVolumeMounts": [
+                            {
+                                "name": "shared-catalog",
+                                "mountPath": "/etc/fred/policies",
+                                "readOnly": True,
+                            }
+                        ],
+                    },
+                }
+            },
+        )
+
+        def deployments(rendered):
+            return {
+                name: next(
+                    doc
+                    for doc in rendered.split("\n---\n")
+                    if f"kind: Deployment\nmetadata:\n  name: {name}\n" in doc
+                )
+                for name in (*FRED["applications"], "fred-agents-worker", *workers)
+            }
+
+        baseline = self.render("fred", values)
+        self.assertEqual(baseline.returncode, 0, baseline.stderr)
+        before = deployments(baseline.stdout)
+        repeated = self.render("fred", values)
+        self.assertEqual(repeated.returncode, 0, repeated.stderr)
+        self.assertEqual(before, deployments(repeated.stdout))
+        cases = (
+            (
+                "control-plane-backend",
+                {"dotenv": {"RELOAD_PROBE": "test"}},
+                {"control-plane-backend"},
+            ),
+            (
+                "knowledge-flow-backend",
+                {"dotenv": {"RELOAD_PROBE": "test"}},
+                {"knowledge-flow-backend", "knowledge-flow-worker", *workers},
+            ),
+            (
+                "fred-agents",
+                {"dotenv": {"RELOAD_PROBE": "test"}},
+                {"fred-agents", "fred-agents-worker"},
+            ),
+            (
+                "control-plane-backend",
+                {
+                    "lifecycle_policy_catalog": {
+                        "space_policies": {"purge": {"default": {"retention": "P8D"}}}
+                    }
+                },
+                {"control-plane-backend", "knowledge-flow-backend"},
+            ),
+            (
+                "knowledge-flow-worker",
+                {"configuration": {"manager_processing": {"bucket": "rollout-probe"}}},
+                {"knowledge-flow-worker", *workers, "control-plane-backend"},
+            ),
+            (
+                "fred-agents",
+                {"configuration": {"ai": {"normalize_streamed_tool_call_ids": False}}},
+                {"fred-agents", "fred-agents-worker"},
+            ),
+            # This generated Secret has no consumer: workers use the backend's Secret.
+            ("knowledge-flow-worker", {"dotenv": {"RELOAD_PROBE": "test"}}, set()),
+        )
+        for owner, override, consumers in cases:
+            with self.subTest(owner=owner, override=override):
+                result = self.render(
+                    "fred", merged(values, {"applications": {owner: override}})
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                after = deployments(result.stdout)
+                self.assertEqual(
+                    {name for name in before if before[name] != after[name]}, consumers
+                )
+
+    def test_fred_tracks_all_supported_shared_resource_references(self):
+        for kind, resource, owner_override in (
+            (
+                "configMap",
+                "control-plane-backend-catalog",
+                {
+                    "lifecycle_policy_catalog": {
+                        "space_policies": {"purge": {"default": {"retention": "P8D"}}}
+                    }
+                },
+            ),
+            (
+                "secret",
+                "control-plane-backend-env",
+                {"dotenv": {"RELOAD_PROBE": "test"}},
+            ),
+        ):
+            volume_ref = {"name" if kind == "configMap" else "secretName": resource}
+            key_ref = {
+                f"{kind}KeyRef": {
+                    "name": resource,
+                    "key": "lifecycle_policy_catalog.yaml"
+                    if kind == "configMap"
+                    else ".env",
+                }
+            }
+            references = (
+                {"extraVolumes": [{"name": "shared", kind: volume_ref}]},
+                {
+                    "extraVolumes": [
+                        {
+                            "name": "shared",
+                            "projected": {"sources": [{kind: {"name": resource}}]},
+                        }
+                    ]
+                },
+                {"extraEnvVars": [{"name": "SHARED", "valueFrom": key_ref}]},
+                {"env": [{"name": "SHARED", "valueFrom": key_ref}]},
+                {"envFrom": [{f"{kind}Ref": {"name": resource}}]},
+            )
+            for reference in references:
+                with self.subTest(kind=kind, reference=reference):
+                    values = merged(FRED, {"applications": {"frontend": reference}})
+                    before = self.render("fred", values)
+                    after = self.render(
+                        "fred",
+                        merged(
+                            values,
+                            {"applications": {"control-plane-backend": owner_override}},
+                        ),
+                    )
+                    self.assertEqual(before.returncode, 0, before.stderr)
+                    self.assertEqual(after.returncode, 0, after.stderr)
+                    marker = "kind: Deployment\nmetadata:\n  name: frontend\n"
+                    deployments = [
+                        next(
+                            doc
+                            for doc in result.stdout.split("\n---\n")
+                            if marker in doc
+                        )
+                        for result in (before, after)
+                    ]
+                    self.assertNotEqual(*deployments)
 
     def test_knowledge_base_publish_job(self):
         rendered = self.render("knowledge-base", KNOWLEDGE_BASE).stdout
