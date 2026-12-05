@@ -58,6 +58,8 @@ Operations: [`/admin`](#admin-routes) · [`/agents`](#agents-routes) · [`/analy
 | GET | `/admin/organizations/candidates` | `search_organization_candidates` | Required |
 | GET | `/admin/organizations/{id}` | `get_organization` | Required |
 | PATCH | `/admin/organizations/{id}` | `update_organization` | Required |
+| GET | `/admin/platform/ui-settings` | `platform_ui_settings` | Required |
+| PUT | `/admin/platform/ui-settings` | `set_platform_ui_settings` | Required |
 | GET | `/admin/teams` | `team_registry` | Required |
 
 ## /agents routes
@@ -449,6 +451,8 @@ Operations: [`/admin`](#admin-routes) · [`/agents`](#agents-routes) · [`/analy
 | GET | `/users/me/avatar` | `get_my_avatar` | Required |
 | PUT | `/users/me/avatar` | `put_my_avatar` | Required |
 | DELETE | `/users/me/avatar` | `delete_my_avatar` | Required |
+| POST | `/users/me/onboarding` | `begin_onboarding` | Required |
+| POST | `/users/me/onboarding/complete` | `complete_onboarding` | Required |
 | GET | `/users/me/preferences` | `get_my_preferences` | Required |
 | PATCH | `/users/me/preferences` | `patch_my_preferences` | Required |
 | GET | `/users/platform-roles` | `list_platform_roles` | Required |
