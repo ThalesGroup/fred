@@ -35,6 +35,7 @@ from fred_sdk.contracts.capability import (
     CapabilityManifest,
     EmptyModel,
     SaveContext,
+    ScopePrivate,
     UploadedFile,
 )
 from fred_sdk.contracts.context import (
@@ -70,7 +71,7 @@ InvocationMode = Literal["autonomous", "on_request"]
 class CallableAgent(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    agent_instance_id: str
+    agent_instance_id: ScopePrivate[str]
     # `on_request`: offered only on a turn whose message mentions the agent.
     invocation_mode: InvocationMode = "autonomous"
 
@@ -83,7 +84,8 @@ class CallableAgent(BaseModel):
 class AgentDelegationConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    callable_agents: list[CallableAgent] = Field(
+    # Agents of this scope: a copy to another scope starts with none.
+    callable_agents: ScopePrivate[list[CallableAgent]] = Field(
         default_factory=list, max_length=MAX_CALLABLE_AGENTS
     )
 

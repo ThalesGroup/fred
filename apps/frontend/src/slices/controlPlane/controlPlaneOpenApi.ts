@@ -3507,7 +3507,7 @@ export type RecordUsageApiResponse = unknown;
 export type RecordUsageApiArg = {
   /** Caller-chosen consumption report UUID; required and unique per run */
   "Idempotency-Key": string;
-  /** Space of the session's agent (#3799) */
+  /** Space of the conversation, which pays for every turn in it, a delegated agent's included (#3799) */
   spaceId: string;
   sessionId: string;
   /** Turn identifier, without surrounding whitespace or control characters */
