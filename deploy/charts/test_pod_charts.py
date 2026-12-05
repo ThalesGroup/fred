@@ -269,32 +269,100 @@ class PodChartTests(unittest.TestCase):
         result = self.render(
             "agent-pod",
             merged(
-                AGENT, {"extraConfigFiles": {"mcp_catalog_external.yaml": {"version": "v1"}}}
+                AGENT,
+                {"extraConfigFiles": {"mcp_catalog_external.yaml": {"version": "v1"}}},
             ),
         )
-        self.assertIn('mountPath: "/app/config/mcp_catalog_external.yaml"', result.stdout)
+        self.assertIn(
+            'mountPath: "/app/config/mcp_catalog_external.yaml"', result.stdout
+        )
         self.assertIn("mcp_catalog_external.yaml: |", result.stdout)
 
-    def test_metrics_exposed_only_on_a_reachable_address(self):
-        loopback = {"observability": {"kpi": {"prometheus": {"enabled": True}}}}
-        for chart, values in (("agent-pod", AGENT), ("knowledge-base", KNOWLEDGE_BASE)):
-            with self.subTest(chart=chart):
-                self.assert_refused(
-                    chart, merged(values, {"configuration": loopback}), "set 0.0.0.0"
-                )
-        reachable = {"enabled": True, "address": "0.0.0.0"}
-        rendered = self.render(
-            "agent-pod",
-            merged(
-                AGENT,
-                {
-                    "configuration": {
-                        "observability": {"kpi": {"prometheus": reachable}}
+    def test_metrics_default_address_and_explicit_overrides(self):
+        for chart, values, exporter, default_port in (
+            ("agent-pod", AGENT, "kpi", 9000),
+            ("knowledge-base", KNOWLEDGE_BASE, "kpi", 9000),
+            ("knowledge-base", KNOWLEDGE_BASE, "temporal", 9001),
+        ):
+            for override, address, port in (
+                ({}, "0.0.0.0", default_port),
+                ({"address": "0.0.0.0"}, "0.0.0.0", default_port),
+                ({"address": "::", "port": 9200}, "'::'", 9200),
+            ):
+                with self.subTest(chart=chart, exporter=exporter, override=override):
+                    observability = {
+                        exporter: {"prometheus": {"enabled": True, **override}}
                     }
-                },
-            ),
-        ).stdout
-        self.assertIn("containerPort: 9000", rendered)
+                    result = self.render(
+                        chart,
+                        merged(
+                            values, {"configuration": {"observability": observability}}
+                        ),
+                    )
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertIn(f"address: {address}", result.stdout)
+                    self.assertIn(f"containerPort: {port}", result.stdout)
+                    if chart == "knowledge-base":
+                        other_port = 9001 if exporter == "kpi" else 9000
+                        self.assertNotIn(f"containerPort: {other_port}", result.stdout)
+
+    def test_metrics_exposure_remains_opt_in(self):
+        for chart, values, exporters in (
+            ("agent-pod", AGENT, ("kpi",)),
+            ("knowledge-base", KNOWLEDGE_BASE, ("kpi", "temporal")),
+        ):
+            for enabled in (None, False):
+                with self.subTest(chart=chart, enabled=enabled):
+                    observability = (
+                        {
+                            name: {"prometheus": {"enabled": enabled}}
+                            for name in exporters
+                        }
+                        if enabled is not None
+                        else {}
+                    )
+                    result = self.render(
+                        chart,
+                        merged(
+                            values, {"configuration": {"observability": observability}}
+                        ),
+                    )
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertNotIn("address: 0.0.0.0", result.stdout)
+                    self.assertNotIn("containerPort: 9000", result.stdout)
+                    self.assertNotIn("containerPort: 9001", result.stdout)
+                    self.assertNotIn('prometheus.io/scrape: "true"', result.stdout)
+                    self.assertNotIn(
+                        "app.kubernetes.io/part-of: metrics", result.stdout
+                    )
+
+    def test_metrics_reject_explicit_loopback_addresses(self):
+        for chart, values, exporter in (
+            ("agent-pod", AGENT, "kpi"),
+            ("knowledge-base", KNOWLEDGE_BASE, "kpi"),
+            ("knowledge-base", KNOWLEDGE_BASE, "temporal"),
+        ):
+            for address in ("127.0.0.1", "127.0.0.2", "localhost", "::1"):
+                with self.subTest(chart=chart, exporter=exporter, address=address):
+                    self.assert_refused(
+                        chart,
+                        merged(
+                            values,
+                            {
+                                "configuration": {
+                                    "observability": {
+                                        exporter: {
+                                            "prometheus": {
+                                                "enabled": True,
+                                                "address": address,
+                                            }
+                                        }
+                                    }
+                                }
+                            },
+                        ),
+                        f"configuration.observability.{exporter}.prometheus.address",
+                    )
 
     def test_knowledge_base_publish_job(self):
         rendered = self.render("knowledge-base", KNOWLEDGE_BASE).stdout
