@@ -4376,6 +4376,7 @@
         "bulkExcludeNothing": "The selected items are already excluded from search",
         "bulkExcludedFromSearch": "{{count}} document(s) excluded from search",
         "deleteFolderError": "Could not delete the folder",
+        "deleteFolderNotEmpty": "Documents remain in this folder or its subfolders. Remove them before trying again.",
         "deleteFolderSuccess": "Folder deleted",
         "downloadEmpty": "The selected folders contain no documents to download",
         "downloadError": "Could not download the selected files",
