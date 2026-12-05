@@ -22,6 +22,9 @@ import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import Checkbox from "@shared/atoms/Checkbox/Checkbox";
 import ButtonGroup from "@shared/atoms/ButtonGroup/ButtonGroup";
+import Icon from "@shared/atoms/Icon/Icon";
+import { resolveAgentIcon } from "@shared/utils/agentIcon";
+import { useFrontendProperties } from "../../../../hooks/useFrontendProperties";
 import type { AgentProfile } from "../../../../slices/controlPlane/controlPlaneOpenApi";
 import {
   MAX_CALLABLE_AGENTS,
@@ -59,6 +62,7 @@ interface CallableAgentsPickerProps {
 export function CallableAgentsPicker({ groups, stale, selected, onChange, disabled }: CallableAgentsPickerProps) {
   const { t } = useTranslation();
   const idPrefix = useId();
+  const { agentIconName } = useFrontendProperties();
   const selectedIds = new Set(selected.map((agent) => agent.agent_instance_id));
   const full = selected.length >= MAX_CALLABLE_AGENTS;
   const sections: { key: string; title: string; rows: Row[] }[] = groups.map((group) => ({
@@ -89,27 +93,35 @@ export function CallableAgentsPicker({ groups, stale, selected, onChange, disabl
           disabled={disabled || (!checked && full)}
           onChange={() => onChange(toggleCallableAgent(selected, id))}
         />
+        {/* The icon its card shows, so the agent reads the same everywhere. */}
+        <span className={styles.icon} aria-hidden>
+          <Icon
+            category="outlined"
+            type={resolveAgentIcon(profile ?? { display_name: name, role: "" }, agentIconName)}
+          />
+        </span>
         <label htmlFor={inputId} className={styles.name}>
           {name}
         </label>
-        {mode && (
+        {/* Always laid out, hidden until picked: the row keeps its height when checked. */}
+        <span className={styles.mode} data-hidden={!mode}>
           <ButtonGroup
             size="2xs"
             color="on-surface"
             variant="radio"
             aria-label={t("capability.agent_delegation.mode.label", { name })}
             surface="surface-container-high"
-            selectedIndex={MODES.indexOf(mode)}
+            selectedIndex={MODES.indexOf(mode ?? "autonomous")}
             onSelectedIndexChange={(index) => onChange(setInvocationMode(selected, id, MODES[index]))}
             items={MODES.map((value) => ({
               label: t(`capability.agent_delegation.mode.${value}`),
-              disabled,
+              disabled: disabled || !mode,
             }))}
           />
-        )}
+        </span>
         {profile?.description?.trim() && <span className={styles.description}>{profile.description.trim()}</span>}
-        {/* Only worth a line when asking this agent reaches connectors the caller may lack. */}
-        {checked && connectors.length > 0 && (
+        {/* Asking this agent reaches its connectors; shown checked or not, so the row keeps its height. */}
+        {connectors.length > 0 && (
           <span className={styles.connectors}>
             {t("capability.agent_delegation.connectors", { names: connectors.join(", ") })}
           </span>

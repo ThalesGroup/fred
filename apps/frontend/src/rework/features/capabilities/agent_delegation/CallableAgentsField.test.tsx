@@ -23,6 +23,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
+vi.mock("../../../../hooks/useFrontendProperties", () => ({
+  useFrontendProperties: () => ({ agentIconName: "smart_toy" }),
+}));
 vi.mock("../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
   // Own space first, then the project's team, as Control Plane lists them.
   useListCallableAgentsQuery: () => ({
@@ -46,7 +49,7 @@ vi.mock("../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
         space_id: "team",
         space_name: "Bids",
         space_kind: "team",
-        role: "",
+        role: "Contract review",
         connector_names: [],
       },
     ],
@@ -131,6 +134,9 @@ describe("CallableAgentsField", () => {
       Array.from(dialog()!.querySelectorAll("label")).find((label) => label.textContent === name)!.parentElement!;
     expect(rowOf("Legal").getAttribute("data-checked")).toBe("true");
     expect(rowOf("Legal").textContent).toContain("Checks clauses.");
+    // The icon its card shows, guessed from what it does.
+    expect(rowOf("Legal").querySelector("[class*=icon]")?.textContent).toBe("gavel");
+    expect(rowOf("Finance").querySelector("[class*=icon]")?.textContent).toBe("payments");
     expect(rowOf("Finance").getAttribute("data-checked")).toBe("false");
     expect(dialog()!.textContent).not.toContain("capability.agent_delegation.connectors");
   });
@@ -138,9 +144,12 @@ describe("CallableAgentsField", () => {
   it("stores the mode chosen only once the dialog is confirmed", () => {
     const onConfigChange = renderField();
     openPicker();
-    const groups = dialog()!.querySelectorAll('[role="radiogroup"]');
-    expect(groups).toHaveLength(1);
-    const options = Array.from(groups[0].querySelectorAll("button"));
+    // Every row lays its mode out, so checking one does not change its height;
+    // only a picked agent's mode is shown.
+    const shown = dialog()!.querySelectorAll('[data-hidden="false"] [role="radiogroup"]');
+    expect(shown).toHaveLength(1);
+    expect(dialog()!.querySelectorAll('[data-hidden="true"] [role="radiogroup"]')).toHaveLength(1);
+    const options = Array.from(shown[0].querySelectorAll("button"));
     expect(options.map((option) => option.textContent)).toEqual([
       "capability.agent_delegation.mode.autonomous",
       "capability.agent_delegation.mode.on_request",

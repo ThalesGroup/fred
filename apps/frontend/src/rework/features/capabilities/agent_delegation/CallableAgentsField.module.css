@@ -91,7 +91,7 @@
    invocation mode on one line; the description and connectors align under the name. */
 .row {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
   column-gap: var(--spacing-xs);
   row-gap: var(--spacing-3xs);
   align-items: center;
@@ -114,9 +114,19 @@
   white-space: nowrap;
 }
 
+.icon {
+  display: flex;
+  color: var(--on-surface-retreat);
+  font-size: 1.5rem;
+}
+
+.mode[data-hidden="true"] {
+  visibility: hidden;
+}
+
 .description,
 .connectors {
-  grid-column: 2 / -1;
+  grid-column: 3 / -1;
   overflow: hidden;
   color: var(--on-surface-retreat);
   font: var(--font-body-small);
