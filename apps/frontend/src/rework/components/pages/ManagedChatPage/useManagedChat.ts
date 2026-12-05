@@ -51,7 +51,7 @@ import { markSessionRead, setSessionAwaitingInput } from "@core/hooks/background
 import { hasToolApprovalGrants, rememberToolApprovalGrants } from "@core/utils/toolApprovalGrants";
 import { KeyCloakService } from "../../../../security/KeycloakService";
 import type { AttachmentSource } from "@rework/types/attachments";
-import { mentionableAgents, mentionedAgentIds } from "@rework/utils/agentMentions";
+import { agentMentions, mentionableAgents } from "@rework/utils/agentMentions";
 import type { HitlQuestionState } from "@shared/molecules/HitlPrompt/HitlPrompt";
 
 type StagedHitlAnswer = {
@@ -994,14 +994,14 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
         };
         // The mentions are read from the text that is sent, so a restart
         // mentions the same agents.
-        const mentioned = mentionedAgentIds(text, callableAgents);
+        const mentions = agentMentions(text, callableAgents);
         return send(
           text,
           sid,
           {
             ...runtimeContext,
             ...(turnCommand ? { command: turnCommand } : {}),
-            ...(mentioned.length ? { mentioned_agent_ids: mentioned } : {}),
+            ...(mentions.length ? { mentions } : {}),
             ...(skills?.length ? { skills } : {}),
           },
           undefined,

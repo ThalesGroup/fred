@@ -6,28 +6,30 @@
 import { Tooltip } from "@shared/atoms/Tooltip/Tooltip";
 import { useTranslation } from "react-i18next";
 import Icon from "@shared/atoms/Icon/Icon";
+import { mentionIcon } from "@rework/utils/agentMentions";
 import styles from "../SkillBadge/SkillBadge.module.css";
 
 interface MentionBadgeProps {
+  kind: string;
   name: string;
   description?: string | null;
 }
 
 /** An agent mentioned with `@` in a sent message (#3799): the same container
  *  as a skill or prompt badge, so the composer token reads the same once sent. */
-export function MentionBadge({ name, description }: MentionBadgeProps) {
+export function MentionBadge({ kind, name, description }: MentionBadgeProps) {
   const { t } = useTranslation();
   return (
     <Tooltip content={[name, description?.trim()].filter(Boolean).join("\n")} asChild>
       <span
         className={styles.badge}
-        data-kind="agent"
+        data-kind={kind}
         data-surface="bubble"
         role="group"
         tabIndex={0}
         aria-label={t("chatbot.mentions.badge", { name })}
       >
-        <Icon category="outlined" type="auto_awesome" />
+        <Icon category="outlined" type={mentionIcon(kind)} />
         <span className={styles.name}>{name}</span>
       </span>
     </Tooltip>

@@ -172,7 +172,7 @@ describe("the mention menu", () => {
     press("Enter");
     expect(textarea().value).toBe("Ask @Legal what");
     expect(container.querySelector('[role="listbox"]')).toBeNull();
-    expect(tokens).toEqual([{ from: 4, to: 10, name: "Legal", description: "Checks clauses." }]);
+    expect(tokens).toEqual([{ kind: "agent", from: 4, to: 10, name: "Legal", description: "Checks clauses." }]);
   });
 
   it("closes on Escape and leaves the line as typed", () => {

@@ -19,6 +19,7 @@ import { Decoration, EditorView, keymap, WidgetType } from "@codemirror/view";
 import type { CommandChoice, CommandKeyEvent, CommandTriggerBinding, DraftEdit } from "./RichInputField";
 import { skillPresentation, skillTooltip } from "@rework/utils/skillPresentation";
 import { isCommandTokenAt } from "@rework/utils/skillInvocation";
+import { mentionIcon } from "@rework/utils/agentMentions";
 import badgeStyles from "../SkillBadge/SkillBadge.module.css";
 import iconStyles from "../../atoms/Icon/Icon.module.scss";
 import styles from "./InlineSkillInput.module.css";
@@ -42,6 +43,7 @@ export type InlinePromptTarget = Pick<InlinePromptToken, "promptId" | "promptTea
 
 /** An `@Name` of an agent the current agent may ask (#3799). */
 export interface InlineMentionToken {
+  kind: string;
   from: number;
   to: number;
   name: string;
@@ -168,6 +170,7 @@ class PromptWidget extends WidgetType {
 
 class MentionWidget extends WidgetType {
   constructor(
+    readonly kind: string,
     readonly name: string,
     readonly hint: string,
     readonly label: string,
@@ -176,18 +179,20 @@ class MentionWidget extends WidgetType {
     super();
   }
   eq(other: MentionWidget) {
-    return this.name === other.name && this.hint === other.hint && this.label === other.label;
+    return (
+      this.kind === other.kind && this.name === other.name && this.hint === other.hint && this.label === other.label
+    );
   }
   toDOM() {
     const token = document.createElement("span");
     token.className = badgeStyles.badge;
-    token.dataset.kind = "agent";
+    token.dataset.kind = this.kind;
     token.tabIndex = 0;
     token.setAttribute("role", "group");
     token.setAttribute("aria-label", this.label);
     const icon = document.createElement("span");
     icon.className = `material-symbols-outlined ${iconStyles.icon}`;
-    icon.textContent = "auto_awesome";
+    icon.textContent = mentionIcon(this.kind);
     icon.setAttribute("aria-hidden", "true");
     icon.setAttribute("translate", "no");
     const name = document.createElement("span");
@@ -393,7 +398,7 @@ export function InlineSkillInput(props: Props) {
     ]),
   );
   const mentionKey = JSON.stringify(
-    (props.mentionTokens ?? []).map((token) => [token.from, token.to, token.name, token.description]),
+    (props.mentionTokens ?? []).map((token) => [token.kind, token.from, token.to, token.name, token.description]),
   );
   const onOpenPrompt = props.onOpenPrompt;
   const hasTrigger = Boolean(props.commandTrigger);
@@ -455,6 +460,7 @@ export function InlineSkillInput(props: Props) {
         ...mentionTokens.map((token) =>
           Decoration.replace({
             widget: new MentionWidget(
+              token.kind,
               token.name,
               [token.name, token.description?.trim()].filter(Boolean).join("\n"),
               t("chatbot.mentions.badge", { name: token.name }),

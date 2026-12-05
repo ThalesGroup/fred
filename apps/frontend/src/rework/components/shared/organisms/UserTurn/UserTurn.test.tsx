@@ -624,7 +624,13 @@ describe("UserTurn agent mentions", () => {
   ];
 
   it("shows each mentioned agent as a badge inside the text", () => {
-    render(<UserTurn text="@Legal, what about Finance?" mentionedAgentIds={["legal"]} mentionableAgents={agents} />);
+    render(
+      <UserTurn
+        text="@Legal, what about Finance?"
+        mentions={[{ kind: "agent", id: "legal" }]}
+        mentionableAgents={agents}
+      />,
+    );
     const badges = container.querySelectorAll('[data-kind="agent"]');
     expect(Array.from(badges).map((badge) => badge.textContent)).toEqual(["auto_awesomeLegal"]);
     expect(badges[0].getAttribute("aria-label")).toBe("chatbot.mentions.badge");
@@ -632,7 +638,9 @@ describe("UserTurn agent mentions", () => {
   });
 
   it("keeps plain text for an agent it cannot name or that was not mentioned", () => {
-    render(<UserTurn text="@Legal and @Finance" mentionedAgentIds={["gone"]} mentionableAgents={agents} />);
+    render(
+      <UserTurn text="@Legal and @Finance" mentions={[{ kind: "agent", id: "gone" }]} mentionableAgents={agents} />,
+    );
     expect(container.querySelector('[data-kind="agent"]')).toBeNull();
     expect(container.textContent).toContain("@Legal and @Finance");
   });

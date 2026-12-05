@@ -16,7 +16,7 @@ import { useCallback, useId, useMemo, useRef, useState } from "react";
 import type { CommandMenuEntry } from "@shared/molecules/CommandMenu/CommandMenu";
 import type { CommandKeyEvent, CommandTriggerBinding } from "@shared/molecules/RichInputField/RichInputField";
 import type { InlineMentionToken } from "@shared/molecules/RichInputField/InlineSkillInput";
-import { findMentions, type MentionableAgent } from "@rework/utils/agentMentions";
+import { AGENT_MENTION, findMentions, type MentionableAgent } from "@rework/utils/agentMentions";
 import type { ComposerCommandsMenu } from "./useComposerCommands";
 
 const NO_AGENTS: readonly MentionableAgent[] = [];
@@ -54,7 +54,14 @@ export function useComposerMentions(params: {
 
   const mentions = useMemo(() => (enabled ? findMentions(value, agents) : []), [enabled, value, agents]);
   const tokens = useMemo(
-    () => mentions.map(({ from, to, agent }) => ({ from, to, name: agent.name, description: agent.description })),
+    () =>
+      mentions.map(({ from, to, agent }) => ({
+        kind: AGENT_MENTION,
+        from,
+        to,
+        name: agent.name,
+        description: agent.description,
+      })),
     [mentions],
   );
 

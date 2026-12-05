@@ -20,6 +20,7 @@ import type {
   ChatMessage,
   HitlRequestPart,
   CommandDescriptor,
+  Mention,
   SkillInvocation,
   VectorSearchHit,
 } from "../../slices/runtime/runtimeOpenApi";
@@ -68,8 +69,8 @@ export interface ThreadMessage {
    *  renders the command instead of `text` — which stays the full assembled
    *  text, since that is what replays to the model. */
   command?: CommandDescriptor | null;
-  /** Agents the user mentioned with `@` in this message (#3799). */
-  mentionedAgentIds?: string[];
+  /** What the user mentioned with `@` in this message (#3799). */
+  mentions?: Mention[];
   /** Explicit user selection, from a live hint or the exchange's persisted load. */
   skillName?: SkillInvocation["name"] | null;
   skillNames?: SkillInvocation["name"][];

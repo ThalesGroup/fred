@@ -1389,9 +1389,7 @@ export function useChatSse(
                 : {}),
           },
           ...(runtimeContext?.command ? { command: runtimeContext.command } : {}),
-          ...(runtimeContext?.mentioned_agent_ids?.length
-            ? { mentioned_agent_ids: runtimeContext.mentioned_agent_ids }
-            : {}),
+          ...(runtimeContext?.mentions?.length ? { mentions: runtimeContext.mentions } : {}),
         },
       };
       if (!continuing && !pendingMessageId) {

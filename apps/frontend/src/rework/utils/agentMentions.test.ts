@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 import type { ManagedAgentInstanceSummary } from "../../slices/controlPlane/controlPlaneOpenApi";
-import { findMentions, mentionQueryOf, mentionableAgents, mentionedAgentIds } from "./agentMentions";
+import { agentMentions, findMentions, mentionQueryOf, mentionableAgents } from "./agentMentions";
 
 function instance(overrides: Partial<ManagedAgentInstanceSummary>): ManagedAgentInstanceSummary {
   return { status: "enabled", capability_config: {}, ...overrides } as ManagedAgentInstanceSummary;
@@ -56,7 +56,10 @@ describe("findMentions", () => {
       [0, 10, "legal-ops"],
       [21, 27, "legal"],
     ]);
-    expect(mentionedAgentIds(`${text} @Legal`, agents)).toEqual(["legal-ops", "legal"]);
+    expect(agentMentions(`${text} @Legal`, agents)).toEqual([
+      { kind: "agent", id: "legal-ops" },
+      { kind: "agent", id: "legal" },
+    ]);
   });
 
   it("ignores an @ glued to a word or a name that runs on", () => {

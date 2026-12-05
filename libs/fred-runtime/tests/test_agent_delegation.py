@@ -44,6 +44,7 @@ from fred_sdk.authoring import ReActAgent
 from fred_sdk.contracts.agent_delegation import DelegationBrief
 from fred_sdk.contracts.context import (
     BoundRuntimeContext,
+    Mention,
     PortableContext,
     PortableEnvironment,
 )
@@ -545,14 +546,20 @@ async def test_the_runner_maps_admission_refusals_and_reads_the_callee_stream(
 
 
 async def test_the_turn_port_reads_the_mentions_of_its_own_message() -> None:
-    # The capability intersects them with its allowlist; the port passes them as sent.
+    # Only agent mentions; the capability intersects them with its allowlist.
     binding = _binding()
     service = AgentDelegationService(cast(Any, None))
     assert service.bind(binding, None).mentioned_agent_ids == ()
     mentioned = binding.model_copy(
         update={
             "runtime_context": binding.runtime_context.model_copy(
-                update={"mentioned_agent_ids": [CALLER, "other"]}
+                update={
+                    "mentions": [
+                        Mention(kind="agent", id=CALLER),
+                        Mention(kind="wiki_page", id="page"),
+                        Mention(kind="agent", id="other"),
+                    ]
+                }
             )
         }
     )

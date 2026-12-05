@@ -18,6 +18,7 @@ from typing import Any, cast
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 import httpx
+from fred_core.history.history_schema import MENTION_AGENT
 from fred_core.logs.propagation import outbound_context_headers
 from fred_sdk.contracts.agent_delegation import (
     AgentDelegationPort,
@@ -303,7 +304,8 @@ class TurnDelegation(AgentDelegationPort):
 
     @property
     def mentioned_agent_ids(self) -> tuple[str, ...]:
-        return tuple(self._binding.runtime_context.mentioned_agent_ids or ())
+        mentions = self._binding.runtime_context.mentions or ()
+        return tuple(m.id for m in mentions if m.kind == MENTION_AGENT)
 
     def _caller(self) -> tuple[DelegatedCredentialProvider, str, str, str, str] | None:
         context = self._binding.runtime_context

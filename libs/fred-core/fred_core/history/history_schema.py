@@ -565,6 +565,24 @@ class CommandPromptDescriptor(BaseModel):
     text_length: int = Field(ge=1)
 
 
+# The `@` mention kinds a reader acts on; any other kind is kept and ignored.
+MENTION_AGENT = "agent"
+
+
+class Mention(BaseModel):
+    """Something the user picked with `@` in a message (#3799).
+
+    An agent today; a document, a wiki page or a knowledge base later. The kind
+    is open text so a stored message never fails to load on a kind its reader
+    does not know yet: each reader acts on the kinds it handles.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    kind: str = Field(min_length=1, max_length=40)
+    id: str = Field(min_length=1, max_length=200)
+
+
 class CommandDescriptor(BaseModel):
     """What a user turn ran, when it was launched by a prompt command.
 
@@ -697,9 +715,9 @@ class ChatMetadata(BaseModel):
     # User rows: set when the turn was launched by a prompt command. A reader
     # that does not know it renders the turn as plain text.
     command: Optional[CommandDescriptor] = None
-    # User rows: the agents the user mentioned with `@` (#3799), as sent. A
-    # reader shows the ones it can still name and ignores the others.
-    mentioned_agent_ids: Optional[List[str]] = None
+    # User rows: what the user mentioned with `@` (#3799), as sent. A reader
+    # shows the ones it can still name and ignores the others.
+    mentions: Optional[List[Mention]] = None
     # Runtime-generated terminal error correlation, written only on error rows.
     support_error_ref: Optional[str] = Field(default=None, pattern=r"^[0-9a-f]{32}$")
 
@@ -765,7 +783,7 @@ def make_user_text(
     text: str,
     *,
     command: Optional[CommandDescriptor] = None,
-    mentioned_agent_ids: Optional[List[str]] = None,
+    mentions: Optional[List[Mention]] = None,
 ) -> ChatMessage:
     """
     Build a user message with a single TextPart.
@@ -783,9 +801,7 @@ def make_user_text(
         role=Role.user,
         channel=Channel.final,
         parts=[TextPart(text=text)],
-        metadata=ChatMetadata(
-            command=command, mentioned_agent_ids=mentioned_agent_ids or None
-        ),
+        metadata=ChatMetadata(command=command, mentions=mentions or None),
     )
 
 

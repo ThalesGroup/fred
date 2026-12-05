@@ -3,9 +3,22 @@
 
 // Mentions of callable agents in a chat message (#3799). The composer offers
 // the agents the current agent may ask; an `@Name` of one of them in the line
-// is a mention, sent as `mentioned_agent_ids` beside the text.
+// is a mention, sent beside the text as `mentions` of kind `agent`.
 
 import type { ManagedAgentInstanceSummary } from "../../slices/controlPlane/controlPlaneOpenApi";
+import type { Mention } from "../../slices/runtime/runtimeOpenApi";
+import type { MaterialIconType } from "@shared/utils/Type";
+
+/** The mention kind of a callable agent; other kinds (documents, wiki pages,
+ *  knowledge bases) are kept as sent and shown only once a reader knows them. */
+export const AGENT_MENTION = "agent";
+
+const MENTION_ICONS: Record<string, MaterialIconType> = { [AGENT_MENTION]: "auto_awesome" };
+
+/** The icon of a mention chip, by kind. */
+export function mentionIcon(kind: string): MaterialIconType {
+  return MENTION_ICONS[kind] ?? "link";
+}
 
 export interface MentionableAgent {
   id: string;
@@ -73,6 +86,23 @@ export function findMentions(text: string, agents: readonly MentionableAgent[]):
 }
 
 /** The agents a message mentions, once each, in the order of the line. */
-export function mentionedAgentIds(text: string, agents: readonly MentionableAgent[]): string[] {
-  return [...new Set(findMentions(text, agents).map((token) => token.agent.id))];
+export function agentMentions(text: string, agents: readonly MentionableAgent[]): Mention[] {
+  return [...new Set(findMentions(text, agents).map((token) => token.agent.id))].map((id) => ({
+    kind: AGENT_MENTION,
+    id,
+  }));
+}
+
+/** The mentions stored with a message, dropping malformed entries. */
+export function storedMentions(raw: unknown): Mention[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  return raw.filter(
+    (item): item is Mention =>
+      typeof item?.kind === "string" && typeof item?.id === "string" && item.kind !== "" && item.id !== "",
+  );
+}
+
+/** The agent ids among a message's mentions. */
+export function mentionedAgentIdsOf(mentions: readonly Mention[] | undefined): string[] {
+  return (mentions ?? []).filter((mention) => mention.kind === AGENT_MENTION).map((mention) => mention.id);
 }

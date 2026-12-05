@@ -144,11 +144,12 @@ from fred_sdk.contracts.capability import (
     UploadedFile,
 )
 from fred_sdk.contracts.context import (
-    MAX_MENTIONED_AGENTS,
+    MAX_MENTIONS,
     AgentInvocationRequest,
     AgentInvocationResult,
     BoundRuntimeContext,
     ConversationTurn,
+    Mention,
     PortableContext,
     PortableEnvironment,
     RuntimeContext,
@@ -3032,14 +3033,22 @@ def _turn_command(ctx: dict[str, Any]) -> CommandDescriptor | None:
         return None
 
 
-def _turn_mentions(ctx: dict[str, Any]) -> list[str] | None:
-    """The agent ids the user mentioned, as validated on the turn context."""
+def _turn_mentions(ctx: dict[str, Any]) -> list[Mention] | None:
+    """What the user mentioned, as validated on the turn context; a malformed
+    entry is dropped, an unknown kind is kept for the readers to ignore."""
 
-    raw = ctx.get("mentioned_agent_ids")
+    raw = ctx.get("mentions")
     if not isinstance(raw, list):
         return None
-    ids = list(dict.fromkeys(item for item in raw if isinstance(item, str) and item))
-    return ids[:MAX_MENTIONED_AGENTS] or None
+    mentions: list[Mention] = []
+    for item in raw:
+        try:
+            mention = Mention.model_validate(item)
+        except ValidationError:
+            continue
+        if mention not in mentions:
+            mentions.append(mention)
+    return mentions[:MAX_MENTIONS] or None
 
 
 def _ran_no_turn(payloads: list[dict[str, Any]]) -> bool:
@@ -3358,7 +3367,7 @@ async def _write_turn_history(
     user_id: str,
     request_message: str | None,
     turn_command: CommandDescriptor | None = None,
-    mentioned_agent_ids: list[str] | None = None,
+    mentions: list[Mention] | None = None,
     skill_invocation: SkillInvocation | dict[str, Any] | None = None,
     skill_invocations: list[SkillInvocation | dict[str, Any]] | None = None,
     payloads: list[dict[str, Any]],
@@ -3499,7 +3508,7 @@ async def _write_turn_history(
                 rank,
                 request_message,
                 command=turn_command,
-                mentioned_agent_ids=mentioned_agent_ids,
+                mentions=mentions,
             )
             extras: dict[str, Any] = {}
             if skill_invocations:
@@ -4519,7 +4528,7 @@ async def _stream(
                             user_id=user_id,
                             request_message=request.message,
                             turn_command=_turn_command(ctx),
-                            mentioned_agent_ids=_turn_mentions(ctx),
+                            mentions=_turn_mentions(ctx),
                             skill_invocation=ctx.get("skill"),
                             skill_invocations=ctx.get("skills"),
                             payloads=collected,
@@ -5618,7 +5627,7 @@ async def _iterate_runtime_event_payloads_inner(
         skill=ctx.get("skill"),
         skills=ctx.get("skills"),
         # The delegation capability reads them for this turn (#3799).
-        mentioned_agent_ids=_turn_mentions(ctx),
+        mentions=_turn_mentions(ctx),
         # Chat options forwarded from the frontend RuntimeContext.
         # These were present in ctx but were silently dropped, causing
         # ContextAwareTool and all KF search helpers to always use defaults.
@@ -7486,9 +7495,7 @@ def _build_agent_router(
                             user_id=user_id_str,
                             request_message=request.input,
                             turn_command=_turn_command(internal_req.context or {}),
-                            mentioned_agent_ids=_turn_mentions(
-                                internal_req.context or {}
-                            ),
+                            mentions=_turn_mentions(internal_req.context or {}),
                             skill_invocation=(internal_req.context or {}).get("skill"),
                             skill_invocations=(internal_req.context or {}).get(
                                 "skills"
@@ -7672,9 +7679,7 @@ def _build_agent_router(
                             user_id=user_id_str,
                             request_message=request.input,
                             turn_command=_turn_command(internal_req.context or {}),
-                            mentioned_agent_ids=_turn_mentions(
-                                internal_req.context or {}
-                            ),
+                            mentions=_turn_mentions(internal_req.context or {}),
                             skill_invocation=(internal_req.context or {}).get("skill"),
                             skill_invocations=(internal_req.context or {}).get(
                                 "skills"

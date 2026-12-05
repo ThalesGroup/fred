@@ -19,7 +19,7 @@ import { skillInvocationsText } from "@rework/utils/skillInvocation";
 import { writeRichClipboard } from "@rework/utils/clipboardUtils";
 import { useCopyConfirmation } from "@hooks/useCopyConfirmation";
 import { UserMessage } from "@shared/molecules/UserMessage/UserMessage";
-import type { CommandDescriptor, SkillInvocation } from "../../../../../slices/runtime/runtimeOpenApi";
+import type { CommandDescriptor, Mention, SkillInvocation } from "../../../../../slices/runtime/runtimeOpenApi";
 import type { SessionAttachment } from "@rework/types/attachments";
 import { ActionBar } from "@shared/molecules/ActionBar/ActionBar";
 import Icon from "@shared/atoms/Icon/Icon.tsx";
@@ -41,8 +41,8 @@ interface UserTurnProps {
   /** Present when the turn was launched by a prompt command: the bubble then
    *  shows the command, and `onOpenCommand` reveals the text that was sent. */
   command?: CommandDescriptor | null;
-  /** Agents mentioned in the message, shown by the name `mentionableAgents` gives. */
-  mentionedAgentIds?: string[];
+  /** What the message mentions; agents show by the name `mentionableAgents` gives. */
+  mentions?: Mention[];
   mentionableAgents?: readonly MentionableAgent[];
   skillName?: SkillInvocation["name"] | null;
   skillNames?: SkillInvocation["name"][];
@@ -67,7 +67,7 @@ export const UserTurn = memo(function UserTurn({
   turnId,
   onEdit,
   command,
-  mentionedAgentIds,
+  mentions,
   mentionableAgents,
   skillName,
   skillNames,
@@ -130,7 +130,7 @@ export const UserTurn = memo(function UserTurn({
       <UserMessage
         text={text}
         command={command}
-        mentionedAgentIds={mentionedAgentIds}
+        mentions={mentions}
         mentionableAgents={mentionableAgents}
         skillNames={skillNames}
         skillInvocations={skillInvocations}

@@ -825,7 +825,7 @@ describe("useManagedChat — session write reliability", () => {
       await act(async () => {
         await latest.handleSend();
       });
-      expect(sendMock.mock.calls[0][2]).toMatchObject({ mentioned_agent_ids: ["legal"] });
+      expect(sendMock.mock.calls[0][2]).toMatchObject({ mentions: [{ kind: "agent", id: "legal" }] });
     } finally {
       agentInstanceItems = undefined;
     }
@@ -840,7 +840,7 @@ describe("useManagedChat — session write reliability", () => {
     await act(async () => {
       await latest.handleSend();
     });
-    expect(sendMock.mock.calls[0][2]).not.toHaveProperty("mentioned_agent_ids");
+    expect(sendMock.mock.calls[0][2]).not.toHaveProperty("mentions");
   });
 
   it.each([true, false])("does not send unadvertised ask_user control on the Weaver path (%s)", async (askUser) => {

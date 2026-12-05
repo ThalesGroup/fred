@@ -27,6 +27,7 @@ import type { RuntimeAwaitingHumanEvent } from "@hooks/useChatSse";
 import type { SessionAttachment } from "@rework/types/attachments";
 import type { RawUiPart } from "@rework/types/parts";
 import type { ThreadMessage } from "@rework/types/thread";
+import { storedMentions } from "@rework/utils/agentMentions";
 import type { TokenUsage } from "@rework/types/conversation";
 import {
   canonicalPart,
@@ -375,9 +376,7 @@ export function toThreadMessages(
         sources: [],
         uiParts: [],
         command: userMsg.metadata?.command ?? null,
-        mentionedAgentIds: Array.isArray(userMsg.metadata?.mentioned_agent_ids)
-          ? userMsg.metadata.mentioned_agent_ids.filter((id): id is string => typeof id === "string")
-          : undefined,
+        mentions: storedMentions(userMsg.metadata?.mentions),
         skillName: skillNames[0] ?? null,
         skillNames,
         skillInvocations: Array.isArray(selections)

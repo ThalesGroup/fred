@@ -1,19 +1,20 @@
 # Copyright Thales 2026
 # SPDX-License-Identifier: Apache-2.0
-"""The agents a user mentions with `@`, from the request to the stored turn (#3799)."""
+"""What a user mentions with `@`, from the request to the stored turn (#3799)."""
 
 from uuid import uuid4
 
 from fred_core.history.history_schema import make_user_text
 from fred_runtime.app.agent_app import _turn_mentions
-from fred_sdk.contracts.context import MAX_MENTIONED_AGENTS, RuntimeContext
+from fred_sdk.contracts.context import MAX_MENTIONS, Mention, RuntimeContext
 
 LEGAL = str(uuid4())
+AGENT = Mention(kind="agent", id=LEGAL)
 
 
 def test_a_dumped_runtime_context_carries_the_mentions() -> None:
-    context = RuntimeContext(session_id="s-1", mentioned_agent_ids=[LEGAL])
-    assert _turn_mentions(context.model_dump(mode="json")) == [LEGAL]
+    context = RuntimeContext(session_id="s-1", mentions=[AGENT])
+    assert _turn_mentions(context.model_dump(mode="json")) == [AGENT]
 
 
 def test_a_turn_without_mentions_carries_none() -> None:
@@ -22,20 +23,26 @@ def test_a_turn_without_mentions_carries_none() -> None:
 
 
 def test_junk_mentions_degrade_instead_of_failing() -> None:
-    for junk in ["oops", 42, {"a": 1}, [None, 3, ""]]:
-        assert _turn_mentions({"mentioned_agent_ids": junk}) is None
-    many = [str(uuid4()) for _ in range(MAX_MENTIONED_AGENTS + 5)]
-    assert _turn_mentions({"mentioned_agent_ids": [LEGAL, LEGAL]}) == [LEGAL]
-    bounded = _turn_mentions({"mentioned_agent_ids": many})
-    assert bounded == many[:MAX_MENTIONED_AGENTS]
+    for junk in ["oops", 42, {"a": 1}, [None, 3, "", {"kind": "agent"}]]:
+        assert _turn_mentions({"mentions": junk}) is None
+    agent = {"kind": "agent", "id": LEGAL}
+    assert _turn_mentions({"mentions": [agent, agent]}) == [AGENT]
+    many = [{"kind": "agent", "id": str(uuid4())} for _ in range(MAX_MENTIONS + 5)]
+    bounded = _turn_mentions({"mentions": many})
+    assert bounded is not None and len(bounded) == MAX_MENTIONS
     # Bounded so the bound runtime context always validates.
-    RuntimeContext(mentioned_agent_ids=bounded)
+    RuntimeContext(mentions=bounded)
+
+
+def test_a_kind_this_runtime_does_not_know_is_kept_for_readers_to_ignore() -> None:
+    later = {"kind": "wiki_page", "id": "p-1"}
+    assert _turn_mentions({"mentions": [later]}) == [
+        Mention(kind="wiki_page", id="p-1")
+    ]
 
 
 def test_the_mentions_are_stored_with_the_user_message() -> None:
-    turn = make_user_text(
-        "s-1", "e-1", 1, "@Legal clause 4?", mentioned_agent_ids=[LEGAL]
-    )
+    turn = make_user_text("s-1", "e-1", 1, "@Legal clause 4?", mentions=[AGENT])
     stored = turn.model_dump(mode="json")["metadata"]
-    assert stored["mentioned_agent_ids"] == [LEGAL]
-    assert make_user_text("s-1", "e-1", 1, "hi").metadata.mentioned_agent_ids is None
+    assert stored["mentions"] == [{"kind": "agent", "id": LEGAL}]
+    assert make_user_text("s-1", "e-1", 1, "hi").metadata.mentions is None

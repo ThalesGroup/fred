@@ -28,8 +28,8 @@ import { MessageBubble } from "@shared/atoms/MessageBubble/MessageBubble";
 import { CommandTurn } from "@shared/molecules/CommandTurn/CommandTurn";
 import { SkillBadge } from "@shared/molecules/SkillBadge/SkillBadge";
 import { MentionBadge } from "@shared/molecules/MentionBadge/MentionBadge";
-import { findMentions, type MentionableAgent } from "@rework/utils/agentMentions";
-import type { CommandDescriptor, SkillInvocation } from "../../../../../slices/runtime/runtimeOpenApi";
+import { AGENT_MENTION, findMentions, mentionedAgentIdsOf, type MentionableAgent } from "@rework/utils/agentMentions";
+import type { CommandDescriptor, Mention, SkillInvocation } from "../../../../../slices/runtime/runtimeOpenApi";
 import type { SkillSummary } from "../../../../../slices/controlPlane/controlPlaneOpenApi";
 import styles from "./UserMessage.module.css";
 
@@ -38,8 +38,8 @@ interface UserMessageProps {
   /** Present when the turn was launched by a prompt command. `text` is still
    *  the full assembled text — it just does not belong in the chat body. */
   command?: CommandDescriptor | null;
-  /** Agents the message mentions; each `@Name` of one shows as a badge. */
-  mentionedAgentIds?: string[];
+  /** What the message mentions; each `@Name` of a known agent shows as a badge. */
+  mentions?: Mention[];
   mentionableAgents?: readonly MentionableAgent[];
   skillName?: SkillInvocation["name"] | null;
   skillNames?: SkillInvocation["name"][];
@@ -58,7 +58,7 @@ interface UserMessageProps {
 export function UserMessage({
   text,
   command,
-  mentionedAgentIds,
+  mentions,
   mentionableAgents,
   skillName,
   skillNames,
@@ -100,7 +100,8 @@ export function UserMessage({
     : singleToken && command
       ? [{ ...singleToken, kind: "prompt" as const, shown: command, index: undefined }]
       : [];
-  const mentioned = (mentionableAgents ?? []).filter((agent) => mentionedAgentIds?.includes(agent.id));
+  const agentIds = mentionedAgentIdsOf(mentions);
+  const mentioned = (mentionableAgents ?? []).filter((agent) => agentIds.includes(agent.id));
   const mentionTokens = findMentions(displayedText, mentioned).map((token) => ({
     ...token,
     kind: "mention" as const,
@@ -131,7 +132,7 @@ export function UserMessage({
             <Fragment key={token.from}>
               {displayedText.slice(index ? tokens[index - 1].to : 0, token.from)}
               {token.kind === "mention" ? (
-                <MentionBadge name={token.agent.name} description={token.agent.description} />
+                <MentionBadge kind={AGENT_MENTION} name={token.agent.name} description={token.agent.description} />
               ) : token.kind === "prompt" ? (
                 <CommandTurn
                   command={token.shown}

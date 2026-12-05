@@ -146,7 +146,7 @@ export const ConversationThread = memo(function ConversationThread({
                   : undefined
               }
               command={msg.command}
-              mentionedAgentIds={msg.mentionedAgentIds}
+              mentions={msg.mentions}
               mentionableAgents={mentionableAgents}
               skillNames={msg.skillNames}
               skillInvocations={msg.skillInvocations}
