@@ -2125,10 +2125,14 @@ async fn retained_creations_use_adjacent_windows_subject_organization_and_deleti
     .unwrap();
     let (_, other) = f.agent_session(team.id, "alice", "Same name").await;
     let (_, bob) = f.agent_session(f.space, "bob", "Same name").await;
+    // A delegated child conversation is part of its parent: never counted.
+    let (_, child) = f.agent_session(f.space, "alice", "Callee").await;
+    sqlx::query("update session_metadata set parent_session_id=$1, parent_exchange_id='e1' where session_id=$2")
+        .bind(f.session).bind(child).execute(&f.pool).await.unwrap();
     sqlx::query(
         "update session_metadata set created_at='2026-01-02T00:00:00Z' where session_id=any($1)",
     )
-    .bind(vec![f.session, other, bob])
+    .bind(vec![f.session, other, bob, child])
     .execute(&f.pool)
     .await
     .unwrap();

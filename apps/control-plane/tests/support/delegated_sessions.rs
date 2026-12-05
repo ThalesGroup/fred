@@ -225,6 +225,29 @@ async fn a_runtime_reads_profiles_of_usable_agents_for_the_person() {
     assert_eq!(body[0]["display_name"], "legal");
     let (status, _) = f.post(&path, "bob", f.caller, &ids).await;
     assert!(matches!(status, 403 | 404), "{status}");
+    // 20 callable agents and the caller itself, read in one request.
+    let mut many: Vec<Uuid> = (0..20).map(|_| Uuid::new_v4()).collect();
+    many.push(f.caller);
+    let (status, body) = f
+        .post(
+            &path,
+            "alice",
+            f.caller,
+            &json!({"agent_instance_ids": many}),
+        )
+        .await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body[0]["display_name"], "writer");
+    many.push(Uuid::new_v4());
+    let (status, _) = f
+        .post(
+            &path,
+            "alice",
+            f.caller,
+            &json!({"agent_instance_ids": many}),
+        )
+        .await;
+    assert_eq!(status, 422);
 }
 
 impl Fixture {

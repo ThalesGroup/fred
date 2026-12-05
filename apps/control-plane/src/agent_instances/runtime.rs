@@ -181,9 +181,12 @@ pub(super) fn routes() -> utoipa_axum::router::OpenApiRouter<AppState> {
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AgentProfilesRequest {
-    #[schema(max_items = 20)]
+    /// A configuration's callable agents (at most 20) and the calling agent itself.
+    #[schema(max_items = 21)]
     pub agent_instance_ids: Vec<Uuid>,
 }
+
+const PROFILES_LIMIT: usize = 21;
 
 #[derive(Serialize, ToSchema)]
 pub struct AgentProfile {
@@ -199,6 +202,7 @@ pub struct AgentProfile {
     pub space_name: String,
     pub space_kind: SpaceKind,
     /// Catalog names of the connectors the agent reaches: asking it gives indirect use of them.
+    /// Always empty on the runtime profiles route, which only describes agents to a model.
     pub connector_names: Vec<String>,
 }
 
@@ -222,11 +226,13 @@ const CALLABLE_LIMIT: i64 = 200;
 /// space and of the ancestor spaces the person reads, never of a child or sibling
 /// space. The calling space comes first, then its ancestors from the nearest.
 /// Ancestors come from `Space.path`, so an organization level needs no change here.
+/// `connectors` loads the organization's connector catalog to fill `connector_names`.
 pub(crate) async fn callable_profiles(
     conn: &mut sqlx::PgConnection,
     subject: &str,
     space: &crate::domain::Space,
     ids: Option<&[Uuid]>,
+    connectors: bool,
 ) -> AppResult<Vec<AgentProfile>> {
     let readable = authorization::readable_path(&mut *conn, subject, &space.path, None).await?;
     let rows: Vec<AgentProfileRow> = sqlx::query_as(
@@ -249,12 +255,16 @@ pub(crate) async fn callable_profiles(
     .bind(CALLABLE_LIMIT)
     .fetch_all(&mut *conn)
     .await?;
-    let offers = agents::catalog::capabilities(
-        &mut *conn,
-        crate::mcp_connections::SOURCE_ID,
-        space.organization,
-    )
-    .await?;
+    let offers = if connectors {
+        agents::catalog::capabilities(
+            &mut *conn,
+            crate::mcp_connections::SOURCE_ID,
+            space.organization,
+        )
+        .await?
+    } else {
+        Vec::new()
+    };
     Ok(rows
         .into_iter()
         .map(|row| {
@@ -297,16 +307,22 @@ async fn agent_profiles(
     ApiPath(space_id): ApiPath<Uuid>,
     crate::extract::ApiJson(body): crate::extract::ApiJson<AgentProfilesRequest>,
 ) -> AppResult<impl IntoResponse> {
-    if body.agent_instance_ids.len() > 20 {
-        return Err(AppError::Unprocessable(
-            "At most 20 agents can be described at once.".into(),
-        ));
+    if body.agent_instance_ids.len() > PROFILES_LIMIT {
+        return Err(AppError::Unprocessable(format!(
+            "At most {PROFILES_LIMIT} agents can be described at once."
+        )));
     }
     let space = authorization::authorize(&state.pool, &subject, space_id, Permission::Read).await?;
     super::require_instance_space(space.kind)?;
     let mut conn = state.pool.acquire().await?;
-    let profiles =
-        callable_profiles(&mut conn, &subject, &space, Some(&body.agent_instance_ids)).await?;
+    let profiles = callable_profiles(
+        &mut conn,
+        &subject,
+        &space,
+        Some(&body.agent_instance_ids),
+        false,
+    )
+    .await?;
     Ok(([(header::CACHE_CONTROL, "no-store")], Json(profiles)))
 }
 
@@ -329,7 +345,7 @@ async fn list_callable_agents(
         authorization::authorize(&state.pool, &user.uid, space_id, Permission::Read).await?;
     super::require_instance_space(space.kind)?;
     let mut conn = state.pool.acquire().await?;
-    let profiles = callable_profiles(&mut conn, &user.uid, &space, None).await?;
+    let profiles = callable_profiles(&mut conn, &user.uid, &space, None, true).await?;
     Ok(([(header::CACHE_CONTROL, "no-store")], Json(profiles)))
 }
 

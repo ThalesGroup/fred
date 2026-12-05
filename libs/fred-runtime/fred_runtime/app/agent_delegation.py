@@ -329,7 +329,7 @@ class TurnDelegation(AgentDelegationPort):
         self._calls = 0
         self._in_flight = asyncio.Semaphore(MAX_IN_FLIGHT_PER_TURN)
         self._caller_name_lock = asyncio.Lock()
-        self._caller_name_read = False
+        self._profiles_read = False
         self._caller_name_value: str | None = None
 
     @property
@@ -381,13 +381,17 @@ class TurnDelegation(AgentDelegationPort):
         self, agent_instance_ids: Sequence[str]
     ) -> list[CallableAgentProfile]:
         caller = self._caller()
-        if caller is None or not agent_instance_ids:
+        own = self._binding.runtime_context.agent_instance_id
+        # The caller rides along: the turn-start read also names it in the briefs.
+        wanted = list(dict.fromkeys([*agent_instance_ids, *([own] if own else [])]))
+        if caller is None or not wanted:
             return []
         credentials, _, space_id, _, _ = caller
+        self._profiles_read = True
         try:
             response = await self._post(
                 f"/spaces/{UUID(space_id)}/agent-instances/profiles",
-                {"agent_instance_ids": list(agent_instance_ids)},
+                {"agent_instance_ids": wanted},
                 credentials,
             )
         except (httpx.HTTPError, ValueError, RunStopError):
@@ -402,7 +406,7 @@ class TurnDelegation(AgentDelegationPort):
         runtime_id = get_runtime_context().config.service_name
         # A callee of another runtime cannot run in-process: it is not offered.
         items = _json(response)
-        return [
+        profiles = [
             CallableAgentProfile(
                 agent_instance_id=str(item["agent_instance_id"]),
                 name=str(item["display_name"]),
@@ -411,21 +415,24 @@ class TurnDelegation(AgentDelegationPort):
             for item in (items if isinstance(items, list) else ())
             if isinstance(item, dict) and item.get("runtime_id") == runtime_id
         ]
+        self._caller_name_value = next(
+            (p.name for p in profiles if p.agent_instance_id == own),
+            self._caller_name_value,
+        )
+        requested = set(agent_instance_ids)
+        return [p for p in profiles if p.agent_instance_id in requested]
 
     async def _caller_name(self) -> str | None:
-        """The calling agent's current name, read once per turn; None if unknown.
+        """The calling agent's current name, from this turn's profiles read; None
+        if unknown.
 
-        Parallel calls wait for the same read, so each brief names the caller.
+        The turn start reads it with the callable agents. Without that read, the
+        first call reads it and parallel calls wait for it, so each brief names
+        the caller.
         """
         async with self._caller_name_lock:
-            if not self._caller_name_read:
-                own = self._binding.runtime_context.agent_instance_id
-                if own:
-                    profiles = await self.profiles([own])
-                    self._caller_name_value = next(
-                        (p.name for p in profiles if p.agent_instance_id == own), None
-                    )
-                self._caller_name_read = True
+            if not self._profiles_read:
+                await self.profiles(())
             return self._caller_name_value
 
     def _log(

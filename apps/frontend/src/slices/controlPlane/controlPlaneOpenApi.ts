@@ -6427,7 +6427,8 @@ export type CreateAgentInstanceRequest = {
 };
 export type AgentProfile = {
   agent_instance_id: string;
-  /** Catalog names of the connectors the agent reaches: asking it gives indirect use of them. */
+  /** Catalog names of the connectors the agent reaches: asking it gives indirect use of them.
+    Always empty on the runtime profiles route, which only describes agents to a model. */
   connector_names: string[];
   description: string | null;
   display_name: string;
@@ -6440,6 +6441,7 @@ export type AgentProfile = {
   space_name: string;
 };
 export type AgentProfilesRequest = {
+  /** A configuration's callable agents (at most 20) and the calling agent itself. */
   agent_instance_ids: string[];
 };
 export type UpdateAgentInstanceRequest = {

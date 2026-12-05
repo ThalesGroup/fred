@@ -423,6 +423,34 @@ async def test_parallel_calls_all_name_the_caller(
     assert all(message.startswith("Writer, ") for message in messages)
 
 
+@pytest.mark.parametrize("turn_start_read", [True, False])
+async def test_a_turn_reads_profiles_once_whatever_its_calls(
+    monkeypatch: pytest.MonkeyPatch, turn_start_read: bool
+) -> None:
+    pod = Pod(monkeypatch)
+    messages: list[str] = []
+
+    async def runner(request: CalleeRequest) -> list[dict[str, Any]]:
+        messages.append(request.message)
+        return final("ok")
+
+    port = pod.port(runner)
+    if turn_start_read:
+        # The capability's turn-start read: the caller is not among the callees.
+        profiles = await port.profiles([CALLEE])
+        assert [p.agent_instance_id for p in profiles] == [CALLEE]
+    await asyncio.gather(
+        *(
+            port.delegate(agent_instance_id=CALLEE, brief=BRIEF, call_id=f"c{i}")
+            for i in range(3)
+        )
+    )
+    reads = [r for r in pod.requests if r.url.path.endswith("/profiles")]
+    assert len(reads) == 1
+    assert len(messages) == 3
+    assert all(message.startswith("Writer, ") for message in messages)
+
+
 async def test_a_turn_makes_at_most_three_calls_two_at_a_time(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -772,12 +800,14 @@ async def test_a_callee_calling_a_gated_tool_reads_why_it_did_not_run() -> None:
     assert "say what you prepared" in message.content
     # Typed, so the callee's event and history carry this text, not a generic one.
     # The person reads why it did not run, not "declined by the user".
-    assert result_failure(message) == ToolFailure(
+    failure = result_failure(message)
+    assert failure is not None
+    assert failure == ToolFailure(
         code=ToolFailureCode.not_approved,
         reason=FailureReason.approval_unavailable,
     )
     assert "an agent called by another agent" in (
-        describe_failure(result_failure(message), "en").message or ""
+        describe_failure(failure, "en").message or ""
     )
     assert message.artifact.blocks[0].text == message.content
     # A native Deep child still hands the call back to its parent agent.
