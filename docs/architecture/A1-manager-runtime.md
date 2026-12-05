@@ -253,8 +253,10 @@ ancestor (a project's team), never of a child or sibling space: Control Plane
 resolves it from `Space.path`, like the search scope. The child records the
 callee's space as `agent_space_id`. The callee is admitted there, with that space's
 corpus, models and policy; its conversation, files and history stay in the caller's
-space, which the binding names as `conversation_space_id` when it differs. Each
-admission checks Read on both spaces. A child never delegates again.
+space, which the binding names as `conversation_space_id` when it differs. Its
+token consumption is also counted there: a project pays for the team agents it
+calls, and a team's consumption already includes its projects'. Each admission
+checks Read on both spaces. A child never delegates again.
 
 ## Memberships
 
