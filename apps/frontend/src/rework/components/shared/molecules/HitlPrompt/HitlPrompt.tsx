@@ -22,7 +22,7 @@ import TextArea from "@shared/atoms/TextArea/TextArea";
 import { CharacterLimitNotice } from "@shared/atoms/CharacterLimitNotice/CharacterLimitNotice";
 import { MarkdownRenderer } from "@shared/molecules/MarkdownRenderer/MarkdownRenderer";
 import { countUnicodeCodePoints } from "@core/utils/chatInput";
-import type { HitlRequestPart } from "../../../../../slices/runtime/runtimeOpenApi";
+import type { HitlRequestPart, HitlResponsePart } from "../../../../../slices/runtime/runtimeOpenApi";
 import type { RuntimeAwaitingHumanEvent } from "@hooks/useChatSse";
 import { hitlRendererForTool } from "@rework/features/capabilities/hitlRendererRegistry";
 import styles from "./HitlPrompt.module.css";
@@ -55,6 +55,8 @@ interface HitlPromptProps {
     rememberApproval?: boolean,
   ) => void;
   readonly?: boolean;
+  /** The persisted response; a declined proposal may no longer exist. */
+  decision?: HitlResponsePart["choice_id"];
   resumeStatus?: HitlRequestPart["resume_status"];
   onRetryAvailability?: () => void;
   maxChatInputChars?: number;
@@ -90,6 +92,7 @@ export function HitlPrompt({
   onSkipAll,
   onAnswer,
   readonly = false,
+  decision,
   resumeStatus,
   onRetryAvailability,
   maxChatInputChars,
@@ -98,6 +101,20 @@ export function HitlPrompt({
 }: HitlPromptProps) {
   const { t } = useTranslation();
   const payload = event.payload;
+  const pendingCalls = payload.pending_calls ?? [];
+  const declaredPresentation =
+    payload.stage === "tool_approval" && pendingCalls.length === 1
+      ? hitlRendererForTool(pendingCalls[0].tool_name)?.presentation
+      : undefined;
+  const presentation =
+    declaredPresentation &&
+    payload.choices?.every((choice) =>
+      Object.prototype.hasOwnProperty.call(declaredPresentation.choiceLabelKeys, choice.id),
+    )
+      ? declaredPresentation
+      : undefined;
+  const title = presentation ? t(presentation.titleKey) : payload.title;
+  const question = presentation ? t(presentation.questionKey) : payload.question;
   const isAgentQuestion = payload.stage === "agent_question";
   const hasQuestionTabs = !readonly && isAgentQuestion && siblingQuestions.length > 1;
   const collectingAnswers = hasQuestionTabs && onStageAnswer !== undefined;
@@ -168,7 +185,13 @@ export function HitlPrompt({
     } else answerQuestion(id, freeText.trim() ? freeText : undefined);
   };
   const cardRef = useRef<HTMLDivElement>(null);
-  const choices = !readonly ? (payload.choices ?? []) : [];
+  const choices = readonly
+    ? []
+    : (payload.choices ?? []).map((choice) =>
+        presentation
+          ? { ...choice, label: t(presentation.choiceLabelKeys[choice.id]), description: undefined }
+          : choice,
+      );
   const approveForConversation =
     payload.stage === "tool_approval" &&
     (payload.pending_calls?.length ?? 0) > 0 &&
@@ -307,12 +330,12 @@ export function HitlPrompt({
           />
         </div>
       )}
-      {((payload.title && !hasQuestionTabs) || payload.question) && (
+      {((title && !hasQuestionTabs) || question) && (
         <div className={styles.header}>
-          {payload.title && !hasQuestionTabs && <p className={styles.title}>{payload.title}</p>}
-          {payload.question && (
+          {title && !hasQuestionTabs && <p className={styles.title}>{title}</p>}
+          {question && (
             <div className={styles.question}>
-              <MarkdownRenderer text={payload.question} externalImagesAsLinks />
+              <MarkdownRenderer text={question} externalImagesAsLinks />
             </div>
           )}
         </div>
@@ -322,8 +345,8 @@ export function HitlPrompt({
           preview — enough to say WHICH call, never enough to judge it. A
           capability whose approval needs real context contributes a renderer
           keyed by tool name; everything else shows nothing extra, as before. */}
-      {(payload.pending_calls ?? []).map((call) => {
-        const Renderer = hitlRendererForTool(call.tool_name);
+      {(readonly && decision === "cancel" ? [] : pendingCalls).map((call) => {
+        const Renderer = hitlRendererForTool(call.tool_name)?.Component;
         const key = call.tool_call_id || call.tool_name;
         return Renderer ? (
           <Renderer
@@ -351,9 +374,9 @@ export function HitlPrompt({
 
       {/* Read-only prompts hide choices; answered agent questions show their
           result under the matching tool line instead. */}
-      {!readonly && payload.choices && payload.choices.length > 0 && (
+      {choices.length > 0 && (
         <div className={styles.choices}>
-          {payload.choices.map((c, index) => {
+          {choices.map((c, index) => {
             const selected =
               collectingAnswers && stagedAnswer?.answer === c.id && !stagedAnswer.skipped && !freeText.trim();
             return (
@@ -424,10 +447,10 @@ export function HitlPrompt({
               variant="outlined"
               size="medium"
               disabled={busy}
-              aria-keyshortcuts={payload.choices.length < 9 ? String(payload.choices.length + 1) : undefined}
+              aria-keyshortcuts={choices.length < 9 ? String(choices.length + 1) : undefined}
               onClick={() => onAnswer("proceed", undefined, false, true)}
             >
-              {payload.choices.length < 9 && <ChoiceBadge label={String(payload.choices.length + 1)} />}
+              {choices.length < 9 && <ChoiceBadge label={String(choices.length + 1)} />}
               {t("chatbot.approveForConversation")}
             </Button>
           )}

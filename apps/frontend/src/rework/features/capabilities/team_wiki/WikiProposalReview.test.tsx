@@ -43,6 +43,7 @@ vi.mock("../../../components/pages/TeamAgentsPage/weaverAgents", () => ({
 
 vi.mock("../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
   useMySpacesQuery: () => ({ currentData: [] }),
+  useGetAgentInstanceQuery: () => ({ currentData: undefined }),
   useWikiProposalQuery: () => ({ currentData: h.proposal, isFetching: false }),
   useSubmitWikiProposalMutation: () => [vi.fn()],
   useWithdrawWikiProposalMutation: () => [vi.fn()],
@@ -85,9 +86,10 @@ describe("WikiProposalReview", () => {
     expect(inline?.textContent).not.toContain("AI SHIFT");
   });
 
-  it("keeps an addition-only proposal folded behind the button", () => {
+  it("shows an addition-only proposal in the card", () => {
     const card = render("* AI SHIFT\n", "* AI SHIFT\n * Next: X\n");
 
-    expect(card.querySelector("pre")).toBeNull();
+    expect(card.querySelector("pre")?.textContent).toContain("+  * Next: X");
+    expect(card.querySelector("pre")?.textContent).not.toContain("AI SHIFT");
   });
 });

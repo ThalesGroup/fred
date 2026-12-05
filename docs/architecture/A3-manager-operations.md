@@ -48,6 +48,10 @@ refused the write upstream.
   message and a `path` field name the request path, never its query string; INFO
   below 400, WARNING for other 4xx, ERROR for 5xx; omitted for a successful `/healthz`;
   `cancelled` when the client goes away (I13).
+  For authenticated application API errors, the proxy logs valid upstream UUID
+  references as `upstream_request_id` and `upstream_correlation_id` under the CP
+  request context. Response references remain CP-owned; this links diagnostics,
+  not distributed traces, and emits nothing when no upstream reference is valid.
 - SQL role writes emit `authz.relation.grant_written` or `authz.relation.revoke_written`
   on `fred.security.audit`, with `actor_uid` when known, `subject`, `relation`,
   `resource` and `outcome: uncommitted`; no other event carries those names. Revoking a

@@ -172,7 +172,7 @@ async def test_no_selection_bounds_nothing() -> None:
         binding=_binding(), settings=_FakeSettings()
     )
 
-    page = await adapter.fetch_markdown("any-document")
+    page = await adapter.fetch_markdown(OTHER)
 
     assert page.text == "the whole document"
 
@@ -188,7 +188,7 @@ async def test_a_folder_pick_is_forwarded_for_server_membership_verification() -
         settings=_FakeSettings(),
     )
 
-    page = await adapter.fetch_markdown("a-document-of-lib-a")
+    page = await adapter.fetch_markdown(OTHER)
 
     assert page.text == "the whole document"
     sent = _RecordingKfClient.calls[0][1]
@@ -223,7 +223,15 @@ async def test_attachment_access_is_independent_of_corpus_selection(
         return await adapter.extract(uid, instruction="all")
 
     if enabled:
-        await read()
+        result = await read()
+        assert result.source.kind == "download"
+        assert result.source.title == "notes.pdf"
+        assert result.source.mime == "application/pdf"
+        assert result.source.document_uid == str(UUID(int=401))
+        assert result.source.href == (
+            f"/control-plane/v1/spaces/{SPACE_ID}/sessions/{UUID(int=301)}"
+            f"/attachments/{UUID(int=401)}/content"
+        )
         sent = _RecordingKfClient.calls[0][1]["document_context"]
         assert sent.document_scope.is_empty
         assert sent.attachment_ids == (UUID(int=401),)
@@ -411,3 +419,32 @@ async def test_tree_maps_transport_errors_and_preserves_authority_loss(
     )
     with pytest.raises(AuthorityLostError):
         await adapter.tree()
+
+
+@pytest.mark.parametrize("operation", ["read", "summarize", "extract"])
+async def test_direct_document_read_supplies_canonical_source_without_search(operation):
+    classes = {
+        "read": adapters_module.DocumentMarkdownAdapter,
+        "summarize": adapters_module.DocumentSummarizeAdapter,
+        "extract": adapters_module.DocumentExtractionAdapter,
+    }
+    adapter = classes[operation](binding=_binding(), settings=_FakeSettings())
+    if operation == "read":
+        result = await adapter.fetch_markdown(IN_SCOPE, offset=3, max_chars=5)
+        assert result.text == " whol"
+        assert result.next_offset == 8
+        second = await adapter.fetch_markdown(IN_SCOPE, offset=8, max_chars=5)
+        assert second.source == result.source
+    elif operation == "summarize":
+        result = await adapter.summarize(IN_SCOPE)
+    else:
+        result = await adapter.extract(IN_SCOPE, instruction="all")
+    assert result.source.kind == "citation"
+    assert result.source.href == f"/documents/{IN_SCOPE}"
+    assert result.source.document_uid == IN_SCOPE
+    assert result.source.title == "Document"
+    assert (
+        type(result).model_validate_json(result.model_dump_json()).source
+        == result.source
+    )
+    assert len(_RecordingKfClient.calls) == 1

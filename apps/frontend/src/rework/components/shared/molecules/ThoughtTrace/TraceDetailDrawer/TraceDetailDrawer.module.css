@@ -76,6 +76,7 @@
   color: var(--on-warning-container);
 }
 
+.statusBadge[data-status="cancelled"],
 .statusBadge[data-status="unavailable"],
 .statusBadge[data-status="unknown"] {
   background: var(--surface-container-highest);

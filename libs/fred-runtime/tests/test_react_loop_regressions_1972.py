@@ -30,12 +30,6 @@ They only exercise the stable seam `build_tool_loop_compiled_react_agent(...)`
 plus the stream-adapter parsing used by the RuntimeEvent transcoder, so the
 same file runs unchanged against the legacy graph and the `create_agent` loop.
 
-Known-bug note (cancel): the legacy graph *intended* a cancelled approval to
-skip the tool batch via a `skip_tools` state key, but LangGraph silently drops
-writes to keys that are not declared on `MessagesState`, so cancelling never
-actually prevented execution. `test_hitl_resume_cancel_skips_tool_batch`
-asserts the documented/intended contract ("Do not run this tool; let the agent
-replan") and is expected to fail on the legacy loop.
 """
 
 from __future__ import annotations
@@ -244,7 +238,7 @@ _EXPECTED_PAYLOAD_EN: dict[str, Any] = {
         {
             "id": "cancel",
             "label": "Reject",
-            "description": "Do not run this tool; let the agent replan.",
+            "description": "Do not run this tool and end the turn.",
             "default": False,
         },
     ],
@@ -279,7 +273,7 @@ _EXPECTED_PAYLOAD_FR: dict[str, Any] = {
         {
             "id": "cancel",
             "label": "Refuser",
-            "description": "Ne pas exécuter cet outil et laisser l'agent se replanifier.",
+            "description": "Ne pas exécuter cet outil et terminer le tour.",
             "default": False,
         },
     ],
@@ -461,7 +455,10 @@ def test_build_tool_approval_request_rejects_empty_calls() -> None:
 
 
 @pytest.mark.asyncio
-async def test_hitl_cancel_on_a_batch_skips_every_call_not_just_one() -> None:
+@pytest.mark.parametrize(
+    "decision", [{"choice_id": "cancel"}, {"choice_id": "invalid"}]
+)
+async def test_hitl_cancel_on_a_batch_skips_every_call_not_just_one(decision) -> None:
     """The same atomic guarantee `test_hitl_resume_cancel_skips_tool_batch`
     covers for one call already held for N before batching (a cancel skipped
     the WHOLE batch even when it was asked about sequentially) — this pins it
@@ -503,19 +500,36 @@ async def test_hitl_cancel_on_a_batch_skips_every_call_not_just_one() -> None:
     await _drive(
         agent, {"messages": [HumanMessage("update INC-4 and INC-5")]}, "t-batch-cancel"
     )
-    updates = await _drive(
-        agent, Command(resume={"choice_id": "cancel"}), "t-batch-cancel"
-    )
+    updates = await _drive(agent, Command(resume=decision), "t-batch-cancel")
 
     messages = _update_messages(updates)
     assert executed == []
-    refusals = [m for m in model.calls[-1] if isinstance(m, ToolMessage)]
+    refusals = [m for m in messages if isinstance(m, ToolMessage)]
     assert {m.tool_call_id for m in refusals} == {"c-1", "c-2", "c-3"}
     assert all(
         m.status == "error" and "user rejected" in str(m.content) for m in refusals
     )
     finals = [m for m in messages if isinstance(m, AIMessage) and m.content]
-    assert [m.content for m in finals] == ["okay, I will not touch either ticket"]
+    assert [m.content for m in finals] == [
+        "Request rejected. Pending actions were not executed."
+    ]
+    assert len(model.calls) == 1
+    snapshot = await agent.aget_state({"configurable": {"thread_id": "t-batch-cancel"}})
+    assert snapshot.next == ()
+    assert (
+        len([m for m in snapshot.values["messages"] if m.content == finals[0].content])
+        == 1
+    )
+    await _drive(
+        agent, {"messages": [HumanMessage("continue chatting")]}, "t-batch-cancel"
+    )
+    assert len(model.calls) == 2
+    assert executed == []
+    assert {m.tool_call_id for m in model.calls[-1] if isinstance(m, ToolMessage)} == {
+        "c-1",
+        "c-2",
+        "c-3",
+    }
 
 
 @pytest.mark.asyncio
@@ -575,7 +589,7 @@ async def test_hitl_operator_policy_gates_named_tool() -> None:
 
 @pytest.mark.asyncio
 async def test_hitl_resume_cancel_skips_tool_batch() -> None:
-    """Refusal reaches the next model call as a paired tool result."""
+    """Refusal ends this turn without calling the model again."""
 
     model = RecordingModel(
         script=[
@@ -596,9 +610,11 @@ async def test_hitl_resume_cancel_skips_tool_batch() -> None:
     messages = _update_messages(updates)
 
     finals = [m for m in messages if isinstance(m, AIMessage) and m.content]
-    assert [m.content for m in finals] == ["okay, I will not touch the ticket"]
-    replan_input = model.calls[-1]
-    refusals = [m for m in replan_input if isinstance(m, ToolMessage)]
+    assert [m.content for m in finals] == [
+        "Request rejected. Pending actions were not executed."
+    ]
+    assert len(model.calls) == 1
+    refusals = [m for m in messages if isinstance(m, ToolMessage)]
     assert len(refusals) == 1
     assert refusals[0].tool_call_id == "c-1"
     assert refusals[0].status == "error"

@@ -339,6 +339,25 @@ in the [integration record](../../WEAVER_SWIFT_PORTAGE_A_REPRENDRE.md#16-integra
 This describes the managed chat boundary. External-tool authorization and HITL
 are not connected under it.
 
+### Delegated writes
+
+Companion to [what an assistant may write](03-security.md#37-what-an-assistant-may-write).
+A delegated call writes no space content. Wiki routes refuse a delegated Write;
+a delegated proposal is a draft bound to the conversation of the admitted turn.
+The person submits with their own token; `Read` allows submission and `Write`
+allows publication. The admitted turn only reads the outcome. Agent-specific
+notes use the same publication mechanism: their owning instance is distinct from
+the contributing agent's provenance, and delegated reads and drafts must match
+that owner. Ordinary Wiki routes cannot turn a notes document into a shared page
+or bypass its size and ownership constraints.
+
+| Boundary | Implementation reference |
+| --- | --- |
+| Wiki delegated Write refusal and draft binding | [`wiki/access.rs`](../../apps/control-plane/src/wiki/access.rs), `open`, `own_session` |
+| Person-only submission and arbitration | [`wiki/http.rs`](../../apps/control-plane/src/wiki/http.rs), `person`, `submit_wiki_proposal`, `accept_wiki_proposal` |
+| Publication and proposal visibility | [`wiki/store.rs`](../../apps/control-plane/src/wiki/store.rs), `visible`, `settle`, `accept` |
+| Notes ownership and instance deletion | [`0064_agent_notes.sql`](../../apps/control-plane/migrations/0064_agent_notes.sql), `wiki_notes_owner`, `protect_wiki_notes` |
+
 ## Document search within a turn
 
 Control Plane resolves the exact readable corpus at turn admission, alongside the

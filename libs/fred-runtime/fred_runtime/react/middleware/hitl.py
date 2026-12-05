@@ -23,7 +23,7 @@ from fred_sdk.contracts.context import BoundRuntimeContext
 from fred_sdk.contracts.models import ToolApprovalPolicy
 from langchain.agents.middleware import AgentMiddleware, AgentState
 from langchain.agents.middleware.types import ModelRequest, ModelResponse, hook_config
-from langchain_core.messages import ToolMessage
+from langchain_core.messages import AIMessage, ToolMessage
 from langchain_core.tools import BaseTool
 from langgraph.runtime import Runtime
 from langgraph.types import interrupt
@@ -34,6 +34,7 @@ from fred_runtime.runtime_support.tool_approval import (
     ToolApproval,
     build_tool_approval_request,
     is_tool_approval_granted,
+    tool_approval_refusal_message,
 )
 from fred_runtime.support.filesystem_context import rewrite_filesystem_tool_arguments
 
@@ -64,7 +65,7 @@ class FredHitlMiddleware(AgentMiddleware):
       AIMessage, exactly like the legacy gate, so the updates stream carries no
       extra message events for the transcoder
     - cancel skips the entire batch and supplies a refusal result for each
-      call, so the model can replan with the user's decision in its context.
+      call, then ends the turn with a fixed acknowledgment without a model call.
     - the legacy `notes` free-text injection was dead code in the ReAct wiring
       (the approval callback never returned notes) and is not carried over
 
@@ -88,7 +89,7 @@ class FredHitlMiddleware(AgentMiddleware):
             approval_policy=approval_policy, capability_hitl=capability_hitl
         )
 
-    @hook_config(can_jump_to=["model"])
+    @hook_config(can_jump_to=["model", "end"])
     async def aafter_model(
         self, state: AgentState[Any], runtime: Runtime[Any]
     ) -> dict[str, Any] | None:
@@ -146,16 +147,15 @@ class FredHitlMiddleware(AgentMiddleware):
         request = build_tool_approval_request(binding=self._binding, calls=gated)
         decision = interrupt(request.model_dump(mode="json"))
         if not is_tool_approval_granted(decision):
-            # Pair every skipped call so hygiene preserves the refusal for replan.
+            # Keep skipped calls paired in checkpoint history for the next user turn.
             return {
-                "jump_to": "model",
+                "jump_to": "end",
                 "messages": [
                     ToolMessage(
                         content=(
                             "The user rejected this tool batch. This tool was not executed. "
                             "Do not request these actions again unless the user explicitly "
-                            "asks. Acknowledge the refusal and use existing information "
-                            "or offer an alternative."
+                            "asks."
                         ),
                         tool_call_id=tc["id"],
                         name=tc["name"],
@@ -164,6 +164,13 @@ class FredHitlMiddleware(AgentMiddleware):
                     )
                     for tc in tool_calls
                     if tc.get("id")
+                ]
+                + [
+                    AIMessage(
+                        content=tool_approval_refusal_message(
+                            self._binding.runtime_context.language
+                        )
+                    )
                 ],
             }
         return None

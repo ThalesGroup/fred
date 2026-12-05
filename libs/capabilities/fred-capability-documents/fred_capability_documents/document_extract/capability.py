@@ -32,8 +32,6 @@ from fred_sdk.contracts.capability import (
     HitlSpec,
 )
 from fred_sdk.contracts.context import (
-    ToolContentBlock,
-    ToolContentKind,
     ToolInvocationResult,
 )
 from fred_sdk.contracts.models import FieldSpec, UIHints
@@ -44,6 +42,7 @@ from pydantic import BaseModel
 from fred_capability_documents.document_read_common import (
     document_scope_refusal,
     document_tool_failure,
+    document_tool_result,
     document_uid_refusal,
 )
 
@@ -169,19 +168,12 @@ class DocumentExtractCapability(
                     "was read head+tail; some middle content may be omitted.]"
                 )
 
-            artifact = ToolInvocationResult(
+            return document_tool_result(
                 tool_ref="extract_from_document",
-                blocks=(
-                    ToolContentBlock(
-                        kind=ToolContentKind.TEXT,
-                        text=content,
-                        data={"document_uid": document_uid}
-                        if result.item_count
-                        else None,
-                    ),
-                ),
+                text=content,
+                source=result.source,
+                document_uid=document_uid if result.item_count else None,
             )
-            return content, artifact
 
         return [extract_from_document]
 

@@ -40,8 +40,9 @@ from fred_sdk.contracts.runtime import (
     ToolCallRuntimeEvent,
     ToolResultRuntimeEvent,
 )
-from fred_sdk.graph.runtime import GraphNodeContext
+from fred_sdk.graph.runtime import GraphExecutionOutput, GraphNodeContext
 from langchain_core.tools import tool
+from langgraph.errors import GraphBubbleUp
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import create_async_engine
 from weaver_fixtures import active_turn, local_binding
@@ -80,6 +81,7 @@ async def test_capability_gate_survives_rebuild_without_replaying_prior_tools(
     replay_arguments = {"label": "first"}
     replay_tool_name = ["write_probe"]
     calls = []
+    completions = []
     audits = []
     monkeypatch.setattr(
         "fred_runtime.runtime_support.tool_execution.emit_audit_log",
@@ -99,7 +101,12 @@ async def test_capability_gate_survives_rebuild_without_replaying_prior_tools(
             if tool_path == "runtime"
             else context.invoke_tool
         )
-        await invoke(replay_tool_name[0], dict(replay_arguments))
+        try:
+            await invoke(replay_tool_name[0], dict(replay_arguments))
+        except GraphBubbleUp:
+            raise
+        except Exception:
+            pytest.fail("A refusal must not enter authored error recovery")
         await invoke("write_probe", {"label": "second"})
         return StepResult(state_update={"final_text": "finished"})
 
@@ -113,6 +120,14 @@ async def test_capability_gate_survives_rebuild_without_replaying_prior_tools(
             ToolRefRequirement(tool_ref="write_probe"),
         )
         workflow = GraphWorkflow(entry="node", nodes={"node": node})
+
+        def build_completed_state(self, state):
+            completions.append("state")
+            return super().build_completed_state(state)
+
+        def build_output(self, state):
+            completions.append("output")
+            return super().build_output(state)
 
     async def write_ref(request: ToolInvocationRequest) -> ToolInvocationResult:
         calls.append(request.payload["label"])
@@ -152,7 +167,7 @@ async def test_capability_gate_survives_rebuild_without_replaying_prior_tools(
     engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'hitl.sqlite'}")
     try:
 
-        async def turn(config: ExecutionConfig):
+        async def turn(config: ExecutionConfig, *, invoke: bool = False):
             # Rebuild both saver and runtime: no executor-local state can save us.
             saver = FredSqlCheckpointer(engine)
             await saver._ensure_tables()
@@ -169,7 +184,18 @@ async def test_capability_gate_survives_rebuild_without_replaying_prior_tools(
             executor = await runtime.build_executor(binding())
             assert isinstance(executor, GraphExecutor)
             with active_turn(binding()):
-                events = [event async for event in executor.stream(Input(), config)]
+                if invoke:
+                    output = await executor.invoke(Input(), config)
+                    assert isinstance(output, GraphExecutionOutput)
+                    events = [FinalRuntimeEvent(content=output.content)]
+                else:
+                    events = [event async for event in executor.stream(Input(), config)]
+            if isinstance(events[-1], FinalRuntimeEvent):
+                snapshot = await executor._compiled.aget_state(
+                    executor._thread_config(config)
+                )
+                assert snapshot.next == ()
+                assert snapshot.interrupts == ()
             if isinstance(events[-1], AwaitingHumanRuntimeEvent):
                 checkpoint = await saver.aget_tuple(
                     {"configurable": {"thread_id": executor.thread_id(config)}}
@@ -214,15 +240,41 @@ async def test_capability_gate_survives_rebuild_without_replaying_prior_tools(
             )
         )
         second = events[-1]
-        assert isinstance(second, AwaitingHumanRuntimeEvent), events
         assert calls == (["first"] if decision == "proceed" else [])
         if decision != "proceed":
-            # The person declined the call: a decision, not an incident to log.
+            assert isinstance(second, FinalRuntimeEvent), events
+            assert (
+                second.content
+                == "Demande refusée. Les actions en attente n'ont pas été exécutées."
+            )
+            assert len([e for e in events if isinstance(e, FinalRuntimeEvent)]) == 1
             (refused,) = [e for e in events if isinstance(e, ToolResultRuntimeEvent)]
             assert refused.failure == ToolFailure(code=ToolFailureCode.not_approved)
             assert not [
                 r for r in caplog.records if r.getMessage() == "Tool invocation failed"
             ]
+            assert audits == []
+            assert completions == []
+            # A rebuilt executor must see a completed checkpoint, not another
+            # pending approval or unfinished execution on the next user turn.
+            replay_tool_name[0] = "write_probe"
+            replay_arguments["label"] = "first"
+            following = await turn(ExecutionConfig(session_id="s"))
+            assert isinstance(following[-1], AwaitingHumanRuntimeEvent), following
+            assert calls == []
+            terminal = await turn(
+                ExecutionConfig(
+                    session_id="s",
+                    interrupt_id=following[-1].request.interrupt_id,
+                    resume_payload={"choice_id": "cancel"},
+                ),
+                invoke=True,
+            )
+            assert isinstance(terminal[-1], FinalRuntimeEvent)
+            assert terminal[-1].content == second.content
+            assert completions == []
+            return
+        assert isinstance(second, AwaitingHumanRuntimeEvent), events
         assert len(audits) == (2 if decision == "proceed" else 0)
         # A later task has a different interrupt id, even in the same authored node.
         assert second.request.interrupt_id != first.request.interrupt_id

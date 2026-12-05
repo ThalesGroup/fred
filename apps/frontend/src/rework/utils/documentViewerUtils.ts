@@ -13,6 +13,7 @@
 // limitations under the License.
 
 import { getConfig } from "../../common/config";
+import { buildFrontendPath } from "./frontendPath";
 import type { VectorSearchHit } from "../../slices/runtime/runtimeOpenApi";
 
 type DocumentViewerSource = Pick<VectorSearchHit, "uid"> &
@@ -170,23 +171,6 @@ export function isTabularFile(fileName: string | null | undefined): boolean {
 }
 
 /**
- * Strip the React Router basename down to a prefix that concatenates cleanly.
- *
- * Why this function exists:
- * - links built outside the router (a plain anchor, a URL mailed to someone)
- *   do not inherit the basename, so they must prepend it by hand
- * - "/" and a trailing slash both have to collapse to "" / no trailing slash,
- *   otherwise the concatenated path doubles the separator
- *
- * How to use it:
- * - `${normalizeBasename(getConfig().frontend_basename)}/team/${id}/agents`
- */
-export function normalizeBasename(basename: string): string {
-  if (basename === "/") return "";
-  return basename.endsWith("/") ? basename.slice(0, -1) : basename;
-}
-
-/**
  * Build a basename-aware internal route to the rework document viewer.
  *
  * Why this function exists:
@@ -212,7 +196,6 @@ export function buildDocumentViewerPath(
   if (source.repository) params.set("repo", source.repository);
 
   const query = params.toString();
-  const base = normalizeBasename(basename);
-  const path = `${base}/documents/${encodeURIComponent(source.uid)}`;
+  const path = buildFrontendPath(`/documents/${encodeURIComponent(source.uid)}`, basename);
   return query ? `${path}?${query}` : path;
 }

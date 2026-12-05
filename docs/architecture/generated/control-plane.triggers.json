@@ -630,11 +630,25 @@
     "when": "BEFORE INSERT OR UPDATE / ROW"
   },
   {
+    "comment": "assertion: immutability - an agent notes document keeps its instance and space",
+    "function": "protect_wiki_notes",
+    "table": "wiki_page",
+    "trigger": "wiki_notes_owner_immutable",
+    "when": "BEFORE UPDATE / ROW"
+  },
+  {
     "comment": "effect: retire the Wiki copy of a removed file revision",
     "function": "retire_wiki_copy",
     "table": "wiki_revision",
     "trigger": "wiki_copy_retirement",
     "when": "AFTER DELETE / ROW"
+  },
+  {
+    "comment": "assertion: consistency - an agent proposes only to its own notes",
+    "function": "protect_wiki_notes",
+    "table": "wiki_revision",
+    "trigger": "wiki_notes_agent",
+    "when": "BEFORE INSERT / ROW"
   },
   {
     "comment": "assertion: immutability - wiki revision content and provenance; conversation provenance only through a draft of its owner's live conversation; file revisions copy a catalogue output or an authenticated editable-document or workspace export; only acceptance clears the proposed parent",

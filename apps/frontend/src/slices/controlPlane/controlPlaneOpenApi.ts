@@ -1324,6 +1324,30 @@ const injectedRtkApi = api.injectEndpoints({
         body: queryArg.updateAgentInstanceRequest,
       }),
     }),
+    agentNotes: build.query<AgentNotesApiResponse, AgentNotesApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/spaces/${queryArg.spaceId}/agent-instances/${queryArg.agentInstanceId}/notes`,
+        params: {
+          person: queryArg.person,
+          run: queryArg.run,
+          agent: queryArg.agent,
+          session_id: queryArg.sessionId,
+        },
+      }),
+    }),
+    proposeAgentNotes: build.mutation<ProposeAgentNotesApiResponse, ProposeAgentNotesApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/spaces/${queryArg.spaceId}/agent-instances/${queryArg.agentInstanceId}/notes`,
+        method: "POST",
+        body: queryArg.updateWikiContentRequest,
+        params: {
+          person: queryArg.person,
+          run: queryArg.run,
+          agent: queryArg.agent,
+          session_id: queryArg.sessionId,
+        },
+      }),
+    }),
     prepareExecution: build.mutation<PrepareExecutionApiResponse, PrepareExecutionApiArg>({
       query: (queryArg) => ({
         url: `/control-plane/v1/spaces/${queryArg.spaceId}/agent-instances/${queryArg.agentInstanceId}/prepare-execution`,
@@ -1925,6 +1949,7 @@ const injectedRtkApi = api.injectEndpoints({
         url: `/control-plane/v1/spaces/${queryArg.spaceId}/wiki/proposals`,
         params: {
           cursor: queryArg.cursor,
+          owner_agent_instance_id: queryArg.ownerAgentInstanceId,
         },
       }),
     }),
@@ -3133,6 +3158,25 @@ export type UpdateAgentInstanceApiArg = {
   agentInstanceId: string;
   updateAgentInstanceRequest: UpdateAgentInstanceRequest;
 };
+export type AgentNotesApiResponse = /** status 200 undefined */ WikiPageDetail;
+export type AgentNotesApiArg = {
+  spaceId: string;
+  agentInstanceId: string;
+  person?: string;
+  run?: string;
+  agent?: string;
+  sessionId?: string;
+};
+export type ProposeAgentNotesApiResponse = /** status 201 undefined */ WikiProposal;
+export type ProposeAgentNotesApiArg = {
+  spaceId: string;
+  agentInstanceId: string;
+  person?: string;
+  run?: string;
+  agent?: string;
+  sessionId?: string;
+  updateWikiContentRequest: UpdateWikiContentRequest;
+};
 export type PrepareExecutionApiResponse = /** status 200 undefined */ ExecutionPreparation;
 export type PrepareExecutionApiArg = {
   spaceId: string;
@@ -3664,6 +3708,8 @@ export type WikiProposalsApiResponse =
 export type WikiProposalsApiArg = {
   spaceId: string;
   cursor?: string;
+  /** Only this agent's notes proposals; omitted selects the common Wiki */
+  ownerAgentInstanceId?: string;
 };
 export type ProposeWikiEditApiResponse =
   /** status 201 Draft for a delegated call; pending, or accepted for an editor */ WikiProposal;
@@ -6414,6 +6460,107 @@ export type UpdateAgentInstanceRequest = {
   usage_statement?: string | null;
   word_template?: LibraryChange | null;
 };
+export type WikiFreshness = "unspecified" | "fresh" | "stale" | "malformed";
+export type WikiSource = {
+  author?: string | null;
+  id?: string | null;
+  last_modified?: string | null;
+  resource: string;
+  title?: string | null;
+};
+export type WikiTrust = "unverified";
+export type WikiVerification = {
+  at: string;
+  by: string;
+};
+export type WikiFormat = {
+  aliases: string[];
+  body_md: string;
+  description?: string | null;
+  freshness: WikiFreshness;
+  /** Exact source prefix, including delimiters and line endings. Never rebuild YAML from fields. */
+  frontmatter_prefix: string;
+  page_type: string;
+  read_when?: string | null;
+  sources: WikiSource[];
+  stale_after?: string | null;
+  tags: string[];
+  trust: WikiTrust;
+  /** Publication is not content confirmation. Empty until confirmations exist. */
+  verified: WikiVerification[];
+};
+export type WikiPageSummary = {
+  agent_instance_id?: string | null;
+  /** The current revision's agent name, as seen in the source conversation. */
+  agent_name?: string | null;
+  /** Display name of author_user_id, resolved after releasing the transaction. */
+  author_name?: string | null;
+  /** Author of the current revision, distinct from its publisher or last metadata editor. */
+  author_user_id?: string | null;
+  kind: string;
+  /** A file entry's media type and size; null for pages. */
+  mime?: string | null;
+  /** Owning agent for its dedicated notes, separate from revision provenance. */
+  owner_agent_instance_id?: string | null;
+  page_id: string;
+  parent_page_id?: string | null;
+  position: number;
+  size?: number | null;
+  slug: string;
+  title: string;
+  updated_at?: string | null;
+  updated_by: string;
+  updated_by_name?: string | null;
+};
+export type WikiPageDetail = {
+  content_md: string;
+  format?: WikiFormat | null;
+  /** Why stored ordinary text has no format view (`path: message`); `content_md`
+    stays the readable source and the next write must conform. */
+  format_error?: string | null;
+  /** A file entry's bytes are read through `/wiki/revisions/{revision_id}/content`,
+    its PDF preview, when one was copied with it, through `/preview`. */
+  has_preview: boolean;
+  page: WikiPageSummary;
+  revision_id?: string | null;
+};
+export type WikiProposal = {
+  agent_instance_id?: string | null;
+  agent_name?: string | null;
+  author_user_id: string;
+  base_revision_id?: string | null;
+  content_md: string;
+  created_at: string;
+  /** Immutable base text shown in the proposal diff, including after publication. */
+  current_content_md: string;
+  has_preview: boolean;
+  /** `page` (new page), `edit` (page text), `agent_notes` or `file`
+    (a new file, or a new version of the file named by `slug`). */
+  kind: string;
+  /** The frozen copy of a file proposal; null for pages. */
+  mime?: string | null;
+  /** The entry changed, or a sibling took the name, since the proposal: not acceptable. */
+  outdated: boolean;
+  owner_agent_instance_id?: string | null;
+  parent_slug?: string | null;
+  proposal_id: string;
+  size?: number | null;
+  slug?: string | null;
+  /** `draft` (awaits its author in the conversation), `pending` (awaits an editor)
+    or `published`. A refused or withdrawn proposal no longer exists. */
+  status: string;
+  title: string;
+};
+export type WikiConflict = {
+  current_content_md: string;
+  current_format?: WikiFormat | null;
+  current_revision_id?: string | null;
+  detail: string;
+};
+export type UpdateWikiContentRequest = {
+  base_revision_id?: string | null;
+  content_md: string;
+};
 export type ChatControlDescriptor = {
   capability_id: string;
   params?:
@@ -7051,35 +7198,6 @@ export type WikiAvailability = {
   can_publish: boolean;
   enabled: boolean;
 };
-export type WikiFreshness = "unspecified" | "fresh" | "stale" | "malformed";
-export type WikiSource = {
-  author?: string | null;
-  id?: string | null;
-  last_modified?: string | null;
-  resource: string;
-  title?: string | null;
-};
-export type WikiTrust = "unverified";
-export type WikiVerification = {
-  at: string;
-  by: string;
-};
-export type WikiFormat = {
-  aliases: string[];
-  body_md: string;
-  description?: string | null;
-  freshness: WikiFreshness;
-  /** Exact source prefix, including delimiters and line endings. Never rebuild YAML from fields. */
-  frontmatter_prefix: string;
-  page_type: string;
-  read_when?: string | null;
-  sources: WikiSource[];
-  stale_after?: string | null;
-  tags: string[];
-  trust: WikiTrust;
-  /** Publication is not content confirmation. Empty until confirmations exist. */
-  verified: WikiVerification[];
-};
 export type WikiPropertiesPatch = {
   description?: string | null;
   page_type?: string | null;
@@ -7089,41 +7207,8 @@ export type PrepareWikiDocumentRequest = {
   content_md: string;
   properties?: WikiPropertiesPatch | null;
 };
-export type WikiPageSummary = {
-  agent_instance_id?: string | null;
-  /** The current revision's agent name, as seen in the source conversation. */
-  agent_name?: string | null;
-  /** Display name of author_user_id, resolved after releasing the transaction. */
-  author_name?: string | null;
-  /** Author of the current revision, distinct from its publisher or last metadata editor. */
-  author_user_id?: string | null;
-  kind: string;
-  /** A file entry's media type and size; null for pages. */
-  mime?: string | null;
-  page_id: string;
-  parent_page_id?: string | null;
-  position: number;
-  size?: number | null;
-  slug: string;
-  title: string;
-  updated_at?: string | null;
-  updated_by: string;
-  updated_by_name?: string | null;
-};
 export type WikiPageTree = {
   pages: WikiPageSummary[];
-};
-export type WikiPageDetail = {
-  content_md: string;
-  format?: WikiFormat | null;
-  /** Why stored ordinary text has no format view (`path: message`); `content_md`
-    stays the readable source and the next write must conform. */
-  format_error?: string | null;
-  /** A file entry's bytes are read through `/wiki/revisions/{revision_id}/content`,
-    its PDF preview, when one was copied with it, through `/preview`. */
-  has_preview: boolean;
-  page: WikiPageSummary;
-  revision_id?: string | null;
 };
 export type CreateWikiPageRequest = {
   content_md?: string;
@@ -7136,16 +7221,6 @@ export type UpdateWikiMetadataRequest = {
   parent_page_id?: string | null;
   position?: number | null;
   title?: string | null;
-};
-export type WikiConflict = {
-  current_content_md: string;
-  current_format?: WikiFormat | null;
-  current_revision_id?: string | null;
-  detail: string;
-};
-export type UpdateWikiContentRequest = {
-  base_revision_id?: string | null;
-  content_md: string;
 };
 export type WikiRevisionSummary = {
   agent_instance_id?: string | null;
@@ -7166,31 +7241,6 @@ export type WikiRevisionList = {
   };
   next_cursor?: string | null;
   revisions: WikiRevisionSummary[];
-};
-export type WikiProposal = {
-  agent_instance_id?: string | null;
-  agent_name?: string | null;
-  author_user_id: string;
-  base_revision_id?: string | null;
-  content_md: string;
-  created_at: string;
-  current_content_md: string;
-  has_preview: boolean;
-  /** `page` (new page), `edit` (page text) or `file` (a new file, or a new version
-    of the file named by `slug`). */
-  kind: string;
-  /** The frozen copy of a file proposal; null for pages. */
-  mime?: string | null;
-  /** The entry changed, or a sibling took the name, since the proposal: not acceptable. */
-  outdated: boolean;
-  parent_slug?: string | null;
-  proposal_id: string;
-  size?: number | null;
-  slug?: string | null;
-  /** `draft` (awaits its author in the conversation), `pending` (awaits an editor)
-    or `published`. A refused or withdrawn proposal no longer exists. */
-  status: string;
-  title: string;
 };
 export type WikiProposalList = {
   authors: {
@@ -7601,6 +7651,9 @@ export const {
   useLazyGetAgentInstanceQuery,
   useDeleteAgentInstanceMutation,
   useUpdateAgentInstanceMutation,
+  useAgentNotesQuery,
+  useLazyAgentNotesQuery,
+  useProposeAgentNotesMutation,
   usePrepareExecutionMutation,
   useResolveRuntimeQuery,
   useLazyResolveRuntimeQuery,

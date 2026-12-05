@@ -366,6 +366,8 @@ fn all_registered_routes_have_a_unique_operation_and_auth_contract() {
         "get /spaces/{space_id}/skills/{skill_id}",
         "put /spaces/{space_id}/skills/{skill_id}",
         "delete /spaces/{space_id}/skills/{skill_id}",
+        "get /spaces/{space_id}/agent-instances/{agent_instance_id}/notes",
+        "post /spaces/{space_id}/agent-instances/{agent_instance_id}/notes",
         "get /spaces/{space_id}/wiki/availability",
         "get /spaces/{space_id}/wiki/search",
         "post /spaces/{space_id}/wiki/format",
@@ -476,6 +478,7 @@ fn all_registered_routes_have_a_unique_operation_and_auth_contract() {
                             operation["operationId"].as_str(),
                             Some(
                                 "write_wiki_page"
+                                    | "propose_agent_notes"
                                     | "write_wiki_rules"
                                     | "restore_wiki_revision"
                                     | "propose_wiki_edit"

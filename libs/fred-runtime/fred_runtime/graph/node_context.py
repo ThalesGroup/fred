@@ -104,6 +104,7 @@ from fred_runtime.runtime_support.tool_approval import (
     ToolApproval,
     build_tool_approval_request,
     is_tool_approval_granted,
+    tool_approval_refusal_message,
 )
 from fred_runtime.runtime_support.tool_execution import ToolExecution, capability_id_of
 from fred_runtime.runtime_support.trace_payloads import (
@@ -215,6 +216,10 @@ def _coerce_structured_payload(
         return output_schema.model_validate(parsed).model_dump(mode="json")
     except ValidationError:
         return None
+
+
+class _ToolApprovalRejected(BaseException):
+    """End the turn without entering authored exception recovery or tool retries."""
 
 
 @dataclass(slots=True)
@@ -556,9 +561,9 @@ class NodeContext:
         call_id: str,
         *,
         legacy_ref: str | None = None,
-    ) -> bool:
+    ) -> None:
         if self.tool_approval is None:
-            return True
+            return
         needs, question = self.tool_approval.decision(
             name, {"name": name, "args": arguments, "id": call_id}
         )
@@ -566,7 +571,7 @@ class NodeContext:
             legacy_ref is None
             or not self.tool_approval.requires_human_approval(legacy_ref)
         ):
-            return True
+            return
         request = build_tool_approval_request(
             binding=self.binding,
             calls=[
@@ -578,29 +583,21 @@ class NodeContext:
                 )
             ],
         ).model_copy(update={"occurrence_id": call_id})
-        return is_tool_approval_granted(interrupt(request.model_dump(mode="json")))
-
-    def _refused_tool(self, name: str, call_id: str) -> ToolInvocationResult:
-        # Returned before `ToolExecution`: a refusal is no incident to log.
-        result = ToolInvocationResult(
-            tool_ref=name,
-            failure=ToolFailure(code=ToolFailureCode.not_approved),
-            blocks=(
-                ToolContentBlock(
-                    kind=ToolContentKind.TEXT, text="Tool execution was not approved."
-                ),
-            ),
-        )
+        if is_tool_approval_granted(interrupt(request.model_dump(mode="json"))):
+            return
+        # Stop before `ToolExecution`: a refusal is no incident to log.
         self.sink(
             ToolResultRuntimeEvent(
                 sequence=0,
                 call_id=call_id,
                 tool_name=name,
-                content=_render_tool_result(result),
-                failure=result.failure,
+                content="Tool execution was not approved.",
+                failure=ToolFailure(code=ToolFailureCode.not_approved),
             )
         )
-        return result
+        raise _ToolApprovalRejected(
+            tool_approval_refusal_message(self.binding.runtime_context.language)
+        )
 
     async def _invoke_tool(
         self, tool_ref: str, payload: dict[str, object]
@@ -657,10 +654,9 @@ class NodeContext:
                 arguments=payload,
             )
         )
-        if not await self._approve_tool(
+        await self._approve_tool(
             tool_ref, payload, call_id, legacy_ref=None if use_custom else legacy_ref
-        ):
-            return self._refused_tool(tool_ref, call_id)
+        )
         with _observe(
             self,
             "v2.graph.tool",
@@ -727,8 +723,7 @@ class NodeContext:
                 arguments=arguments,
             )
         )
-        if not await self._approve_tool(tool_name, arguments, call_id):
-            return self._refused_tool(tool_name, call_id).model_dump(mode="json")
+        await self._approve_tool(tool_name, arguments, call_id)
         with _observe(
             self,
             "v2.graph.runtime_tool",

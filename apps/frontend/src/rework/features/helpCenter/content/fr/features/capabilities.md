@@ -93,6 +93,27 @@ de notes rédigées par l'équipe, pas un substitut au corpus documentaire.
 l'agent chargé de rédiger des comptes rendus les applique sans qu'on les lui
 rappelle à chaque fois.
 
+### Notes de l’agent
+
+Chaque agent possède un seul document Markdown de notes, limité à 4 000
+caractères. Il appartient à l’agent et est partagé avec les membres de son
+espace. Il reste séparé des pages et de la recherche Wiki.
+
+Activez **Notes de l’agent** dans les outils de l’agent pour appliquer ce
+document automatiquement à ses prochains échanges. Il complète ses
+instructions ; les autres agents ne reçoivent pas ces notes.
+
+Ouvrez **Notes** sur la carte de l’agent ou dans ses réglages pour lire et
+modifier ce document, consulter les propositions et son historique. Un membre
+peut proposer une modification ; un éditeur la publie. Une ancienne version
+peut être restaurée depuis l’historique.
+
+Dans la conversation, l’agent propose le document modifié. La carte **Modifier
+les notes de l’agent** montre un aperçu et le diff complet avant votre
+confirmation. Si vous êtes membre, cette confirmation soumet la proposition
+à un éditeur ; si vous êtes éditeur, elle la publie. Un refus ne revient pas
+sur une publication déjà effectuée.
+
 ## Production de documents
 
 ### Générer un document Word
