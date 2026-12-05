@@ -108,10 +108,11 @@ describe("CallableAgentsField", () => {
 
   it("shows each agent's description and no connectors line when it has none", () => {
     renderField();
-    const rows = host!.querySelectorAll("[data-checked]");
-    expect(rows).toHaveLength(2);
-    expect(rows[0].getAttribute("data-checked")).toBe("true");
-    expect(rows[0].textContent).toContain("Checks clauses.");
+    const rowOf = (name: string) =>
+      Array.from(host!.querySelectorAll("label")).find((label) => label.textContent === name)!.parentElement!;
+    expect(rowOf("Legal").getAttribute("data-checked")).toBe("true");
+    expect(rowOf("Legal").textContent).toContain("Checks clauses.");
+    expect(rowOf("Finance").getAttribute("data-checked")).toBe("false");
     expect(host!.textContent).not.toContain("capability.agent_delegation.connectors");
   });
 });
