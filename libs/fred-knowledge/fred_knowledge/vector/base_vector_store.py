@@ -152,8 +152,12 @@ class BaseVectorStore(ABC):
         """Optional capability: fetch raw vector data for all chunks of a document."""
         raise NotImplementedError("This vector store does not support fetching raw vectors.")
 
-    def get_chunks_for_document(self, document_uid: str) -> List[Dict[str, Any]]:
-        """Optional capability: fetch raw chunk data for all chunks of a document."""
+    def get_chunks_for_document(self, document_uid: str, *, chunk_ids: Optional[Sequence[str]] = None, limit: Optional[int] = None) -> List[Dict[str, Any]]:
+        """Fetch chunks, optionally restricting exact IDs before ordering/limiting.
+
+        With a limit, order by chunk_index (missing last), then chunk_uid.
+        Without a limit, an ID batch must include freshly written chunks.
+        """
         raise NotImplementedError("This vector store does not support fetching raw chunks.")
 
     def may_delete_session_document(self, document_uid: str, user_id: str) -> bool:

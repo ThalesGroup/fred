@@ -19,6 +19,7 @@ import type {
   ToolCallPart,
   ToolFailure,
   ToolResultPart,
+  TraceFailureCategory,
   VectorSearchHit,
 } from "../../slices/runtime/runtimeOpenApi";
 import type { RawSqlResponse } from "../../slices/knowledgeFlow/knowledgeFlowOpenApi";
@@ -84,6 +85,10 @@ export function isTraceChannel(channel: Channel): boolean {
 
 export function isFinalChannel(channel: Channel): boolean {
   return FINAL_CHANNELS.includes(channel);
+}
+
+export function isInlineHttpFailure(category?: TraceFailureCategory | null): boolean {
+  return category === "http_400" || category === "http_other_4xx";
 }
 
 function toolCallPart(msg: ChatMessage): ToolCallPart | undefined {
@@ -166,10 +171,13 @@ const TOOL_LABEL_GROUPS: Record<string, readonly string[]> = {
     "wiki_search",
     "wiki_read_page",
     "wiki_read_file",
-    "wiki_propose_page_text",
-    "wiki_propose_page",
+    "wiki_edit_page",
+    "wiki_create_page",
     "wiki_propose_file",
     "wiki_submit_proposal",
+    // Retired names, kept so earlier conversations still group their calls.
+    "wiki_propose_page_text",
+    "wiki_propose_page",
   ],
   "capabilities.htmlArtifact": ["render_html_artifact"],
   "capabilities.geo": ["geo_render_points"],
@@ -791,7 +799,7 @@ export function entryLabel(entry: TraceEntry, translate?: TraceTranslate, entrie
         ? translate(skillLoadOf(entry.message)?.partial ? "chatbot.skills.partiallyLoaded" : "chatbot.skills.loaded")
         : "System";
     case "error":
-      return "Error";
+      return translate ? translate("rework.chatTrace.turnErrorLabel") : "Error";
     default:
       return channel;
   }

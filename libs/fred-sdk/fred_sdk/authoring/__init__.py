@@ -45,6 +45,7 @@ Example:
 from .api import (
     ModelInvocationError,
     ReActAgent,
+    ToolContentPolicyBlocked,
     ToolContext,
     ToolInvocationError,
     ToolOutput,
@@ -64,6 +65,7 @@ __all__ = [
     "ModelInvocationError",
     "MCP_SERVER_KNOWLEDGE_FLOW_TABULAR",
     "ReActAgent",
+    "ToolContentPolicyBlocked",
     "ToolContext",
     "ToolInvocationError",
     "ToolOutput",

@@ -39,6 +39,7 @@ import json
 import logging
 from typing import Any, Dict, List
 
+from fred_sdk.contracts.prompt_utils import is_context_data
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
 from .thinking import extract_thinking_text, is_thinking_block
@@ -170,14 +171,15 @@ def _advance_to_safe_boundary(trimmed: list) -> list:
 
     Boundary rule:
     - prefer to start on the first HumanMessage inside the window (keeps the
-      most context while remaining a valid start);
+      most context while remaining a valid start); a context-data note is not
+      a request, so it is never a start;
     - otherwise drop any leading orphan ToolMessages so the window starts on
       an AIMessage or later — never on a bare tool result. A ToolMessage's
       matching AIMessage always precedes it, so a leading ToolMessage here is
       provably an orphan and safe to drop.
     """
     for i, msg in enumerate(trimmed):
-        if isinstance(msg, HumanMessage):
+        if isinstance(msg, HumanMessage) and not is_context_data(msg):
             return trimmed[i:]
     for i, msg in enumerate(trimmed):
         if not isinstance(msg, ToolMessage):

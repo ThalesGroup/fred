@@ -136,6 +136,15 @@ def test_context_data_message_is_labelled_escaped_and_marked() -> None:
     assert message.additional_kwargs == {"lc_source": CONTEXT_DATA_SOURCE}
 
 
+def test_is_context_data_recognises_only_marked_messages() -> None:
+    from fred_sdk.contracts import context_data_message, is_context_data
+    from langchain_core.messages import HumanMessage
+
+    assert is_context_data(context_data_message("Label", "data"))
+    assert not is_context_data(HumanMessage(content="a request"))
+    assert not is_context_data("not a message")
+
+
 def test_strip_removes_only_the_reserved_tag_markup() -> None:
     strip = prompt_utils.strip_reserved_prompt_tags
     assert strip("<tools>use search</ tools >") == "use search"

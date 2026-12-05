@@ -121,6 +121,16 @@ const injectedRtkApi = api.injectEndpoints({
         body: queryArg.updateOrganization,
       }),
     }),
+    platformUiSettings: build.query<PlatformUiSettingsApiResponse, PlatformUiSettingsApiArg>({
+      query: () => ({ url: `/control-plane/v1/admin/platform/ui-settings` }),
+    }),
+    setPlatformUiSettings: build.mutation<SetPlatformUiSettingsApiResponse, SetPlatformUiSettingsApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/admin/platform/ui-settings`,
+        method: "PUT",
+        body: queryArg.setPlatformUiSettingsRequest,
+      }),
+    }),
     teamRegistry: build.query<TeamRegistryApiResponse, TeamRegistryApiArg>({
       query: (queryArg) => ({
         url: `/control-plane/v1/admin/teams`,
@@ -1410,6 +1420,13 @@ const injectedRtkApi = api.injectEndpoints({
         },
       }),
     }),
+    suggestStarterPrompts: build.mutation<SuggestStarterPromptsApiResponse, SuggestStarterPromptsApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/spaces/${queryArg.spaceId}/agent-templates/${queryArg.templateId}/creation-assistant/starter-prompts`,
+        method: "POST",
+        body: queryArg.starterPromptsRequest,
+      }),
+    }),
     spaceApplications: build.query<SpaceApplicationsApiResponse, SpaceApplicationsApiArg>({
       query: (queryArg) => ({ url: `/control-plane/v1/spaces/${queryArg.spaceId}/applications` }),
     }),
@@ -1852,6 +1869,12 @@ const injectedRtkApi = api.injectEndpoints({
         url: `/control-plane/v1/spaces/${queryArg.spaceId}/wiki/format`,
         method: "POST",
         body: queryArg.prepareWikiDocumentRequest,
+        params: {
+          person: queryArg.person,
+          run: queryArg.run,
+          agent: queryArg.agent,
+          session_id: queryArg.sessionId,
+        },
       }),
     }),
     wikiPages: build.query<WikiPagesApiResponse, WikiPagesApiArg>({
@@ -2097,6 +2120,20 @@ const injectedRtkApi = api.injectEndpoints({
     deleteMyAvatar: build.mutation<DeleteMyAvatarApiResponse, DeleteMyAvatarApiArg>({
       query: () => ({ url: `/control-plane/v1/users/me/avatar`, method: "DELETE" }),
     }),
+    beginOnboarding: build.mutation<BeginOnboardingApiResponse, BeginOnboardingApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/users/me/onboarding`,
+        method: "POST",
+        body: queryArg.onboardingRequest,
+      }),
+    }),
+    completeOnboarding: build.mutation<CompleteOnboardingApiResponse, CompleteOnboardingApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/users/me/onboarding/complete`,
+        method: "POST",
+        body: queryArg.completeOnboardingRequest,
+      }),
+    }),
     getMyPreferences: build.query<GetMyPreferencesApiResponse, GetMyPreferencesApiArg>({
       query: () => ({ url: `/control-plane/v1/users/me/preferences` }),
     }),
@@ -2195,6 +2232,12 @@ export type UpdateOrganizationApiResponse = /** status 200 undefined */ Organiza
 export type UpdateOrganizationApiArg = {
   id: string;
   updateOrganization: UpdateOrganization;
+};
+export type PlatformUiSettingsApiResponse = /** status 200 undefined */ PlatformUiSettings;
+export type PlatformUiSettingsApiArg = void;
+export type SetPlatformUiSettingsApiResponse = /** status 200 undefined */ PlatformUiSettings;
+export type SetPlatformUiSettingsApiArg = {
+  setPlatformUiSettingsRequest: SetPlatformUiSettingsRequest;
 };
 export type TeamRegistryApiResponse = /** status 200 Success */ Space[];
 export type TeamRegistryApiArg = {
@@ -3207,6 +3250,12 @@ export type AdmitAgentDraftApiArg = {
   run: string;
   agent: string;
 };
+export type SuggestStarterPromptsApiResponse = /** status 200 undefined */ StarterPromptsResult;
+export type SuggestStarterPromptsApiArg = {
+  spaceId: string;
+  templateId: string;
+  starterPromptsRequest: StarterPromptsRequest;
+};
 export type SpaceApplicationsApiResponse = /** status 200 undefined */ SpaceApplication[];
 export type SpaceApplicationsApiArg = {
   spaceId: string;
@@ -3590,7 +3639,12 @@ export type WikiAvailabilityApiArg = {
 };
 export type PrepareWikiDocumentApiResponse = /** status 200 undefined */ WikiFormat;
 export type PrepareWikiDocumentApiArg = {
+  person?: string;
+  run?: string;
+  agent?: string;
   spaceId: string;
+  /** The bound conversation of a delegated call */
+  sessionId?: string;
   prepareWikiDocumentRequest: PrepareWikiDocumentRequest;
 };
 export type WikiPagesApiResponse = /** status 200 undefined */ WikiPageTree;
@@ -3791,6 +3845,14 @@ export type PutMyAvatarApiArg = {
 };
 export type DeleteMyAvatarApiResponse = unknown;
 export type DeleteMyAvatarApiArg = void;
+export type BeginOnboardingApiResponse = /** status 200 undefined */ OnboardingResponse;
+export type BeginOnboardingApiArg = {
+  onboardingRequest: OnboardingRequest;
+};
+export type CompleteOnboardingApiResponse = /** status 200 undefined */ OnboardingResponse;
+export type CompleteOnboardingApiArg = {
+  completeOnboardingRequest: CompleteOnboardingRequest;
+};
 export type GetMyPreferencesApiResponse = /** status 200 undefined */ UserPreferences;
 export type GetMyPreferencesApiArg = void;
 export type PatchMyPreferencesApiResponse = /** status 200 undefined */ UserPreferences;
@@ -3908,6 +3970,19 @@ export type UpdateOrganization = {
   admin_username?: string | null;
   name?: string | null;
   owner_username?: string | null;
+};
+export type PlatformUiSettings = {
+  default_theme?: string | null;
+  hidden_themes: string[];
+  onboarding_tour_enabled: boolean;
+  updated_at: string;
+  updated_by?: string | null;
+  updated_by_name?: string | null;
+};
+export type SetPlatformUiSettingsRequest = {
+  default_theme?: string | null;
+  hidden_themes?: string[] | null;
+  onboarding_tour_enabled?: boolean | null;
 };
 export type ToolFailureCode = "unexpected";
 export type ToolFailure = {
@@ -4694,6 +4769,11 @@ export type Preflight = {
   /** 1..200 files to check. */
   files: Candidate[];
 };
+export type PublicUiSettings = {
+  default_theme?: string | null;
+  hidden_themes: string[];
+  onboarding_tour_enabled: boolean;
+};
 export type PublicAuth = {
   client_id: string;
   enabled: boolean;
@@ -4704,8 +4784,10 @@ export type PublicAuth = {
 };
 export type FrontendConfig = {
   gcu_version?: string | null;
+  onboarding_tour_enabled: boolean;
   root_bootstrap_completed: boolean;
   root_bootstrap_required: boolean;
+  ui_themes: PublicUiSettings;
   user_auth: PublicAuth;
 };
 export type TermsRequest = {
@@ -6000,6 +6082,10 @@ export type AgentPackage = {
   recommended_model?: ModelOfferKey | null;
   role: string;
   runtime_id: string;
+  /** Absent in packages exported before starter prompts existed. */
+  starter_prompts?: string[];
+  /** Absent in older packages: on when they carry no starter prompt. */
+  starter_prompts_auto?: boolean | null;
   template_agent_id: string;
   /** Only fields certified exportable by the owning pod, never opaque saved tuning. */
   tuning_field_values: {
@@ -6246,6 +6332,9 @@ export type ManagedAgentInstanceSummary = {
   source_agent_id: string;
   source_runtime_id: string;
   space_id: string;
+  starter_prompts: string[];
+  /** The creation assistant rewrites the starter prompts when the agent is saved. */
+  starter_prompts_auto: boolean;
   /** Operator state only, not runtime availability. */
   status: AgentInstanceStatus;
   template_id: string;
@@ -6309,6 +6398,12 @@ export type CreateAgentInstanceRequest = {
   powerpoint?: FileChange | null;
   recommended_model?: ModelOfferKey | null;
   role?: string | null;
+  /** Up to 3 suggestions shown under a new conversation's composer.
+    Each is trimmed, empty entries are dropped, and each keeps at most 200 characters. */
+  starter_prompts?: string[] | null;
+  /** Starter prompts written by the creation assistant from the agent's
+    instructions. Omitted means on when no starter prompt is given. */
+  starter_prompts_auto?: boolean | null;
   /** Canonical UUID returned by this space's template catalog. */
   template_id: string;
   /** All values must match TuningValue before unknown keys are ignored.
@@ -6349,6 +6444,10 @@ export type UpdateAgentInstanceRequest = {
   powerpoint?: FileChange | null;
   recommended_model?: ModelOfferKey | null;
   role?: string | null;
+  /** Omitted keeps the saved list; [] clears it; same rules as on creation. */
+  starter_prompts?: string[] | null;
+  /** Omitted keeps the saved mode. */
+  starter_prompts_auto?: boolean | null;
   status?: AgentInstanceStatus | null;
   /** Omitted keeps values; null/{} clears them; an object replaces known values. */
   tuning_field_values?:
@@ -6728,6 +6827,19 @@ export type AgentDraftAdmission = {
   subject_id: string;
   template_id: string;
   template_key: string;
+};
+export type StarterPromptsResult = {
+  starter_prompts: string[];
+};
+export type StarterPromptsRequest = {
+  agent_description?: string | null;
+  agent_name?: string | null;
+  /** The capabilities the agent has turned on, named in the author's language. */
+  capabilities?: AgentDraftCapabilityCandidate[];
+  /** The author's interface language; the prompts are written in it. */
+  language?: string;
+  /** The agent's instructions as edited, saved or not. */
+  system_prompt: string;
 };
 export type SpaceApplication = ApplicationMetadata & {
   api_path?: string | null;
@@ -7207,12 +7319,34 @@ export type TeamJoinPreview = {
   team_id: string;
   team_name: string;
 };
+export type OnboardingOffer = "none" | "starter" | "discover" | "tutorial-menu";
+export type OnboardingResponse = {
+  offer: OnboardingOffer;
+};
+export type OnboardingRequest = {
+  automatic: boolean;
+  discover_tour_ids?: string[];
+  tutorial_menu_hint?: boolean;
+};
+export type CompleteOnboardingRequest = {
+  completed_tours?:
+    | {
+        [key: string]: number;
+      }
+    | {
+        [key: string]: number;
+      };
+  skipped: boolean;
+};
 export type AgentSort = "name" | "created_at:desc" | "updated_at:desc";
 export type Language = "en" | "fr";
 export type TeamSortMode = "recent" | "alpha";
 export type ThemeMode = "light" | "dark" | "system";
 export type UserPreferences = {
   agent_sort: AgentSort;
+  completed_tours: {
+    [key: string]: number;
+  };
   initialized: boolean;
   language?: Language | null;
   sidebar_collapsed: boolean;
@@ -7222,6 +7356,13 @@ export type UserPreferences = {
 };
 export type PatchUserPreferences = {
   agent_sort?: AgentSort | null;
+  completed_tours?:
+    | {
+        [key: string]: number;
+      }
+    | {
+        [key: string]: number;
+      };
   language?: Language | null;
   sidebar_collapsed?: boolean | null;
   team_sort_mode?: TeamSortMode | null;
@@ -7253,6 +7394,9 @@ export const {
   useGetOrganizationQuery,
   useLazyGetOrganizationQuery,
   useUpdateOrganizationMutation,
+  usePlatformUiSettingsQuery,
+  useLazyPlatformUiSettingsQuery,
+  useSetPlatformUiSettingsMutation,
   useTeamRegistryQuery,
   useLazyTeamRegistryQuery,
   useExecuteStreamMutation,
@@ -7519,6 +7663,7 @@ export const {
   useLazySpaceAgentTemplatesQuery,
   useDraftAgentMutation,
   useAdmitAgentDraftMutation,
+  useSuggestStarterPromptsMutation,
   useSpaceApplicationsQuery,
   useLazySpaceApplicationsQuery,
   useSpaceCapabilityPoliciesQuery,
@@ -7652,6 +7797,8 @@ export const {
   useLazyGetMyAvatarQuery,
   usePutMyAvatarMutation,
   useDeleteMyAvatarMutation,
+  useBeginOnboardingMutation,
+  useCompleteOnboardingMutation,
   useGetMyPreferencesQuery,
   useLazyGetMyPreferencesQuery,
   usePatchMyPreferencesMutation,

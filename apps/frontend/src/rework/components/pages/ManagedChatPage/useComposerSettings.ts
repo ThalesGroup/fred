@@ -84,9 +84,15 @@ function readStorage(sessionId: string | null): Partial<ComposerState> {
   }
 }
 
-function writeStorage(sessionId: string, state: ComposerState): void {
+// Marks a stored state holding choices the user made, as opposed to the defaults
+// and agent revision a mere visit records.
+function hasStoredChoices(sessionId: string | null): boolean {
+  return (readStorage(sessionId) as { choicesMade?: boolean }).choicesMade === true;
+}
+
+function writeStorage(sessionId: string, state: ComposerState, choicesMade = hasStoredChoices(sessionId)): void {
   try {
-    sessionStorage.setItem(storageKey(sessionId), JSON.stringify(state));
+    sessionStorage.setItem(storageKey(sessionId), JSON.stringify(choicesMade ? { ...state, choicesMade } : state));
   } catch {
     // sessionStorage quota exceeded — silently ignore
   }
@@ -104,7 +110,8 @@ function buildInitial(sessionId: string | null, chatControls: readonly ChatContr
     chatProfileId: null,
     chatModelLabel: null,
   };
-  const stored = readStorage(sessionId) as Partial<ComposerState> & { reasoningEffort?: string };
+  const stored = readStorage(sessionId) as Partial<ComposerState> & { reasoningEffort?: string; choicesMade?: boolean };
+  delete stored.choicesMade;
   // Sessions stored by the short-lived effort-picker build (2026-08-12, dev
   // only) carry a `reasoningEffort` string instead of the boolean — map it
   // back once rather than versioning the storage schema.
@@ -155,6 +162,8 @@ export function useComposerSettings(
   // Fresh preparation descriptors must not overwrite an explicit choice,
   // including one made before the first session id exists.
   const userEditedRef = useRef(false);
+  // Choices restored from storage (e.g. a reload) were made for the revision they carry.
+  const restoredChoicesRef = useRef(hasStoredChoices(scopedSession(sessionId)));
 
   // chatControls arrives async (an eager prepare-execution call, RFC §3.7). If
   // it was empty at mount and no sessionStorage data exists for this session,
@@ -182,7 +191,7 @@ export function useComposerSettings(
       userEditedRef.current = true;
       const next = { ...stateRef.current, ...patch };
       stateRef.current = next;
-      writeStorage(scopedSession(sessionId), next);
+      writeStorage(scopedSession(sessionId), next, true);
       setState(next);
     },
     [sessionId, scopedSession],
@@ -192,6 +201,7 @@ export function useComposerSettings(
     (nextSessionId: string | null, nextChatControls: readonly ChatControlDescriptor[]) => {
       userEditedRef.current = false;
       sessionIdRef.current = scopedSession(nextSessionId);
+      restoredChoicesRef.current = hasStoredChoices(scopedSession(nextSessionId));
       const initial = buildInitial(scopedSession(nextSessionId), nextChatControls);
       stateRef.current = initial;
       setState(initial);
@@ -201,12 +211,19 @@ export function useComposerSettings(
 
   const acceptPreparation = useCallback((revision: number, controls: readonly ChatControlDescriptor[]) => {
     const previous = stateRef.current.agentConfigurationRevision;
-    if (previous !== null && previous !== revision) {
+    if (previous === revision) return;
+    // A conversation, or a draft holding choices made for the old agent, stays
+    // pinned. A draft the user has not touched simply follows an agent edited meanwhile.
+    const untouchedDraft =
+      !userEditedRef.current && !restoredChoicesRef.current && sessionIdRef.current.endsWith(":draft");
+    if (previous !== null && !untouchedDraft) {
       throw { status: 409, data: { code: "agent_configuration_changed" } };
     }
-    if (previous !== null) return;
     const next = {
-      ...(!userEditedRef.current && Object.keys(readStorage(sessionIdRef.current)).length === 0
+      ...((previous === null &&
+        !userEditedRef.current &&
+        Object.keys(readStorage(sessionIdRef.current)).length === 0) ||
+      untouchedDraft
         ? buildInitial(null, controls)
         : stateRef.current),
       agentConfigurationRevision: revision,
@@ -229,7 +246,11 @@ export function useComposerSettings(
   const bindSession = useCallback(
     (nextSessionId: string) => {
       if (!userEditedRef.current && Object.keys(readStorage(scopedSession(null))).length === 0) return;
-      writeStorage(scopedSession(nextSessionId), stateRef.current);
+      writeStorage(
+        scopedSession(nextSessionId),
+        stateRef.current,
+        userEditedRef.current || hasStoredChoices(scopedSession(null)),
+      );
       discardDraft();
     },
     [scopedSession, discardDraft],

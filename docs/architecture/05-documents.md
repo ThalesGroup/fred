@@ -126,6 +126,9 @@ is a frozen copy counted in the space quota; refusal or withdrawal deletes it.
 Accepted content retains author and agent provenance without opening the source
 conversation. Wiki files are never indexed. Publication records a sharing decision,
 not verification of the content; a review deadline expresses freshness separately.
+Publication and chat continuation are separate: a failed continuation does not undo
+published content. A partial batch must preserve each proposal's actual outcome;
+withdrawing an unpublished proposal does not cancel its published siblings.
 
 To retain a fact for the team, an assistant reads the relevant page completely
 and proposes an addition, or a short new page when none fits.

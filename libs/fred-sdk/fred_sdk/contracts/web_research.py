@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from datetime import datetime
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
@@ -13,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 SafeSearch = Literal["on", "moderate", "off"]
 SearchProviderName = Literal["duckduckgo", "fixture", "brave"]
 Freshness = Literal["d", "w", "m", "y"]
+QuotaPeriod = Literal["day", "month"]
 
 
 class WebSearchArguments(BaseModel):
@@ -117,6 +119,7 @@ class DailyQuota(BaseModel):
 
     limit: int = Field(ge=1)
     remaining: int = Field(ge=0)
+    resets_at: datetime
 
 
 class WebResearchResult(BaseModel):
@@ -124,7 +127,7 @@ class WebResearchResult(BaseModel):
 
     results: list[WebPage] = Field(default_factory=list, max_length=30)
     safesearch: SafeSearch | None = None
-    # Set only when the operation has a per-user daily cap (UTC day).
+    # Set only when the operation has a per-user cap (named daily_quota for trace compatibility).
     daily_quota: DailyQuota | None = None
     untrusted_content: Literal[True] = True
 
@@ -132,7 +135,7 @@ class WebResearchResult(BaseModel):
 class WebResearchError(RuntimeError):
     """Only a bounded code may cross a tool/observability boundary."""
 
-    def __init__(self, code: str) -> None:
+    def __init__(self, code: str, *, resets_at: datetime | None = None) -> None:
         allowed = {
             "unavailable",
             "timed_out",
@@ -150,6 +153,8 @@ class WebResearchError(RuntimeError):
             "quota_exceeded",
         }
         self.code = code if code in allowed else "unavailable"
+        # Only for quota_exceeded: when the user's quota period starts over.
+        self.resets_at = resets_at
         super().__init__(self.code)
 
 
@@ -163,6 +168,52 @@ class WebResearchPort(ABC):
         """Identity and correlation are bound privately by the platform adapter."""
 
 
+class WebResearchSettings(BaseModel):
+    """Fields editable from Admin > Features; bounds are those of the deployment config.
+
+    The provider URL, key and proxy stay deployment-only. An absent override
+    inherits the YAML value and an explicit null means "none".
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    provider: SearchProviderName | None = None
+    fixture_file: str | None = None
+    cost_per_1000_searches: float | None = None
+    safesearch: SafeSearch | None = None
+    max_results: int | None = None
+    max_chars_per_page: int | None = None
+    max_bytes: int | None = None
+    retries: int | None = None
+    timeout_seconds: float | None = None
+    max_concurrency: int | None = None
+    quota_period: QuotaPeriod | None = None
+    max_searches_per_user: int | None = None
+    max_fetches_per_user: int | None = None
+    activity_retention_days: int | None = None
+    purge_interval_seconds: int | None = None
+
+
+class WebResearchSettingsView(BaseModel):
+    defaults: WebResearchSettings
+    overrides: WebResearchSettings
+    effective: WebResearchSettings
+    updated_at: datetime | None = None
+    updated_by: str | None = None
+
+
+class WebResearchSettingsPort(ABC):
+    """Platform settings of the pod's web research engine, bound to the caller."""
+
+    @abstractmethod
+    async def read(self) -> WebResearchSettingsView:
+        """Deployment defaults, stored overrides and the effective policy."""
+
+    @abstractmethod
+    async def write(self, overrides: WebResearchSettings) -> WebResearchSettingsView:
+        """Replace the overrides; raise ValueError with a readable reason if invalid."""
+
+
 class WebResearchDeploymentConfig(BaseModel):
     """Deployment policy; never editable by an agent or sent to the model."""
 
@@ -172,6 +223,8 @@ class WebResearchDeploymentConfig(BaseModel):
     # duckduckgo: keyless (local); fixture: offline results; brave: keyed API with SLA.
     provider: SearchProviderName = "duckduckgo"
     provider_key_env: str | None = Field(default=None, pattern=r"^[A-Z][A-Z0-9_]+$")
+    # Replaces the provider's built-in search endpoint (HTTPS only: the key is sent there).
+    provider_url: str | None = Field(default=None, max_length=2048)
     fixture_file: str | None = None
     # Contract price used only for the admin cost estimate; 0 for keyless providers.
     cost_per_1000_searches: float = Field(default=0.0, ge=0, le=1000)
@@ -187,9 +240,10 @@ class WebResearchDeploymentConfig(BaseModel):
     timeout_seconds: float = Field(default=60, ge=5, le=120)
     max_concurrency: int = Field(default=4, ge=1, le=32)
     activity_retention_days: int = Field(default=30, ge=1, le=365)
-    # Per-user caps per UTC calendar day; None means no quota.
-    max_searches_per_user_per_day: int | None = Field(default=None, ge=1, le=100_000)
-    max_fetches_per_user_per_day: int | None = Field(default=None, ge=1, le=100_000)
+    # Per-user caps per UTC calendar period (quota_period); None means no quota.
+    quota_period: QuotaPeriod = "day"
+    max_searches_per_user: int | None = Field(default=None, ge=1, le=100_000)
+    max_fetches_per_user: int | None = Field(default=None, ge=1, le=100_000)
     purge_interval_seconds: int = Field(default=60, ge=5, le=3600)
 
     @field_validator("proxy_url")
@@ -218,12 +272,46 @@ class WebResearchDeploymentConfig(BaseModel):
             )
         return value.rstrip("/")
 
+    @field_validator("provider_url")
+    @classmethod
+    def provider_endpoint(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        try:
+            parsed = urlsplit(value)
+            valid = (
+                parsed.scheme == "https"
+                and bool(parsed.hostname)
+                and parsed.username is None
+                and parsed.password is None
+                and not parsed.fragment
+                and not any(char.isspace() for char in value)
+            )
+        except ValueError:
+            valid = False
+        if not valid:
+            raise ValueError(
+                "The provider URL must be an HTTPS address without credentials."
+            )
+        return value
+
     @model_validator(mode="after")
     def provider_material(self) -> WebResearchDeploymentConfig:
         if self.provider == "brave" and not self.provider_key_env:
             raise ValueError("The brave provider requires provider_key_env.")
         if self.fixture_file and self.provider != "fixture":
             raise ValueError("fixture_file requires the fixture provider.")
+        if self.provider_url and self.provider == "fixture":
+            raise ValueError("The fixture provider has no URL.")
+        return self
+
+    @model_validator(mode="after")
+    def quota_history(self) -> WebResearchDeploymentConfig:
+        # Quotas count retained activity rows: a shorter retention would undercount.
+        if self.quota_period == "month" and self.activity_retention_days < 31:
+            raise ValueError(
+                "A monthly quota requires activity_retention_days of at least 31."
+            )
         return self
 
     @model_validator(mode="after")

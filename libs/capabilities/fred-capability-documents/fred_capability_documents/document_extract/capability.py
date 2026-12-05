@@ -69,7 +69,7 @@ class DocumentExtractCapability(
     manifest = CapabilityManifest(
         id="document_extract",
         # Pre-GA: version stays 0.1.0 while the platform has not shipped.
-        version="0.1.3",
+        version="0.1.4",
         name="capability.document_extract.name",
         description="capability.document_extract.description",
         icon="find_in_page",
@@ -169,7 +169,10 @@ class DocumentExtractCapability(
                 )
 
             return document_tool_result(
-                tool_ref="extract_from_document", text=content, source=result.source
+                tool_ref="extract_from_document",
+                text=content,
+                source=result.source,
+                document_uid=document_uid if result.item_count else None,
             )
 
         return [extract_from_document]

@@ -197,9 +197,8 @@ export function TuningFieldRenderer({
     const hasLibrary = isPromptField && Boolean(teamId);
     const hasValue = String(fieldValue).trim() !== "";
 
-    // Show the picker grid when: explicitly requested, OR auto mode with empty field.
-    const showPicker =
-      hasLibrary && (pickerExplicit === true || (pickerExplicit === null && !hasValue && contextPrompts.length > 0));
+    // The library is offered while the field starts empty, until the user closes it or writes.
+    const showPicker = hasLibrary && pickerExplicit === null && !hasValue && contextPrompts.length > 0;
 
     if (showPicker) {
       return (
@@ -259,7 +258,7 @@ export function TuningFieldRenderer({
     // Clearing the field WHILE EDITING must not re-trigger the auto-picker: the
     // auto-open (pickerExplicit === null && empty) is only meant for the initial
     // empty state. Once the user has emptied it themselves, lock into write mode
-    // — they can still reopen the library from the button above.
+    // — the library is offered only while the field starts empty.
     const handleMultilineChange = (next: string) => {
       onChange(field.key, next);
       if (next.trim() === "") setPickerExplicit(false);
@@ -267,20 +266,6 @@ export function TuningFieldRenderer({
 
     return (
       <div className={styles.promptFieldWrapper}>
-        {hasLibrary && (
-          <div className={styles.promptEditingHeader}>
-            <Button
-              color="primary"
-              variant="text"
-              size="small"
-              icon={{ category: "outlined", type: "chat" }}
-              onClick={() => setPickerExplicit(true)}
-              disabled={disabled}
-            >
-              {t("rework.teams.formAgent.promptField.pickFromLibrary")}
-            </Button>
-          </div>
-        )}
         {isPromptField ? (
           <PromptEditor
             label={label}

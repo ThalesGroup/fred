@@ -27,6 +27,8 @@ export interface DialogProps {
   title: string;
   children: ReactNode;
   confirmLabel: string;
+  /** `data-tour` anchor on the dialog box, for a guided tour to point at it. */
+  tourAnchor?: string;
   confirmIcon?: ButtonProps["icon"];
   onConfirm: () => void;
   onCancel: () => void;
@@ -75,6 +77,7 @@ export function DialogPrimitive({
   title,
   children,
   confirmLabel,
+  tourAnchor,
   confirmIcon,
   onConfirm,
   onCancel,
@@ -196,6 +199,7 @@ export function DialogPrimitive({
             <div
               ref={attachDialog}
               className={[styles.dialog, dividers && styles.dividers, className].filter(Boolean).join(" ")}
+              data-tour={tourAnchor}
               role="dialog"
               aria-modal="true"
               aria-labelledby={titleId}
@@ -222,35 +226,38 @@ export function DialogPrimitive({
               >
                 {children}
               </div>
-              <div className={dense ? `${styles.actions} ${styles.dense}` : styles.actions}>
-                {footerStart && <div className={styles.actionsStart}>{footerStart}</div>}
-                {actionsAddon && <div className={styles.actionsAddon}>{actionsAddon}</div>}
-                {!hideCancel && (
-                  <Button
-                    type="button"
-                    color="on-surface"
-                    variant="text"
-                    size={dense ? "small" : "medium"}
-                    disabled={busy}
-                    onClick={onCancel}
-                  >
-                    {cancelLabel}
-                  </Button>
-                )}
-                {!hideConfirm && (
-                  <Button
-                    type="button"
-                    color={confirmColor}
-                    icon={confirmIcon}
-                    variant="filled"
-                    size={dense ? "small" : "medium"}
-                    disabled={confirmBlocked}
-                    onClick={onConfirm}
-                  >
-                    {confirmLabel}
-                  </Button>
-                )}
-              </div>
+              {/* A dialog with nothing to act on (a progress wait) has no action bar. */}
+              {(footerStart || actionsAddon || !hideCancel || !hideConfirm) && (
+                <div className={dense ? `${styles.actions} ${styles.dense}` : styles.actions}>
+                  {footerStart && <div className={styles.actionsStart}>{footerStart}</div>}
+                  {actionsAddon && <div className={styles.actionsAddon}>{actionsAddon}</div>}
+                  {!hideCancel && (
+                    <Button
+                      type="button"
+                      color="on-surface"
+                      variant="text"
+                      size={dense ? "small" : "medium"}
+                      disabled={busy}
+                      onClick={onCancel}
+                    >
+                      {cancelLabel}
+                    </Button>
+                  )}
+                  {!hideConfirm && (
+                    <Button
+                      type="button"
+                      color={confirmColor}
+                      icon={confirmIcon}
+                      variant="filled"
+                      size={dense ? "small" : "medium"}
+                      disabled={confirmBlocked}
+                      onClick={onConfirm}
+                    >
+                      {confirmLabel}
+                    </Button>
+                  )}
+                </div>
+              )}
             </div>
           </div>
         </Portal>

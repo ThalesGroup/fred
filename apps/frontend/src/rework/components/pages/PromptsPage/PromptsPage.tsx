@@ -1,3 +1,7 @@
+import { captureTourPrompt, isTourRunning, stopTour } from "@rework/features/onboarding/runTour";
+import { PROMPTS_TOUR } from "@rework/features/onboarding/tours";
+import { clearTourRequest } from "@rework/features/onboarding/tutorialStore";
+import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
 // Copyright Thales 2026
 // SPDX-License-Identifier: Apache-2.0
 
@@ -277,6 +281,13 @@ function SpacePrompts({
     setInitialForm(undefined);
     setNameError(undefined);
   };
+  const dismiss = () => {
+    if (mode === "create" && isTourRunning(PROMPTS_TOUR.id)) {
+      stopTour(PROMPTS_TOUR.id);
+      clearTourRequest();
+    }
+    close();
+  };
   const open = (prompt?: PromptSummary) => {
     close();
     setMode(prompt ? "edit" : "create");
@@ -332,7 +343,9 @@ function SpacePrompts({
           },
         }).unwrap();
       } else if (mode === "create") {
-        await create({ spaceId, createPromptRequest: form }).unwrap();
+        const remember = isTourRunning(PROMPTS_TOUR.id) ? captureTourPrompt(PROMPTS_TOUR.id) : undefined;
+        const created = await create({ spaceId, createPromptRequest: form }).unwrap();
+        remember?.(created.prompt_id);
       } else return;
       if (!live.current || dialogVersion.current !== version) return;
       showSuccess({
@@ -416,7 +429,7 @@ function SpacePrompts({
     );
   }
   return (
-    <div className={styles.pageContainer} data-shell-scroll="none">
+    <div className={styles.pageContainer} data-shell-scroll="none" data-tour={TOUR_ANCHORS.promptsPage}>
       <PageHeader
         title={t(space.kind === "personal" ? "rework.teams.prompts.titlePersonal" : "rework.teams.prompts.title")}
         subtitle={space.name}
@@ -428,6 +441,7 @@ function SpacePrompts({
                 variant="filled"
                 size="small"
                 icon={{ category: "outlined", type: "add" }}
+                data-tour={TOUR_ANCHORS.promptCreate}
                 onClick={() => open()}
               >
                 {t("rework.teams.prompts.create")}
@@ -525,7 +539,15 @@ function SpacePrompts({
         <PageEmptyState
           icon="chat"
           message={t("rework.teams.prompts.noPrompt")}
-          action={offersManage ? { label: t("rework.teams.prompts.firstCreate"), onClick: () => open() } : undefined}
+          action={
+            offersManage
+              ? {
+                  label: t("rework.teams.prompts.firstCreate"),
+                  onClick: () => open(),
+                  tourAnchor: TOUR_ANCHORS.promptCreate,
+                }
+              : undefined
+          }
         />
       ) : filtered.length === 0 ? (
         <div className={styles.emptyState}>{t("rework.teams.prompts.emptySearch")}</div>
@@ -571,8 +593,8 @@ function SpacePrompts({
           onClose={() => setProposing(undefined)}
         />
       )}
-      <FullPageModal isOpen={mode !== null} onClose={close} id="prompt-form-modal" background="container">
-        <div className={styles.modalCard}>
+      <FullPageModal isOpen={mode !== null} onClose={dismiss} id="prompt-form-modal" background="container">
+        <div className={styles.modalCard} data-tour={TOUR_ANCHORS.promptModal}>
           <div className={styles.modalHeader}>
             <span id="prompt-form-modal-title" className={styles.modalTitle}>
               {t(mode === "edit" ? "rework.teams.prompts.modalEdit" : "rework.teams.prompts.modalCreate")}
@@ -667,13 +689,14 @@ function SpacePrompts({
               </Button>
             )}
             <div className={styles.modalFooterActions}>
-              <Button color="on-surface" variant="text" size="medium" onClick={close}>
+              <Button color="on-surface" variant="text" size="medium" onClick={dismiss}>
                 {t("rework.cancel")}
               </Button>
               <Button
                 color="primary"
                 variant="filled"
                 size="medium"
+                data-tour={mode === "create" ? TOUR_ANCHORS.promptSubmit : undefined}
                 onClick={() => void save()}
                 disabled={
                   !canManage ||

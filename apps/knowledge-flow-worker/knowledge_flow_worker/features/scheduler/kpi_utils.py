@@ -31,7 +31,6 @@ logger = logging.getLogger(__name__)
 
 TEMPORAL_SYSTEM_ACTIVITY_QUEUE_WAIT_MS = "temporal.system.activity_queue_wait_ms"
 TEMPORAL_SYSTEM_ACTIVITY_DURATION_MS = "temporal.system.activity_duration_ms"
-TEMPORAL_INGESTION_WORKFLOWS_TOTAL = "temporal.ingestion.workflows_total"
 
 
 def emit_temporal_activity_queue_wait_kpi(
@@ -263,60 +262,6 @@ def emit_temporal_activity_result_kpis(
             metric_exc,
         )
     return duration_ms
-
-
-def emit_temporal_workflow_status_kpi(
-    *,
-    status: str,
-    workflow_id: str,
-    document_uid: str | None = None,
-    filename: str | None = None,
-    error: str | None = None,
-) -> None:
-    """
-    Why:
-    Parent ingestion workflows need their own success/failure signal so teams
-    can distinguish document-level failures from whole-pipeline outcomes.
-
-    How:
-    Emit one counter per final workflow status using the persisted workflow id
-    context already available in `record_workflow_status`.
-
-    Example:
-    emit_temporal_workflow_status_kpi(
-        status="COMPLETED",
-        workflow_id="pipeline-123",
-    )
-    """
-    if not activity.in_activity():
-        return
-
-    try:
-        from knowledge_flow_worker.application_context import ApplicationContext
-
-        actor = build_temporal_activity_kpi_actor()
-        kpi = ApplicationContext.get_instance().get_kpi_writer()
-        workflow_dims: Dims = {
-            "status": status.lower(),
-            "task_queue": activity.info().task_queue,
-            "workflow_type": activity.info().workflow_type or "unknown",
-            "has_error": "true" if error else "false",
-            "has_document_uid": "true" if bool(document_uid) else "false",
-            "has_filename": "true" if bool(filename) else "false",
-            "workflow_id_prefix": workflow_id.split("-", 1)[0] if workflow_id else "unknown",
-        }
-        kpi.count(
-            TEMPORAL_INGESTION_WORKFLOWS_TOTAL,
-            1,
-            dims=workflow_dims,
-            actor=actor,
-        )
-    except Exception as exc:  # noqa: BLE001
-        logger.warning(
-            "Failed to emit workflow status metric for workflow_id=%s: %s",
-            workflow_id,
-            exc,
-        )
 
 
 # Scoped to one extraction child; the worker emits through its own KPI writer.

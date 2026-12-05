@@ -205,6 +205,27 @@ capacity. `terminationGracePeriodSeconds: 60` leaves time for the runtime's
 `replicaCount: 0` deliberately pauses processing while leaving the API available.
 Retain workers for cleanup when disabling new preparation admissions.
 
+## Metrics exporters
+
+The Python API and ingestion-worker exporters bind to `0.0.0.0` in the chart.
+A collector with network access can scrape the pod IP and exporter port directly.
+Enable a metrics Service only if your collector needs one. The capability
+preparation worker has no metrics endpoint. The standalone `agent-pod` and
+`knowledge-base` charts require explicit `enabled: true` to expose an exporter
+and default its bind address to `0.0.0.0`. Without that opt-in, library defaults
+still apply, including the loopback bind address.
+
+## Configuration rollouts
+
+Helm changes to chart-managed ConfigMaps and Secrets change the pod template of
+referencing Deployments, including workers that share a backend's Secret. The
+checksum follows volume, projected-volume and environment references. The Control
+Plane also retains its worker-contract checksum. The first deployment of this
+chart revision can roll pods because the checksum annotation changes.
+
+Resources managed outside this release still require an explicit rollout after
+rotation; Helm cannot detect their content changes.
+
 ## Horizontal Pod Autoscaling
 
 Applications can opt into an `autoscaling/v2` HorizontalPodAutoscaler under

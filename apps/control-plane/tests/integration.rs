@@ -1648,17 +1648,65 @@ async fn only_effective_role_changes_are_audited_once() {
         .await
         .unwrap();
     let events = capture.0.lock().unwrap();
-    for event in ["authz.relation.granted", "authz.relation.revoked"] {
+    for event in [
+        "authz.relation.grant_written",
+        "authz.relation.revoke_written",
+    ] {
         let named: Vec<_> = events
             .iter()
             .filter(|e| e["message"].as_str().is_some_and(|m| m.contains(event)))
             .collect();
         assert_eq!(named.len(), 1, "{event}: {named:?}");
         assert_eq!(named[0]["target"], "fred.security.audit");
+        assert_eq!(named[0]["outcome"], "uncommitted");
         assert_eq!(
             (&named[0]["relation"], &named[0]["subject"]),
             (&"member".into(), &"user:bob".into())
         );
+    }
+}
+
+// Proves: I16. A write may be audited and then rolled back without granting access.
+#[tokio::test]
+#[ignore = "needs Postgres: make test-integration"]
+async fn rolled_back_role_writes_remain_explicitly_uncommitted_in_audit() {
+    use tracing_subscriber::prelude::*;
+    let e = env().await;
+    let (org, _) = org_and_team(&e).await;
+    let capture = AuditCapture::default();
+    let _other = tracing::Dispatch::new(tracing::subscriber::NoSubscriber::default());
+    let _thread =
+        tracing::subscriber::set_default(tracing_subscriber::registry().with(capture.clone()));
+    let mut tx = e.pool.begin().await.unwrap();
+    authorization::write_role(&mut tx, Some("alice"), "bob", Role::Editor, org.id, true)
+        .await
+        .unwrap();
+    assert!(
+        authorization::direct_roles_on(&mut *tx, "bob", org.id)
+            .await
+            .unwrap()
+            .contains(&Role::Editor)
+    );
+    tx.rollback().await.unwrap();
+    assert!(
+        authorization::direct_roles_on(&e.pool, "bob", org.id)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    let events = capture.0.lock().unwrap();
+    let audits: Vec<_> = events
+        .iter()
+        .filter(|event| event["target"] == "fred.security.audit")
+        .collect();
+    assert_eq!(audits.len(), 2, "explicit role and implied membership");
+    for (event, role) in audits.iter().zip(["member", "editor"]) {
+        assert_eq!(event["audit_event"], "authz.relation.grant_written");
+        assert_eq!(event["outcome"], "uncommitted");
+        assert_eq!(event["actor_uid"], "alice");
+        assert_eq!(event["subject"], "user:bob");
+        assert_eq!(event["relation"], role);
+        assert_eq!(event["resource"], format!("space:{}", org.id));
     }
 }
 

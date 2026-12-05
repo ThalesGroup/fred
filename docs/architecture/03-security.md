@@ -159,8 +159,9 @@ rights, approvals and the image rule below bound what injected content can do.
 
 Assistant answers, the questions an agent asks, reasoning and trace views display only
 images served by Fred itself;
-an external image appears as a link the person chooses to open, so injected content
-cannot send data out through an image the browser loads on its own.
+an external image appears as a link the person chooses to open, and a diagram that
+names an external address is shown as its source, so injected content cannot send
+data out through an image the browser loads on its own.
 
 Fred does not scan prompts, documents or answers for injection, secrets or personal
 data; a deployment that requires it places an AI gateway in front of the model providers

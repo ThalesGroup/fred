@@ -15,12 +15,14 @@
 // Page-local composition of organisms for ManagedChatPage.
 // Lives under pages/ so it may import from shared/organisms freely.
 
-import { memo, type ReactNode, type RefObject } from "react";
+import { Fragment, memo, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import type { RuntimeAwaitingHumanEvent } from "@hooks/useChatSse";
 import { useAssistantCopyInterception } from "@hooks/useAssistantCopyInterception";
 import type { CommandDescriptor } from "../../../../../slices/runtime/runtimeOpenApi";
 import type { ThreadMessage } from "@rework/types/thread";
+import type { SessionAttachment } from "@rework/types/attachments";
+import { isInlineHttpFailure } from "@rework/utils/traceUtils";
 import { HitlPrompt, type HitlQuestionState } from "@shared/molecules/HitlPrompt/HitlPrompt.tsx";
 import { HitlAnswerSummary } from "@shared/molecules/HitlAnswerSummary/HitlAnswerSummary";
 import { UserTurn } from "@shared/organisms/UserTurn/UserTurn";
@@ -28,12 +30,14 @@ import { AssistantTurn } from "@shared/organisms/AssistantTurn/AssistantTurn";
 import { ChatMessagesArea } from "@shared/organisms/ChatMessagesArea/ChatMessagesArea";
 import type { SkillSummary } from "../../../../../slices/controlPlane/controlPlaneOpenApi";
 import { hitlResponseKey } from "../toThreadMessages";
+import { ContentPolicyNotice, TechnicalFailureNotice } from "./ContentPolicyNotice";
 
 interface ConversationThreadProps {
   readOnly?: boolean;
   onRetryHitlAvailability?: () => void;
   onRetryPendingMessage?: (messageId: string) => void;
   messages: ThreadMessage[];
+  sessionAttachments?: readonly SessionAttachment[];
   pendingHitl: RuntimeAwaitingHumanEvent | null;
   pendingHitlTabs?: RuntimeAwaitingHumanEvent[];
   onSelectHitlTab?: (event: RuntimeAwaitingHumanEvent) => void;
@@ -73,6 +77,7 @@ export const ConversationThread = memo(function ConversationThread({
   onRetryHitlAvailability,
   onRetryPendingMessage,
   messages,
+  sessionAttachments,
   pendingHitl,
   pendingHitlTabs = [],
   onSelectHitlTab,
@@ -169,19 +174,42 @@ export const ConversationThread = memo(function ConversationThread({
             />
           );
         }
+        let policyError: (typeof msg.traceMessages)[number] | undefined;
+        for (const message of msg.traceMessages) {
+          if (message.channel === "error" && message.metadata?.content_notice) policyError = message;
+        }
+        const terminalError = policyError?.metadata?.support_error_ref
+          ? policyError
+          : msg.traceMessages.find((message) => message.channel === "error" && message.metadata?.support_error_ref);
+        const contentNotice = policyError?.metadata?.content_notice;
         return (
-          <AssistantTurn
-            key={msg.id}
-            text={msg.text}
-            traceMessages={msg.traceMessages}
-            hitlAnswerSummariesByCallId={msg.hitlAnswerSummariesByCallId}
-            sources={msg.sources}
-            uiParts={msg.uiParts}
-            tokenUsage={msg.tokenUsage}
-            marginalTokenUsage={msg.marginalTokenUsage}
-            isStreaming={msg.isStreaming}
-            pendingToolCallIds={pendingToolCallIds}
-          />
+          <Fragment key={msg.id}>
+            <AssistantTurn
+              text={msg.text}
+              traceMessages={
+                policyError ? msg.traceMessages.filter((message) => message !== policyError) : msg.traceMessages
+              }
+              hitlAnswerSummariesByCallId={msg.hitlAnswerSummariesByCallId}
+              sources={msg.sources}
+              uiParts={msg.uiParts}
+              tokenUsage={msg.tokenUsage}
+              marginalTokenUsage={msg.marginalTokenUsage}
+              isStreaming={msg.isStreaming}
+              pendingToolCallIds={pendingToolCallIds}
+            />
+            {contentNotice && policyError && (
+              <ContentPolicyNotice
+                notice={contentNotice}
+                context={policyError.metadata?.content_context}
+                reason={policyError.metadata?.content_policy_reason}
+                explanation={policyError.metadata?.content_policy_explanation}
+                sessionAttachments={sessionAttachments}
+              />
+            )}
+            {!contentNotice && terminalError && isInlineHttpFailure(terminalError.metadata?.trace_failure_category) && (
+              <TechnicalFailureNotice category={terminalError.metadata?.trace_failure_category} />
+            )}
+          </Fragment>
         );
       })}
       {pendingHitl &&

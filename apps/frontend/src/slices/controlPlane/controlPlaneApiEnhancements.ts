@@ -144,10 +144,14 @@ async function refreshMarketplace(
       )
       .map(async (args) => {
         await dispatch(controlPlaneApi.util.getRunningQueryThunk("marketplaceEntries", args));
-        if (actor === KeyCloakService.GetSessionIdentity())
-          await dispatch(
-            controlPlaneApi.endpoints.marketplaceEntries.initiate(args, { subscribe: false, forceRefetch: true }),
-          );
+        if (actor === KeyCloakService.GetSessionIdentity()) {
+          const request = dispatch(controlPlaneApi.endpoints.marketplaceEntries.initiate(args, { forceRefetch: true }));
+          try {
+            await request;
+          } finally {
+            request.unsubscribe();
+          }
+        }
       }),
     ...controlPlaneApi.util
       .selectCachedArgsForQuery(state, "marketplaceProposals")
@@ -158,10 +162,16 @@ async function refreshMarketplace(
       )
       .map(async (args) => {
         await dispatch(controlPlaneApi.util.getRunningQueryThunk("marketplaceProposals", args));
-        if (actor === KeyCloakService.GetSessionIdentity())
-          await dispatch(
-            controlPlaneApi.endpoints.marketplaceProposals.initiate(args, { subscribe: false, forceRefetch: true }),
+        if (actor === KeyCloakService.GetSessionIdentity()) {
+          const request = dispatch(
+            controlPlaneApi.endpoints.marketplaceProposals.initiate(args, { forceRefetch: true }),
           );
+          try {
+            await request;
+          } finally {
+            request.unsubscribe();
+          }
+        }
       }),
   ]);
 }
@@ -185,6 +195,7 @@ const mcpInvalidates = (_result: unknown, _error: unknown, { spaceId }: { spaceI
 // JSON. Adapt only the transport; URL, method, arguments and result stay generated.
 export const enhancedControlPlaneApi = controlPlaneApi.enhanceEndpoints({
   addTagTypes: [
+    "PlatformUiSettings",
     "ConversationTraceConsent",
     "ConversationTraceCatalog",
     "OrganizationHome",
@@ -220,6 +231,8 @@ export const enhancedControlPlaneApi = controlPlaneApi.enhanceEndpoints({
     "SpaceCapabilityPolicies",
   ],
   endpoints: {
+    platformUiSettings: { providesTags: ["PlatformUiSettings"] },
+    setPlatformUiSettings: { invalidatesTags: (_result, error) => (error ? [] : ["PlatformUiSettings"]) },
     getTraceConsent: {
       keepUnusedDataFor: 0,
       providesTags: (_result, _error, { sessionId }) => [{ type: "ConversationTraceConsent", id: sessionId }],
@@ -267,6 +280,7 @@ export const enhancedControlPlaneApi = controlPlaneApi.enhanceEndpoints({
       keepUnusedDataFor: 0,
       providesTags: (_result, _error, { sessionId }) => [{ type: "ConversationTraceConsent", id: sessionId }],
     },
+
     getConversationTraceSseFrame: {
       keepUnusedDataFor: 0,
       providesTags: (_result, _error, { sessionId }) => [{ type: "ConversationTraceConsent", id: sessionId }],
@@ -275,6 +289,7 @@ export const enhancedControlPlaneApi = controlPlaneApi.enhanceEndpoints({
       keepUnusedDataFor: 0,
       providesTags: (_result, _error, { sessionId }) => [{ type: "ConversationTraceConsent", id: sessionId }],
     },
+
     getConversationTraceSseHeaders: {
       keepUnusedDataFor: 0,
       providesTags: (_result, _error, { sessionId }) => [{ type: "ConversationTraceConsent", id: sessionId }],
@@ -844,6 +859,7 @@ export const enhancedControlPlaneApi = controlPlaneApi.enhanceEndpoints({
         error ? [] : [{ type: "OrganizationPrompts", id: organizationId }],
     },
     draftAgent: { extraOptions: { retryUnauthorized: false } },
+    suggestStarterPrompts: { extraOptions: { retryUnauthorized: false } },
     organizationModels: {
       providesTags: (_result, _error, { organizationId }) => [{ type: "OrganizationModels", id: organizationId }],
     },
@@ -1025,6 +1041,8 @@ export const {
   useSetTraceConsentMutation,
   useShareTraceIncidentMutation,
 
+  usePlatformUiSettingsQuery,
+  useSetPlatformUiSettingsMutation,
   useOrganizationResourcesQuery,
   useOrganizationHomeQuery,
   useOrganizationHomeSettingsQuery,
@@ -1121,6 +1139,7 @@ export const {
   usePatchCreationAssistantSettingsMutation,
   useResetCreationAssistantPromptMutation,
   useDraftAgentMutation,
+  useSuggestStarterPromptsMutation,
   useGetCommonPromptSettingsQuery,
   usePutCommonPromptSettingsMutation,
   useOrganizationModelsQuery,

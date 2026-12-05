@@ -42,6 +42,9 @@ pub(super) fn validate_request(body: &mut CreateAgentInstanceRequest) -> AppResu
         body.role.as_deref(),
         Some(&body.usage_statement),
     )?;
+    if let Some(prompts) = body.starter_prompts.as_mut() {
+        normalize_starter_prompts(prompts)?;
+    }
     if let Some(options) = &body.model_options {
         options.validate()?;
     }
@@ -55,6 +58,9 @@ pub(super) fn validate_update_request(body: &mut UpdateAgentInstanceRequest) -> 
         body.role.as_deref(),
         body.usage_statement.as_deref(),
     )?;
+    if let Some(prompts) = body.starter_prompts.as_mut() {
+        normalize_starter_prompts(prompts)?;
+    }
     if let Some(Some(options)) = &body.model_options {
         options.validate()?;
     }
@@ -93,6 +99,32 @@ fn validate_metadata(
     Ok(())
 }
 
+pub(crate) const MAX_STARTER_PROMPTS: usize = 3;
+pub(crate) const MAX_STARTER_PROMPT_CHARS: usize = 200;
+
+/// Trim each prompt and drop blank ones before enforcing the count and length limits.
+pub(crate) fn normalize_starter_prompts(prompts: &mut Vec<String>) -> AppResult<()> {
+    *prompts = prompts
+        .iter()
+        .map(|prompt| prompt.trim().to_owned())
+        .filter(|prompt| !prompt.is_empty())
+        .collect();
+    if prompts.len() > MAX_STARTER_PROMPTS {
+        return Err(AppError::Unprocessable(format!(
+            "starter_prompts must contain at most {MAX_STARTER_PROMPTS} prompts"
+        )));
+    }
+    if prompts
+        .iter()
+        .any(|prompt| prompt.chars().count() > MAX_STARTER_PROMPT_CHARS)
+    {
+        return Err(AppError::Unprocessable(format!(
+            "each starter prompt must contain at most {MAX_STARTER_PROMPT_CHARS} characters"
+        )));
+    }
+    Ok(())
+}
+
 pub(super) async fn enroll(
     platform: &PlatformConfig,
     authorization: Option<&HeaderValue>,
@@ -120,6 +152,12 @@ pub(super) async fn enroll(
         ),
     );
     object.insert("usage_statement".into(), json!(body.usage_statement));
+    let prompts = body.starter_prompts.clone().unwrap_or_default();
+    object.insert(
+        "starter_prompts_auto".into(),
+        json!(body.starter_prompts_auto.unwrap_or(prompts.is_empty())),
+    );
+    object.insert("starter_prompts".into(), json!(prompts));
     object.insert("recommended_model".into(), json!(body.recommended_model));
     object.insert(
         "model_options".into(),
@@ -501,6 +539,12 @@ pub(super) fn apply_update(
     if let Some(usage_statement) = &body.usage_statement {
         object.insert("usage_statement".into(), json!(usage_statement));
     }
+    if let Some(prompts) = &body.starter_prompts {
+        object.insert("starter_prompts".into(), json!(prompts));
+    }
+    if let Some(auto) = body.starter_prompts_auto {
+        object.insert("starter_prompts_auto".into(), json!(auto));
+    }
     if let Some(recommendation) = &body.recommended_model {
         object.insert("recommended_model".into(), json!(recommendation));
     }
@@ -558,6 +602,22 @@ mod tests {
     use axum::{Router, routing::post};
 
     const GENERIC: &str = "The pod rejected the capability configuration.";
+
+    #[test]
+    fn starter_prompts_are_trimmed_and_bounded() {
+        let mut prompts = vec![" Quel temps ? ".into(), "   ".into(), "Demain ?".into()];
+        normalize_starter_prompts(&mut prompts).unwrap();
+        assert_eq!(prompts, ["Quel temps ?", "Demain ?"]);
+
+        let mut accented = vec!["é".repeat(MAX_STARTER_PROMPT_CHARS)];
+        assert!(normalize_starter_prompts(&mut accented).is_ok());
+
+        let mut too_long = vec!["é".repeat(MAX_STARTER_PROMPT_CHARS + 1)];
+        assert!(normalize_starter_prompts(&mut too_long).is_err());
+
+        let mut too_many = vec!["a".into(), "b".into(), "c".into(), "d".into()];
+        assert!(normalize_starter_prompts(&mut too_many).is_err());
+    }
 
     #[test]
     fn partial_tuning_keeps_prompt_rules_separate_from_field_types() {

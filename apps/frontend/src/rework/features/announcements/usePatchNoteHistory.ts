@@ -38,7 +38,11 @@ export function resolvePatchNotes(snapshots: PatchNoteSnapshot[], language: stri
  */
 export function usePatchNoteHistory(skip = false) {
   const { i18n } = useTranslation();
-  const { data } = usePatchNoteHistoryQuery(undefined, { skip });
+  const { data, isError } = usePatchNoteHistoryQuery(undefined, { skip });
   const notes = useMemo(() => resolvePatchNotes(data?.patch_notes ?? [], i18n.language), [data, i18n.language]);
-  return { notes, pendingAnnouncementId: data?.pending_announcement_id ?? null, loaded: data !== undefined };
+  return {
+    notes,
+    pendingAnnouncementId: data?.pending_announcement_id ?? null,
+    loaded: data !== undefined || isError === true,
+  };
 }

@@ -356,7 +356,7 @@ or bypass its size and ownership constraints.
 | Wiki delegated Write refusal and draft binding | [`wiki/access.rs`](../../apps/control-plane/src/wiki/access.rs), `open`, `own_session` |
 | Person-only submission and arbitration | [`wiki/http.rs`](../../apps/control-plane/src/wiki/http.rs), `person`, `submit_wiki_proposal`, `accept_wiki_proposal` |
 | Publication and proposal visibility | [`wiki/store.rs`](../../apps/control-plane/src/wiki/store.rs), `visible`, `settle`, `accept` |
-| Notes ownership and instance deletion | [`0063_agent_notes.sql`](../../apps/control-plane/migrations/0063_agent_notes.sql), `wiki_notes_owner`, `protect_wiki_notes` |
+| Notes ownership and instance deletion | [`0064_agent_notes.sql`](../../apps/control-plane/migrations/0064_agent_notes.sql), `wiki_notes_owner`, `protect_wiki_notes` |
 
 ## Document search within a turn
 
@@ -415,6 +415,7 @@ effective-person binding and the current errors independently of the SQL read.
 | GET | `/agents/web-research/activity` | No turn resolution |
 | DELETE | `/agents/web-research/activity/users/{user_id}` | No turn resolution |
 | POST | `/agents/creation-assistant/draft` | No turn resolution |
+| POST | `/agents/creation-assistant/starter-prompts` | No turn resolution |
 | POST | `/agents/capabilities/{capability_id}/validate-config` | No turn resolution |
 | POST | `/agents/capabilities/{capability_id}/copy-config` | No turn resolution |
 | POST | `/agents/capabilities/{capability_id}/export-config` | No turn resolution |

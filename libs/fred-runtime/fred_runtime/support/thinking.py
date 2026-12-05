@@ -20,8 +20,7 @@ Why this module exists:
   thinking, DeepSeek/OpenAI-compatible gateways) interleave reasoning blocks with
   the answer inside `AIMessage(Chunk).content`
 - those blocks MUST NOT leak into the plain assistant transcript or the final answer
-  text; when replayed to the model they are re-homed as text, except for Mistral,
-  which gets them back in its own chunk shape (`keep_native_reasoning`)
+  text; Mistral endpoints can explicitly opt in to native replay
 - they belong on the `THOUGHT_*` stream as `source="model_native"`
 
 This lives in `support/` because both the ReAct stream/codec layer (`react/`) and
@@ -54,12 +53,14 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
+from fred_sdk.contracts.prompt_utils import is_context_data
 from langchain_core.messages import AIMessage, BaseMessage
 
 # Content-block `type` discriminators that mark provider-native reasoning.
 # `thinking` covers Anthropic extended thinking and Mistral `ThinkChunk`;
 # `reasoning` covers OpenAI-compatible reasoning blocks.
 THINKING_BLOCK_TYPES = frozenset({"thinking", "reasoning"})
+FLAT_REASONING_METADATA_KEY = "fred_flat_reasoning"
 # Provider blocks that carry no answer text (Mistral's call `reference`, tool-call
 # blocks); rendering them would put their Python repr in the answer and history.
 _NON_TEXT_BLOCK_TYPES = frozenset(
@@ -284,8 +285,8 @@ def thread_reasoning_within_open_turn(
     - reasoning from turns the user has already closed is NOT replayed: it costs
       context on every later request and its value expires with the question
 
-    The open turn is everything after the last `HumanMessage` — the same
-    boundary `trim_to_human_boundary` uses.
+    The open turn is everything after the last `HumanMessage` that is not a
+    context-data note — the same boundary `trim_to_human_boundary` uses.
 
     Wired into `CheckpointHygieneMiddleware.awrap_model_call`
     (`checkpoint_hygiene.py`), before the size-budget trim so a re-homed
@@ -297,17 +298,19 @@ def thread_reasoning_within_open_turn(
 
     last_human = -1
     for index, message in enumerate(messages):
-        if message.type == "human":
+        if message.type == "human" and not is_context_data(message):
             last_human = index
 
     threaded: list[BaseMessage] = []
     for index, message in enumerate(messages):
         if not (isinstance(message, AIMessage) and isinstance(message.content, list)):
             threaded.append(message)
-        elif index > last_human:
+        elif index > last_human and not message.response_metadata.get(
+            FLAT_REASONING_METADATA_KEY
+        ):
             threaded.append(_rehome_reasoning_as_text(message))
         else:
-            # Closed turn — same treatment as today.
+            # Flat vLLM reasoning is display-only by default, even during a tool turn.
             threaded.append(
                 message.model_copy(update={"content": content_to_text(message.content)})
             )
@@ -327,12 +330,26 @@ def native_reasoning_content(content: object) -> str | list[dict[str, object]]:
     reasoning = "".join(fragments)
     if not reasoning:
         return answer
-    chunks: list[dict[str, object]] = [
-        {"type": "thinking", "thinking": [{"type": "text", "text": reasoning}]}
-    ]
+    chunks = [mistral_thinking_block(reasoning)]
     if answer:
         chunks.append({"type": "text", "text": answer})
     return chunks
+
+
+def mistral_thinking_block(text: str) -> dict[str, object]:
+    return {"type": "thinking", "thinking": [{"type": "text", "text": text}]}
+
+
+def store_flat_reasoning(message: AIMessage) -> None:
+    """Write the completed vLLM reasoning as one normal checkpoint block."""
+    if not message.response_metadata.get(FLAT_REASONING_METADATA_KEY):
+        return
+    reasoning = message.additional_kwargs.pop("reasoning", None)
+    if isinstance(reasoning, str) and reasoning:
+        content = message.content
+        if isinstance(content, str):
+            content = [{"type": "text", "text": content}] if content else []
+        message.content = [mistral_thinking_block(reasoning), *content]
 
 
 def keep_native_reasoning(messages: Sequence[BaseMessage]) -> list[BaseMessage]:

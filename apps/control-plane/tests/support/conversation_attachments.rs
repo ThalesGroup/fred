@@ -1414,7 +1414,13 @@ async fn write(d: &Documents, token: &str, path: &str, bytes: &[u8], key: Uuid) 
     let url = reqwest::Url::parse(&format!("http://fixture{path}")).unwrap();
     let filename = url.query_pairs().find(|(key, _)| key == "path").unwrap().1;
     let filename = filename.rsplit('/').next().unwrap();
-    let mut body=format!("--fixture\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{filename}\"\r\nContent-Type: application/octet-stream\r\n\r\n").into_bytes();
+    // These output fixtures upload PDF previews; the source path stays unchanged.
+    let mime = if url.query_pairs().any(|(key, _)| key == "source_content_id") {
+        "application/pdf"
+    } else {
+        "application/octet-stream"
+    };
+    let mut body=format!("--fixture\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{filename}\"\r\nContent-Type: {mime}\r\n\r\n").into_bytes();
     body.extend_from_slice(bytes);
     body.extend_from_slice(b"\r\n--fixture--\r\n");
     json_response(
@@ -4072,7 +4078,45 @@ async fn wiki_preparation_checks_access_and_format_without_persistence() {
         Uuid::new_v4(),
     )
     .await;
-    assert_eq!(delegated.0, 403, "{delegated:?}");
+    assert_eq!(delegated.0, 200, "{delegated:?}");
+    assert_eq!(delegated.1["page_type"], "procedure");
+    for input in [
+        "Body",
+        "---\ntype: null\n---\nBody",
+        "---\n\"type\": ''\nx-huge: 123456789012345678901234567890\n---\nBody",
+    ] {
+        let prepared = delegated_json(
+            &d,
+            &token,
+            "POST",
+            &format!("{path}?person=reader&run=test-run&agent={agent}&session_id={session}"),
+            json!({"content_md":input,"properties":{"page_type":"untyped"}}),
+            Uuid::new_v4(),
+        )
+        .await;
+        assert_eq!(prepared.0, 200, "{prepared:?}");
+        assert_eq!(prepared.1["page_type"], "untyped");
+        assert_eq!(prepared.1["body_md"], "Body");
+        assert!(
+            prepared.1["frontmatter_prefix"]
+                .as_str()
+                .unwrap()
+                .contains("untyped")
+        );
+    }
+    let wrong_session = delegated_json(
+        &d,
+        &token,
+        "POST",
+        &format!(
+            "{path}?person=reader&run=test-run&agent={agent}&session_id={}",
+            Uuid::new_v4()
+        ),
+        body.clone(),
+        Uuid::new_v4(),
+    )
+    .await;
+    assert_eq!(wrong_session.0, 404, "{wrong_session:?}");
     for properties in [
         Value::Null,
         json!({}),

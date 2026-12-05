@@ -258,7 +258,7 @@ def _pagination_footer(result: DocumentMarkdownResult, *, exhaustive: bool) -> s
 
 
 def document_tool_result(
-    *, tool_ref: str, text: str, source: LinkPart | None
+    *, tool_ref: str, text: str, source: LinkPart | None, document_uid: str | None
 ) -> tuple[str, ToolInvocationResult]:
     """Keep the same canonical source available to the model and the UI transport."""
     if source is not None and source.href:
@@ -274,7 +274,13 @@ def document_tool_result(
         )
     return text, ToolInvocationResult(
         tool_ref=tool_ref,
-        blocks=(ToolContentBlock(kind=ToolContentKind.TEXT, text=text),),
+        blocks=(
+            ToolContentBlock(
+                kind=ToolContentKind.TEXT,
+                text=text,
+                data={"document_uid": document_uid} if document_uid else None,
+            ),
+        ),
         ui_parts=(source,) if source is not None else (),
     )
 
@@ -328,4 +334,9 @@ async def read_document_page(
         )
 
     content = result.text + _pagination_footer(result, exhaustive=exhaustive)
-    return document_tool_result(tool_ref=tool_ref, text=content, source=result.source)
+    return document_tool_result(
+        tool_ref=tool_ref,
+        text=content,
+        source=result.source,
+        document_uid=document_uid if result.text else None,
+    )

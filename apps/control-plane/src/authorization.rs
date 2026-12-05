@@ -246,7 +246,7 @@ pub use fred_rust_sdk::security::platform::{is_platform_admin, platform_roles};
 
 /// The single writer of space roles. Every role is an addition to `member`, so
 /// granting another role also writes the membership (I8); SQL refuses a role without
-/// it at commit. Only effective changes reach the security audit stream.
+/// it at commit. Only changed rows reach the security audit stream, as uncommitted writes.
 pub async fn write_role(
     conn: &mut PgConnection,
     actor: Option<&str>,

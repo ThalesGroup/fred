@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import logging
 from collections import Counter
-from collections.abc import Container, Iterable, Mapping, Sequence
+from collections.abc import Container, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any
 from uuid import UUID, uuid5
@@ -349,6 +349,23 @@ async def verify_candidates(
         },
     )
     return kept
+
+
+async def published_chunk_ids(
+    conn: AsyncConnection, scope: SearchScope, document_id: UUID
+) -> Iterator[str]:
+    """Yield the visible generation's exact IDs without materializing another ID list."""
+    row = (
+        (await conn.execute(_DOCUMENTS, {"document_ids": [document_id]}))
+        .mappings()
+        .first()
+    )
+    if row is None or not is_visible_document(scope, row):
+        return iter(())
+    return (
+        str(uuid5(row["generation_id"], str(ordinal)))
+        for ordinal in row["vector_ordinals"]
+    )
 
 
 async def published_artifact(

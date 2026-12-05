@@ -224,7 +224,13 @@ async def test_a_weak_match_stays_citable_but_a_dataset_pointer_never_is() -> No
 
     message = await _invoke(_ctx(port), {"anchor": "x", "document_uids": ["doc-b"]})
 
+    assert [hit["uid"] for hit in json.loads(message.content)["hits"]] == [
+        "d1",
+        "d2",
+        "d3",
+    ]
     assert [hit.uid for hit in message.artifact.sources] == ["d1", "d2"]
+    assert message.artifact.blocks[1].document_context_uids == ["d1", "d2"]
 
 
 @pytest.mark.asyncio

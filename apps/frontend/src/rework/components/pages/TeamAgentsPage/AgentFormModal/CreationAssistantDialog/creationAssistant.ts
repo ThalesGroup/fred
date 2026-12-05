@@ -33,7 +33,21 @@ type BuildRequestInput = {
   translate: (key: string) => string;
 };
 
+/** The UI language as the creation assistant expects it ("fr-FR" → "fr"). */
+export const assistantLanguage = (language: string) => language.split("-")[0] || "en";
+
 /** Names and descriptions are i18n keys: only the client can send them in the user's language. */
+export function capabilityCandidates(
+  capabilities: AgentTemplateSummary["available_capabilities"],
+  translate: (key: string) => string,
+) {
+  return capabilities.map((capability) => ({
+    id: capability.id,
+    name: translate(capability.name),
+    description: capability.description ? translate(capability.description) : "",
+  }));
+}
+
 export function buildAgentDraftRequest({
   description,
   language,
@@ -44,14 +58,10 @@ export function buildAgentDraftRequest({
 }: BuildRequestInput): AgentDraftRequest {
   return {
     description: description.trim(),
-    language: language.split("-")[0] || "en",
+    language: assistantLanguage(language),
     agent_name: agentName.trim() || null,
     agent_role: agentRole.trim() || null,
-    capabilities: capabilities.map((capability) => ({
-      id: capability.id,
-      name: translate(capability.name),
-      description: capability.description ? translate(capability.description) : "",
-    })),
+    capabilities: capabilityCandidates(capabilities, translate),
   };
 }
 

@@ -45,6 +45,11 @@ from fred_runtime.app.conversation_trace import (
     capture_model_http,
 )
 from fred_runtime.common.outbound_credentials import delegation_enabled
+from fred_runtime.runtime_support.content_policy import (
+    check_model_message,
+    normalize_model_error,
+    notice_from_exception,
+)
 from fred_runtime.runtime_support.llm_diagnostics import (
     MODEL_ID_METADATA,
     MODEL_ROUTE_METADATA,
@@ -79,14 +84,20 @@ logger = logging.getLogger(__name__)
 
 
 class _ModelInputCallback(LlmProgressCallback):
-    """Capture post-middleware model input on this invocation's existing span."""
+    """Measure the post-middleware model input; record it on the span when traced."""
 
     def __init__(
-        self, observation: LlmObservation, span: SpanPort, *, captures_content: bool
+        self,
+        observation: LlmObservation,
+        span: SpanPort | None,
+        *,
+        captures_content: bool,
     ) -> None:
         super().__init__(observation)
         self._span = span
         self._captures_content = captures_content
+        # Sizes of the final model input, added to the completion log.
+        self.input_sizes: dict[str, int] = {}
 
     def on_chat_model_start(
         self,
@@ -118,6 +129,9 @@ class _ModelInputCallback(LlmProgressCallback):
                 sizes |= system_prompt_block_sizes(
                     "\n\n".join(m.text for m in final_messages if m.type == "system")
                 )
+                self.input_sizes = sizes
+                if self._span is None:
+                    return
                 for key, value in sizes.items():
                     self._span.set_attribute(key, value)
                 if self._captures_content:
@@ -174,6 +188,7 @@ class TracingKpiMiddleware(AgentMiddleware):
         response_model_name: str | None = None
         handler_ended: float | None = None
         dims: Dims = {"model_name": model_name, "llm_role": self._role}
+        callback: _ModelInputCallback | None = None
         active = change_active(model_name, self._role, 1)
         try:
             with suppress(Exception):
@@ -181,7 +196,7 @@ class TracingKpiMiddleware(AgentMiddleware):
                     request.messages,
                     system_prompt=request.system_prompt,
                     tools=request.tools,
-                ) | system_prompt_block_sizes(request.system_prompt or "")
+                )
                 logger.info(
                     "event=llm_call_started llm_call_id=%s model=%s role=%s settings=%s sizes=%s",
                     observation.call_id,
@@ -225,14 +240,8 @@ class TracingKpiMiddleware(AgentMiddleware):
                     for key, value in sizes.items():
                         span.set_attribute(key, value)
                     captures_content = self._tracer.captures_content
-            callback = (
-                _ModelInputCallback(
-                    observation,
-                    span,
-                    captures_content=captures_content,
-                )
-                if span is not None
-                else LlmProgressCallback(observation)
+            callback = _ModelInputCallback(
+                observation, span, captures_content=captures_content
             )
 
             async def invoke_model() -> ModelResponse:
@@ -250,9 +259,24 @@ class TracingKpiMiddleware(AgentMiddleware):
                     callbacks.append(snapshot)
                 config = merge_configs(ensure_config(), {"callbacks": callbacks})
                 with set_config_context(config) as context:
-                    response = await asyncio.create_task(
-                        invoke_model(), context=context
-                    )
+                    with normalize_model_error(
+                        request.model,
+                        request.messages,
+                        has_system_message=request.system_message is not None,
+                        has_other_inputs=bool(request.tools),
+                    ):
+                        response = await asyncio.create_task(
+                            invoke_model(), context=context
+                        )
+            message = final_assistant_message(response.result)
+            if message is not None:
+                check_model_message(
+                    request.model,
+                    message,
+                    request.messages,
+                    has_system_message=request.system_message is not None,
+                    has_other_inputs=bool(request.tools),
+                )
             with suppress(Exception):
                 if span is not None:
                     response_model_name = (
@@ -263,7 +287,6 @@ class TracingKpiMiddleware(AgentMiddleware):
                         span, response, model_name=response_model_name
                     )
                 self._log_model_response(response)
-                message = final_assistant_message(response.result)
                 if message is not None:
                     _, usage, reason = runtime_metadata_from_message(message)
                     response_fields["usage_available"] = usage is not None
@@ -279,6 +302,10 @@ class TracingKpiMiddleware(AgentMiddleware):
                 "cancelled" if isinstance(exc, asyncio.CancelledError) else "error"
             )
             error_fields = classify_error(exc)
+            notice = notice_from_exception(exc)
+            if notice is not None:
+                error_fields["content_policy_code"] = notice.code
+                error_fields["content_policy_kind"] = notice.kind
             if error_fields["error_code"] == "stream_idle_timeout":
                 observation.streaming = True
             if outcome == "error":
@@ -305,6 +332,7 @@ class TracingKpiMiddleware(AgentMiddleware):
             active = change_active(model_name, self._role, -1)
             fields = {
                 **observation.fields(at=handler_ended),
+                **(callback.input_sizes if callback is not None else {}),
                 **response_fields,
                 "status": outcome,
                 **error_fields,

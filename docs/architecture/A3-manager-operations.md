@@ -52,12 +52,13 @@ refused the write upstream.
   references as `upstream_request_id` and `upstream_correlation_id` under the CP
   request context. Response references remain CP-owned; this links diagnostics,
   not distributed traces, and emits nothing when no upstream reference is valid.
-- Acknowledged role writes emit one `authz.relation.granted` or `authz.relation.revoked`
+- SQL role writes emit `authz.relation.grant_written` or `authz.relation.revoke_written`
   on `fred.security.audit`, with `actor_uid` when known, `subject`, `relation`,
-  `resource` and `outcome: succeeded`; no other event carries those names. Revoking a
-  role that is not held emits nothing. This stream is always JSON and includes INFO
+  `resource` and `outcome: uncommitted`; no other event carries those names. Revoking a
+  space role that is not held emits nothing. This stream is always JSON and includes INFO
   even when the application threshold is WARNING or ERROR. Events precede SQL commit:
-  role changes remain auditable alongside their SQL transaction (I16).
+  a later rollback leaves these tentative writes in the journal. They do not prove
+  that a role was effectively granted or revoked (I16).
 - A changed personal acceptance emits `terms.accepted` on `fred.security.audit`
   with `actor_uid`, `version` and `outcome: succeeded`, after SQL persistence.
   Repeating an existing acceptance emits no new event.

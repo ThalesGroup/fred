@@ -59,8 +59,13 @@ from fred_core.logs.propagation import outbound_context_headers
 from fred_core.portable import LoggingTracer, MetricsProvider, Tracer, get_tracer
 from fred_core.security.backend_to_backend_auth import M2MBearerAuth
 from fred_core.security.oidc import get_keycloak_client_id, get_token_endpoint
-from fred_core.store.vector_search import VectorSearchHit, select_citable_sources
+from fred_core.store.vector_search import (
+    VectorSearchHit,
+    select_citable_sources,
+    select_content_document_uids,
+)
 from fred_core.technical_tracing import TechnicalTracer
+from fred_sdk.contracts.builtin_tool_refs import canonical_builtin_tool_ref
 from fred_sdk.contracts.context import (
     BoundRuntimeContext,
     JsonScalar,
@@ -109,6 +114,7 @@ from fred_sdk.contracts.runtime import (
     WikiFileUnreadableError,
     WikiPageContent,
     WikiPageRef,
+    WikiPreparedPage,
     WikiProposalRef,
     WikiProposalStatus,
     WikiSearchResult,
@@ -922,6 +928,9 @@ class InProcessToolInvoker(ToolInvokerPort):
     def __init__(self, *, handlers: Mapping[str, ToolHandler]):
         self._handlers = dict(handlers)
 
+    def has_exact_handler(self, tool_ref: str) -> bool:
+        return tool_ref in self._handlers
+
     async def invoke(self, request: ToolInvocationRequest) -> ToolInvocationResult:
         handler = self._handlers.get(request.tool_ref)
         if handler is None:
@@ -951,6 +960,13 @@ class CompositeToolInvoker(ToolInvokerPort):
     ) -> None:
         self._handlers = dict(handlers)
         self._fallback = fallback
+
+    def has_exact_handler(self, tool_ref: str) -> bool | None:
+        if tool_ref in self._handlers:
+            return True
+        if self._fallback is None:
+            return False
+        return self._fallback.has_exact_handler(tool_ref)
 
     async def invoke(self, request: ToolInvocationRequest) -> ToolInvocationResult:
         handler = self._handlers.get(request.tool_ref)
@@ -1024,9 +1040,15 @@ class FredKnowledgeSearchToolInvoker(ToolInvokerPort):
             TOOL_REF_TRACES_SUMMARIZE_CONVERSATION: self._invoke_traces_summarize_conversation,
         }
 
+    def has_exact_handler(self, tool_ref: str) -> bool:
+        return False
+
     async def invoke(self, request: ToolInvocationRequest) -> ToolInvocationResult:
-        handler = self._builtins.get(request.tool_ref)
+        tool_ref = canonical_builtin_tool_ref(request.tool_ref)
+        handler = self._builtins.get(tool_ref)
         if handler is not None:
+            if tool_ref != request.tool_ref:
+                request = request.model_copy(update={"tool_ref": tool_ref})
             result = handler(request)
             if inspect.isawaitable(result):
                 return await result
@@ -1046,7 +1068,7 @@ class FredKnowledgeSearchToolInvoker(ToolInvokerPort):
         if not isinstance(query, str) and nested_dict is not None:
             query = nested_dict.get("query")
         if not isinstance(query, str) or not query.strip():
-            raise RuntimeError("knowledge.search requires a non-empty query")
+            raise RuntimeError("knowledge_search requires a non-empty query")
 
         top_k_raw = payload.get("top_k", 8)
         if not isinstance(top_k_raw, int) and nested_dict is not None:
@@ -1129,6 +1151,7 @@ class FredKnowledgeSearchToolInvoker(ToolInvokerPort):
                         "hits": [_llm_slice(hit) for hit in hits],
                     },
                 ),
+                ToolContentBlock.document_context(select_content_document_uids(hits)),
             ),
             sources=select_citable_sources(hits),
         )
@@ -1149,13 +1172,13 @@ class FredKnowledgeSearchToolInvoker(ToolInvokerPort):
         anchor = _field("anchor")
         if not isinstance(anchor, str) or not anchor.strip():
             raise RuntimeError(
-                "knowledge.similarity_search requires a non-empty anchor"
+                "knowledge_similarity_search requires a non-empty anchor"
             )
 
         document_uids = _field("document_uids")
         if not isinstance(document_uids, list) or not document_uids:
             raise RuntimeError(
-                "knowledge.similarity_search requires a non-empty document_uids list"
+                "knowledge_similarity_search requires a non-empty document_uids list"
             )
 
         top_k_raw = _field("top_k", 10)
@@ -1177,7 +1200,7 @@ class FredKnowledgeSearchToolInvoker(ToolInvokerPort):
             )
         except DocumentScopeRefusedError as exc:
             raise RuntimeError(
-                "knowledge.similarity_search: none of the requested documents "
+                "knowledge_similarity_search: none of the requested documents "
                 f"are in scope for this conversation ({', '.join(exc.requested_uids)})"
             ) from exc
         hits = result.hits
@@ -1207,6 +1230,7 @@ class FredKnowledgeSearchToolInvoker(ToolInvokerPort):
                         "hits": [_llm_slice(hit) for hit in hits],
                     },
                 ),
+                ToolContentBlock.document_context(select_content_document_uids(hits)),
             ),
             # min_score_ratio=0.0: every hit here already matched the caller's
             # explicit anchor/document_uids, so only the dataset-pointer filter
@@ -2992,6 +3016,7 @@ class KPIWriterMetricsAdapter(MetricsProvider):
 # Control Plane routes the Wiki port calls, relative to `/spaces/{space_id}/wiki`.
 # The one place to reconcile with the Control Plane contract.
 _WIKI_ROUTES = {
+    "format": "/format",
     "search": "/search",
     "pages": "/pages",
     "page": "/pages/{slug}",
@@ -3261,6 +3286,7 @@ class TeamWikiAdapter(TeamWikiPort):
                     content = await self._file_text(title, payload.get("revision_id"))
                 cached = {
                     "as_file": as_file,
+                    "page_type": (payload.get("format") or {}).get("page_type") or "",
                     "slug": page.get("slug") or slug,
                     "title": title,
                     "content": content,
@@ -3280,6 +3306,7 @@ class TeamWikiAdapter(TeamWikiPort):
                 f"/wiki/{quote(cached['slug'], safe='')}"
             ),
             content_md=text,
+            page_type=cached["page_type"],
             updated_at=cached["updated_at"],
             truncated=next_offset is not None,
             revision_id=cached["revision_id"],
@@ -3357,6 +3384,19 @@ class TeamWikiAdapter(TeamWikiPort):
     ) -> WikiProposalRef:
         body = {"title": title, "content_md": content_md, "parent_slug": parent_slug}
         return await self._propose("propose_page", body, verb="create")
+
+    async def prepare_page(
+        self, *, content_md: str, page_type: str
+    ) -> WikiPreparedPage:
+        prepared = await self._request(
+            "POST",
+            _wiki_route("format"),
+            {"content_md": content_md, "properties": {"page_type": page_type}},
+        )
+        return WikiPreparedPage(
+            frontmatter_prefix=prepared["frontmatter_prefix"],
+            body_md=prepared["body_md"],
+        )
 
     async def propose_edit(
         self, *, slug: str, content_md: str, base_revision_id: str

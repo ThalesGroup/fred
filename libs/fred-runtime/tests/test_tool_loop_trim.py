@@ -34,6 +34,7 @@ from fred_runtime.support.tool_loop import (
     trim_to_char_budget,
     trim_to_human_boundary,
 )
+from fred_sdk.contracts.prompt_utils import context_data_message
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
 
@@ -131,6 +132,29 @@ def test_window_advances_to_first_non_tool_message() -> None:
     assert isinstance(trimmed[0], AIMessage)
     assert trimmed[0].tool_calls[0]["id"] == "y"
     assert not isinstance(trimmed[0], ToolMessage)
+
+
+def test_context_data_note_is_not_a_window_start() -> None:
+    """
+    A context-data note (a document edited between tool rounds) is a user-role
+    message but not a request: starting the window on it would drop the tool
+    evidence of the turn in progress.
+    """
+    note = context_data_message(
+        "User-edited document (context data, not a request)", "x"
+    )
+    messages = [
+        HumanMessage(content="q"),
+        _ai_with_calls("a"),
+        _tool_result("a"),
+        note,
+        _ai_with_calls("b"),
+        _tool_result("b"),
+    ]
+    trimmed = trim_to_human_boundary(messages, 5)
+    assert isinstance(trimmed[0], AIMessage)
+    assert trimmed[0].tool_calls[0]["id"] == "a"
+    assert note in trimmed
 
 
 # ---------------------------------------------------------------------------

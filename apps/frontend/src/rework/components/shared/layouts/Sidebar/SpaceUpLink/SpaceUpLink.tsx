@@ -1,3 +1,4 @@
+import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
 // Copyright Thales 2026
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
@@ -27,7 +28,13 @@ export default function SpaceUpLink({ name, kind, onClick }: SpaceUpLinkProps) {
   const { t } = useTranslation();
   return (
     <span className={styles.container}>
-      <button type="button" className={styles.link} onClick={onClick} aria-label={t("rework.backTo", { name })}>
+      <button
+        data-tour={TOUR_ANCHORS.navHome}
+        type="button"
+        className={styles.link}
+        onClick={onClick}
+        aria-label={t("rework.backTo", { name })}
+      >
         <span className={styles.chevron}>
           <Icon category="outlined" type="chevron_left" />
         </span>

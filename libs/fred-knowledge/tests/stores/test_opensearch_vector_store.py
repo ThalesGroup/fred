@@ -1190,3 +1190,47 @@ def test_a_refused_password_reaches_the_caller_classified_after_the_client_retri
         ToolFailureCode.misconfigured,
         "OPENSEARCH_PASSWORD",
     )
+
+
+def test_document_chunk_read_filters_exact_ids_and_orders_before_limit(monkeypatch):
+    client = FakeOpenSearchClient(index_name="fred-vectors", index_body=ovs.build_vector_index_mapping(4))
+    store = _make_store_for_existing_index(monkeypatch, client)
+    client.search_responses = [{"hits": {"hits": [{"_id": "current", "_source": {"text": "text", "metadata": {"document_uid": "doc"}}}]}}]
+    assert store.get_chunks_for_document("doc", chunk_ids=["current"], limit=40) == [{"chunk_uid": "current", "text": "text", "metadata": {"document_uid": "doc"}}]
+    body = client.search_calls[-1]
+    assert body["size"] == 40
+    assert body["query"]["bool"]["filter"] == [{"term": {"metadata.document_uid": {"value": "doc"}}}, {"ids": {"values": ["current"]}}]
+    assert body["sort"] == [{"metadata.chunk_index": {"order": "asc", "missing": "_last", "unmapped_type": "long"}}, {"metadata.chunk_uid": "asc"}]
+
+
+@pytest.mark.parametrize("failure", [{"timed_out": True}, {"_shards": {"failed": 1}}])
+def test_document_chunk_read_refuses_partial_search(monkeypatch, failure):
+    client = FakeOpenSearchClient(index_name="fred-vectors", index_body=ovs.build_vector_index_mapping(4))
+    store = _make_store_for_existing_index(monkeypatch, client)
+    client.search_responses = [failure]
+    with pytest.raises(RuntimeError, match="fetch chunks"):
+        store.get_chunks_for_document("doc", chunk_ids=["current"], limit=40)
+
+
+def test_document_chunk_batch_uses_realtime_mget_and_keeps_document_isolation(monkeypatch):
+    from unittest.mock import MagicMock
+
+    client = FakeOpenSearchClient(index_name="fred-vectors", index_body=ovs.build_vector_index_mapping(4))
+    store = _make_store_for_existing_index(monkeypatch, client)
+    client.mget = MagicMock(
+        return_value={
+            "docs": [
+                {"_id": "current", "found": True, "_source": {"text": "text", "metadata": {"document_uid": "doc"}}},
+                {"_id": "foreign", "found": True, "_source": {"text": "other", "metadata": {"document_uid": "other"}}},
+                {"_id": "missing", "found": False, "_source": {"text": "unconfirmed", "metadata": {"document_uid": "doc"}}},
+            ]
+        }
+    )
+    assert store.get_chunks_for_document("doc", chunk_ids=["current", "foreign", "missing"]) == [{"chunk_uid": "current", "text": "text", "metadata": {"document_uid": "doc"}}]
+    client.mget.assert_called_once_with(index="fred-vectors", body={"ids": ["current", "foreign", "missing"]}, params={"_source_includes": "text,metadata"})
+    assert client.search_calls == []
+    assert store.get_chunks_for_document("doc", chunk_ids=[]) == []
+    assert client.mget.call_count == 1
+    client.mget.return_value = {"docs": [{"_id": "current", "error": "unavailable"}]}
+    with pytest.raises(RuntimeError, match="fetch chunks"):
+        store.get_chunks_for_document("doc", chunk_ids=["current"])

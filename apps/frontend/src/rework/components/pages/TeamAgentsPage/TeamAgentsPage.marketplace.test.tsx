@@ -469,7 +469,7 @@ describe("Weaver agent management and unavailable adjacent actions", () => {
     await menu("rework.agentCard.edit");
     await click("rework.teams.formAgent.sections.prompts");
     expect((document.querySelector('[aria-label="Prompt"]') as HTMLTextAreaElement).value).toBe("SAVED PROMPT");
-    expect(button("rework.teams.formAgent.promptField.pickFromLibrary").disabled).toBe(false);
+    expect(button("rework.teams.formAgent.promptField.pickFromLibrary")).toBeUndefined();
     await input("Prompt", "Edited prompt");
     await click("rework.save");
     expect(writes()[writes().length - 1]?.body).toEqual({
@@ -480,7 +480,6 @@ describe("Weaver agent management and unavailable adjacent actions", () => {
     rows = [];
     await mount();
     await click("rework.teams.agents.firstCreate");
-    await click("Custom");
     expect(document.querySelector('[aria-label="rework.weaverAgents.logicalName"]')).toBeNull();
     await input("rework.teams.formAgent.fields.name.label", "Équipe 東京");
     expect(button("rework.teams.formAgent.creationAssistant.open").disabled).toBe(true);
@@ -529,7 +528,6 @@ describe("Weaver agent management and unavailable adjacent actions", () => {
     await mount();
     if (mode === "create") {
       await click("rework.teams.agents.firstCreate");
-      await click("Custom");
       await click("rework.teams.formAgent.sections.commitments");
       await input("rework.teams.formAgent.fields.usageStatement.label", "My use");
       await click("rework.teams.formAgent.sections.general");

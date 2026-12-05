@@ -76,6 +76,7 @@ from fred_runtime.react.middleware.tool_observability import (
     ToolObservabilityMiddleware,
 )
 from fred_runtime.react.middleware.tracing_kpi import TracingKpiMiddleware
+from fred_runtime.react.middleware.user_identity import UserIdentityMiddleware
 from fred_runtime.react.react_model_adapter import extract_model_name_from_object
 from fred_runtime.react.react_prompting import (
     compose_system_prompt as _compose_system_prompt,
@@ -692,6 +693,7 @@ def _build_deepagent_runtime_middleware(
         RateLimitRetryMiddleware(kpi=kpi, binding=binding),
         ToolCallTextRecoveryMiddleware(kpi=kpi),
         CurrentDateMiddleware(),
+        UserIdentityMiddleware(binding),
         TracingKpiMiddleware(
             tracer=tracer,
             kpi=kpi,

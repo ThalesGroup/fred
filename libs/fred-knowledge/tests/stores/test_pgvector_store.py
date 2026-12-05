@@ -17,6 +17,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 from types import SimpleNamespace
 from typing import Any, cast
+from uuid import NAMESPACE_URL, uuid5
 
 import pytest
 from langchain_core.documents import Document
@@ -231,3 +232,41 @@ def test_managed_pgvector_journals_after_embedding_until_commit(failure):
             assert events == ["embed", "begin", "sql", "ack"]
     finally:
         vector_write_observer.reset(token)
+
+
+def test_document_chunk_read_filters_exact_ids_before_order_and_limit():
+    from unittest.mock import MagicMock
+
+    store, _ = _make_store([])
+    store._engine = MagicMock()
+    conn = store._engine.connect.return_value.__enter__.return_value
+    conn.execute.return_value.fetchall.return_value = [("current", "text", {"document_uid": "doc"})]
+    result = store.get_chunks_for_document("doc", chunk_ids=["current", "other-current"], limit=40)
+    statement, params = conn.execute.call_args.args
+    sql = str(statement)
+    assert "c.name = :collection" in sql and "document_uid' = :doc_uid" in sql
+    assert sql.index("e.id IN") < sql.index("ORDER BY") < sql.index("LIMIT :limit")
+    assert "NULLS LAST" in sql and "e.cmetadata->>'chunk_uid' LIMIT" in sql
+    assert params == {
+        "collection": "test-collection",
+        "doc_uid": "doc",
+        "chunk_ids": [str(uuid5(NAMESPACE_URL, f"test-collection:{identifier}")) for identifier in ["current", "other-current"]],
+        "limit": 40,
+    }
+    assert result == [{"chunk_uid": "current", "text": "text", "metadata": {"document_uid": "doc"}}]
+    conn.execute.reset_mock()
+    assert store.get_chunks_for_document("doc", chunk_ids=[]) == []
+    conn.execute.assert_not_called()
+
+
+def test_document_chunk_batch_has_no_implicit_truncation():
+    from unittest.mock import MagicMock
+
+    store, _ = _make_store([])
+    store._engine = MagicMock()
+    conn = store._engine.connect.return_value.__enter__.return_value
+    conn.execute.return_value.fetchall.return_value = [(str(i), "text", {"document_uid": "doc"}) for i in range(500)]
+    assert len(store.get_chunks_for_document("doc", chunk_ids=[str(i) for i in range(500)])) == 500
+    statement, params = conn.execute.call_args.args
+    assert "e.id IN" in str(statement) and "LIMIT" not in str(statement)
+    assert len(params["chunk_ids"]) == 500

@@ -1,7 +1,7 @@
 # Native web research
 
 Installing this package registers `web_research` through `fred.capabilities`.
-This package holds only the two tools and their citations; like every other
+This package owns the two tools, their citations and platform settings routes; like every other
 capability it calls the typed SDK port (`ctx.services.web_research`). The engine
 and search providers are runtime services in `fred_runtime/app/web_research_*.py`.
 Deployment configuration and user identity stay outside model arguments.
@@ -13,3 +13,10 @@ traffic; its operator enforces the final DNS/destination policy.
 
 See the package configuration and capability implementation in
 [`fred_capability_web_research`](fred_capability_web_research/).
+
+A platform administrator can edit policy overrides in Admin > Features for the
+selected pod. The capability's `/platform/settings` routes use Control Plane
+`manage_platform` authorization; the runtime stores overrides in its own SQL
+database. Empty fields inherit deployment defaults, and removing all overrides
+restores that policy. Proxy settings and provider credentials remain deployment
+configuration. Quotas can use calendar days or months and report their reset time.

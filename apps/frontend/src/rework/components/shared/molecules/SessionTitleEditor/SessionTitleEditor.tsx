@@ -12,11 +12,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { KeyboardEvent, useState } from "react";
+import { type KeyboardEvent, useCallback, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import IconButton from "@shared/atoms/IconButton/IconButton";
-import TextInput from "@shared/atoms/TextInput/TextInput";
-import { Dialog } from "@shared/molecules/Dialog/Dialog";
+import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
+import styles from "./SessionTitleEditor.module.css";
 
 interface SessionTitleEditorProps {
   title: string;
@@ -24,59 +23,80 @@ interface SessionTitleEditorProps {
   maxLength?: number;
 }
 
+type TitleFocusReturn = "save" | "cancel" | null;
+
 export function SessionTitleEditor({ title, onCommit, maxLength = 120 }: SessionTitleEditorProps) {
   const { t } = useTranslation();
-  const placeholder = t("chatbot.sessionTitleEditor.untitled");
-  const [open, setOpen] = useState(false);
-  const [draft, setDraft] = useState("");
+  const untitled = t("chatbot.sessionTitleEditor.untitled");
+  const singleLineTitle = title.replace(/[\r\n]+/g, " ").trim();
+  const displayTitle = singleLineTitle || untitled;
+  const [edit, setEdit] = useState<{ draft?: string } | null>(null);
+  const draft = edit?.draft ?? singleLineTitle;
+  const returnFocus = useRef<TitleFocusReturn>(null);
 
-  const openDialog = () => {
-    setDraft(title);
-    setOpen(true);
-  };
+  const focusTitle = useCallback((button: HTMLButtonElement | null) => {
+    if (!button || !returnFocus.current) return;
+    if (returnFocus.current === "save") button.dataset.titleSaved = "";
+    returnFocus.current = null;
+    button.focus({ preventScroll: true });
+  }, []);
 
-  const commit = () => {
+  const focusEditor = useCallback((input: HTMLInputElement | null) => {
+    if (!input) return;
+    input.focus({ preventScroll: true });
+    input.setSelectionRange(0, 0);
+    input.scrollLeft = 0;
+  }, []);
+
+  const finishEdit = (restoreFocus: TitleFocusReturn = null) => {
+    returnFocus.current = restoreFocus;
+    setEdit(null);
     const trimmed = draft.trim();
-    setOpen(false);
-    // Confirming the existing text is also a manual choice: fence late generation.
-    if (trimmed) onCommit(trimmed);
+    if (restoreFocus !== "cancel" && trimmed) onCommit(trimmed);
   };
 
-  const handleKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === "Enter" && draft.trim()) {
-      e.preventDefault();
-      commit();
-    }
+  const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.nativeEvent.isComposing || (event.key !== "Enter" && event.key !== "Escape")) return;
+    event.preventDefault();
+    finishEdit(event.key === "Enter" ? "save" : "cancel");
   };
 
-  return (
-    <>
-      <IconButton
-        variant="icon"
-        size="medium"
-        icon={{ category: "outlined", type: "edit" }}
-        aria-label={t("chatbot.sessionTitleEditor.editAria", { title: title || placeholder })}
-        aria-expanded={open}
-        onClick={openDialog}
+  return edit !== null ? (
+    <span className={styles.editor}>
+      <span className={`${styles.control} ${styles.measure}`} aria-hidden="true">
+        {draft || untitled}
+      </span>
+      <input
+        ref={focusEditor}
+        type="text"
+        className={`${styles.control} ${styles.field}`}
+        data-tour={TOUR_ANCHORS.chatTitleEditor}
+        aria-label={t("chatbot.sessionTitleEditor.inputAria")}
+        value={draft}
+        placeholder={untitled}
+        maxLength={maxLength}
+        size={1}
+        enterKeyHint="done"
+        onChange={(event) => setEdit({ draft: event.currentTarget.value })}
+        onKeyDown={handleKeyDown}
+        onBlur={() => {
+          if (!returnFocus.current) finishEdit();
+        }}
       />
-
-      <Dialog
-        open={open}
-        title={t("chatbot.sessionTitleEditor.popupLabel")}
-        confirmLabel={t("chatbot.sessionTitleEditor.save")}
-        confirmDisabled={!draft.trim()}
-        onConfirm={commit}
-        onCancel={() => setOpen(false)}
-      >
-        <TextInput
-          value={draft}
-          maxLength={maxLength}
-          autoFocus
-          onChange={(e) => setDraft(e.target.value)}
-          onKeyDown={handleKeyDown}
-          aria-label={t("chatbot.sessionTitleEditor.inputAria")}
-        />
-      </Dialog>
-    </>
+    </span>
+  ) : (
+    <button
+      ref={focusTitle}
+      type="button"
+      className={`${styles.control} ${styles.trigger}`}
+      data-tour={TOUR_ANCHORS.chatTitle}
+      aria-label={t("chatbot.sessionTitleEditor.editAria", { title: displayTitle })}
+      onClick={() => setEdit({})}
+      onBlur={(event) => {
+        delete event.currentTarget.dataset.titleSaved;
+      }}
+    >
+      {displayTitle}
+    </button>
   );
 }

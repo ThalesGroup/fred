@@ -213,6 +213,11 @@ function SameOriginImage({ node: _node, ...props }: React.ImgHTMLAttributes<HTML
   );
 }
 
+// Mermaid fetches the images a diagram names (image shapes, HTML labels) while it
+// renders, before any sanitization: with external images as links, a diagram that
+// names an external address is shown as source instead of being rendered.
+const EXTERNAL_ADDRESS = /(?:\b[a-z][a-z0-9+.-]*:)?\/\/[^\s/]/i;
+
 export const MarkdownRenderer = forwardRef<HTMLDivElement, MarkdownRendererProps>(function MarkdownRenderer(
   {
     text,
@@ -272,7 +277,7 @@ export const MarkdownRenderer = forwardRef<HTMLDivElement, MarkdownRendererProps
         if (!diagramsAsCode && (lang === "mindmap" || lang === "mindmap-json")) {
           return <MindMapBlock code={code} language={lang} />;
         }
-        if (!diagramsAsCode && lang === "mermaid") {
+        if (!diagramsAsCode && lang === "mermaid" && !(externalImagesAsLinks && EXTERNAL_ADDRESS.test(code))) {
           return <MermaidBlock code={code} />;
         }
         return <CodeBlock code={code} language={lang} />;

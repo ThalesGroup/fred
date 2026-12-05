@@ -199,7 +199,7 @@ class DocumentSummarizeCapability(
 
     manifest = CapabilityManifest(
         id="document_summarize",
-        version="0.1.2",
+        version="0.1.3",
         name="capability.document_summarize.name",
         description="capability.document_summarize.description",
         icon="summarize",
@@ -361,7 +361,10 @@ class DocumentSummarizeCapability(
             # a Graph agent's plain-dict invocation keeps only the artifact
             # half of a `content_and_artifact` return.
             return document_tool_result(
-                tool_ref="summarize_document", text=result.summary, source=result.source
+                tool_ref="summarize_document",
+                text=result.summary,
+                source=result.source,
+                document_uid=document_uid if result.summary else None,
             )
 
         return [summarize_document]

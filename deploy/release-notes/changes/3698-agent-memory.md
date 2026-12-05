@@ -24,8 +24,8 @@ the selected agent; it does not search for them or copy them into agent tuning.
 ## Upgrade
 
 Only fresh initialization is supported. The immutable migration chain includes
-0061 and 0062; the latter removes the unused agent_memory_note table. Migration
-0063 adds agent ownership to Wiki pages, without another content store. No note
+0062 and 0063; the latter removes the unused agent_memory_note table. Migration
+0064 adds agent ownership to Wiki pages, without another content store. No note
 import or upgrade from an earlier Weaver installation is supported.
 
 ## Validation

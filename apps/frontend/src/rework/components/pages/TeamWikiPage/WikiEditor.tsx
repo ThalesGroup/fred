@@ -41,6 +41,7 @@ import type {
   WikiPropertiesPatch,
 } from "../../../../slices/controlPlane/controlPlaneOpenApi";
 import styles from "./WikiEditor.module.css";
+import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
 
 // DiffSourceWrapper hides, but still mounts, Lexical. Its empty initial state
 // exports an empty document even in source mode. This native inner wrapper keeps
@@ -181,7 +182,7 @@ export function WikiEditor({
   const titleMissing = placement !== undefined && !titleDraft.trim();
 
   return (
-    <section className={styles.editor}>
+    <section className={styles.editor} data-tour={TOUR_ANCHORS.wikiEditor}>
       <header className={styles.header}>
         {/* Follows the title field as it is typed, so the bar always names the page being saved. */}
         <h1 className={styles.title}>{placement ? titleDraft.trim() || title : title}</h1>

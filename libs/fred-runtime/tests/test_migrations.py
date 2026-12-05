@@ -40,6 +40,7 @@ def test_runtime_migration_tree_is_packaged_with_one_merged_head() -> None:
         "__init__.py",
         "b34a0d59ef71_add_session_trace_incidents.py",
         "f2b3c4d5e6a7_trace_ownership.py",
+        "g3c4d5e6f7a8_web_policy_settings.py",
         "e1f2a3b4c5d6_session_active_turn.py",  # pragma: allowlist secret
         "a1e2f3c4d5b6_create_session_history.py",  # pragma: allowlist secret
         "b2f3a4e5c6d7_add_exchange_id.py",  # pragma: allowlist secret
@@ -58,6 +59,7 @@ def test_runtime_migration_tree_is_packaged_with_one_merged_head() -> None:
     revisions = list(ScriptDirectory.from_config(config).walk_revisions(base="base"))
 
     assert {(revision.revision, revision.down_revision) for revision in revisions} == {
+        ("g3c4d5e6f7a8", "f2b3c4d5e6a7"),  # pragma: allowlist secret
         ("f2b3c4d5e6a7", ("b34a0d59ef71", "e1f2a3b4c5d6")),  # pragma: allowlist secret
         ("b34a0d59ef71", "a7b8c9d0e1f2"),  # pragma: allowlist secret
         ("e1f2a3b4c5d6", "d0e1f2a3b4c5"),  # pragma: allowlist secret
@@ -132,7 +134,7 @@ def test_upgrade_sqlite_database_applies_packaged_migrations(tmp_path: Path) -> 
         "message_id",
         "delivery_state",
     }
-    assert revision == ("f2b3c4d5e6a7",)  # pragma: allowlist secret
+    assert revision == ("g3c4d5e6f7a8",)  # pragma: allowlist secret
 
 
 def test_downgrade_selects_only_one_tree(monkeypatch: pytest.MonkeyPatch) -> None:

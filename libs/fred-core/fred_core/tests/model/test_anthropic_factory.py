@@ -35,6 +35,8 @@ def _make_fake_anthropic_module() -> tuple[ModuleType, list[dict[str, Any]]]:
     calls: list[dict[str, Any]] = []
 
     class _FakeChatAnthropic:
+        metadata: dict[str, Any] | None = None
+
         def __init__(self, **kwargs: Any) -> None:
             calls.append(kwargs)
 

@@ -25,6 +25,8 @@ from collections.abc import Iterator
 from typing import Any, cast
 
 import pytest
+from conftest import to_bytes
+from docx import Document
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from fred_capability_word_template import documents as documents_module
@@ -144,6 +146,7 @@ def test_content_of_the_selected_base(http):
     view = response.json()
     assert view["seq"] == 0
     assert view["base"] == {"kind": "template", "ref": FORM_KEY}
+    assert view["download_filename"] == "document.docx"
     assert [p["id"] for p in view["parts"]] == ["1", "hf"]
     assert _cell(view, 0, 0, 1) == {
         "address": "T1.R1.C2",
@@ -159,6 +162,36 @@ def test_content_of_the_selected_base(http):
         "from": "T1",
         "count": 1,
     }
+
+
+def test_download_filename_follows_the_title_through_edit_and_undo(
+    http, fake, monkeypatch
+):
+    document = Document()
+    document.styles["Title"].style_id = "Titre"
+    document.add_heading("Section one", level=1)
+    cover = document.add_table(rows=1, cols=1).cell(0, 0).paragraphs[0]
+    cover.style = "Title"
+    cover.text = "Bilan : été.docx"
+    template = to_bytes(document)
+
+    async def fetch(session_id, template_key):
+        assert session_id == "s-1"
+        assert template_key == FORM_KEY
+        return template
+
+    monkeypatch.setattr(fake, "get_base_content", fetch)
+    content = http.get(f"{_PREFIX}/sessions/s-1/content", headers=_AUTH)
+    assert content.status_code == 200
+    assert content.json()["download_filename"] == "Bilan été.docx"
+
+    edited = _edit(http, 0, {"op": "set_text", "address": "T1.R1.C1", "text": ""})
+    assert edited.status_code == 200
+    assert edited.json()["download_filename"] == "Section one.docx"
+
+    undone = http.post(f"{_PREFIX}/sessions/s-1/undo", headers=_AUTH)
+    assert undone.status_code == 200
+    assert undone.json()["download_filename"] == "Bilan été.docx"
 
 
 def test_content_without_a_base_is_404(http):

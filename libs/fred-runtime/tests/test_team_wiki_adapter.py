@@ -176,6 +176,7 @@ async def test_read_page_preserves_the_revision_id_exactly() -> None:
             "page": {"slug": "p", "title": "P"},
             "content_md": "body",
             "revision_id": "rev-abc123",
+            "format": {"page_type": "procedure"},
         }
     )
     adapter = _adapter(client)
@@ -183,6 +184,7 @@ async def test_read_page_preserves_the_revision_id_exactly() -> None:
     page = await adapter.read_page("p")
 
     assert page.revision_id == "rev-abc123"
+    assert page.page_type == "procedure"
 
 
 @pytest.mark.parametrize("space_id", ["team-1", "project-1"])
@@ -578,3 +580,21 @@ async def test_search_keeps_server_refusal_reason(status: int) -> None:
     assert raised.value.status_code == status
     assert "q: expected nonempty query" in str(raised.value)
     assert isinstance(raised.value.__cause__, httpx.HTTPStatusError)
+
+
+@pytest.mark.parametrize("body", ["", " \n", "Body\n"])
+async def test_prepare_page_exposes_canonical_body_without_interpreting_it(
+    body: str,
+) -> None:
+    prefix = "---\r\ntype: procedure\r\nx-extra: preserved\r\n---\r\n"
+    client = _RecordingClient({"frontmatter_prefix": prefix, "body_md": body})
+    prepared = await _adapter(client).prepare_page(
+        content_md=body, page_type="procedure"
+    )
+    assert prepared.frontmatter_prefix == prefix
+    assert prepared.body_md == body
+    assert client.last_call is not None
+    assert client.last_call["json"] == {
+        "content_md": body,
+        "properties": {"page_type": "procedure"},
+    }

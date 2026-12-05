@@ -1,4 +1,4 @@
-"""Render the agent-pod and knowledge-base charts with helm; never a cluster."""
+"""Render the Fred and standalone pod charts with helm; never a cluster."""
 
 import json
 import shutil
@@ -35,6 +35,21 @@ KNOWLEDGE_BASE = {
         },
         "security": {"m2m": M2M},
     },
+}
+
+
+FRED = {
+    "applications": {
+        name: {"image": {"tag": "v5-test"}}
+        for name in (
+            "fred-agents",
+            "frontend",
+            "knowledge-flow-backend",
+            "knowledge-flow-worker",
+            "control-plane-backend",
+            "monitor",
+        )
+    }
 }
 
 
@@ -269,32 +284,264 @@ class PodChartTests(unittest.TestCase):
         result = self.render(
             "agent-pod",
             merged(
-                AGENT, {"extraConfigFiles": {"mcp_catalog_external.yaml": {"version": "v1"}}}
+                AGENT,
+                {"extraConfigFiles": {"mcp_catalog_external.yaml": {"version": "v1"}}},
             ),
         )
-        self.assertIn('mountPath: "/app/config/mcp_catalog_external.yaml"', result.stdout)
+        self.assertIn(
+            'mountPath: "/app/config/mcp_catalog_external.yaml"', result.stdout
+        )
         self.assertIn("mcp_catalog_external.yaml: |", result.stdout)
 
-    def test_metrics_exposed_only_on_a_reachable_address(self):
-        loopback = {"observability": {"kpi": {"prometheus": {"enabled": True}}}}
-        for chart, values in (("agent-pod", AGENT), ("knowledge-base", KNOWLEDGE_BASE)):
-            with self.subTest(chart=chart):
-                self.assert_refused(
-                    chart, merged(values, {"configuration": loopback}), "set 0.0.0.0"
+    def test_metrics_default_address_and_explicit_overrides(self):
+        for chart, values, exporter, default_port in (
+            ("agent-pod", AGENT, "kpi", 9000),
+            ("knowledge-base", KNOWLEDGE_BASE, "kpi", 9000),
+            ("knowledge-base", KNOWLEDGE_BASE, "temporal", 9001),
+        ):
+            for override, address, port in (
+                ({}, "0.0.0.0", default_port),
+                ({"address": "0.0.0.0"}, "0.0.0.0", default_port),
+                ({"address": "::", "port": 9200}, "'::'", 9200),
+            ):
+                with self.subTest(chart=chart, exporter=exporter, override=override):
+                    observability = {
+                        exporter: {"prometheus": {"enabled": True, **override}}
+                    }
+                    result = self.render(
+                        chart,
+                        merged(
+                            values, {"configuration": {"observability": observability}}
+                        ),
+                    )
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertIn(f"address: {address}", result.stdout)
+                    self.assertIn(f"containerPort: {port}", result.stdout)
+                    if chart == "knowledge-base":
+                        other_port = 9001 if exporter == "kpi" else 9000
+                        self.assertNotIn(f"containerPort: {other_port}", result.stdout)
+
+    def test_metrics_exposure_remains_opt_in(self):
+        for chart, values, exporters in (
+            ("agent-pod", AGENT, ("kpi",)),
+            ("knowledge-base", KNOWLEDGE_BASE, ("kpi", "temporal")),
+        ):
+            for enabled in (None, False):
+                with self.subTest(chart=chart, enabled=enabled):
+                    observability = (
+                        {
+                            name: {"prometheus": {"enabled": enabled}}
+                            for name in exporters
+                        }
+                        if enabled is not None
+                        else {}
+                    )
+                    result = self.render(
+                        chart,
+                        merged(
+                            values, {"configuration": {"observability": observability}}
+                        ),
+                    )
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertNotIn("address: 0.0.0.0", result.stdout)
+                    self.assertNotIn("containerPort: 9000", result.stdout)
+                    self.assertNotIn("containerPort: 9001", result.stdout)
+                    self.assertNotIn('prometheus.io/scrape: "true"', result.stdout)
+                    self.assertNotIn(
+                        "app.kubernetes.io/part-of: metrics", result.stdout
+                    )
+
+    def test_metrics_reject_explicit_loopback_addresses(self):
+        for chart, values, exporter in (
+            ("agent-pod", AGENT, "kpi"),
+            ("knowledge-base", KNOWLEDGE_BASE, "kpi"),
+            ("knowledge-base", KNOWLEDGE_BASE, "temporal"),
+        ):
+            for address in ("127.0.0.1", "127.0.0.2", "localhost", "::1"):
+                with self.subTest(chart=chart, exporter=exporter, address=address):
+                    self.assert_refused(
+                        chart,
+                        merged(
+                            values,
+                            {
+                                "configuration": {
+                                    "observability": {
+                                        exporter: {
+                                            "prometheus": {
+                                                "enabled": True,
+                                                "address": address,
+                                            }
+                                        }
+                                    }
+                                }
+                            },
+                        ),
+                        f"configuration.observability.{exporter}.prometheus.address",
+                    )
+
+    def test_fred_rolls_only_consumers_of_changed_chart_resources(self):
+        workers = tuple(
+            f"knowledge-flow-worker-extraction-{profile}"
+            for profile in ("fast", "medium", "rich")
+        )
+        values = merged(
+            FRED,
+            {
+                "applications": {
+                    **{
+                        name: {"enabled": True, "deployment": {"enabled": True}}
+                        for name in workers
+                    },
+                    "knowledge-flow-worker": {
+                        "configuration": {"scheduler": {"worker_roles": ["common"]}}
+                    },
+                    "knowledge-flow-backend": {
+                        "extraVolumes": [
+                            {
+                                "name": "shared-catalog",
+                                "configMap": {"name": "control-plane-backend-catalog"},
+                            }
+                        ],
+                        "extraVolumeMounts": [
+                            {
+                                "name": "shared-catalog",
+                                "mountPath": "/etc/fred/policies",
+                                "readOnly": True,
+                            }
+                        ],
+                    },
+                }
+            },
+        )
+
+        def deployments(rendered):
+            return {
+                name: next(
+                    doc
+                    for doc in rendered.split("\n---\n")
+                    if f"kind: Deployment\nmetadata:\n  name: {name}\n" in doc
                 )
-        reachable = {"enabled": True, "address": "0.0.0.0"}
-        rendered = self.render(
-            "agent-pod",
-            merged(
-                AGENT,
+                for name in (*FRED["applications"], "fred-agents-worker", *workers)
+            }
+
+        baseline = self.render("fred", values)
+        self.assertEqual(baseline.returncode, 0, baseline.stderr)
+        before = deployments(baseline.stdout)
+        repeated = self.render("fred", values)
+        self.assertEqual(repeated.returncode, 0, repeated.stderr)
+        self.assertEqual(before, deployments(repeated.stdout))
+        cases = (
+            (
+                "control-plane-backend",
+                {"dotenv": {"RELOAD_PROBE": "test"}},
+                {"control-plane-backend"},
+            ),
+            (
+                "knowledge-flow-backend",
+                {"dotenv": {"RELOAD_PROBE": "test"}},
+                {"knowledge-flow-backend", "knowledge-flow-worker", *workers},
+            ),
+            (
+                "fred-agents",
+                {"dotenv": {"RELOAD_PROBE": "test"}},
+                {"fred-agents", "fred-agents-worker"},
+            ),
+            (
+                "control-plane-backend",
                 {
-                    "configuration": {
-                        "observability": {"kpi": {"prometheus": reachable}}
+                    "lifecycle_policy_catalog": {
+                        "space_policies": {"purge": {"default": {"retention": "P8D"}}}
+                    }
+                },
+                {"control-plane-backend", "knowledge-flow-backend"},
+            ),
+            (
+                "knowledge-flow-worker",
+                {"configuration": {"manager_processing": {"bucket": "rollout-probe"}}},
+                {"knowledge-flow-worker", *workers, "control-plane-backend"},
+            ),
+            (
+                "fred-agents",
+                {"configuration": {"ai": {"normalize_streamed_tool_call_ids": False}}},
+                {"fred-agents", "fred-agents-worker"},
+            ),
+            # This generated Secret has no consumer: workers use the backend's Secret.
+            ("knowledge-flow-worker", {"dotenv": {"RELOAD_PROBE": "test"}}, set()),
+        )
+        for owner, override, consumers in cases:
+            with self.subTest(owner=owner, override=override):
+                result = self.render(
+                    "fred", merged(values, {"applications": {owner: override}})
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                after = deployments(result.stdout)
+                self.assertEqual(
+                    {name for name in before if before[name] != after[name]}, consumers
+                )
+
+    def test_fred_tracks_all_supported_shared_resource_references(self):
+        for kind, resource, owner_override in (
+            (
+                "configMap",
+                "control-plane-backend-catalog",
+                {
+                    "lifecycle_policy_catalog": {
+                        "space_policies": {"purge": {"default": {"retention": "P8D"}}}
                     }
                 },
             ),
-        ).stdout
-        self.assertIn("containerPort: 9000", rendered)
+            (
+                "secret",
+                "control-plane-backend-env",
+                {"dotenv": {"RELOAD_PROBE": "test"}},
+            ),
+        ):
+            volume_ref = {"name" if kind == "configMap" else "secretName": resource}
+            key_ref = {
+                f"{kind}KeyRef": {
+                    "name": resource,
+                    "key": "lifecycle_policy_catalog.yaml"
+                    if kind == "configMap"
+                    else ".env",
+                }
+            }
+            references = (
+                {"extraVolumes": [{"name": "shared", kind: volume_ref}]},
+                {
+                    "extraVolumes": [
+                        {
+                            "name": "shared",
+                            "projected": {"sources": [{kind: {"name": resource}}]},
+                        }
+                    ]
+                },
+                {"extraEnvVars": [{"name": "SHARED", "valueFrom": key_ref}]},
+                {"env": [{"name": "SHARED", "valueFrom": key_ref}]},
+                {"envFrom": [{f"{kind}Ref": {"name": resource}}]},
+            )
+            for reference in references:
+                with self.subTest(kind=kind, reference=reference):
+                    values = merged(FRED, {"applications": {"frontend": reference}})
+                    before = self.render("fred", values)
+                    after = self.render(
+                        "fred",
+                        merged(
+                            values,
+                            {"applications": {"control-plane-backend": owner_override}},
+                        ),
+                    )
+                    self.assertEqual(before.returncode, 0, before.stderr)
+                    self.assertEqual(after.returncode, 0, after.stderr)
+                    marker = "kind: Deployment\nmetadata:\n  name: frontend\n"
+                    deployments = [
+                        next(
+                            doc
+                            for doc in result.stdout.split("\n---\n")
+                            if marker in doc
+                        )
+                        for result in (before, after)
+                    ]
+                    self.assertNotEqual(*deployments)
 
     def test_knowledge_base_publish_job(self):
         rendered = self.render("knowledge-base", KNOWLEDGE_BASE).stdout

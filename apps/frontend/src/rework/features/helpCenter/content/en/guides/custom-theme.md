@@ -78,7 +78,7 @@ the unitless `--fred-seconds-since-midnight` in CSS. The
 `data-theme-mode="system"` selector matches the System preference. The
 `data-theme` attribute indicates the active Light or Dark palette.
 
-To make Fred switch palettes in System mode, add
+To make the platform switch palettes in System mode, add
 `"localDaylight": { "sunrise": "07:30", "sunset": "17:00" }` to the
 theme's catalog entry. Use local 24-hour times with sunrise before sunset.
 Explicit Light and Dark apply at all hours. A theme can style its own

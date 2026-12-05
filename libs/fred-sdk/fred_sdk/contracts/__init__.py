@@ -72,6 +72,7 @@ if TYPE_CHECKING:
         context_data_message,
         escape_reserved_prompt_tags,
         find_reserved_prompt_tag,
+        is_context_data,
     )
     from .runtime import RuntimeErrorEvent, RuntimeStopReason, TurnPersistedEvent
     from .ui_part_union import (
@@ -123,6 +124,7 @@ _LAZY: dict[str, str] = {
     "RESERVED_PROMPT_TAGS": "fred_sdk.contracts.prompt_utils",
     "add_prompt_fragment": "fred_sdk.contracts.prompt_utils",
     "context_data_message": "fred_sdk.contracts.prompt_utils",
+    "is_context_data": "fred_sdk.contracts.prompt_utils",
     "escape_reserved_prompt_tags": "fred_sdk.contracts.prompt_utils",
     "find_reserved_prompt_tag": "fred_sdk.contracts.prompt_utils",
     # Runtime events
@@ -198,6 +200,7 @@ __all__ = [
     "RESERVED_PROMPT_TAGS",
     "add_prompt_fragment",
     "context_data_message",
+    "is_context_data",
     "escape_reserved_prompt_tags",
     "find_reserved_prompt_tag",
 ]

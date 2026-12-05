@@ -47,15 +47,18 @@
 
   &[data-selected="true"] {
     /* A selected tile keeps its own background even while hovered (this rule
-     * wins over `:hover` by source order), so match that colour instead. */
-    --tile-hover-bg: color-mix(in srgb, var(--secondary) 16%, var(--surface-container-high));
-    background-color: color-mix(in srgb, var(--secondary), transparent 84%);
-  }
-}
+     * wins over `:hover` by source order), so match that colour instead. Its
+     * whole content switches to on-secondary-container. */
+    --tile-hover-bg: var(--secondary-container);
+    background-color: var(--secondary-container);
+    color: var(--on-secondary-container);
 
-:global([data-theme="dark"]) .chatItemContainer[data-selected="true"] {
-  --tile-hover-bg: color-mix(in srgb, var(--secondary) 8%, var(--surface-container-high));
-  background-color: color-mix(in srgb, var(--secondary), transparent 92%);
+    .title,
+    .meta,
+    .agentLabel {
+      color: var(--on-secondary-container);
+    }
+  }
 }
 
 .chatDescription {

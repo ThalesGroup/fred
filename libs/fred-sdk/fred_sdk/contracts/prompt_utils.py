@@ -105,8 +105,15 @@ def escape_reserved_prompt_tags(text: str) -> str:
 
 # `lc_source` of a user-role message that carries context data the platform adds
 # (an edited document, a calling agent's turns), so code looking for the user's
-# latest request can skip it.
+# latest request or a turn boundary can skip it.
 CONTEXT_DATA_SOURCE: Final = "fred_context_data"
+
+
+def is_context_data(message: object) -> bool:
+    """True for a message built by `context_data_message`: data, not a request."""
+
+    kwargs = getattr(message, "additional_kwargs", None)
+    return isinstance(kwargs, dict) and kwargs.get("lc_source") == CONTEXT_DATA_SOURCE
 
 
 def context_data_message(label: str, text: str) -> HumanMessage:

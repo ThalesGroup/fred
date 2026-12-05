@@ -23,7 +23,9 @@ Each event identifies when and where it happened. Its level distinguishes routin
 information, warnings and failures. Shared request identifiers help readers find
 related events across services.
 
-Security audit logs record who performed a sensitive action and its outcome.
+Security audit logs record sensitive actions, their actors and the outcome known
+when each event is emitted. Role-write events precede SQL commit and are explicitly
+uncommitted; they do not prove that the person's effective rights changed.
 They have a separate policy so reducing ordinary log noise does not hide those
 actions. Services produce the events; the platform collects and retains them.
 See the [logging reference](A3-manager-operations.md#logging).

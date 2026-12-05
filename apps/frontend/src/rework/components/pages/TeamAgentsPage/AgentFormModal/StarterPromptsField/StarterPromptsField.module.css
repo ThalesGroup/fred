@@ -1,0 +1,132 @@
+/*
+ * Copyright Thales 2026
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+.root {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xs);
+}
+
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-s);
+}
+
+.title {
+  color: var(--on-surface);
+  font: var(--font-title-small);
+}
+
+.autoToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-xs);
+  color: var(--on-surface-retreat);
+  font: var(--font-label-large);
+}
+
+.hint {
+  color: var(--on-surface-retreat);
+  font: var(--font-body-small);
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xs);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* One starter prompt: the field and its delete action on a tinted card. */
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xs);
+  border-radius: var(--radius-ms);
+  background: var(--surface-container);
+  padding: var(--spacing-xs);
+}
+
+/* Closed card: the whole card is the button, so hover covers it edge to edge. */
+.view {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--spacing-xs);
+  cursor: pointer;
+  border: none;
+  border-radius: var(--radius-ms);
+  background: var(--surface-container);
+  padding: var(--spacing-s);
+  width: 100%;
+  color: var(--on-surface);
+  font: var(--font-body-medium);
+  text-align: left;
+}
+
+.view:hover:not(:disabled, .locked) {
+  background-image: linear-gradient(var(--state-on-surface-hover), var(--state-on-surface-hover));
+}
+
+.view:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+/* Automatic prompt: shown like a closed card, but not a button. */
+.locked {
+  cursor: default;
+}
+
+.view:disabled {
+  cursor: not-allowed;
+}
+
+.viewText {
+  flex: 1;
+  min-width: 0;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.viewIcon {
+  display: inline-flex;
+  flex-shrink: 0;
+  color: var(--on-surface-retreat);
+}
+
+/* Action bar at the bottom of an open card. */
+.actions {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2xs);
+}
+
+.spacer {
+  flex: 1;
+}
+
+/* Spinner and the reason of the wait, in the progress dialog. */
+.progress {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-s);
+  color: var(--on-surface);
+  font: var(--font-body-medium);
+}

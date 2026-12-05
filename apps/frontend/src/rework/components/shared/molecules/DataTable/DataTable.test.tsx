@@ -104,13 +104,13 @@ describe("DataTable", () => {
 
     // Size gives what Name takes: the two weights still add up to 500.
     drag(1, 180);
-    expect(table.style.getPropertyValue("--grid-layout")).toBe("minmax(96px, 380fr) minmax(96px, 120fr) 5rem");
+    expect(table.style.getPropertyValue("--grid-layout")).toBe("minmax(0, 380fr) minmax(0, 120fr) 5rem");
     expect(onSortChange).not.toHaveBeenCalled();
     // Neither side goes below the minimum.
     drag(2, -1000);
-    expect(table.style.getPropertyValue("--grid-layout")).toBe("minmax(96px, 96fr) minmax(96px, 404fr) 5rem");
+    expect(table.style.getPropertyValue("--grid-layout")).toBe("minmax(0, 96fr) minmax(0, 404fr) 5rem");
     drag(3, 2000);
-    expect(table.style.getPropertyValue("--grid-layout")).toBe("minmax(96px, 404fr) minmax(96px, 96fr) 5rem");
+    expect(table.style.getPropertyValue("--grid-layout")).toBe("minmax(0, 404fr) minmax(0, 96fr) 5rem");
 
     act(() => root.render(<DataTable columns={resizable} data={[{ id: 1 }]} />));
     expect(container.querySelector('[class*="column-resize-handle"]')).toBeNull();

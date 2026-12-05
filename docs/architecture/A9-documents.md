@@ -492,6 +492,13 @@ revision. A conflict reload takes source, properties and base revision from one 
 A header closed at EOF gains only the line separator needed before a new body.
 Rules and files have no native format view; rules keep their existing write path.
 
+Agent text edits reuse this preparation path through `TeamWikiPort.prepare_page`:
+the type decoded from the read revision is preserved, or `untyped` is added when
+absent, including for whole-page replacements. Python does not interpret YAML.
+Preparation accepts a delegated turn bound to its live conversation without
+publishing anything; human editing retains its write permission. The existing
+proposal flow still owns confirmation and revision conflicts.
+
 Detail parsing and draft preparation run after releasing catalogue transactions;
 tree, history and proposal queues are not bulk-parsed. New text and immutable candidates
 selected for restore, submit or accept must satisfy the native contract before mutation,
@@ -513,7 +520,11 @@ cache survives the operation, and a failed recount refuses the mutation.
 The process-local namespace lock stays with an admitted mutation until it really
 finishes, including after caller cancellation. The turn lease does not drain
 outstanding object writes, and the erasure fence tracks their completion without
-reserving quota. Cross-process writes can therefore overshoot a limit; subsequent
+reserving quota. After a successful write, its protected task retries a transient
+SQL acknowledgement failure without repeating the object write. If the process
+dies before acknowledgement, or the remote result is uncertain, the durable
+intent keeps erasure blocked: elapsed time alone cannot prove that a late write
+is impossible. Cross-process writes can therefore overshoot a limit; subsequent
 checks observe the excess but do not automatically remove files.
 
 The scoped runtime tests in [`test_weaver_history_access.py`](../../libs/fred-runtime/tests/test_weaver_history_access.py)

@@ -1,3 +1,7 @@
+import { isTourRunning, stopTour } from "@rework/features/onboarding/runTour";
+import { CREATE_AGENT_TOUR, RAG_TOUR } from "@rework/features/onboarding/tours";
+import { clearTourRequest } from "@rework/features/onboarding/tutorialStore";
+import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
 import { stageWordLibrary } from "@rework/features/capabilities/word_template/librarySave";
 import { readTemplateLibrary } from "@rework/features/capabilities/word_template/templateLibrary";
 import {
@@ -48,6 +52,13 @@ import { isAgentNameConflict, normalizeAgentName, takenAgentNames } from "./agen
 import { useMediaQuery } from "@core/hooks/useMediaQuery";
 import { useSpaceAccess } from "@core/hooks/useSpaceAccess";
 import { agentErrorText, createAgentRequest, resolveAgentSpace, updateAgentRequest } from "./weaverAgents";
+import {
+  StarterPromptsProgressDialog,
+  rewriteStarterPrompts,
+  starterPromptsOutdated,
+  starterPromptsSource,
+  useSuggestStarterPrompts,
+} from "./AgentFormModal/StarterPromptsField/starterPromptsSuggestion";
 import MarketplaceProposalDialog from "../marketplace/MarketplaceProposalDialog";
 import styles from "./TeamAgentsPage.module.css";
 
@@ -70,7 +81,7 @@ function AgentNotice({ error }: { error: unknown }) {
 
 function SpaceAgents({ space }: { space: MySpace }) {
   const { t } = useTranslation();
-  const { showError, showSuccess } = useToast();
+  const { showError, showSuccess, showWarn } = useToast();
   const { showConfirmationDialog } = useConfirmationDialog();
   const { agentsNicknamePlural, agentsNicknameSingular } = useFrontendProperties();
   // Search ready on arrival with a mouse or trackpad; never on touch, where it would pop the keyboard.
@@ -100,7 +111,7 @@ function SpaceAgents({ space }: { space: MySpace }) {
     { skip: !offersManagement, refetchOnMountOrArgChange: true },
   );
   const managedInstances = instances.isError ? [] : (instances.currentData?.items ?? []);
-  const templates = catalog.isError ? [] : (catalog.data ?? []);
+  const templates = catalog.isError ? [] : (catalog.currentData ?? []);
   const [isEnrollOpen, setIsEnrollOpen] = useState(false);
   const [params] = useSearchParams();
   const [editingId, setEditingId] = useState<string | undefined>(
@@ -125,9 +136,11 @@ function SpaceAgents({ space }: { space: MySpace }) {
     },
   );
   // Background refreshes (including preparation retries) must keep the draft mounted.
-  const editing = detail.currentData;
+  const editing = editingId ? detail.currentData : undefined;
   const [uploadTemplate, uploadingTemplate] = useUploadPowerpointTemplateMutation();
   const [savingTemplate, setSavingTemplate] = useState(false);
+  const suggestStarterPrompts = useSuggestStarterPrompts();
+  const [writingStarterPrompts, setWritingStarterPrompts] = useState(false);
   const templateFile = useResolvePowerpointTemplateQuery(
     { spaceId, agentInstanceId: editingId ?? "" },
     { skip: !editingId, refetchOnMountOrArgChange: true },
@@ -201,18 +214,39 @@ function SpaceAgents({ space }: { space: MySpace }) {
         : undefined;
       const powerpoint =
         staged || removeTemplate ? { file_id: staged?.id ?? null, expected_file_id: own?.id ?? null } : undefined;
+      const promptsSource = starterPromptsSource(spaceId, template, {
+        displayName: payload.displayName,
+        description: payload.description,
+        tuningValues: payload.tuningFieldValues,
+        selectedCapabilityIds: payload.selectedCapabilityIds,
+      });
+      // Automatic prompts the save made outdated are rewritten below.
+      const rewritePrompts = starterPromptsOutdated(payload.starterPromptsAuto, promptsSource, editing);
+      let saved;
       if (editing) {
-        await update({
+        saved = await update({
           spaceId,
           agentInstanceId: editing.agent_instance_id,
           updateAgentInstanceRequest: { ...updateAgentRequest(payload, editing), powerpoint, word_template },
         }).unwrap();
       } else if (isEnrollOpen) {
-        await create({
+        saved = await create({
           spaceId,
           createAgentInstanceRequest: { ...createAgentRequest(payload), powerpoint, word_template },
         }).unwrap();
       } else return;
+      if (!live.current) return;
+      if (rewritePrompts && promptsSource) {
+        // The form stays open behind the progress dialog: no conversation starts without them.
+        setWritingStarterPrompts(true);
+        const agentInstanceId = saved.agent_instance_id;
+        const written = await rewriteStarterPrompts(
+          () => suggestStarterPrompts(promptsSource),
+          (prompts) =>
+            update({ spaceId, agentInstanceId, updateAgentInstanceRequest: { starter_prompts: prompts } }).unwrap(),
+        ).finally(() => setWritingStarterPrompts(false));
+        if (!written && live.current) showWarn({ summary: t("rework.teams.formAgent.starterPrompts.failed") });
+      }
       if (!live.current) return;
       // As on swift: tag invalidation alone has left the list stale after a save.
       void instances.refetch();
@@ -282,11 +316,14 @@ function SpaceAgents({ space }: { space: MySpace }) {
   const searched = sortAgents(filterAgents(managedInstances, search), sort);
   const names = new Set([...takenAgentNames(managedInstances, editingId), ...refusedNames]);
   return (
-    <div className={styles.teamAgentContainer} data-shell-scroll="none">
+    <div className={styles.teamAgentContainer} data-shell-scroll="none" data-tour={TOUR_ANCHORS.agentsPage}>
       <TeamDescriptionReminder space={space} />
       <PageHeader
         title={t(space.kind === "personal" ? "rework.teams.agents.titlePersonal" : "rework.teams.agents.title")}
-        subtitle={space.description ?? undefined}
+        subtitle={t(
+          space.kind === "personal" ? "rework.teams.agents.subtitlePersonal" : "rework.teams.agents.subtitle",
+          { agentsNicknamePlural: agentsNicknamePlural.toLocaleLowerCase() },
+        )}
         actions={
           <>
             {offersManagement && (
@@ -297,6 +334,7 @@ function SpaceAgents({ space }: { space: MySpace }) {
                 icon={{ category: "outlined", type: "add" }}
                 disabled={!canCreate}
                 disabledReason={disabledReason}
+                data-tour={TOUR_ANCHORS.agentCreate}
                 onClick={() => setIsEnrollOpen(true)}
               >
                 {t("rework.teams.agents.create", { agentsNicknameSingular })}
@@ -349,7 +387,7 @@ function SpaceAgents({ space }: { space: MySpace }) {
         <div className={styles.emptySearch}>{t("rework.teams.agents.emptySearch")}</div>
       ) : (
         <div className={styles.agentListScroll}>
-          <div className={styles.agentList}>
+          <div className={styles.agentList} data-tour={TOUR_ANCHORS.agentList}>
             {searched.map((instance) => (
               <AgentCard
                 key={instance.agent_instance_id}
@@ -429,6 +467,12 @@ function SpaceAgents({ space }: { space: MySpace }) {
           editInstance={editing}
           takenNames={names}
           onClose={() => {
+            for (const tour of [CREATE_AGENT_TOUR, RAG_TOUR]) {
+              if (isTourRunning(tour.id)) {
+                stopTour(tour.id);
+                clearTourRequest();
+              }
+            }
             setIsEnrollOpen(false);
             setEditingId(undefined);
           }}
@@ -436,6 +480,7 @@ function SpaceAgents({ space }: { space: MySpace }) {
           onDelete={editing && offersManagement ? () => handleDelete(editing) : undefined}
         />
       )}
+      <StarterPromptsProgressDialog open={writingStarterPrompts} />
     </div>
   );
 }

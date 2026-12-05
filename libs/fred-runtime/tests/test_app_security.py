@@ -162,6 +162,7 @@ PROTECTED_REQUESTS = [
     ("DELETE", "/agents/checkpoints/session-a"),
     ("POST", "/agents/capabilities/writable_document/validate-config"),
     ("POST", "/agents/creation-assistant/draft"),
+    ("POST", "/agents/creation-assistant/starter-prompts"),
 ]
 
 

@@ -1,3 +1,4 @@
+import { readOnce } from "@rework/core/utils/readOnce";
 // Copyright Thales 2026
 // SPDX-License-Identifier: Apache-2.0
 
@@ -148,9 +149,8 @@ const errorStatus = (error: unknown) => (error as { status?: number })?.status;
 const errorText = (error: unknown) => (error as { data?: { code?: string } })?.data?.code ?? "storage_unavailable";
 
 async function lookup(dispatch: ManagerDispatch, actor: string, key: string): Promise<UploadReceipt | null> {
-  const request = dispatch(api.endpoints.receipt.initiate({ id: key }, { subscribe: false, forceRefetch: true }));
   try {
-    const receipt = await request.unwrap();
+    const receipt = await readOnce((options) => dispatch(api.endpoints.receipt.initiate({ id: key }, options)));
     if (managerActor() !== actor) throw new Error("Account changed");
     const discovered = receipt.status === "stored" && entries.find((entry) => entry.key === key)?.phase !== "stored";
     record(actor, receipt);
@@ -167,9 +167,7 @@ export async function refreshManagerImports(dispatch: ManagerDispatch, spaceId: 
   current();
   const actor = owner;
   const page = async (cursor?: { before: string; beforeKey: string }) =>
-    dispatch(
-      api.endpoints.receipts.initiate({ id: spaceId, limit: 200, ...cursor }, { subscribe: false, forceRefetch: true }),
-    ).unwrap();
+    readOnce((options) => dispatch(api.endpoints.receipts.initiate({ id: spaceId, limit: 200, ...cursor }, options)));
   const latest = await page();
   if (managerActor() !== actor) return;
   const cursor = cursors.get(spaceId);

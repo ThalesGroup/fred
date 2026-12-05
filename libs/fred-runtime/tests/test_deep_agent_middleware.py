@@ -54,6 +54,7 @@ from fred_runtime.react.middleware.tool_observability import (
     ToolObservabilityMiddleware,
 )
 from fred_runtime.react.middleware.tracing_kpi import TracingKpiMiddleware
+from fred_runtime.react.middleware.user_identity import UserIdentityMiddleware
 from fred_runtime.runtime_support.tool_approval import CapabilityHitlBinding
 from fred_runtime.runtime_support.turn_steering import TurnSteeringMiddleware
 from fred_sdk.contracts.capability import HitlSpec, ToolCarrierMiddleware
@@ -130,6 +131,7 @@ def test_middleware_keeps_recovery_outside_model_observability() -> None:
         RateLimitRetryMiddleware,
         ToolCallTextRecoveryMiddleware,
         CurrentDateMiddleware,
+        UserIdentityMiddleware,
         TracingKpiMiddleware,
         ToolObservabilityMiddleware,
         FredHitlMiddleware,
@@ -166,13 +168,14 @@ def test_middleware_keeps_hitl_before_filesystem_guards() -> None:
     assert type(middleware[3]) is RateLimitRetryMiddleware
     assert type(middleware[4]) is ToolCallTextRecoveryMiddleware
     assert type(middleware[5]) is CurrentDateMiddleware
-    assert type(middleware[6]) is TracingKpiMiddleware
-    assert type(middleware[7]) is ToolObservabilityMiddleware
-    assert type(middleware[8]) is FredHitlMiddleware
-    assert all(type(m) is ToolCallLimitMiddleware for m in middleware[9:])
+    assert type(middleware[6]) is UserIdentityMiddleware
+    assert type(middleware[7]) is TracingKpiMiddleware
+    assert type(middleware[8]) is ToolObservabilityMiddleware
+    assert type(middleware[9]) is FredHitlMiddleware
+    assert all(type(m) is ToolCallLimitMiddleware for m in middleware[10:])
     # One guard per disabled filesystem tool name (ls/read_file/write_file/
     # edit_file/glob/grep/execute).
-    assert len(middleware) == 8 + 7 + 1
+    assert len(middleware) == 9 + 7 + 1
 
 
 @pytest.mark.parametrize("child", [False, True])
@@ -308,9 +311,10 @@ def test_middleware_places_capability_middleware_before_observability() -> None:
     assert type(middleware[4]) is RateLimitRetryMiddleware
     assert type(middleware[5]) is ToolCallTextRecoveryMiddleware
     assert type(middleware[6]) is CurrentDateMiddleware
-    assert type(middleware[7]) is TracingKpiMiddleware
-    assert type(middleware[8]) is ToolObservabilityMiddleware
-    assert type(middleware[9]) is FredHitlMiddleware
+    assert type(middleware[7]) is UserIdentityMiddleware
+    assert type(middleware[8]) is TracingKpiMiddleware
+    assert type(middleware[9]) is ToolObservabilityMiddleware
+    assert type(middleware[10]) is FredHitlMiddleware
 
 
 def test_middleware_threads_capability_hitl_into_fred_hitl_middleware() -> None:
@@ -510,8 +514,9 @@ async def test_deep_build_executor_wires_observability_middleware(
     assert type(wired[3]) is RateLimitRetryMiddleware
     assert type(wired[4]) is ToolCallTextRecoveryMiddleware
     assert type(wired[5]) is CurrentDateMiddleware
-    assert type(wired[6]) is TracingKpiMiddleware
-    assert type(wired[7]) is ToolObservabilityMiddleware
+    assert type(wired[6]) is UserIdentityMiddleware
+    assert type(wired[7]) is TracingKpiMiddleware
+    assert type(wired[8]) is ToolObservabilityMiddleware
 
 
 @pytest.mark.asyncio

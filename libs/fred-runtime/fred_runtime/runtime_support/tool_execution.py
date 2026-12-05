@@ -24,10 +24,16 @@ from contextlib import nullcontext, suppress
 from typing import Optional, TypeVar
 
 from fred_core.conversation_trace import TraceToolOutcome, TraceToolSource
-from fred_core.history.history_schema import FailureOrigin, FailureReason
+from fred_core.history.history_schema import (
+    ContentNotice,
+    ContentPolicyContext,
+    FailureOrigin,
+    FailureReason,
+)
 from fred_core.kpi import BaseKPIWriter
 from fred_core.logs.audit_log import emit_audit_log
 from fred_core.logs.context import operation_log_scope
+from fred_sdk.authoring.api import ToolContentPolicyBlocked
 from fred_sdk.contracts.context import (
     BoundRuntimeContext,
     ToolFailure,
@@ -43,6 +49,10 @@ from fred_runtime.common.outbound_credentials import delegation_enabled
 from fred_runtime.execution_errors import localize
 from fred_runtime.model_routing.turn import current_turn
 from fred_runtime.runtime_support.authority import RunStopError
+from fred_runtime.runtime_support.content_policy import (
+    ContentPolicyError,
+    content_document_uids,
+)
 from fred_runtime.runtime_support.request_context_helpers import turn_kpi_actor
 from fred_runtime.runtime_support.run_scope import RunScope
 from fred_runtime.runtime_support.tool_capture import capture_tool, link_tool_span
@@ -286,6 +296,16 @@ class ToolExecution:
                 failure = result_failure(result)
                 outcome = "failed" if failure is not None else "succeeded"
                 return result
+            except ToolContentPolicyBlocked as exc:
+                raise ContentPolicyError(
+                    ContentNotice(kind="content_blocked", origin="tool"),
+                    context=ContentPolicyContext(
+                        tool_name=tool_name[:128] or None,
+                        related_document_uids=content_document_uids(
+                            exc.blocked_document_uids
+                        ),
+                    ),
+                ) from exc
             except GraphBubbleUp:
                 outcome = "awaiting_human"
                 raise

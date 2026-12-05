@@ -26,9 +26,10 @@ import asyncio
 import logging
 import re
 import time
-from collections.abc import Collection
+from collections.abc import Awaitable, Callable, Collection
 from dataclasses import dataclass
-from typing import Any, Literal, cast
+from typing import Any, Literal, TypeVar, cast
+from uuid import UUID
 
 import httpx
 from fastapi import HTTPException, status
@@ -63,6 +64,8 @@ from ..runtime_context import get_runtime_context
 from ..runtime_support.model_metadata import runtime_metadata_from_message
 
 logger = logging.getLogger(__name__)
+
+T = TypeVar("T")
 
 # One budget for admission, model build and the structured call: under the
 # control plane relay's 55 s, so the user gets this pod's 504, not a proxy error.
@@ -289,12 +292,6 @@ class _GeneratedDraft(BaseModel):
     name: str = Field(description="Short memorable proper name, about 20 chars.")
 
 
-# With reasoning on, the answer can hold thinking blocks beside the JSON text: the
-# OpenAI SDK's own parse of a Pydantic schema rejects them, LangChain's parse of
-# a plain JSON schema reads the text blocks only.
-_DRAFT_JSON_SCHEMA = _GeneratedDraft.model_json_schema()
-
-
 def build_draft_messages(
     request: AgentDraftRequest,
     system_prompt_override: str | None = None,
@@ -355,10 +352,17 @@ def _without_streaming(model: BaseChatModel) -> BaseChatModel:
 
 
 async def _invoke_structured(
-    model: BaseChatModel, messages: list[BaseMessage], *, reasoning: bool = False
+    model: BaseChatModel,
+    messages: list[BaseMessage],
+    *,
+    reasoning: bool = False,
+    output: type[BaseModel] = _GeneratedDraft,
 ) -> dict[str, Any]:
     model = _without_streaming(model)
-    schema: Any = _DRAFT_JSON_SCHEMA if reasoning else _GeneratedDraft
+    # With reasoning on, the answer can hold thinking blocks beside the JSON text:
+    # the OpenAI SDK's own parse of a Pydantic schema rejects them, LangChain's
+    # parse of a plain JSON schema reads the text blocks only.
+    schema: Any = output.model_json_schema() if reasoning else output
     # Many OpenAI-compatible gateways reject json_schema only when called; tool
     # calling is the portable fallback for the same schema, tried once.
     try:
@@ -532,6 +536,50 @@ async def handle_draft_request(
     template_keys: Collection[str],
 ) -> AgentDraftResult:
     """Admit one draft privately. Browser fields never provide model authority."""
+
+    async def generate(
+        admission: AgentDraftAdmission, model: BaseChatModel, deadline: float
+    ) -> AgentDraftResult:
+        narrowed = body.model_copy(
+            update={
+                "capabilities": [
+                    c for c in body.capabilities if c.id in admission.capability_ids
+                ]
+            }
+        )
+        return await draft_agent(
+            narrowed,
+            model,
+            admission.inference.selection.key.upstream_model_id,
+            admission.creation_prompt,
+            reasoning=admission.inference.selection.options.reasoning_effort
+            is not None,
+            team_id=str(admission.space.id),
+            actor=to_kpi_actor(caller),
+            deadline=deadline,
+        )
+
+    return await run_admitted(
+        space_id=body.space_id,
+        template_id=body.template_id,
+        caller=caller,
+        credentials=credentials,
+        template_keys=template_keys,
+        generate=generate,
+    )
+
+
+async def run_admitted(
+    *,
+    space_id: UUID,
+    template_id: UUID,
+    caller: KeycloakUser,
+    credentials: OutboundCredentialProvider | None,
+    template_keys: Collection[str],
+    generate: Callable[[AgentDraftAdmission, BaseChatModel, float], Awaitable[T]],
+) -> T:
+    """Admit one creation assistant call privately, then run `generate` with the
+    admitted model before the shared deadline."""
     config = get_runtime_context().config
     if (
         not isinstance(credentials, DelegatedCredentialProvider)
@@ -547,13 +595,13 @@ async def handle_draft_request(
                 call = await credentials.credentials()
                 params = dict(call.parameters or {})
                 if params.get("person") != caller.uid or params.get("agent") != str(
-                    body.template_id
+                    template_id
                 ):
                     raise HTTPException(403, "Creation assistant delegation mismatch")
                 lease = await credentials.get_token_lease()
                 try:
                     response = await config.control_plane_http_client.post(
-                        f"{config.control_plane_url.rstrip('/')}/spaces/{body.space_id}/agent-templates/{body.template_id}/creation-assistant/runtime",
+                        f"{config.control_plane_url.rstrip('/')}/spaces/{space_id}/agent-templates/{template_id}/creation-assistant/runtime",
                         headers={"Authorization": f"Bearer {lease.token}"},
                         params=params,
                         auth=httpx.Auth(),
@@ -574,9 +622,9 @@ async def handle_draft_request(
                 if (
                     admission.subject_id != caller.uid
                     or admission.run_id != params.get("run")
-                    or admission.space.id != body.space_id
+                    or admission.space.id != space_id
                     or admission.space.organization_id is None
-                    or admission.template_id != body.template_id
+                    or admission.template_id != template_id
                     or admission.runtime_id != config.service_name
                     or admission.template_key not in template_keys
                 ):
@@ -594,26 +642,7 @@ async def handle_draft_request(
                     raise HTTPException(
                         503, "Admitted model construction is unavailable"
                     ) from None
-                narrowed = body.model_copy(
-                    update={
-                        "capabilities": [
-                            c
-                            for c in body.capabilities
-                            if c.id in admission.capability_ids
-                        ]
-                    }
-                )
-                return await draft_agent(
-                    narrowed,
-                    model,
-                    admission.inference.selection.key.upstream_model_id,
-                    admission.creation_prompt,
-                    reasoning=admission.inference.selection.options.reasoning_effort
-                    is not None,
-                    team_id=str(admission.space.id),
-                    actor=to_kpi_actor(caller),
-                    deadline=deadline,
-                )
+                return await generate(admission, model, deadline)
         except TimeoutError as exc:
             raise _draft_timeout() from exc
         except DelegationUnavailableError:

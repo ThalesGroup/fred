@@ -95,6 +95,7 @@ export function Toast({
     <div
       className={`${styles.toast} ${exiting ? styles.toastExiting : styles.toastEntering}`}
       data-severity={severity}
+      data-tour-error-toast={severity === "error" ? "" : undefined}
       onAnimationEnd={handleAnimationEnd}
       role="alert"
       aria-live="assertive"

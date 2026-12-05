@@ -48,6 +48,10 @@ from typing import (
 from fred_core.documents.selection import DocumentScope
 from fred_core.documents.tree import DocumentTreeResult as DocumentTreeResult
 from fred_core.history.history_schema import (
+    ContentNotice,
+    ContentPolicyContext,
+    ContentPolicyExplanation,
+    ContentPolicyReason,
     FinishReason,
     ToolFailure,
     ToolFailureCode,
@@ -183,6 +187,7 @@ class RuntimeEventKind(str, Enum):
     TURN_PERSISTED = "turn_persisted"
     EXECUTION_ERROR = "execution_error"
     EXECUTION_INTERRUPTED = "execution_interrupted"
+    CONTENT_POLICY_EXPLANATION = "content_policy_explanation"
 
 
 InterruptedAction: TypeAlias = Literal["continue", "restart"]
@@ -568,7 +573,8 @@ class RuntimeErrorEvent(RuntimeEventBase):
     - Display `message` verbatim as an error (not as assistant content): it is
       the platform's sentence for the person, in their language, and never
       carries upstream error detail.
-    - The stream closes after this event is delivered.
+    - Clients that opt into content policy explanations may receive a
+      follow-up explanation for this error before the stream closes.
     - `support_error_ref` identifies a terminal failure in Fred's support logs
       when available.
     - `reason` is set only when the platform itself ended the run. It is absent
@@ -580,6 +586,19 @@ class RuntimeErrorEvent(RuntimeEventBase):
     reason: RuntimeStopReason | None = None
     support_error_ref: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
     trace_failure_category: TraceFailureCategory | None = None
+    content_notice: ContentNotice | None = None
+    content_context: ContentPolicyContext | None = None
+    content_policy_reason: ContentPolicyReason | None = None
+
+
+class ContentPolicyExplanationRuntimeEvent(RuntimeEventBase):
+    """Optional enrichment of an already delivered content policy notice."""
+
+    kind: Literal[RuntimeEventKind.CONTENT_POLICY_EXPLANATION] = (
+        RuntimeEventKind.CONTENT_POLICY_EXPLANATION
+    )
+    support_error_ref: str = Field(pattern=r"^[0-9a-f]{32}$")
+    explanation: ContentPolicyExplanation
 
 
 RuntimeEvent: TypeAlias = Annotated[
@@ -597,7 +616,8 @@ RuntimeEvent: TypeAlias = Annotated[
     | SessionTitleRuntimeEvent
     | TurnPersistedEvent
     | RuntimeErrorEvent
-    | ExecutionInterruptedRuntimeEvent,
+    | ExecutionInterruptedRuntimeEvent
+    | ContentPolicyExplanationRuntimeEvent,
     Field(discriminator="kind"),
 ]
 
@@ -665,6 +685,7 @@ class CapabilityModelPort(ABC):
 # teamless model port before a capability route runs.
 CAPABILITY_TEAM_AUTHORIZER_STATE: Final = "fred_capability_team_authorizer"
 CAPABILITY_PLATFORM_MODEL_STATE: Final = "fred_capability_platform_model"
+CAPABILITY_WEB_RESEARCH_SETTINGS_STATE: Final = "fred_capability_web_research_settings"
 
 
 class CapabilityTeamAuthorizer(ABC):
@@ -695,7 +716,11 @@ class CapabilityTeamAuthorizer(ABC):
 
 CAPABILITY_MANAGER_DENIED: Final = "You cannot manage the platform's capabilities."
 
-_ROUTE_DEPENDENCIES = ("capability_team_authorizer", "capability_platform_model")
+_ROUTE_DEPENDENCIES = (
+    "capability_team_authorizer",
+    "capability_platform_model",
+    "capability_web_research_settings",
+)
 
 
 def __getattr__(name: str) -> Any:
@@ -709,6 +734,13 @@ def __getattr__(name: str) -> Any:
 
 
 class ToolInvokerPort(ABC):
+    def has_exact_handler(self, tool_ref: str) -> bool | None:
+        """Report exact custom registrations when resolving a built-in name collision.
+
+        Override with a local lookup. Return None if registrations are unknown.
+        """
+        return None
+
     @abstractmethod
     async def invoke(self, request: ToolInvocationRequest) -> ToolInvocationResult:
         """Invoke a tool through the platform's transport layer."""
@@ -1503,6 +1535,13 @@ class WikiSearchResult(FrozenModel):
     truncated: bool
 
 
+class WikiPreparedPage(FrozenModel):
+    """Lossless page parts returned by the native Wiki format owner."""
+
+    frontmatter_prefix: str
+    body_md: str
+
+
 class WikiPageContent(FrozenModel):
     """One bounded page of a wiki page's Markdown (`[offset : offset+max_chars]`
     of `revision_id`'s content), with the identity needed to cite it and to
@@ -1522,6 +1561,8 @@ class WikiPageContent(FrozenModel):
     href: str
     """Canonical root-relative UI link supplied by the runtime, never inferred."""
     content_md: str = ""
+    # Native type decoded by the format owner (untyped for unclassified pages).
+    page_type: str = ""
     updated_at: str | None = None
     truncated: bool = False
     revision_id: str | None = None
@@ -1668,6 +1709,16 @@ class TeamWikiPort(ABC):
         Changes nothing until the person confirms and an editor accepts.
         Raises `TeamWikiPortError` with `status_code=404` when `parent_slug`
         names no page.
+        """
+
+    @abstractmethod
+    async def prepare_page(
+        self, *, content_md: str, page_type: str
+    ) -> WikiPreparedPage:
+        """Apply a native type with the format owner's lossless header editor.
+
+        Does not store or propose anything. Other metadata and the body stay
+        unchanged; invalid content or unsafe alias edits are refused.
         """
 
     @abstractmethod

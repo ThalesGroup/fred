@@ -154,6 +154,25 @@ describe("conversation attachment transport and server state", () => {
     vi.useRealTimers();
     container.remove();
   });
+  it("reads a conversation not created yet as one without attachments", async () => {
+    fetcher.mockImplementation(async () => reply({ detail: "session not found" }, 404));
+    await render();
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(fetcher.mock.calls.some(([request]) => request.method === "GET")).toBe(true);
+    expect(latest.listError).toBeUndefined();
+    expect(latest.attachments).toEqual([]);
+    expect(latest.hasUploadingAttachments).toBe(false);
+  });
+  it("still reports a list that failed for another reason", async () => {
+    fetcher.mockImplementation(async () => reply({ detail: "boom" }, 500));
+    await render();
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(latest.listError).toBeDefined();
+  });
   it("keeps a stored receipt and chip when refetch joins a list started before upload", async () => {
     vi.useFakeTimers();
     let finishList!: (response: Response) => void;

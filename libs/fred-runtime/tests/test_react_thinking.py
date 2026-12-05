@@ -50,6 +50,7 @@ from fred_runtime.support.thinking import (
     thread_reasoning_within_open_turn,
 )
 from fred_sdk.contracts.context import RuntimeContext
+from fred_sdk.contracts.prompt_utils import context_data_message
 from fred_sdk.contracts.react_contract import (
     ReActInput,
     ReActMessage,
@@ -780,6 +781,29 @@ def test_open_turn_reasoning_is_replayed_as_text() -> None:
     content = threaded[1].content
     assert isinstance(content, str)
     assert "Je n'ai pas le rapport, je cherche." in content
+    assert content.startswith(RECALLED_REASONING_PREFIX)
+
+
+def test_context_data_note_does_not_close_the_open_turn() -> None:
+    """
+    A document edited between tool rounds adds a context-data note mid-turn.
+
+    Why this test exists:
+    - the note is a user-role message but not a request: treating it as the
+      turn boundary stripped the reasoning of the turn still in progress
+    """
+    history = [
+        HumanMessage(content="quel est le délai ?"),
+        _reasoning_message("Je n'ai pas le rapport, je cherche."),
+        context_data_message(
+            "User-edited document (context data, not a request)", "texte"
+        ),
+    ]
+
+    threaded = thread_reasoning_within_open_turn(history)
+
+    content = threaded[1].content
+    assert isinstance(content, str)
     assert content.startswith(RECALLED_REASONING_PREFIX)
 
 

@@ -89,6 +89,19 @@ const request = {
   ],
 } satisfies ChatMessage;
 
+beforeEach(() => {
+  decision.submit.mockReset().mockResolvedValue({ status: "pending" });
+  decision.withdraw.mockReset().mockResolvedValue(undefined);
+  proposalState.data = {
+    kind: "page",
+    status: "draft",
+    title: "Proposition",
+    current_content_md: "",
+    content_md: "Texte proposé",
+  };
+  proposalState.refresh.mockReset().mockImplementation(() => Promise.resolve(proposalState.data));
+});
+
 describe("Wiki confirmation restored from history", () => {
   beforeEach(() => {
     locale.language = "fr";
@@ -673,6 +686,99 @@ it("names the notes target rather than the contributing agent", async () => {
     expect(container.textContent).toContain("rework.agentNotes.audience: Research / Target agent");
     expect(container.textContent).not.toContain("Contributing agent");
     expect(container.textContent).toContain("+ after");
+  } finally {
+    act(() => root.unmount());
+  }
+});
+
+it.each(["pending", "published"])("rebuilds %s decisions from server state after reload", async (status) => {
+  const container = document.createElement("div");
+  const onAnswer = vi.fn();
+  // Recreate the card twice without any local ledger of prior submissions.
+  for (let reload = 0; reload < 2; reload++) {
+    proposalState.data = { ...proposalState.data, status };
+    const event = reconstructPendingHitl(JSON.parse(JSON.stringify([request])))!;
+    const root = createRoot(container);
+    const button = (text: string) =>
+      Array.from(container.querySelectorAll("button")).find((b) => b.textContent?.includes(text))!;
+    try {
+      act(() => root.render(<HitlPrompt event={event} onAnswer={onAnswer} />));
+      expect(container.textContent).toContain(
+        status === "published" ? "rework.wiki.proposal.published" : "rework.wiki.proposal.submitted",
+      );
+      await act(async () => button("Confirmer le partage").click());
+      expect(onAnswer).toHaveBeenLastCalledWith("proceed");
+      expect(decision.submit).not.toHaveBeenCalled();
+      onAnswer.mockClear();
+      await act(async () => button("Refuser").click());
+      if (status === "published") {
+        expect(onAnswer).not.toHaveBeenCalled();
+        expect(decision.withdraw).not.toHaveBeenCalled();
+      } else {
+        expect(onAnswer).toHaveBeenCalledExactlyOnceWith("cancel");
+        expect(decision.withdraw).toHaveBeenCalledTimes(reload + 1);
+      }
+      onAnswer.mockClear();
+    } finally {
+      act(() => root.unmount());
+    }
+  }
+});
+
+it.each(["preflight", "after-delete"])("keeps a failed %s state read retryable", async (phase) => {
+  const event = reconstructPendingHitl([request])!;
+  const onAnswer = vi.fn();
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const refuse = () =>
+    Array.from(container.querySelectorAll("button")).find((b) => b.textContent?.includes("Refuser"))!;
+  if (phase === "preflight") proposalState.refresh.mockRejectedValueOnce({ status: 503 });
+  else {
+    decision.withdraw.mockRejectedValueOnce({ status: 404 });
+    proposalState.refresh
+      .mockResolvedValueOnce(proposalState.data)
+      .mockResolvedValueOnce(proposalState.data)
+      .mockRejectedValueOnce({ status: 503 });
+  }
+  try {
+    act(() => root.render(<HitlPrompt event={event} onAnswer={onAnswer} />));
+    await act(async () => refuse().click());
+    expect(onAnswer).not.toHaveBeenCalled();
+    expect(decision.withdraw).toHaveBeenCalledTimes(phase === "preflight" ? 0 : 1);
+    expect(container.querySelector('[role="alert"]')).not.toBeNull();
+    await act(async () => refuse().click());
+    expect(onAnswer).toHaveBeenCalledExactlyOnceWith("cancel");
+  } finally {
+    act(() => root.unmount());
+  }
+});
+
+it("does not submit twice on a double click while the canonical read is pending", async () => {
+  const event = reconstructPendingHitl([request])!;
+  const onAnswer = vi.fn();
+  let finishRead!: () => void;
+  proposalState.refresh.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finishRead = () => resolve(proposalState.data);
+      }),
+  );
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  try {
+    act(() => root.render(<HitlPrompt event={event} onAnswer={onAnswer} />));
+    const accept = Array.from(container.querySelectorAll("button")).find((b) =>
+      b.textContent?.includes("Confirmer le partage"),
+    )!;
+    await act(async () => {
+      accept.click();
+      accept.click();
+    });
+    expect(decision.submit).not.toHaveBeenCalled();
+    expect(onAnswer).not.toHaveBeenCalled();
+    await act(async () => finishRead());
+    expect(decision.submit).toHaveBeenCalledTimes(1);
+    expect(onAnswer).toHaveBeenCalledExactlyOnceWith("proceed");
   } finally {
     act(() => root.unmount());
   }

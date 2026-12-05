@@ -50,6 +50,8 @@ import {
 import { MAX_TURN_PROMPTS, usablePromptList } from "@rework/utils/skillInvocation";
 import { isAgentTodoSnapshotSettled, latestAgentTodoSnapshot, presentAgentTodos } from "../../../utils/agentTodo";
 import { ComposerActionsMenu } from "@shared/molecules/ComposerActionsMenu/ComposerActionsMenu";
+import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
+import { useTourBlocksSend, useTourLayoutRefresh } from "@rework/features/onboarding/runTour";
 import { UploadWarningAckDialog } from "@shared/molecules/UploadWarningAckDialog/UploadWarningAckDialog";
 import { CapabilitySidePanelHost } from "../../../features/capabilities/CapabilitySidePanelHost";
 import { rememberPanelClosed, rememberPanelOpen } from "../../../features/capabilities/capabilityPanelMemory";
@@ -94,6 +96,7 @@ import { useFrontendProperties } from "../../../../hooks/useFrontendProperties";
 import { Tooltip } from "@shared/atoms/Tooltip/Tooltip";
 import { KeyCloakService } from "../../../../security/KeycloakService";
 import styles from "./ManagedChatPage.module.scss";
+import { StarterPromptTiles } from "./StarterPromptTiles/StarterPromptTiles";
 
 const WELCOME_VARIANT_KEYS = [
   "chatbot.startConversationVariantAnalyze",
@@ -208,6 +211,8 @@ function ManagedChatContent({
   const { showError } = useToast();
 
   const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const chatColumnRef = useRef<HTMLDivElement>(null);
+  useTourLayoutRefresh(chatColumnRef);
   const fileInputRef = useRef<HTMLInputElement>(null);
   // The capability side-panel and the session attachments drawer are both
   // `InlineDrawer layout="push"` — sharing one slot keeps at most one open at
@@ -603,6 +608,12 @@ function ManagedChatContent({
     }
   };
 
+  // A starter prompt replaces the draft and is never sent.
+  const insertStarterPrompt = (text: string) => {
+    chat.setInput(text);
+    setFocusEndRequestId((n) => n + 1);
+  };
+
   const reportVoiceInputError = (message: string) => {
     showError({
       summary: t("chatbot.voiceInputErrorSummary"),
@@ -837,6 +848,14 @@ function ManagedChatContent({
     </span>
   );
 
+  // A read-only conversation has nothing to teach: without its anchor, no chat tour starts here.
+  const composerTourAnchor = chat.executionDisabled ? undefined : TOUR_ANCHORS.chatComposer;
+  // A guided tour shows the composer; sending from it would start a turn mid-tour,
+  // unless the tour's step asks for exactly that.
+  const selectedPrompt = commands.selectedPrompts[commands.selectedPrompts.length - 1];
+  const selectedPromptAnchor = selectedPrompt ? TOUR_ANCHORS.chatSelectedPrompt : undefined;
+  const demoPromptReady = !!selectedPrompt && commands.composerValue.slice(selectedPrompt.to).trim().length > 0;
+  const tourBlocksSend = useTourBlocksSend(demoPromptReady);
   const composer = (
     <>
       {chat.modelPreparationError && !chat.executionDisabled && (
@@ -849,10 +868,14 @@ function ManagedChatContent({
         </div>
       )}
       <RichInputField
+        tourAnchor={composerTourAnchor}
+        sendTourAnchor={userTurnCount === 0 && !chat.executionDisabled ? TOUR_ANCHORS.chatSend : undefined}
         value={commands.composerValue}
         onChange={commands.onComposerChange}
-        onSend={commands.submit}
-        onInterrupt={chat.waitResponse ? chat.handleAbort : undefined}
+        onSend={() => {
+          if (!tourBlocksSend) commands.submit();
+        }}
+        onInterrupt={chat.waitResponse && !chat.waitingForContentExplanation ? chat.handleAbort : undefined}
         placeholder={
           chat.isReadOnly
             ? t("chatbot.readOnlyComposerPlaceholder")
@@ -932,7 +955,7 @@ function ManagedChatContent({
         }
         leftSlot={
           <>
-            <ComposerActionsMenu disabled={composerControlsDisabled}>
+            <ComposerActionsMenu disabled={composerControlsDisabled} tourAnchor={TOUR_ANCHORS.chatActions}>
               {({ closeMenu }) => (
                 <ComposerControlSlot
                   part="primary"
@@ -945,6 +968,7 @@ function ManagedChatContent({
             {hasToolControls && (
               <ComposerActionsMenu
                 disabled={composerControlsDisabled}
+                tourAnchor={TOUR_ANCHORS.chatTools}
                 icon={{ category: "outlined", type: "tune" }}
                 openAriaLabel={t("chatbot.composerActions.tuneOpenAria")}
                 dialogAriaLabel={t("chatbot.composerActions.tuneDialogAria")}
@@ -1048,7 +1072,7 @@ function ManagedChatContent({
         />
         {/* Chat body — a row of [ chat card ][ viewer card ]. */}
         <div className={styles.pageBody}>
-          <div className={styles.leftStack}>
+          <div className={styles.leftStack} ref={chatColumnRef}>
             {/* Conversation header, inside the chat card. On a new conversation it only
                 holds the panel toggle: the welcome block names the agent. */}
             <div className={styles.topBar}>
@@ -1077,14 +1101,11 @@ function ManagedChatContent({
                         </div>
                       )}
                       {chat.sessionId && chat.sessionTitle != null && (
-                        <div className={styles.topBarTitleRow}>
-                          <span className={styles.titleLabel}>
-                            {chat.sessionTitle || t("chatbot.sessionTitleEditor.untitled")}
-                          </span>
-                          <span className={styles.editButtonSlot}>
-                            <SessionTitleEditor title={chat.sessionTitle} onCommit={chat.commitTitle} />
-                          </span>
-                        </div>
+                        <SessionTitleEditor
+                          key={chat.sessionId}
+                          title={chat.sessionTitle}
+                          onCommit={chat.commitTitle}
+                        />
                       )}
                     </div>
                     <div className={styles.topBarRight}>
@@ -1102,6 +1123,7 @@ function ManagedChatContent({
                             icon={{ category: "outlined", type: "add_comment" }}
                             aria-label={t("chatbot.newConversation")}
                             onClick={chat.startNewConversation}
+                            data-tour={TOUR_ANCHORS.chatNewConversation}
                           />
                         </Tooltip>
                       )}
@@ -1125,7 +1147,11 @@ function ManagedChatContent({
                 {/* Positioning context for the outline rail, scoped to the
                     conversation alone — anchoring it on mainColumn would centre
                     the rail across the composer too. */}
-                <div className={styles.conversationStage}>
+                <div
+                  className={styles.conversationStage}
+                  data-tour-chat-stage
+                  data-tour-chat-busy={chat.waitResponse || chat.pendingHitl != null ? "" : undefined}
+                >
                   <div
                     className={`${styles.chatArea} ${isInitialState ? styles.chatAreaInitial : ""}`}
                     ref={scrollContainerRef}
@@ -1137,9 +1163,14 @@ function ManagedChatContent({
                       <div className={styles.initialStage}>
                         <ManagedChatWelcome agent={chat.agentInstance} />
                         {conversationNotice}
-                        <div className={styles.initialComposer}>
+                        <div className={styles.initialComposer} data-tour={selectedPromptAnchor}>
                           {composerArea}
                           <div className={styles.aiDisclaimer}>{t("chatbot.aiDisclaimer")}</div>
+                          <StarterPromptTiles
+                            prompts={chat.agentInstance?.starter_prompts}
+                            onPick={insertStarterPrompt}
+                            disabled={chat.executionDisabled}
+                          />
                         </div>
                       </div>
                     ) : (
@@ -1148,6 +1179,7 @@ function ManagedChatContent({
                         onRetryHitlAvailability={chat.retryHitlAvailability}
                         onRetryPendingMessage={chat.retryPendingMessage}
                         messages={chat.threadMessages}
+                        sessionAttachments={chat.persistedAttachments}
                         pendingHitl={chat.pendingHitl}
                         pendingHitlTabs={chat.pendingHitlTabs}
                         onSelectHitlTab={chat.selectHitlTab}
@@ -1193,7 +1225,7 @@ function ManagedChatContent({
                 )}
 
                 {!isInitialState && (
-                  <div className={styles.inputOverlay}>
+                  <div className={styles.inputOverlay} data-tour={selectedPromptAnchor}>
                     {conversationNotice}
                     {composerArea}
                     <div className={styles.aiDisclaimer}>{t("chatbot.aiDisclaimer")}</div>

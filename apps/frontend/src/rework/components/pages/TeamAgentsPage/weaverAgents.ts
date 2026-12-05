@@ -39,6 +39,8 @@ export function createAgentRequest(payload: AgentFormPayload): CreateAgentInstan
     role: payload.role || undefined,
     description: payload.description,
     usage_statement: payload.usageStatement,
+    starter_prompts: payload.starterPrompts,
+    starter_prompts_auto: payload.starterPromptsAuto,
     tuning_field_values: payload.tuningFieldValues as CreateAgentInstanceRequest["tuning_field_values"],
     capability_ids: payload.selectedCapabilityIds,
     capability_config_values: payload.capabilityConfigValues,
@@ -51,6 +53,11 @@ export function hasTuningChanges(
   saved: ManagedAgentInstanceSummary["tuning_field_values"],
 ) {
   return values !== saved && JSON.stringify(values) !== JSON.stringify(saved);
+}
+
+/** Same ids, in any order. */
+export function capabilitySelectionChanged(next: string[], previous: string[]) {
+  return next.length !== previous.length || next.some((id) => !previous.includes(id));
 }
 
 export function updateAgentRequest(
@@ -67,17 +74,20 @@ export function updateAgentRequest(
   if (payload.discoverable !== undefined && payload.discoverable !== saved.discoverable)
     request.discoverable = payload.discoverable;
   if (payload.usageStatement !== saved.usage_statement) request.usage_statement = payload.usageStatement;
+  if (JSON.stringify(payload.starterPrompts) !== JSON.stringify(saved.starter_prompts))
+    request.starter_prompts = payload.starterPrompts;
+  if (payload.starterPromptsAuto !== saved.starter_prompts_auto)
+    request.starter_prompts_auto = payload.starterPromptsAuto;
   // The form retains the saved objects until edited. Omission preserves opaque values
   // and settings the current backend cannot yet change.
   if (hasTuningChanges(payload.tuningFieldValues, saved.tuning_field_values)) {
     request.tuning_field_values = payload.tuningFieldValues as UpdateAgentInstanceRequest["tuning_field_values"];
   }
   // As in Swift, a template with an inventory resubmits its selection for pod validation.
-  const previousIds = saved.selected_capability_ids ?? [];
-  const selectionChanged =
-    payload.selectedCapabilityIds.length !== previousIds.length ||
-    payload.selectedCapabilityIds.some((id) => !previousIds.includes(id));
-  if (payload.templateHasCapabilities || selectionChanged) {
+  if (
+    payload.templateHasCapabilities ||
+    capabilitySelectionChanged(payload.selectedCapabilityIds, saved.selected_capability_ids ?? [])
+  ) {
     request.capability_ids = payload.selectedCapabilityIds;
     request.capability_config_values = payload.capabilityConfigValues;
   }
