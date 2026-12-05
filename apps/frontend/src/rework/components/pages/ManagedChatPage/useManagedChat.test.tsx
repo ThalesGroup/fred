@@ -117,6 +117,7 @@ let capturedOnBackgroundTurnSettled: ((sessionId: string, messages: unknown[]) =
 // thread on screen; reset to [] in beforeEach.
 let chatSseMessages: unknown[] = [];
 let agentInstanceItems: unknown[] | undefined;
+let callableProfiles: unknown[] | undefined;
 let chatSseMaxChatInputChars: number | undefined;
 let chatSseChatControls: unknown[] = [];
 let hostModels: PreparationModels | undefined;
@@ -294,6 +295,7 @@ vi.mock("../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
     data: [],
     currentData: agentInstanceItems && { items: agentInstanceItems, next_cursor: null },
   }),
+  useListCallableAgentsQuery: () => ({ currentData: callableProfiles }),
   useGetSessionQuery: () => ({
     data: sessionData,
     currentData:
@@ -812,8 +814,11 @@ describe("useManagedChat — session write reliability", () => {
           },
         },
       },
-      { agent_instance_id: "legal", display_name: "Legal", status: "enabled", capability_config: {} },
-      { agent_instance_id: "finance", display_name: "Finance", status: "enabled", capability_config: {} },
+    ];
+    // Callable from this project: its own "finance" and its team's "legal".
+    callableProfiles = [
+      { agent_instance_id: "finance", display_name: "Finance", space_id: "space-1", space_kind: "project" },
+      { agent_instance_id: "legal", display_name: "Legal", space_id: "team-1", space_kind: "team" },
     ];
     try {
       mount();
@@ -828,6 +833,7 @@ describe("useManagedChat — session write reliability", () => {
       expect(sendMock.mock.calls[0][2]).toMatchObject({ mentions: [{ kind: "agent", id: "legal" }] });
     } finally {
       agentInstanceItems = undefined;
+      callableProfiles = undefined;
     }
   });
 

@@ -13,40 +13,67 @@
 // limitations under the License.
 
 import { describe, expect, it } from "vitest";
-import type { ManagedAgentInstanceSummary } from "../../../../slices/controlPlane/controlPlaneOpenApi";
-import { callableAgentCandidates, connectorNames, readCallableAgents, toggleCallableAgent } from "./callableAgents";
+import type { AgentProfile } from "../../../../slices/controlPlane/controlPlaneOpenApi";
+import {
+  callableAgentCandidates,
+  connectorNames,
+  groupBySpace,
+  readCallableAgents,
+  toggleCallableAgent,
+} from "./callableAgents";
 
-function instance(overrides: Partial<ManagedAgentInstanceSummary>): ManagedAgentInstanceSummary {
+function profile(overrides: Partial<AgentProfile>): AgentProfile {
   return {
     agent_instance_id: "a",
     display_name: "Agent",
-    source_runtime_id: "fred-agents",
-    status: "enabled",
-    selected_capability_names: {},
+    description: null,
+    runtime_id: "fred-agents",
+    space_id: "project",
+    space_name: "Tender",
+    space_kind: "project",
+    connector_names: [],
     ...overrides,
-  } as ManagedAgentInstanceSummary;
+  };
 }
 
-const INSTANCES = [
-  instance({ agent_instance_id: "self", display_name: "Writer" }),
-  instance({ agent_instance_id: "legal", display_name: "Legal", selected_capability_names: { c1: "Jira" } }),
-  instance({ agent_instance_id: "off", display_name: "Disabled", status: "disabled" }),
-  instance({ agent_instance_id: "remote", display_name: "Remote", source_runtime_id: "other-pod" }),
+// As Control Plane lists them: the project's agents first, then its team's.
+const PROFILES = [
+  profile({ agent_instance_id: "self", display_name: "Writer" }),
+  profile({ agent_instance_id: "remote", display_name: "Remote", runtime_id: "other-pod" }),
+  profile({
+    agent_instance_id: "legal",
+    display_name: "Legal",
+    connector_names: ["Jira"],
+    space_id: "team",
+    space_name: "Bids",
+    space_kind: "team",
+  }),
 ];
 
 describe("callableAgentCandidates", () => {
-  it("keeps only active agents of the same runtime, never the agent itself", () => {
-    const ids = callableAgentCandidates(INSTANCES, { selfId: "self", runtimeId: "fred-agents" }).map(
+  it("keeps only agents of the same runtime, never the agent itself", () => {
+    const ids = callableAgentCandidates(PROFILES, { selfId: "self", runtimeId: "fred-agents" }).map(
       (candidate) => candidate.agent_instance_id,
     );
     expect(ids).toEqual(["legal"]);
   });
 
-  it("offers every active agent while one is being created", () => {
-    const ids = callableAgentCandidates(INSTANCES, { runtimeId: "fred-agents" }).map(
+  it("offers every listed agent while one is being created", () => {
+    const ids = callableAgentCandidates(PROFILES, { runtimeId: "fred-agents" }).map(
       (candidate) => candidate.agent_instance_id,
     );
     expect(ids).toEqual(["self", "legal"]);
+  });
+});
+
+describe("groupBySpace", () => {
+  it("groups by space, the agent's own space first", () => {
+    const groups = groupBySpace(callableAgentCandidates(PROFILES, { runtimeId: "fred-agents" }), "project");
+    expect(groups.map((group) => [group.spaceId, group.own, group.agents.length])).toEqual([
+      ["project", true, 1],
+      ["team", false, 1],
+    ]);
+    expect(groups[1].spaceName).toBe("Bids");
   });
 });
 
@@ -66,7 +93,7 @@ describe("callable agents config", () => {
   });
 
   it("lists the connectors an agent reaches", () => {
-    expect(connectorNames(INSTANCES[1])).toEqual(["Jira"]);
+    expect(connectorNames(PROFILES[2])).toEqual(["Jira"]);
     expect(connectorNames(undefined)).toEqual([]);
   });
 });

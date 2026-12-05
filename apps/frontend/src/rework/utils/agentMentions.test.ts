@@ -2,16 +2,27 @@
 // Licensed under the Apache License, Version 2.0.
 
 import { describe, expect, it } from "vitest";
-import type { ManagedAgentInstanceSummary } from "../../slices/controlPlane/controlPlaneOpenApi";
+import type { AgentProfile, ManagedAgentInstanceSummary } from "../../slices/controlPlane/controlPlaneOpenApi";
 import { agentMentions, findMentions, mentionQueryOf, mentionableAgents } from "./agentMentions";
 
 function instance(overrides: Partial<ManagedAgentInstanceSummary>): ManagedAgentInstanceSummary {
   return { status: "enabled", capability_config: {}, ...overrides } as ManagedAgentInstanceSummary;
 }
 
-const LEGAL = instance({ agent_instance_id: "legal", display_name: "Legal", description: "Checks clauses." });
-const LEGAL_OPS = instance({ agent_instance_id: "legal-ops", display_name: "Legal ops" });
-const OFF = instance({ agent_instance_id: "off", display_name: "Off", status: "disabled" });
+function profile(id: string, name: string, overrides: Partial<AgentProfile> = {}): AgentProfile {
+  return {
+    agent_instance_id: id,
+    display_name: name,
+    description: null,
+    runtime_id: "fred-agents",
+    space_id: "project",
+    space_name: "Tender",
+    space_kind: "project",
+    connector_names: [],
+    ...overrides,
+  };
+}
+
 const CALLER = instance({
   agent_instance_id: "caller",
   display_name: "Caller",
@@ -31,13 +42,18 @@ const CALLER = instance({
     },
   },
 });
-const ALL = [CALLER, LEGAL, LEGAL_OPS, OFF];
+// The space's callable agents: "legal" belongs to the project's team; a disabled
+// agent ("off") or a deleted one ("gone") is not callable, so it is not listed.
+const ALL = [
+  profile("legal", "Legal", { description: "Checks clauses.", space_id: "team", space_kind: "team" }),
+  profile("legal-ops", "Legal ops"),
+];
 
 describe("mentionableAgents", () => {
   it("lists the active callable agents of both modes, by their current name", () => {
     expect(mentionableAgents(CALLER, ALL)).toEqual([
       { id: "legal", name: "Legal", description: "Checks clauses." },
-      { id: "legal-ops", name: "Legal ops", description: undefined },
+      { id: "legal-ops", name: "Legal ops", description: null },
     ]);
   });
 

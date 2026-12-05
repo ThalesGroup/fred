@@ -13,7 +13,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Each picked agent shows how it is asked; switching the mode stores it.
+// The card summarizes the picks; the grouped picker opens in a dialog whose
+// choice applies on confirm only.
 
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -23,26 +24,30 @@ vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
 vi.mock("../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
-  useListAgentInstancesQuery: () => ({
-    currentData: {
-      items: [
-        {
-          agent_instance_id: "legal",
-          display_name: "Legal",
-          description: "Checks clauses.",
-          status: "enabled",
-          source_runtime_id: "fred-agents",
-          selected_capability_names: {},
-        },
-        {
-          agent_instance_id: "finance",
-          display_name: "Finance",
-          status: "enabled",
-          source_runtime_id: "fred-agents",
-          selected_capability_names: {},
-        },
-      ],
-    },
+  // Own space first, then the project's team, as Control Plane lists them.
+  useListCallableAgentsQuery: () => ({
+    currentData: [
+      {
+        agent_instance_id: "finance",
+        display_name: "Finance",
+        description: null,
+        runtime_id: "fred-agents",
+        space_id: "project",
+        space_name: "Tender",
+        space_kind: "project",
+        connector_names: [],
+      },
+      {
+        agent_instance_id: "legal",
+        display_name: "Legal",
+        description: "Checks clauses.",
+        runtime_id: "fred-agents",
+        space_id: "team",
+        space_name: "Bids",
+        space_kind: "team",
+        connector_names: [],
+      },
+    ],
     isFetching: false,
     isError: false,
   }),
@@ -75,7 +80,7 @@ function renderField(onConfigChange = vi.fn()) {
       <CallableAgentsField
         capabilityId="agent_delegation"
         runtimeId="fred-agents"
-        teamId="space"
+        teamId="project"
         agentInstanceId="self"
         disabled={false}
         configValues={{ callable_agents: [{ agent_instance_id: "legal", invocation_mode: "autonomous" }] }}
@@ -89,10 +94,49 @@ function renderField(onConfigChange = vi.fn()) {
   return onConfigChange;
 }
 
+const button = (label: string) =>
+  Array.from(document.querySelectorAll("button")).find((candidate) => candidate.textContent === label)!;
+const dialog = () => document.querySelector('[role="dialog"]');
+
+function openPicker() {
+  const trigger = button("capability.agent_delegation.edit");
+  act(() => {
+    trigger.focus();
+    trigger.click();
+  });
+  return trigger;
+}
+
 describe("CallableAgentsField", () => {
-  it("shows a mode only for a picked agent and stores the one chosen", () => {
+  it("summarizes the picks on the card and opens the picker in a dialog", () => {
+    renderField();
+    expect(host!.textContent).toContain("capability.agent_delegation.summary.count");
+    expect(host!.textContent).toContain("Legal");
+    expect(dialog()).toBeNull();
+    openPicker();
+    expect(dialog()).not.toBeNull();
+    expect(dialog()!.contains(document.activeElement)).toBe(true);
+  });
+
+  it("groups the candidates by space, this project first, then its team", () => {
+    renderField();
+    openPicker();
+    expect(Array.from(dialog()!.querySelectorAll("section")).map((section) => section.textContent)).toEqual([
+      expect.stringContaining("capability.agent_delegation.groups.ownProject"),
+      expect.stringContaining("capability.agent_delegation.groups.team"),
+    ]);
+    const rowOf = (name: string) =>
+      Array.from(dialog()!.querySelectorAll("label")).find((label) => label.textContent === name)!.parentElement!;
+    expect(rowOf("Legal").getAttribute("data-checked")).toBe("true");
+    expect(rowOf("Legal").textContent).toContain("Checks clauses.");
+    expect(rowOf("Finance").getAttribute("data-checked")).toBe("false");
+    expect(dialog()!.textContent).not.toContain("capability.agent_delegation.connectors");
+  });
+
+  it("stores the mode chosen only once the dialog is confirmed", () => {
     const onConfigChange = renderField();
-    const groups = host!.querySelectorAll('[role="radiogroup"]');
+    openPicker();
+    const groups = dialog()!.querySelectorAll('[role="radiogroup"]');
     expect(groups).toHaveLength(1);
     const options = Array.from(groups[0].querySelectorAll("button"));
     expect(options.map((option) => option.textContent)).toEqual([
@@ -101,18 +145,22 @@ describe("CallableAgentsField", () => {
     ]);
     expect(options[0].getAttribute("aria-checked")).toBe("true");
     act(() => options[1].click());
+    expect(onConfigChange).not.toHaveBeenCalled();
+    act(() => button("capability.agent_delegation.apply").click());
     expect(onConfigChange).toHaveBeenCalledWith("callable_agents", [
       { agent_instance_id: "legal", invocation_mode: "on_request" },
     ]);
+    expect(dialog()).toBeNull();
   });
 
-  it("shows each agent's description and no connectors line when it has none", () => {
-    renderField();
-    const rowOf = (name: string) =>
-      Array.from(host!.querySelectorAll("label")).find((label) => label.textContent === name)!.parentElement!;
-    expect(rowOf("Legal").getAttribute("data-checked")).toBe("true");
-    expect(rowOf("Legal").textContent).toContain("Checks clauses.");
-    expect(rowOf("Finance").getAttribute("data-checked")).toBe("false");
-    expect(host!.textContent).not.toContain("capability.agent_delegation.connectors");
+  it("drops the edits on cancel and gives focus back to the button", () => {
+    const onConfigChange = renderField();
+    const trigger = openPicker();
+    const finance = Array.from(dialog()!.querySelectorAll("label")).find((label) => label.textContent === "Finance")!;
+    act(() => (document.getElementById(finance.htmlFor) as HTMLInputElement).click());
+    act(() => button("common.cancel").click());
+    expect(onConfigChange).not.toHaveBeenCalled();
+    expect(dialog()).toBeNull();
+    expect(document.activeElement).toBe(trigger);
   });
 });
