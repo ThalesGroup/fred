@@ -588,6 +588,7 @@ def test_the_brief_names_documents_and_sends_the_callee_to_its_tools_first() -> 
     assert "Use your own tools first" in message
     assert "never before you have searched" in message
     assert "only after reading it" in message
+    assert "covers only the part you read" in message
 
 
 def test_sources_are_what_the_callee_read_or_retrieved() -> None:

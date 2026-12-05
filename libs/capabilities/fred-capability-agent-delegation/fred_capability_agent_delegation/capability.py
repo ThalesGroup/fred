@@ -19,6 +19,7 @@ from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
+from fred_core.store import VectorSearchHit
 from fred_sdk.contracts.agent_delegation import (
     AgentDelegationPort,
     CallableAgentProfile,
@@ -41,6 +42,7 @@ from fred_sdk.contracts.context import (
     ToolInvocationResult,
 )
 from fred_sdk.contracts.models import FieldSpec, UIHints
+from fred_sdk.contracts.runtime import DocumentTreePort
 from langchain.agents.middleware import AgentMiddleware, ModelRequest, ModelResponse
 from langchain_core.messages import AnyMessage, HumanMessage, SystemMessage
 from langchain_core.tools import BaseTool, InjectedToolCallId, StructuredTool
@@ -241,7 +243,39 @@ _NEEDS_INPUT_NOTE = (
 )
 
 
-def _tool_result(result: DelegationResult) -> tuple[str, ToolInvocationResult]:
+async def _citations(
+    result: DelegationResult, tree: DocumentTreePort | None
+) -> tuple[VectorSearchHit, ...]:
+    """The callee's sources as the caller's own, so its answer cites them.
+
+    A document the callee only read by uid has no title: the space tree names
+    it. A source still unnamed is kept in the result but never cited.
+    """
+    names: dict[str, str] = {}
+    if tree is not None and any(source.title is None for source in result.sources):
+        try:
+            listing = await tree.tree()
+        except Exception:
+            listing = None
+        if listing is not None:
+            names = {str(doc.document_uid): doc.name for doc in listing.documents}
+    return tuple(
+        VectorSearchHit(
+            content="",
+            uid=source.uid,
+            title=title,
+            page=source.page,
+            score=1.0,
+            rank=rank,
+        )
+        for rank, source in enumerate(result.sources, start=1)
+        if (title := source.title or names.get(source.uid))
+    )
+
+
+def _tool_result(
+    result: DelegationResult, citations: tuple[VectorSearchHit, ...] = ()
+) -> tuple[str, ToolInvocationResult]:
     content = result.model_dump_json()
     if result.status == "needs_input":
         content = json.dumps(
@@ -252,6 +286,7 @@ def _tool_result(result: DelegationResult) -> tuple[str, ToolInvocationResult]:
     return content, ToolInvocationResult(
         tool_ref=f"agent_delegation.{TOOL_NAME}",
         blocks=(ToolContentBlock(kind=ToolContentKind.TEXT, text=content),),
+        sources=citations,
         failure=ToolFailure(code=failure) if failure is not None else None,
     )
 
@@ -387,6 +422,7 @@ class AgentDelegationCapability(
         allowed = set(ctx.config.turn_ids(port.mentioned_agent_ids))
         if not allowed:
             return ()
+        tree = ctx.services.document_tree
 
         async def delegate(
             agent: str,
@@ -416,7 +452,7 @@ class AgentDelegationCapability(
                 ),
                 call_id=tool_call_id,
             )
-            return _tool_result(result)
+            return _tool_result(result, await _citations(result, tree))
 
         return [
             StructuredTool.from_function(

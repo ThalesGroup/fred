@@ -2,8 +2,9 @@
 # SPDX-License-Identifier: Apache-2.0
 import json
 from collections.abc import Sequence
+from datetime import UTC, datetime
 from typing import Any, cast
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from fred_capability_agent_delegation.capability import (
@@ -11,12 +12,14 @@ from fred_capability_agent_delegation.capability import (
     AgentDelegationConfig,
     CallableAgentsMiddleware,
 )
+from fred_core.documents.tree import DocumentTreeDocument, DocumentTreeResult
 from fred_runtime.capabilities.registry import CapabilityRegistry
 from fred_sdk.contracts.agent_delegation import (
     AgentDelegationPort,
     CallableAgentProfile,
     DelegationBrief,
     DelegationResult,
+    DelegationSource,
 )
 from fred_sdk.contracts.capability import (
     CapabilityContext,
@@ -24,7 +27,7 @@ from fred_sdk.contracts.capability import (
     EmptyModel,
     SaveContext,
 )
-from fred_sdk.contracts.runtime import RuntimeServices
+from fred_sdk.contracts.runtime import DocumentTreePort, RuntimeServices
 from langchain.agents.middleware import ModelRequest
 from langchain_core.messages import AIMessage, HumanMessage
 from langchain_core.tools import BaseTool
@@ -356,3 +359,57 @@ async def test_the_tool_passes_known_documents_in_the_brief():
     tool_call["args"]["documents"] = "images-stats-1.png (uid 42)"
     await tool.ainvoke(tool_call)
     assert port.calls[0][1].documents == "images-stats-1.png (uid 42)"
+
+
+class Tree(DocumentTreePort):
+    def __init__(self) -> None:
+        self.calls = 0
+
+    async def tree(self, *, folder_id=None, document_scope=None, limit=1000):
+        self.calls += 1
+        return DocumentTreeResult(
+            documents=(
+                DocumentTreeDocument(
+                    document_uid=UUID(VIDEO),
+                    space_id=uuid4(),
+                    folder_id=None,
+                    name="harness.mp4",
+                    mime="video/mp4",
+                    added_at=datetime.now(UTC),
+                ),
+            )
+        )
+
+
+VIDEO = str(uuid4())
+
+
+class Sourced(Port):
+    async def delegate(self, *, agent_instance_id, brief, call_id):
+        return DelegationResult(
+            status="done",
+            agent_instance_id=agent_instance_id,
+            answer="A short summary.",
+            sources=(
+                DelegationSource(uid=VIDEO),
+                DelegationSource(uid="pdf", title="Report", page=3),
+                DelegationSource(uid="unknown"),
+            ),
+        )
+
+
+@pytest.mark.asyncio
+async def test_the_caller_cites_what_the_callee_read():
+    tree = Tree()
+    ctx = CapabilityContext(
+        identity=CapabilityIdentity(user_id="alice"),
+        config=config(),
+        turn_options=EmptyModel(),
+        services=RuntimeServices(agent_delegation=Sourced(), document_tree=tree),
+    )
+    message = await AgentDelegationCapability().tools(ctx)[0].ainvoke(call())
+    cited = [(hit.uid, hit.title, hit.page) for hit in message.artifact.sources]
+    # The tree names a document read by uid; an unnamed one is never cited.
+    assert cited == [(VIDEO, "harness.mp4", None), ("pdf", "Report", 3)]
+    assert tree.calls == 1
+    assert len(json.loads(message.content)["sources"]) == 3
