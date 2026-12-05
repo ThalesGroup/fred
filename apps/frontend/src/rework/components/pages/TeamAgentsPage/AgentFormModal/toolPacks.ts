@@ -66,6 +66,7 @@ export const CAP_PPT_FILLER = "ppt_filler";
 export const CAP_PPT_BUILDER = "ppt_builder";
 export const CAP_HTML_ARTIFACT = "html_artifact";
 export const CAP_SPREADSHEET = "spreadsheet";
+export const CAP_AGENT_DELEGATION = "agent_delegation";
 /** Capabilities shown with a Beta badge; hard-coded until they declare their own maturity. */
 export const BETA_CAPABILITY_IDS: ReadonlySet<string> = new Set([CAP_PPT_BUILDER, CAP_SPREADSHEET, CAP_WORD_TEMPLATE]);
 
@@ -193,6 +194,20 @@ export const TOOL_PACK_SECTIONS: ToolPackSection[] = [
         descriptionKey: "rework.teams.formAgent.capabilities.packs.webPage.description",
         includes: [{ capabilityId: CAP_HTML_ARTIFACT, labelKey: "capability.html_artifact.name" }],
         enablesCapabilityIds: [CAP_HTML_ARTIFACT],
+      },
+    ],
+  },
+  {
+    id: "orchestration",
+    titleKey: "rework.teams.formAgent.capabilities.sections.orchestration",
+    packs: [
+      {
+        id: CAP_AGENT_DELEGATION,
+        icon: "hub",
+        titleKey: "capability.agent_delegation.name",
+        descriptionKey: "capability.agent_delegation.description",
+        includes: [{ capabilityId: CAP_AGENT_DELEGATION, labelKey: "capability.agent_delegation.name" }],
+        enablesCapabilityIds: [CAP_AGENT_DELEGATION],
       },
     ],
   },

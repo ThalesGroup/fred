@@ -5161,7 +5161,8 @@
           },
           "sections": {
             "dataKnowledge": "Data and knowledge",
-            "documentProduction": "Document production"
+            "documentProduction": "Document production",
+            "orchestration": "Orchestration"
           },
           "builtIn": {
             "section": "Included with this agent",
