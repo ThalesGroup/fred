@@ -121,7 +121,7 @@ function SpaceAgents({ space }: { space: MySpace }) {
     },
   );
   // Background refreshes (including preparation retries) must keep the draft mounted.
-  const editing = detail.currentData;
+  const editing = editingId ? detail.currentData : undefined;
   const [uploadTemplate, uploadingTemplate] = useUploadPowerpointTemplateMutation();
   const [savingTemplate, setSavingTemplate] = useState(false);
   const templateFile = useResolvePowerpointTemplateQuery(

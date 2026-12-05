@@ -933,7 +933,6 @@ export function useChatSse(
             );
             deltaRankRef.current = null;
           }
-          console.error(`[useChatSse] execution_error received — ${event.message ?? "unknown error"}`);
           // Close any thoughts that are still open so they don't blink forever.
           for (const [thoughtId, buf] of thoughts.entries()) {
             emit({
@@ -966,7 +965,7 @@ export function useChatSse(
             timestamp: ts,
             role: "system",
             channel: "error",
-            parts: [{ type: "text", text: event.message ?? "Agent execution error" }],
+            parts: [{ type: "text", text: message }],
             metadata: {
               extras: { platform_written: true },
               support_error_ref: event.support_error_ref,
@@ -980,7 +979,7 @@ export function useChatSse(
           if (!event.content_notice) {
             const inlineHttpError =
               Boolean(event.support_error_ref) && isInlineHttpFailure(event.trace_failure_category);
-            onError?.(event.message ?? "Agent execution error", undefined, inlineHttpError);
+            onError?.(message, undefined, inlineHttpError);
           }
           break;
         }

@@ -17,7 +17,7 @@ import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
 
 import Button from "@shared/atoms/Button/Button.tsx";
 import SettingsModal from "@shared/organisms/SettingsModal/SettingsModal.tsx";
-import { useMemo, useEffect, useLayoutEffect, useCallback, useRef, useState } from "react";
+import { useMemo, useLayoutEffect, useCallback, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useFrontendProperties } from "../../../../../hooks/useFrontendProperties.ts";
 import type {
@@ -237,7 +237,7 @@ export default function AgentFormModal({
 
   const initializedDraft = useRef<string | null>(null);
   const [draftRevision, setDraftRevision] = useState<number | null>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const draftIdentity = `${teamId ?? ""}/${mode}/${editInstance?.agent_instance_id ?? ""}`;
     if (isOpen && initializedDraft.current === draftIdentity) return;
     initializedDraft.current = isOpen ? draftIdentity : null;
@@ -435,7 +435,7 @@ export default function AgentFormModal({
   };
 
   const handleClose = () => {
-    if (!submittingRef.current && !isSubmitting) onClose();
+    if (!submittingRef.current) onClose();
   };
   const promptKey = selectedTemplate?.creation_assistant_prompt_key;
   const assistantAvailable = !!teamId && !!promptKey && selectedTemplate?.status !== "dependency_unavailable";
@@ -510,7 +510,7 @@ export default function AgentFormModal({
               variant="outlined"
               size="medium"
               onClick={handleClose}
-              disabled={isSubmitting || submissionInFlight}
+              disabled={submissionInFlight}
             >
               {t("rework.cancel")}
             </Button>

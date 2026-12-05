@@ -58,7 +58,7 @@ export default function MainLayout({ children, navigation = true }: PropsWithChi
             children
           )}
         </main>
-        <TutorialHost />
+        {navigation && <TutorialHost />}
       </div>
     </ChatNavPanelProvider>
   );

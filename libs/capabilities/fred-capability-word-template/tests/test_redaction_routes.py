@@ -164,7 +164,9 @@ def test_content_of_the_selected_base(http):
     }
 
 
-def test_download_filename_follows_the_title_through_edit_and_undo(http, monkeypatch):
+def test_download_filename_follows_the_title_through_edit_and_undo(
+    http, fake, monkeypatch
+):
     document = Document()
     document.styles["Title"].style_id = "Titre"
     document.add_heading("Section one", level=1)
@@ -173,10 +175,12 @@ def test_download_filename_follows_the_title_through_edit_and_undo(http, monkeyp
     cover.text = "Bilan : été.docx"
     template = to_bytes(document)
 
-    async def fetch(**kwargs):
+    async def fetch(session_id, template_key):
+        assert session_id == "s-1"
+        assert template_key == FORM_KEY
         return template
 
-    monkeypatch.setattr(router_module, "_fetch_template_bytes", fetch)
+    monkeypatch.setattr(fake, "get_base_content", fetch)
     content = http.get(f"{_PREFIX}/sessions/s-1/content", headers=_AUTH)
     assert content.status_code == 200
     assert content.json()["download_filename"] == "Bilan été.docx"

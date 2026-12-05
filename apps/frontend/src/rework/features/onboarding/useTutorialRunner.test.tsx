@@ -228,14 +228,14 @@ it("offers the menu guide after startup notes and leaves tour progress alone on 
   expect(state.complete).not.toHaveBeenCalled();
 });
 
-it("keeps the existing startup offer when a control-plane pod rejects the new option", async () => {
-  state.begin
-    .mockReturnValueOnce({ unwrap: async () => Promise.reject({ status: 422 }) })
-    .mockReturnValueOnce(returnedOffer("starter"));
+it("does not retry a refused onboarding request with a different payload", async () => {
+  state.begin.mockReturnValueOnce({ unwrap: async () => Promise.reject({ status: 422 }) });
   await render();
   advanceTour();
-  expect(state.begin).toHaveBeenNthCalledWith(2, { onboardingRequest: { automatic: true } });
-  expect(state.start).toHaveBeenCalledExactlyOnceWith(WELCOME_TOUR, expect.anything());
+  expect(state.begin).toHaveBeenCalledExactlyOnceWith({
+    onboardingRequest: { automatic: true, tutorial_menu_hint: true },
+  });
+  expect(state.start).not.toHaveBeenCalled();
 });
 
 it("keeps the Discover offer while the user is in the manual starter dialog", async () => {

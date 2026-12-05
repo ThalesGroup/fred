@@ -24,8 +24,8 @@ import pytest
 from defusedxml import ElementTree
 from PIL import Image
 
-from knowledge_flow_backend.core.processors.input.common import svg_summary
-from knowledge_flow_backend.core.processors.input.common.svg_summary import _self_contained, svg_facts, svg_png_data_url
+from knowledge_flow_worker.core.processors.input.common import svg_summary
+from knowledge_flow_worker.core.processors.input.common.svg_summary import _self_contained, svg_facts, svg_png_data_url
 
 NS = 'xmlns="http://www.w3.org/2000/svg"'
 PLAN_SVG = f"""<svg {NS} viewBox="0 0 200 100" width="200" height="100">

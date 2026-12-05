@@ -48,7 +48,6 @@ RuntimeStage = Literal[
     "history_write",
     "history_opening",
     "history_terminal",
-    "content_policy_explanation",
 ]
 
 

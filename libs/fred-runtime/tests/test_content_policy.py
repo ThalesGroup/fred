@@ -14,6 +14,11 @@ from fred_runtime.runtime_support.content_policy import (
     check_model_message,
     normalize_model_error,
 )
+from fred_runtime.support.reasoning_replay import (
+    with_mistral_reasoning_replay,
+    with_mistral_tool_history,
+    with_openai_reasoning,
+)
 from fred_sdk.contracts.context import (
     ToolContentBlock,
     ToolContentKind,
@@ -319,8 +324,10 @@ async def test_structured_chat_preserves_parsed_output_and_policy_markers(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("azure", [False, True])
-async def test_chat_stream_preserves_structured_refusal(azure):
+@pytest.mark.parametrize(
+    "adapter", ["plain", "openai", "mistral", "mistral_history", "azure"]
+)
+async def test_chat_stream_preserves_structured_refusal(adapter):
     packet = {
         "id": "synthetic",
         "object": "chat.completion.chunk",
@@ -342,7 +349,16 @@ async def test_chat_stream_preserves_structured_refusal(azure):
     async with httpx.AsyncClient(
         transport=httpx.MockTransport(lambda _: response)
     ) as client:
-        model = _chat_completions_model(client, azure=azure)
+        model = _chat_completions_model(client, azure=adapter == "azure")
+        if adapter in {"mistral", "mistral_history"}:
+            model.model_name = "mistral"
+            model = (
+                with_mistral_reasoning_replay(model)
+                if adapter == "mistral"
+                else with_mistral_tool_history(model)
+            )
+        if adapter not in {"plain", "azure"}:
+            model = with_openai_reasoning(model)
         with (
             pytest.raises(ContentPolicyError) as caught,
             normalize_model_error(model, INPUT),

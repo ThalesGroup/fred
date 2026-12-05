@@ -52,6 +52,7 @@ from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.func import entrypoint
 from langgraph.types import Command
+from weaver_fixtures import INSTANCE_ID, SPACE_ID, in_turn
 
 
 class _RecordingSpan(Span):
@@ -100,7 +101,8 @@ def _binding() -> BoundRuntimeContext:
             team_id="team-red",
             trace_id="trace-1",
             correlation_id="corr-1",
-            agent_instance_id="inst-1",
+            agent_instance_id=INSTANCE_ID,
+            space_id=SPACE_ID,
             template_agent_id="template-1",
             execution_action="resume",
         ),
@@ -116,8 +118,9 @@ def _binding() -> BoundRuntimeContext:
             session_id="sess-1",
             user_id="alice",
             team_id="team-red",
+            space_id=SPACE_ID,
             baggage={
-                "agent_instance_id": "inst-1",
+                "agent_instance_id": INSTANCE_ID,
                 "template_agent_id": "template-1",
                 "execution_action": "resume",
             },
@@ -143,7 +146,7 @@ def test_graph_phase_timer_includes_managed_observability_dims() -> None:
     assert dims["user_id"] == "alice"
     assert dims["team_id"] == "team-red"
     assert dims["session_id"] == "sess-1"
-    assert dims["agent_instance_id"] == "inst-1"
+    assert dims["agent_instance_id"] == INSTANCE_ID
     assert dims["template_agent_id"] == "template-1"
     assert "checkpoint_id" not in dims
     assert dims["trace_id"] == "trace-1"
@@ -169,7 +172,7 @@ def test_start_runtime_span_includes_managed_observability_attrs() -> None:
     assert attrs["user_id"] == "alice"
     assert attrs["team_id"] == "team-red"
     assert attrs["session_id"] == "sess-1"
-    assert attrs["agent_instance_id"] == "inst-1"
+    assert attrs["agent_instance_id"] == INSTANCE_ID
     assert attrs["template_agent_id"] == "template-1"
     assert "checkpoint_id" not in attrs
     assert attrs["trace_id"] == "trace-1"
@@ -226,9 +229,13 @@ async def test_graph_builtin_resumes_legacy_tool_ref_with_canonical_name() -> No
         return result.tool_ref
 
     config: RunnableConfig = {"configurable": {"thread_id": "legacy-graph-tool"}}
-    paused = await call_tool.ainvoke("geo.render_points", config)
+    paused = await in_turn(
+        context.binding, call_tool.ainvoke("geo.render_points", config)
+    )
     assert paused["__interrupt__"]
-    resumed = await call_tool.ainvoke(Command(resume="proceed"), config)
+    resumed = await in_turn(
+        context.binding, call_tool.ainvoke(Command(resume="proceed"), config)
+    )
 
     assert resumed == TOOL_REF_GEO_RENDER_POINTS
     names = {
@@ -264,11 +271,19 @@ async def test_graph_builtin_name_keeps_explicit_custom_registration(
         allowed_tool_refs=frozenset({TOOL_REF_GEO_RENDER_POINTS}),
         declared_tool_refs=frozenset({TOOL_REF_GEO_RENDER_POINTS}),
     )
-    custom = await context.invoke_tool(TOOL_REF_GEO_RENDER_POINTS, {"place": "Toulon"})
+    custom = await in_turn(
+        context.binding,
+        context.invoke_tool(TOOL_REF_GEO_RENDER_POINTS, {"place": "Toulon"}),
+    )
     points: dict[str, object] = {"points": [{"latitude": 43.12, "longitude": 5.93}]}
-    builtin = await context.invoke_tool("geo.render_points", points)
-    automatic = await replace(context, declared_tool_refs=frozenset()).invoke_tool(
-        TOOL_REF_GEO_RENDER_POINTS, points
+    builtin = await in_turn(
+        context.binding, context.invoke_tool("geo.render_points", points)
+    )
+    automatic = await in_turn(
+        context.binding,
+        replace(context, declared_tool_refs=frozenset()).invoke_tool(
+            TOOL_REF_GEO_RENDER_POINTS, points
+        ),
     )
 
     assert [request.tool_ref for request in requests] == [TOOL_REF_GEO_RENDER_POINTS]
@@ -293,13 +308,16 @@ async def test_graph_custom_declaration_cannot_authorize_colliding_builtin() -> 
         declared_tool_refs=frozenset({TOOL_REF_KNOWLEDGE_SEARCH}),
     )
     with pytest.raises(RuntimeError, match="undeclared tool_ref"):
-        await context.invoke_tool("knowledge.search", {"query": "x"})
+        await in_turn(
+            context.binding, context.invoke_tool("knowledge.search", {"query": "x"})
+        )
 
     declared_legacy = replace(
         context, declared_tool_refs=frozenset({"knowledge.search"})
     )
-    builtin = await declared_legacy.invoke_tool(
-        TOOL_REF_KNOWLEDGE_SEARCH, {"query": "x"}
+    builtin = await in_turn(
+        context.binding,
+        declared_legacy.invoke_tool(TOOL_REF_KNOWLEDGE_SEARCH, {"query": "x"}),
     )
     assert builtin.tool_ref == "knowledge.search"
 

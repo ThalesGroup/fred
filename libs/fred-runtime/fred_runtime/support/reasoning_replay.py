@@ -18,8 +18,9 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping
-from typing import Any, TypeVar
+from typing import Any, TypeVar, cast
 
+from fred_core.model.openai_chat import FredChatOpenAI
 from langchain_core.language_models import LanguageModelInput
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, AIMessageChunk
@@ -136,7 +137,7 @@ def _capture_flat_reasoning(message: AIMessage, fields: object) -> None:
     message.response_metadata[FLAT_REASONING_METADATA_KEY] = True
 
 
-class OpenAICompatibleReasoningChat(ChatOpenAI):
+class OpenAICompatibleReasoningChat(FredChatOpenAI):
     """Preserve vLLM reasoning for streaming and completed assistant messages."""
 
     def _convert_chunk_to_generation_chunk(
@@ -175,7 +176,7 @@ class OpenAICompatibleReasoningChat(ChatOpenAI):
         return result
 
 
-class _MistralToolHistoryChatOpenAI(ChatOpenAI):
+class _MistralToolHistoryChatOpenAI(FredChatOpenAI):
     """Repair historical tool calls for Mistral Chat Completions."""
 
     def _get_request_payload(
@@ -240,20 +241,22 @@ def _with_chat_adapter(model: _ChatModel, adapter: type[ChatOpenAI]) -> _ChatMod
 
 
 def with_mistral_reasoning_replay(model: _ChatModel) -> _ChatModel:
-    if type(model) is ChatOpenAI:
+    if type(model) in (ChatOpenAI, FredChatOpenAI):
         return _with_chat_adapter(model, MistralReasoningReplayChatOpenAI)
     return model
 
 
 def with_mistral_tool_history(model: _ChatModel) -> _ChatModel:
-    if type(model) is ChatOpenAI and is_mistral_model_name(model.model_name):
+    if type(model) in (ChatOpenAI, FredChatOpenAI) and is_mistral_model_name(
+        cast(ChatOpenAI, model).model_name
+    ):
         return _with_chat_adapter(model, _MistralToolHistoryChatOpenAI)
     return model
 
 
 def with_openai_reasoning(model: _ChatModel) -> _ChatModel:
     """Use in runtimes that can store and render model-native thought blocks."""
-    if type(model) is ChatOpenAI:
+    if type(model) in (ChatOpenAI, FredChatOpenAI):
         return _with_chat_adapter(model, OpenAICompatibleReasoningChat)
     if type(model) is _MistralToolHistoryChatOpenAI:
         return _with_chat_adapter(model, _MistralToolHistoryReasoningChat)

@@ -362,7 +362,9 @@ class ReActToolBinder:
                 metadata={
                     SELF_TRACED_TOOL_METADATA_KEY: True,
                     TOOL_REF_METADATA_KEY: (
-                        spec.tool_ref if spec.accepts_tool_ref_alias else None
+                        spec.tool_ref
+                        if spec.is_builtin or spec.accepts_tool_ref_alias
+                        else None
                     ),
                     BUILTIN_TOOL_METADATA_KEY: spec.is_builtin,
                 },

@@ -37,6 +37,7 @@ from langgraph.config import get_stream_writer
 from langgraph.graph import END, START, StateGraph
 from starlette.requests import ClientDisconnect
 from starlette.types import Message, Receive, Scope, Send
+from weaver_fixtures import SPACE_ID
 
 pytestmark = pytest.mark.asyncio
 
@@ -207,17 +208,18 @@ async def test_capture_finalizes_only_confirmed_preterminal_disconnect(
     async def payloads(*args, **kwargs) -> AsyncGenerator[dict[str, str], None]:
         if ending == "after_final":
             yield {"kind": "final"}
+            return
         started.set()
         await asyncio.Event().wait()
 
     monkeypatch.setattr(agent_app, "_iterate_runtime_event_payloads", payloads)
     chat = _ManagedChatStream(trace_segment_id=segment_id)
     stream = _stream(
-        MagicMock(spec=ReActAgentDefinition),
+        MagicMock(spec=ReActAgentDefinition, agent_id="test-agent"),
         _AgentExecuteRequest(
             agent_instance_id="instance",
             message="Hello",
-            context={"session_id": "session", "user_id": "owner"},
+            context={"session_id": "session", "user_id": "owner", "space_id": SPACE_ID},
         ),
         container=container,
         exchange_id="exchange",
@@ -234,7 +236,10 @@ async def test_capture_finalizes_only_confirmed_preterminal_disconnect(
         return {"type": "http.disconnect"}
 
     async def send(message: Message) -> None:
-        pass
+        if message[
+            "type"
+        ] == "http.response.body" and b'"kind": "final"' in message.get("body", b""):
+            started.set()
 
     async with asyncio.timeout(5):
         task = asyncio.create_task(response(_scope("/stream"), receive, send))

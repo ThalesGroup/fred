@@ -1534,6 +1534,7 @@ async def test_live_dotted_call_requires_an_exact_name_or_bound_ref(
                         args_schema=ls.args_schema,
                         tool_ref="docs.search",
                         invoke=invoke,
+                        accepts_tool_ref_alias=True,
                     )
                 ],
                 tracer=None,

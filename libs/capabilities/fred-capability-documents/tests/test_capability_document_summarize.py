@@ -267,7 +267,7 @@ async def test_summarize_tool_passes_instruction_and_returns_summary() -> None:
     # `content` — a Graph agent's plain-dict invocation keeps only the
     # artifact half of a `content_and_artifact` return.
     assert message.artifact.blocks[0].text == "the summary"
-    assert message.artifact.blocks[0].data == {"document_uid": "u1"}
+    assert message.artifact.blocks[0].data == {"document_uid": _DOC}
 
 
 @pytest.mark.asyncio

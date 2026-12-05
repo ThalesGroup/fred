@@ -948,7 +948,7 @@ function ManagedChatContent({
         }
         leftSlot={
           <>
-            <ComposerActionsMenu disabled={composerControlsDisabled}>
+            <ComposerActionsMenu disabled={composerControlsDisabled} tourAnchor={TOUR_ANCHORS.chatActions}>
               {({ closeMenu }) => (
                 <ComposerControlSlot
                   part="primary"
@@ -961,6 +961,7 @@ function ManagedChatContent({
             {hasToolControls && (
               <ComposerActionsMenu
                 disabled={composerControlsDisabled}
+                tourAnchor={TOUR_ANCHORS.chatTools}
                 icon={{ category: "outlined", type: "tune" }}
                 openAriaLabel={t("chatbot.composerActions.tuneOpenAria")}
                 dialogAriaLabel={t("chatbot.composerActions.tuneDialogAria")}

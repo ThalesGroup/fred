@@ -80,6 +80,7 @@ from fred_core.common.fastapi_handlers import (
 )
 from fred_core.conversation_trace import (
     TraceCheckpointStatus,
+    TraceOutcome,
 )
 from fred_core.diagnostics import install_gc_diagnostics
 from fred_core.documents.selection import DocumentScope
@@ -4387,6 +4388,9 @@ async def _stream(
             history_store=history_store,
             resuming=request.resume_payload is not None,
             eligible=trace_eligible,
+            segment_id=chat_stream.trace_segment_id
+            if chat_stream is not None
+            else None,
         )
 
         resolved_team_id: str | None = ctx.get("team_id")
@@ -4549,6 +4553,14 @@ async def _stream(
         if capture is not None and session_id is not None:
             if not execution_started:
                 capture.discarded = True
+            if (
+                chat_stream is not None
+                and chat_stream.disconnected
+                and not chat_stream.terminal_sent
+                and not capture.discarded
+                and capture.outcome == TraceOutcome.UNKNOWN
+            ):
+                capture.failure_category = TraceFailureCategory.STREAM_INTERRUPTED
             capture.finish(
                 history_store,
                 session_id=session_id,
