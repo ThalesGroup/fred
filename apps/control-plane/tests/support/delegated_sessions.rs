@@ -226,3 +226,183 @@ async fn a_runtime_reads_profiles_of_usable_agents_for_the_person() {
     let (status, _) = f.post(&path, "bob", f.caller, &ids).await;
     assert!(matches!(status, 403 | 404), "{status}");
 }
+
+impl Fixture {
+    async fn agent(&self, space: Uuid, name: &str) -> Uuid {
+        let id = Uuid::new_v4();
+        sqlx::query("insert into agent_instance(agent_instance_id,space_id,template_id,source_runtime_id,source_agent_id,display_name,tuning,created_by,logical_name) select $1,$2,template_id,source_runtime_id,source_agent_id,$3,'{\"selected_capability_ids\":[]}','alice',$3 from agent_instance where agent_instance_id=$4")
+            .bind(id).bind(space).bind(name).bind(self.caller).execute(&self.pool).await.unwrap();
+        id
+    }
+
+    async fn get(&self, path: &str, person: &str) -> (u16, Value) {
+        let response = self
+            .app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(path)
+                    .header(
+                        "authorization",
+                        format!("Bearer {}", self._identity.token(person)),
+                    )
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let status = response.status().as_u16();
+        let bytes = to_bytes(response.into_body(), 65536).await.unwrap();
+        (
+            status,
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        )
+    }
+}
+
+fn ids(body: &Value) -> Vec<Value> {
+    body.as_array()
+        .map(|items| {
+            items
+                .iter()
+                .map(|i| i["agent_instance_id"].clone())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+// Strictly upward (#3799): a project agent calls its own and its team's agents; a team
+// agent never calls a project agent, and a project never reaches a sibling project.
+#[tokio::test]
+#[ignore = "needs disposable Postgres: make test-integration"]
+async fn a_project_agent_calls_its_team_agents_never_downward_or_sideways() {
+    let f = Fixture::new().await;
+    let team = f.space;
+    let project = spaces::create_space(
+        &f.pool,
+        "alice",
+        SpaceKind::Project,
+        team,
+        "P".into(),
+        "alice",
+    )
+    .await
+    .unwrap();
+    let sibling = spaces::create_space(
+        &f.pool,
+        "alice",
+        SpaceKind::Project,
+        team,
+        "Q".into(),
+        "alice",
+    )
+    .await
+    .unwrap();
+    let analyst = f.agent(project.id, "analyst").await;
+    let other = f.agent(sibling.id, "other").await;
+    sqlx::query("update agent_instance set tuning='{\"selected_capability_ids\":[]}' where agent_instance_id=$1")
+        .bind(f.callee).execute(&f.pool).await.unwrap();
+    let parent = Uuid::new_v4();
+    sqlx::query("insert into session_metadata(session_id,user_id,space_id,agent_instance_id,template_id,runtime_id,agent_display_name,agent_configuration_revision) select $1,'alice',$2,agent_instance_id,template_id,source_runtime_id,display_name,1 from agent_instance where agent_instance_id=$3")
+        .bind(parent).bind(project.id).bind(analyst).execute(&f.pool).await.unwrap();
+
+    // Listings: the project sees its own agents first, then its team's, never a sibling's.
+    let (status, body) = f
+        .get(
+            &format!("/spaces/{}/agent-instances/callable", project.id),
+            "alice",
+        )
+        .await;
+    assert_eq!(status, 200, "{body}");
+    let listed = ids(&body);
+    assert_eq!(listed.first(), Some(&json!(analyst)));
+    assert!(listed.contains(&json!(f.callee)) && !listed.contains(&json!(other)));
+    let legal = body
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["agent_instance_id"] == json!(f.callee))
+        .unwrap();
+    assert_eq!(
+        (legal["space_id"].clone(), legal["space_kind"].as_str()),
+        (json!(team), Some("team"))
+    );
+    let (_, body) = f
+        .get(&format!("/spaces/{team}/agent-instances/callable"), "alice")
+        .await;
+    let listed = ids(&body);
+    assert!(!listed.contains(&json!(analyst)) && !listed.contains(&json!(other)));
+    let (status, body) = f
+        .post(
+            &format!("/spaces/{}/agent-instances/profiles", project.id),
+            "alice",
+            analyst,
+            &json!({"agent_instance_ids": [f.callee, other]}),
+        )
+        .await;
+    assert_eq!((status, ids(&body)), (200, vec![json!(f.callee)]), "{body}");
+
+    // Upward call: the child stays in the project and records the team as the agent's space.
+    let child = Uuid::new_v4();
+    let call = |agent: Uuid, session: Uuid| {
+        json!({"session_id": session, "parent_exchange_id": "exchange-1",
+            "agent_instance_id": agent, "title": "Asked legal"})
+    };
+    let children = format!("/spaces/{}/sessions/{parent}/children", project.id);
+    let (status, body) = f
+        .post(&children, "alice", analyst, &call(f.callee, child))
+        .await;
+    assert_eq!(status, 201, "{body}");
+    assert_eq!(
+        (body["space_id"].clone(), body["agent_space_id"].clone()),
+        (json!(project.id), json!(team))
+    );
+    let (status, body) = f
+        .get(&format!("/spaces/{}/sessions/{child}", project.id), "alice")
+        .await;
+    assert_eq!(
+        (status, body["agent_display_name"].as_str()),
+        (200, Some("legal")),
+        "{body}"
+    );
+
+    // Sideways and downward calls are refused.
+    let (status, _) = f
+        .post(&children, "alice", analyst, &call(other, Uuid::new_v4()))
+        .await;
+    assert_eq!(status, 404);
+    let downward = format!("/spaces/{team}/sessions/{}/children", f.parent);
+    let (status, _) = f
+        .post(&downward, "alice", f.caller, &call(analyst, Uuid::new_v4()))
+        .await;
+    assert_eq!(status, 404);
+
+    // The callee is admitted in its own space on the project's child conversation.
+    let (status, body) = f
+        .get(
+            &format!(
+                "/spaces/{team}/agent-instances/{}/runtime?conversation={child}",
+                f.callee
+            ),
+            "alice",
+        )
+        .await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(
+        (
+            body["space"]["id"].clone(),
+            body["conversation_space_id"].clone()
+        ),
+        (json!(team), json!(project.id))
+    );
+    let (status, _) = f
+        .get(
+            &format!(
+                "/spaces/{}/agent-instances/{}/runtime?conversation={child}",
+                project.id, f.callee
+            ),
+            "alice",
+        )
+        .await;
+    assert_eq!(status, 404);
+}
