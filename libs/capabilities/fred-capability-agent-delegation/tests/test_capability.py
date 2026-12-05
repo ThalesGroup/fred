@@ -122,6 +122,7 @@ def test_registered_capability_offers_one_tool_to_a_top_level_run():
         "agent",
         "objective",
         "context",
+        "resources",
         "expected_output",
         "constraints",
     }
@@ -337,3 +338,21 @@ async def test_mentions_outside_the_allowlist_are_ignored():
         message = await tool.ainvoke(call(agent))
         assert json.loads(message.content)["reason"] == "agent_not_callable"
     assert port.calls == []
+
+
+@pytest.mark.asyncio
+async def test_needs_input_tells_the_caller_to_look_before_asking_the_user():
+    tool = AgentDelegationCapability().tools(context(Port(status="needs_input")))[0]
+    result = json.loads((await tool.ainvoke(call())).content)
+    assert result["status"] == "needs_input"
+    assert "your own tools" in result["note"]
+
+
+@pytest.mark.asyncio
+async def test_the_tool_passes_known_resources_in_the_brief():
+    port = Port()
+    tool = AgentDelegationCapability().tools(context(port))[0]
+    tool_call = call()
+    tool_call["args"]["resources"] = "images-stats-1.png (uid 42)"
+    await tool.ainvoke(tool_call)
+    assert port.calls[0][1].resources == "images-stats-1.png (uid 42)"
