@@ -301,8 +301,10 @@ un classement.
 
 **Ce qu'elle fait** — l'agent peut confier une tâche à d'autres agents de
 l'espace, qui répondent avec leurs propres instructions, documents et
-connecteurs. Dans le formulaire de l'agent, choisissez les agents qu'il peut
-solliciter et, pour chacun, comment : **Autonome** (l'agent décide quand le
+connecteurs. Un agent de projet peut aussi solliciter les agents de son équipe ;
+un agent d'équipe ne sollicite jamais ceux d'un projet. Dans le formulaire de
+l'agent, ouvrez la liste des agents qu'il peut solliciter, choisissez-les et,
+pour chacun, indiquez comment : **Autonome** (l'agent décide quand le
 solliciter) ou **Sur demande** (seulement quand l'utilisateur le mentionne avec
 `@` dans un message, voir
 [Les conversations](/help/fr/features/chat#mentionner-un-agent)).

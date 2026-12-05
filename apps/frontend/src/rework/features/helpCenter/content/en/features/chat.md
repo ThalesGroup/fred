@@ -79,7 +79,8 @@ even when it already contains text: see
 
 ## Mentioning an agent
 
-When the agent can ask other agents of the space, type `@` in the input field
+When the agent can ask other agents (of the space or, in a project, of its
+team), type `@` in the input field
 to list them, then pick one: its name appears as a badge in your message, and
 the agent asks it before answering. Remove the badge to cancel the mention.
 An agent set to **On request** is only asked when you mention it. See
