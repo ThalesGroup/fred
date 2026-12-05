@@ -12,8 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Picks the agents of the space this agent may ask (#3799). Under each pick, the
-// connectors it reaches: asking it gives the caller indirect use of them.
+// Picks the agents of the space this agent may ask (#3799). Under each pick, its
+// description and, when it has some, the connectors it reaches: asking it gives
+// the caller indirect use of them.
 // Each pick is asked autonomously, or only when the user mentions it with `@`.
 
 import { useId, useMemo } from "react";
@@ -88,7 +89,7 @@ export function CallableAgentsField({
             const connectors = connectorNames(instance);
             const inputId = `${idPrefix}-${id}`;
             return (
-              <div key={id} className={styles.row}>
+              <div key={id} className={styles.row} data-checked={checked}>
                 <Checkbox
                   id={inputId}
                   checked={checked}
@@ -115,11 +116,13 @@ export function CallableAgentsField({
                     }))}
                   />
                 )}
-                {checked && instance && (
+                {instance?.description?.trim() && (
+                  <span className={styles.description}>{instance.description.trim()}</span>
+                )}
+                {/* Only worth a line when asking this agent reaches connectors the caller may lack. */}
+                {checked && connectors.length > 0 && (
                   <span className={styles.connectors}>
-                    {connectors.length > 0
-                      ? t("capability.agent_delegation.connectors", { names: connectors.join(", ") })
-                      : t("capability.agent_delegation.noConnectors")}
+                    {t("capability.agent_delegation.connectors", { names: connectors.join(", ") })}
                   </span>
                 )}
               </div>

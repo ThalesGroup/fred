@@ -43,26 +43,39 @@
   gap: var(--spacing-2xs);
 }
 
-/* Checkbox, name and invocation mode on one line; the connectors line aligns
-   under the name. */
+/* One block per agent, so each pick reads as its own item: checkbox, name and
+   invocation mode on one line; the description and connectors align under the name. */
 .row {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   column-gap: var(--spacing-xs);
+  row-gap: var(--spacing-3xs);
   align-items: center;
+  border: 0.5px solid var(--outline-variant);
+  border-radius: var(--radius-s);
+  background: var(--surface-container-high);
+  padding: var(--spacing-xs) var(--spacing-s);
+}
+
+.row[data-checked="true"] {
+  border-color: color-mix(in srgb, var(--primary) 70%, transparent);
 }
 
 .name {
   cursor: pointer;
   overflow: hidden;
   color: var(--on-surface);
-  font: var(--font-body-medium);
+  font: var(--font-title-small);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+.description,
 .connectors {
   grid-column: 2 / -1;
+  overflow: hidden;
   color: var(--on-surface-retreat);
   font: var(--font-body-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

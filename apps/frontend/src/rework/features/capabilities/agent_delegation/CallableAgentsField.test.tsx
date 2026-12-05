@@ -29,6 +29,7 @@ vi.mock("../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
         {
           agent_instance_id: "legal",
           display_name: "Legal",
+          description: "Checks clauses.",
           status: "enabled",
           source_runtime_id: "fred-agents",
           selected_capability_names: {},
@@ -103,5 +104,14 @@ describe("CallableAgentsField", () => {
     expect(onConfigChange).toHaveBeenCalledWith("callable_agents", [
       { agent_instance_id: "legal", invocation_mode: "on_request" },
     ]);
+  });
+
+  it("shows each agent's description and no connectors line when it has none", () => {
+    renderField();
+    const rows = host!.querySelectorAll("[data-checked]");
+    expect(rows).toHaveLength(2);
+    expect(rows[0].getAttribute("data-checked")).toBe("true");
+    expect(rows[0].textContent).toContain("Checks clauses.");
+    expect(host!.textContent).not.toContain("capability.agent_delegation.connectors");
   });
 });

@@ -912,7 +912,6 @@
         }
       },
       "connectors": "Connecteurs : {{names}}",
-      "noConnectors": "Aucun connecteur",
       "noCandidates": "Aucun autre agent actif de cet espace ne peut encore être sollicité.",
       "loading": "Chargement des agents…",
       "loadFailed": "Les agents de cet espace n'ont pas pu être chargés.",

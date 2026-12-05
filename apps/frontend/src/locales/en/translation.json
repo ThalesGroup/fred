@@ -912,7 +912,6 @@
         }
       },
       "connectors": "Connectors: {{names}}",
-      "noConnectors": "No connectors",
       "noCandidates": "No other active agent in this space can be asked yet.",
       "loading": "Loading agents…",
       "loadFailed": "The agents of this space could not be loaded.",
