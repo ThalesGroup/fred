@@ -4151,6 +4151,13 @@ placement is iterated on); `leftSlot` holds the add/tune `ComposerActionsMenu` b
 policy, document scope, reasoning, library selection, when the agent exposes them). No
 `AgentOptionsPanel`, no `ConversationHeader`.
 
+The empty chat chooses one short greeting on load from general lines and lines for the browser's
+local day of the week or time. The time windows start at 05:00 (morning), 12:00 (lunch), 13:00 (afternoon),
+18:00 (evening), and 22:00 (night). Each line uses at most one time cue and some include the
+user's given name. The greeting stays fixed while the welcome is on screen. Tab storage keeps
+the last variant out of the next draw, including after a page refresh. The next draw also skips
+variants with identical theme copy when a different line is available.
+
 #### Open UX issues
 
 _(none — all prior issues resolved below)_
