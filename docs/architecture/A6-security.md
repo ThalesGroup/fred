@@ -396,6 +396,7 @@ effective-person binding and the current errors independently of the SQL read.
 | GET | `/agents/web-research/activity` | No turn resolution |
 | DELETE | `/agents/web-research/activity/users/{user_id}` | No turn resolution |
 | POST | `/agents/creation-assistant/draft` | No turn resolution |
+| POST | `/agents/creation-assistant/starter-prompts` | No turn resolution |
 | POST | `/agents/capabilities/{capability_id}/validate-config` | No turn resolution |
 | POST | `/agents/capabilities/{capability_id}/copy-config` | No turn resolution |
 | POST | `/agents/capabilities/{capability_id}/export-config` | No turn resolution |

@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Personal display choices, available before consent and isolated by verified subject.
+mod tours;
+pub(crate) mod ui_settings;
+
 use axum::{Json, extract::State};
 use serde::{Deserialize, Deserializer, Serialize};
 use sqlx::PgPool;
@@ -66,6 +69,8 @@ pub struct UserPreferences {
     pub sidebar_collapsed: bool,
     pub team_sort_mode: TeamSortMode,
     pub agent_sort: AgentSort,
+    #[schema(value_type = std::collections::BTreeMap<String,u32>)]
+    pub completed_tours: serde_json::Value,
 }
 
 /// Omitted fields are preserved; explicit null restores the field's default.
@@ -85,6 +90,8 @@ pub struct PatchUserPreferences {
     pub team_sort_mode: Option<Option<TeamSortMode>>,
     #[serde(default, deserialize_with = "present")]
     pub agent_sort: Option<Option<AgentSort>>,
+    #[serde(default, deserialize_with = "present")]
+    pub completed_tours: Option<Option<std::collections::BTreeMap<String, u32>>>,
 }
 
 fn present<'de, D, T>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
@@ -103,6 +110,7 @@ impl PatchUserPreferences {
             && self.sidebar_collapsed.is_none()
             && self.team_sort_mode.is_none()
             && self.agent_sort.is_none()
+            && self.completed_tours.is_none()
         {
             return Err(AppError::Unprocessable(
                 "at least one preference is required".into(),
@@ -117,6 +125,9 @@ impl PatchUserPreferences {
         {
             return Err(AppError::Unprocessable("invalid theme ID".into()));
         }
+        if let Some(Some(progress)) = &self.completed_tours {
+            tours::validate_progress(progress)?;
+        }
         Ok(())
     }
 }
@@ -124,13 +135,16 @@ impl PatchUserPreferences {
 async fn get(pool: &PgPool, uid: &str) -> AppResult<UserPreferences> {
     Ok(sqlx::query_as::<_, UserPreferences>(
         "SELECT true AS initialized, ui_theme_id, theme_mode, language,
-                sidebar_collapsed, team_sort_mode, agent_sort
+                sidebar_collapsed, team_sort_mode, agent_sort, completed_tours
          FROM users_preferences WHERE user_id = $1",
     )
     .bind(uid)
     .fetch_optional(pool)
     .await?
-    .unwrap_or_default())
+    .unwrap_or_else(|| UserPreferences {
+        completed_tours: serde_json::json!({}),
+        ..Default::default()
+    }))
 }
 
 async fn patch(
@@ -139,9 +153,11 @@ async fn patch(
     patch: PatchUserPreferences,
 ) -> AppResult<UserPreferences> {
     patch.validate()?;
+    let mut tx = pool.begin().await?;
+    let progress = patch.completed_tours.as_ref();
     // The upsert merges only submitted columns under PostgreSQL's row lock.
     // Concurrent changes to distinct preferences cannot overwrite one another.
-    Ok(sqlx::query_as::<_, UserPreferences>(
+    let mut result = sqlx::query_as::<_, UserPreferences>(
         "INSERT INTO users_preferences
             (user_id, ui_theme_id, theme_mode, language, sidebar_collapsed, team_sort_mode, agent_sort)
          VALUES ($1, $2, $3, $4, $5, $6, $7)
@@ -154,7 +170,7 @@ async fn patch(
             agent_sort = CASE WHEN $13 THEN EXCLUDED.agent_sort ELSE users_preferences.agent_sort END,
             updated_at = now()
          RETURNING true AS initialized, ui_theme_id, theme_mode, language,
-                   sidebar_collapsed, team_sort_mode, agent_sort",
+                   sidebar_collapsed, team_sort_mode, agent_sort, completed_tours",
     )
     .bind(uid)
     .bind(patch.ui_theme_id.as_ref().and_then(|value| value.as_deref()))
@@ -169,8 +185,14 @@ async fn patch(
     .bind(patch.sidebar_collapsed.is_some())
     .bind(patch.team_sort_mode.is_some())
     .bind(patch.agent_sort.is_some())
-    .fetch_one(pool)
-    .await?)
+    .fetch_one(&mut *tx)
+    .await?;
+    if let Some(progress) = progress {
+        result.completed_tours =
+            tours::merge_progress(&mut tx, uid, progress.as_ref(), true).await?;
+    }
+    tx.commit().await?;
+    Ok(result)
 }
 
 #[utoipa::path(get, path = "/users/me/preferences", responses(
@@ -203,5 +225,8 @@ async fn patch_my_preferences(
 }
 
 pub fn routes() -> OpenApiRouter<AppState> {
-    OpenApiRouter::new().routes(routes!(get_my_preferences, patch_my_preferences))
+    OpenApiRouter::new()
+        .routes(routes!(get_my_preferences, patch_my_preferences))
+        .merge(tours::routes())
+        .merge(ui_settings::routes())
 }

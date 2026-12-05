@@ -1,14 +1,16 @@
 ---
 schema: 1
-title: "Agents know the name and email of the signed-in user"
+title: "Clarify the signed-in person in agent prompts"
 impact: none
 configuration: none
 configuration_reason: "The agent pod reads the name and email from the verified token it already receives; no configuration key or default changes."
-no_action_reason: "No data, schema or API migration: the pod adds one sentence to each model call's system prompt after a normal deployment."
+no_action_reason: "Only the existing identity instruction wording changes; normal deployment suffices, with no data, schema or API migration."
 ---
 ## Applicability
 
-Existing Fred deployments upgrading to this release.
+Weaver deployments whose agents already receive the signed-in person's name
+and email from the verified token. The instruction now states these as plain
+facts so small models do not mistake them for an account identity to keep secret.
 
 ## Prerequisites
 
@@ -24,8 +26,9 @@ Deploy Fred normally; no additional operator or user action is required.
 
 ## Validation
 
-In a conversation, ask an agent "What is my name?": it answers with the first
-and last name of the signed-in Keycloak account.
+In a new conversation, ask an agent "What is my name?": it should answer with
+the signed-in Keycloak account's given and family name, or its username when
+no name is available. Verify this with the deployed model.
 
 ## Rollback
 
@@ -33,7 +36,7 @@ Use the normal rollback procedure; this change introduces no data migration.
 
 ## Limitations
 
-The person's name (given and family name, or username) and email now reach the
+The person's name (given and family name, or username) and email still reach the
 configured model provider in the system prompt, and any trace capture that
 records prompts. Service accounts and workload-asserted people are never named.
 There is no switch to turn this off in this release.

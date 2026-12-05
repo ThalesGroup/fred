@@ -103,6 +103,17 @@ class VectorSearchHit(BaseModel):
     retrieval_session_id: Optional[str] = None
 
 
+def select_content_document_uids(hits: Sequence[VectorSearchHit]) -> tuple[str, ...]:
+    """Keep distinct documents with model-visible passages, in retrieval order."""
+    return tuple(
+        dict.fromkeys(
+            hit.uid
+            for hit in hits
+            if hit.content and hit.chunk_kind != DATASET_POINTER_CHUNK_KIND
+        )
+    )
+
+
 def select_citable_sources(
     hits: Sequence[VectorSearchHit],
     *,

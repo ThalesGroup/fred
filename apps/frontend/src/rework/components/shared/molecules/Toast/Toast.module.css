@@ -27,6 +27,11 @@
   pointer-events: none;
 }
 
+/* Keep error notifications above the tour's veil and below its popover. */
+:global(.driver-active) .container:has(> [data-tour-error-toast]) {
+  z-index: 10002;
+}
+
 /* ── Toast card ──────────────────────────────────────────────────────────── */
 
 .toast {

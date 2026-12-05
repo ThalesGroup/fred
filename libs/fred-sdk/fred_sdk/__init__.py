@@ -59,6 +59,7 @@ if TYPE_CHECKING:
     from fred_sdk.authoring.api import (
         ModelInvocationError,
         ReActAgent,
+        ToolContentPolicyBlocked,
         ToolContext,
         ToolInvocationError,
         ToolOutput,
@@ -188,6 +189,7 @@ _LAZY: dict[str, str] = {
     # ReAct agent authoring
     "ModelInvocationError": "fred_sdk.authoring.api",
     "ReActAgent": "fred_sdk.authoring.api",
+    "ToolContentPolicyBlocked": "fred_sdk.authoring.api",
     "ToolContext": "fred_sdk.authoring.api",
     "ToolInvocationError": "fred_sdk.authoring.api",
     "ToolOutput": "fred_sdk.authoring.api",
@@ -299,6 +301,7 @@ __all__ = [
     # ReAct authoring
     "ReActAgent",
     "tool",
+    "ToolContentPolicyBlocked",
     "ToolContext",
     "ToolOutput",
     "UIHints",

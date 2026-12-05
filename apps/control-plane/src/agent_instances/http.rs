@@ -52,6 +52,11 @@ pub struct UpdateAgentInstanceRequest {
     pub role: Option<String>,
     #[schema(min_length = 1)]
     pub usage_statement: Option<String>,
+    /// Omitted keeps the saved list; [] clears it; same rules as on creation.
+    #[schema(max_items = 3)]
+    pub starter_prompts: Option<Vec<String>>,
+    /// Omitted keeps the saved mode.
+    pub starter_prompts_auto: Option<bool>,
     pub status: Option<AgentInstanceStatus>,
     /// Omitted keeps values; null/{} clears them; an object replaces known values.
     #[serde(default, deserialize_with = "present")]
@@ -87,6 +92,9 @@ pub struct ManagedAgentInstanceSummary {
     pub description: Option<String>,
     pub role: String,
     pub usage_statement: String,
+    pub starter_prompts: Vec<String>,
+    /// The creation assistant rewrites the starter prompts when the agent is saved.
+    pub starter_prompts_auto: bool,
     pub recommended_model: Option<ModelOfferKey>,
     /// Absent on pre-M3 records means no overrides, just like {}.
     pub model_options: Option<ModelOptions>,
@@ -144,6 +152,9 @@ fn record_to_summary(
         role: String,
         #[serde(default)]
         usage_statement: String,
+        #[serde(default)]
+        starter_prompts: Vec<String>,
+        starter_prompts_auto: Option<bool>,
         recommended_model: Option<ModelOfferKey>,
         model_options: Option<ModelOptions>,
         #[serde(default)]
@@ -188,6 +199,11 @@ fn record_to_summary(
         description: record.description,
         role: tuning.role,
         usage_statement: tuning.usage_statement,
+        // Agents saved before the mode existed: those without prompts get them generated.
+        starter_prompts_auto: tuning
+            .starter_prompts_auto
+            .unwrap_or(tuning.starter_prompts.is_empty()),
+        starter_prompts: tuning.starter_prompts,
         recommended_model: tuning.recommended_model,
         model_options: tuning.model_options,
         status: if record.enabled {
@@ -540,7 +556,12 @@ async fn update_agent_instance(
         &user,
         &record,
         body.powerpoint.as_ref(),
-        record.configuration_revision == current.configuration_revision && !discovery_changed,
+        // A no-op save retries a failed preparation; starter prompts keep the
+        // revision but are a real change, so they never count as one.
+        record.configuration_revision == current.configuration_revision
+            && !discovery_changed
+            && body.starter_prompts.is_none()
+            && body.starter_prompts_auto.is_none(),
     )
     .await?;
     crate::documents::powerpoint::word::saved_agent(

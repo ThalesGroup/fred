@@ -101,10 +101,22 @@ function isTransientPreferenceError(error: unknown): boolean {
   return status === "FETCH_ERROR" || status === "TIMEOUT_ERROR" || (typeof status === "number" && status >= 500);
 }
 
+export function queueUserPreferenceWrite<T>(write: () => Promise<T>): Promise<T> {
+  const userId = activeUserId;
+  const operation = pendingSave.then(async () => {
+    if (!userId || activeUserId !== userId) throw new Error("Preference session changed");
+    const result = await write();
+    if (activeUserId !== userId) throw new Error("Preference session changed");
+    return result;
+  });
+  pendingSave = operation.catch(() => undefined);
+  return operation;
+}
+
 export async function saveUserPreference(patch: PatchUserPreferences, retryTransient = false): Promise<void> {
   if (!activeUserId) return;
   const userId = activeUserId;
-  const save = pendingSave.then(async () => {
+  const save = queueUserPreferenceWrite(async () => {
     if (activeUserId !== userId) return;
     const store = preferenceStore;
     const controlPlaneApi = preferenceApi;

@@ -70,7 +70,7 @@ class DocumentExtractCapability(
     manifest = CapabilityManifest(
         id="document_extract",
         # Pre-GA: version stays 0.1.0 while the platform has not shipped.
-        version="0.1.3",
+        version="0.1.4",
         name="capability.document_extract.name",
         description="capability.document_extract.description",
         icon="find_in_page",
@@ -171,7 +171,15 @@ class DocumentExtractCapability(
 
             artifact = ToolInvocationResult(
                 tool_ref="extract_from_document",
-                blocks=(ToolContentBlock(kind=ToolContentKind.TEXT, text=content),),
+                blocks=(
+                    ToolContentBlock(
+                        kind=ToolContentKind.TEXT,
+                        text=content,
+                        data={"document_uid": document_uid}
+                        if result.item_count
+                        else None,
+                    ),
+                ),
             )
             return content, artifact
 

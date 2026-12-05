@@ -44,6 +44,7 @@ from fastapi import (
 )
 from fastapi.responses import Response, StreamingResponse
 from fred_core import (
+    AssertedUser,
     KeycloakUser,
     convert_office_bytes_to_pdf,
     oauth2_scheme,
@@ -57,7 +58,7 @@ from fred_capability_word_template.content import (
     ContentOperation,
     ContentPart,
     RepeatableGroup,
-    build_content_parts,
+    build_content_view,
     repeatable_groups,
 )
 from fred_capability_word_template.images import (
@@ -89,13 +90,12 @@ from fred_capability_word_template.store import (
     describe_batch,
     get_word_template_store,
 )
-from fred_capability_word_template.toc import with_update_fields
+from fred_capability_word_template.toc import prepare_download
 
 logger = logging.getLogger(__name__)
 
 _DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 _PDF_MIME = "application/pdf"
-_FILENAME = "document"
 
 
 class WordTemplateSessionResponse(BaseModel):
@@ -140,6 +140,9 @@ class WordTemplateContentResponse(BaseModel):
     session_id: str
     seq: int
     base: WordTemplateContentBase
+    download_filename: str = Field(
+        description="Suggested DOCX file name for this version of the document."
+    )
     parts: list[ContentPart] = []
 
 
@@ -268,7 +271,7 @@ async def _session_owner(
     )
 
 
-Owner = Annotated[KeycloakUser, Depends(_session_owner)]
+Owner = Annotated[KeycloakUser | AssertedUser, Depends(_session_owner)]
 
 
 # --- the "Rédaction" view -----------------------------------------------------------
@@ -320,11 +323,14 @@ async def _content_view(
     base = current.base
     groups = await _analysis_groups(session_id, current, batches)
     # CPU-bound (parse + map + Markdown): off the event loop.
-    parts = await asyncio.to_thread(build_content_parts, docx, groups=groups)
+    parts, download_filename = await asyncio.to_thread(
+        build_content_view, docx, groups=groups
+    )
     return WordTemplateContentResponse(
         session_id=session_id,
         seq=len(batches),
         base=WordTemplateContentBase(kind=base.kind, ref=base.ref),
+        download_filename=download_filename,
         parts=parts,
     )
 
@@ -476,13 +482,13 @@ def build_router() -> APIRouter:
     )
     async def download_word_template_document(
         session_id: str,
-        _user: Owner,
+        user: Owner,
         access_token: str | None = Security(oauth2_scheme),
     ) -> StreamingResponse:
         data = await _render_or_409(session_id, access_token)
-        # Word recomputes the table of contents' page numbers on opening.
-        data = await asyncio.to_thread(with_update_fields, data)
-        headers = {"Content-Disposition": f'attachment; filename="{_FILENAME}.docx"'}
+        author = user if isinstance(user, KeycloakUser) else user.uid
+        data = await asyncio.to_thread(prepare_download, data, author)
+        headers = {"Content-Disposition": 'attachment; filename="document.docx"'}
         return StreamingResponse(iter([data]), media_type=_DOCX_MIME, headers=headers)
 
     @router.get(

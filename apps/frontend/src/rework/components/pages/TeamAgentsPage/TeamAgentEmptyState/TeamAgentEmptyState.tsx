@@ -16,6 +16,7 @@ import PageEmptyState from "@shared/molecules/PageEmptyState/PageEmptyState.tsx"
 import { useTranslation } from "react-i18next";
 import { useFrontendProperties } from "../../../../../hooks/useFrontendProperties.ts";
 import { IconType } from "@shared/utils/Type.ts";
+import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
 
 interface TeamAgentEmptyStateProps {
   canManageAgents: boolean;
@@ -44,6 +45,7 @@ export default function TeamAgentEmptyState({
               onClick: onCreateAgent,
               disabled: templatesUnavailable,
               disabledReason,
+              tourAnchor: TOUR_ANCHORS.agentCreate,
             }
           : undefined
       }

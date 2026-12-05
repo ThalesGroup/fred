@@ -51,6 +51,7 @@ export type LiveTurn = {
   messages: ChatMessage[];
   /** The turn ended on a question for the user (human input or interrupted run). */
   awaitingInput?: boolean;
+  waitingForContentExplanation?: boolean;
   completed?: boolean;
   interrupted?: boolean;
   /** Session-keyed side effects that stay meaningful with no view attached. */

@@ -2522,3 +2522,16 @@ describes the fixed request-based sampling and bounded technical export; the
 [bench guide](../../developer_tools/benchmarks/README.md) describes collection.
 This is an experimental developer facility; a sampled request context carries
 no authority and does not certify bench as its sender.
+
+### Guided tours and presentation settings
+
+The profile's Tutorials menu is available on demand. Automatic onboarding is off
+by default; a platform administrator can enable it in the interface settings
+(`GET/PUT /admin/platform/ui-settings`). The same settings own the default and
+hidden themes. Public frontend configuration exposes presentation values only.
+Tour progress reuses personal preferences (`completed_tours`, up to 50 positive
+version numbers). Concurrent completions merge monotonically under the existing
+row lock; an empty map explicitly resets progress. First-time terms acceptance
+can offer the starter tutorial, while discovery announcements are recorded once.
+These preferences grant no space or capability access. Conversation-trace tours
+remain unavailable while conversation capture and inspection are disabled.

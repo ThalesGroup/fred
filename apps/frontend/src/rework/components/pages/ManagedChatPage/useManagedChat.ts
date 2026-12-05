@@ -421,9 +421,9 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
     [replacePendingHitls, replaceStagedHitlAnswers],
   );
   const handleChatError = useCallback(
-    (msg: string, code?: string) => {
+    (msg: string, code?: string, inline = false, summary = t("chatbot.errors.agentErrorSummary")) => {
       if (code === "agent_configuration_changed") setConfigurationRefused(true);
-      showError({ summary: t("chatbot.errors.agentErrorSummary"), detail: msg });
+      if (!inline) showError({ summary, detail: msg });
       refetchSessionRef.current();
     },
     [showError, t],
@@ -462,6 +462,7 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
   const {
     messages,
     waitResponse,
+    waitingForContentExplanation,
     chatControls,
     maxChatInputChars,
     preparation,
@@ -1033,7 +1034,7 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
   );
 
   const handleSend = useCallback(async () => {
-    if (executionDisabledRef.current) return;
+    if (executionDisabledRef.current || waitingForContentExplanation) return;
     const text = input.trim();
     if (!text || inputTooLong) return;
     if (waitResponse) {
@@ -1060,6 +1061,7 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
     sendTurn,
     input,
     waitResponse,
+    waitingForContentExplanation,
     sessionId,
     steerActiveTurn,
     attachments.hasUploadingAttachments,
@@ -1566,6 +1568,7 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
     threadMessages,
     messages: mayShowMessages ? messages : [],
     waitResponse,
+    waitingForContentExplanation,
     isLoadingHistory,
     isHistorySettled,
     handleSend,

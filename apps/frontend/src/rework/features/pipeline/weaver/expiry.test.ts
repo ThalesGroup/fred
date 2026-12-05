@@ -105,3 +105,9 @@ it("settles the baseline and cleans up after admission fails", async () => {
   expect(steps).toContainEqual(expect.objectContaining({ id: "baseline-access", status: "skipped" }));
   expect(steps).toContainEqual(expect.objectContaining({ id: "expiry-turn", status: "failed" }));
 });
+
+// Scenario fixtures mock transport; the shared read helper has its own RTK invalidation cases.
+vi.mock("@rework/core/utils/readOnce", () => ({
+  readOnce: (start: (options: { forceRefetch: boolean }) => { unwrap: () => Promise<unknown> }) =>
+    start({ forceRefetch: true }).unwrap(),
+}));

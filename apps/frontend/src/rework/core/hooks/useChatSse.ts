@@ -25,6 +25,7 @@ import type {
   AssistantDeltaRuntimeEvent,
   AwaitingHumanRuntimeEvent,
   ChatMessage,
+  ContentPolicyExplanationRuntimeEvent,
   FinalRuntimeEvent,
   HumanInputRequest,
   NodeErrorRuntimeEvent,
@@ -57,6 +58,7 @@ import {
 import { parseSseFrames } from "../utils/runtimeStream";
 import { countUnicodeCodePoints } from "../utils/chatInput";
 import { normalizeApiError } from "../errors/normalizeApiError";
+import { isInlineHttpFailure } from "@rework/utils/traceUtils";
 
 // ── Turn-start token preflight ────────────────────────────────────────────────
 // The runtime pod forwards this turn's bearer to Knowledge Flow for the WHOLE
@@ -189,6 +191,7 @@ type AnyRuntimeEvent =
   | ({ kind: "session_title" } & SessionTitleRuntimeEvent)
   | ({ kind: "turn_persisted" } & TurnPersistedEvent)
   | ({ kind: "execution_error" } & RuntimeErrorEvent)
+  | ({ kind: "content_policy_explanation" } & ContentPolicyExplanationRuntimeEvent)
   | ({ kind: "execution_interrupted" } & ExecutionInterruptedRuntimeEvent);
 
 /** The user's answer to an interrupted Graph run, sent with the next turn. */
@@ -286,7 +289,7 @@ export type ChatSseCallbacks = {
   onBackgroundTurnSettled?: (sessionId: string, messages: ChatMessage[]) => void;
   onHitlUnavailable?: (sessionId: string) => void;
   onAwaitingHuman?: (event: RuntimeAwaitingHumanEvent) => void;
-  onError?: (message: string, code?: string) => void;
+  onError?: (message: string, code?: string, inline?: boolean, summary?: string) => void;
   onPreparation?: (preparation: ExecutionPreparation) => void;
   /**
    * Fires the instant this turn actually starts — right before the
@@ -538,7 +541,8 @@ export function useChatSse(
 
   const abort = useCallback(() => {
     console.debug("[useChatSse] abort() called — clearing waitResponse");
-    abortRef.current?.abort();
+    const controller = abortRef.current;
+    controller?.abort();
     abortRef.current = null;
     // Otherwise an explicit Stop during preflight would leave the lock held
     // forever, blocking every subsequent Send. Unconditional for the same
@@ -913,6 +917,22 @@ export function useChatSse(
           turn.awaitingInput = false;
           const message = event.message ?? i18n.t("rework.chatTrace.failure.unexpected");
           console.error(`[useChatSse] execution_error received — ${message}`);
+          turn.waitingForContentExplanation = event.content_policy_reason === "thales_data_protection";
+          if (event.content_notice) {
+            writeTurnMessages(
+              turn,
+              readTurnMessages(turn).filter(
+                (message) =>
+                  !(
+                    message.exchange_id === exchangeId &&
+                    message.role === "assistant" &&
+                    message.channel === "final" &&
+                    message.metadata?.extras?.streaming_delta
+                  ),
+              ),
+            );
+            deltaRankRef.current = null;
+          }
           // Close any thoughts that are still open so they don't blink forever.
           for (const [thoughtId, buf] of thoughts.entries()) {
             emit({
@@ -946,13 +966,36 @@ export function useChatSse(
             role: "system",
             channel: "error",
             parts: [{ type: "text", text: message }],
-            metadata: { extras: { platform_written: true }, support_error_ref: event.support_error_ref },
+            metadata: {
+              extras: { platform_written: true },
+              support_error_ref: event.support_error_ref,
+              trace_failure_category: event.trace_failure_category,
+              content_notice: event.content_notice,
+              content_context: event.content_context,
+              content_policy_reason: event.content_policy_reason,
+            },
           });
-          // The runtime stores a failed turn like a completed one. Without this
-          // signal a conversation whose first turn fails stays "locally
-          // creating": it is never re-prepared, so sending stays blocked.
           onTurnPersisted?.(sessionId);
-          onError?.(message);
+          if (!event.content_notice) {
+            const inlineHttpError =
+              Boolean(event.support_error_ref) && isInlineHttpFailure(event.trace_failure_category);
+            onError?.(message, undefined, inlineHttpError);
+          }
+          break;
+        }
+
+        case "content_policy_explanation": {
+          writeTurnMessages(
+            turn,
+            readTurnMessages(turn).map((message) =>
+              message.exchange_id === exchangeId &&
+              message.channel === "error" &&
+              message.metadata?.support_error_ref === event.support_error_ref &&
+              message.metadata.content_policy_reason === "thales_data_protection"
+                ? { ...message, metadata: { ...message.metadata, content_policy_explanation: event.explanation } }
+                : message,
+            ),
+          );
           break;
         }
 
@@ -999,24 +1042,44 @@ export function useChatSse(
     ): Promise<void> => {
       const url = runtimeExecuteStreamPath(executeStreamUrl);
       const { signal } = turn.controller;
+      const segmentId = uuidv4();
+      const reportInterruption = (error?: unknown) => {
+        turn.interrupted = true;
+        const { onError, isTurnCurrent } = turnCallbacks(turn);
+        if (!signal.aborted && (error as Error)?.name !== "AbortError" && isTurnCurrent?.(turn.sessionId) !== false) {
+          onError?.(
+            i18n.t("chatbot.errors.streamInterrupted"),
+            undefined,
+            false,
+            i18n.t("chatbot.errors.streamInterruptedSummary"),
+          );
+        }
+      };
       console.debug(`[useChatSse] streamToMessages — resolved URL="${url}" signal.aborted=${signal.aborted}`);
-      const response = await fetch(url, {
+      const response = await fetch(`${url}?content_context=1&content_explanation=1`, {
         method: "POST",
         redirect: "error",
         headers: {
           "Content-Type": "application/json",
           Authorization: `Bearer ${token}`,
+          "X-Fred-Chat-Trace-Segment": segmentId,
         },
         body: JSON.stringify(body),
         signal,
+      }).catch((error: unknown) => {
+        reportInterruption(error);
       });
+      if (!response) return;
 
       console.debug(`[useChatSse] fetch response — status=${response.status} ok=${response.ok}`);
       if (!response.ok) {
         throw await runtimeHttpError(response);
       }
 
-      if (!response.body) throw new Error("Empty response body from runtime");
+      if (!response.body) {
+        reportInterruption();
+        return;
+      }
 
       onAccepted?.();
 
@@ -1049,11 +1112,16 @@ export function useChatSse(
       };
       const deltaRankRef: { current: number | null } = { current: null };
 
-      const frames = parseSseFrames<AnyRuntimeEvent>(response.body, (raw) =>
-        console.warn("[useChatSse] Failed to parse SSE frame:", raw),
+      let readError: unknown;
+      const frames = parseSseFrames<AnyRuntimeEvent>(
+        response.body,
+        (raw) => console.warn("[useChatSse] Failed to parse SSE frame:", raw),
+        (error) => {
+          turn.interrupted = true;
+          readError = error;
+        },
       );
       let terminal = false;
-      let ended = false;
       try {
         for await (const event of frames) {
           if (["final", "awaiting_human", "execution_interrupted", "execution_error"].includes(event.kind)) {
@@ -1061,16 +1129,13 @@ export function useChatSse(
           }
           processEvent(event, { exchangeId, turn, rankRef, deltaRankRef });
         }
-        ended = true;
-      } finally {
-        if (!ended || !terminal) {
-          turn.interrupted = true;
-          if (!abortRef.current || abortRef.current.signal === signal) {
-          }
-        }
+      } catch (error) {
+        turn.interrupted = true;
+        throw error;
       }
+      if (!terminal) reportInterruption(readError);
     },
-    [processEvent],
+    [i18n, processEvent],
   );
 
   const send = useCallback(
@@ -1837,6 +1902,7 @@ export function useChatSse(
       if (!isCurrent()) return "rejected";
       const currentTurn = liveTurnRef.current;
       const turn = currentTurn?.sessionId === sessionId ? currentTurn : null;
+      if (turn?.waitingForContentExplanation) return "rejected";
       const read = () => (turn ? readTurnMessages(turn) : messagesRef.current);
       const write = (next: ChatMessage[]) => {
         if (actor !== KeyCloakService.GetSessionIdentity()) return;
@@ -1975,6 +2041,7 @@ export function useChatSse(
     preparation,
     preparationUnavailable,
     preparationErrorDetail,
+    waitingForContentExplanation: waitResponse && Boolean(liveTurnRef.current?.waitingForContentExplanation),
     chatControls,
     maxChatInputChars,
     prepareChatControls,

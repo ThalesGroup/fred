@@ -37,9 +37,9 @@ Example:
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from enum import Enum
-from typing import Annotated, Any, Dict, Literal, Optional, Self
+from typing import Annotated, Any, Dict, Literal, Optional, Self, cast
 from urllib.parse import urlsplit
 
 from fred_core.history.history_schema import FailureReason as FailureReason
@@ -794,6 +794,22 @@ class ToolContentBlock(FrozenModel):
     kind: ToolContentKind
     text: str | None = None
     data: dict[str, object] | None = None
+
+    @classmethod
+    def document_context(cls, document_uids: Iterable[str]) -> Self:
+        """Attach authorized document references without adding model-visible text."""
+        return cls(
+            kind=ToolContentKind.TEXT,
+            text="",
+            data={"document_uids": list(document_uids)},
+        )
+
+    @property
+    def document_context_uids(self) -> list[object] | None:
+        if self.kind != ToolContentKind.TEXT or self.text != "" or self.data is None:
+            return None
+        uids = self.data.get("document_uids")
+        return cast(list[object], uids) if isinstance(uids, list) else None
 
 
 # The frozen base union is link | geo. Capability chat parts extend it at

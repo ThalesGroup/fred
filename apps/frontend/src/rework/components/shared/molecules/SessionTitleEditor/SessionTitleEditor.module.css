@@ -1,0 +1,63 @@
+/* Copyright Thales 2026
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+.control {
+  cursor: text;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  padding: var(--spacing-3xs) var(--spacing-2xs);
+  min-width: 0;
+  color: var(--on-surface);
+  font: var(--font-body-medium);
+  font-weight: 600;
+  text-align: start;
+}
+
+.trigger {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.editor {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+}
+
+.measure,
+.field {
+  grid-area: 1 / 1;
+}
+
+/* Use the text's width without letting it push the header controls. */
+.measure {
+  visibility: hidden;
+  overflow: hidden;
+  white-space: pre;
+}
+
+.measure::after {
+  content: " ";
+}
+
+.field {
+  box-sizing: border-box;
+  width: 100%;
+}
+
+.trigger:hover,
+.field {
+  background: var(--state-on-surface-hover);
+}
+
+.control:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: var(--spacing-3xs);
+}
+
+.trigger[data-title-saved]:focus-visible {
+  outline: none;
+}

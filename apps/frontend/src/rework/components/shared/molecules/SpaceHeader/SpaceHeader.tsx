@@ -19,6 +19,7 @@ import styles from "./SpaceHeader.module.css";
 export interface SpaceHeaderProps {
   /** Small line: whose section this is, e.g. the organization's name. */
   eyebrow?: string;
+  tourAnchor?: string;
   /** The section, e.g. "Accueil": the panel heading. */
   title: string;
   /** Turns the block into the trigger of a space menu, rendered as `children`. */
@@ -33,7 +34,16 @@ export interface SpaceHeaderProps {
 }
 
 /** A nav panel's heading with its space: read-only, or the trigger of a space menu. */
-export default function SpaceHeader({ eyebrow, title, leading, caption, menu, action, children }: SpaceHeaderProps) {
+export default function SpaceHeader({
+  eyebrow,
+  title,
+  leading,
+  caption,
+  menu,
+  action,
+  children,
+  tourAnchor,
+}: SpaceHeaderProps) {
   const eyebrowLine = eyebrow && (
     <span className={styles.eyebrow} title={eyebrow}>
       {eyebrow}
@@ -50,7 +60,7 @@ export default function SpaceHeader({ eyebrow, title, leading, caption, menu, ac
     </span>
   );
   return (
-    <div className={styles.root}>
+    <div className={styles.root} data-tour={tourAnchor}>
       {menu ? (
         // The trigger stays the panel heading: the heading wraps the button.
         <h2 className={styles.heading}>

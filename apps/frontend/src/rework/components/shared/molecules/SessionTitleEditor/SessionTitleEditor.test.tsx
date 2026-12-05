@@ -15,10 +15,11 @@ it("submits an explicit manual choice even when its text is unchanged", async ()
   const commit = vi.fn();
   await act(async () => root.render(<SessionTitleEditor title="Initial" onCommit={commit} />));
   act(() => container.querySelector<HTMLButtonElement>("button")!.click());
-  const confirm = [...document.querySelectorAll<HTMLButtonElement>("button")].find(
-    (button) => button.textContent === "chatbot.sessionTitleEditor.save",
-  )!;
-  await act(async () => confirm.click());
+  act(() => {
+    container
+      .querySelector<HTMLInputElement>("input")!
+      .dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  });
   expect(commit).toHaveBeenCalledExactlyOnceWith("Initial");
   act(() => root.unmount());
   container.remove();

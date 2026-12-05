@@ -198,7 +198,7 @@ class DocumentSummarizeCapability(
 
     manifest = CapabilityManifest(
         id="document_summarize",
-        version="0.1.2",
+        version="0.1.3",
         name="capability.document_summarize.name",
         description="capability.document_summarize.description",
         icon="summarize",
@@ -362,7 +362,11 @@ class DocumentSummarizeCapability(
             artifact = ToolInvocationResult(
                 tool_ref="summarize_document",
                 blocks=(
-                    ToolContentBlock(kind=ToolContentKind.TEXT, text=result.summary),
+                    ToolContentBlock(
+                        kind=ToolContentKind.TEXT,
+                        text=result.summary,
+                        data={"document_uid": document_uid} if result.summary else None,
+                    ),
                 ),
             )
             return result.summary, artifact

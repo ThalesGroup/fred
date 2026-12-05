@@ -15,19 +15,22 @@ from azure.identity import AzureAuthorityHosts, ClientSecretCredential
 from fred_core.common import ModelConfiguration
 from fred_core.model.credentials import catalogue_credential
 from fred_core.model.factory import get_embeddings, get_model
+from fred_core.model.openai_chat import FredChatOpenAI
 from fred_sdk.contracts.context import BoundRuntimeContext
 from fred_sdk.contracts.models import AgentDefinition
 from fred_sdk.contracts.runtime import ChatModelFactoryPort
 from fred_sdk.contracts.weaver import InferenceAdmission, ModelAuth
 from langchain_core.language_models.chat_models import BaseChatModel
-from langchain_openai import ChatOpenAI
 from pydantic import SecretStr
 
 from fred_runtime.runtime_support.llm_diagnostics import (
     MODEL_ID_METADATA,
     MODEL_ROUTE_METADATA,
 )
-from fred_runtime.support.reasoning_replay import with_mistral_reasoning_replay
+from fred_runtime.support.reasoning_replay import (
+    with_mistral_reasoning_replay,
+    with_openai_reasoning,
+)
 
 from .contracts import (
     ModelCapability,
@@ -222,7 +225,7 @@ class RoutedChatModelFactory(ChatModelFactoryPort):
                 inference_api_key=api_key,
                 wrap_clients=checked_clients(authority, admission, bearers, gateway),
             )
-            if type(built) is not ChatOpenAI:
+            if type(built) is not FredChatOpenAI:
                 raise TypeError("Expected the connected OpenAI-compatible client")
             # LangChain silently drops a temperature some models refuse, at construction
             # or when serializing. Every call path sends this payload. An admitted setting
@@ -235,6 +238,7 @@ class RoutedChatModelFactory(ChatModelFactoryPort):
                 raise ModelRoutingError(_TEMPERATURE_REFUSED)
             if connection.dialect == "mistral":
                 built = with_mistral_reasoning_replay(built)
+            built = with_openai_reasoning(built)
             model = guarded_model(built, authority.check)
             model.metadata = {
                 **(model.metadata or {}),

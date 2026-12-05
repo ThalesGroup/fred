@@ -24,6 +24,7 @@ export default function LocalizedDataTable<T>(props: DataTableProps<T>) {
       labels={{
         selectAllOnPage: t("dataTable.selection.selectAllOnPage"),
         selectRow: t("dataTable.selection.selectRow"),
+        resizeColumn: (column) => t("dataTable.resizeColumn", { column }),
         pagination: {
           totalItems: (count) => t("dataTable.pagination.totalItems", { count }),
           itemsPerPage: t("dataTable.pagination.itemsPerPage"),

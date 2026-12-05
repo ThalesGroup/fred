@@ -624,12 +624,14 @@ class PostgresHistoryStore(BaseHistoryStore):
                 ),
                 support_error_ref=error_ref,
                 failure_category=failure.metadata.trace_failure_category,
+                content_policy_blocked=failure.metadata.content_notice is not None,
             )
             insert = dialect_insert(self._engine)(receipt).values(
                 session_id=session_id,
                 user_id=user_id,
                 support_error_ref=incident.support_error_ref,
                 failure_category=incident.failure_category,
+                content_policy_blocked=incident.content_policy_blocked,
                 **incident.cutoff.model_dump(),
             )
             committed_rank = await session.scalar(
@@ -658,6 +660,10 @@ class PostgresHistoryStore(BaseHistoryStore):
                 row.metadata_json["trace_failure_category"]
                 .as_string()
                 .label("failure_category"),
+                (
+                    row.metadata_json["content_notice"]["code"].as_string()
+                    == TraceFailureCategory.CONTENT_POLICY_BLOCKED.value
+                ).label("content_policy_blocked"),
             )
             .join(row, row.exchange_id == turns.c.exchange_id)
             .where(
@@ -685,6 +691,7 @@ class PostgresHistoryStore(BaseHistoryStore):
                     failure_category=TraceFailureCategory(stored.failure_category)
                     if stored.failure_category is not None
                     else None,
+                    content_policy_blocked=stored.content_policy_blocked,
                 )
             boundary = (await session.execute(query)).mappings().first()
         if boundary is None:
@@ -693,6 +700,7 @@ class PostgresHistoryStore(BaseHistoryStore):
             cutoff=TraceHistoryBoundary.model_validate(boundary),
             support_error_ref=support_error_ref,
             failure_category=boundary["failure_category"],
+            content_policy_blocked=bool(boundary["content_policy_blocked"]),
         )
 
     async def trace_transcript(

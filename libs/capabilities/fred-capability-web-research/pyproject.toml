@@ -5,7 +5,7 @@ description = "Fred native web search and page reading tools"
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
 license = { text = "Apache-2.0" }
-dependencies = ["fred-sdk[agents]>=5.0.0,<6", "langchain-core>=1.6.5", "pydantic>=2.7,<3"]
+dependencies = ["fastapi>=0.110", "fred-sdk[agents]>=5.0.0,<6", "langchain-core>=1.6.5", "pydantic>=2.7,<3"]
 
 [project.entry-points."fred.capabilities"]
 web_research = "fred_capability_web_research.capability:WebResearchCapability"

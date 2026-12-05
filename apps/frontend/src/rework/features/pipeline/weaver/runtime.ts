@@ -1,3 +1,4 @@
+import { readOnce } from "@rework/core/utils/readOnce";
 // Copyright Thales 2026
 // SPDX-License-Identifier: Apache-2.0
 
@@ -6,7 +7,6 @@ import { KeyCloakService } from "../../../../security/KeycloakService";
 import { runtimeExecuteStreamPath } from "../../../core/utils/runtimeExecutionUrl";
 import { parseSseFrames } from "../../../core/utils/runtimeStream";
 import { parseWebReport, reportProbes } from "../scenarios/webResearchScenario";
-import { FRESH } from "../deps/api";
 import { verifyWebProbes } from "./webReport";
 import { managerActor } from "../../imports/managerImportRun";
 import {
@@ -406,7 +406,7 @@ export async function checkConversationRuntime(
       const bounded = AbortSignal.any([signal, AbortSignal.timeout(120_000)]);
       while (true) {
         bounded.throwIfAborted();
-        const items = await checks.dispatch(cp.listAttachments.initiate(attachments, FRESH)).unwrap();
+        const items = await readOnce((options) => checks.dispatch(cp.listAttachments.initiate(attachments, options)));
         const item = items.find((entry) => entry.document_id === documentId);
         assert(item?.processing?.status !== "failed", "Attachment ingestion failed.");
         if (item?.ready) break;
@@ -433,7 +433,7 @@ export async function checkConversationRuntime(
       }
       // Same Control Plane deletion as the chat composer's remove action.
       await checks.dispatch(cp.deleteAttachment.initiate({ ...attachments, documentId })).unwrap();
-      const remaining = await checks.dispatch(cp.listAttachments.initiate(attachments, FRESH)).unwrap();
+      const remaining = await readOnce((options) => checks.dispatch(cp.listAttachments.initiate(attachments, options)));
       assert(!remaining.some((entry) => entry.document_id === documentId), "The deleted attachment is still listed.");
       return {
         value: true,
@@ -448,7 +448,7 @@ async function deleteDiagnosticAgent(checks: WeaverChecks, agentInstanceId: stri
   const args = { spaceId: checks.spaceId, agentInstanceId };
   await checks.dispatch(cp.deleteAgentInstance.initiate(args)).unwrap();
   try {
-    await checks.dispatch(cp.getAgentInstance.initiate(args, FRESH)).unwrap();
+    await readOnce((options) => checks.dispatch(cp.getAgentInstance.initiate(args, options)));
   } catch (error) {
     if ((error as { status?: unknown })?.status === 404) return;
     throw error;

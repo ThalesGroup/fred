@@ -56,6 +56,8 @@ from fred_capability_word_template.operations import (
     text_units,
 )
 
+_UNSAFE_NAME_RE = re.compile(r'[<>:"/\\|?*]')
+
 # --- the view (the route's response model) -------------------------------------
 
 
@@ -867,18 +869,54 @@ class _Builder:
         return out
 
 
+def _download_filename(doc_map: DocMap) -> str:
+    """Use the Title paragraph or the first body heading for the download."""
+    title = ""
+    for element in doc_map.elements:
+        if (
+            element.story != "body"
+            or element.kind != "paragraph"
+            or not element.text.strip()
+        ):
+            continue
+        # A localized template can use "Titre" as the Title style's ID.
+        if element.style == "Title":
+            title = element.text
+            break
+        if not title and not element.container and element.heading_level is not None:
+            title = element.text
+
+    stem = " ".join(_UNSAFE_NAME_RE.sub(" ", title).split())
+    stem = "".join(c for c in stem if c.isprintable())
+    stem = re.sub(r"\.docx$", "", stem, flags=re.IGNORECASE)
+    return f"{stem[:120].strip(' .') or 'document'}.docx"
+
+
+def build_content_view(
+    docx_bytes: bytes,
+    *,
+    groups: Sequence[RepeatableGroup] = (),
+    chunk_size: int = DEFAULT_CHUNK_SIZE,
+) -> tuple[list[ContentPart], str]:
+    """Build the editor's blocks and download name from one document map.
+
+    Pass analysis groups only while their addresses still match the template.
+    """
+    document = Document(io.BytesIO(docx_bytes))
+    doc_map = build_map_from_document(document)
+    parts = _Builder(document, doc_map).build(groups, chunk_size)
+    return parts, _download_filename(doc_map)
+
+
 def build_content_parts(
     docx_bytes: bytes,
     *,
     groups: Sequence[RepeatableGroup] = (),
     chunk_size: int = DEFAULT_CHUNK_SIZE,
 ) -> list[ContentPart]:
-    """The "Rédaction" view of a document (CPU-bound: call it in a thread).
-    ``groups`` are the analysis's repeatable blocks; pass them only when
-    their addresses still hold (no structural edit since the base)."""
-    document = Document(io.BytesIO(docx_bytes))
-    doc_map = build_map_from_document(document)
-    return _Builder(document, doc_map).build(groups, chunk_size)
+    """Return the editable blocks for consumers of the parts alone."""
+    parts, _ = build_content_view(docx_bytes, groups=groups, chunk_size=chunk_size)
+    return parts
 
 
 __all__ = [
@@ -898,6 +936,7 @@ __all__ = [
     "TextPiece",
     "TextSegment",
     "build_content_parts",
+    "build_content_view",
     "inline_markdown",
     "paragraphs_markdown",
     "repeatable_groups",

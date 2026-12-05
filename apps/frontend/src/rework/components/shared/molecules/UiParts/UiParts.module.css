@@ -20,3 +20,101 @@
   align-items: center;
   gap: var(--spacing-2xs);
 }
+
+.citations {
+  max-width: 100%;
+}
+
+.citationSummary {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-xs);
+  cursor: pointer;
+  border: 0;
+  border-radius: var(--radius-m);
+  background: transparent;
+  padding: var(--spacing-2xs) var(--spacing-xs);
+  width: fit-content;
+  max-width: 100%;
+  min-height: 36px;
+  color: var(--on-surface);
+  font: var(--font-label-medium-emphasized);
+  list-style: none;
+}
+
+.citationSummary::-webkit-details-marker {
+  display: none;
+}
+
+.citationOverflow {
+  margin-inline: calc(-1 * var(--spacing-2xs)) var(--spacing-2xs);
+  color: var(--on-surface-retreat);
+  font: var(--font-label-medium);
+}
+
+.citationCount {
+  position: absolute;
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.citationSummary:hover {
+  background: var(--state-on-surface-hover);
+}
+
+.citationSummary:hover .citationLabel {
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
+
+.citationSummary:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.favicons {
+  display: inline-flex;
+  flex-direction: row-reverse;
+  isolation: isolate;
+}
+
+.favicon {
+  display: inline-grid;
+  place-items: center;
+  --on-surface-retreat: var(--on-surface);
+  border: 2px solid var(--surface-main);
+  border-radius: 50%;
+  background: var(--outline-muted);
+  width: 22px;
+  height: 22px;
+}
+
+.favicon + .favicon {
+  margin-inline-end: -6px;
+}
+
+.citationList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-3xs);
+  margin: var(--spacing-2xs) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+:global([data-theme="light"]) .favicon {
+  width: 24px;
+  height: 24px;
+}
+
+:global([data-theme="light"]) .favicon > img {
+  width: 16px;
+  height: 16px;
+}
+
+:global([data-theme="dark"]) .favicon {
+  background: var(--outline-variant);
+}

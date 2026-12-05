@@ -37,6 +37,7 @@ import UserAvatar from "@shared/atoms/UserAvatar/UserAvatar";
 import { resolveAgentIcon } from "@shared/utils/agentIcon";
 import { useFrontendProperties } from "../../../../hooks/useFrontendProperties";
 import styles from "./WikiArticle.module.css";
+import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
 
 interface WikiArticleProps {
   spaceId: string;
@@ -238,7 +239,7 @@ export function WikiArticle({
               )}
             </div>
             {canEdit && !isFile && (
-              <Button color="primary" variant="filled" size="small" onClick={onEdit}>
+              <Button color="primary" variant="filled" size="small" onClick={onEdit} data-tour={TOUR_ANCHORS.wikiEdit}>
                 {t("rework.wiki.article.edit")}
               </Button>
             )}

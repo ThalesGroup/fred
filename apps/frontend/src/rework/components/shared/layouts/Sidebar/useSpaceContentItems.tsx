@@ -1,3 +1,4 @@
+import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
 // Copyright Thales 2026
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
@@ -78,6 +79,7 @@ export function useSpaceContentItems({
                 label: (agentsNicknamePlural ?? "").toLowerCase().replace(/\b\w/g, (char) => char.toUpperCase()),
                 icon: { category: "outlined", type: agentIconName as IconType, filled: true },
                 linkProps: { to: `/team/${teamId}/agents` },
+                tourAnchor: TOUR_ANCHORS.navAgents,
               },
             ] satisfies NavigationMenuItemProps[])
           : []),
@@ -86,6 +88,7 @@ export function useSpaceContentItems({
           label: t("rework.sidebar.team.menu.resources"),
           icon: { category: "outlined", type: "folder", filled: true },
           linkProps: { to: `/team/${teamId}/resources` },
+          tourAnchor: TOUR_ANCHORS.navResources,
         },
         {
           type: "link",
@@ -98,6 +101,7 @@ export function useSpaceContentItems({
           label: "Prompts",
           icon: { category: "outlined", type: "chat", filled: true },
           linkProps: { to: `/team/${teamId}/prompts` },
+          tourAnchor: TOUR_ANCHORS.navPrompts,
         },
       ]
     : [];
@@ -124,6 +128,7 @@ export function useSpaceContentItems({
       trailingBadge: <BetaBadge label={t("rework.wiki.betaBadge.label")} />,
       icon: { category: "outlined", type: "book_2", filled: true },
       linkProps: { to: `/team/${teamId}/wiki` },
+      tourAnchor: TOUR_ANCHORS.navWiki,
     });
   }
   if (showApplications) {

@@ -27,9 +27,11 @@ from fastapi import HTTPException, Request
 from .runtime import (
     CAPABILITY_PLATFORM_MODEL_STATE,
     CAPABILITY_TEAM_AUTHORIZER_STATE,
+    CAPABILITY_WEB_RESEARCH_SETTINGS_STATE,
     CapabilityModelPort,
     CapabilityTeamAuthorizer,
 )
+from .web_research import WebResearchSettingsPort
 
 
 async def capability_team_authorizer(request: Request) -> CapabilityTeamAuthorizer:
@@ -56,3 +58,11 @@ async def capability_platform_model(request: Request) -> CapabilityModelPort:
             status_code=503, detail="Platform model access is not available."
         )
     return port
+
+
+async def capability_web_research_settings(
+    request: Request,
+) -> WebResearchSettingsPort | None:
+    """None when the pod runs no web research engine (disabled in its YAML)."""
+    port = getattr(request.state, CAPABILITY_WEB_RESEARCH_SETTINGS_STATE, None)
+    return port if isinstance(port, WebResearchSettingsPort) else None

@@ -31,6 +31,7 @@ from dataclasses import dataclass
 from functools import wraps
 from typing import Any, Literal, cast
 
+from fred_core.common.utils import user_display_name
 from fred_sdk.contracts.capability import (
     AgentCapability,
     CapabilityContext,
@@ -183,9 +184,11 @@ def _build_finished(
         task.exception()
 
 
-def _build_outputs(request: CreateSpreadsheetInput, source: WorkbookSource) -> _Outputs:
+def _build_outputs(
+    request: CreateSpreadsheetInput, source: WorkbookSource, author: str
+) -> _Outputs:
     prepared = prepare(request)
-    content = embed_source(build_workbook(prepared), source)
+    content = embed_source(build_workbook(prepared, author=author), source)
     summary = describe(
         [
             (s.name, s.headers, len(s.rows), s.totals is not None)
@@ -388,6 +391,7 @@ def _build_tool(ctx: CapabilityContext[EmptyModel, EmptyModel]) -> BaseTool:
                 ToolFailureCode.service_busy,
             )
         _active_builds += 1
+        author = user_display_name(ctx.author, ctx.identity.user_id)
         build = None
         try:
             source_bytes: bytes | None = None
@@ -429,6 +433,7 @@ def _build_tool(ctx: CapabilityContext[EmptyModel, EmptyModel]) -> BaseTool:
                     file_name,
                     sheets,
                     language,
+                    author,
                 )
             )
             build.add_done_callback(_build_finished)
@@ -539,6 +544,7 @@ def _build_revision(
     file_name: str | None,
     sheets: list[SheetSpec] | None,
     language: str | None,
+    author: str = "",
 ) -> tuple[_Outputs, WorkbookSource, list[str], str]:
     base = read_source(source_bytes) if source_bytes is not None else None
     if base is not None:
@@ -565,7 +571,7 @@ def _build_revision(
         file_name=sanitize_file_name(request.file_name or ""),
         spec=CreateSpreadsheetInput.model_validate_json(spec_json),
     )
-    return _build_outputs(request, source), source, row_report, request_key
+    return _build_outputs(request, source, author), source, row_report, request_key
 
 
 def _resolve_request(
@@ -616,7 +622,7 @@ class SpreadsheetCapability(AgentCapability[EmptyModel, EmptyModel, EmptyModel])
 
     manifest = CapabilityManifest(
         id=SPREADSHEET_CAPABILITY_ID,
-        version="0.1.0",
+        version="0.1.1",
         name="capability.spreadsheet.name",
         description="capability.spreadsheet.description",
         icon="table_chart",

@@ -17,6 +17,7 @@ import ast
 import asyncio
 import json
 import logging
+from itertools import islice
 from typing import Any, Callable, Optional
 
 import httpx  # ← we log/inspect HTTP errors coming from MCP adapters
@@ -60,6 +61,36 @@ AgentSettingsProvider = Callable[[], AgentSettingsLike]
 logger = logging.getLogger(__name__)
 
 _QUERY_TABULAR_DOCUMENTS_TOOL_NAME = "query_tabular_documents"
+_READ_QUERY_TOOL_NAME = "read_query"
+_SEARCH_TABULAR_VALUES_TOOL_NAME = "search_tabular_values"
+
+
+def _tabular_document_uids(tool_name: str, payload: dict[str, object]) -> list[str]:
+    if tool_name in (_READ_QUERY_TOOL_NAME, _QUERY_TABULAR_DOCUMENTS_TOOL_NAME):
+        rows = payload.get("rows")
+        dataset_uids = payload.get("dataset_uids")
+        if (
+            payload.get("error") is not None
+            or not isinstance(rows, list)
+            or not rows
+            or not isinstance(dataset_uids, list)
+        ):
+            return []
+        # Knowledge Flow returns the authorized datasets referenced by the SQL.
+        return [uid for uid in islice(dataset_uids, 128) if isinstance(uid, str)]
+
+    matches = payload.get("matches")
+    if tool_name != _SEARCH_TABULAR_VALUES_TOOL_NAME or not isinstance(matches, list):
+        return []
+    document_uids: list[str] = []
+    for match in islice(matches, 128):
+        if not isinstance(match, dict):
+            continue
+        document_uid = match.get("document_uid")
+        rows = match.get("rows")
+        if isinstance(document_uid, str) and isinstance(rows, list) and rows:
+            document_uids.append(document_uid)
+    return document_uids
 
 
 def _build_tool_error_message(
@@ -523,14 +554,23 @@ class ContextAwareTool(BaseTool):
             # metadata. A failure never arrives here with its structured content:
             # the adapter raises on `isError` and drops it, so a failure's status
             # comes only from the error envelope read by `_build_tool_error_artifact`.
+            # Only the configured Knowledge Flow tabular endpoint can add provenance.
+            structured = result[1]["structured_content"]
+            blocks = (ToolContentBlock(kind=ToolContentKind.JSON, data=structured),)
+            if (self.base_tool.metadata or {}).get(
+                "mcp_trusted_service"
+            ) == "knowledge_flow_tabular":
+                document_uids = _tabular_document_uids(
+                    (self.base_tool.metadata or {}).get(
+                        "mcp_tool_name", self.base_tool.name
+                    ),
+                    structured,
+                )
+                if document_uids:
+                    blocks += (ToolContentBlock.document_context(document_uids),)
             return result[0], ToolInvocationResult(
                 tool_ref=self.name,
-                blocks=(
-                    ToolContentBlock(
-                        kind=ToolContentKind.JSON,
-                        data=result[1]["structured_content"],
-                    ),
-                ),
+                blocks=blocks,
             )
         return result
 
