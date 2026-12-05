@@ -5711,7 +5711,10 @@
         "file": "Cet agent propose le fichier « {{title}} ».",
         "submitted": "Soumise aux éditeurs de l’espace.",
         "published": "Publiée dans le Wiki.",
-        "outdated": "Le Wiki a changé depuis cette proposition : elle ne peut plus être acceptée. Refusez-la et demandez-en une nouvelle à l’agent."
+        "outdated": "Le contenu a changé depuis cette proposition. Retirez cette proposition, puis confirmez pour continuer. Les modifications déjà publiées sont conservées.",
+        "withdrawOutdated": "Retirer cette proposition",
+        "alreadyPublished": "Cette proposition a déjà été publiée. Validez pour continuer ; un refus ne peut pas annuler une publication.",
+        "closed": "Cette proposition a été retirée ou n’est plus disponible. La reprise clôt cet appel sans publier de contenu."
       },
       "newPageDialog": {
         "title": "Nouvelle page de wiki",

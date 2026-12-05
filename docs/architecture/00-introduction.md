@@ -42,7 +42,9 @@ resources does not open another person's conversations.
 In a collective space, the **Owner / Responsable** governs business uses.
 **Editors** contribute, **analysts** read and evaluate, and **members** read and
 use authorized assistants. Technical **Admins** have separate, limited duties.
-Management alone grants no content access; people can hold several roles.
+Every space role includes membership and content read in that space; platform
+roles grant neither. Management does not itself grant content write. People can
+hold several roles.
 [Spaces](04-organizations.md) and [security](03-security.md) explain the boundaries.
 
 ## Use Fred or extend it

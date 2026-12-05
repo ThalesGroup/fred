@@ -211,8 +211,8 @@ impl Drop for Completion {
     }
 }
 
-/// Fred's security stream records role changes,
-/// independently of a later SQL commit. No fabricated actor for operator-only calls.
+/// A successful role SQL statement is not a committed permission change. The caller
+/// still owns commit/rollback; this event proves neither. No fabricated operator actor.
 pub(crate) fn audit_relation(
     actor: Option<&str>,
     target: &str,
@@ -221,12 +221,12 @@ pub(crate) fn audit_relation(
     grant: bool,
 ) {
     let event = if grant {
-        "authz.relation.granted"
+        "authz.relation.grant_written"
     } else {
-        "authz.relation.revoked"
+        "authz.relation.revoke_written"
     };
     tracing::info!(target: AUDIT_TARGET, audit_event = event, actor_uid = actor,
-        subject = format!("user:{target}"), relation, resource, outcome = "succeeded", "[SECURITY] {event}");
+        subject = format!("user:{target}"), relation, resource, outcome = "uncommitted", "[SECURITY] {event}");
 }
 
 #[cfg(test)]
@@ -256,26 +256,37 @@ mod tests {
     // Proves: I16
     #[test]
     fn audit_relation_writes_the_role_change_fields() {
-        let buffer = Buffer::default();
-        let sink = buffer.clone();
-        let subscriber = tracing_subscriber::registry().with(StdoutLayer::new(
-            identity("api"),
-            LogFormat::Text,
-            false,
-            move || sink,
-        ));
-        tracing::subscriber::with_default(subscriber, || {
-            audit_relation(Some("actor-sub"), "target-sub", "analyst", "space:s1", true);
-        });
-        let output = String::from_utf8(buffer.0.lock().unwrap().clone()).unwrap();
-        let line: Value = serde_json::from_str(output.trim()).unwrap();
-        assert_eq!(line["logger"], AUDIT_TARGET);
-        assert_eq!(line["audit_event"], "authz.relation.granted");
-        assert_eq!(line["actor_uid"], "actor-sub");
-        assert_eq!(line["subject"], "user:target-sub");
-        assert_eq!(line["relation"], "analyst");
-        assert_eq!(line["resource"], "space:s1");
-        assert_eq!(line["outcome"], "succeeded");
+        for format in [LogFormat::Text, LogFormat::Json] {
+            let buffer = Buffer::default();
+            let sink = buffer.clone();
+            let subscriber = tracing_subscriber::registry().with(StdoutLayer::new(
+                identity("api"),
+                format,
+                false,
+                move || sink,
+            ));
+            tracing::subscriber::with_default(subscriber, || {
+                audit_relation(Some("actor-sub"), "target-sub", "analyst", "space:s1", true);
+                audit_relation(None, "target-sub", "analyst", "space:s1", false);
+            });
+            let output = String::from_utf8(buffer.0.lock().unwrap().clone()).unwrap();
+            let lines: Vec<Value> = output
+                .lines()
+                .map(|line| serde_json::from_str(line).unwrap())
+                .collect();
+            assert_eq!(lines.len(), 2, "{output}");
+            assert_eq!(lines[0]["audit_event"], "authz.relation.grant_written");
+            assert_eq!(lines[0]["actor_uid"], "actor-sub");
+            assert_eq!(lines[1]["audit_event"], "authz.relation.revoke_written");
+            assert!(lines[1].get("actor_uid").is_none());
+            for line in lines {
+                assert_eq!(line["logger"], AUDIT_TARGET);
+                assert_eq!(line["subject"], "user:target-sub");
+                assert_eq!(line["relation"], "analyst");
+                assert_eq!(line["resource"], "space:s1");
+                assert_eq!(line["outcome"], "uncommitted");
+            }
+        }
     }
 
     // Proves: I13

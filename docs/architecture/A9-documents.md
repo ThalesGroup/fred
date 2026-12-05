@@ -520,7 +520,11 @@ cache survives the operation, and a failed recount refuses the mutation.
 The process-local namespace lock stays with an admitted mutation until it really
 finishes, including after caller cancellation. The turn lease does not drain
 outstanding object writes, and the erasure fence tracks their completion without
-reserving quota. Cross-process writes can therefore overshoot a limit; subsequent
+reserving quota. After a successful write, its protected task retries a transient
+SQL acknowledgement failure without repeating the object write. If the process
+dies before acknowledgement, or the remote result is uncertain, the durable
+intent keeps erasure blocked: elapsed time alone cannot prove that a late write
+is impossible. Cross-process writes can therefore overshoot a limit; subsequent
 checks observe the excess but do not automatically remove files.
 
 The scoped runtime tests in [`test_weaver_history_access.py`](../../libs/fred-runtime/tests/test_weaver_history_access.py)

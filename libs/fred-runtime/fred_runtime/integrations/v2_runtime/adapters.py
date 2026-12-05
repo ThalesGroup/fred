@@ -111,6 +111,7 @@ from fred_sdk.contracts.runtime import (
     WikiFileUnreadableError,
     WikiPageContent,
     WikiPageRef,
+    WikiPreparedPage,
     WikiProposalRef,
     WikiProposalStatus,
     WikiSearchResult,
@@ -3335,13 +3336,18 @@ class TeamWikiAdapter(TeamWikiPort):
         body = {"title": title, "content_md": content_md, "parent_slug": parent_slug}
         return await self._propose("propose_page", body, verb="create")
 
-    async def prepare_page(self, *, content_md: str, page_type: str) -> str:
+    async def prepare_page(
+        self, *, content_md: str, page_type: str
+    ) -> WikiPreparedPage:
         prepared = await self._request(
             "POST",
             _wiki_route("format"),
             {"content_md": content_md, "properties": {"page_type": page_type}},
         )
-        return prepared["frontmatter_prefix"] + prepared["body_md"]
+        return WikiPreparedPage(
+            frontmatter_prefix=prepared["frontmatter_prefix"],
+            body_md=prepared["body_md"],
+        )
 
     async def propose_edit(
         self, *, slug: str, content_md: str, base_revision_id: str

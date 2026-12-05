@@ -88,6 +88,7 @@ from langchain.agents.middleware.types import (
     ModelResponse,
 )
 from langchain_core.tools import BaseTool, tool
+from markdown_it import MarkdownIt
 from pydantic import BaseModel
 
 logger = logging.getLogger(__name__)
@@ -470,7 +471,7 @@ def _locate(content: str, anchor: str, *, index: int) -> int:
     )
 
 
-_HEADING = re.compile(r"(#{1,6})\s")
+_MARKDOWN = MarkdownIt("commonmark")
 # A line left with nothing but a list marker once its text is gone.
 _BARE_MARKER = re.compile(r"[ \t]*(?:[-*+]|\d+[.)])?[ \t]*")
 
@@ -483,22 +484,40 @@ def _line_bounds(content: str, start: int, end: int) -> tuple[int, int]:
     return line_start, len(content) if line_end == -1 else line_end + 1
 
 
-def _heading_level(content: str, line_start: int) -> int | None:
-    match = _HEADING.match(content, line_start)
-    return len(match.group(1)) if match else None
+def _headings(content: str) -> dict[int, int]:
+    """Top-level ATX Markdown headings by their original character offset."""
+
+    # Skip only the native header's exact delimiters; Control Plane validates YAML.
+    header = re.match(
+        r"\A---\r?\n.*?^---(?:\r?\n|\Z)", content, re.DOTALL | re.MULTILINE
+    )
+    body_start = header.end() if header else 0
+    body = content[body_start:]
+    offsets = [
+        body_start,
+        *(body_start + match.end() for match in re.finditer(r"\r\n?|\n", body)),
+    ]
+    return {
+        offsets[token.map[0]]: int(token.tag[1:])
+        for token in _MARKDOWN.parse(body)
+        if token.type == "heading_open"
+        and token.level == 0
+        and token.markup.startswith("#")
+        and token.map
+    }
 
 
-def _section_end(content: str, line_start: int, level: int) -> int:
-    """Where the section opened by the heading at `line_start` ends: the next
-    heading of the same or a higher level, or the end of the page."""
+def _section_end(content: str, line_start: int, headings: dict[int, int]) -> int:
+    """The next heading of the same or a higher level, or the end of the page."""
 
-    position = content.find("\n", line_start)
-    while position != -1:
-        next_level = _heading_level(content, position + 1)
-        if next_level is not None and next_level <= level:
-            return position + 1
-        position = content.find("\n", position + 1)
-    return len(content)
+    return next(
+        (
+            start
+            for start, level in headings.items()
+            if start > line_start and level <= headings[line_start]
+        ),
+        len(content),
+    )
 
 
 def _block(content: str, anchor: str, *, index: int) -> tuple[int, int]:
@@ -508,9 +527,9 @@ def _block(content: str, anchor: str, *, index: int) -> tuple[int, int]:
 
     start = _locate(content, anchor, index=index)
     block_start, block_end = _line_bounds(content, start, start + len(anchor))
-    level = _heading_level(content, block_start)
-    if level is not None:
-        block_end = max(block_end, _section_end(content, block_start, level))
+    headings = _headings(content)
+    if block_start in headings:
+        block_end = max(block_end, _section_end(content, block_start, headings))
     return block_start, block_end
 
 
@@ -520,7 +539,7 @@ def _remove_passage(content: str, anchor: str, *, index: int) -> str:
 
     start = _locate(content, anchor, index=index)
     line_start, line_end = _line_bounds(content, start, start + len(anchor))
-    if _heading_level(content, line_start) is not None and start == line_start:
+    if start == line_start and line_start in _headings(content):
         block_start, block_end = _block(content, anchor, index=index)
         return content[:block_start] + content[block_end:]
     rest = content[line_start:start] + content[start + len(anchor) : line_end]
@@ -539,7 +558,7 @@ def _move_passage(content: str, anchor: str, after: str, *, index: int) -> str:
     if not block.endswith("\n"):
         block += "\n"
     rest = content[:block_start] + content[block_end:]
-    moving_section = _heading_level(block, 0) is not None
+    moving_section = block_start in _headings(content)
     if not after:
         kept = rest.rstrip("\n")
         gap = "\n\n" if moving_section else "\n"
@@ -547,9 +566,9 @@ def _move_passage(content: str, anchor: str, after: str, *, index: int) -> str:
     target = _locate(rest, after, index=index)
     _, insert_at = _line_bounds(rest, target, target + len(after))
     after_line = rest.rfind("\n", 0, target) + 1
-    after_level = _heading_level(rest, after_line)
-    if moving_section and after_level is not None:
-        insert_at = _section_end(rest, after_line, after_level)
+    headings = _headings(rest)
+    if moving_section and after_line in headings:
+        insert_at = _section_end(rest, after_line, headings)
     head = rest[:insert_at]
     if not head.endswith("\n") and head:
         head += "\n"
@@ -591,7 +610,7 @@ def _section_notes(before: str, edits: Sequence[WikiPageEdit]) -> str:
         if before.count(edit.anchor) != 1:
             continue
         start, end = _block(before, edit.anchor, index=index)
-        if _heading_level(before, start) is None:
+        if start not in _headings(before):
             continue
         taken = [line for line in before[start:end].splitlines() if line.strip()]
         quoted = [line for line in edit.anchor.splitlines() if line.strip()]
@@ -626,7 +645,12 @@ def _landing_notes(content: str, edits: Sequence[WikiPageEdit]) -> str:
         line_start = content.rfind("\n", 0, content.index(first)) + 1
         before = content[:line_start].splitlines()
         heading = next(
-            (line for line in reversed(before) if _HEADING.match(line)), None
+            (
+                content[start:].splitlines()[0]
+                for start in reversed(_headings(content))
+                if start < line_start
+            ),
+            None,
         )
         previous = next((line for line in reversed(before) if line.strip()), None)
         where = f"under '{_clip(heading)}'" if heading else "before any heading"
@@ -1455,9 +1479,12 @@ class TeamWikiCapability(AgentCapability[TeamWikiConfig, TeamWikiConfig, EmptyMo
                 )
             started = time.monotonic()
             try:
-                content_md = await _require_port().prepare_page(
+                prepared = await _require_port().prepare_page(
                     content_md=content_md, page_type=whole.page_type or "untyped"
                 )
+                if not prepared.body_md.strip():
+                    return _resolution_failure(f"Nothing was prepared. {_EMPTIED}")
+                content_md = prepared.frontmatter_prefix + prepared.body_md
                 if content_md == current:
                     return _resolution_failure(
                         "Nothing was prepared: these edits leave the page as it is."

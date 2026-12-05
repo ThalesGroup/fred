@@ -228,8 +228,9 @@ export interface CapabilityHitlRendererProps {
   /**
    * Registers what the person's choice does with their own token before the run
    * resumes (`undefined` unregisters). Resolving false keeps the card open.
+   * Preflight only checks canonical state; every card must pass before writes.
    */
-  onDecide?: (decide: ((choiceId: string) => Promise<boolean>) | undefined) => void;
+  onDecide?: (decide: ((choiceId: string, preflight?: boolean) => Promise<boolean>) | undefined) => void;
 }
 
 /**

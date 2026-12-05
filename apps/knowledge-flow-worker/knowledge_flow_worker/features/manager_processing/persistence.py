@@ -3,6 +3,7 @@
 """Child-process execution using the existing extractors, splitter and output processors."""
 
 from contextlib import contextmanager
+from itertools import batched
 from pathlib import Path
 from threading import Event, Thread
 from uuid import uuid5
@@ -103,22 +104,27 @@ class ScopedVectors:
         placement = _placement(d)
         records = []
         ordinals = []
-        for identifier in written:
-            ordinal = self.aliases[identifier]
-            document = self.documents[ordinal]
-            stored = self.underlying.get_chunk(str(d.work.document_id), identifier)
-            metadata = stored.get("metadata", {})
-            if (
-                metadata.get("retrievable") is not True
-                or stored.get("text") != document.page_content
-                or metadata.get("document_uid") != str(d.work.document_id)
-                or metadata.get("chunk_uid") != identifier
-                or any(metadata.get(key) != value for key, value in placement.items())
-                or (d.session_id is not None and "folder_path" in metadata)
-            ):
+        for batch in batched(written, 500):
+            stored_chunks = self.underlying.get_chunks_for_document(str(d.work.document_id), chunk_ids=batch)
+            stored_by_id = {chunk.get("chunk_uid"): chunk for chunk in stored_chunks}
+            if len(stored_chunks) != len(batch) or set(stored_by_id) != set(batch):
                 raise ManagerError("indexing_failed")
-            records.append(to_json({"id": identifier, "text": document.page_content, "metadata": document.metadata}).decode("utf-8"))
-            ordinals.append(ordinal)
+            for identifier in batch:
+                ordinal = self.aliases[identifier]
+                document = self.documents[ordinal]
+                stored = stored_by_id[identifier]
+                metadata = stored.get("metadata", {})
+                if (
+                    metadata.get("retrievable") is not True
+                    or stored.get("text") != document.page_content
+                    or metadata.get("document_uid") != str(d.work.document_id)
+                    or metadata.get("chunk_uid") != identifier
+                    or any(metadata.get(key) != value for key, value in placement.items())
+                    or (d.session_id is not None and "folder_path" in metadata)
+                ):
+                    raise ManagerError("indexing_failed")
+                records.append(to_json({"id": identifier, "text": document.page_content, "metadata": document.metadata}).decode("utf-8"))
+                ordinals.append(ordinal)
         (self.directory / "chunks.jsonl").write_text("\n".join(records) + "\n")
         self.ordinals = sorted(set(ordinals))
         self.count = len(self.ordinals)

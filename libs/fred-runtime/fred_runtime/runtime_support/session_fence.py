@@ -9,6 +9,8 @@ and an unacknowledged operation remains pending indefinitely, including crashes.
 
 from __future__ import annotations
 
+import asyncio
+import logging
 from uuid import uuid4
 
 from sqlalchemy import (
@@ -26,7 +28,8 @@ from sqlalchemy import (
     update,
 )
 from sqlalchemy.dialects.postgresql import insert as pg_insert
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DBAPIError, IntegrityError, InterfaceError, OperationalError
+from sqlalchemy.exc import TimeoutError as SQLAlchemyTimeoutError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 _metadata = MetaData()
@@ -74,6 +77,10 @@ _writes = Table(
 )
 Index("runtime_session_file_write_session_idx", _writes.c.session_id)
 _ROOT_FK = "runtime_session_filesystem_root_fk"
+_LOGGER = logging.getLogger(__name__)
+# asyncpg exposes these transaction retries and restart/overload refusals as
+# generic DBAPIError, including before a connection can be invalidated.
+_RETRYABLE_SQLSTATES = frozenset({"40001", "40P01", "53300", "57P01", "57P02", "57P03"})
 
 
 class SessionPurgedError(RuntimeError):
@@ -135,10 +142,42 @@ class SessionFence:
     async def end_filesystem_write(self, token: str) -> None:
         # No timeout or lease expiry proves that a remote PUT stopped taking
         # effect. Only the actual successful result acknowledges its operation.
-        async with self.engine.begin() as conn:
-            await conn.execute(
-                delete(_writes).where(_writes.c.token == token, _writes.c.pending)
-            )
+        # The caller's shielded task retains that result through SQL outages.
+        # Retrying this DELETE is safe even if an earlier commit reply was lost.
+        delay = 0.5
+        while True:
+            try:
+                async with self.engine.begin() as conn:
+                    await conn.execute(
+                        delete(_writes).where(
+                            _writes.c.token == token, _writes.c.pending
+                        )
+                    )
+                if delay > 0.5:
+                    _LOGGER.info(
+                        "Completed filesystem operation acknowledgement recovered"
+                    )
+                return
+            except (DBAPIError, SQLAlchemyTimeoutError, OSError) as exc:
+                if isinstance(exc, DBAPIError) and not (
+                    exc.connection_invalidated
+                    or isinstance(exc, (InterfaceError, OperationalError))
+                    or (
+                        getattr(exc.orig, "sqlstate", None)
+                        or getattr(exc.orig, "pgcode", None)
+                    )
+                    in _RETRYABLE_SQLSTATES
+                ):
+                    raise
+                if delay == 0.5:
+                    _LOGGER.warning(
+                        "Completed filesystem operation acknowledgement will retry: %s",
+                        type(exc).__name__,
+                    )
+            # Release the connection before waiting. A process crash still loses
+            # the success evidence; its durable pending row must remain intact.
+            await asyncio.sleep(delay)
+            delay = min(delay * 2, 10.0)
 
     async def _pending(self, conn: AsyncConnection, session_id: str) -> bool:
         return (
