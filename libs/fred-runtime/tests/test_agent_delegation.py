@@ -575,15 +575,16 @@ def test_the_brief_carries_context_and_reads_without_a_known_caller() -> None:
     assert message.index("Context:") < message.index("Expected output:")
 
 
-def test_the_brief_names_resources_and_sends_the_callee_to_its_tools_first() -> None:
+def test_the_brief_names_documents_and_sends_the_callee_to_its_tools_first() -> None:
     brief = DelegationBrief(
         objective="What do you think of this image?",
-        resources="images-stats-1.png (uid 42)",
+        documents="images-stats-1.png (uid 42)",
         expected_output="An opinion.",
     )
     message = agent_delegation.callee_message(brief)
-    assert "Resources:\nimages-stats-1.png (uid 42)" in message
-    assert message.index("Request:") < message.index("Resources:")
-    assert message.index("Resources:") < message.index("Expected output:")
+    assert "Documents:\nimages-stats-1.png (uid 42)" in message
+    assert message.index("Request:") < message.index("Documents:")
+    assert message.index("Documents:") < message.index("Expected output:")
     assert "Use your own tools first" in message
     assert "never before you have searched" in message
+    assert "only after reading it" in message

@@ -27,8 +27,8 @@ class DelegationBrief(BaseModel):
     objective: str = Field(min_length=1, max_length=4000)
     # Facts from the conversation the callee needs, written by the caller.
     context: str | None = Field(default=None, max_length=4000)
-    # Exact names or identifiers of what the callee should use, when known.
-    resources: str | None = Field(default=None, max_length=2000)
+    # Exact names and identifiers of the documents the callee should use, when known.
+    documents: str | None = Field(default=None, max_length=2000)
     expected_output: str = Field(min_length=1, max_length=2000)
     constraints: str | None = Field(default=None, max_length=2000)
 

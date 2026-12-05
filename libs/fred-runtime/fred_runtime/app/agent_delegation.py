@@ -128,14 +128,16 @@ def callee_message(
     parts = [header, f"Request:\n{brief.objective}"]
     if brief.context:
         parts.append(f"Context:\n{brief.context}")
-    if brief.resources:
-        parts.append(f"Resources:\n{brief.resources}")
+    if brief.documents:
+        parts.append(f"Documents:\n{brief.documents}")
     parts.append(f"Expected output:\n{brief.expected_output}")
     if brief.constraints:
         parts.append(f"Constraints:\n{brief.constraints}")
     parts.append(
         "Use your own tools first to find and read what you need: the user's "
-        "documents, resources and connectors are available to you. Answer with the "
+        "documents, resources and connectors are available to you. Describe or state "
+        "what a document contains only after reading it; if you could not read it, "
+        "say so. Answer with the "
         f"expected output only. Start your answer with {NEEDS_INPUT_MARKER} followed "
         "by your questions only when information that only the user can give is "
         "missing, never before you have searched."

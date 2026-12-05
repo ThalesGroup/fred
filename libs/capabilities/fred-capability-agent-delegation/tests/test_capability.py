@@ -122,7 +122,7 @@ def test_registered_capability_offers_one_tool_to_a_top_level_run():
         "agent",
         "objective",
         "context",
-        "resources",
+        "documents",
         "expected_output",
         "constraints",
     }
@@ -349,10 +349,10 @@ async def test_needs_input_tells_the_caller_to_look_before_asking_the_user():
 
 
 @pytest.mark.asyncio
-async def test_the_tool_passes_known_resources_in_the_brief():
+async def test_the_tool_passes_known_documents_in_the_brief():
     port = Port()
     tool = AgentDelegationCapability().tools(context(port))[0]
     tool_call = call()
-    tool_call["args"]["resources"] = "images-stats-1.png (uid 42)"
+    tool_call["args"]["documents"] = "images-stats-1.png (uid 42)"
     await tool.ainvoke(tool_call)
-    assert port.calls[0][1].resources == "images-stats-1.png (uid 42)"
+    assert port.calls[0][1].documents == "images-stats-1.png (uid 42)"
