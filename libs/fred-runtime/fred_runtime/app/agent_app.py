@@ -86,11 +86,13 @@ from fred_core.conversation_trace import (
 from fred_core.diagnostics import install_gc_diagnostics
 from fred_core.documents.selection import DocumentScope
 from fred_core.history.history_schema import (
+    Channel,
     ChatMessage,
     CommandDescriptor,
     ContentNotice,
     HitlRequestPart,
     HitlResponsePart,
+    Role,
     TextPart,
     TraceFailureCategory,
 )
@@ -3062,6 +3064,49 @@ def _turn_mentions(ctx: dict[str, Any]) -> list[Mention] | None:
     return mentions[:MAX_MENTIONS] or None
 
 
+async def _run_mentions(
+    request: _AgentExecuteRequest, ctx: dict[str, Any], exchange_id: str | None
+) -> list[Mention] | None:
+    """What the user mentioned in the message this run answers.
+
+    A resume carries none, and a client-sent set must not widen it: the
+    mentions stored on the exchange's user message win, no row means none.
+    """
+    if request.resume_payload is None:
+        return _turn_mentions(ctx)
+    history_store = get_runtime_context().config.history_store
+    session_id, user_id = ctx.get("session_id"), ctx.get("user_id")
+    if not (
+        isinstance(history_store, PostgresHistoryStore)
+        and session_id
+        and user_id
+        and exchange_id
+    ):
+        return None
+    try:
+        # The exchange's first final row is its user message.
+        transcript = await history_store.trace_transcript(
+            session_id,
+            user_id,
+            exchange_id,
+            highest_rank=None,
+            after_rank=-1,
+            limit=1,
+            channel=Channel.final,
+        )
+    except Exception:
+        logger.warning("event=turn_mentions outcome=unavailable")
+        return None
+    return next(
+        (
+            message.metadata.mentions
+            for message in transcript.messages
+            if message.role is Role.user
+        ),
+        None,
+    )
+
+
 def _ran_no_turn(payloads: list[dict[str, Any]]) -> bool:
     """An interrupted execution was only reported; the user's message returns
     to the composer, so the turn leaves no history row and no KPI."""
@@ -5644,7 +5689,7 @@ async def _iterate_runtime_event_payloads_inner(
         skill=ctx.get("skill"),
         skills=ctx.get("skills"),
         # The delegation capability reads them for this turn (#3799).
-        mentions=_turn_mentions(ctx),
+        mentions=await _run_mentions(request, ctx, exchange_id),
         # Chat options forwarded from the frontend RuntimeContext.
         # These were present in ctx but were silently dropped, causing
         # ContextAwareTool and all KF search helpers to always use defaults.

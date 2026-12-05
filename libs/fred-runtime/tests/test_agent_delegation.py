@@ -11,7 +11,15 @@ from typing import Any, cast
 import httpx
 import pytest
 from conftest import MockIdentityProvider
-from fred_core.history.history_schema import ToolFailure, ToolFailureCode
+from fred_core.history.history_schema import (
+    ToolFailure,
+    ToolFailureCode,
+    make_user_text,
+)
+from fred_core.history.postgres_history_store import (
+    PostgresHistoryStore,
+    create_history_schema,
+)
 from fred_core.security.delegation import DelegationConfig
 from fred_core.store import VectorSearchHit
 from fred_runtime.app import agent_app, agent_delegation
@@ -60,9 +68,8 @@ from fred_sdk.contracts.context import (
 )
 from fred_sdk.contracts.context import RuntimeContext as TurnContext
 from fred_sdk.contracts.models import ToolApprovalPolicy
+from sqlalchemy.ext.asyncio import create_async_engine
 from weaver_fixtures import INSTANCE_ID, SPACE_ID, active_turn
-
-pytestmark = pytest.mark.asyncio
 
 PERSON = "alice"
 CALLER = INSTANCE_ID
@@ -122,17 +129,18 @@ class Pod:
                 json=[
                     item
                     for item in self.profiles
-                    if item["agent_instance_id"] in wanted
+                    # A malformed item without an id still comes back.
+                    if item.get("agent_instance_id") in {*wanted, None}
                 ],
             )
         if self.cp_text is not None:
             return httpx.Response(self.cp_status, text=self.cp_text)
         if self.cp_status == 409:
-            return httpx.Response(409, json={"code": "agent_capability_pending"})
+            return httpx.Response(409, json=self.cp_conflict)
         return httpx.Response(
             self.cp_status,
             json={
-                "agent_display_name": "Legal",
+                "agent_display_name": self.callee_name,
                 "session_id": "x",
                 "agent_space_id": self.callee_space,
             },
@@ -140,6 +148,9 @@ class Pod:
 
     # The callee's own space, as Control Plane records it on the child.
     callee_space = SPACE_ID
+    callee_name: object = "Legal"
+    # A refused child conversation's problem body.
+    cp_conflict: object = {"code": "agent_capability_pending"}
     # A child-conversation body that is not JSON.
     cp_text: str | None = None
 
@@ -174,6 +185,7 @@ def final(content: str, **extra: Any) -> list[dict[str, Any]]:
     return [{"kind": "final", "content": content, **extra}]
 
 
+@pytest.mark.asyncio
 async def test_a_callee_runs_in_its_own_scope_detached_from_the_caller_trace(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -238,6 +250,7 @@ async def test_a_callee_runs_in_its_own_scope_detached_from_the_caller_trace(
     assert (request.space_id, request.agent_space_id) == (SPACE_ID, SPACE_ID)
 
 
+@pytest.mark.asyncio
 async def test_a_team_callee_is_admitted_in_its_own_space_for_a_project_conversation(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -262,6 +275,7 @@ async def test_a_team_callee_is_admitted_in_its_own_space_for_a_project_conversa
     assert request.message.startswith("Writer, another agent of another space, asks")
 
 
+@pytest.mark.asyncio
 async def test_ending_the_caller_run_cancels_the_callee(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -314,6 +328,7 @@ async def test_ending_the_caller_run_cancels_the_callee(
         ),
     ],
 )
+@pytest.mark.asyncio
 async def test_every_callee_stop_is_a_result_and_never_ends_the_caller(
     monkeypatch: pytest.MonkeyPatch, outcome: Any, status: str, reason: str | None
 ) -> None:
@@ -335,6 +350,7 @@ async def test_every_callee_stop_is_a_result_and_never_ends_the_caller(
     assert record is not None and not record.terminal
 
 
+@pytest.mark.asyncio
 async def test_a_long_answer_is_capped_and_flagged(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -349,6 +365,7 @@ async def test_a_long_answer_is_capped_and_flagged(
     assert result.truncated and len(result.answer) == ANSWER_CHAR_LIMIT
 
 
+@pytest.mark.asyncio
 async def test_a_refused_child_conversation_is_a_failed_result(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -363,7 +380,50 @@ async def test_a_refused_child_conversation_is_a_failed_result(
     assert (result.status, result.reason) == ("failed", "agent_capability_pending")
 
 
+@pytest.mark.parametrize(
+    ("problem", "reason"),
+    [
+        # Control Plane holds the limit per user message, across resumes.
+        ({"code": "call_limit_reached"}, "call_limit_reached"),
+        ({"code": 7}, "callee_unavailable"),
+        ({"code": ""}, "callee_unavailable"),
+        ({}, "callee_unavailable"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_a_conflict_reason_is_its_code_only_when_it_is_one(
+    monkeypatch: pytest.MonkeyPatch, problem: object, reason: str
+) -> None:
+    pod = Pod(monkeypatch, cp_status=409)
+    pod.cp_conflict = problem
+
+    async def runner(_request: CalleeRequest) -> list[dict[str, Any]]:
+        raise AssertionError("no callee may run without its conversation")
+
+    result = await pod.port(runner).delegate(
+        agent_instance_id=CALLEE, brief=BRIEF, call_id="call-1"
+    )
+    assert (result.status, result.reason) == ("failed", reason)
+
+
+@pytest.mark.asyncio
+async def test_a_callee_name_that_is_not_text_is_unknown(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pod = Pod(monkeypatch)
+    pod.callee_name = {"en": "Legal"}
+
+    async def runner(_request: CalleeRequest) -> list[dict[str, Any]]:
+        return final("ok")
+
+    result = await pod.port(runner).delegate(
+        agent_instance_id=CALLEE, brief=BRIEF, call_id="call-1"
+    )
+    assert (result.status, result.agent_name) == ("done", None)
+
+
 @pytest.mark.parametrize("cp_status", [201, 409])
+@pytest.mark.asyncio
 async def test_a_child_conversation_answer_that_is_not_json_is_a_failed_result(
     monkeypatch: pytest.MonkeyPatch, cp_status: int
 ) -> None:
@@ -394,6 +454,7 @@ def test_the_child_title_is_the_objective_on_one_line_cut_at_a_word() -> None:
     )
 
 
+@pytest.mark.asyncio
 async def test_parallel_calls_all_name_the_caller(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -425,6 +486,7 @@ async def test_parallel_calls_all_name_the_caller(
 
 
 @pytest.mark.parametrize("turn_start_read", [True, False])
+@pytest.mark.asyncio
 async def test_a_turn_reads_profiles_once_whatever_its_calls(
     monkeypatch: pytest.MonkeyPatch, turn_start_read: bool
 ) -> None:
@@ -452,6 +514,7 @@ async def test_a_turn_reads_profiles_once_whatever_its_calls(
     assert all(message.startswith("Writer, ") for message in messages)
 
 
+@pytest.mark.asyncio
 async def test_a_turn_makes_at_most_three_calls_two_at_a_time(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -479,6 +542,7 @@ async def test_a_turn_makes_at_most_three_calls_two_at_a_time(
     assert [r.reason for r in results].count("call_limit_reached") == 1
 
 
+@pytest.mark.asyncio
 async def test_a_saturated_pod_answers_busy_instead_of_queueing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -509,6 +573,7 @@ async def test_a_saturated_pod_answers_busy_instead_of_queueing(
     assert again.status == "done"
 
 
+@pytest.mark.asyncio
 async def test_profiles_offer_only_callees_this_runtime_can_run(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -519,9 +584,28 @@ async def test_profiles_offer_only_callees_this_runtime_can_run(
 
     profiles = await pod.port(runner).profiles([CALLEE, "other"])
     assert [p.agent_instance_id for p in profiles] == [CALLEE]
+    # A malformed item is skipped; the others are still offered.
+    pod.profiles = [
+        {"display_name": "No id", "runtime_id": "pod"},
+        {"agent_instance_id": "nameless", "runtime_id": "pod"},
+        {"agent_instance_id": "odd", "display_name": 3, "runtime_id": "pod"},
+        *pod.profiles[:1],
+        {
+            "agent_instance_id": "described",
+            "display_name": "Described",
+            "description": ["not", "text"],
+            "runtime_id": "pod",
+        },
+    ]
+    profiles = await pod.port(runner).profiles([CALLEE, "nameless", "odd", "described"])
+    assert [(p.agent_instance_id, p.description) for p in profiles] == [
+        (CALLEE, None),
+        ("described", None),
+    ]
     assert pod.requests[0].url.params["agent"] == CALLER
 
 
+@pytest.mark.asyncio
 async def test_a_callee_never_ends_or_releases_the_caller_run_record(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -559,6 +643,7 @@ def _binding() -> BoundRuntimeContext:
     )
 
 
+@pytest.mark.asyncio
 async def test_only_a_top_level_run_is_offered_delegation(
     restore_pod_security: None,
 ) -> None:
@@ -587,6 +672,7 @@ async def test_only_a_top_level_run_is_offered_delegation(
     assert await asyncio.create_task(nested()) is None
 
 
+@pytest.mark.asyncio
 async def test_a_callee_frame_hides_gated_tools_instead_of_asking_a_human() -> None:
     def frame() -> list[Any]:
         return build_react_platform_middleware_frame(
@@ -609,6 +695,7 @@ async def test_a_callee_frame_hides_gated_tools_instead_of_asking_a_human() -> N
     )
 
 
+@pytest.mark.asyncio
 async def test_the_runner_maps_admission_refusals_and_reads_the_callee_stream(
     monkeypatch: pytest.MonkeyPatch, restore_pod_security: None
 ) -> None:
@@ -699,6 +786,70 @@ async def test_the_runner_maps_admission_refusals_and_reads_the_callee_stream(
     assert (admitted["space_id"], admitted["session_id"]) == (team, "child")
 
 
+@pytest.mark.asyncio
+async def test_a_resume_keeps_the_mentions_of_its_stored_message(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+    try:
+        await create_history_schema(engine)
+        store = PostgresHistoryStore(engine)
+        mentioned = [Mention(kind="agent", id=CALLEE)]
+        await store.save(
+            PARENT_SESSION,
+            [
+                make_user_text(
+                    PARENT_SESSION, "exchange-1", 0, "Ask Legal", mentions=mentioned
+                ),
+                make_user_text(PARENT_SESSION, "exchange-2", 1, "Later"),
+            ],
+            PERSON,
+        )
+        context = RuntimeContext(
+            RuntimeConfig(
+                knowledge_flow_url="https://kf.invalid",
+                service_name="pod",
+                history_store=store,
+            )
+        )
+        monkeypatch.setattr(agent_app, "get_runtime_context", lambda: context)
+
+        def resume(*client_mentions: Mention) -> agent_app._AgentExecuteRequest:
+            return agent_app._AgentExecuteRequest(
+                agent_instance_id=CALLER,
+                resume_payload={"approved": True},
+                context={
+                    "session_id": PARENT_SESSION,
+                    "user_id": PERSON,
+                    "mentions": [m.model_dump() for m in client_mentions],
+                },
+            )
+
+        async def mentions(
+            request: agent_app._AgentExecuteRequest, exchange_id: str
+        ) -> list[Mention] | None:
+            return await agent_app._run_mentions(
+                request, request.context or {}, exchange_id
+            )
+
+        # The resume sends no mentions: the stored message's still apply.
+        assert await mentions(resume(), "exchange-1") == mentioned
+        # A client-sent mention on resume cannot widen the stored set.
+        widened = resume(*mentioned, Mention(kind="agent", id="other"))
+        assert await mentions(widened, "exchange-1") == mentioned
+        assert await mentions(resume(*mentioned), "exchange-2") is None
+        # A new message reads its own.
+        sent = agent_app._AgentExecuteRequest(
+            agent_instance_id=CALLER,
+            message="Ask Legal",
+            context={"mentions": [m.model_dump() for m in mentioned]},
+        )
+        assert await mentions(sent, "exchange-3") == mentioned
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
 async def test_the_turn_port_reads_the_mentions_of_its_own_message() -> None:
     # Only agent mentions; the capability intersects them with its allowlist.
     binding = _binding()
@@ -787,6 +938,7 @@ def test_sources_are_only_the_documents_the_callee_read() -> None:
     )
 
 
+@pytest.mark.asyncio
 async def test_a_callee_calling_a_gated_tool_reads_why_it_did_not_run() -> None:
     def gate() -> DeepChildHitlMiddleware:
         return DeepChildHitlMiddleware(
@@ -819,10 +971,11 @@ async def test_a_callee_calling_a_gated_tool_reads_why_it_did_not_run() -> None:
         describe_failure(failure, "en").message or ""
     )
     assert message.artifact.blocks[0].text == message.content
-    # A native Deep child still hands the call back to its parent agent.
+    # A native Deep child keeps its untyped refusal, handing the call back.
     (native,) = gate()._resolve_approval([call])["messages"]
     assert "Ask the parent agent" in native.content
-    assert result_failure(native) == ToolFailure(code=ToolFailureCode.not_approved)
+    assert native.artifact is None
+    assert native.status == "error"
 
 
 def test_a_delegated_citation_names_a_document_once() -> None:

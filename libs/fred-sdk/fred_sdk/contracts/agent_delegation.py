@@ -1,10 +1,12 @@
 # Copyright Thales 2026
 # SPDX-License-Identifier: Apache-2.0
-"""Agent-to-agent delegation within one space (#3799).
+"""Agent-to-agent delegation (#3799).
 
-The caller agent sends a structured brief to another agent of its space and gets
-back a structured result. Identity, admission, the callee conversation and the
-limits stay in the platform adapter; the tool only names a callee and a brief.
+The caller agent sends a structured brief to another agent of its space or an
+ancestor space (a project's team) and gets back a structured result. Identity,
+admission, the callee conversation and the limits (at most 3 calls per user
+message, enforced by Control Plane with a local guard) stay in the platform
+adapter; the tool only names a callee and a brief.
 The result follows A2A task states, so a remote callee only changes the transport.
 """
 
@@ -73,7 +75,8 @@ class DelegationResult(BaseModel):
 
 
 class AgentDelegationPort(ABC):
-    """Run another agent instance of the same space for the current person.
+    """Run another agent instance of its space or an ancestor space (a
+    project's team) for the current person.
 
     The runtime offers this port only to a top-level run: a callee never gets it,
     so a callee cannot delegate again.

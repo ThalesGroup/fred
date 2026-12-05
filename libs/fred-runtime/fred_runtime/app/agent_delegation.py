@@ -55,7 +55,8 @@ from fred_runtime.runtime_support.tool_capture import (
 
 logger = logging.getLogger(__name__)
 
-# V1 defaults (#3799), admin-configurable later.
+# V1 defaults (#3799), admin-configurable later. Control Plane enforces the call
+# limit per user message (exchange), across resumes; this is the local guard.
 MAX_CALLS_PER_TURN = 3
 MAX_IN_FLIGHT_PER_TURN = 2
 MAX_NESTED_RUNS_PER_POD = 16
@@ -175,6 +176,20 @@ def _json(response: httpx.Response) -> object:
         return response.json()
     except ValueError:
         return None
+
+
+def _profile(item: dict[str, object]) -> CallableAgentProfile | None:
+    """One profile, or None for a malformed item: skipped, never a failure of
+    the caller's model call."""
+    agent_id, name = item.get("agent_instance_id"), item.get("display_name")
+    if not (isinstance(agent_id, str) and agent_id and isinstance(name, str) and name):
+        return None
+    description = item.get("description")
+    return CallableAgentProfile(
+        agent_instance_id=agent_id,
+        name=name,
+        description=description if isinstance(description, str) else None,
+    )
 
 
 def _elapsed_ms(started: float) -> int:
@@ -305,7 +320,8 @@ class AgentDelegationService:
 
 
 class TurnDelegation(AgentDelegationPort):
-    """The calls of one caller turn: at most 3, at most 2 in flight."""
+    """The calls of one caller run: at most 3 (Control Plane holds that limit
+    per user message), at most 2 in flight."""
 
     def __init__(
         self,
@@ -397,13 +413,11 @@ class TurnDelegation(AgentDelegationPort):
         # A callee of another runtime cannot run in-process: it is not offered.
         items = _json(response)
         profiles = [
-            CallableAgentProfile(
-                agent_instance_id=str(item["agent_instance_id"]),
-                name=str(item["display_name"]),
-                description=item.get("description"),
-            )
+            profile
             for item in (items if isinstance(items, list) else ())
             if isinstance(item, dict) and item.get("runtime_id") == runtime_id
+            for profile in (_profile(item),)
+            if profile is not None
         ]
         self._caller_name_value = next(
             (p.name for p in profiles if p.agent_instance_id == own),
@@ -495,17 +509,24 @@ class TurnDelegation(AgentDelegationPort):
                 admission_ms = _elapsed_ms(started)
                 body = _json(response)
                 if response.status_code not in (200, 201):
+                    # A 409 names why, e.g. `call_limit_reached` once the user
+                    # message already opened its maximum of child conversations.
                     code = (
                         body.get("code")
                         if response.status_code == 409 and isinstance(body, dict)
                         else None
                     )
                     return refused(
-                        "failed", str(code or "callee_unavailable"), admission_ms
+                        "failed",
+                        code
+                        if isinstance(code, str) and code
+                        else "callee_unavailable",
+                        admission_ms,
                     )
                 if not isinstance(body, dict):
                     return refused("failed", "callee_unavailable", admission_ms)
                 agent_space = str(body.get("agent_space_id") or space_id)
+                name = body.get("agent_display_name")
                 request = CalleeRequest(
                     agent_instance_id=agent_instance_id,
                     session_id=session,
@@ -520,7 +541,7 @@ class TurnDelegation(AgentDelegationPort):
                     ),
                     language=self._binding.runtime_context.language,
                     credentials=credentials.for_agent(agent_instance_id),
-                    agent_name=body.get("agent_display_name"),
+                    agent_name=name if isinstance(name, str) else None,
                 )
                 started = time.perf_counter()
                 result = await self._start_callee(request)

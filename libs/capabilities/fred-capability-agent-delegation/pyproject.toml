@@ -1,7 +1,7 @@
 [project]
 name = "fred-capability-agent-delegation"
 version = "5.0.0"
-description = "Fred delegation to another agent of the same space"
+description = "Fred delegation to another agent of its space or an ancestor space (a project's team)"
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
 license = { text = "Apache-2.0" }

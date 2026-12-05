@@ -1845,7 +1845,8 @@ class RuntimeServices:
     # Turn-free model access for save-time and background capability work.
     # Appended last to preserve positional compatibility.
     capability_model: CapabilityModelPort | None = None
-    # Another agent of the space, for the agent_delegation capability (#3799).
+    # Another agent of its space or an ancestor space (a project's team), for
+    # the agent_delegation capability (#3799).
     # Absent in a delegated run: a callee cannot delegate again.
     agent_delegation: AgentDelegationPort | None = None
 

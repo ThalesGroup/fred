@@ -276,7 +276,7 @@ class ToolFailure(BaseModel):
     def _facets_fit_code(self) -> "ToolFailure":
         if self.setting is not None and self.code is not ToolFailureCode.misconfigured:
             raise ValueError("a setting names what to correct in a misconfiguration")
-        if self.reason is not None and self.code is not _REASON_CODES[self.reason]:
+        if self.reason is not None and self.code is not _REASON_CODES.get(self.reason):
             raise ValueError("a reason refines the one code it belongs to")
         return self
 

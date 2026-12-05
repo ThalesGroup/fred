@@ -211,13 +211,8 @@ class DeepChildHitlMiddleware(FredHitlMiddleware):
             capability_hitl=capability_hitl,
         )
         # Built inside the callee task, so this reads the run it gates.
-        delegated = in_nested_run()
-        self._refusal = _DELEGATED_REFUSAL if delegated else _NATIVE_CHILD_REFUSAL
-        # The person reads why it was not run, not "declined by the user".
-        self._failure = ToolFailure(
-            code=ToolFailureCode.not_approved,
-            reason=FailureReason.approval_unavailable if delegated else None,
-        )
+        self._delegated = in_nested_run()
+        self._refusal = _DELEGATED_REFUSAL if self._delegated else _NATIVE_CHILD_REFUSAL
 
     async def awrap_model_call(
         self,
@@ -257,20 +252,27 @@ class DeepChildHitlMiddleware(FredHitlMiddleware):
         # in the same batch. Without a call ID, fail closed on the whole batch.
         if not all(call.tool_call_id for call in gated):
             return {"jump_to": "model"}
-        # A typed result: the event and the history then carry this text, not
-        # the generic failure of an untyped error.
+        # A delegated callee's result is typed so the person reads why it was
+        # not run, not "declined by the user"; a native child keeps the untyped one.
         return {
             "messages": [
                 ToolMessage(
                     content=self._refusal,
-                    artifact=ToolInvocationResult(
-                        tool_ref=call.tool_name,
-                        blocks=(
-                            ToolContentBlock(
-                                kind=ToolContentKind.TEXT, text=self._refusal
+                    artifact=(
+                        ToolInvocationResult(
+                            tool_ref=call.tool_name,
+                            blocks=(
+                                ToolContentBlock(
+                                    kind=ToolContentKind.TEXT, text=self._refusal
+                                ),
                             ),
-                        ),
-                        failure=self._failure,
+                            failure=ToolFailure(
+                                code=ToolFailureCode.not_approved,
+                                reason=FailureReason.approval_unavailable,
+                            ),
+                        )
+                        if self._delegated
+                        else None
                     ),
                     tool_call_id=call.tool_call_id or "",
                     name=call.tool_name,
