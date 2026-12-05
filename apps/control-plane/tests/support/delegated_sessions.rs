@@ -408,10 +408,11 @@ async fn a_project_agent_calls_its_team_agents_never_downward_or_sideways() {
 }
 
 // Deleting a conversation retires its hidden delegated children (#3799), and a late
-// usage report of a purged child still lands in the callee's ancestor space.
+// usage report of a purged child still lands in the conversation's (project) space,
+// even though the callee is a team agent.
 #[tokio::test]
 #[ignore = "needs disposable Postgres: make test-integration"]
-async fn deleting_a_parent_retires_its_children_and_keeps_late_usage_in_the_agent_space() {
+async fn deleting_a_parent_retires_its_children_and_keeps_late_usage_in_the_project() {
     let f = Fixture::new().await;
     let team = f.space;
     let project = spaces::create_space(
@@ -497,7 +498,7 @@ async fn deleting_a_parent_retires_its_children_and_keeps_late_usage_in_the_agen
     .unwrap();
     assert_eq!((completed, remaining), (2, 0));
 
-    // The callee's runtime reports usage late, in its own (team) space.
+    // The callee's runtime reports usage late, in the conversation's (project) space.
     let usage = |space: Uuid, key: Uuid| {
         Request::builder()
             .method("POST")
@@ -517,12 +518,17 @@ async fn deleting_a_parent_retires_its_children_and_keeps_late_usage_in_the_agen
             .unwrap()
     };
     let report = Uuid::new_v4();
-    let response = f.app.clone().oneshot(usage(team, report)).await.unwrap();
+    let response = f
+        .app
+        .clone()
+        .oneshot(usage(project.id, report))
+        .await
+        .unwrap();
     assert_eq!(response.status().as_u16(), 204);
     let response = f
         .app
         .clone()
-        .oneshot(usage(project.id, Uuid::new_v4()))
+        .oneshot(usage(team, Uuid::new_v4()))
         .await
         .unwrap();
     assert_eq!(response.status().as_u16(), 404);
@@ -533,5 +539,5 @@ async fn deleting_a_parent_retires_its_children_and_keeps_late_usage_in_the_agen
     .fetch_one(&f.pool)
     .await
     .unwrap();
-    assert_eq!(recorded, (team, "alice".into(), f.callee));
+    assert_eq!(recorded, (project.id, "alice".into(), f.callee));
 }

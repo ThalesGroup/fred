@@ -23,11 +23,3 @@ create index session_metadata_parent on session_metadata (parent_session_id)
 create index session_metadata_owner_top_level
     on session_metadata (space_id, user_id, updated_at desc, session_id)
     where parent_session_id is null and deletion_id is null;
-
--- A late usage report names the agent's space, an ancestor of the conversation
--- space for a delegated call. Cleanup captures it with the other attribution facts.
-alter table deletion
-    add column session_agent_space_id uuid,
-    add constraint deletion_session_agent_space check (
-        (session_agent_space_id is null) = (session_user_id is null)
-    );

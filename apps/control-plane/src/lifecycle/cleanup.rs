@@ -446,7 +446,7 @@ async fn complete_session(
 ) -> AppResult<Receipt> {
     // Keep only immutable accounting attribution in the existing receipt. Late
     // runtime usage reports need it after conversation and parent metadata vanish.
-    sqlx::query("update deletion d set session_user_id=s.user_id, session_agent_instance_id=s.agent_instance_id, session_agent_space_id=s.agent_space_id from session_metadata s where d.id=$1 and s.session_id=d.target_id and s.deletion_id=d.id")
+    sqlx::query("update deletion d set session_user_id=s.user_id, session_agent_instance_id=s.agent_instance_id from session_metadata s where d.id=$1 and s.session_id=d.target_id and s.deletion_id=d.id")
         .bind(receipt.id).execute(&mut **tx).await?;
     sqlx::query("delete from session_metadata where session_id = $1 and deletion_id = $2")
         .bind(receipt.target_id)
