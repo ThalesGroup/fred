@@ -13,9 +13,10 @@
 // limitations under the License.
 
 // The `callable_agents` config of the agent_delegation capability (#3799):
-// which agents of the space this one may ask, and how.
+// which agents this one may ask, and how. A project agent may also ask the
+// agents of its team; Control Plane lists them and resolves each callee's space.
 
-import type { ManagedAgentInstanceSummary } from "../../../../slices/controlPlane/controlPlaneOpenApi";
+import type { AgentProfile, SpaceKind } from "../../../../slices/controlPlane/controlPlaneOpenApi";
 
 export const MAX_CALLABLE_AGENTS = 20;
 
@@ -35,19 +36,46 @@ export function readCallableAgents(value: unknown): CallableAgent[] {
 }
 
 /**
- * Agents this one may ask: active, served by the same runtime (a callee runs in
+ * Agents this one may ask among those Control Plane lists as callable (active,
+ * of its space or an ancestor): served by the same runtime (a callee runs in
  * the caller's pod), and never itself.
  */
 export function callableAgentCandidates(
-  instances: readonly ManagedAgentInstanceSummary[],
+  profiles: readonly AgentProfile[],
   { selfId, runtimeId }: { selfId?: string; runtimeId?: string },
-): ManagedAgentInstanceSummary[] {
-  return instances.filter(
-    (instance) =>
-      instance.status === "enabled" &&
-      instance.agent_instance_id !== selfId &&
-      (!runtimeId || instance.source_runtime_id === runtimeId),
+): AgentProfile[] {
+  return profiles.filter(
+    (profile) => profile.agent_instance_id !== selfId && (!runtimeId || profile.runtime_id === runtimeId),
   );
+}
+
+export interface CallableAgentGroup {
+  spaceId: string;
+  spaceName: string;
+  spaceKind: SpaceKind;
+  /** The agent's own space, listed first. */
+  own: boolean;
+  agents: AgentProfile[];
+}
+
+/** Candidates by space, in the order Control Plane gives: own space first, then its ancestors. */
+export function groupBySpace(profiles: readonly AgentProfile[], ownSpaceId: string | undefined): CallableAgentGroup[] {
+  const groups: CallableAgentGroup[] = [];
+  for (const profile of profiles) {
+    let group = groups.find((candidate) => candidate.spaceId === profile.space_id);
+    if (!group) {
+      group = {
+        spaceId: profile.space_id,
+        spaceName: profile.space_name,
+        spaceKind: profile.space_kind,
+        own: profile.space_id === ownSpaceId,
+        agents: [],
+      };
+      groups.push(group);
+    }
+    group.agents.push(profile);
+  }
+  return groups.sort((a, b) => Number(b.own) - Number(a.own));
 }
 
 /** Adds or removes one agent, keeping the mode of those already stored. */
@@ -67,6 +95,6 @@ export function setInvocationMode(
 }
 
 /** The connectors an agent reaches, by their catalog names. */
-export function connectorNames(instance: ManagedAgentInstanceSummary | undefined): string[] {
-  return Object.values(instance?.selected_capability_names ?? {}).filter(Boolean);
+export function connectorNames(profile: AgentProfile | undefined): string[] {
+  return (profile?.connector_names ?? []).filter(Boolean);
 }

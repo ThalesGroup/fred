@@ -905,22 +905,37 @@
     },
     "agent_delegation": {
       "name": "Solliciter d'autres agents",
-      "description": "Permet à l'agent de demander de l'aide à d'autres agents de l'espace. Chacun répond avec ses propres instructions, documents et connecteurs.",
+      "description": "Permet à l'agent de demander de l'aide à d'autres agents : ceux de son espace et, pour un agent de projet, ceux de son équipe. Chacun répond avec ses propres instructions, documents et connecteurs.",
       "fields": {
         "callable_agents": {
           "title": "Agents qu'il peut solliciter"
         }
       },
       "connectors": "Connecteurs : {{names}}",
-      "noCandidates": "Aucun autre agent actif de cet espace ne peut encore être sollicité.",
+      "noCandidates": "Aucun autre agent actif ne peut encore être sollicité.",
       "loading": "Chargement des agents…",
-      "loadFailed": "Les agents de cet espace n'ont pas pu être chargés.",
+      "loadFailed": "Les agents n'ont pas pu être chargés.",
       "mode": {
         "label": "Comment {{name}} est sollicité",
         "autonomous": "Autonome",
         "on_request": "Sur demande"
       },
-      "unavailableAgent": "Agent plus disponible"
+      "unavailableAgent": "Agent plus disponible",
+      "summary": {
+        "none": "Aucun agent choisi",
+        "count_one": "{{count}} agent sollicitable",
+        "count_other": "{{count}} agents sollicitables"
+      },
+      "choose": "Choisir les agents",
+      "edit": "Modifier",
+      "apply": "Valider",
+      "groups": {
+        "ownProject": "Ce projet",
+        "ownTeam": "Cette équipe",
+        "ownSpace": "Cet espace",
+        "team": "Équipe {{name}}",
+        "unavailable": "Plus disponibles"
+      }
     }
   },
   "chatbot": {

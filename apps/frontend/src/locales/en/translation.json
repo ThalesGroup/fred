@@ -905,22 +905,37 @@
     },
     "agent_delegation": {
       "name": "Ask other agents",
-      "description": "Lets the agent ask other agents of the space for help. Each one answers with its own instructions, documents and connectors.",
+      "description": "Lets the agent ask other agents for help: those of its space and, for a project agent, those of its team. Each one answers with its own instructions, documents and connectors.",
       "fields": {
         "callable_agents": {
           "title": "Agents it can ask"
         }
       },
       "connectors": "Connectors: {{names}}",
-      "noCandidates": "No other active agent in this space can be asked yet.",
+      "noCandidates": "No other active agent can be asked yet.",
       "loading": "Loading agents…",
-      "loadFailed": "The agents of this space could not be loaded.",
+      "loadFailed": "The agents could not be loaded.",
       "mode": {
         "label": "How {{name}} is asked",
         "autonomous": "Autonomous",
         "on_request": "On request"
       },
-      "unavailableAgent": "Agent no longer available"
+      "unavailableAgent": "Agent no longer available",
+      "summary": {
+        "none": "No agent chosen",
+        "count_one": "{{count}} agent it can ask",
+        "count_other": "{{count}} agents it can ask"
+      },
+      "choose": "Choose agents",
+      "edit": "Edit",
+      "apply": "Apply",
+      "groups": {
+        "ownProject": "This project",
+        "ownTeam": "This team",
+        "ownSpace": "This space",
+        "team": "Team {{name}}",
+        "unavailable": "No longer available"
+      }
     }
   },
   "chatbot": {

@@ -12,30 +12,23 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Picks the agents of the space this agent may ask (#3799). Under each pick, its
-// description and, when it has some, the connectors it reaches: asking it gives
-// the caller indirect use of them.
+// Picks the agents this agent may ask (#3799): those of its space and, for a
+// project agent, of its team. The card shows a short summary; the picker,
+// grouped by space, opens in a dialog whose choice applies on confirm.
 // Each pick is asked autonomously, or only when the user mentions it with `@`.
 
-import { useId, useMemo } from "react";
+import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import Checkbox from "@shared/atoms/Checkbox/Checkbox";
-import ButtonGroup from "@shared/atoms/ButtonGroup/ButtonGroup";
-import { useListAgentInstancesQuery } from "../../../../slices/controlPlane/controlPlaneApiEnhancements";
+import Button from "@shared/atoms/Button/Button";
+import { Dialog } from "@shared/molecules/Dialog/Dialog";
+import { useListCallableAgentsQuery } from "../../../../slices/controlPlane/controlPlaneApiEnhancements";
 import type { CapabilityConfigWidgetProps } from "../types";
-import {
-  MAX_CALLABLE_AGENTS,
-  callableAgentCandidates,
-  connectorNames,
-  readCallableAgents,
-  setInvocationMode,
-  toggleCallableAgent,
-  type InvocationMode,
-} from "./callableAgents";
+import { callableAgentCandidates, groupBySpace, readCallableAgents, type CallableAgent } from "./callableAgents";
+import { CallableAgentsPicker } from "./CallableAgentsPicker";
 import styles from "./CallableAgentsField.module.css";
 
 const FIELD_KEY = "callable_agents";
-const MODES: readonly InvocationMode[] = ["autonomous", "on_request"];
+const KEY = "capability.agent_delegation";
 
 export function CallableAgentsField({
   runtimeId,
@@ -46,90 +39,77 @@ export function CallableAgentsField({
   onConfigChange,
 }: CapabilityConfigWidgetProps) {
   const { t } = useTranslation();
-  const idPrefix = useId();
-  const { currentData, isFetching, isError } = useListAgentInstancesQuery({ spaceId: teamId ?? "" }, { skip: !teamId });
-  const instances = useMemo(() => currentData?.items ?? [], [currentData]);
-  const selected = readCallableAgents(configValues[FIELD_KEY]);
-  const selectedIds = new Set(selected.map((agent) => agent.agent_instance_id));
-  const candidates = useMemo(
-    () => callableAgentCandidates(instances, { selfId: agentInstanceId, runtimeId }),
-    [instances, agentInstanceId, runtimeId],
+  // The picks being edited in the dialog; null while it is closed.
+  const [draft, setDraft] = useState<CallableAgent[] | null>(null);
+  const { currentData, isFetching, isError } = useListCallableAgentsQuery(
+    { spaceId: teamId ?? "" },
+    { skip: !teamId, refetchOnMountOrArgChange: true },
   );
+  const candidates = useMemo(
+    () => callableAgentCandidates(currentData ?? [], { selfId: agentInstanceId, runtimeId }),
+    [currentData, agentInstanceId, runtimeId],
+  );
+  const groups = useMemo(() => groupBySpace(candidates, teamId), [candidates, teamId]);
+  const selected = readCallableAgents(configValues[FIELD_KEY]);
+  const editing = draft ?? selected;
   // A stored pick that is no longer callable stays listed, so it can be removed.
-  const stale = selected.filter((agent) => !candidates.some((c) => c.agent_instance_id === agent.agent_instance_id));
-  const rows = [
-    ...candidates.map((instance) => ({ id: instance.agent_instance_id, name: instance.display_name, instance })),
-    ...stale.map((agent) => {
-      const instance = instances.find((candidate) => candidate.agent_instance_id === agent.agent_instance_id);
-      return {
-        id: agent.agent_instance_id,
-        name: instance?.display_name ?? t("capability.agent_delegation.unavailableAgent"),
-        instance: undefined,
-      };
-    }),
-  ];
-  const full = selected.length >= MAX_CALLABLE_AGENTS;
+  const stale = editing.filter((agent) => !candidates.some((c) => c.agent_instance_id === agent.agent_instance_id));
+  const names = selected
+    .map((agent) => candidates.find((c) => c.agent_instance_id === agent.agent_instance_id)?.display_name)
+    .filter(Boolean)
+    .join(", ");
+  const title = t(`${KEY}.fields.callable_agents.title`);
+
+  const apply = () => {
+    if (draft) onConfigChange(FIELD_KEY, draft);
+    setDraft(null);
+  };
 
   return (
-    <fieldset className={styles.field} disabled={disabled}>
-      <legend className={styles.label}>{t("capability.agent_delegation.fields.callable_agents.title")}</legend>
-      {rows.length === 0 ? (
-        <span className={styles.hint}>
-          {isFetching
-            ? t("capability.agent_delegation.loading")
-            : isError
-              ? t("capability.agent_delegation.loadFailed")
-              : t("capability.agent_delegation.noCandidates")}
-        </span>
-      ) : (
-        <div className={styles.list}>
-          {rows.map(({ id, name, instance }) => {
-            const checked = selectedIds.has(id);
-            const mode = selected.find((agent) => agent.agent_instance_id === id)?.invocation_mode;
-            const connectors = connectorNames(instance);
-            const inputId = `${idPrefix}-${id}`;
-            return (
-              <div key={id} className={styles.row} data-checked={checked}>
-                <Checkbox
-                  id={inputId}
-                  checked={checked}
-                  disabled={disabled || (!checked && full)}
-                  onChange={() => onConfigChange(FIELD_KEY, toggleCallableAgent(selected, id))}
-                />
-                <label htmlFor={inputId} className={styles.name}>
-                  {name}
-                </label>
-                {mode && (
-                  <ButtonGroup
-                    size="2xs"
-                    color="on-surface"
-                    variant="radio"
-                    aria-label={t("capability.agent_delegation.mode.label", { name })}
-                    surface="surface-container-high"
-                    selectedIndex={MODES.indexOf(mode)}
-                    onSelectedIndexChange={(index) =>
-                      onConfigChange(FIELD_KEY, setInvocationMode(selected, id, MODES[index]))
-                    }
-                    items={MODES.map((value) => ({
-                      label: t(`capability.agent_delegation.mode.${value}`),
-                      disabled,
-                    }))}
-                  />
-                )}
-                {instance?.description?.trim() && (
-                  <span className={styles.description}>{instance.description.trim()}</span>
-                )}
-                {/* Only worth a line when asking this agent reaches connectors the caller may lack. */}
-                {checked && connectors.length > 0 && (
-                  <span className={styles.connectors}>
-                    {t("capability.agent_delegation.connectors", { names: connectors.join(", ") })}
-                  </span>
-                )}
-              </div>
-            );
-          })}
+    <div className={styles.field}>
+      <span className={styles.label}>{title}</span>
+      <div className={styles.summary}>
+        <div className={styles.summaryText}>
+          <span className={styles.count}>
+            {selected.length === 0 ? t(`${KEY}.summary.none`) : t(`${KEY}.summary.count`, { count: selected.length })}
+          </span>
+          {names && <span className={styles.names}>{names}</span>}
         </div>
-      )}
-    </fieldset>
+        <Button
+          type="button"
+          color="primary"
+          variant="outlined"
+          size="small"
+          disabled={disabled}
+          aria-haspopup="dialog"
+          onClick={() => setDraft(selected)}
+        >
+          {t(selected.length === 0 ? `${KEY}.choose` : `${KEY}.edit`)}
+        </Button>
+      </div>
+      <Dialog
+        open={draft !== null}
+        title={title}
+        confirmLabel={t(`${KEY}.apply`)}
+        onConfirm={apply}
+        onCancel={() => setDraft(null)}
+        maxWidth={560}
+        dividers
+      >
+        {groups.length === 0 && stale.length === 0 ? (
+          <span className={styles.hint}>
+            {isFetching ? t(`${KEY}.loading`) : isError ? t(`${KEY}.loadFailed`) : t(`${KEY}.noCandidates`)}
+          </span>
+        ) : (
+          <CallableAgentsPicker
+            groups={groups}
+            stale={stale}
+            selected={editing}
+            onChange={setDraft}
+            disabled={disabled}
+          />
+        )}
+      </Dialog>
+    </div>
   );
 }

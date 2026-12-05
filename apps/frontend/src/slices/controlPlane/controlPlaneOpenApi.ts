@@ -1306,6 +1306,9 @@ const injectedRtkApi = api.injectEndpoints({
         body: queryArg.createAgentInstanceRequest,
       }),
     }),
+    listCallableAgents: build.query<ListCallableAgentsApiResponse, ListCallableAgentsApiArg>({
+      query: (queryArg) => ({ url: `/control-plane/v1/spaces/${queryArg.spaceId}/agent-instances/callable` }),
+    }),
     agentProfiles: build.mutation<AgentProfilesApiResponse, AgentProfilesApiArg>({
       query: (queryArg) => ({
         url: `/control-plane/v1/spaces/${queryArg.spaceId}/agent-instances/profiles`,
@@ -3141,6 +3144,10 @@ export type CreateAgentInstanceApiArg = {
   spaceId: string;
   createAgentInstanceRequest: CreateAgentInstanceRequest;
 };
+export type ListCallableAgentsApiResponse = /** status 200 undefined */ AgentProfile[];
+export type ListCallableAgentsApiArg = {
+  spaceId: string;
+};
 export type AgentProfilesApiResponse = /** status 200 undefined */ AgentProfile[];
 export type AgentProfilesApiArg = {
   spaceId: string;
@@ -3500,6 +3507,7 @@ export type RecordUsageApiResponse = unknown;
 export type RecordUsageApiArg = {
   /** Caller-chosen consumption report UUID; required and unique per run */
   "Idempotency-Key": string;
+  /** Space of the session's agent (#3799) */
   spaceId: string;
   sessionId: string;
   /** Turn identifier, without surrounding whitespace or control characters */
@@ -6419,9 +6427,15 @@ export type CreateAgentInstanceRequest = {
 };
 export type AgentProfile = {
   agent_instance_id: string;
+  /** Catalog names of the connectors the agent reaches: asking it gives indirect use of them. */
+  connector_names: string[];
   description: string | null;
   display_name: string;
   runtime_id: string;
+  /** The agent's own space: the calling space or one of its ancestors. */
+  space_id: string;
+  space_kind: SpaceKind;
+  space_name: string;
 };
 export type AgentProfilesRequest = {
   agent_instance_ids: string[];
@@ -6639,6 +6653,10 @@ export type RuntimeBinding = {
   /** Readable corpus fixed at admission; document publication/lifecycle stays live. */
   authorized_space_ids: string[];
   conversation_id: string | null;
+  /** Present only when the conversation lives in another space than `space`: a
+    delegated call to an agent of an ancestor space (#3799) keeps its conversation,
+    files and history in the caller's space while the agent works in `space`. */
+  conversation_space_id?: string | null;
   inference?: InferenceAdmission | null;
   mcp_bindings: McpBinding[];
   models: RuntimeModels;
@@ -6975,6 +6993,9 @@ export type SessionDetails = {
   /** Current name, or the registration snapshot after instance removal. */
   agent_display_name: string;
   agent_instance_id: string;
+  /** Space of the agent: this conversation's space, or an ancestor's for a delegated
+    call to an agent of the parent team (#3799). */
+  agent_space_id: string;
   created_at: string;
   /** Public history destination, independent of instance/template execution state.
     Null if this runtime has no enabled, platform-approved public route. */
@@ -7014,7 +7035,8 @@ export type Attachment = {
   size: number;
 };
 export type CreateChildSessionRequest = {
-  /** Callee agent instance of the same space. */
+  /** Callee agent instance of this space or of one of its ancestors (a project's
+    team); the child conversation stays in this space and records the callee's. */
   agent_instance_id: string;
   /** Caller exchange that made the call. */
   parent_exchange_id: string;
@@ -7664,6 +7686,8 @@ export const {
   useListAgentInstancesQuery,
   useLazyListAgentInstancesQuery,
   useCreateAgentInstanceMutation,
+  useListCallableAgentsQuery,
+  useLazyListCallableAgentsQuery,
   useAgentProfilesMutation,
   useGetAgentInstanceQuery,
   useLazyGetAgentInstanceQuery,
