@@ -34,6 +34,7 @@ from dataclasses import dataclass, replace
 from typing import Any, cast
 
 from fred_core.history.history_schema import coerce_finish_reason
+from fred_sdk.contracts.builtin_tool_refs import canonical_builtin_tool_ref
 from fred_sdk.contracts.context import (
     AgentInvocationRequest,
     AgentInvocationResult,
@@ -93,6 +94,7 @@ from fred_runtime.runtime_support.checkpoints import (
     checkpoint_interruption_id,
     graph_thread_id,
 )
+from fred_runtime.runtime_support.content_policy import notice_from_exception
 from fred_runtime.runtime_support.hitl_batch import parse_batched_human_answers
 from fred_runtime.runtime_support.model_metadata import sum_token_usage
 from fred_runtime.runtime_support.tool_approval import ToolApproval
@@ -299,8 +301,12 @@ class GraphExecutor(Executor[BaseModel, BaseModel]):
         self._runtime_tools = {tool.name: tool for tool in runtime_tools}
         self._graph = definition.build_graph()
         self._handlers = _validated_handlers(definition=definition, graph=self._graph)
-        allowed_tool_refs = {
+        self._declared_tool_refs = frozenset(
             requirement.tool_ref for requirement in definition.declared_tool_refs
+        )
+        allowed_tool_refs = {
+            canonical_builtin_tool_ref(tool_ref)
+            for tool_ref in self._declared_tool_refs
         }
         allowed_tool_refs.update(
             spec.tool_ref
@@ -347,6 +353,7 @@ class GraphExecutor(Executor[BaseModel, BaseModel]):
                 graph_agent_id=self._definition.agent_id,
                 node_id=node_id,
                 allowed_tool_refs=self._allowed_tool_refs,
+                declared_tool_refs=self._declared_tool_refs,
                 runtime_tools=self._runtime_tools,
                 tuning_values=self._definition.tuning_values,
                 sink=writer,
@@ -385,7 +392,7 @@ class GraphExecutor(Executor[BaseModel, BaseModel]):
                 except Exception as exc:
                     if span is not None:
                         span.set_attribute("status", "error")
-                    if on_error is None:
+                    if on_error is None or notice_from_exception(exc) is not None:
                         raise
                     # Caught here rather than via add_node(error_handler=...):
                     # LangGraph 1.2.12 still re-raises a handled error under
@@ -533,10 +540,11 @@ class GraphExecutor(Executor[BaseModel, BaseModel]):
             )
             return
         except Exception as exc:
-            logger.exception(
-                "Unhandled exception in graph agent=%s",
-                self._definition.agent_id,
-            )
+            if notice_from_exception(exc) is None:
+                logger.exception(
+                    "[V2][GRAPH] Unhandled exception in graph agent=%s",
+                    self._definition.agent_id,
+                )
             outcome.error = exc
             return
 

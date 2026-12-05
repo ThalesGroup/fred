@@ -592,6 +592,7 @@ class CommandDescriptor(BaseModel):
 class TraceFailureCategory(str, Enum):
     """Bounded failure labels shared by operational metrics, chat history and traces."""
 
+    CONTENT_POLICY_BLOCKED = "content_policy_blocked"
     HTTP_5XX = "http_5xx"
     HTTP_429 = "http_429"
     HTTP_400 = "http_400"
@@ -601,6 +602,65 @@ class TraceFailureCategory(str, Enum):
     CONTEXT_LIMIT = "context_limit"
     TOOL_OR_CAPABILITY = "tool_or_capability"
     INTERNAL_OR_UNKNOWN = "internal_or_unknown"
+
+
+ContentNoticeKind: TypeAlias = Literal[
+    "prompt_blocked", "output_filtered", "model_refusal", "content_blocked"
+]
+ContentPolicyReason: TypeAlias = Literal["thales_data_protection"]
+ContentPolicyExplanation: TypeAlias = Literal["review_sharing", "contact_support"]
+ContentInputKind: TypeAlias = Literal[
+    "system_instructions",
+    "current_message",
+    "conversation_history",
+    "tool_results",
+    "model_input",
+]
+ContentDocumentUid: TypeAlias = Annotated[
+    str, Field(min_length=1, max_length=255, pattern=r"^[A-Za-z0-9_-]+$")
+]
+MAX_CONTENT_DOCUMENTS = 5
+ContentCategory: TypeAlias = Literal[
+    "hate",
+    "harassment",
+    "self_harm",
+    "sexual",
+    "violence",
+    "dangerous",
+    "protected_material_code",
+    "protected_material_text",
+    "privacy",
+    "prompt_attack",
+    "blocklist",
+    "illicit",
+    "health",
+    "financial",
+    "legal",
+]
+
+
+class ContentNotice(BaseModel):
+    """Fred's public, language-neutral description of a confirmed model stop."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    code: Literal["content_policy_blocked"] = "content_policy_blocked"
+    kind: ContentNoticeKind
+    categories: tuple[ContentCategory, ...] = Field(default=(), max_length=11)
+    origin: Literal["user_message", "tool"] | None = None
+
+
+class ContentPolicyContext(BaseModel):
+    """Bounded provenance kept beside the notice for mixed runtime versions."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    system_instructions_are_origin: bool = False
+    evaluated_inputs: tuple[ContentInputKind, ...] = Field(default=(), max_length=4)
+    related_document_uids: tuple[ContentDocumentUid, ...] = Field(
+        default=(), max_length=MAX_CONTENT_DOCUMENTS
+    )
+    tool_name: str | None = Field(default=None, min_length=1, max_length=128)
 
 
 class ChatMetadata(BaseModel):
@@ -641,6 +701,19 @@ class ChatMetadata(BaseModel):
     support_error_ref: Optional[str] = Field(default=None, pattern=r"^[0-9a-f]{32}$")
 
     trace_failure_category: TraceFailureCategory | None = None
+    content_notice: ContentNotice | None = None
+    content_context: ContentPolicyContext | None = None
+    content_policy_reason: ContentPolicyReason | None = None
+    content_policy_explanation: ContentPolicyExplanation | None = None
+
+    @field_validator("content_notice", mode="before")
+    @classmethod
+    def _read_legacy_notice(cls, value: Any) -> Any:
+        # Keep notices written by earlier versions of the branch readable.
+        retired = {"analysis_state", "explanation"}
+        if isinstance(value, dict) and retired.intersection(value):
+            return {key: item for key, item in value.items() if key not in retired}
+        return value
 
     @field_validator("finish_reason", mode="before")
     @classmethod

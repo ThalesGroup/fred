@@ -13,6 +13,7 @@
 // limitations under the License.
 
 import { useTranslation } from "react-i18next";
+import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
 import ChatSidePanel from "../ChatSidePanel/ChatSidePanel";
 import styles from "./CommandPromptPanel.module.css";
 
@@ -45,6 +46,7 @@ export default function CommandPromptPanel({
       onClose={onClose}
       title={t("chatbot.commandTurn.panelTitle")}
       persistKey="command-prompt-panel"
+      tourAnchor={TOUR_ANCHORS.chatPromptPreview}
     >
       <div className={styles.header}>
         {promptName && <span className={styles.name}>{promptName}</span>}

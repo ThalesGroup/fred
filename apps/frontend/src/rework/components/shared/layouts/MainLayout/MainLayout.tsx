@@ -22,6 +22,7 @@ import { ChatNavPanelProvider } from "@core/hooks/useChatNavPanel";
 import { isWeaverContentRoute } from "@core/utils/weaverContentRoute";
 import { isOrganizationAdminRoute } from "@core/utils/adminRoutes";
 import styles from "./MainLayout.module.css";
+import TutorialHost from "../../../../features/onboarding/TutorialHost.tsx";
 
 function AdmittedWorkspace() {
   return (
@@ -57,6 +58,7 @@ export default function MainLayout({ children, navigation = true }: PropsWithChi
             children
           )}
         </main>
+        {navigation && <TutorialHost />}
       </div>
     </ChatNavPanelProvider>
   );

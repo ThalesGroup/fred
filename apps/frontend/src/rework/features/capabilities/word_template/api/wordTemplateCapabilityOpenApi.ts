@@ -333,6 +333,8 @@ export type WordTemplateContentResponse = {
   session_id: string;
   seq: number;
   base: WordTemplateContentBase;
+  /** Suggested DOCX file name for this version of the document. */
+  download_filename: string;
   parts?: ContentPart[];
 };
 export type WordTemplateEditRequest = {

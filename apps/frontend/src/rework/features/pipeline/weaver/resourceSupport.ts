@@ -1,9 +1,9 @@
+import { readOnce } from "@rework/core/utils/readOnce";
 // Copyright Thales 2026
 // SPDX-License-Identifier: Apache-2.0
 
 import { enhancedControlPlaneApi } from "../../../../slices/controlPlane/controlPlaneApiEnhancements";
 import type { Receipt } from "../../../../slices/controlPlane/controlPlaneOpenApi";
-import { FRESH } from "../deps/api";
 import { runStep, SkipStep } from "../step";
 import type { Reporter } from "../types";
 import type { WeaverChecks } from "./checks";
@@ -81,7 +81,9 @@ export async function waitForDeletion(checks: WeaverChecks, receipt: Receipt) {
   let current = receipt;
   while (current.status !== "completed" && Date.now() < deadline) {
     await pause(AbortSignal.timeout(Math.max(1, deadline - Date.now()) + 1000), Math.min(2000, deadline - Date.now()));
-    current = await checks.dispatch(cp.deletionStatus.initiate({ operationId: receipt.id }, FRESH)).unwrap();
+    current = await readOnce((options) =>
+      checks.dispatch(cp.deletionStatus.initiate({ operationId: receipt.id }, options)),
+    );
     validate(current);
   }
   return {
@@ -126,8 +128,10 @@ export async function deleteTestConversation(checks: WeaverChecks, sessionId: st
       receipt.actor_subject === checks.userId,
     "The conversation deletion receipt does not match the disposable conversation.",
   );
-  await expectAbsent(() => checks.dispatch(cp.getSession.initiate(args, FRESH)).unwrap());
-  const list = await checks.dispatch(cp.listSessions.initiate({ spaceId: checks.spaceId }, FRESH)).unwrap();
+  await expectAbsent(() => readOnce((options) => checks.dispatch(cp.getSession.initiate(args, options))));
+  const list = await readOnce((options) =>
+    checks.dispatch(cp.listSessions.initiate({ spaceId: checks.spaceId }, options)),
+  );
   assert(!list.some((item) => item.session_id === sessionId), "Deleted conversation remains in the list.");
   const outcome = await waitForDeletion(checks, receipt);
   if (!outcome.completed) throw new Error(outcome.detail);
@@ -137,9 +141,9 @@ export async function deleteTestConversation(checks: WeaverChecks, sessionId: st
 export async function folderListed(checks: WeaverChecks, folderId: string) {
   let offset = 0;
   for (let page = 0; page < 100; page++) {
-    const directory = await checks
-      .dispatch(cp.entries.initiate({ id: checks.spaceId, offset, limit: 200 }, FRESH))
-      .unwrap();
+    const directory = await readOnce((options) =>
+      checks.dispatch(cp.entries.initiate({ id: checks.spaceId, offset, limit: 200 }, options)),
+    );
     if (directory.items.some((entry) => entry.kind === "folder" && entry.data.id === folderId)) return true;
     offset += directory.items.length;
     if (offset >= directory.total) return false;
@@ -159,9 +163,9 @@ export async function expectAbsent(read: () => Promise<unknown>) {
 }
 
 export async function requireCapabilities(checks: WeaverChecks, runtimeId: string, capabilityIds: string[]) {
-  const policies = await checks
-    .dispatch(cp.spaceCapabilityPolicies.initiate({ spaceId: checks.spaceId }, FRESH))
-    .unwrap();
+  const policies = await readOnce((options) =>
+    checks.dispatch(cp.spaceCapabilityPolicies.initiate({ spaceId: checks.spaceId }, options)),
+  );
   const missing = capabilityIds.filter((id) => {
     const policy = policies.find((item) =>
       id.startsWith("managed-mcp:")
@@ -197,7 +201,9 @@ export async function provisionDisposableAgent(
       "Agent provisioning requires a team, project or personal space. Select one to run agent-dependent checks.",
     );
   await requireWrite(checks, signal);
-  const templates = await checks.dispatch(cp.spaceAgentTemplates.initiate({ spaceId: checks.spaceId }, FRESH)).unwrap();
+  const templates = await readOnce((options) =>
+    checks.dispatch(cp.spaceAgentTemplates.initiate({ spaceId: checks.spaceId }, options)),
+  );
   const available = templates.filter((item) => item.team_instantiable && item.status === "available");
   const template = templateKey
     ? available.find((item) => item.source_agent_id === templateKey)
@@ -248,9 +254,9 @@ async function ownedFolder(checks: WeaverChecks, pending: PendingFolder) {
   );
   let offset = 0;
   for (let page = 0; page < 100; page++) {
-    const directory = await checks
-      .dispatch(cp.entries.initiate({ id: checks.spaceId, offset, limit: 200 }, FRESH))
-      .unwrap();
+    const directory = await readOnce((options) =>
+      checks.dispatch(cp.entries.initiate({ id: checks.spaceId, offset, limit: 200 }, options)),
+    );
     const found = directory.items.find((entry) => entry.kind === "folder" && entry.data.id === pending.folderId);
     if (found?.kind === "folder") {
       assert(
@@ -283,7 +289,7 @@ async function cleanupFolder(checks: WeaverChecks, pending: PendingFolder) {
     );
     const key = pending.uploadKey ?? candidates[0]?.key;
     if (key) {
-      const upload = await checks.dispatch(cp.receipt.initiate({ id: key }, FRESH)).unwrap();
+      const upload = await readOnce((options) => checks.dispatch(cp.receipt.initiate({ id: key }, options)));
       assert(
         upload.request_key === key && upload.space_id === checks.spaceId && upload.folder_id === folder.id,
         "The import receipt does not match the disposable folder.",
@@ -297,9 +303,9 @@ async function cleanupFolder(checks: WeaverChecks, pending: PendingFolder) {
       }
     }
   }
-  const contents = await checks
-    .dispatch(cp.entries.initiate({ id: checks.spaceId, parentId: folder.id, limit: 200 }, FRESH))
-    .unwrap();
+  const contents = await readOnce((options) =>
+    checks.dispatch(cp.entries.initiate({ id: checks.spaceId, parentId: folder.id, limit: 200 }, options)),
+  );
   assert(
     contents.total <= 1 &&
       contents.items.every(
@@ -310,7 +316,9 @@ async function cleanupFolder(checks: WeaverChecks, pending: PendingFolder) {
   );
   if (pending.documentId) {
     const receipt = pending.deletionId
-      ? await checks.dispatch(cp.deletionStatus.initiate({ operationId: pending.deletionId }, FRESH)).unwrap()
+      ? await readOnce((options) =>
+          checks.dispatch(cp.deletionStatus.initiate({ operationId: pending.deletionId }, options)),
+        )
       : await checks.dispatch(cp.deleteDocument.initiate({ id: pending.documentId, immediate: true })).unwrap();
     assert(
       receipt.target_kind === "document" &&
@@ -321,9 +329,9 @@ async function cleanupFolder(checks: WeaverChecks, pending: PendingFolder) {
       "The document deletion receipt does not match the disposable fixture.",
     );
     pending.deletionId = receipt.id;
-    const retired = await checks
-      .dispatch(cp.entries.initiate({ id: checks.spaceId, parentId: folder.id, limit: 200 }, FRESH))
-      .unwrap();
+    const retired = await readOnce((options) =>
+      checks.dispatch(cp.entries.initiate({ id: checks.spaceId, parentId: folder.id, limit: 200 }, options)),
+    );
     assert(
       !retired.items.some((entry) => entry.data.id === pending.documentId),
       "Deleted document remains in its folder.",
@@ -331,9 +339,9 @@ async function cleanupFolder(checks: WeaverChecks, pending: PendingFolder) {
     const outcome = await waitForDeletion(checks, receipt);
     if (!outcome.completed) throw new Error(`${outcome.detail} The disposable folder could not yet be removed.`);
   }
-  const empty = await checks
-    .dispatch(cp.entries.initiate({ id: checks.spaceId, parentId: folder.id, limit: 200 }, FRESH))
-    .unwrap();
+  const empty = await readOnce((options) =>
+    checks.dispatch(cp.entries.initiate({ id: checks.spaceId, parentId: folder.id, limit: 200 }, options)),
+  );
   assert(
     empty.total === 0 && empty.items.length === 0,
     "The disposable folder is not empty; recursive removal is refused.",
@@ -426,9 +434,9 @@ async function createKnowledgeFixture(checks: WeaverChecks, signal: AbortSignal,
     const bounded = AbortSignal.any([signal, AbortSignal.timeout(120_000)]);
     while (true) {
       bounded.throwIfAborted();
-      const directory = await checks
-        .dispatch(cp.entries.initiate({ id: checks.spaceId, parentId: folder.id }, FRESH))
-        .unwrap();
+      const directory = await readOnce((options) =>
+        checks.dispatch(cp.entries.initiate({ id: checks.spaceId, parentId: folder.id }, options)),
+      );
       const document = directory.items.find((entry) => entry.kind === "document" && entry.data.id === documentId);
       const processing = directory.processing[documentId];
       assert(processing?.status !== "failed", "Document ingestion failed.");

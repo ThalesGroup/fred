@@ -31,6 +31,7 @@ from fred_runtime.app.config_loader import load_agent_pod_config
 from fred_runtime.app.web_research_activity import (
     WebResearchActivityRow,
 )
+from fred_runtime.app.web_research_settings import WebResearchSettingsRow
 from fred_runtime.migrations import configure_migration_logging
 from fred_runtime.runtime_support.active_turn import ACTIVE_TURN
 
@@ -50,6 +51,7 @@ ACTIVE_TURN.to_metadata(_runtime_metadata)
 cast(Table, SessionHistoryRow.__table__).to_metadata(_runtime_metadata)
 cast(Table, SessionTraceIncidentRow.__table__).to_metadata(_runtime_metadata)
 cast(Table, WebResearchActivityRow.__table__).to_metadata(_runtime_metadata)
+cast(Table, WebResearchSettingsRow.__table__).to_metadata(_runtime_metadata)
 
 
 # One configuration read per migration run, however often Alembic needs the URL.

@@ -84,12 +84,14 @@ class _FakePort(TeamWikiPort):
         *,
         pages: tuple[WikiPageRef, ...] = (),
         content: str = "",
+        page_type: str = "",
         rules: str = "",
         revision_id: str = "rev-1",
         raises: Exception | None = None,
     ) -> None:
         self._pages = pages
         self._content = content
+        self._page_type = page_type
         self._rules = rules
         self._revision_id = revision_id
         self._raises = raises
@@ -101,6 +103,8 @@ class _FakePort(TeamWikiPort):
         self.rules_calls = 0
         self.proposed: list[tuple[str, str]] = []
         self.propose_bases: list[str] = []
+        self.prepare_types: list[str] = []
+        self.prepared_content: str | None = None
         self.published: list[str] = []
         self.proposed_files: list[tuple[Any, ...]] = []
         # What the next status read reports, and where a published proposal
@@ -162,6 +166,7 @@ class _FakePort(TeamWikiPort):
             slug=slug,
             title=slug.title(),
             content_md=self._content[start:end],
+            page_type=self._page_type,
             truncated=next_offset is not None,
             revision_id=self._revision_id,
             offset=start,
@@ -184,6 +189,10 @@ class _FakePort(TeamWikiPort):
         return WikiProposalRef(
             proposal_id="prop-1", title=title, summary=f"create “{title}”"
         )
+
+    async def prepare_page(self, *, content_md: str, page_type: str) -> str:
+        self.prepare_types.append(page_type)
+        return content_md if self.prepared_content is None else self.prepared_content
 
     async def propose_edit(
         self, *, slug: str, content_md: str, base_revision_id: str
@@ -1945,6 +1954,7 @@ def test_a_whole_page_replacement_reports_how_many_lines_it_changes() -> None:
     section nobody asked about; the count shows the scope of what it sent."""
 
     port = _FakePort(pages=(_page("s1", "S"),), content=_TOPIC + "a\nb\nc\n")
+    port.prepared_content = _TOPIC + "a\nB\nc\nd\n"
     turn = _tools(port, "read_write")
     _call(port, "wiki_read_page", {"path": "S"}, turn)
     message = _call(
@@ -2164,135 +2174,76 @@ _ORION_EDIT = [
 ]
 
 
-def _edit_untyped(content: str, **extra: Any) -> tuple[_FakePort, Any]:
-    port = _FakePort(pages=(_page("projets", "Projets"),), content=content)
-    message = _call(
-        port, "wiki_edit_page", {"path": "Projets", "edits": _ORION_EDIT, **extra}
+@pytest.mark.parametrize(
+    "page_type",
+    ["", "topic", "procedure", "decision", "reference", "source", "hub", "untyped"],
+)
+@pytest.mark.parametrize("rewrite", [False, True])
+def test_edits_preserve_the_read_type_or_use_untyped(
+    page_type: str, rewrite: bool
+) -> None:
+    # The port supplies the format owner's decoded type. The tool must not
+    # interpret YAML itself or let replacement text reclassify the page.
+    port = _FakePort(
+        pages=(_page("projets", "Projets"),), content=_UNTYPED, page_type=page_type
     )
-    return port, message
-
-
-def test_an_untyped_page_asks_for_a_type_before_anything_is_proposed() -> None:
-    port, message = _edit_untyped(_UNTYPED)
-
-    assert message.artifact.is_error is True
-    assert "'Projets' has no page type yet" in message.content
-    assert "page_type" in message.content
-    assert "untyped" in message.content
-    assert port.proposed == []
-
-
-def test_a_given_type_is_added_and_only_the_asked_change_is_made() -> None:
-    port, message = _edit_untyped(_UNTYPED, page_type="Topic")
+    turn = _tools(port, "read_write")
+    _call(port, "wiki_read_page", {"path": "Projets"}, turn)
+    edits = (
+        [{"kind": "replace_page_content", "text": _NEW_PAGE}]
+        if rewrite
+        else _ORION_EDIT
+    )
+    message = _call(port, "wiki_edit_page", {"path": "Projets", "edits": edits}, turn)
 
     assert message.artifact.is_error is False
-    assert "'type: topic' was added to the page header" in message.content
+    assert port.prepare_types == [page_type or "untyped"]
+    assert port.propose_bases == ["rev-1"]
     assert port.proposed == [
         (
             "projets",
-            "---\ntype: topic\n---\n"
-            + _UNTYPED.replace("En pause", "Reprise en février"),
+            _NEW_PAGE
+            if rewrite
+            else _UNTYPED.replace("En pause", "Reprise en février"),
         )
     ]
+    assert "page_type" not in turn["wiki_edit_page"].args
 
 
-def test_a_header_without_type_gets_the_type_and_keeps_its_fields() -> None:
-    page = "---\ndescription: Nos projets\ntags: [suivi]\n---\n" + _UNTYPED
-    port, _ = _edit_untyped(page, page_type="hub")
-
-    assert port.proposed[0][1] == (
-        "---\ntype: hub\ndescription: Nos projets\ntags: [suivi]\n---\n"
-        + _UNTYPED.replace("En pause", "Reprise en février")
-    )
-
-
-def test_an_empty_type_line_is_filled_not_duplicated() -> None:
-    page = "---\r\ntype:\r\ndescription: x\r\n---\r\n" + _UNTYPED
-    port, _ = _edit_untyped(page, page_type="reference")
-
-    assert port.proposed[0][1].startswith(
-        "---\r\ntype: reference\r\ndescription: x\r\n---\r\n"
-    )
-    assert port.proposed[0][1].count("type:") == 1
-
-
-def test_a_crlf_header_gets_a_crlf_type_line() -> None:
-    page = "---\r\ndescription: x\r\n---\r\n" + _UNTYPED
-    port, _ = _edit_untyped(page, page_type="topic")
-
-    assert port.proposed[0][1].startswith("---\r\ntype: topic\r\ndescription: x\r\n")
-
-
-def test_a_typed_page_keeps_its_type_whatever_page_type_says() -> None:
-    page = "---\ntype: decision\n---\n" + _UNTYPED
-    port, message = _edit_untyped(page, page_type="topic")
-
-    assert message.artifact.is_error is False
-    assert "type:" not in message.content
-    assert port.proposed[0][1] == page.replace("En pause", "Reprise en février")
-
-
-def test_an_unknown_page_type_is_refused_with_the_valid_ones() -> None:
-    port, message = _edit_untyped(_UNTYPED, page_type="projet")
-
-    assert message.artifact.is_error is True
-    assert "'projet' is not a page type" in message.content
-    assert "topic, procedure, decision, reference, source, hub, untyped" in (
-        message.content
-    )
-    assert port.proposed == []
-
-
-def test_a_rewrite_of_an_untyped_page_takes_the_given_type() -> None:
+def test_edits_that_change_nothing_are_still_refused_on_an_untyped_page() -> None:
     port = _FakePort(pages=(_page("projets", "Projets"),), content=_UNTYPED)
-    turn = _tools(port, "read_write")
-    _call(port, "wiki_read_page", {"path": "Projets"}, turn)
-    edits = [{"kind": "replace_page_content", "text": "Tout neuf\n"}]
-
-    refused = _call(port, "wiki_edit_page", {"path": "Projets", "edits": edits}, turn)
-    typed = _call(
-        port,
-        "wiki_edit_page",
-        {"path": "Projets", "edits": edits, "page_type": "untyped"},
-        turn,
-    )
-
-    assert refused.artifact.is_error is True
-    assert typed.artifact.is_error is False
-    assert port.proposed == [("projets", "---\ntype: untyped\n---\nTout neuf\n")]
-
-
-def test_a_rewrite_that_drops_the_header_keeps_the_page_type() -> None:
-    page = "---\ntype: procedure\n---\n" + _UNTYPED
-    port = _FakePort(pages=(_page("projets", "Projets"),), content=page)
-    turn = _tools(port, "read_write")
-    _call(port, "wiki_read_page", {"path": "Projets"}, turn)
     message = _call(
         port,
         "wiki_edit_page",
         {
             "path": "Projets",
-            "edits": [{"kind": "replace_page_content", "text": "Tout neuf\n"}],
+            "edits": [
+                {"kind": "replace_passage", "anchor": "En pause", "text": "En pause"}
+            ],
         },
-        turn,
     )
 
-    assert "'type: procedure' was kept in the page header" in message.content
-    assert port.proposed == [("projets", "---\ntype: procedure\n---\nTout neuf\n")]
+    assert "leave the page as it is" in message.content
+    assert port.proposed == []
 
 
-def test_edits_that_change_nothing_are_still_refused_on_an_untyped_page() -> None:
-    port, message = _edit_untyped(
-        _UNTYPED,
-        page_type="topic",
-        edits=[
-            {
-                "kind": "replace_passage",
-                "anchor": "En pause",
-                "text": "En pause",
-            }
-        ],
+def test_a_type_only_change_is_not_proposed_after_restoring_the_type() -> None:
+    original = "---\ntype: procedure\n---\nBody"
+    port = _FakePort(pages=(_page("s1", "S"),), content=original, page_type="procedure")
+    port.prepared_content = original
+    message = _call(
+        port,
+        "wiki_edit_page",
+        {
+            "path": "S",
+            "edits": [
+                {
+                    "kind": "replace_passage",
+                    "anchor": "type: procedure",
+                    "text": "type: topic",
+                }
+            ],
+        },
     )
-
     assert "leave the page as it is" in message.content
     assert port.proposed == []

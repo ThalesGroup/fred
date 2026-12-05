@@ -19,6 +19,7 @@ import type {
   ToolCallPart,
   ToolFailure,
   ToolResultPart,
+  TraceFailureCategory,
   VectorSearchHit,
 } from "../../slices/runtime/runtimeOpenApi";
 import type { RawSqlResponse } from "../../slices/knowledgeFlow/knowledgeFlowOpenApi";
@@ -84,6 +85,10 @@ export function isTraceChannel(channel: Channel): boolean {
 
 export function isFinalChannel(channel: Channel): boolean {
   return FINAL_CHANNELS.includes(channel);
+}
+
+export function isInlineHttpFailure(category?: TraceFailureCategory | null): boolean {
+  return category === "http_400" || category === "http_other_4xx";
 }
 
 function toolCallPart(msg: ChatMessage): ToolCallPart | undefined {
@@ -794,7 +799,7 @@ export function entryLabel(entry: TraceEntry, translate?: TraceTranslate, entrie
         ? translate(skillLoadOf(entry.message)?.partial ? "chatbot.skills.partiallyLoaded" : "chatbot.skills.loaded")
         : "System";
     case "error":
-      return "Error";
+      return translate ? translate("rework.chatTrace.turnErrorLabel") : "Error";
     default:
       return channel;
   }

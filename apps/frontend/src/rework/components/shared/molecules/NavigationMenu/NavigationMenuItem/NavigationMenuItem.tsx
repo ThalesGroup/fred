@@ -25,6 +25,8 @@ export interface NavigationMenuItemBase {
   trailingBadge?: ReactNode;
   /** Marks a section holding invalid fields, as ButtonGroup items do. */
   hasError?: boolean;
+  /** `data-tour` anchor, for a guided tour to point at this entry. */
+  tourAnchor?: string;
 }
 
 export interface NavigationLinkProps extends NavigationMenuItemBase {
@@ -46,6 +48,7 @@ export default function NavigationMenuItem({
   badge,
   trailingBadge,
   hasError,
+  tourAnchor,
   ...props
 }: NavigationMenuItemProps) {
   const { t } = useTranslation();
@@ -70,6 +73,7 @@ export default function NavigationMenuItem({
       <NavLink
         to={props.linkProps.to}
         end={false}
+        data-tour={tourAnchor}
         children={({ isActive }) => (
           <div className={styles["navigation-menu-item"]} data-selected={isActive}>
             {Content}
@@ -84,6 +88,7 @@ export default function NavigationMenuItem({
       type="button"
       className={styles["navigation-menu-item"]}
       onClick={props.onClick}
+      data-tour={tourAnchor}
       data-selected={props.selected}
       aria-selected={props.selected}
     >

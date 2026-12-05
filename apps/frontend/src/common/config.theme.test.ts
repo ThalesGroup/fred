@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { availableUiThemes, getThemeDaylight, setCustomUiThemes } from "../app/uiThemes";
-import { getConfig, getProperty, loadConfig } from "./config.tsx";
+import { getConfig, getProperty, isAutomaticOnboardingEnabled, loadConfig } from "./config.tsx";
 
 vi.mock("../security/KeycloakService", () => ({ createKeycloakInstance: vi.fn() }));
 
@@ -82,4 +82,25 @@ it("keeps a scheduled theme available when the cached boot script predates the c
   } finally {
     setCustomUiThemes([]);
   }
+});
+
+it("reads automatic onboarding at page load", async () => {
+  let enabled = false;
+  const fetchConfig = vi.fn(async (url: string) => ({
+    ok: true,
+    status: 200,
+    json: async () => {
+      if (url === "/theme-catalog.json") return { themes: [] };
+      return { user_auth: { enabled: false }, onboarding_tour_enabled: enabled };
+    },
+  }));
+  vi.stubGlobal("fetch", fetchConfig);
+
+  await loadConfig();
+  expect(isAutomaticOnboardingEnabled()).toBe(false);
+  enabled = true;
+  expect(isAutomaticOnboardingEnabled()).toBe(false);
+  await loadConfig();
+  expect(isAutomaticOnboardingEnabled()).toBe(true);
+  expect(fetchConfig).toHaveBeenCalledWith("/control-plane/v1/frontend/config", { cache: "no-store" });
 });

@@ -129,3 +129,9 @@ describe("disposable team editor lifecycle", () => {
     expect(reports.some((step) => step.id === "teams.editorCleanup" && step.status === "failed")).toBe(true);
   });
 });
+
+// Scenario fixtures mock transport; the shared read helper has its own RTK invalidation cases.
+vi.mock("@rework/core/utils/readOnce", () => ({
+  readOnce: (start: (options: { forceRefetch: boolean }) => { unwrap: () => Promise<unknown> }) =>
+    start({ forceRefetch: true }).unwrap(),
+}));

@@ -32,6 +32,7 @@ interface BarChartProps {
   title: string;
   rows: { id?: string; label: string; value: number }[];
   valueLabel?: string;
+  formatValue?: (value: number) => string;
   emptyMessage?: string;
   isLoading: boolean;
   isError: boolean;
@@ -61,6 +62,7 @@ export default function BarChart({
   title,
   rows,
   valueLabel,
+  formatValue,
   emptyMessage,
   isLoading,
   isError,
@@ -90,9 +92,6 @@ export default function BarChart({
   const categoryLabel = (key: string) => rows.find((row) => row.id === key)?.label ?? key;
   const tooltipLabel = (key: string) => (categoryKey === "id" ? `${categoryLabel(key)} (${key})` : key);
   const isVertical = orientation === "vertical";
-
-  // Horizontal: height grows with number of bars. Vertical: fixed height, width is unrestricted.
-  // Compact: fits a 120px card (12px padding + a small title leave ~76px for the chart itself).
   const chartHeight = compact ? 76 : isVertical ? 220 : Math.max(180, displayRows.length * barHeight + 40);
 
   return (
@@ -145,6 +144,7 @@ export default function BarChart({
                 <YAxis
                   type="number"
                   allowDecimals={false}
+                  tickFormatter={formatValue}
                   tick={{ fill: css["--on-surface-retreat"], fontSize: 11, fontFamily: css["--font-family-base"] }}
                   tickLine={false}
                   axisLine={false}
@@ -162,7 +162,10 @@ export default function BarChart({
                     fontFamily: css["--font-family-base"],
                   }}
                   labelStyle={{ color: css["--on-surface-retreat"] }}
-                  formatter={(v: number) => (valueLabel ? [v, valueLabel] : [v])}
+                  itemStyle={{ color: css["--on-surface"] }}
+                  formatter={(v: number) =>
+                    valueLabel ? [formatValue?.(v) ?? v, valueLabel] : [formatValue?.(v) ?? v]
+                  }
                 />
                 <Bar dataKey="value" fill={css["--primary"]} radius={[4, 4, 0, 0]} />
               </RechartsBarChart>
@@ -177,6 +180,7 @@ export default function BarChart({
                 <XAxis
                   type="number"
                   allowDecimals={false}
+                  tickFormatter={formatValue}
                   tick={{ fill: css["--on-surface-retreat"], fontSize: 11, fontFamily: css["--font-family-base"] }}
                   tickLine={false}
                   axisLine={{ stroke: css["--outline-muted"] }}
@@ -202,7 +206,10 @@ export default function BarChart({
                     fontFamily: css["--font-family-base"],
                   }}
                   labelStyle={{ color: css["--on-surface-retreat"] }}
-                  formatter={(v: number) => (valueLabel ? [v, valueLabel] : [v])}
+                  itemStyle={{ color: css["--on-surface"] }}
+                  formatter={(v: number) =>
+                    valueLabel ? [formatValue?.(v) ?? v, valueLabel] : [formatValue?.(v) ?? v]
+                  }
                 />
                 <Bar dataKey="value" fill={css["--primary"]} radius={[0, 4, 4, 0]} />
               </RechartsBarChart>

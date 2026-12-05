@@ -379,6 +379,9 @@ erDiagram
   text team_sort_mode
   text agent_sort
   timestamp_with_time_zone updated_at
+  jsonb completed_tours
+  text onboarding_state
+  text__ announced_discover_tours
 }
 "control_plane.runtime_catalog" {
   text runtime_id
@@ -1130,4 +1133,12 @@ erDiagram
   text audience
   text__ credential_bindings
   bigint revision
+}
+"control_plane.platform_ui_settings" {
+  boolean singleton
+  text default_theme
+  text__ hidden_themes
+  boolean onboarding_tour_enabled
+  text updated_by
+  timestamp_with_time_zone updated_at
 }

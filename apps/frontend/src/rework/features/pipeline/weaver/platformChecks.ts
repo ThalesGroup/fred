@@ -1,3 +1,4 @@
+import { readOnce } from "@rework/core/utils/readOnce";
 // Copyright Thales 2026
 // SPDX-License-Identifier: Apache-2.0
 import { KeyCloakService } from "../../../../security/KeycloakService";
@@ -11,7 +12,6 @@ import type {
 } from "../../../../slices/controlPlane/controlPlaneOpenApi";
 import { platformSessionDeps } from "../deps/platformSession";
 import { runPlatformSessionChecks } from "../scenarios/platformScenario";
-import { FRESH } from "../deps/api";
 import { browserSecurity } from "../deps/security";
 import { resign } from "../scenarios/authorizationScenario";
 import { statusOf } from "../scenarios/runScope";
@@ -24,14 +24,16 @@ import { assert, cp, ingestKnowledgeFixture, requireSpace } from "./resourceSupp
 
 export const sharedPlatform: Scenario<WeaverChecks> = async ({ dispatch }, report) => {
   await runStep(report, "control-plane-health", "Control Plane liveness", async () => {
-    const health = await dispatch(cp.health.initiate(undefined, FRESH)).unwrap();
+    const health = await readOnce((options) => dispatch(cp.health.initiate(undefined, options)));
     assert(health.status === "ok", "Public liveness did not return a healthy result.");
     return { value: true };
   });
   await runStep(report, "knowledge-flow-health", "Knowledge Flow liveness and readiness", async () => {
     const api = knowledgeFlowApi.endpoints;
-    const health = await dispatch(api.healthzKnowledgeFlowV2HealthzGet.initiate(undefined, FRESH)).unwrap();
-    const ready = await dispatch(api.readyKnowledgeFlowV2ReadyGet.initiate(undefined, FRESH)).unwrap();
+    const health = await readOnce((options) =>
+      dispatch(api.healthzKnowledgeFlowV2HealthzGet.initiate(undefined, options)),
+    );
+    const ready = await readOnce((options) => dispatch(api.readyKnowledgeFlowV2ReadyGet.initiate(undefined, options)));
     assert(health?.status === "ok" && ready?.status === "ready", "Knowledge Flow reported an unhealthy dependency.");
     return { value: true };
   });
@@ -44,9 +46,9 @@ export const organizationCatalogs: Scenario<WeaverChecks> = async (scope, report
     if (!scope.organizationId) throw new SkipStep("Select an organization to check its catalogs.");
     const args = { organizationId: scope.organizationId };
     try {
-      const agents = await dispatch(cp.organizationAgents.initiate(args, FRESH)).unwrap();
-      const capabilities = await dispatch(cp.organizationCapabilities.initiate(args, FRESH)).unwrap();
-      const models = await dispatch(cp.organizationModels.initiate(args, FRESH)).unwrap();
+      const agents = await readOnce((options) => dispatch(cp.organizationAgents.initiate(args, options)));
+      const capabilities = await readOnce((options) => dispatch(cp.organizationCapabilities.initiate(args, options)));
+      const models = await readOnce((options) => dispatch(cp.organizationModels.initiate(args, options)));
       const offers = capabilities.flatMap((pod) => pod.capabilities);
       const advertised = offers.filter((offer) => offer.advertised).length;
       return {
@@ -69,7 +71,7 @@ export const identity: Scenario<WeaverChecks> = async (checks, report, signal) =
       assert(await KeyCloakService.ensureFreshToken(30), "Refresh your sign-in before running this group.");
       const value = KeyCloakService.GetToken();
       assert(value, "Your session has no access token.");
-      const me = await checks.dispatch(cp.me.initiate(undefined, FRESH)).unwrap();
+      const me = await readOnce((options) => checks.dispatch(cp.me.initiate(undefined, options)));
       assert(
         me.user_id === checks.userId && me.platform_roles.includes("platform_admin"),
         "The active account or platform role changed.",
@@ -92,12 +94,12 @@ export const identity: Scenario<WeaverChecks> = async (checks, report, signal) =
     });
   }
   await runStep(report, "onboarding", "Onboarding admits the same person", async () => {
-    const status = await checks.dispatch(cp.onboardingStatus.initiate(undefined, FRESH)).unwrap();
+    const status = await readOnce((options) => checks.dispatch(cp.onboardingStatus.initiate(undefined, options)));
     assert(status.admitted && status.user_id === checks.userId, "Onboarding did not admit the current person.");
     return { value: true };
   });
   await runStep(report, "spaces", "Discover the signed-in person's spaces", async () => {
-    const spaces = await checks.dispatch(cp.mySpaces.initiate(undefined, FRESH)).unwrap();
+    const spaces = await readOnce((options) => checks.dispatch(cp.mySpaces.initiate(undefined, options)));
     assert(
       spaces.every(
         (s) => !!s.id && s.roles.length > 0 && (s.kind !== "personal" || s.personal_owner === checks.userId),
@@ -275,19 +277,21 @@ export const sharedObservability: Scenario<WeaverChecks> = async (checks, report
     "Validate personal usage counters and time series over the last day",
     async () =>
       verifyUsage(
-        await checks
-          .dispatch(
+        await readOnce((options) =>
+          checks.dispatch(
             cp.queryAnalytics.initiate(
               { analyticsRequest: usageRequest({ kind: "self", organization_id: checks.organizationId }) },
-              FRESH,
+              options,
             ),
-          )
-          .unwrap(),
+          ),
+        ),
       ),
   );
   await runStep(report, "technical-status", "Verify readiness of monitored active workloads", async () => {
     try {
-      const status = await checks.dispatch(monitorApi.endpoints.monitorStatus.initiate(undefined, FRESH)).unwrap();
+      const status = await readOnce((options) =>
+        checks.dispatch(monitorApi.endpoints.monitorStatus.initiate(undefined, options)),
+      );
       assert(
         !!status.observed_at && Array.isArray(status.services),
         "Technical status did not return a service snapshot.",
@@ -342,11 +346,14 @@ export const spaceObservability: Scenario<WeaverChecks> = async (checks, report,
       .unwrap();
     if (!permission.allowed) throw new SkipStep("The selected space does not grant access to usage.");
     return verifyUsage(
-      await checks
-        .dispatch(
-          cp.queryAnalytics.initiate({ analyticsRequest: usageRequest({ kind: "space", id: checks.spaceId }) }, FRESH),
-        )
-        .unwrap(),
+      await readOnce((options) =>
+        checks.dispatch(
+          cp.queryAnalytics.initiate(
+            { analyticsRequest: usageRequest({ kind: "space", id: checks.spaceId }) },
+            options,
+          ),
+        ),
+      ),
     );
   });
 };

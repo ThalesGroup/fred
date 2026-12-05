@@ -26,6 +26,10 @@ import { usePatchNoteHistory } from "../../../../features/announcements/usePatch
 import { PatchNoteDialog } from "@shared/molecules/PatchNoteDialog/PatchNoteDialog";
 import MenuPopoverItem from "@shared/molecules/MenuPopover/MenuPopoverItem.tsx";
 import { AdminConsoleLink, AdminConsoleMenuItem } from "./AdminConsoleMenuItem";
+import { openTutorial } from "../../../../features/onboarding/tourProgress.ts";
+import { TOUR_ANCHORS } from "../../../../features/onboarding/tourAnchors.ts";
+import { useTourIsRunning } from "../../../../features/onboarding/runTour.ts";
+import { TUTORIAL_MENU_HINT } from "../../../../features/onboarding/tours.ts";
 
 import { useOptionalWorkingOrganization, useWorkingOrganization } from "@core/hooks/useWorkingOrganization";
 
@@ -55,6 +59,7 @@ export default function UserProfile({
   });
   const { notes: patchNotes } = usePatchNoteHistory(!admitted || platformArea || organizationArea || agentManagement);
   const [readingPatchNotes, setReadingPatchNotes] = useState(false);
+  const isGuidedToTutorial = useTourIsRunning(TUTORIAL_MENU_HINT.id);
   const containerRef = useRef<HTMLDivElement>(null);
 
   const userFullName =
@@ -140,6 +145,7 @@ export default function UserProfile({
                 admitted && (
                   <MenuPopoverItem
                     key="help"
+                    data-tour={TOUR_ANCHORS.navHelp}
                     icon={{ category: "outlined", type: "help" }}
                     label={t("rework.mainNav.helpCenter")}
                     onClick={() => {
@@ -162,6 +168,16 @@ export default function UserProfile({
                       />,
                     ]
                   : []),
+                <MenuPopoverItem
+                  key="tutorial"
+                  icon={{ category: "outlined", type: "explore" }}
+                  label={t("rework.profileMenu.tutorial")}
+                  data-tour={TOUR_ANCHORS.profileTutorial}
+                  onClick={() => {
+                    setOpen(false);
+                    openTutorial(isGuidedToTutorial ? "discover" : undefined);
+                  }}
+                />,
               ],
               [
                 <MenuPopoverItem
@@ -184,6 +200,7 @@ export default function UserProfile({
         onClick={() => setOpen((value) => !value)}
         aria-expanded={open}
         aria-haspopup="menu"
+        data-tour={TOUR_ANCHORS.profileMenu}
         aria-label={t("rework.profileMenu.trigger", { name: userFullName })}
       >
         <UserAvatar name={userFullName} size="small" imageUrl={admitted ? pictureUrl || undefined : undefined} />

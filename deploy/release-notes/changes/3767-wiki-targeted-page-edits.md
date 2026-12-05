@@ -4,7 +4,7 @@ title: "Team wiki agents edit only the passages they change"
 impact: none
 configuration: none
 configuration_reason: "The team wiki capability's page-writing tools are renamed and the confirmation card shows changed lines inline; no configuration key or default changes."
-no_action_reason: "No data, schema or API change: the tools reuse the existing proposal endpoint and ship with a normal deployment."
+no_action_reason: "No data migration or configuration change: the tools reuse the existing format and proposal endpoints and ship with a normal deployment."
 ---
 
 ## Applicability
@@ -26,8 +26,10 @@ Deploy Fred normally; no additional operator or user action is required.
 ## Validation
 
 With an agent whose team wiki capability is in read-write mode, ask it to add
-one line to an existing page: the confirmation card reports one added line and
-no removed line, and once accepted the page keeps every other line unchanged.
+one line to an existing typed page: the confirmation card reports one added
+line and no removed line, and once accepted the page keeps every other line
+unchanged. Repeat on a page without a type: the proposal also adds
+`type: untyped` to its YAML header, without asking the model to classify it.
 
 ## Rollback
 
@@ -44,5 +46,5 @@ last resort, replace the whole content (`replace_page_content`).
 name the old tools should be updated to the new names.
 
 The model still picks the passages it quotes; with smaller models a wrong
-anchor can target the wrong lines. The confirmation card shows every changed or
-removed line before anything is submitted.
+anchor can target the wrong lines. The confirmation card previews up to eight changed or
+removed lines; its dialog shows the full diff before submission.

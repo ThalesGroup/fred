@@ -727,7 +727,10 @@ def test_geo_guidance_is_in_available_tools_block_only(
     assert "- geo_render_points: Display locations" in tools_block
     assert "points=[{latitude: number, longitude: number, name?: string," in tools_block
     assert "connect_as_zone=true only if the user asks for a zone" in tools_block
-    assert "use knowledge.search when available to retrieve coordinates" in tools_block
+    assert (
+        "When a document search tool is available, use it to find coordinates in Fred documents. Never guess coordinates."
+        in tools_block
+    )
     assert "do not copy its GeoJSON into the reply" in tools_block
 
 

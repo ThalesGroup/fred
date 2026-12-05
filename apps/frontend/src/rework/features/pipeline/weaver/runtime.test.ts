@@ -196,3 +196,9 @@ describe("conversation attachment diagnostic", () => {
     expect(reports.steps[0].error).toContain("The deleted attachment is still listed.");
   });
 });
+
+// Scenario fixtures mock transport; the shared read helper has its own RTK invalidation cases.
+vi.mock("@rework/core/utils/readOnce", () => ({
+  readOnce: (start: (options: { forceRefetch: boolean }) => { unwrap: () => Promise<unknown> }) =>
+    start({ forceRefetch: true }).unwrap(),
+}));

@@ -135,7 +135,93 @@
     "panelLoadFailed": "Ce panneau n'a pas pu se charger. Rechargez la page.",
     "web_research": {
       "name": "Rechercher sur le Web",
-      "description": "Rechercher des sources publiques et lire des pages Web via un accès externe contrôlé."
+      "description": "Rechercher des sources publiques et lire des pages Web via un accès externe contrôlé.",
+      "platform": {
+        "intro": "Les valeurs viennent de la configuration de déploiement. Un champ rempli la remplace pour toute la plateforme ; un champ vide reprend la valeur du déploiement. L'URL et la clé du moteur ainsi que le proxy restent dans la configuration de déploiement.",
+        "loading": "Chargement des réglages de la recherche web...",
+        "loadError": "Impossible de charger les réglages de la recherche web.",
+        "disabled": "La recherche web est désactivée dans la configuration de déploiement (web_research.enabled).",
+        "default": "Valeur du déploiement : {{value}}",
+        "useDefault": "Valeur du déploiement ({{value}})",
+        "none": "aucune",
+        "unlimited": "illimité",
+        "save": "Enregistrer",
+        "resetAll": "Revenir aux valeurs du déploiement",
+        "saved": "Réglages de la recherche web enregistrés.",
+        "saveError": "Réglages non enregistrés",
+        "groups": {
+          "search": "Recherche",
+          "quota": "Quotas par utilisateur",
+          "limits": "Limites"
+        },
+        "options": {
+          "provider": {
+            "duckduckgo": "DuckDuckGo (sans clé, sans SLA)",
+            "brave": "API Brave Search",
+            "fixture": "Fixture hors ligne (tests)"
+          },
+          "safesearch": {
+            "on": "Strict",
+            "moderate": "Modéré",
+            "off": "Désactivé"
+          },
+          "quota_period": {
+            "day": "Par jour (réinitialisé à minuit UTC)",
+            "month": "Par mois (réinitialisé le 1er, UTC)"
+          }
+        },
+        "fields": {
+          "provider": {
+            "label": "Moteur de recherche"
+          },
+          "fixture_file": {
+            "label": "Fichier de fixture"
+          },
+          "safesearch": {
+            "label": "Filtrage minimal (SafeSearch)"
+          },
+          "max_results": {
+            "label": "Résultats envoyés au modèle par recherche"
+          },
+          "cost_per_1000_searches": {
+            "label": "Coût pour 1 000 recherches (USD)",
+            "help": "Sert uniquement à l'estimation de coût dans Analytics."
+          },
+          "quota_period": {
+            "label": "Période du quota"
+          },
+          "max_searches_per_user": {
+            "label": "Recherches par utilisateur et par période",
+            "help": "0 = illimité."
+          },
+          "max_fetches_per_user": {
+            "label": "Lectures de pages par utilisateur et par période",
+            "help": "0 = illimité."
+          },
+          "activity_retention_days": {
+            "label": "Rétention de l'activité (jours)",
+            "help": "Au moins 31 pour un quota mensuel."
+          },
+          "max_chars_per_page": {
+            "label": "Caractères envoyés au modèle par page"
+          },
+          "max_bytes": {
+            "label": "Taille maximale d'une page (Mo)"
+          },
+          "timeout_seconds": {
+            "label": "Délai maximal d'une requête (secondes)"
+          },
+          "max_concurrency": {
+            "label": "Requêtes simultanées"
+          },
+          "retries": {
+            "label": "Nouvelles tentatives"
+          },
+          "purge_interval_seconds": {
+            "label": "Intervalle de purge de l'activité (secondes)"
+          }
+        }
+      }
     },
     "document_access": {
       "name": "Documents",
@@ -864,6 +950,7 @@
     "hideNavPanel": "Masquer le panneau de navigation",
     "showNavPanel": "Afficher le panneau de navigation",
     "uiParts": {
+      "sources": "Sources",
       "ariaLabel": "Cartes de l'agent",
       "geoAria": "Carte",
       "geoEnlarge": "Agrandir la carte",
@@ -1067,7 +1154,9 @@
       "hitlConflict": "Votre réponse n'a pas pu être appliquée car la conversation est occupée ou a changé. Réessayez, ou rouvrez la conversation si le problème persiste.",
       "toolApprovalSaveFailedSummary": "Approbation non enregistrée",
       "toolApprovalSaveFailedDetail": "Cet outil a été approuvé une fois, mais la préférence de la conversation n'a pas pu être enregistrée.",
-      "agentErrorSummary": "Erreur de l'agent"
+      "agentErrorSummary": "Erreur de l'agent",
+      "streamInterruptedSummary": "Connexion interrompue",
+      "streamInterrupted": "La connexion a été interrompue avant la fin de la réponse."
     },
     "hitlOtherAnswerPlaceholder": "Autre",
     "hitlOtherAnswerWithText": "Autre : {{answer}}",
@@ -1145,9 +1234,7 @@
     "sessionTitleEditor": {
       "untitled": "Conversation sans titre",
       "editAria": "Renommer : {{title}}",
-      "popupLabel": "Renommer la conversation",
-      "inputAria": "Nouveau nom de la conversation",
-      "save": "Enregistrer"
+      "inputAria": "Nouveau nom de la conversation"
     },
     "startConversationHint": "Envoyez un message pour démarrer la conversation.",
     "startConversationVariantAnalyze": "Quel est le programme aujourd'hui, {{username}} ?",
@@ -1250,6 +1337,10 @@
         }
       },
       "ambiguous": "Plusieurs skills portent ce nom. Choisissez leur espace dans le menu des commandes."
+    },
+    "starterPrompts": {
+      "ariaLabel": "Prompts de démarrage",
+      "label": "Prompt de démarrage"
     }
   },
   "mermaid": {
@@ -1315,6 +1406,7 @@
     "vectorsColumn": "Vecteurs"
   },
   "dataTable": {
+    "resizeColumn": "Redimensionner {{column}} : faites glisser le trait ou utilisez les flèches gauche et droite. Double-cliquez ou appuyez sur Entrée pour retrouver la largeur initiale.",
     "pagination": {
       "first": "Première page",
       "itemsPerPage": "Éléments par page",
@@ -2014,11 +2106,6 @@
           "shared": "Partagées",
           "masked": "Masquées"
         },
-        "catalogAccess": {
-          "shared": "Partagée",
-          "masked": "Masquée",
-          "local": "Accès local"
-        },
         "outcomePicker": {
           "count_one": "{{count}} résultat",
           "count_other": "{{count}} résultats",
@@ -2039,21 +2126,19 @@
         "exportTitle": "Exporter les traces de conversation",
         "exportHelp_one": "Télécharger un ZIP pour une conversation.",
         "exportHelp_other": "Télécharger un ZIP pour {{count}} conversations.",
-        "exportContents": "Contenu du ZIP",
         "exportMode": {
-          "metadata_only": {
-            "label": "Métadonnées uniquement",
-            "help": "Inclut les détails des tours et un manifeste de disponibilité des éléments."
+          "masked_content": {
+            "label": "Export masqué",
+            "help": "Inclut une copie masquée des éléments disponibles pour chaque tour exporté."
           },
           "shared_content": {
-            "label": "Métadonnées et contenu partagé",
-            "help": "Inclut les éléments couverts par le consentement actuel. Les autres tours restent masqués."
+            "label": "Export complet",
+            "help": "Inclut les éléments complets couverts par le consentement et une copie masquée des autres éléments."
           }
         },
-        "exportDownload": "Télécharger le ZIP",
         "exportPreparing": "Préparation du ZIP...",
         "exportChanged": "L'accès ou les éléments de la conversation ont changé. Actualisez et réessayez.",
-        "exportTooLarge": "Ce ZIP dépasse la limite d'export. Réduisez la sélection ou exportez uniquement les métadonnées.",
+        "exportTooLarge": "Ce ZIP dépasse la limite d'export.",
         "exportBusy": "D'autres exports ZIP sont en cours. Réessayez dans quelques instants.",
         "exportError": "Impossible de télécharger le ZIP. Réessayez.",
         "deleteSelected": "Supprimer les diagnostics sélectionnés",
@@ -2091,7 +2176,7 @@
         "availability": "Données disponibles",
         "latestTurn": "Tour enregistré",
         "all": "Toutes",
-        "refresh": "Actualiser",
+        "refresh": "Actualiser maintenant",
         "listError": "Impossible de charger les traces de conversation.",
         "catalogRestarted": "Les résultats ont changé. La première page s'affiche avec vos filtres et votre sélection.",
         "noFailures": "Aucune conversation en échec n'a été capturée ou partagée.",
@@ -2149,14 +2234,18 @@
           "http_5xx": "HTTP 5xx en amont",
           "http_429": "HTTP 429 limite de débit",
           "http_400": "HTTP 400",
+          "content_policy_blocked": "Contenu bloqué",
+          "content_policy_blocked_http": "Contenu bloqué {{status}}",
           "http_other_4xx": "Autres HTTP 4xx",
           "stream_interrupted": "Flux interrompu",
+          "stop_requested": "Arrêt demandé",
           "timeout_or_connection": "Délai ou connexion",
           "context_limit": "Limite de contexte",
           "tool_or_capability": "Outil ou capacité",
           "internal_or_unknown": "Interne ou inconnu",
           "completed": "Terminé",
           "failed": "Échec (catégorie indisponible)",
+          "in_progress": "En cours",
           "paused": "En attente d'une réponse",
           "unknown": "Inconnu"
         },
@@ -2257,6 +2346,7 @@
           },
           "completeness": "Données HTTP",
           "callId": "Identifiant d'appel",
+          "traceId": "Identifiant de trace",
           "upstreamId": "Identifiant de requête du fournisseur",
           "masked": "Le consentement pour ce tour est nécessaire pour lire la requête et la réponse.",
           "view": "Voir l'échange HTTP",
@@ -2276,10 +2366,18 @@
             "python": "Python",
             "curl": "curl",
             "powershell": "curl (PowerShell)",
+            "maskedSetup": "Complétez l'URL du fournisseur, ajoutez l'authentification requise et remplacez les valeurs masquées nécessaires.",
+            "maskedAuthentication": "Ajoutez l'authentification ou les paramètres d'URL requis par le fournisseur et remplacez les valeurs masquées nécessaires.",
+            "maskedValues": "Remplacez les valeurs masquées requises avant d'exécuter le script.",
+            "maskedToolSchemas": "Le script remplace si nécessaire les noms et les schémas masqués par des noms fictifs et des schémas vides.",
+            "maskedPath": "Le chemin du fournisseur est masqué.",
             "copyFailed": "Impossible de copier le script de reproduction dans le presse-papiers.",
             "incomplete": "La reproduction nécessite le corps complet de la requête enregistrée.",
             "paged": "La reproduction nécessite la requête complète sur une seule page.",
-            "unsupported": "La reproduction nécessite une requête JSON compatible OpenAI avec un jeton Bearer et des en-têtes standard."
+            "manualSetup": "Modifiez le script pour ajouter l'authentification, les en-têtes ou les paramètres d'URL requis par votre fournisseur.",
+            "apimSetup": "Azure APIM détecté. Le script Python lit AZURE_APIM_SUBSCRIPTION_KEY et les paramètres Microsoft Entra requis dans .env.",
+            "urlSetup": "Une partie de l'URL du fournisseur a été masquée. Renseignez l'URL complète dans FRED_REPLAY_URL, dans .env pour Python ou dans votre shell pour curl.",
+            "unsupported": "La reproduction nécessite une URL HTTP ou HTTPS et un corps de requête lisible en UTF-8."
           },
           "emptyBody": "Corps HTTP vide.",
           "partialBody": "Le corps enregistré est incomplet.",
@@ -2372,7 +2470,7 @@
           "frameNavigation": "Utilisez les flèches gauche et droite pour parcourir la chronologie sélectionnée, ou haut et bas pour parcourir la liste.",
           "noFramesInRange": "Aucun événement dans cette fenêtre.",
           "framesNotRetained": "Fred a enregistré le résumé du flux. Les événements individuels n'ont pas été conservés.",
-          "maskedFrameIndex": "Le consentement est nécessaire pour charger les événements de certains flux.",
+          "maskedFrameIndex": "Sélectionnez un événement pour inspecter son contenu masqué.",
           "frameIndexUnavailable": "Certains événements SSE n'ont pas pu être chargés."
         },
         "evidence": {
@@ -2403,7 +2501,55 @@
         "exportShort": "Exporter",
         "deleteShort": "Supprimer",
         "storageUsedOfCap": "{{used}} sur {{cap}}",
-        "observers": "Observateurs de l’organisation"
+        "observers": "Observateurs de l’organisation",
+        "cancel": "Annuler",
+        "exportAll": "Tout exporter",
+        "exportAllTitle": "Exporter toutes les conversations correspondantes",
+        "exportAllHelp": "Téléchargez les traces de toutes les conversations correspondant à la période et aux filtres actuels, sur toutes les pages.",
+        "exportAllFinding": "Recherche des conversations correspondantes...",
+        "exportAllProgress": "{{done, number}} conversations préparées sur {{total, number}}...",
+        "exportAllEmpty": "Aucune conversation ne correspond actuellement à ces filtres. Actualisez la liste et réessayez.",
+        "exportAllTooLarge": "L'export dépasse {{limit, number}} Mio. Réduisez la période ou ajoutez des filtres, puis réessayez.",
+        "exportAllSingleTooLarge": "La conversation {{sessionId}} dépasse la limite d'export. Affinez les filtres pour exporter les autres conversations.",
+        "exportAllSingleTimeout": "L'export de la conversation {{sessionId}} a expiré. Réessayez ou affinez les filtres pour exporter les autres conversations.",
+        "exportFullUnavailable": "Cette conversation ne contient aucun contenu partagé.",
+        "exportTimeout": "La préparation du ZIP a pris trop de temps. Réessayez.",
+        "autoRefresh": "Actualisation automatique",
+        "refreshOff": "Désactivée",
+        "fullscreen": {
+          "enter": "Afficher {{label}} en plein écran",
+          "exit": "Quitter le plein écran",
+          "text": "Texte",
+          "error": "Le plein écran est indisponible dans cette fenêtre."
+        },
+        "toggleTurnCalls": "Afficher ou masquer les appels de {{turn}}",
+        "turnEvidenceTabs": "Vues des données du tour",
+        "masking": {
+          "loading": "Chargement des éléments masqués...",
+          "unavailable": "Les éléments masqués ne sont pas disponibles pour cette capture.",
+          "description": "Le contenu de la conversation est masqué.",
+          "diagnosticJson": "Éléments HTTP masqués pour le diagnostic.",
+          "toggle": "Afficher les annotations de masquage",
+          "field": "{{field}} ({{type}}) - masqué",
+          "validArguments": "{{field}} - masqué (JSON d'origine valide)",
+          "invalidArguments": "{{field}} - masqué (JSON d'origine invalide)",
+          "types": {
+            "array": "tableau",
+            "boolean": "booléen",
+            "null": "null",
+            "number": "nombre",
+            "object": "objet",
+            "string": "chaîne"
+          },
+          "documents": {
+            "request": "Requête masquée",
+            "response": "Réponse masquée",
+            "model": "Éléments LangChain masqués",
+            "tool": "Éléments d'outil masqués",
+            "headers": "En-têtes de flux masqués",
+            "history": "Historique masqué"
+          }
+        }
       },
       "capabilities": {
         "title": "Fonctionnalités",
@@ -3496,7 +3642,7 @@
       "documents_one": "{{count}} document",
       "documents_other": "{{count}} documents",
       "executionTime": "Temps d'exécution : {{duration}}",
-      "turnFailed": "Le tour a échoué — ouvrir pour le détail",
+      "turnFailed": "Voir le détail technique",
       "hide": "Masquer le raisonnement et les appels d'outils",
       "matches_one": "{{count}} correspondance",
       "matches_other": "{{count}} correspondances",
@@ -3678,8 +3824,9 @@
         "extractedText_one": "Texte extrait ({{count}} caractère)",
         "extractedText_other": "Texte extrait ({{count}} caractères)",
         "truncated": "tronqué",
-        "quotaSearches": "Recherches restantes aujourd'hui : {{remaining}} / {{limit}}",
-        "quotaFetches": "Lectures de pages restantes aujourd'hui : {{remaining}} / {{limit}}",
+        "quotaSearches": "Recherches restantes : {{remaining}} / {{limit}}",
+        "quotaFetches": "Lectures de pages restantes : {{remaining}} / {{limit}}",
+        "quotaResets": "Réinitialisation le {{date}}.",
         "errors": {
           "unavailable": "Site ou Internet injoignable (réseau, DNS ou proxy).",
           "timed_out": "La requête a expiré.",
@@ -3694,8 +3841,8 @@
           "busy": "La recherche web est saturée, réessayez dans un instant.",
           "http_error": "Le site a renvoyé une erreur HTTP (page absente ou accès refusé).",
           "proxy_refused": "Le proxy réseau a refusé ce site (bloqué par la politique de sécurité).",
-          "quota_exceeded": "Quota journalier de recherches web atteint, réessayez après minuit UTC.",
-          "quota_exceeded_fetch": "Quota journalier de lectures de pages atteint, réessayez après minuit UTC."
+          "quota_exceeded": "Quota de recherches web atteint.",
+          "quota_exceeded_fetch": "Quota de lectures de pages atteint."
         }
       },
       "emptyQuerySuccess": "Requête exécutée avec succès : 0 ligne correspondant aux conditions.",
@@ -3709,7 +3856,8 @@
         "reference": "Référence :",
         "copyReference": "Copier la référence",
         "referenceCopied": "Référence copiée"
-      }
+      },
+      "turnErrorLabel": "Erreur d'exécution"
     },
     "collapse": "Réduire",
     "create": "Créer",
@@ -3946,7 +4094,8 @@
       "contactSupport": "Contacter le support",
       "profile": "Profil",
       "trigger": "Compte de {{name}}",
-      "whatsNew": "Nouveautés"
+      "whatsNew": "Nouveautés",
+      "tutorial": "Découvrir"
     },
     "promptCategories": {
       "loadError": "Impossible de charger les catégories.",
@@ -4233,6 +4382,7 @@
         "bulkExcludeNothing": "Les éléments sélectionnés sont déjà exclus de la recherche",
         "bulkExcludedFromSearch": "{{count}} document(s) exclu(s) de la recherche",
         "deleteFolderError": "Impossible de supprimer le dossier",
+        "deleteFolderNotEmpty": "Ce dossier ou ses sous-dossiers contiennent encore des documents. Retirez-les avant de réessayer.",
         "deleteFolderSuccess": "Dossier supprimé",
         "downloadEmpty": "Les dossiers sélectionnés ne contiennent aucun document à télécharger",
         "downloadError": "Impossible de télécharger les fichiers sélectionnés",
@@ -4941,6 +5091,8 @@
         },
         "title": "Agents de l'équipe",
         "titlePersonal": "Vos agents personnels",
+        "subtitle": "Les {{agentsNicknamePlural}} utilisables par l'équipe.",
+        "subtitlePersonal": "Vos {{agentsNicknamePlural}}, pour votre seul usage.",
         "searchPlaceholder": "Rechercher des {{agentsNicknamePlural}}...",
         "clearSearch": "Effacer la recherche",
         "emptySearch": "Aucun résultat pour cette recherche.",
@@ -5056,7 +5208,6 @@
         "promptField": {
           "closeLibrary": "Fermer la bibliothèque",
           "libraryTitle": "Bibliothèque d'équipe",
-          "pickFromLibrary": "Choisir depuis la bibliothèque",
           "removeTagAria": "Retirer {{tag}}",
           "tagsPlaceholder": "Saisissez puis appuyez sur Entrée pour ajouter des tags..."
         },
@@ -5128,6 +5279,28 @@
         "titleEdit": "Editer {{agent}}",
         "validation": {
           "requiredFields": "Complétez les champs marqués d'un * avant d'enregistrer."
+        },
+        "starterPrompts": {
+          "title": "Starter prompts",
+          "add": "Ajouter",
+          "remove": "Supprimer",
+          "itemLabel": "Prompt de démarrage {{index}}",
+          "save": "Enregistrer",
+          "cancel": "Annuler",
+          "edit": "Modifier : {{prompt}}",
+          "auto": "Création automatique",
+          "autoHint": "Ils seront créés à l'enregistrement de l'agent, à partir de son prompt système.",
+          "generate": "Générer maintenant",
+          "failed": "Les starter prompts n'ont pas pu être créés.",
+          "replace": {
+            "title": "Remplacer les starter prompts ?",
+            "body": "Les starter prompts actuels seront remplacés par ceux de l'assistant.",
+            "confirm": "Remplacer"
+          },
+          "progress": {
+            "title": "Création des starter prompts",
+            "body": "L'assistant rédige les starter prompts de l'agent à partir de son prompt système et de ses capacités. Cela prend quelques secondes."
+          }
         }
       },
       "prompts": {
@@ -5352,6 +5525,10 @@
         "subtitle": "Choisissez l’accueil et les agents mis en avant dans cette organisation. Les droits d’accès aux agents restent inchangés.",
         "unavailableHint": "Indisponible : agent désactivé, retiré, en préparation ou devenu inaccessible.",
         "unsaved": "Modifications non enregistrées"
+      },
+      "tutorial": {
+        "title": "Proposer automatiquement la prise en main",
+        "hint": "Les changements s'appliquent à l'ouverture ou à l'actualisation de la page. Les nouveaux utilisateurs peuvent suivre le parcours Démarrage après leur première acceptation des CGU. Les utilisateurs existants hors de ce parcours sont guidés une fois vers l'entrée Découvrir du profil. L'onglet À découvrir s'ouvre une fois lorsqu'un nouveau parcours est disponible. Tout le monde peut ouvrir Découvrir depuis son profil."
       }
     },
     "platformPrompt": {
@@ -6777,8 +6954,8 @@
       "translationsHint": "Facultatif. Si ce champ est vide, Fred utilise le nom ou la description de l'onglet Général."
     },
     "resourceDiscovery": {
-      "visible": "Visible dans la recherche",
-      "visibilityHint": "Partager le nom et la description dans l’organisation, sans donner accès au contenu.",
+      "visible": "Visible dans la Marketplace",
+      "visibilityHint": "Les autres équipes voient son nom et sa description. Pour l'utiliser, il faut être membre de cette équipe.",
       "metadataOnly": "Ressource découvrable",
       "hint": "Ces ressources partagent leur nom et leur description. L’accès au contenu reste soumis aux droits de l’espace source.",
       "openSource": "Ouvrir dans son espace"
@@ -6798,6 +6975,646 @@
       "failed": "Impossible de créer le projet. Réessayez.",
       "avatarFailed": "Le projet est créé, mais son avatar n'a pas pu être enregistré. Vous pourrez l'ajouter dans ses paramètres.",
       "nameRequired": "Saisissez un nom de 180 caractères au plus."
+    },
+    "contentPolicy": {
+      "prompt_blocked": {
+        "title": "Demande bloquée",
+        "description": "Le filtre de contenu du fournisseur a bloqué cette demande."
+      },
+      "output_filtered": {
+        "title": "Réponse interrompue",
+        "description": "Le filtre du fournisseur s'est déclenché pendant la génération de la réponse."
+      },
+      "model_refusal": {
+        "title": "Réponse refusée",
+        "description": "Le modèle a refusé de répondre à cette demande."
+      },
+      "content_blocked": {
+        "title": "Contenu bloqué",
+        "description": "Le fournisseur a bloqué du contenu dans cet échange."
+      },
+      "thalesDataProtection": "Le contrôle de protection des données de Thales a bloqué cette requête au modèle.",
+      "explanation": {
+        "review_sharing": "Vérifiez quelles informations vous êtes autorisé à partager avec le modèle avant de réessayer.",
+        "contact_support": "Contactez le support pour en savoir plus sur ce blocage."
+      },
+      "origin": {
+        "unknown": "L'origine exacte du blocage reste indéterminée.",
+        "user_message": "Le blocage concerne votre message.",
+        "system_instructions": "Le blocage concerne les instructions de l'assistant."
+      },
+      "filtersLabel": "Filtres signalés",
+      "toolDescription": "Un outil a bloqué du contenu pendant cet échange.",
+      "toolDescriptionNamed": "L'outil {{name}} a signalé un blocage pendant cet échange.",
+      "context": {
+        "possibleCause": "Ce blocage a pu être causé par {{inputs}}.",
+        "alternatives": "{{others}} ou {{last}}",
+        "inputs": {
+          "system_instructions": "les instructions de l'assistant",
+          "current_message": "votre message",
+          "conversation_history": "l'historique de la conversation",
+          "tool_results": "les résultats d'outils",
+          "model_input": "les messages transmis au modèle"
+        },
+        "documents_one": "le contenu d'un document transmis",
+        "documents_other": "le contenu cumulé des documents transmis",
+        "blockedDocuments": "Documents signalés par l'outil",
+        "relatedDocuments": "Documents présents dans le contexte du modèle"
+      },
+      "technical": {
+        "title": "La réponse n'a pas abouti",
+        "description": "Une erreur technique a interrompu cet échange.",
+        "badRequest": "Un service a rejeté la requête (HTTP 400)."
+      },
+      "categories": {
+        "hate": "Discours haineux",
+        "harassment": "Harcèlement",
+        "self_harm": "Automutilation",
+        "sexual": "Contenu sexuel",
+        "violence": "Violence",
+        "dangerous": "Contenu dangereux",
+        "protected_material_code": "Code protégé",
+        "protected_material_text": "Texte protégé",
+        "privacy": "Données personnelles",
+        "prompt_attack": "Manipulation des instructions",
+        "blocklist": "Liste de blocage",
+        "illicit": "Activité illicite",
+        "health": "Santé",
+        "financial": "Finance",
+        "legal": "Questions juridiques"
+      }
+    },
+    "onboarding": {
+      "next": "Suivant",
+      "nextUnavailable": "L'action suivante est indisponible. Vérifiez les champs du formulaire ou attendez la fin de leur chargement, puis réessayez.",
+      "previous": "Précédent",
+      "done": "Terminer",
+      "skip": "Passer le parcours",
+      "learnMore": "En savoir plus",
+      "welcome": {
+        "intro": {
+          "title": "Bienvenue sur {{site}}",
+          "body": "{{site}} est votre plateforme d'assistants IA. Chaque agent est spécialisé : il s'appuie sur les documents de votre équipe, utilise des outils (recherche, lecture de fichiers, production de documents...) et montre comment il est arrivé à sa réponse. En une minute, voyons où trouver vos équipes, vos agents et de l'aide."
+        },
+        "panel": {
+          "title": "Vos équipes et leur contenu",
+          "body": "Tout est organisé par équipe. Sur l'accueil, ce panneau liste vos équipes et votre espace personnel. Ouvrez une équipe pour accéder à ses agents, ses prompts partagés, ses bases documentaires et son wiki, ainsi qu'à ses membres et ses réglages si vous l'administrez."
+        },
+        "home": {
+          "title": "Accueil",
+          "body": "Votre point de départ : les agents que vous avez utilisés récemment et une recherche pour retrouver rapidement un agent ou une équipe."
+        },
+        "marketplace": {
+          "title": "Marketplace",
+          "body": "Le catalogue de la plateforme. Parcourez les équipes ouvertes pour les rejoindre, et découvrez les agents et les prompts que d'autres équipes ont publiés pour les réutiliser dans les vôtres."
+        },
+        "help": {
+          "title": "Centre d'aide",
+          "body": "Il s'ouvre dans un nouvel onglet : premiers pas, fonctionnement des agents et des commandes, guides pas à pas et solutions aux problèmes courants."
+        },
+        "profile": {
+          "title": "Votre profil",
+          "body": "Retrouvez vos réglages (langue, thème, photo), les nouveautés et les parcours de prise en main dans votre profil. Ouvrez ensuite un agent depuis l'accueil ou une équipe pour découvrir les conversations."
+        },
+        "label": "Découvrir la plateforme",
+        "summary": "Équipes, accueil, marketplace et aide : se repérer en une minute."
+      },
+      "chat": {
+        "composer": {
+          "title": "Posez votre question",
+          "body": "Écrivez votre demande comme à un collègue : plus elle est précise (contexte, format attendu), meilleure sera la réponse. Vous pouvez aussi la dicter avec le micro. Tapez / pour insérer une commande de prompt de votre équipe ou un skill de l'agent : une marche à suivre toute prête."
+        },
+        "actions": {
+          "title": "Ajouter du contexte",
+          "body": "Le bouton + enrichit votre message : si la capacité Pièces jointes est activée pour cet agent, vous pouvez joindre des fichiers qu'il lira pendant la conversation. Vous pouvez aussi insérer un prompt de la bibliothèque de l'équipe. Selon l'agent, un second bouton règle ses outils : recherche, périmètre documentaire, niveau de raisonnement."
+        },
+        "panels": {
+          "title": "Panneaux de la conversation",
+          "body": "Cette colonne ouvre ce qui accompagne l'échange : les pièces jointes, les documents produits par l'agent et le détail de son raisonnement. Un bouton n'apparaît que lorsqu'il y a quelque chose à afficher."
+        },
+        "newConversation": {
+          "title": "Nouvelle conversation",
+          "body": "Repartez d'une page blanche avec le même agent quand vous changez de sujet : l'agent ne mélangera pas les contextes. Vos conversations précédentes restent dans l'historique."
+        },
+        "label": "Votre première conversation",
+        "summary": "Poser une question, ajouter du contexte et retrouver les panneaux de la conversation."
+      },
+      "gotIt": "Compris",
+      "tutorial-menu": {
+        "profile": {
+          "title": "Les parcours de prise en main sont disponibles",
+          "body": "Ouvrez votre profil pour découvrir les parcours guidés. De nouveaux parcours seront ajoutés prochainement."
+        },
+        "tutorial": {
+          "title": "Découvrez les parcours",
+          "body": "Cliquez sur Découvrir pour voir les parcours disponibles."
+        }
+      },
+      "replay-hint": {
+        "profile": {
+          "title": "Parcours mis de côté",
+          "body": "Retrouvez les parcours à tout moment dans Découvrir, depuis votre profil."
+        }
+      },
+      "close": "Fermer",
+      "where": {
+        "chat": "Ouvrez une conversation avec un agent : cette partie démarrera automatiquement.",
+        "conversationTraces": "Ouvrez les traces de conversation dans la console technique."
+      },
+      "dialog": {
+        "title": "Que voulez-vous explorer ?",
+        "close": "Fermer",
+        "restart": "Tout recommencer",
+        "tabsAria": "Parcours de prise en main",
+        "tabs": {
+          "starter": "Démarrage",
+          "discover": "À découvrir"
+        },
+        "progress": "{{done}} / {{total}} terminées",
+        "done": "Terminé",
+        "todo": "À faire"
+      },
+      "advanced-chat": {
+        "label": "Chat avancé",
+        "summary": "Utiliser un skill avec /, les fichiers, les réglages des outils, le raisonnement et la trace de l'agent.",
+        "attachments": {
+          "title": "Fichiers et bibliothèque",
+          "body": "Si la capacité Pièces jointes est activée pour cet agent, vous pouvez joindre des fichiers avec +, les glisser-déposer ou les coller directement dans la page. L'agent peut les lire pour vous répondre. La bibliothèque insère un prompt existant de votre équipe."
+        },
+        "tools": {
+          "title": "Réglages des outils",
+          "body": "Selon l'agent, ce bouton règle ses outils : activer la recherche, limiter les documents consultés à une sélection, etc. Un point sur le bouton signale une sélection de documents ponctuelle en cours."
+        },
+        "reasoning": {
+          "title": "Modèle et raisonnement",
+          "body": "Le modèle utilisé par l'agent. Quand c'est possible, passez l'effort de raisonnement à \"Élevé\" pour les questions complexes : la réponse est plus lente mais plus réfléchie."
+        },
+        "trace": {
+          "title": "Comment l'agent a travaillé",
+          "body": "Sous chaque réponse, déployez ce résumé pour voir le raisonnement et les outils appelés. Cliquez sur une étape pour en afficher le détail."
+        },
+        "title": {
+          "title": "Renommer la conversation",
+          "body": "Cliquez sur le titre en haut de la conversation pour le modifier sur place. Appuyez sur Entrée pour enregistrer."
+        },
+        "typeSlash": {
+          "title": "Commandes et skills",
+          "body": "Tapez / dans la zone de saisie pour ouvrir la liste des commandes."
+        },
+        "menu": {
+          "title": "La liste des commandes",
+          "body": "Elle regroupe les prompts de l'équipe, les vôtres et, sous \"Skills plateforme\", les skills de l'agent. Choisissez avec ↑/↓ puis Entrée, ou continuez à taper pour filtrer."
+        },
+        "skill": {
+          "title": "Utiliser un skill",
+          "body": "Un skill donne à l'agent une marche à suivre, par exemple pour rédiger un compte rendu ou analyser un document. Faites défiler la liste jusqu'à Skills plateforme, puis choisissez un skill pour l'insérer dans votre message."
+        },
+        "send": {
+          "title": "Envoyer",
+          "body": "Le skill ou la commande choisis apparaissent comme une étiquette dans votre message ; cliquez dessus pour relire leur contenu. Ajoutez votre demande puis envoyez : l'agent suit la marche à suivre."
+        }
+      },
+      "pending": {
+        "title": "Partie en attente"
+      },
+      "team": {
+        "label": "La notion d'équipe",
+        "summary": "Rôles, équipes par défaut, agents, documents et prompts partagés.",
+        "header": {
+          "title": "Une équipe",
+          "body": "Une équipe réunit des personnes, des agents et des documents partagés. Vous voyez ici son nom et votre rôle : Membre, Éditeur, Analyste ou Admin. Certaines équipes vous sont attribuées par défaut à votre arrivée : elles proposent les agents communs à toute l'organisation."
+        },
+        "agents": {
+          "title": "Les agents de l'équipe",
+          "body": "Les agents partagés par l'équipe : ouvrez-en un pour discuter. Les Éditeurs les créent et les configurent pour tous les membres."
+        },
+        "resources": {
+          "title": "Ressources",
+          "body": "Les documents de l'équipe, rangés en dossiers, que ses agents peuvent consulter pour vous répondre."
+        },
+        "prompts": {
+          "title": "Prompts partagés",
+          "body": "Les prompts de l'équipe. Ceux qui portent une commande se lancent en tapant / dans les conversations de l'équipe."
+        },
+        "wiki": {
+          "title": "Wiki",
+          "body": "La base de connaissance de l'équipe, que ses agents peuvent lire et enrichir."
+        },
+        "conversations": {
+          "title": "Vos conversations",
+          "body": "Vos conversations récentes avec les agents de cette équipe, pour reprendre un échange là où vous l'avez laissé."
+        },
+        "settings": {
+          "title": "Membres et réglages",
+          "body": "Voyez qui fait partie de l'équipe et le rôle de chacun. Les Admins y invitent des membres et règlent la politique de l'équipe."
+        },
+        "goHome": {
+          "title": "Direction l'accueil",
+          "body": "Utilisez les liens vers l'espace parent en haut du panneau pour revenir à votre organisation. Son panneau d'accueil contient votre espace personnel et vos équipes."
+        },
+        "openTeam": {
+          "title": "Ouvrir une équipe",
+          "body": "Cliquez sur l'une de vos équipes pour y entrer."
+        }
+      },
+      "personal-space": {
+        "label": "Mon espace personnel",
+        "summary": "Vos agents, documents et prompts privés, rien qu'à vous.",
+        "header": {
+          "title": "Votre espace personnel",
+          "body": "Une équipe dont vous êtes le seul membre : personne d'autre n'y accède, pas même un administrateur de la plateforme. C'est l'endroit idéal pour essayer des agents et des documents."
+        },
+        "agents": {
+          "title": "Vos agents",
+          "body": "Créez ici vos propres agents, pour vous seul. Une fois au point, vous pourrez les copier vers une équipe."
+        },
+        "resources": {
+          "title": "Vos documents",
+          "body": "Déposez des documents privés que vos agents peuvent consulter."
+        },
+        "prompts": {
+          "title": "Vos prompts",
+          "body": "Vos prompts personnels. Donnez-leur une commande : elle vous suit dans toutes vos conversations, quel que soit l'agent."
+        },
+        "usage": {
+          "title": "Votre consommation",
+          "body": "Votre consommation de tokens par agent et par modèle, avec son empreinte et son coût estimé, ainsi que les skills que vous utilisez."
+        },
+        "goHome": {
+          "title": "Direction l'accueil",
+          "body": "Utilisez les liens vers l'espace parent en haut du panneau pour revenir à votre organisation. Son panneau d'accueil contient votre espace personnel et vos équipes."
+        },
+        "openPersonal": {
+          "title": "Votre espace personnel",
+          "body": "Cliquez sur Espace personnel pour y entrer."
+        }
+      },
+      "create-agent": {
+        "label": "Créer un agent",
+        "summary": "Un chemin complet pour créer votre premier agent dans votre espace personnel.",
+        "create": {
+          "title": "Créer un agent",
+          "body": "Cliquez sur ce bouton pour ouvrir le formulaire de création."
+        },
+        "intro": {
+          "title": "Qu'est-ce qu'un agent ?",
+          "body": "Un agent est un assistant IA spécialisé : des instructions qui fixent son rôle et sa façon de répondre, un modèle de langage, et des capacités qui lui donnent des outils (lire vos pièces jointes, chercher dans des documents, produire un document Word...). Suivez le guide : nous allons créer ensemble un agent simple dans votre espace personnel."
+        },
+        "template": {
+          "title": "Choisir un modèle",
+          "body": "Un modèle fixe le type d'agent et les capacités qu'il peut recevoir. Pour un agent généraliste, prenez le modèle le plus général proposé : cliquez sur sa carte."
+        },
+        "general": {
+          "title": "L'essentiel",
+          "body": "Nom, rôle et description : c'est ce que verront les utilisateurs de l'agent. Remplissez ces champs, puis cliquez sur Suivant pour ouvrir la section suivante, ou choisissez son onglet en haut.",
+          "suggest": {
+            "name": {
+              "label": "Nom",
+              "value": "Assistant polyvalent"
+            },
+            "role": {
+              "label": "Rôle",
+              "value": "Assistant de rédaction"
+            },
+            "description": {
+              "label": "Description",
+              "value": "Répond aux questions du quotidien, rédige, résume et reformule des textes."
+            }
+          }
+        },
+        "capabilities": {
+          "title": "Capacités de base",
+          "body": "Activez seulement ce dont l'agent a besoin : Pièces jointes pour lire les fichiers de la conversation, Documents de l'équipe pour chercher dans ses ressources... Une capacité grisée n'est pas activée pour votre espace. Vous ne trouvez pas une capacité ? Le mode \"Avancé\" les liste toutes. Cliquez ensuite sur Suivant ou ouvrez l'onglet Engagement."
+        },
+        "goHome": {
+          "title": "Direction l'accueil",
+          "body": "Utilisez les liens vers l'espace parent en haut du panneau pour revenir à votre organisation. Son panneau d'accueil contient votre espace personnel et vos équipes."
+        },
+        "openPersonal": {
+          "title": "Votre espace personnel",
+          "body": "Cliquez sur Espace personnel : un espace rien qu'à vous, idéal pour essayer. Vous arriverez sur vos agents."
+        },
+        "openPage": {
+          "title": "Vos agents",
+          "body": "Cliquez sur {{agentsNicknamePlural}} pour afficher la liste."
+        },
+        "assistant": {
+          "title": "Le saviez-vous ? L'assistant de création",
+          "body": "Le bouton Assistant vous fait gagner du temps : décrivez avec vos mots ce que doit faire l'agent, il propose un nom, un rôle, une description, des instructions et des capacités, et vous choisissez ce que vous gardez. Il est désactivé pendant ce parcours : essayez-le pour votre prochain agent."
+        },
+        "instructions": {
+          "title": "Les instructions de l'agent",
+          "body": "Elles fixent son rôle, son ton et ses limites. Collez notre proposition dans le champ d'instructions, puis cliquez sur Suivant ou ouvrez l'onglet Capacités.",
+          "suggest": {
+            "instructions": {
+              "label": "Instructions",
+              "value": "Tu es un assistant de rédaction polyvalent.\n- Réponds de façon claire et concise, dans la langue de la question.\n- Structure les réponses longues avec des titres et des listes.\n- Si une demande est ambiguë, pose une question avant de répondre.\n- N'invente jamais une information : dis-le quand tu ne sais pas."
+            }
+          }
+        },
+        "commitments": {
+          "title": "Le cas d'usage, puis Créer",
+          "body": "Obligatoire : la finalité de l'agent, ses utilisateurs, les données qu'il exploite et l'impact d'une erreur. Collez notre exemple dans l'onglet Engagement. Cliquez sur Suivant pour mettre Créer en surbrillance, ou directement sur Créer pour créer l'agent.",
+          "suggest": {
+            "usage": {
+              "label": "Cas d'usage",
+              "value": "Finalité : aider à rédiger, résumer et reformuler des textes du quotidien.\nUtilisateurs : moi seul, dans mon espace personnel.\nDonnées exploitées : uniquement les textes et fichiers fournis dans la conversation.\nProductions : des propositions de texte, relues avant tout usage.\nImpact d'une erreur : faible ; une formulation inexacte est corrigée à la relecture."
+            }
+          }
+        },
+        "submit": {
+          "title": "Créez votre agent",
+          "body": "Cliquez sur Créer pour créer l'agent. Pour corriger un champ, cliquez d'abord sur Précédent afin de revenir au formulaire."
+        }
+      },
+      "prompts": {
+        "label": "Prompts et skills",
+        "summary": "Créez un prompt de relecture et essayez-le dans une vraie conversation.",
+        "create": {
+          "title": "Créer un prompt",
+          "body": "Cliquez sur ce bouton pour ouvrir le formulaire."
+        },
+        "intro": {
+          "title": "Prompts et skills : de quoi parle-t-on ?",
+          "body": "Un prompt est une demande toute prête que vous enregistrez pour la réutiliser : \"Relis ce texte et corrige les fautes\", \"Résume en 5 points\"... Avec une commande, vous le lancez en tapant / dans une conversation. Un skill, lui, est une marche à suivre fournie par la plateforme à certains agents. Avant de commencer, vérifiez que vous pouvez lancer une conversation depuis votre espace personnel. Créez ensuite votre premier prompt."
+        },
+        "goHome": {
+          "title": "Direction l'accueil",
+          "body": "Utilisez les liens vers l'espace parent en haut du panneau pour revenir à votre organisation. Son panneau d'accueil contient votre espace personnel et vos équipes."
+        },
+        "openPersonal": {
+          "title": "Votre espace personnel",
+          "body": "Cliquez sur Espace personnel : vos prompts personnels vous suivent dans toutes vos conversations."
+        },
+        "openPage": {
+          "title": "Vos prompts",
+          "body": "Cliquez sur Prompts pour afficher vos prompts."
+        },
+        "goAgents": {
+          "title": "Essayez votre prompt dans le chat",
+          "body": "Dans votre espace personnel, ouvrez {{agentsNicknamePlural}} pour choisir avec qui discuter."
+        },
+        "openAgent": {
+          "title": "Ouvrez une conversation",
+          "body": "Cliquez sur Discuter sur la carte disponible de votre choix. Faites défiler la liste si besoin."
+        },
+        "typeSlash": {
+          "title": "Ouvrez le menu des commandes",
+          "body": "Tapez / dans le champ de message pour afficher vos commandes."
+        },
+        "selectPrompt": {
+          "title": "Sélectionnez votre prompt de relecture",
+          "body": "Choisissez un prompt dans le menu /. Utilisez la commande mise en surbrillance pour essayer le prompt que vous venez d'enregistrer. Vous pouvez aussi cliquer sur Suivant pour afficher le texte d'exemple."
+        },
+        "sendExample": {
+          "title": "Envoyez un texte à relire",
+          "body": "Copiez l'exemple et collez-le après votre prompt. Cliquez sur Suivant pour repérer Envoyer, ou appuyez sur Entrée pour l'envoyer directement.",
+          "suggest": {
+            "example": {
+              "label": "Texte à relire",
+              "value": "Hier nous avons reçut la première version du rapport. Les chiffres semble correct mais il manque deux section. Est-ce que tu peut nous envoyer la version finale avant vendredi ?"
+            }
+          }
+        },
+        "answer": {
+          "title": "Lisez le résultat",
+          "body": "Comparez le texte corrigé avec l'original. Votre prompt enregistré a fourni les consignes de relecture. Vous pourrez réutiliser la même commande dans une autre conversation pour relire un autre texte."
+        },
+        "commandHelp": "Saisissez une commande pour pouvoir sélectionner ce prompt dans le menu / pendant la démo.",
+        "form": {
+          "title": "Votre premier prompt",
+          "body": "Remplissez le formulaire, puis cliquez sur Créer ou sur Suivant pour repérer le bouton. Utilisez proofread comme commande ou choisissez un autre nom court si elle est déjà prise.",
+          "suggest": {
+            "name": {
+              "label": "Nom",
+              "value": "Relecture"
+            },
+            "command": {
+              "label": "Commande",
+              "value": "proofread"
+            },
+            "description": {
+              "label": "Description",
+              "value": "Corrige les fautes et améliore la clarté d'un texte."
+            },
+            "text": {
+              "label": "Texte",
+              "value": "Relis le texte ci-dessous. Corrige les fautes d'orthographe, de grammaire et de ponctuation, puis propose une version plus claire sans en changer le sens. Donne d'abord la version corrigée, puis la liste des principales modifications.\n\nTexte :"
+            }
+          }
+        },
+        "submit": {
+          "title": "Créez votre prompt",
+          "body": "Cliquez sur Créer pour enregistrer le prompt. Si le bouton est désactivé ou si vous souhaitez modifier un champ, cliquez sur Précédent pour revenir au formulaire."
+        }
+      },
+      "conversation-traces": {
+        "label": "Traces de conversation",
+        "summary": "Comprendre les statuts de blocage dans la console technique.",
+        "outcomes": {
+          "title": "Reconnaître le code d'un blocage",
+          "body": "Contenu bloqué 400 et Contenu bloqué 422 indiquent le statut confirmé de la réponse du fournisseur. Quand les traces ne permettent pas d'identifier le code, la console affiche Contenu bloqué."
+        }
+      },
+      "wiki": {
+        "label": "Le wiki d'équipe",
+        "summary": "Votre wiki personnel : une page pas à pas, et les règles de vos agents.",
+        "tree": {
+          "title": "Les pages du wiki",
+          "body": "Vos pages et sous-pages. Les agents qui ont accès au wiki les lisent pour répondre."
+        },
+        "newPage": {
+          "title": "Nouvelle page",
+          "body": "Cliquez sur Nouvelle page pour en créer une."
+        },
+        "rules": {
+          "title": "Règles pour les agents",
+          "body": "Chaque agent ayant accès au wiki lit cette page avant de répondre : votre vocabulaire, la façon de répondre, ce qu'il ne faut jamais faire. Aucun agent ne peut y écrire."
+        },
+        "intro": {
+          "title": "Qu'est-ce que le wiki ?",
+          "body": "Le wiki est une mémoire écrite : vos processus, votre vocabulaire, vos décisions, rédigés en pages simples. Les agents qui y ont accès le lisent pour répondre avec votre contexte, et peuvent y proposer des pages, que vous relisez ensuite. Créons votre première page dans votre espace personnel."
+        },
+        "title": {
+          "title": "Titre de la page",
+          "body": "Donnez un titre à la page, puis cliquez sur Créer la page.",
+          "suggest": {
+            "title": {
+              "label": "Titre",
+              "value": "Bienvenue dans l'équipe"
+            }
+          }
+        },
+        "edit": {
+          "title": "Écrire le contenu",
+          "body": "Cliquez sur Modifier pour ouvrir l'éditeur."
+        },
+        "content": {
+          "title": "Le contenu",
+          "body": "Écrivez en texte simple ; titres et listes se mettent en forme tout seuls. Collez notre trame, complétez-la, puis cliquez sur Enregistrer : chaque version est conservée dans l'historique.",
+          "suggest": {
+            "content": {
+              "label": "Contenu",
+              "value": "## Notre mission\nCe que fait l'équipe, en deux phrases.\n\n## Qui contacter\n- Responsable : ...\n- Support : ...\n\n## Liens utiles\n- ..."
+            }
+          }
+        },
+        "goHome": {
+          "title": "Direction l'accueil",
+          "body": "Utilisez les liens vers l'espace parent en haut du panneau pour revenir à votre organisation. Son panneau d'accueil contient votre espace personnel et vos équipes."
+        },
+        "openPersonal": {
+          "title": "Votre espace personnel",
+          "body": "Cliquez sur Espace personnel : votre wiki s'y trouve."
+        },
+        "openPage": {
+          "title": "Ouvrir le wiki",
+          "body": "Cliquez sur Wiki pour ouvrir votre wiki personnel."
+        }
+      },
+      "copy": "Copier",
+      "copied": "Copié !",
+      "copyFailed": "Copie impossible",
+      "download": "Télécharger l'exemple",
+      "rag": {
+        "label": "Consulter vos documents",
+        "summary": "Deux façons : importer vos documents pour qu'un agent y cherche (RAG), ou les joindre à une conversation.",
+        "intro": {
+          "title": "Deux façons de consulter vos documents",
+          "body": "1. Le RAG : vous importez vos documents dans vos ressources, et un agent y cherche les passages utiles à chaque question, en citant ses sources. Idéal pour une base de référence durable.\n\n2. La pièce jointe : si la capacité Pièces jointes est activée, vous ajoutez un fichier à une conversation avec le bouton +, et l'agent le lit pour cette conversation seulement. Idéal pour un document ponctuel.\n\nCe parcours vous guide pas à pas dans la première : le RAG."
+        },
+        "download": {
+          "title": "Le document d'exemple",
+          "body": "Le journal des découvertes d'une station de recherche imaginaire (un vaccin, une comète, un nouveau minéral...), en anglais. Tout y est inventé : l'agent ne peut répondre qu'en cherchant dans le document. Téléchargez-le : vous l'importerez dans un instant."
+        },
+        "goHome": {
+          "title": "Direction l'accueil",
+          "body": "Utilisez les liens vers l'espace parent en haut du panneau pour revenir à votre organisation. Son panneau d'accueil contient votre espace personnel et vos équipes."
+        },
+        "openPersonal": {
+          "title": "Votre espace personnel",
+          "body": "Cliquez sur Espace personnel : vos documents y restent privés."
+        },
+        "openPage": {
+          "title": "Vos ressources",
+          "body": "Cliquez sur Ressources : c'est là que vivent vos documents."
+        },
+        "newFolder": {
+          "title": "Un dossier pour l'exemple",
+          "body": "Les documents se rangent dans des dossiers. Cliquez sur Nouveau dossier."
+        },
+        "folderName": {
+          "title": "Nommer le dossier",
+          "body": "Donnez-lui un nom, puis cliquez sur Créer. S'il existe déjà, fermez cette fenêtre et ouvrez simplement le dossier.",
+          "suggest": {
+            "name": {
+              "label": "Nom du dossier",
+              "value": "Tutorial"
+            }
+          }
+        },
+        "openFolder": {
+          "title": "Ouvrir le dossier",
+          "body": "Faites défiler les dossiers ou utilisez la recherche pour trouver Tutorial, puis double-cliquez dessus pour continuer."
+        },
+        "upload": {
+          "title": "Importer un document",
+          "body": "Cliquez sur ce bouton pour importer un fichier dans le dossier."
+        },
+        "drop": {
+          "title": "Importer le fichier",
+          "body": "Glissez ici le fichier téléchargé (aurora-station-discoveries.md), ou cliquez pour le choisir, puis cliquez sur Importer. Le mode \"Importer et traiter\" le prépare pour les agents."
+        },
+        "processing": {
+          "title": "Traitement en cours",
+          "body": "Le document est découpé et indexé pour que les agents puissent y chercher. Cela prend de quelques secondes à quelques minutes : créons l'agent pendant ce temps."
+        },
+        "goAgents": {
+          "title": "Vos agents",
+          "body": "Cliquez sur {{agentsNicknamePlural}}."
+        },
+        "general": {
+          "title": "L'essentiel",
+          "body": "Remplissez ces champs, puis cliquez sur Suivant pour ouvrir la section suivante, ou choisissez son onglet en haut.",
+          "suggest": {
+            "name": {
+              "label": "Nom",
+              "value": "Discoveries expert"
+            },
+            "role": {
+              "label": "Rôle",
+              "value": "Assistant documentaire"
+            },
+            "description": {
+              "label": "Description",
+              "value": "Répond aux questions sur les découvertes de la station Aurora à partir de mes documents."
+            }
+          }
+        },
+        "instructions": {
+          "title": "Les instructions de l'agent",
+          "body": "Demandez-lui de s'appuyer sur les documents et de citer ses sources. Collez notre proposition, puis cliquez sur Suivant ou ouvrez l'onglet Capacités.",
+          "suggest": {
+            "instructions": {
+              "label": "Instructions",
+              "value": "Tu réponds à partir des documents de l'espace.\n- Appuie chaque réponse sur des passages précis et cite le document source.\n- Si l'information n'y figure pas, dis-le clairement au lieu d'inventer.\n- Réponds dans la langue de la question, de façon concise."
+            }
+          }
+        },
+        "commitments": {
+          "title": "Le cas d'usage, puis Créer",
+          "body": "Obligatoire avant de créer l'agent. Collez notre exemple dans l'onglet Engagement. Cliquez sur Suivant pour mettre Créer en surbrillance, ou directement sur Créer pour créer l'agent.",
+          "suggest": {
+            "usage": {
+              "label": "Cas d'usage",
+              "value": "Finalité : répondre à des questions à partir de documents de référence, en citant les sources.\nUtilisateurs : moi seul, dans mon espace personnel.\nDonnées exploitées : les documents de mon espace personnel.\nProductions : des réponses sourcées, vérifiées avant tout usage.\nImpact d'une erreur : faible ; chaque réponse cite le passage à vérifier."
+            }
+          }
+        },
+        "submit": {
+          "title": "Terminez la création",
+          "body": "Cliquez sur Créer. Si Documents de l'équipe est désactivé, cliquez sur Précédent puis ouvrez Capacités pour l'activer. Utilisez aussi Précédent pour corriger les champs signalés."
+        },
+        "openAgent": {
+          "title": "Ouvrir votre agent",
+          "body": "Faites défiler la liste si besoin, puis cliquez sur Discuter sur la carte que vous venez de créer."
+        },
+        "ask": {
+          "title": "Posez votre question",
+          "body": "Copiez et collez la question en anglais. Cliquez sur Suivant pour repérer Envoyer, ou appuyez sur Entrée pour l'envoyer directement.",
+          "suggest": {
+            "question": {
+              "label": "Question",
+              "value": "Who developed the Halden vaccine, when was it first tested, and on how many volunteers?"
+            }
+          }
+        },
+        "sendMessage": {
+          "title": "Envoyez votre message",
+          "body": "Cliquez sur le bouton mis en surbrillance. S'il est désactivé, cliquez sur Précédent pour terminer votre message."
+        },
+        "waitAnswer": {
+          "title": "En attente de la réponse",
+          "body": "Suivez la réponse et les éventuels appels d'outils dans le chat."
+        },
+        "capabilities": {
+          "title": "Documents de l'équipe",
+          "body": "Activez \"Documents de l'équipe\" pour que l'agent puisse chercher dans les documents de votre espace, dont celui que vous venez d'importer. Une fois l'option activée, cliquez sur Suivant ou ouvrez l'onglet Engagement.",
+          "requiredToCreate": "Activez Documents de l'équipe dans Capacités pour débloquer Créer."
+        },
+        "answer": {
+          "title": "La réponse",
+          "body": "L'agent a cherché dans votre document et répond à partir de ce qu'il y a trouvé : la réponse n'existe nulle part ailleurs. Les numéros dans le texte renvoient aux passages utilisés."
+        },
+        "sources": {
+          "title": "Les sources",
+          "body": "Chaque carte est un passage du document sur lequel la réponse s'appuie. Après le parcours, cliquez sur une carte pour lire le passage exact et vérifier la réponse."
+        },
+        "trace": {
+          "title": "La recherche de l'agent",
+          "body": "Ce résumé montre comment l'agent a travaillé. Après le parcours, déployez-le pour voir la recherche lancée dans vos documents et les extraits qu'elle a retrouvés."
+        }
+      }
     }
   },
   "runtime": {

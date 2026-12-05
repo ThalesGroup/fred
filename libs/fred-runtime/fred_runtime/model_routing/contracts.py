@@ -52,6 +52,7 @@ class ModelSelection(FrozenModel):
     capability: ModelCapability
     profile_id: str
     model: ModelConfiguration
+    replay_mistral_thinking: bool = False
     capability_id: str = Field(
         ...,
         min_length=1,

@@ -22,6 +22,8 @@ export interface PageEmptyStateAction {
   onClick: () => void;
   disabled?: boolean;
   disabledReason?: string;
+  /** `data-tour` anchor, for a guided tour to point at this button. */
+  tourAnchor?: string;
 }
 
 export interface PageEmptyStateProps {
@@ -70,6 +72,7 @@ export default function PageEmptyState({ icon, message, description, action }: P
           onClick={action.onClick}
           disabled={action.disabled}
           disabledReason={action.disabledReason}
+          data-tour={action.tourAnchor}
         >
           {action.label}
         </Button>

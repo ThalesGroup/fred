@@ -1,0 +1,3 @@
+Fiche fictive de confidentialité pour le contrôle qualité
+
+Nom de démonstration : Camille Exemple. Adresse de contact fictive : camille.exemple@example.invalid. Identifiant de dossier : QA-DOSSIER-042. Toutes les données appartiennent à un jeu de test.

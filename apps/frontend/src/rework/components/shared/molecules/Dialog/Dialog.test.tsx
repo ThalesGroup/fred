@@ -226,6 +226,18 @@ describe("Dialog focus and consumer-root portal", () => {
     expect(document.activeElement).toBe(portal().querySelector('[role="dialog"]'));
   });
 
+  it("renders no action bar when there is nothing to act on", () => {
+    render(
+      <Dialog open title="Wait" confirmLabel="" onConfirm={() => {}} onCancel={() => {}} hideConfirm hideCancel busy>
+        Working
+      </Dialog>,
+    );
+    const dialog = portal().querySelector('[role="dialog"]')!;
+    expect(dialog.querySelector("button")).toBeNull();
+    expect(dialog.textContent).toContain("Working");
+    expect(dialog.lastElementChild?.textContent).toContain("Working");
+  });
+
   it("hideConfirm leaves Cancel as the only action and Enter inert", () => {
     const onConfirm = vi.fn();
     render(

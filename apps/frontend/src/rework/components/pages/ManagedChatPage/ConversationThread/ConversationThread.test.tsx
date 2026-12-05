@@ -21,7 +21,11 @@ vi.mock("@shared/organisms/ChatMessagesArea/ChatMessagesArea", () => ({
   ChatMessagesArea: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
 }));
 vi.mock("@shared/organisms/UserTurn/UserTurn", () => ({ UserTurn: () => null }));
-vi.mock("@shared/organisms/AssistantTurn/AssistantTurn", () => ({ AssistantTurn: () => null }));
+vi.mock("@shared/organisms/AssistantTurn/AssistantTurn", () => ({
+  AssistantTurn: ({ traceMessages }: { traceMessages: Array<{ rank: number }> }) => (
+    <span data-trace-ranks={traceMessages.map((message) => message.rank).join(",")} />
+  ),
+}));
 vi.mock("@shared/molecules/HitlPrompt/HitlPrompt.tsx", () => ({
   HitlPrompt: (props: {
     readonly?: boolean;
@@ -43,6 +47,94 @@ vi.mock("@shared/molecules/HitlPrompt/HitlPrompt.tsx", () => ({
 }));
 
 import { ConversationThread } from "./ConversationThread";
+import { toThreadMessages } from "../toThreadMessages";
+
+it("renders a persisted content policy notice with document context as one accessible alert", () => {
+  const messages = toThreadMessages(
+    [
+      {
+        session_id: "session",
+        exchange_id: "exchange",
+        rank: 0,
+        timestamp: new Date().toISOString(),
+        role: "system",
+        channel: "error",
+        parts: [{ type: "text", text: "earlier technical error" }],
+        metadata: { support_error_ref: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" },
+      },
+      {
+        session_id: "session",
+        exchange_id: "exchange",
+        rank: 1,
+        timestamp: new Date().toISOString(),
+        role: "system",
+        channel: "error",
+        parts: [{ type: "text", text: "technical sandbox detail" }],
+        metadata: {
+          content_notice: { code: "content_policy_blocked", kind: "prompt_blocked", categories: ["self_harm"] },
+          content_context: {
+            evaluated_inputs: ["tool_results"],
+            related_document_uids: ["access-guide", "office-guide"],
+          },
+        },
+      },
+    ],
+    false,
+  );
+  const html = renderToStaticMarkup(
+    <ConversationThread
+      messages={messages}
+      pendingHitl={null}
+      isLoading={false}
+      isStreaming={false}
+      scrollContainerRef={createRef<HTMLDivElement>()}
+      onHitlAnswer={() => {}}
+      hitlFreeText=""
+      onHitlFreeTextChange={() => {}}
+    />,
+  );
+  expect(html.match(/role="alert"/g)).toHaveLength(1);
+  expect(html).toContain("rework.contentPolicy.prompt_blocked.title");
+  expect(html).toContain("rework.contentPolicy.context.possibleCause");
+  expect(html).not.toContain("<details");
+  expect(html).not.toContain("access-guide");
+  expect(html).toContain('data-trace-ranks="0"');
+  expect(html).not.toContain("technical sandbox detail");
+});
+
+it.each([
+  ["http_400", true],
+  ["internal_or_unknown", false],
+] as const)("renders the inline technical alert for a %s error only when expected", (category, inline) => {
+  const messages = toThreadMessages(
+    [
+      {
+        session_id: "session",
+        exchange_id: "exchange",
+        rank: 0,
+        timestamp: new Date().toISOString(),
+        role: "system",
+        channel: "error",
+        parts: [{ type: "text", text: "The turn failed." }],
+        metadata: { trace_failure_category: category, support_error_ref: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" },
+      },
+    ],
+    false,
+  );
+  const html = renderToStaticMarkup(
+    <ConversationThread
+      messages={messages}
+      pendingHitl={null}
+      isLoading={false}
+      isStreaming={false}
+      scrollContainerRef={createRef<HTMLDivElement>()}
+      onHitlAnswer={() => {}}
+      hitlFreeText=""
+      onHitlFreeTextChange={() => {}}
+    />,
+  );
+  expect(html.includes("rework.contentPolicy.technical.title")).toBe(inline);
+});
 
 describe("ConversationThread HITL input policy wiring", () => {
   it("forwards the runtime limit and controlled draft to the active HITL prompt", () => {

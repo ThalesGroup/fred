@@ -40,6 +40,7 @@ export interface UserAuthConfig {
 /** Final merged app config used by the UI before runtime bootstrap completes. */
 export interface AppConfig {
   platform_access_enabled: boolean;
+  onboarding_tour_enabled: boolean;
   frontend_basename: string;
   feature_flags: Record<string, boolean>;
   properties: Record<string, string>;
@@ -156,27 +157,22 @@ export const loadConfig = async () => {
 
   const base = (await res.json()) as RawAppConfig;
 
-  const [{ user_auth, gcu_version, root_bootstrap_required, ui_themes, platform_access_enabled }, themeProperties] =
-    await Promise.all([
-      loadPublicConfig(),
-      loadThemeProperties().catch(ignoreThemeFile({})),
-      loadThemeCatalog().catch((error: unknown) => {
-        setCustomUiThemes([]);
-        ignoreThemeFile(undefined)(error);
-      }),
-    ]);
+  const [publicConfig, themeProperties] = await Promise.all([
+    loadPublicConfig(),
+    loadThemeProperties().catch(ignoreThemeFile({})),
+    loadThemeCatalog().catch((error: unknown) => {
+      setCustomUiThemes([]);
+      ignoreThemeFile(undefined)(error);
+    }),
+  ]);
 
   config = {
     frontend_basename: base.frontend_basename ?? "/",
     feature_flags: base.feature_flags ?? {},
     properties: { ...base.properties, ...themeProperties },
-    user_auth,
-    platform_access_enabled,
-    gcu_version,
-    root_bootstrap_required,
-    ui_themes,
+    ...publicConfig,
   };
-  cachePlatformUiThemes(ui_themes);
+  cachePlatformUiThemes(config.ui_themes);
 
   if (config.user_auth?.enabled) {
     const { realm_url, client_id } = config.user_auth;
@@ -196,9 +192,17 @@ export const loadConfig = async () => {
 
 /** Manager is the sole public configuration authority for this experimental entry. */
 const loadPublicConfig = async (): Promise<
-  Pick<AppConfig, "user_auth" | "gcu_version" | "root_bootstrap_required" | "ui_themes" | "platform_access_enabled">
+  Pick<
+    AppConfig,
+    | "user_auth"
+    | "gcu_version"
+    | "root_bootstrap_required"
+    | "ui_themes"
+    | "platform_access_enabled"
+    | "onboarding_tour_enabled"
+  >
 > => {
-  const res = await fetch(FRONTEND_CONFIG_URL);
+  const res = await fetch(FRONTEND_CONFIG_URL, { cache: "no-store" });
   if (!res.ok) {
     throw new Error(`Cannot load ${FRONTEND_CONFIG_URL}: ${res.status} ${res.statusText}`);
   }
@@ -214,9 +218,10 @@ const loadPublicConfig = async (): Promise<
       roles_claim: payload.user_auth.roles_claim ?? null,
     },
     platform_access_enabled: false,
+    onboarding_tour_enabled: payload.onboarding_tour_enabled ?? false,
     gcu_version: payload.gcu_version ?? null,
     root_bootstrap_required: payload.root_bootstrap_required,
-    ui_themes: null,
+    ui_themes: payload.ui_themes ?? null,
   };
 };
 
@@ -240,6 +245,9 @@ export const getConfig = (): AppConfig => {
 
 /** Platform UI theme settings, or null before loadConfig() or when never saved. */
 export const getPlatformUiThemes = (): PlatformUiThemes | null => config?.ui_themes ?? null;
+
+/** Snapshot automatic onboarding once per page load so admin changes never interrupt an open tab. */
+export const isAutomaticOnboardingEnabled = (): boolean => config?.onboarding_tour_enabled ?? false;
 
 /**
  * Read one static frontend property by key.

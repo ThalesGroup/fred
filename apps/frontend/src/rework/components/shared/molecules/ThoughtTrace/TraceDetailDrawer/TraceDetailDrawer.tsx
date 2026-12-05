@@ -19,6 +19,7 @@ import type { ChatMessage } from "../../../../../../slices/runtime/runtimeOpenAp
 import { CodeBlock } from "../../CodeBlock/CodeBlock";
 import { SourcesPanel } from "../../SourcesPanel/SourcesPanel";
 import { InlineDrawer } from "../../InlineDrawer/InlineDrawer";
+import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
 import { HitlChoiceRecap } from "../../HitlAnswerSummary/HitlChoiceRecap";
 import { hitlAnswerSummaryForTool } from "@rework/utils/hitlAnswerSummary";
 import { MarkdownRenderer } from "../../MarkdownRenderer/MarkdownRenderer";
@@ -431,6 +432,7 @@ export function TraceDetailDrawer({ entry, messages, entries = [], onClose }: Tr
   return (
     <InlineDrawer
       open={entry !== null}
+      tourAnchor={TOUR_ANCHORS.chatTraceDetails}
       onClose={onClose}
       title={label}
       titleAccessory={

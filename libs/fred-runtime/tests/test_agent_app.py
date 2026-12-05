@@ -2712,6 +2712,8 @@ def test_execute_route_propagates_observability_context(monkeypatch, tmp_path) -
     assert seen["context"] == {
         "session_id": "session-1",
         "user_id": "alice",
+        # Stamped from the verified token (username fallback, no email).
+        "user_name": "alice",
         "team_id": SPACE_ID,
         "space_id": SPACE_ID,
         "agent_instance_id": INSTANCE_ID,
@@ -6164,6 +6166,8 @@ async def test_identity_is_stamped_from_jwt_and_body_tokens_neutralized(
             "agent_instance_id": "inst-1",
             "runtime_context": {
                 "user_id": "attacker",
+                "user_name": "Mallory",
+                "user_email": "mallory@example.com",
                 "team_id": "fredlab",
                 "space_id": SPACE_ID,
                 "access_token": "body-token",
@@ -6185,6 +6189,9 @@ async def test_identity_is_stamped_from_jwt_and_body_tokens_neutralized(
 
     assert request.runtime_context is not None
     assert request.runtime_context.user_id == "alice"  # from JWT, not body
+    # The agent names the person from the token only (username fallback).
+    assert request.runtime_context.user_name == "alice"
+    assert request.runtime_context.user_email is None
     assert request.runtime_context.access_token == "header-jwt"
     assert request.runtime_context.refresh_token is None
     assert request.effective_user_id() == "alice"

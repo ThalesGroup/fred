@@ -332,7 +332,7 @@ it("reads personal analytics without accessing the selected space", async () => 
   expect(mock.invoke).toHaveBeenCalledWith(
     expect.objectContaining({
       name: "queryAnalytics",
-      options: { subscribe: false, forceRefetch: true },
+      options: { forceRefetch: true },
       args: {
         analyticsRequest: {
           queries: expect.arrayContaining([
@@ -360,3 +360,9 @@ it.each(["ready", "degraded", "unknown", "updating"])(
     );
   },
 );
+
+// Scenario fixtures mock transport; the shared read helper has its own RTK invalidation cases.
+vi.mock("@rework/core/utils/readOnce", () => ({
+  readOnce: (start: (options: { forceRefetch: boolean }) => { unwrap: () => Promise<unknown> }) =>
+    start({ forceRefetch: true }).unwrap(),
+}));

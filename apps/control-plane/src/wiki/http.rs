@@ -140,7 +140,7 @@ async fn name_pages(s: &AppState, pages: &mut [WikiPageSummary]) {
 }
 
 #[utoipa::path(post,path="/spaces/{space_id}/wiki/format",operation_id="prepare_wiki_document",
-    params(("space_id"=Uuid,Path)),request_body=PrepareWikiDocumentRequest,
+    params(("person"=Option<String>,Query),("run"=Option<String>,Query),("agent"=Option<String>,Query),("space_id"=Uuid,Path),("session_id"=Option<Uuid>,Query,description="The bound conversation of a delegated call")),request_body=PrepareWikiDocumentRequest,
     responses((status=200,body=WikiFormat),(status=401,body=crate::error::ErrorBody),
         (status=403,body=crate::error::ErrorBody),(status=404,body=crate::error::ErrorBody),
         (status=422,body=crate::error::ErrorBody)))]
@@ -151,7 +151,14 @@ async fn prepare_wiki_document(
     ApiQuery(q): ApiQuery<Query>,
     ApiJson(body): ApiJson<PrepareWikiDocumentRequest>,
 ) -> Result<Json<WikiFormat>> {
-    let access = open(&s, &user, &q, space, Permission::Write, false).await?;
+    // A bound agent prepares a draft without publishing. Human editing keeps
+    // its existing write permission; delegated calls retain the session check.
+    let permission = if q.delegation.agent.is_some() {
+        Permission::Read
+    } else {
+        Permission::Write
+    };
+    let access = open(&s, &user, &q, space, permission, false).await?;
     access.tx.commit().await?;
     Ok(Json(format::prepare(body)?))
 }

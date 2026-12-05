@@ -445,6 +445,7 @@ def _changed_lines(before: str, after: str) -> str:
 class _WholePage:
     text: str
     revision_id: str
+    page_type: str
 
 
 class _EditRefused(Exception):
@@ -684,77 +685,6 @@ def apply_page_edits(content: str, edits: Sequence[WikiPageEdit]) -> str:
     if had_text and not content.strip():
         raise _EditRefused(_EMPTIED)
     return content
-
-
-# The control plane refuses an agent proposal without an explicit native type
-# (OKF requires one on every page), while a page created from the Wiki screen
-# starts with no header at all.
-NATIVE_PAGE_TYPES = (
-    "topic",
-    "procedure",
-    "decision",
-    "reference",
-    "source",
-    "hub",
-    "untyped",
-)
-_TYPE_LINE = re.compile(r"^type:[ \t]*(.*?)[ \t]*$")
-
-
-def _header_lines(content: str) -> tuple[list[str], int] | None:
-    """The YAML header's lines (with their line ends) and where it ends."""
-
-    if not content.startswith(("---\n", "---\r\n")):
-        return None
-    lines = content.splitlines(keepends=True)
-    offset = len(lines[0])
-    for index, line in enumerate(lines[1:], start=1):
-        offset += len(line)
-        if line.rstrip("\r\n") == "---":
-            # The header's lines, closing delimiter last.
-            return lines[1 : index + 1], offset
-    return None
-
-
-def _type_line(line: str) -> str | None:
-    match = _TYPE_LINE.match(line.rstrip("\r\n"))
-    return match.group(1).strip("'\"") if match else None
-
-
-def page_type_of(content: str) -> str:
-    """The header's non-empty top-level `type`, or "" when there is none."""
-
-    header = _header_lines(content)
-    if header is None:
-        return ""
-    for line in header[0][:-1]:
-        if value := _type_line(line):
-            return value
-    return ""
-
-
-def page_has_type(content: str) -> bool:
-    return bool(page_type_of(content))
-
-
-def with_page_type(content: str, page_type: str) -> str:
-    """`content` with `type: <page_type>` in its header, every other byte kept."""
-
-    if page_has_type(content):
-        return content
-    header = _header_lines(content)
-    if header is None:
-        return f"---\ntype: {page_type}\n---\n{content}"
-    first = content.splitlines(keepends=True)[0]
-    newline = first[3:]
-    lines, end = header
-    for index, line in enumerate(lines[:-1]):
-        if _type_line(line) is not None:
-            # An empty `type:` line: fill it rather than add a duplicate key.
-            ends = line[len(line.rstrip("\r\n")) :]
-            lines[index] = f"type: {page_type}{ends}"
-            return first + "".join(lines) + content[end:]
-    return first + f"type: {page_type}{newline}" + "".join(lines) + content[end:]
 
 
 # Field evidence (#3767): asked to change the rules, a small model said no
@@ -1383,6 +1313,7 @@ class TeamWikiCapability(AgentCapability[TeamWikiConfig, TeamWikiConfig, EmptyMo
             revision the model read; without, the first segment pins it."""
 
             segments: list[str] = []
+            page_type = ""
             offset: int | None = 0
             started = time.monotonic()
             try:
@@ -1399,6 +1330,7 @@ class TeamWikiCapability(AgentCapability[TeamWikiConfig, TeamWikiConfig, EmptyMo
                             f"'{path}' changed since you read it. Read it again "
                             "with wiki_read_page, then make your edits."
                         )
+                    page_type = page.page_type
                     segments.append(page.content_md)
                     offset = page.next_offset
             except Exception as exc:
@@ -1411,7 +1343,11 @@ class TeamWikiCapability(AgentCapability[TeamWikiConfig, TeamWikiConfig, EmptyMo
                 return _resolution_failure(
                     f"'{path}' cannot be edited: the wiki gave no revision for it."
                 )
-            return _WholePage(text="".join(segments), revision_id=base_revision_id)
+            return _WholePage(
+                text="".join(segments),
+                revision_id=base_revision_id,
+                page_type=page_type,
+            )
 
         # Named for its scope: a model asked to reorganise the wiki once read
         # `wiki_propose_edit` as covering that and "moved" two pages by
@@ -1419,7 +1355,7 @@ class TeamWikiCapability(AgentCapability[TeamWikiConfig, TeamWikiConfig, EmptyMo
         # "cannot move, rename or delete" below.
         @tool("wiki_edit_page", response_format="content_and_artifact")
         async def wiki_edit_page(
-            path: str, edits: list[WikiPageEdit], page_type: str = ""
+            path: str, edits: list[WikiPageEdit]
         ) -> tuple[str, ToolInvocationResult]:
             """Prepare changes to the TEXT of an existing wiki page, by its path.
 
@@ -1469,9 +1405,9 @@ class TeamWikiCapability(AgentCapability[TeamWikiConfig, TeamWikiConfig, EmptyMo
             domain terms, and description is one line (at most 300 characters).
             Preserve existing unknown header fields. Never author
             title, generated, verified, status or superseded_by in the header;
-            those are catalogue-derived. If the page has no type yet, set
-            `page_type` to the one that best describes it; it is added to the
-            header.
+            those are catalogue-derived. The existing page type is preserved;
+            if absent, `type: untyped` is added automatically. Do not reclassify
+            the page while editing its text.
 
             This prepares a proposal and changes nothing in the wiki. Then call
             wiki_submit_proposal directly, without a prior prose confirmation
@@ -1479,12 +1415,6 @@ class TeamWikiCapability(AgentCapability[TeamWikiConfig, TeamWikiConfig, EmptyMo
             """
 
             _require_port()
-            page_type = page_type.strip().lower()
-            if page_type and page_type not in NATIVE_PAGE_TYPES:
-                return _resolution_failure(
-                    f"Nothing was prepared: '{page_type}' is not a page type. "
-                    f"Use one of: {', '.join(NATIVE_PAGE_TYPES)}."
-                )
             found = await _resolve(path, action=f"edit '{path}'")
             if not isinstance(found, WikiPageRef):
                 return found
@@ -1523,26 +1453,15 @@ class TeamWikiCapability(AgentCapability[TeamWikiConfig, TeamWikiConfig, EmptyMo
                 return _resolution_failure(
                     "Nothing was prepared: these edits leave the page as it is."
                 )
-            typed = ""
-            if not page_has_type(content_md):
-                if kept := page_type_of(current):
-                    # A whole-page replacement that dropped the header keeps
-                    # the type the page already had.
-                    content_md = with_page_type(content_md, kept)
-                    typed = f". 'type: {kept}' was kept in the page header"
-                elif not page_type:
-                    return _resolution_failure(
-                        f"Nothing was prepared: '{path}' has no page type yet, "
-                        "and an agent edit must declare one. Call "
-                        "wiki_edit_page again with the same edits and "
-                        "page_type set to the type that best describes the "
-                        f"page: {', '.join(NATIVE_PAGE_TYPES[:-1])} or untyped."
-                    )
-                else:
-                    content_md = with_page_type(content_md, page_type)
-                    typed = f". 'type: {page_type}' was added to the page header"
             started = time.monotonic()
             try:
+                content_md = await _require_port().prepare_page(
+                    content_md=content_md, page_type=whole.page_type or "untyped"
+                )
+                if content_md == current:
+                    return _resolution_failure(
+                        "Nothing was prepared: these edits leave the page as it is."
+                    )
                 proposal = await _require_port().propose_edit(
                     slug=found.slug,
                     content_md=content_md,
@@ -1570,7 +1489,10 @@ class TeamWikiCapability(AgentCapability[TeamWikiConfig, TeamWikiConfig, EmptyMo
                 f"is kept as it is{_section_notes(current, edits)}"
                 f"{_landing_notes(content_md, edits)}"
             )
-            return _prepared(proposal.proposal_id, what + typed)
+            what += (
+                f". Page type: {whole.page_type or 'untyped'} (preserved or defaulted)"
+            )
+            return _prepared(proposal.proposal_id, what)
 
         @tool("wiki_create_page", response_format="content_and_artifact")
         async def wiki_create_page(
