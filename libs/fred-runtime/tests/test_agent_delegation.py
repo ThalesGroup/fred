@@ -588,7 +588,6 @@ def test_the_brief_names_documents_and_sends_the_callee_to_its_tools_first() -> 
     assert "Use your own tools first" in message
     assert "never before you have searched" in message
     assert "only after reading it" in message
-    assert "covers only the part you read" in message
 
 
 def test_sources_are_what_the_callee_read_or_retrieved() -> None:
@@ -618,3 +617,30 @@ def test_sources_are_what_the_callee_read_or_retrieved() -> None:
         ("img", "images-stats-1.png", None),
         ("pdf", "Report", 3),
     ]
+
+
+def test_a_document_read_in_part_reports_how_far_the_callee_read() -> None:
+    def read(call_id: str, uid: str, content: str) -> list[dict[str, Any]]:
+        return [
+            {
+                "kind": "tool_call",
+                "call_id": call_id,
+                "arguments": {"document_uid": uid},
+            },
+            {"kind": "tool_result", "call_id": call_id, "content": content},
+        ]
+
+    more = "text\n\n[More text remains — chars {0}–{1} of 9000 read. You have NOT seen it.]"
+    payloads = [
+        *read("a", "video", more.format(0, 5000)),
+        *read("b", "report", more.format(0, 1000)),
+        *read("c", "report", "rest\n\n[End of document (9000 chars total).]"),
+        *final("A summary."),
+    ]
+    result = agent_delegation.reduce_callee_payloads(
+        payloads, agent_instance_id=CALLEE, agent_name="Astra", session_id="child"
+    )
+    by_uid = {source.uid: source for source in result.sources}
+    assert (by_uid["video"].read_chars, by_uid["video"].total_chars) == (5000, 9000)
+    # Reading on to the end clears it.
+    assert (by_uid["report"].read_chars, by_uid["report"].total_chars) == (None, None)

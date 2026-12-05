@@ -51,6 +51,9 @@ class DelegationSource(BaseModel):
     uid: str
     # Unknown when the callee only read the document by its uid.
     title: str | None = None
+    # Set when the callee stopped before the end of a document it read.
+    read_chars: int | None = None
+    total_chars: int | None = None
     page: int | None = None
 
 

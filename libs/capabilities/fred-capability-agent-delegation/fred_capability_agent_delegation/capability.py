@@ -243,45 +243,68 @@ _NEEDS_INPUT_NOTE = (
 )
 
 
-async def _citations(
+async def _named(
     result: DelegationResult, tree: DocumentTreePort | None
-) -> tuple[VectorSearchHit, ...]:
-    """The callee's sources as the caller's own, so its answer cites them.
+) -> DelegationResult:
+    """Name the documents the callee only read by uid, from the space tree."""
+    if tree is None or all(source.title for source in result.sources):
+        return result
+    try:
+        listing = await tree.tree()
+    except Exception:
+        return result
+    names = {str(doc.document_uid): doc.name for doc in listing.documents}
+    sources = tuple(
+        source.model_copy(update={"title": source.title or names.get(source.uid)})
+        for source in result.sources
+    )
+    return result.model_copy(update={"sources": sources})
 
-    A document the callee only read by uid has no title: the space tree names
-    it. A source still unnamed is kept in the result but never cited.
-    """
-    names: dict[str, str] = {}
-    if tree is not None and any(source.title is None for source in result.sources):
-        try:
-            listing = await tree.tree()
-        except Exception:
-            listing = None
-        if listing is not None:
-            names = {str(doc.document_uid): doc.name for doc in listing.documents}
-    return tuple(
+
+def _partial_note(result: DelegationResult) -> str | None:
+    partial = [
+        f"{source.title or source.uid} ({source.read_chars} of "
+        f"{source.total_chars} characters)"
+        for source in result.sources
+        if source.read_chars is not None
+    ]
+    if not partial:
+        return None
+    return (
+        "The agent read only part of " + "; ".join(partial) + ". Tell the user "
+        "its answer covers only that part."
+    )
+
+
+def _tool_result(result: DelegationResult) -> tuple[str, ToolInvocationResult]:
+    # The callee's sources become the caller's own, so its answer cites them;
+    # a source still unnamed stays in the result but is never cited.
+    citations = tuple(
         VectorSearchHit(
             content="",
             uid=source.uid,
-            title=title,
+            title=source.title,
             page=source.page,
             score=1.0,
             rank=rank,
         )
         for rank, source in enumerate(result.sources, start=1)
-        if (title := source.title or names.get(source.uid))
+        if source.title
     )
-
-
-def _tool_result(
-    result: DelegationResult, citations: tuple[VectorSearchHit, ...] = ()
-) -> tuple[str, ToolInvocationResult]:
-    content = result.model_dump_json()
-    if result.status == "needs_input":
-        content = json.dumps(
-            {**result.model_dump(mode="json"), "note": _NEEDS_INPUT_NOTE},
-            ensure_ascii=False,
+    notes = [
+        note
+        for note in (
+            _NEEDS_INPUT_NOTE if result.status == "needs_input" else None,
+            _partial_note(result),
         )
+        if note
+    ]
+    payload = result.model_dump(mode="json")
+    content = (
+        json.dumps({**payload, "note": " ".join(notes)}, ensure_ascii=False)
+        if notes
+        else result.model_dump_json()
+    )
     failure = _FAILURES.get(result.status)
     return content, ToolInvocationResult(
         tool_ref=f"agent_delegation.{TOOL_NAME}",
@@ -452,7 +475,7 @@ class AgentDelegationCapability(
                 ),
                 call_id=tool_call_id,
             )
-            return _tool_result(result, await _citations(result, tree))
+            return _tool_result(await _named(result, tree))
 
         return [
             StructuredTool.from_function(
