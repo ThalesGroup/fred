@@ -111,7 +111,7 @@ describe("ManagedChatWelcome", () => {
     [12, "Une idée à creuser ce week-end ?"],
   ])("can offer the special greeting on December %i", (day, expected) => {
     vi.setSystemTime(new Date(2026, 11, day, 10));
-    vi.spyOn(Math, "random").mockReturnValue(0.65);
+    vi.spyOn(Math, "random").mockReturnValue(0.99);
 
     expect(showWelcome()).toBe(expected);
   });

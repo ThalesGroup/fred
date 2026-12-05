@@ -15,6 +15,7 @@
 import type { TFunction } from "i18next";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { v5 } from "uuid";
 import Icon from "@shared/atoms/Icon/Icon";
 import { resolveAgentIcon } from "@shared/utils/agentIcon";
 import { useFrontendProperties } from "../../../../hooks/useFrontendProperties";
@@ -23,6 +24,8 @@ import type { ManagedAgentInstanceSummary } from "../../../../slices/controlPlan
 import styles from "./ManagedChatPage.module.scss";
 
 const LAST_WELCOME_VARIANT = "chat.welcome.lastVariant";
+const WELCOME_TEXT_NAMESPACE = v5(LAST_WELCOME_VARIANT, v5.URL);
+const textEncoder = new TextEncoder();
 
 interface WelcomeVariant {
   prompt: string;
@@ -48,21 +51,21 @@ function welcomeText(
   { prompt, moment }: WelcomeVariant,
   { date, timeZone, firstName }: WelcomeContext,
 ): string {
-  const address = firstName ? t("chatbot.welcome.address", { username: firstName }) : "";
+  const address =
+    firstName && (!moment || prompt === "start") ? t("chatbot.welcome.address", { username: firstName }) : "";
   if (!moment) {
     // Existing theme translations can interpolate the name in any of the original lines.
     return t(prompt, { address, username: firstName || t("chatbot.welcomeFallback") });
   }
 
-  const localizedMoment = t(`chatbot.welcome.moments.${moment}`, {
-    date,
-    // Per-field options keep the formatter cache independent of the timestamp.
-    formatParams: { date: { timeZone } },
-  });
   return t("chatbot.welcome.question", {
     prompt: t(`chatbot.welcome.prompts.${prompt}`),
-    moment: localizedMoment,
-    address: prompt === "start" ? address : "",
+    moment: t(`chatbot.welcome.moments.${moment}`, {
+      date,
+      // Per-field options keep the formatter cache independent of the timestamp.
+      formatParams: { date: { timeZone } },
+    }),
+    address,
   });
 }
 
@@ -74,14 +77,9 @@ function momentForHour(hour: number): string {
   return "evening";
 }
 
-// Fingerprint visible copy across reloads without keeping the text in tab storage.
-function textFingerprint(text: string): string {
-  const normalized = text.replace(/\s+/g, " ").trim();
-  let hash = 0xcbf29ce484222325n;
-  for (let index = 0; index < normalized.length; index += 1) {
-    hash = BigInt.asUintN(64, (hash ^ BigInt(normalized.charCodeAt(index))) * 0x100000001b3n);
-  }
-  return hash.toString(36);
+// Remember the rendered line across reloads without storing its text.
+function welcomeTextId(text: string): string {
+  return v5(textEncoder.encode(text.replace(/\s+/g, " ").trim()), WELCOME_TEXT_NAMESPACE);
 }
 
 function pickWelcomeVariant(t: TFunction, context: WelcomeContext): WelcomeVariant {
@@ -91,22 +89,22 @@ function pickWelcomeVariant(t: TFunction, context: WelcomeContext): WelcomeVaria
     { prompt: "chatbot.startConversationVariantExplore" },
     { prompt: "chatbot.startConversationVariantAnalyze" },
     { prompt: "chatbot.startConversationVariantSearch" },
-    ...CONTEXTUAL_PROMPTS.map((prompt) => ({ prompt, moment: "weekday" })),
+    ...["weekday", momentForHour(date.getHours())].flatMap((moment) =>
+      CONTEXTUAL_PROMPTS.map((prompt) => ({ prompt, moment })),
+    ),
   ];
   const weeklyVariant = WEEKLY_VARIANTS[date.getDay()];
   if (weeklyVariant) candidates.push(weeklyVariant);
-  const moment = momentForHour(date.getHours());
-  candidates.push(...CONTEXTUAL_PROMPTS.map((prompt) => ({ prompt, moment })));
 
   let previousPrompt: string | undefined;
-  let previousFingerprint: string | undefined;
+  let previousTextId: string | undefined;
   try {
-    [previousPrompt, previousFingerprint] = sessionStorage.getItem(LAST_WELCOME_VARIANT)?.split("|") ?? [];
+    [previousPrompt, previousTextId] = sessionStorage.getItem(LAST_WELCOME_VARIANT)?.split("|") ?? [];
   } catch {
     // The browser can block tab storage.
   }
-  const distinct = previousFingerprint
-    ? candidates.filter((variant) => textFingerprint(welcomeText(t, variant, context)) !== previousFingerprint)
+  const distinct = previousTextId
+    ? candidates.filter((variant) => welcomeTextId(welcomeText(t, variant, context)) !== previousTextId)
     : candidates;
   const eligible = distinct.length ? distinct : candidates;
   const newPrompts = eligible.filter((variant) => variant.prompt !== previousPrompt);
@@ -131,7 +129,7 @@ export function ManagedChatWelcome({ agent }: { agent?: ManagedAgentInstanceSumm
 
   useEffect(() => {
     try {
-      sessionStorage.setItem(LAST_WELCOME_VARIANT, `${variant.prompt}|${textFingerprint(text)}`);
+      sessionStorage.setItem(LAST_WELCOME_VARIANT, `${variant.prompt}|${welcomeTextId(text)}`);
     } catch {
       // Remembering the variant is optional when storage is unavailable.
     }
