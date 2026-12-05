@@ -2761,6 +2761,8 @@ def test_execute_route_propagates_observability_context(monkeypatch, tmp_path) -
         "user_name": "alice",
         "team_id": SPACE_ID,
         "space_id": SPACE_ID,
+        # Always set by the runtime, so a client value never survives (#3799).
+        "conversation_space_id": None,
         "agent_instance_id": INSTANCE_ID,
         "template_agent_id": "rags.sample.echo",
         "trace_id": "trace-1",
