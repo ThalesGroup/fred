@@ -18,7 +18,7 @@ use super::{association_conflict, details, owned, validate_title};
 use crate::{
     agent_instances,
     api::AppState,
-    authorization::{self, Delegation, RuntimeCaller},
+    authorization::{Delegation, RuntimeCaller},
     domain::Permission,
     error::{AppError, AppResult},
     extract::{ApiJson, ApiPath, ApiQuery},
@@ -34,7 +34,8 @@ pub struct CreateChildSessionRequest {
     /// Caller exchange that made the call.
     #[schema(min_length = 1, max_length = 256)]
     pub parent_exchange_id: String,
-    /// Callee agent instance of the same space.
+    /// Callee agent instance of this space or of one of its ancestors (a project's
+    /// team); the child conversation stays in this space and records the callee's.
     pub agent_instance_id: Uuid,
     /// Set at creation: a child conversation never claims a generated title.
     #[schema(min_length = 1, max_length = 500)]
@@ -53,8 +54,10 @@ fn plain_identifier(value: &str) -> bool {
 
 /// A trusted runtime opens the callee conversation of one delegated call for the
 /// person of the caller run. The parent must be that person's live, top-level
-/// conversation in this space with the asserted caller agent; the callee passes the
-/// same checks as a conversation the person opens. Identical retries return 200.
+/// conversation in this space with the asserted caller agent. The callee belongs to
+/// this space or an ancestor the person reads, never a child or sibling space, and
+/// passes the same checks as a conversation the person opens in its own space.
+/// Identical retries return 200.
 #[utoipa::path(post, path = "/spaces/{space_id}/sessions/{session_id}/children",
     params(("space_id" = Uuid, Path), ("session_id" = Uuid, Path, description = "Caller conversation"),
         ("person" = String, Query), ("run" = String, Query),
@@ -148,32 +151,21 @@ async fn create_child_session(
         Some(true) => StatusCode::OK,
         Some(false) => return Err(association_conflict()),
         None => {
-            // Agent deletion is a concurrent content mutation: keep the checked source until commit.
-            let instance = sqlx::query_scalar::<_, Uuid>(
-                "select agent_instance_id from agent_instance
-                 where space_id = $1 and agent_instance_id = $2 for share",
+            // The callee works in its own space: this one or an ancestor (#3799).
+            let (agent_space, instance) = agent_instances::callable_instance(
+                &mut tx,
+                &person,
+                &space,
+                body.agent_instance_id,
             )
-            .bind(space_id)
-            .bind(body.agent_instance_id)
-            .fetch_optional(&mut *tx)
             .await?;
-            if instance.is_none() {
-                return Err(AppError::NotFound);
-            }
-            let instance =
-                agent_instances::get_for_space(&mut *tx, space_id, body.agent_instance_id)
-                    .await?
-                    .ok_or(AppError::NotFound)?;
-            if !authorization::can_use_agent(&mut *tx, instance.template_id, &space).await? {
-                return Err(AppError::NotFound);
-            }
-            agent_instances::require_executable(&s, &space, &instance)?;
+            agent_instances::require_executable(&s, &agent_space, &instance)?;
             sqlx::query(
                 "insert into session_metadata
                  (session_id, user_id, space_id, agent_instance_id, template_id, runtime_id,
                   agent_display_name, title, agent_configuration_revision,
-                  parent_session_id, parent_exchange_id)
-                 values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
+                  parent_session_id, parent_exchange_id, agent_space_id)
+                 values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
             )
             .bind(body.session_id)
             .bind(&person)
@@ -186,6 +178,7 @@ async fn create_child_session(
             .bind(instance.configuration_revision)
             .bind(parent_id)
             .bind(&body.parent_exchange_id)
+            .bind(agent_space.id)
             .execute(&mut *tx)
             .await?;
             StatusCode::CREATED

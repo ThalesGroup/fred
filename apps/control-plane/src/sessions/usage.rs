@@ -87,7 +87,7 @@ pub(super) fn routes() -> utoipa_axum::router::OpenApiRouter<AppState> {
 /// This records an admitted turn without renewing its admission or requiring a live agent.
 #[utoipa::path(post, path = "/spaces/{space_id}/sessions/{session_id}/exchanges/{exchange_id}/usage",
     params(("Idempotency-Key" = Uuid, Header, description = "Caller-chosen consumption report UUID; required and unique per run"),
-        ("space_id" = Uuid, Path), ("session_id" = Uuid, Path),
+        ("space_id" = Uuid, Path, description = "Space of the session's agent (#3799)"), ("session_id" = Uuid, Path),
         ("exchange_id" = String, Path, min_length = 1, max_length = 256,
             description = "Turn identifier, without surrounding whitespace or control characters")),
     request_body = UsageReport,
@@ -111,12 +111,14 @@ async fn record_usage(
     if !state.auth.accepts_runtime_delegation(&caller) {
         return Err(AppError::Forbidden);
     }
+    // Consumption belongs to the agent's space, which is the conversation's own except
+    // for a delegated call to an agent of an ancestor space (#3799).
     // One statement sees either live metadata or the completed receipt: cleanup
     // captures attribution and deletes metadata in one transaction. No check/write
     // gap or FK to a purged object can discard a report admitted before retirement.
     let provenance = sqlx::query_as::<_, UsageProvenance>(
-        "select session_id, space_id, user_id, agent_instance_id from session_metadata
-         where session_id=$1 and space_id=$2
+        "select session_id, agent_space_id as space_id, user_id, agent_instance_id from session_metadata
+         where session_id=$1 and agent_space_id=$2
          union all
          select target_id, target_parent_id, session_user_id, session_agent_instance_id
          from deletion where target_kind='session' and target_id=$1 and target_parent_id=$2

@@ -72,6 +72,7 @@ pub(crate) struct SessionRecord {
     agent_deleted: bool,
     agent_disabled: bool,
     parent_session_id: Option<Uuid>,
+    agent_space_id: Uuid,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -98,15 +99,18 @@ pub struct SessionDetails {
     /// Caller conversation of a delegated call; null for a conversation the person started.
     #[schema(required = true)]
     pub parent_session_id: Option<Uuid>,
+    /// Space of the agent: this conversation's space, or an ancestor's for a delegated
+    /// call to an agent of the parent team (#3799).
+    pub agent_space_id: Uuid,
 }
 
 const SELECT: &str = "select s.session_id, s.user_id, s.space_id, s.agent_instance_id,
     s.agent_configuration_revision, a.configuration_revision as current_agent_configuration_revision,
     s.template_id, s.runtime_id, coalesce(a.display_name, s.agent_display_name) as agent_display_name,
     s.title, s.created_at, s.updated_at, a.agent_instance_id is null as agent_deleted,
-    coalesce(not a.enabled, false) as agent_disabled, s.parent_session_id
+    coalesce(not a.enabled, false) as agent_disabled, s.parent_session_id, s.agent_space_id
     from session_metadata s left join agent_instance a
-    on a.agent_instance_id = s.agent_instance_id and a.space_id = s.space_id
+    on a.agent_instance_id = s.agent_instance_id and a.space_id = s.agent_space_id
     where s.space_id = $1 and s.user_id = $2 and ($3::uuid is null or s.session_id = $3)
       and s.deletion_id is null and ($4 or s.parent_session_id is null)
     order by s.updated_at desc, s.session_id";
@@ -173,15 +177,34 @@ pub(crate) async fn lock_owner(
 
 /// Called inside the existing resolver request, before runtime can pin or load
 /// its local checkpoint association. No per-LLM-call or cross-store lookup.
-pub(crate) async fn require_association<'e>(
-    ex: impl sqlx::PgExecutor<'e>,
+/// Returns the conversation's space: the agent's own, or for a delegated call to an
+/// ancestor space's agent (#3799), the caller's space, which the person must still read.
+pub(crate) async fn require_association(
+    conn: &mut sqlx::PgConnection,
     subject: &str,
     session_id: &str,
     instance: &AgentInstance,
-) -> AppResult<()> {
+) -> AppResult<Uuid> {
     let session_id = Uuid::parse_str(session_id)
         .map_err(|_| AppError::Unprocessable("Invalid session identifier.".into()))?;
-    let record = owned(ex, instance.space_id, subject, session_id).await?;
+    let (space_id, delegated): (Uuid, bool) = sqlx::query_as(
+        "select space_id, parent_session_id is not null from session_metadata
+         where session_id = $1 and user_id = $2 and agent_space_id = $3 and deletion_id is null",
+    )
+    .bind(session_id)
+    .bind(subject)
+    .bind(instance.space_id)
+    .fetch_optional(&mut *conn)
+    .await?
+    .ok_or(AppError::NotFound)?;
+    if space_id != instance.space_id {
+        let space =
+            authorization::authorize(&mut *conn, subject, space_id, Permission::Read).await?;
+        if !delegated || !space.path.contains(&instance.space_id) {
+            return Err(association_conflict());
+        }
+    }
+    let record = owned(&mut *conn, space_id, subject, session_id).await?;
     if record.agent_instance_id != instance.agent_instance_id
         || record.template_id != instance.template_id
         || record.runtime_id != instance.source_runtime_id
@@ -191,7 +214,8 @@ pub(crate) async fn require_association<'e>(
     agent_instances::require_revision(
         record.agent_configuration_revision,
         instance.configuration_revision,
-    )
+    )?;
+    Ok(space_id)
 }
 
 fn association_conflict() -> AppError {
@@ -228,6 +252,7 @@ fn details(state: &AppState, record: SessionRecord, base: &str) -> SessionDetail
         agent_disabled: record.agent_disabled,
         messages_url,
         parent_session_id: record.parent_session_id,
+        agent_space_id: record.agent_space_id,
     }
 }
 

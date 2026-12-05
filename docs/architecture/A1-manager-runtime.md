@@ -245,6 +245,17 @@ relays it to Knowledge Flow, which checks actual publication, lifecycle, generat
 and attachment provenance without refreshing admission rights; see
 [document access within a turn](A6-security.md#document-search-within-a-turn).
 
+## Agent delegation
+
+A delegated call (#3799) opens one child of the caller's conversation, in the
+caller's space. The callee is an enabled agent of that space or of a readable
+ancestor (a project's team), never of a child or sibling space: Control Plane
+resolves it from `Space.path`, like the search scope. The child records the
+callee's space as `agent_space_id`. The callee is admitted there, with that space's
+corpus, models and policy; its conversation, files and history stay in the caller's
+space, which the binding names as `conversation_space_id` when it differs. Each
+admission checks Read on both spaces. A child never delegates again.
+
 ## Memberships
 
 `GET /me/spaces` lists active spaces where the caller holds a direct role, with

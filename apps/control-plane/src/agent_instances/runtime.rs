@@ -101,6 +101,11 @@ pub struct RuntimeBinding {
     pub run_id: Option<String>,
     #[schema(required = true)]
     pub conversation_id: Option<String>,
+    /// Present only when the conversation lives in another space than `space`: a
+    /// delegated call to an agent of an ancestor space (#3799) keeps its conversation,
+    /// files and history in the caller's space while the agent works in `space`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub conversation_space_id: Option<Uuid>,
     pub space: RuntimeSpace,
     pub agent: RuntimeAgent,
     pub models: RuntimeModels,
@@ -170,6 +175,7 @@ pub(super) fn routes() -> utoipa_axum::router::OpenApiRouter<AppState> {
     utoipa_axum::router::OpenApiRouter::with_openapi(<RuntimeApi as utoipa::OpenApi>::openapi())
         .routes(utoipa_axum::routes!(resolve_runtime, admit_runtime))
         .routes(utoipa_axum::routes!(agent_profiles))
+        .routes(utoipa_axum::routes!(list_callable_agents))
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -179,18 +185,98 @@ pub struct AgentProfilesRequest {
     pub agent_instance_ids: Vec<Uuid>,
 }
 
-#[derive(Serialize, sqlx::FromRow, ToSchema)]
+#[derive(Serialize, ToSchema)]
 pub struct AgentProfile {
     pub agent_instance_id: Uuid,
     pub display_name: String,
     #[schema(required = true)]
     pub description: Option<String>,
     pub runtime_id: String,
+    /// The agent's own space: the calling space or one of its ancestors.
+    pub space_id: Uuid,
+    pub space_name: String,
+    pub space_kind: SpaceKind,
+    /// Catalog names of the connectors the agent reaches: asking it gives indirect use of them.
+    pub connector_names: Vec<String>,
 }
 
-/// Current names and descriptions of the requested agents of a space, for a runtime
-/// acting for a person: only enabled, ready agents that person can use are returned.
-/// Agent delegation (#3799) describes its callable agents with them at turn start.
+#[derive(sqlx::FromRow)]
+struct AgentProfileRow {
+    agent_instance_id: Uuid,
+    display_name: String,
+    description: Option<String>,
+    runtime_id: String,
+    space_id: Uuid,
+    space_name: String,
+    space_kind: SpaceKind,
+    selected: Option<sqlx::types::Json<Vec<String>>>,
+}
+
+/// Bound of one callable listing; a space and its ancestors hold far fewer agents.
+const CALLABLE_LIMIT: i64 = 200;
+
+/// Enabled, ready agents an agent of `space` may call (#3799): those of its own
+/// space and of the ancestor spaces the person reads, never of a child or sibling
+/// space. The calling space comes first, then its ancestors from the nearest.
+/// Ancestors come from `Space.path`, so an organization level needs no change here.
+pub(crate) async fn callable_profiles(
+    conn: &mut sqlx::PgConnection,
+    subject: &str,
+    space: &crate::domain::Space,
+    ids: Option<&[Uuid]>,
+) -> AppResult<Vec<AgentProfile>> {
+    let readable = authorization::readable_path(&mut *conn, subject, &space.path, None).await?;
+    let rows: Vec<AgentProfileRow> = sqlx::query_as(
+        "select a.agent_instance_id, a.display_name, a.description,
+            a.source_runtime_id as runtime_id, s.id as space_id, s.name as space_name,
+            s.kind as space_kind, a.tuning -> 'selected_capability_ids' as selected
+         from agent_instance a join space s on s.id = a.space_id
+         join agent_template_policy policy
+            on policy.template_id = a.template_id and policy.organization_id = $2
+         where a.space_id = any($1) and s.deletion_id is null
+            and ($3::uuid[] is null or a.agent_instance_id = any($3))
+            and a.enabled and a.preparation_state = 'ready'
+         order by array_position($1, s.id) desc, a.display_name, a.agent_instance_id
+         limit $4",
+    )
+    .bind(&readable)
+    .bind(space.organization)
+    .bind(ids)
+    .bind(CALLABLE_LIMIT)
+    .fetch_all(&mut *conn)
+    .await?;
+    let offers = agents::catalog::capabilities(
+        &mut *conn,
+        crate::mcp_connections::SOURCE_ID,
+        space.organization,
+    )
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|row| {
+            let selected = row.selected.map(|ids| ids.0).unwrap_or_default();
+            AgentProfile {
+                connector_names: offers
+                    .iter()
+                    .filter(|offer| selected.contains(&offer.capability_id))
+                    .filter_map(|offer| offer.descriptor.get("name")?.as_str().map(str::to_owned))
+                    .collect(),
+                agent_instance_id: row.agent_instance_id,
+                display_name: row.display_name,
+                description: row.description,
+                runtime_id: row.runtime_id,
+                space_id: row.space_id,
+                space_name: row.space_name,
+                space_kind: row.space_kind,
+            }
+        })
+        .collect())
+}
+
+/// Current names and descriptions of the requested agents callable from a space,
+/// for a runtime acting for a person: only enabled, ready agents that person can use,
+/// of this space or a readable ancestor. Agent delegation (#3799) describes its
+/// callable agents with them at turn start.
 #[utoipa::path(post, path = "/spaces/{space_id}/agent-instances/profiles",
     params(("space_id" = Uuid, Path), ("person" = String, Query), ("run" = String, Query),
         ("agent" = String, Query)),
@@ -213,20 +299,32 @@ async fn agent_profiles(
     }
     let space = authorization::authorize(&state.pool, &subject, space_id, Permission::Read).await?;
     super::require_instance_space(space.kind)?;
-    let profiles: Vec<AgentProfile> = sqlx::query_as(
-        "select a.agent_instance_id, a.display_name, a.description,
-            a.source_runtime_id as runtime_id
-         from agent_instance a join agent_template_policy policy
-            on policy.template_id = a.template_id and policy.organization_id = $2
-         where a.space_id = $1 and a.agent_instance_id = any($3)
-            and a.enabled and a.preparation_state = 'ready'
-         order by a.display_name, a.agent_instance_id",
-    )
-    .bind(space.id)
-    .bind(space.organization)
-    .bind(&body.agent_instance_ids)
-    .fetch_all(&state.pool)
-    .await?;
+    let mut conn = state.pool.acquire().await?;
+    let profiles =
+        callable_profiles(&mut conn, &subject, &space, Some(&body.agent_instance_ids)).await?;
+    Ok(([(header::CACHE_CONTROL, "no-store")], Json(profiles)))
+}
+
+/// The agents an agent of this space may be configured to call, and that a person
+/// may mention in its conversations: this space's and its readable ancestors'
+/// enabled, ready agents, this space first. At most 200.
+#[utoipa::path(get, path = "/spaces/{space_id}/agent-instances/callable",
+    params(("space_id" = Uuid, Path)),
+    responses((status = 200, body = [AgentProfile]),
+        (status = 400, body = crate::error::ErrorBody), (status = 401, body = crate::error::ErrorBody),
+        (status = 403, body = crate::error::ErrorBody), (status = 404, body = crate::error::ErrorBody),
+        (status = 409, body = crate::error::ErrorBody), (status = 422, body = crate::error::ErrorBody),
+        (status = 500, body = crate::error::ErrorBody), (status = 503, body = crate::error::ErrorBody))) ]
+async fn list_callable_agents(
+    State(state): State<AppState>,
+    crate::onboarding::AdmittedUser(user): crate::onboarding::AdmittedUser,
+    ApiPath(space_id): ApiPath<Uuid>,
+) -> AppResult<impl IntoResponse> {
+    let space =
+        authorization::authorize(&state.pool, &user.uid, space_id, Permission::Read).await?;
+    super::require_instance_space(space.kind)?;
+    let mut conn = state.pool.acquire().await?;
+    let profiles = callable_profiles(&mut conn, &user.uid, &space, None).await?;
     Ok(([(header::CACHE_CONTROL, "no-store")], Json(profiles)))
 }
 
@@ -412,8 +510,11 @@ async fn resolve_runtime_binding(
     let mut record = super::get_for_space(&mut *tx, space_id, instance_id)
         .await?
         .ok_or(AppError::NotFound)?;
+    let mut conversation_space_id = None;
     let attachments = if let Some(conversation) = &query.conversation {
-        crate::sessions::require_association(&mut *tx, subject, conversation, &record).await?;
+        let conversation_space =
+            crate::sessions::require_association(&mut tx, subject, conversation, &record).await?;
+        conversation_space_id = (conversation_space != space_id).then_some(conversation_space);
         sqlx::query_as::<_, RuntimeAttachment>(
             "select d.id as document_id, d.name, d.mime from document_current d
              join generation g on g.id = d.published_generation
@@ -422,7 +523,7 @@ async fn resolve_runtime_binding(
              order by d.created_at, d.id",
         )
         .bind(Uuid::parse_str(conversation).map_err(|_| invalid_grant())?)
-        .bind(space_id)
+        .bind(conversation_space)
         .fetch_all(&mut *tx)
         .await?
     } else {
@@ -537,7 +638,7 @@ async fn resolve_runtime_binding(
             match crate::sessions::title::claim(
                 &state.pool,
                 subject,
-                space.id,
+                conversation_space_id.unwrap_or(space.id),
                 session,
                 instance_id,
                 title_inference.is_some(),
@@ -580,6 +681,7 @@ async fn resolve_runtime_binding(
         subject_id: subject.to_owned(),
         run_id: query.run.clone(),
         conversation_id: query.conversation.clone(),
+        conversation_space_id,
         space: RuntimeSpace {
             id: space.id,
             kind: space.kind,
