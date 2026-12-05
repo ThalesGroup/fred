@@ -11,7 +11,9 @@ from typing import Any, cast
 import httpx
 import pytest
 from conftest import MockIdentityProvider
+from fred_core.history.history_schema import ToolFailure, ToolFailureCode
 from fred_core.security.delegation import DelegationConfig
+from fred_core.store import VectorSearchHit
 from fred_runtime.app import agent_app, agent_delegation
 from fred_runtime.app.agent_delegation import (
     ANSWER_CHAR_LIMIT,
@@ -29,6 +31,7 @@ from fred_runtime.common.outbound_credentials import (
 )
 from fred_runtime.react.middleware.frame import build_react_platform_middleware_frame
 from fred_runtime.react.middleware.hitl import DeepChildHitlMiddleware
+from fred_runtime.react.react_stream_adapter import merge_sources
 from fred_runtime.runtime_context import (
     RuntimeConfig,
     RuntimeContext,
@@ -40,7 +43,9 @@ from fred_runtime.runtime_support.run_scope import (
     enter_nested_run,
     in_nested_run,
 )
+from fred_runtime.runtime_support.tool_approval import GatedToolCall
 from fred_runtime.runtime_support.tool_capture import active_tool_capture
+from fred_runtime.runtime_support.tool_execution import result_failure
 from fred_sdk.authoring import ReActAgent
 from fred_sdk.contracts.agent_delegation import DelegationBrief
 from fred_sdk.contracts.context import (
@@ -116,6 +121,8 @@ class Pod:
                     if item["agent_instance_id"] in wanted
                 ],
             )
+        if self.cp_text is not None:
+            return httpx.Response(self.cp_status, text=self.cp_text)
         if self.cp_status == 409:
             return httpx.Response(409, json={"code": "agent_capability_pending"})
         return httpx.Response(
@@ -129,6 +136,8 @@ class Pod:
 
     # The callee's own space, as Control Plane records it on the child.
     callee_space = SPACE_ID
+    # A child-conversation body that is not JSON.
+    cp_text: str | None = None
 
     profiles: list[dict[str, Any]] = [
         {
@@ -347,6 +356,30 @@ async def test_a_refused_child_conversation_is_a_failed_result(
         agent_instance_id=CALLEE, brief=BRIEF, call_id="call-1"
     )
     assert (result.status, result.reason) == ("failed", "agent_capability_pending")
+
+
+@pytest.mark.parametrize("cp_status", [201, 409])
+async def test_a_child_conversation_answer_that_is_not_json_is_a_failed_result(
+    monkeypatch: pytest.MonkeyPatch, cp_status: int
+) -> None:
+    pod = Pod(monkeypatch, cp_status=cp_status)
+    pod.cp_text = "<html>"
+
+    async def runner(_request: CalleeRequest) -> list[dict[str, Any]]:
+        raise AssertionError("no callee may run without its conversation")
+
+    result = await pod.port(runner).delegate(
+        agent_instance_id=CALLEE, brief=BRIEF, call_id="call-1"
+    )
+    assert (result.status, result.reason) == ("failed", "callee_unavailable")
+
+
+def test_the_child_title_is_the_objective_on_one_line_cut_at_a_word() -> None:
+    assert agent_delegation.child_title("  Check\n\nclause\t4.  ") == "Check clause 4."
+    long = "word " * 40
+    title = agent_delegation.child_title(long)
+    assert len(title) <= 120 and title.endswith("word")
+    assert agent_delegation.child_title("x" * 200) == "x" * 120
 
 
 async def test_parallel_calls_all_name_the_caller(
@@ -704,3 +737,49 @@ def test_sources_are_what_the_callee_read_or_retrieved() -> None:
         ("img", "images-stats-1.png", None),
         ("pdf", "Report", 3),
     ]
+
+
+async def test_a_callee_calling_a_gated_tool_reads_why_it_did_not_run() -> None:
+    def gate() -> DeepChildHitlMiddleware:
+        return DeepChildHitlMiddleware(
+            binding=_binding(),
+            approval_policy=ToolApprovalPolicy(),
+            available_tool_names=(),
+        )
+
+    async def nested() -> DeepChildHitlMiddleware:
+        enter_nested_run()
+        return gate()
+
+    call = GatedToolCall(
+        tool_call_id="t1", tool_name="wiki_submit_proposal", tool_args={}, question=None
+    )
+    (message,) = (await asyncio.create_task(nested()))._resolve_approval([call])[
+        "messages"
+    ]
+    assert "needs a person's approval" in message.content
+    assert "say what you prepared" in message.content
+    # Typed, so the callee's event and history carry this text, not a generic one.
+    assert result_failure(message) == ToolFailure(code=ToolFailureCode.not_approved)
+    assert message.artifact.blocks[0].text == message.content
+    # A native Deep child still hands the call back to its parent agent.
+    (native,) = gate()._resolve_approval([call])["messages"]
+    assert "Ask the parent agent" in native.content
+
+
+def test_a_delegated_citation_names_a_document_once() -> None:
+    def hit(uid: str, title: str, content: str = "", rank: int = 1) -> VectorSearchHit:
+        return VectorSearchHit(
+            content=content, uid=uid, title=title, score=1.0, rank=rank
+        )
+
+    passage = hit("orion", "[QA] Fiche client Orion", "Client since 2019.")
+    merged = merge_sources((passage,), (hit("orion", "[QA] Fiche client Orion.md"),))
+    assert merged == (passage,)
+    # Two calls naming the same document: the first name stays.
+    first = hit("doc", "Report")
+    assert merge_sources((first,), (hit("doc", "Report.pdf", rank=2),)) == (first,)
+    # A passage replaces a bare citation of its document.
+    assert merge_sources((first,), (hit("doc", "Report", "p. 3"),)) == (
+        hit("doc", "Report", "p. 3"),
+    )

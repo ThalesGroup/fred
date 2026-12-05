@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from typing import Any, cast
@@ -150,6 +151,27 @@ def callee_message(
         "say what is missing."
     )
     return "\n\n".join(parts)
+
+
+def child_title(objective: str) -> str:
+    """The child conversation's title: the objective on one line, cut at a word."""
+    title = " ".join(objective.split())
+    if len(title) <= _TITLE_LIMIT:
+        return title
+    head = title[: _TITLE_LIMIT + 1]
+    return head.rsplit(" ", 1)[0] if " " in head else title[:_TITLE_LIMIT]
+
+
+def _json(response: httpx.Response) -> object:
+    """A Control Plane body, or None when it is not JSON."""
+    try:
+        return response.json()
+    except ValueError:
+        return None
+
+
+def _elapsed_ms(started: float) -> int:
+    return round((time.perf_counter() - started) * 1000)
 
 
 def child_session_id(parent_session_id: str, exchange_id: str, call_id: str) -> str:
@@ -372,13 +394,14 @@ class TurnDelegation(AgentDelegationPort):
             return []
         runtime_id = get_runtime_context().config.service_name
         # A callee of another runtime cannot run in-process: it is not offered.
+        items = _json(response)
         return [
             CallableAgentProfile(
                 agent_instance_id=str(item["agent_instance_id"]),
                 name=str(item["display_name"]),
                 description=item.get("description"),
             )
-            for item in response.json()
+            for item in (items if isinstance(items, list) else ())
             if isinstance(item, dict) and item.get("runtime_id") == runtime_id
         ]
 
@@ -398,6 +421,31 @@ class TurnDelegation(AgentDelegationPort):
                 self._caller_name_read = True
             return self._caller_name_value
 
+    def _log(
+        self,
+        result: DelegationResult,
+        *,
+        admission_ms: int | None = None,
+        run_ms: int | None = None,
+    ) -> None:
+        # Identifiers and timings only: never the brief or the answer.
+        context = self._binding.runtime_context
+        logger.info(
+            "event=agent_delegation outcome=%s reason=%s caller_agent_id=%s "
+            "callee_agent_id=%s parent_session_id=%s parent_exchange_id=%s "
+            "child_session_id=%s admission_ms=%s run_ms=%s truncated=%s",
+            result.status,
+            result.reason,
+            context.agent_instance_id,
+            result.agent_instance_id,
+            context.session_id,
+            context.exchange_id,
+            result.child_session_id,
+            admission_ms,
+            run_ms,
+            result.truncated,
+        )
+
     async def delegate(
         self,
         *,
@@ -405,11 +453,14 @@ class TurnDelegation(AgentDelegationPort):
         brief: DelegationBrief,
         call_id: str,
     ) -> DelegationResult:
-        def refused(status: DelegationStatus, reason: str) -> DelegationResult:
-            logger.info("event=agent_delegation outcome=%s reason=%s", status, reason)
-            return DelegationResult(
+        def refused(
+            status: DelegationStatus, reason: str, admission_ms: int | None = None
+        ) -> DelegationResult:
+            result = DelegationResult(
                 status=status, agent_instance_id=agent_instance_id, reason=reason
             )
+            self._log(result, admission_ms=admission_ms)
+            return result
 
         caller = self._caller()
         if caller is None:
@@ -423,6 +474,7 @@ class TurnDelegation(AgentDelegationPort):
                 return refused("busy", "pod_saturated")
             try:
                 session = child_session_id(parent_session, exchange_id, call_id)
+                started = time.perf_counter()
                 try:
                     response = await self._post(
                         f"/spaces/{UUID(space_id)}/sessions/{UUID(parent_session)}/children",
@@ -430,23 +482,26 @@ class TurnDelegation(AgentDelegationPort):
                             "session_id": session,
                             "parent_exchange_id": exchange_id,
                             "agent_instance_id": agent_instance_id,
-                            "title": brief.objective.strip()[:_TITLE_LIMIT],
+                            "title": child_title(brief.objective),
                         },
                         credentials,
                     )
                 except (httpx.HTTPError, ValueError, RunStopError):
-                    return refused("failed", "callee_unavailable")
+                    return refused("failed", "callee_unavailable", _elapsed_ms(started))
+                admission_ms = _elapsed_ms(started)
+                body = _json(response)
                 if response.status_code not in (200, 201):
-                    code = None
-                    if response.status_code == 409:
-                        problem = response.json()
-                        code = (
-                            problem.get("code") if isinstance(problem, dict) else None
-                        )
-                    return refused("failed", str(code or "callee_unavailable"))
-                child = response.json()
-                child = child if isinstance(child, dict) else {}
-                agent_space = str(child.get("agent_space_id") or space_id)
+                    code = (
+                        body.get("code")
+                        if response.status_code == 409 and isinstance(body, dict)
+                        else None
+                    )
+                    return refused(
+                        "failed", str(code or "callee_unavailable"), admission_ms
+                    )
+                if not isinstance(body, dict):
+                    return refused("failed", "callee_unavailable", admission_ms)
+                agent_space = str(body.get("agent_space_id") or space_id)
                 request = CalleeRequest(
                     agent_instance_id=agent_instance_id,
                     session_id=session,
@@ -461,9 +516,14 @@ class TurnDelegation(AgentDelegationPort):
                     ),
                     language=self._binding.runtime_context.language,
                     credentials=credentials.for_agent(agent_instance_id),
-                    agent_name=child.get("agent_display_name"),
+                    agent_name=body.get("agent_display_name"),
                 )
-                return await self._start_callee(request)
+                started = time.perf_counter()
+                result = await self._start_callee(request)
+                self._log(
+                    result, admission_ms=admission_ms, run_ms=_elapsed_ms(started)
+                )
+                return result
             finally:
                 self._service.release()
 
@@ -485,7 +545,6 @@ class TurnDelegation(AgentDelegationPort):
         _detach_caller_trace()
 
         def stopped(status: DelegationStatus, reason: str) -> DelegationResult:
-            logger.info("event=agent_delegation outcome=%s reason=%s", status, reason)
             return DelegationResult(
                 status=status,
                 agent_instance_id=request.agent_instance_id,
@@ -504,20 +563,14 @@ class TurnDelegation(AgentDelegationPort):
             return stopped("failed", exc.reason)
         except Exception as exc:
             logger.warning(
-                "event=agent_delegation outcome=failed reason=callee_error error_type=%s",
+                "event=agent_delegation.callee_error error_type=%s child_session_id=%s",
                 type(exc).__name__,
+                request.session_id,
             )
             return stopped("failed", "callee_error")
-        result = reduce_callee_payloads(
+        return reduce_callee_payloads(
             payloads,
             agent_instance_id=request.agent_instance_id,
             agent_name=request.agent_name,
             session_id=request.session_id,
         )
-        logger.info(
-            "event=agent_delegation outcome=%s reason=%s truncated=%s",
-            result.status,
-            result.reason,
-            result.truncated,
-        )
-        return result

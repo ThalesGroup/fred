@@ -12,6 +12,7 @@ from fred_capability_agent_delegation.capability import (
     AgentDelegationConfig,
     CallableAgentsMiddleware,
 )
+from fred_core.documents.selection import DocumentScope
 from fred_core.documents.tree import DocumentTreeDocument, DocumentTreeResult
 from fred_runtime.capabilities.registry import CapabilityRegistry
 from fred_sdk.contracts.agent_delegation import (
@@ -161,6 +162,36 @@ async def test_a_stopped_callee_is_a_tool_failure_not_a_caller_error():
     message = await tool.ainvoke(call())
     assert json.loads(message.content)["status"] == "timed_out"
     assert message.artifact.failure.code == "timeout"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("status", "reason", "code", "says"),
+    [
+        ("failed", "call_limit_reached", "rate_limited", "will be refused"),
+        ("failed", "agent_not_callable", "invalid_arguments", "not one you can call"),
+        ("failed", "agent_instance_disabled", "service_error", "is disabled"),
+        ("failed", "callee_unavailable", "service_busy", "could not be reached"),
+        ("busy", "pod_saturated", "service_busy", "was not started"),
+        ("timed_out", "timeout", "timeout", "time limit"),
+        ("failed", "something_new", "service_error", "could not complete"),
+    ],
+)
+async def test_a_stop_states_its_actual_reason(status, reason, code, says):
+    class Stopped(Port):
+        async def delegate(self, *, agent_instance_id, brief, call_id):
+            return DelegationResult(
+                status=status, agent_instance_id=agent_instance_id, reason=reason
+            )
+
+    message = (
+        await AgentDelegationCapability().tools(context(Stopped()))[0].ainvoke(call())
+    )
+    result = json.loads(message.content)
+    assert result["reason"] == reason
+    assert says in result["note"]
+    # Never the "document not found" of a resource failure.
+    assert message.artifact.failure.code == code
 
 
 @pytest.mark.asyncio
@@ -381,9 +412,11 @@ async def test_the_tool_passes_known_documents_in_the_brief():
 class Tree(DocumentTreePort):
     def __init__(self) -> None:
         self.calls = 0
+        self.scope: DocumentScope | None = None
 
     async def tree(self, *, folder_id=None, document_scope=None, limit=1000):
         self.calls += 1
+        self.scope = document_scope
         return DocumentTreeResult(
             documents=(
                 DocumentTreeDocument(
@@ -429,6 +462,13 @@ async def test_the_caller_cites_what_the_callee_read():
     # The tree names a document read by uid; an unnamed one is never cited.
     assert cited == [(VIDEO, "harness.mp4", None), ("pdf", "Report", 3)]
     assert tree.calls == 1
+    # Only the unnamed documents are looked up, not the whole corpus.
+    assert tree.scope is not None
+    assert [
+        str(uid)
+        for selection in tree.scope.selections
+        for uid in selection.document_ids
+    ] == [VIDEO]
     result = json.loads(message.content)
     # The caller's model reads the resolved name too.
     assert [source["title"] for source in result["sources"]] == [

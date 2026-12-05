@@ -20,6 +20,7 @@ from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
+from fred_core.documents.selection import DocumentScope
 from fred_core.store import VectorSearchHit
 from fred_sdk.contracts.agent_delegation import (
     AgentDelegationPort,
@@ -170,10 +171,74 @@ _DESCRIPTION = (
     "or busy (continue without it and tell the user)."
 )
 
-_FAILURES: Mapping[str, ToolFailureCode] = {
-    "failed": ToolFailureCode.resource_unavailable,
-    "timed_out": ToolFailureCode.timeout,
-    "busy": ToolFailureCode.service_busy,
+# What each stop reason means for the caller: its failure code and the note its
+# model reads. The runtime's reasons are the source; one entry per reason.
+_REASONS: Mapping[str, tuple[ToolFailureCode, str]] = {
+    "call_limit_reached": (
+        ToolFailureCode.rate_limited,
+        "This turn reached its limit of delegate calls: any further delegate "
+        "call in this turn will be refused. The agent was not called.",
+    ),
+    "agent_not_callable": (
+        ToolFailureCode.invalid_arguments,
+        "This agent is not one you can call in this turn; only the agents "
+        "listed in the tool description are. It was not called.",
+    ),
+    "agent_instance_disabled": (
+        ToolFailureCode.service_error,
+        "This agent is disabled: it cannot be called until an administrator "
+        "enables it again.",
+    ),
+    "agent_runtime_unavailable": (
+        ToolFailureCode.service_error,
+        "This agent's runtime is unavailable: it cannot be called for now.",
+    ),
+    "agent_capability_pending": (
+        ToolFailureCode.service_busy,
+        "This agent is still being prepared: it cannot be called yet.",
+    ),
+    "agent_capability_failed": (
+        ToolFailureCode.service_error,
+        "This agent's preparation failed: it cannot be called until its "
+        "configuration is corrected.",
+    ),
+    "delegation_depth_exceeded": (
+        ToolFailureCode.invalid_arguments,
+        "A delegated conversation cannot delegate again.",
+    ),
+    "delegation_unavailable": (
+        ToolFailureCode.service_error,
+        "Delegation is unavailable in this conversation: no agent can be called.",
+    ),
+    "callee_unavailable": (
+        ToolFailureCode.service_busy,
+        "The agent could not be reached; it did not run.",
+    ),
+    "pod_saturated": (
+        ToolFailureCode.service_busy,
+        "Too many delegated agents are running right now; this one was not started.",
+    ),
+    "callee_busy": (
+        ToolFailureCode.service_busy,
+        "The agent's conversation is already running a turn; it was not started.",
+    ),
+    "timeout": (
+        ToolFailureCode.timeout,
+        "The agent did not finish within its time limit; no answer came back.",
+    ),
+    "callee_no_answer": (
+        ToolFailureCode.service_error,
+        "The agent stopped without an answer.",
+    ),
+}
+# Any other reason, by status.
+_STATUSES: Mapping[str, tuple[ToolFailureCode, str]] = {
+    "failed": (
+        ToolFailureCode.service_error,
+        "The agent could not complete this call.",
+    ),
+    "timed_out": _REASONS["timeout"],
+    "busy": (ToolFailureCode.service_busy, "The agent was busy; it was not started."),
 }
 
 
@@ -263,10 +328,15 @@ async def _named(
     result: DelegationResult, tree: DocumentTreePort | None
 ) -> DelegationResult:
     """Name the documents the callee only read by uid, from the space tree."""
-    if tree is None or all(source.title for source in result.sources):
+    unnamed = _uuids(source.uid for source in result.sources if not source.title)
+    if tree is None or not unnamed:
         return result
     try:
-        listing = await tree.tree()
+        # Only those documents, not the whole corpus.
+        listing = await tree.tree(
+            document_scope=DocumentScope.from_ids(document_ids=sorted(unnamed)),
+            limit=len(unnamed),
+        )
     except Exception:
         return result
     names = {str(doc.document_uid): doc.name for doc in listing.documents}
@@ -292,13 +362,15 @@ def _tool_result(result: DelegationResult) -> tuple[str, ToolInvocationResult]:
         for rank, source in enumerate(result.sources, start=1)
         if source.title
     )
+    failure: ToolFailureCode | None = None
+    note = _NEEDS_INPUT_NOTE if result.status == "needs_input" else None
+    if result.status in _STATUSES:
+        failure, note = _REASONS.get(result.reason or "", _STATUSES[result.status])
     content = result.model_dump_json()
-    if result.status == "needs_input":
+    if note is not None:
         content = json.dumps(
-            {**result.model_dump(mode="json"), "note": _NEEDS_INPUT_NOTE},
-            ensure_ascii=False,
+            {**result.model_dump(mode="json"), "note": note}, ensure_ascii=False
         )
-    failure = _FAILURES.get(result.status)
     return content, ToolInvocationResult(
         tool_ref=f"agent_delegation.{TOOL_NAME}",
         blocks=(ToolContentBlock(kind=ToolContentKind.TEXT, text=content),),

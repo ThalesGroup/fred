@@ -19,7 +19,14 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from typing import Any
 
-from fred_sdk.contracts.context import BoundRuntimeContext
+from fred_sdk.contracts.context import (
+    BoundRuntimeContext,
+    ToolContentBlock,
+    ToolContentKind,
+    ToolFailure,
+    ToolFailureCode,
+    ToolInvocationResult,
+)
 from fred_sdk.contracts.models import ToolApprovalPolicy
 from langchain.agents.middleware import AgentMiddleware, AgentState
 from langchain.agents.middleware.types import ModelRequest, ModelResponse, hook_config
@@ -28,6 +35,7 @@ from langchain_core.tools import BaseTool
 from langgraph.runtime import Runtime
 from langgraph.types import interrupt
 
+from fred_runtime.runtime_support.run_scope import in_nested_run
 from fred_runtime.runtime_support.tool_approval import (
     CapabilityHitlBinding,
     GatedToolCall,
@@ -169,8 +177,40 @@ class FredHitlMiddleware(AgentMiddleware):
         return None
 
 
+# What a run that cannot reach a person reads when it calls a gated tool anyway
+# (the tool is hidden from it, but a prompt or a result may still name it).
+_NATIVE_CHILD_REFUSAL = (
+    "This tool requires human approval, which is unavailable in a delegated "
+    "task. Ask the parent agent to run it directly."
+)
+_DELEGATED_REFUSAL = (
+    "This tool needs a person's approval, which an agent called by another "
+    "agent cannot get: it was not run, and nothing it would do was done. "
+    "In your answer, say what you prepared and that this step still needs "
+    "the user."
+)
+
+
 class DeepChildHitlMiddleware(FredHitlMiddleware):
-    """Native children reuse the gate but cannot open a human approval wait."""
+    """Native children and delegated callees (#3799) reuse the gate but cannot
+    open a human approval wait."""
+
+    def __init__(
+        self,
+        *,
+        binding: BoundRuntimeContext,
+        approval_policy: ToolApprovalPolicy,
+        available_tool_names: Collection[str],
+        capability_hitl: Mapping[str, CapabilityHitlBinding] | None = None,
+    ) -> None:
+        super().__init__(
+            binding=binding,
+            approval_policy=approval_policy,
+            available_tool_names=available_tool_names,
+            capability_hitl=capability_hitl,
+        )
+        # Built inside the callee task, so this reads the run it gates.
+        self._refusal = _DELEGATED_REFUSAL if in_nested_run() else _NATIVE_CHILD_REFUSAL
 
     async def awrap_model_call(
         self,
@@ -210,12 +250,20 @@ class DeepChildHitlMiddleware(FredHitlMiddleware):
         # in the same batch. Without a call ID, fail closed on the whole batch.
         if not all(call.tool_call_id for call in gated):
             return {"jump_to": "model"}
+        # A typed result: the event and the history then carry this text, not
+        # the generic failure of an untyped error.
         return {
             "messages": [
                 ToolMessage(
-                    content=(
-                        "This tool requires human approval, which is unavailable in a "
-                        "delegated task. Ask the parent agent to run it directly."
+                    content=self._refusal,
+                    artifact=ToolInvocationResult(
+                        tool_ref=call.tool_name,
+                        blocks=(
+                            ToolContentBlock(
+                                kind=ToolContentKind.TEXT, text=self._refusal
+                            ),
+                        ),
+                        failure=ToolFailure(code=ToolFailureCode.not_approved),
                     ),
                     tool_call_id=call.tool_call_id or "",
                     name=call.tool_name,
