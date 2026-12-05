@@ -4197,6 +4197,10 @@ def _emit_turn_completed(
             "model_name": outcome.model_name,
             "finish_reason": outcome.finish_reason,
         }
+        if in_nested_run():
+            # A callee turn asked by another agent (#3799): analytics keep it in
+            # agent activity, not in conversation counts. Absent means not delegated.
+            turn_dims["delegated"] = "true"
 
         kpi.emit(
             name="agent.turn_completed",

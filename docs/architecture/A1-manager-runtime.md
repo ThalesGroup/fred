@@ -255,8 +255,9 @@ callee's space as `agent_space_id`. The callee is admitted there, with that spac
 corpus, models and policy; its conversation, files and history stay in the caller's
 space, which the binding names as `conversation_space_id` when it differs. Its
 token consumption is also counted there: a project pays for the team agents it
-calls, and a team's consumption already includes its projects'. Each admission
-checks Read on both spaces. A child never delegates again.
+calls, and a team's consumption already includes its projects'. Its turns, marked
+`delegated` in `agent.turn_completed`, count as the callee's activity, not as a
+conversation. Each admission checks Read on both spaces. A child never delegates again.
 
 ## Memberships
 

@@ -2204,6 +2204,7 @@ async fn activity_history_reuses_reads_and_authorizes_before_source_access() {
                         user_id: Some("alice".into()),
                         session_id: Some(id.to_string()),
                         failed: Some(0),
+                        delegated: 0,
                         space_id: *id,
                         agent_instance_id: *id,
                         display_name: Some("Same name".into()),
