@@ -60,7 +60,6 @@ DEEP_TIMEOUT_SECONDS = 300.0
 # About 4k tokens; the full answer stays in the child conversation.
 ANSWER_CHAR_LIMIT = 16_000
 MAX_SOURCES = 10
-NEEDS_INPUT_MARKER = "NEEDS_INPUT:"
 _TITLE_LIMIT = 120
 
 
@@ -138,13 +137,10 @@ def callee_message(
     if brief.constraints:
         parts.append(f"Constraints:\n{brief.constraints}")
     parts.append(
-        "Use your own tools first to find and read what you need: the user's "
-        "documents, resources and connectors are available to you. Describe or state "
-        "what a document contains only after reading it; if you could not read it, "
-        "say so. Answer with the "
-        f"expected output only. Start your answer with {NEEDS_INPUT_MARKER} followed "
-        "by your questions only when information that only the user can give is "
-        "missing, never before you have searched."
+        "When your tools can find or check what the request needs, use them before "
+        "answering. State what a document contains only after reading it. Answer "
+        "with the expected output; if something only the user can tell is missing, "
+        "say what is missing."
     )
     return "\n\n".join(parts)
 
@@ -235,9 +231,6 @@ def reduce_callee_payloads(
             status = "failed"
             reason = str(payload.get("reason") or "callee_failed")
     answer = answer.strip()
-    if status == "done" and answer.startswith(NEEDS_INPUT_MARKER):
-        status = "needs_input"
-        answer = answer.removeprefix(NEEDS_INPUT_MARKER).strip()
     truncated = len(answer) > ANSWER_CHAR_LIMIT
     return DelegationResult(
         status=status,

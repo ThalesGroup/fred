@@ -288,7 +288,11 @@ def enum_of(request: ModelRequest) -> list[str]:
 async def test_an_on_request_agent_joins_the_turn_only_when_mentioned():
     request = await described_request(Port())
     assert enum_of(request) == [LEGAL]
-    assert "Later" not in (request.system_prompt or "")
+    # Not callable, but named so the model can tell the user to mention it.
+    assert "can ask with the delegate tool: Legal." in (request.system_prompt or "")
+    assert "only when the user mentions them with @: Later." in (
+        request.system_prompt or ""
+    )
     assert "explicitly asked" not in (request.system_prompt or "")
 
     request = await described_request(Port(mentioned=[LATER]))
@@ -317,10 +321,23 @@ async def test_a_mentioned_autonomous_agent_is_marked_as_requested():
     assert "explicitly asked to consult Legal" in (request.system_prompt or "")
 
 
-def test_only_on_request_agents_and_no_mention_hide_the_tool():
+@pytest.mark.asyncio
+async def test_only_on_request_agents_and_no_mention_hide_the_tool_not_the_agents():
     capability = AgentDelegationCapability()
     assert capability.tools(context(Port(), ON_REQUEST_ONLY)) == ()
-    assert capability.middleware(context(Port(), ON_REQUEST_ONLY)) == []
+    (middleware,) = capability.middleware(context(Port(), ON_REQUEST_ONLY))
+    seen: list[ModelRequest] = []
+
+    async def handler(request):
+        seen.append(request)
+        return cast(Any, None)
+
+    await middleware.awrap_model_call(
+        ModelRequest(model=cast(Any, None), messages=[], tools=[]), handler
+    )
+    prompt = seen[0].system_prompt or ""
+    assert "only when the user mentions them with @: Later." in prompt
+    assert "delegate tool" not in prompt
 
 
 @pytest.mark.asyncio

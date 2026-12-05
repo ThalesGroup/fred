@@ -263,7 +263,6 @@ async def test_ending_the_caller_run_cancels_the_callee(
             "needs_input",
             "human_input_required",
         ),
-        (final("NEEDS_INPUT: Which contract?"), "needs_input", None),
     ],
 )
 async def test_every_callee_stop_is_a_result_and_never_ends_the_caller(
@@ -592,8 +591,7 @@ def test_the_brief_names_documents_and_sends_the_callee_to_its_tools_first() -> 
     assert "Documents:\nimages-stats-1.png (uid 42)" in message
     assert message.index("Documents:") < message.index("Request:")
     assert message.index("Request:") < message.index("Expected output:")
-    assert "Use your own tools first" in message
-    assert "never before you have searched" in message
+    assert "When your tools can find or check" in message
     assert "only after reading it" in message
 
 

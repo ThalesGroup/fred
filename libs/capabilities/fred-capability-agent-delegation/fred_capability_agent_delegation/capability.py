@@ -187,15 +187,30 @@ def _describe(profiles: Sequence[CallableAgentProfile]) -> str:
 
 
 def _instruction(
-    profiles: Sequence[CallableAgentProfile], mentioned: Sequence[str] = ()
+    profiles: Sequence[CallableAgentProfile],
+    mentioned: Sequence[str] = (),
+    on_mention: Sequence[CallableAgentProfile] = (),
 ) -> str:
-    """Name the callable agents in the system prompt, where models look first."""
+    """Name the agents in the system prompt, where models look first: the ones
+    callable this turn, and the ones only a mention makes callable, so the model
+    can tell the user how to reach them instead of silently doing without."""
+    text = ""
+    if on_mention:
+        text = (
+            "Other agents of your space answer only when the user mentions them "
+            f"with @: {', '.join(profile.name for profile in on_mention)}. When the "
+            "request needs one of them, tell the user to mention it; you cannot "
+            "call it otherwise."
+        )
+    if not profiles:
+        return text
     names = ", ".join(profile.name for profile in profiles)
-    text = (
+    callable_text = (
         f"Other agents of your space you can ask with the {TOOL_NAME} tool: {names}. "
         "When the user names one of them, asks what it thinks, or asks something "
         "about it, call that agent rather than searching for its name."
     )
+    text = f"{callable_text} {text}" if text else callable_text
     asked = [
         profile.name for profile in profiles if profile.agent_instance_id in mentioned
     ]
@@ -292,18 +307,22 @@ def _tool_result(result: DelegationResult) -> tuple[str, ToolInvocationResult]:
 
 
 class CallableAgentsMiddleware(AgentMiddleware):
-    """Describe the callable agents in the tool schema, read once per turn."""
+    """Describe the agents of this turn in the tool schema and the system prompt,
+    read once per turn."""
 
     def __init__(
         self,
         port: AgentDelegationPort,
         agent_ids: Sequence[str],
         mentioned_ids: Sequence[str] = (),
+        on_mention_ids: Sequence[str] = (),
     ) -> None:
         super().__init__()
         self._port = port
         self._agent_ids = tuple(agent_ids)
         self._mentioned_ids = tuple(mentioned_ids)
+        self._on_mention_ids = tuple(on_mention_ids)
+        self._callable: list[CallableAgentProfile] = []
         self._tool: BaseTool | None = None
         self._instruction: str | None = None
         self._mention: re.Pattern[str] | None = None
@@ -313,29 +332,36 @@ class CallableAgentsMiddleware(AgentMiddleware):
     def name(self) -> str:
         return "CallableAgents[agent_delegation]"
 
-    async def _described_tool(self, tool: BaseTool) -> BaseTool | None:
-        if not self._resolved:
-            profiles = await self._port.profiles(self._agent_ids)
-            self._resolved = True
-            if profiles:
-                ids = [profile.agent_instance_id for profile in profiles]
-                # An enum even for one agent: `const` is not portable across providers.
-                agent: Any = Annotated[
-                    str, WithJsonSchema({"type": "string", "enum": ids})
-                ]
-                schema = create_model(
-                    "DelegateArguments",
-                    __base__=DelegateArguments,
-                    agent=(
-                        agent,
-                        Field(description="Identifier of one callable agent."),
-                    ),
-                )
-                self._tool = tool.model_copy(
-                    update={"description": _describe(profiles), "args_schema": schema}
-                )
-                self._instruction = _instruction(profiles, self._mentioned_ids)
-                self._mention = _mention_pattern(profiles)
+    async def _resolve(self) -> None:
+        if self._resolved:
+            return
+        self._resolved = True
+        wanted = (*self._agent_ids, *self._on_mention_ids)
+        profiles = await self._port.profiles(wanted) if wanted else []
+        self._callable = [p for p in profiles if p.agent_instance_id in self._agent_ids]
+        on_mention = [
+            p for p in profiles if p.agent_instance_id in self._on_mention_ids
+        ]
+        instruction = _instruction(self._callable, self._mentioned_ids, on_mention)
+        self._instruction = instruction or None
+        if self._callable:
+            self._mention = _mention_pattern(self._callable)
+
+    def _described_tool(self, tool: BaseTool) -> BaseTool | None:
+        if not self._callable:
+            return None
+        if self._tool is None:
+            ids = [profile.agent_instance_id for profile in self._callable]
+            # An enum even for one agent: `const` is not portable across providers.
+            agent: Any = Annotated[str, WithJsonSchema({"type": "string", "enum": ids})]
+            schema = create_model(
+                "DelegateArguments",
+                __base__=DelegateArguments,
+                agent=(agent, Field(description="Identifier of one callable agent.")),
+            )
+            self._tool = tool.model_copy(
+                update={"description": _describe(self._callable), "args_schema": schema}
+            )
         return self._tool
 
     async def awrap_model_call(
@@ -343,11 +369,12 @@ class CallableAgentsMiddleware(AgentMiddleware):
         request: ModelRequest,
         handler: Callable[[ModelRequest], Awaitable[ModelResponse]],
     ) -> ModelResponse:
+        await self._resolve()
         tools: list[BaseTool | dict[str, Any]] = []
         changed = False
         for tool in request.tools:
             if isinstance(tool, BaseTool) and tool.name == TOOL_NAME:
-                described = await self._described_tool(tool)
+                described = self._described_tool(tool)
                 changed = True
                 # No usable callable agent this turn: the model is not offered the tool.
                 if described is not None:
@@ -356,7 +383,7 @@ class CallableAgentsMiddleware(AgentMiddleware):
             tools.append(tool)
         if changed:
             request = request.override(tools=tools)
-        if changed and self._instruction is not None:
+        if self._instruction is not None:
             prompt = request.system_prompt or ""
             prompt = f"{prompt}\n\n{self._instruction}" if prompt else self._instruction
             request = request.override(system_message=SystemMessage(content=prompt))
@@ -472,8 +499,16 @@ class AgentDelegationCapability(
             return []
         mentioned = port.mentioned_agent_ids
         ids = ctx.config.turn_ids(mentioned)
-        if not ids:
+        # Listed but not mentioned: named in the prompt as reachable by mention.
+        on_mention = [
+            agent.agent_instance_id
+            for agent in ctx.config.callable_agents
+            if agent.agent_instance_id not in ids
+        ]
+        if not ids and not on_mention:
             return []
         return [
-            CallableAgentsMiddleware(port, ids, ctx.config.mentioned_ids(mentioned))
+            CallableAgentsMiddleware(
+                port, ids, ctx.config.mentioned_ids(mentioned), on_mention
+            )
         ]
