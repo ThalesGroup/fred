@@ -220,7 +220,8 @@ async def test_a_callee_runs_in_its_own_scope_detached_from_the_caller_trace(
     assert result.status == "done"
     assert result.answer == "Clause 4 is fine."
     assert result.agent_name == "Legal"
-    assert result.sources[0].uid == "d1"
+    # A hit the callee never read is not cited.
+    assert result.sources == ()
     assert result.child_session_id == child_session_id(
         PARENT_SESSION, "exchange-1", "call-1"
     )
@@ -749,7 +750,7 @@ def test_the_brief_names_documents_and_sends_the_callee_to_its_tools_first() -> 
     assert "only after reading it" in message
 
 
-def test_sources_are_what_the_callee_read_or_retrieved() -> None:
+def test_sources_are_only_the_documents_the_callee_read() -> None:
     payloads: list[dict[str, Any]] = [
         {"kind": "tool_call", "call_id": "t1", "arguments": {"max_chars": 100}},
         {"kind": "tool_result", "call_id": "t1", "content": "tree"},
@@ -772,10 +773,18 @@ def test_sources_are_what_the_callee_read_or_retrieved() -> None:
     result = agent_delegation.reduce_callee_payloads(
         payloads, agent_instance_id=CALLEE, agent_name="Astra", session_id="child"
     )
+    # "pdf" was only a search hit: a candidate, not cited. A hit names "img".
     assert [(s.uid, s.title, s.page) for s in result.sources] == [
         ("img", "images-stats-1.png", None),
-        ("pdf", "Report", 3),
     ]
+    # Nothing read, nothing cited, however many hits.
+    searched_only = [payloads[6], payloads[7], *final("Nothing about prices.")]
+    assert (
+        agent_delegation.reduce_callee_payloads(
+            searched_only, agent_instance_id=CALLEE, agent_name="Astra", session_id="c"
+        ).sources
+        == ()
+    )
 
 
 async def test_a_callee_calling_a_gated_tool_reads_why_it_did_not_run() -> None:

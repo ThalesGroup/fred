@@ -200,10 +200,11 @@ def _hits(raw: object) -> list[dict[str, Any]]:
 
 
 def _sources(payloads: Sequence[dict[str, Any]]) -> tuple[DelegationSource, ...]:
-    """What the callee grounded its answer on, read from its own run.
+    """The documents the callee actually read, from its own run.
 
-    Retrieval hits carry a title; a document the callee read by uid has none
-    unless a hit named it. Failed tool calls count for nothing.
+    Only a successful read by uid counts as used: a retrieval hit is a
+    candidate, cited only if the callee then read that document, and only lends
+    it a title. Failed tool calls count for nothing.
     """
     hits: list[dict[str, Any]] = []
     read: list[str] = []
@@ -223,19 +224,8 @@ def _sources(payloads: Sequence[dict[str, Any]]) -> tuple[DelegationSource, ...]
     titles = {
         hit["uid"]: hit["title"] for hit in hits if isinstance(hit.get("title"), str)
     }
-    # A document read whole stands for all its pages; a hit adds one page.
-    keys: list[tuple[str, int | None]] = list(
-        dict.fromkeys((uid, None) for uid in read)
-    )
-    read_uids = set(read)
-    for hit in hits:
-        page = hit.get("page")
-        key = (hit["uid"], page if isinstance(page, int) else None)
-        if hit["uid"] not in read_uids and key not in keys:
-            keys.append(key)
     sources = [
-        DelegationSource(uid=uid, title=titles.get(uid), page=page)
-        for uid, page in keys
+        DelegationSource(uid=uid, title=titles.get(uid)) for uid in dict.fromkeys(read)
     ]
     return tuple(sources[:MAX_SOURCES])
 
