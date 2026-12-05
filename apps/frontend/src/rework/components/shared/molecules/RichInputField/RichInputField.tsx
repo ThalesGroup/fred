@@ -43,6 +43,8 @@ export type CommandKeyEvent = Pick<KeyboardEvent, "key" | "shiftKey" | "preventD
 export type CommandChoice = { name: string; from: number; to: number; scope: number } & (
   | { kind: "skill"; skillId?: string; spaceId?: string }
   | { kind: "prompt"; promptId: string; promptTeamId: string }
+  // An agent picked in the `@` menu: `name` is its name, `from`..`to` its `@Name`.
+  | { kind: "mention"; agentId: string }
 );
 
 /** One replaced span of the draft, in the positions of the text before the

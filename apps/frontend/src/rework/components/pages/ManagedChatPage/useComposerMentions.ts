@@ -15,10 +15,16 @@
 import { useCallback, useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { CommandMenuEntry } from "@shared/molecules/CommandMenu/CommandMenu";
-import type { CommandKeyEvent, CommandTriggerBinding } from "@shared/molecules/RichInputField/RichInputField";
+import type {
+  CommandKeyEvent,
+  CommandTriggerBinding,
+  DraftEdit,
+} from "@shared/molecules/RichInputField/RichInputField";
 import type { InlineMentionToken } from "@shared/molecules/RichInputField/InlineSkillInput";
-import { AGENT_MENTION, findMentions, type MentionableAgent } from "@rework/utils/agentMentions";
-import type { ComposerCommandsMenu } from "./useComposerCommands";
+import { AGENT_MENTION, type MentionableAgent, type MentionToken } from "@rework/utils/agentMentions";
+import { isChoiceTokenAt } from "@rework/utils/skillInvocation";
+import type { Mention } from "../../../../slices/runtime/runtimeOpenApi";
+import type { ComposerCommandsMenu, PickedMention } from "./useComposerCommands";
 
 const NO_AGENTS: readonly MentionableAgent[] = [];
 
@@ -27,20 +33,25 @@ const NO_AGENTS: readonly MentionableAgent[] = [];
  *
  * It layers over the command trigger rather than beside it: the same field,
  * the same menu component and the same keys, so `/` and `@` behave alike.
- * Picking an agent writes `@Name` in the line, where it shows as a token; the
- * line's tokens are what the message mentions.
+ * Picking an agent writes `@Name` in the line and records the pick as a
+ * choice of the command trigger, so it moves with edits and undo like a picked
+ * command. Only picks are mentions: a typed `@Name` stays plain text, and two
+ * agents sharing a name each keep their own identity.
  */
 export function useComposerMentions(params: {
   /** None while the agent is unknown or has no delegation. */
   agents: readonly MentionableAgent[] | undefined;
   enabled: boolean;
   value: string;
-  onChange: (value: string) => void;
+  /** Writes the picked agent's `@Name` in the line and records the pick. */
+  onPick: (value: string, edit: DraftEdit, mention: PickedMention) => void;
   trigger: CommandTriggerBinding;
 }): {
   trigger: CommandTriggerBinding;
   menu: ComposerCommandsMenu | null;
   tokens: InlineMentionToken[];
+  /** What the line mentions, once each, in the order of the line. */
+  mentions: Mention[];
 } {
   const { t } = useTranslation();
   const { enabled, value, trigger } = params;
@@ -54,10 +65,24 @@ export function useComposerMentions(params: {
   const listboxId = useId();
   const optionIdPrefix = useId();
 
-  const mentions = useMemo(() => (enabled ? findMentions(value, agents) : []), [enabled, value, agents]);
+  const choices = trigger.choices;
+  // A pick whose agent left the list, or whose `@Name` was edited, is dropped.
+  const picks = useMemo<MentionToken[]>(
+    () =>
+      enabled
+        ? (choices ?? [])
+            .flatMap((choice) => {
+              if (choice.kind !== "mention" || !isChoiceTokenAt(value, choice)) return [];
+              const agent = agents.find((candidate) => candidate.id === choice.agentId);
+              return agent?.name === choice.name ? [{ from: choice.from, to: choice.to, agent }] : [];
+            })
+            .sort((a, b) => a.from - b.from)
+        : [],
+    [enabled, choices, value, agents],
+  );
   const tokens = useMemo(
     () =>
-      mentions.map(({ from, to, agent }) => ({
+      picks.map(({ from, to, agent }) => ({
         kind: AGENT_MENTION,
         from,
         to,
@@ -65,7 +90,11 @@ export function useComposerMentions(params: {
         description: agent.description,
         icon: agent.icon,
       })),
-    [mentions],
+    [picks],
+  );
+  const mentions = useMemo(
+    () => [...new Set(picks.map((pick) => pick.agent.id))].map((id) => ({ kind: AGENT_MENTION, id })),
+    [picks],
   );
 
   const entries = useMemo<CommandMenuEntry[]>(() => {
@@ -102,7 +131,7 @@ export function useComposerMentions(params: {
     query !== null &&
     query !== dismissedQuery &&
     entries.length > 0 &&
-    !mentions.some((token) => token.from === range?.start);
+    !picks.some((token) => token.from === range?.start);
 
   const state = useRef({ open, entries, safeIndex, range, value, query });
   state.current = { open, entries, safeIndex, range, value, query };
@@ -118,15 +147,18 @@ export function useComposerMentions(params: {
 
   const complete = useCallback((entry: CommandMenuEntry) => {
     const { range: active, value: input } = state.current;
-    if (!active || entry.kind !== "agent") return;
+    if (!active || entry.kind !== "agent" || !entry.agentInstanceId) return;
     // The rest of the word under the caret goes too, as with a command.
     const end = active.end + (/^[^\s@]*/.exec(input.slice(active.end))?.[0].length ?? 0);
     const token = `@${entry.name}`;
     const trailing = input.slice(end);
     const separator = /^\s/.test(trailing) ? "" : " ";
     const next = input.slice(0, active.start) + token + separator + trailing;
-    paramsRef.current.trigger.onDraftEdit?.([{ from: active.start, to: end, insert: token.length + separator.length }]);
-    paramsRef.current.onChange(next);
+    paramsRef.current.onPick(
+      next,
+      { from: active.start, to: end, insert: token.length + separator.length },
+      { from: active.start, to: active.start + token.length, name: entry.name, agentId: entry.agentInstanceId },
+    );
     setOwnRequest((previous) => ({ id: (previous?.id ?? 0) + 1, caret: active.start + token.length + 1 }));
   }, []);
 
@@ -206,5 +238,5 @@ export function useComposerMentions(params: {
     [open, listboxId, entries, safeIndex, optionId, onActivate, onFocusEntry],
   );
 
-  return { trigger: combined, menu, tokens };
+  return { trigger: combined, menu, tokens, mentions };
 }

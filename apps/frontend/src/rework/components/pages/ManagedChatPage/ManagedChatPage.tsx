@@ -61,7 +61,7 @@ import { COMPOSER_CHIP_WIDGETS, ReasoningChip } from "../../../features/capabili
 import { ChatLauncherRail } from "../../../features/capabilities/ChatLauncherRail";
 import { selectSidePanelOpenRequest } from "../../../features/capabilities/sidePanelOpenRequestSlice";
 import PromptSelectionChatPanel from "@shared/molecules/PromptSelectionChatPanel/PromptSelectionChatPanel.tsx";
-import type { CommandDescriptor } from "../../../../slices/runtime/runtimeOpenApi";
+import type { CommandDescriptor, Mention } from "../../../../slices/runtime/runtimeOpenApi";
 import { conversationTokenTotals } from "./toThreadMessages";
 import { isAccessRefusal } from "./useConversationAvailability";
 import { useChatAutoScroll } from "../../../core/hooks/useChatAutoScroll";
@@ -72,6 +72,7 @@ import { hitlHoldsComposer } from "./hitlHoldsComposer";
 import { useManagedChat } from "./useManagedChat";
 import { useComposerCommands } from "./useComposerCommands";
 import { useComposerMentions } from "./useComposerMentions";
+import { placeMentions } from "@rework/utils/agentMentions";
 import type { ThreadMessage } from "@rework/types/thread";
 import { useComposerRecall } from "./useComposerRecall";
 import { useInitialPrompt } from "./useInitialPrompt";
@@ -771,6 +772,8 @@ function ManagedChatContent({
     ready:
       !composerInputDisabled && !chat.waitResponse && !chat.attachmentsUploading && chat.agentInstance !== undefined,
   });
+  // The agents the line mentions, read when the message goes out.
+  const pickedMentionsRef = useRef<Mention[]>([]);
   // Slash commands and inline skills. Owns the menu and resolves the
   // first token on submit, so `Tab` then `Enter` and `Enter` from the open
   // menu reach the same send.
@@ -785,7 +788,7 @@ function ManagedChatContent({
     teamId,
     agentInstanceId,
     personalTeamId: personalSpaceId,
-    onRunSkill: (run) => void chat.runSkill(run),
+    onRunSkill: (run) => void chat.runSkill({ ...run, mentions: pickedMentionsRef.current }),
     onSkillError: (reason) =>
       showError({
         summary: t("chatbot.skills.errorTitle"),
@@ -793,8 +796,8 @@ function ManagedChatContent({
       }),
     input: chat.input,
     setInput: chat.setInput,
-    onRunCommand: (run) => void chat.runCommand(run),
-    onSend: () => void chat.handleSend(),
+    onRunCommand: (run) => void chat.runCommand({ ...run, mentions: pickedMentionsRef.current }),
+    onSend: () => void chat.handleSend(pickedMentionsRef.current),
     onResolveError: (reason, command) =>
       showError({
         summary: t("chatbot.commandMenu.runErrorSummary"),
@@ -812,9 +815,10 @@ function ManagedChatContent({
     agents: chat.callableAgents,
     enabled: !chat.executionDisabled,
     value: commands.composerValue,
-    onChange: commands.onComposerChange,
+    onPick: commands.pickMention,
     trigger: commands.trigger,
   });
+  pickedMentionsRef.current = mentions.mentions;
 
   // A composer prompt token opens its own prompt; a second click closes it.
   const [fetchPromptPreview, promptPreview] = useLazyGetPromptQuery();
@@ -846,13 +850,21 @@ function ManagedChatContent({
   // line keeps the command menu shut until the person edits it.
   const { setInput: setChatInput } = chat;
   const { dismiss: dismissCommandQuery } = commands;
+  const { callableAgents } = chat;
   const recallLine = useCallback(
     (line: string, message?: ThreadMessage) => {
-      dismissCommandQuery(line, message);
+      // A recalled line mentions the agents its message mentioned.
+      const mentioned = placeMentions(line, message?.mentions, callableAgents).map(({ from, to, agent }) => ({
+        from,
+        to,
+        name: agent.name,
+        agentId: agent.id,
+      }));
+      dismissCommandQuery(line, message, mentioned);
       setChatInput(line);
       setFocusEndRequestId((n) => n + 1);
     },
-    [dismissCommandQuery, setChatInput],
+    [dismissCommandQuery, setChatInput, callableAgents],
   );
   const recallKeyDown = useComposerRecall({
     messages: chat.threadMessages,

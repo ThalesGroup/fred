@@ -795,7 +795,7 @@ describe("useManagedChat — session write reliability", () => {
     expect(sendMock).toHaveBeenCalledTimes(1);
   });
 
-  it("sends the agents the message mentions, read from the callable agents of the agent", async () => {
+  it("lists the callable agents of the agent, its own space first", async () => {
     agentInstanceItems = [
       {
         agent_instance_id: "agent-1",
@@ -822,7 +822,8 @@ describe("useManagedChat — session write reliability", () => {
     ];
     try {
       mount();
-      expect(latest.callableAgents.map((agent) => agent.id)).toEqual(["legal", "finance"]);
+      expect(latest.callableAgents.map((agent) => agent.id)).toEqual(["finance", "legal"]);
+      // A typed `@Name` nobody picked in the menu mentions nobody.
       act(() => {
         latest.setInput("@Legal what about clause 4?");
       });
@@ -830,23 +831,23 @@ describe("useManagedChat — session write reliability", () => {
       await act(async () => {
         await latest.handleSend();
       });
-      expect(sendMock.mock.calls[0][2]).toMatchObject({ mentions: [{ kind: "agent", id: "legal" }] });
+      expect(sendMock.mock.calls[0][2]).not.toHaveProperty("mentions");
     } finally {
       agentInstanceItems = undefined;
       callableProfiles = undefined;
     }
   });
 
-  it("sends no mention for a message that names no callable agent", async () => {
+  it("sends the agents picked in the composer as the message's mentions", async () => {
     mount();
     act(() => {
       latest.setInput("@Legal what about clause 4?");
     });
     rerender();
     await act(async () => {
-      await latest.handleSend();
+      await latest.handleSend([{ kind: "agent", id: "legal-team" }]);
     });
-    expect(sendMock.mock.calls[0][2]).not.toHaveProperty("mentions");
+    expect(sendMock.mock.calls[0][2]).toMatchObject({ mentions: [{ kind: "agent", id: "legal-team" }] });
   });
 
   it.each([true, false])("does not send unadvertised ask_user control on the Weaver path (%s)", async (askUser) => {
@@ -1792,14 +1793,18 @@ describe("useManagedChat — session write reliability", () => {
     expect(latest.pendingHitl).toEqual(interruptedEvent);
   });
 
-  it("restart on an interrupted run re-sends the same turn, command included, with restart", async () => {
+  it("restart on an interrupted run re-sends the same turn, command and mentions included, with restart", async () => {
     mount();
     bindSession("session-1");
     const command = { command: "plan", prompt_name: "Plan", appended_text: "" };
     act(() => latest.setInput("/plan"));
     rerender();
     await act(async () => {
-      await latest.runCommand({ text: "assembled prompt", command } as never);
+      await latest.runCommand({
+        text: "assembled prompt",
+        command,
+        mentions: [{ kind: "agent", id: "legal" }],
+      } as never);
     });
     act(() => capturedOnAwaitingHuman?.(interruptedEvent));
     rerender();
@@ -1812,7 +1817,7 @@ describe("useManagedChat — session write reliability", () => {
     expect(sendHitlResumeMock).not.toHaveBeenCalled();
     const restart = sendMock.mock.calls[1];
     expect(restart[0]).toBe("assembled prompt");
-    expect(restart[2]).toMatchObject({ command });
+    expect(restart[2]).toMatchObject({ command, mentions: [{ kind: "agent", id: "legal" }] });
     expect(restart[4]).toEqual({ action: "restart" });
   });
 

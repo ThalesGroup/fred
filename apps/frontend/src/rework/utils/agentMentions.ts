@@ -2,8 +2,9 @@
 // Licensed under the Apache License, Version 2.0.
 
 // Mentions of callable agents in a chat message (#3799). The composer offers
-// the agents the current agent may ask; an `@Name` of one of them in the line
-// is a mention, sent beside the text as `mentions` of kind `agent`.
+// the agents the current agent may ask; picking one in the `@` menu writes its
+// `@Name` in the line and makes it a mention, sent beside the text as
+// `mentions` of kind `agent`. A typed `@Name` nobody picked stays plain text.
 
 import type {
   AgentProfile,
@@ -86,21 +87,24 @@ export function mentionQueryOf(value: string, caret = value.length): { query: st
   return { query: match[1], start: caret - match[1].length - 1 };
 }
 
-/** Every `@Name` of a known agent, delimited by whitespace or a text boundary
- *  before and by anything but a letter, digit or `_` after. Longer names win. */
+/** Whether `@name` stands at `from`: after whitespace or a text boundary,
+ *  and followed by anything but a letter, digit or `_`. */
+export function isMentionTokenAt(text: string, from: number, name: string): boolean {
+  const end = from + 1 + name.length;
+  return (
+    name.length > 0 &&
+    text.slice(from, end) === `@${name}` &&
+    (from === 0 || /\s/.test(text[from - 1])) &&
+    (end === text.length || !/[\p{L}\p{N}_]/u.test(text[end]))
+  );
+}
+
+/** Every `@Name` of a known agent in a text. Longer names win. */
 export function findMentions(text: string, agents: readonly MentionableAgent[]): MentionToken[] {
   const byLength = [...agents].sort((a, b) => b.name.length - a.name.length);
   const tokens: MentionToken[] = [];
   for (let index = text.indexOf("@"); index >= 0; index = text.indexOf("@", index + 1)) {
-    if (index > 0 && !/\s/.test(text[index - 1])) continue;
-    const agent = byLength.find((candidate) => {
-      const end = index + 1 + candidate.name.length;
-      return (
-        candidate.name.length > 0 &&
-        text.slice(index + 1, end) === candidate.name &&
-        (end === text.length || !/[\p{L}\p{N}_]/u.test(text[end]))
-      );
-    });
+    const agent = byLength.find((candidate) => isMentionTokenAt(text, index, candidate.name));
     if (agent) {
       tokens.push({ from: index, to: index + 1 + agent.name.length, agent });
       index += agent.name.length;
@@ -109,12 +113,23 @@ export function findMentions(text: string, agents: readonly MentionableAgent[]):
   return tokens;
 }
 
-/** The agents a message mentions, once each, in the order of the line. */
-export function agentMentions(text: string, agents: readonly MentionableAgent[]): Mention[] {
-  return [...new Set(findMentions(text, agents).map((token) => token.agent.id))].map((id) => ({
-    kind: AGENT_MENTION,
-    id,
-  }));
+/** Where a sent message's mentioned agents stand in its text. Placed by name,
+ *  but two agents sharing a name each take the `@Name` in the order they were
+ *  mentioned, so the badge shows the agent the message mentioned. */
+export function placeMentions(
+  text: string,
+  mentions: readonly Mention[] | undefined,
+  agents: readonly MentionableAgent[],
+): MentionToken[] {
+  const mentioned = mentionedAgentIdsOf(mentions).flatMap((id) => agents.find((agent) => agent.id === id) ?? []);
+  const unplaced = [...mentioned];
+  const lastByName = new Map<string, MentionableAgent>();
+  return findMentions(text, mentioned).map((token) => {
+    const index = unplaced.findIndex((agent) => agent.name === token.agent.name);
+    const agent = index >= 0 ? unplaced.splice(index, 1)[0] : (lastByName.get(token.agent.name) ?? token.agent);
+    lastByName.set(agent.name, agent);
+    return { ...token, agent };
+  });
 }
 
 /** The mentions stored with a message, dropping malformed entries. */

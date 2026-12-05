@@ -28,7 +28,7 @@ import { MessageBubble } from "@shared/atoms/MessageBubble/MessageBubble";
 import { CommandTurn } from "@shared/molecules/CommandTurn/CommandTurn";
 import { SkillBadge } from "@shared/molecules/SkillBadge/SkillBadge";
 import { MentionBadge } from "@shared/molecules/MentionBadge/MentionBadge";
-import { AGENT_MENTION, findMentions, mentionedAgentIdsOf, type MentionableAgent } from "@rework/utils/agentMentions";
+import { AGENT_MENTION, placeMentions, type MentionableAgent } from "@rework/utils/agentMentions";
 import type { CommandDescriptor, Mention, SkillInvocation } from "../../../../../slices/runtime/runtimeOpenApi";
 import type { SkillSummary } from "../../../../../slices/controlPlane/controlPlaneOpenApi";
 import styles from "./UserMessage.module.css";
@@ -100,9 +100,7 @@ export function UserMessage({
     : singleToken && command
       ? [{ ...singleToken, kind: "prompt" as const, shown: command, index: undefined }]
       : [];
-  const agentIds = mentionedAgentIdsOf(mentions);
-  const mentioned = (mentionableAgents ?? []).filter((agent) => agentIds.includes(agent.id));
-  const mentionTokens = findMentions(displayedText, mentioned).map((token) => ({
+  const mentionTokens = placeMentions(displayedText, mentions, mentionableAgents ?? []).map((token) => ({
     ...token,
     kind: "mention" as const,
   }));

@@ -18,7 +18,7 @@ import { defaultKeymap, history, historyKeymap, invertedEffects } from "@codemir
 import { Decoration, EditorView, keymap, WidgetType } from "@codemirror/view";
 import type { CommandChoice, CommandKeyEvent, CommandTriggerBinding, DraftEdit } from "./RichInputField";
 import { skillPresentation, skillTooltip } from "@rework/utils/skillPresentation";
-import { isCommandTokenAt } from "@rework/utils/skillInvocation";
+import { isChoiceTokenAt } from "@rework/utils/skillInvocation";
 import { mentionIcon } from "@rework/utils/agentMentions";
 import type { MaterialIconType } from "@shared/utils/Type";
 import badgeStyles from "../SkillBadge/SkillBadge.module.css";
@@ -254,8 +254,7 @@ const choiceHistory = StateField.define<readonly CommandChoice[]>({
     // The parent keeps choices while clearing/restoring a rejected draft.
     // Remember only identities belonging to the current text, never old offsets.
     return choices.filter(
-      (choice) =>
-        choice.to === choice.from + choice.name.length + 1 && isCommandTokenAt(text, choice.from, choice.name),
+      (choice) => choice.to === choice.from + choice.name.length + 1 && isChoiceTokenAt(text, choice),
     );
   },
 });

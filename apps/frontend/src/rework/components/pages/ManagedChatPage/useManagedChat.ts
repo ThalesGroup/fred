@@ -46,13 +46,13 @@ import {
   toThreadMessages,
   userMessageTimes,
 } from "./toThreadMessages";
-import type { ChatMessage, SkillInvocation, TurnCommand } from "../../../../slices/runtime/runtimeOpenApi";
+import type { ChatMessage, Mention, SkillInvocation, TurnCommand } from "../../../../slices/runtime/runtimeOpenApi";
 import { countUnicodeCodePoints } from "@core/utils/chatInput";
 import { markSessionRead, setSessionAwaitingInput } from "@core/hooks/backgroundTurns";
 import { hasToolApprovalGrants, rememberToolApprovalGrants } from "@core/utils/toolApprovalGrants";
 import { KeyCloakService } from "../../../../security/KeycloakService";
 import type { AttachmentSource } from "@rework/types/attachments";
-import { agentMentions, mentionableAgents } from "@rework/utils/agentMentions";
+import { mentionableAgents } from "@rework/utils/agentMentions";
 import type { HitlQuestionState } from "@shared/molecules/HitlPrompt/HitlPrompt";
 
 type StagedHitlAnswer = {
@@ -139,7 +139,7 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
   const sessionCreateFailedIdRef = useRef<Set<string>>(new Set());
   const confirmedSessionIdsRef = useRef<Set<string>>(new Set());
   const failedContextWriteIdsRef = useRef<Set<string>>(new Set());
-  // `text`/`command` are what went on the wire, so a Restart re-sends the same turn.
+  // `text`/`command`/`mentions` are what went on the wire, so a Restart re-sends the same turn.
   const submittedDraftRef = useRef<{
     sessionId: string;
     draft: string;
@@ -147,7 +147,10 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
     text: string;
     command?: TurnCommand;
     skills?: SkillInvocation[];
+    mentions?: Mention[];
   } | null>(null);
+  // The agents a steered message mentioned, sent if it later starts its own turn.
+  const steeredMentionsRef = useRef(new Map<string, Mention[]>());
   const [pendingHitls, setPendingHitls] = useState<RuntimeAwaitingHumanEvent[]>([]);
   const pendingHitlsRef = useRef<RuntimeAwaitingHumanEvent[]>([]);
   const [selectedHitlKey, setSelectedHitlKey] = useState<string | null>(null);
@@ -871,6 +874,8 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
       interrupted?: InterruptedRunChoice,
       skills?: SkillInvocation[],
       pendingMessageId?: string,
+      /** The agents picked in the composer's `@` menu. */
+      mentions?: Mention[],
     ): Promise<boolean> => {
       const resumingPending = Boolean(pendingMessageId);
       console.debug(
@@ -998,17 +1003,15 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
           text,
           command: turnCommand,
           skills,
+          mentions,
         };
-        // The mentions are read from the text that is sent, so a restart
-        // mentions the same agents.
-        const mentions = agentMentions(text, callableAgents);
         return send(
           text,
           sid,
           {
             ...runtimeContext,
             ...(turnCommand ? { command: turnCommand } : {}),
-            ...(mentions.length ? { mentions } : {}),
+            ...(mentions?.length ? { mentions } : {}),
             ...(skills?.length ? { skills } : {}),
           },
           undefined,
@@ -1047,46 +1050,49 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
       notifySessionSaveFailed,
       showError,
       t,
-      callableAgents,
     ],
   );
 
-  const handleSend = useCallback(async () => {
-    if (executionDisabledRef.current || waitingForContentExplanation) return;
-    const text = input.trim();
-    if (!text || inputTooLong) return;
-    if (waitResponse) {
-      if (
-        attachments.hasUploadingAttachments ||
-        (attachmentPreparationsRef.current[activeSessionIdRef.current ?? ""] ?? 0) > 0
-      ) {
-        showWarn({ summary: t("chatbot.steering.textOnly") });
+  const handleSend = useCallback(
+    async (mentions?: Mention[]) => {
+      if (executionDisabledRef.current || waitingForContentExplanation) return;
+      const text = input.trim();
+      if (!text || inputTooLong) return;
+      if (waitResponse) {
+        if (
+          attachments.hasUploadingAttachments ||
+          (attachmentPreparationsRef.current[activeSessionIdRef.current ?? ""] ?? 0) > 0
+        ) {
+          showWarn({ summary: t("chatbot.steering.textOnly") });
+          return;
+        }
+        const sid = sessionId;
+        if (!sid) return;
+        const messageId = uuidv4();
+        setInput("");
+        if (mentions?.length) steeredMentionsRef.current.set(messageId, mentions);
+        const result = await steerActiveTurn(sid, messageId, text);
+        if (result === "rejected" && activeSessionIdRef.current === sid) {
+          setInput((current) => current || text);
+          showWarn({ summary: t("chatbot.steering.unavailable") });
+        }
         return;
       }
-      const sid = sessionId;
-      if (!sid) return;
-      const messageId = uuidv4();
-      setInput("");
-      const result = await steerActiveTurn(sid, messageId, text);
-      if (result === "rejected" && activeSessionIdRef.current === sid) {
-        setInput((current) => current || text);
-        showWarn({ summary: t("chatbot.steering.unavailable") });
-      }
-      return;
-    }
-    await sendTurn(text);
-  }, [
-    sendTurn,
-    input,
-    waitResponse,
-    waitingForContentExplanation,
-    sessionId,
-    steerActiveTurn,
-    attachments.hasUploadingAttachments,
-    inputTooLong,
-    showWarn,
-    t,
-  ]);
+      await sendTurn(text, undefined, undefined, undefined, undefined, mentions);
+    },
+    [
+      sendTurn,
+      input,
+      waitResponse,
+      waitingForContentExplanation,
+      sessionId,
+      steerActiveTurn,
+      attachments.hasUploadingAttachments,
+      inputTooLong,
+      showWarn,
+      t,
+    ],
+  );
 
   const retryPendingMessage = useCallback(
     async (messageId: string): Promise<void> => {
@@ -1106,7 +1112,15 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
           return;
         }
       }
-      const accepted = await sendTurn(text, undefined, undefined, undefined, messageId);
+      const accepted = await sendTurn(
+        text,
+        undefined,
+        undefined,
+        undefined,
+        messageId,
+        steeredMentionsRef.current.get(messageId),
+      );
+      if (accepted) steeredMentionsRef.current.delete(messageId);
       if (!accepted && activeSessionIdRef.current === sessionId) {
         showWarn({ summary: t("chatbot.steering.unavailable") });
       }
@@ -1153,7 +1167,14 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
   // its identity across keystrokes.
   const restartLastTurn = () => {
     const submitted = submittedDraftRef.current;
-    return sendTurn(submitted?.text ?? input.trim(), submitted?.command, { action: "restart" }, submitted?.skills);
+    return sendTurn(
+      submitted?.text ?? input.trim(),
+      submitted?.command,
+      { action: "restart" },
+      submitted?.skills,
+      undefined,
+      submitted?.mentions,
+    );
   };
   const restartLastTurnRef = useRef(restartLastTurn);
   restartLastTurnRef.current = restartLastTurn;
@@ -1162,23 +1183,23 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
   // on the turn's context, and the composer keeps the short command line the
   // user typed until the turn actually starts.
   const runSkill = useCallback(
-    async (run: { text: string; skills: SkillInvocation[] }) => {
+    async (run: { text: string; skills: SkillInvocation[]; mentions?: Mention[] }) => {
       if (waitResponse) {
         showWarn({ summary: t("chatbot.steering.textOnly") });
         return;
       }
-      await sendTurn(run.text, undefined, undefined, run.skills);
+      await sendTurn(run.text, undefined, undefined, run.skills, undefined, run.mentions);
     },
     [sendTurn, waitResponse, showWarn, t],
   );
 
   const runCommand = useCallback(
-    async (run: { text: string; command: TurnCommand; skills?: SkillInvocation[] }) => {
+    async (run: { text: string; command: TurnCommand; skills?: SkillInvocation[]; mentions?: Mention[] }) => {
       if (waitResponse) {
         showWarn({ summary: t("chatbot.steering.textOnly") });
         return;
       }
-      await sendTurn(run.text, run.command, undefined, run.skills);
+      await sendTurn(run.text, run.command, undefined, run.skills, undefined, run.mentions);
     },
     [sendTurn, waitResponse, showWarn, t],
   );

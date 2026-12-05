@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 import type { AgentProfile, ManagedAgentInstanceSummary } from "../../slices/controlPlane/controlPlaneOpenApi";
-import { agentMentions, findMentions, mentionQueryOf, mentionableAgents } from "./agentMentions";
+import { findMentions, isMentionTokenAt, mentionQueryOf, mentionableAgents, placeMentions } from "./agentMentions";
 
 function instance(overrides: Partial<ManagedAgentInstanceSummary>): ManagedAgentInstanceSummary {
   return { status: "enabled", capability_config: {}, ...overrides } as ManagedAgentInstanceSummary;
@@ -93,14 +93,48 @@ describe("findMentions", () => {
       [0, 10, "legal-ops"],
       [21, 27, "legal"],
     ]);
-    expect(agentMentions(`${text} @Legal`, agents)).toEqual([
-      { kind: "agent", id: "legal-ops" },
-      { kind: "agent", id: "legal" },
-    ]);
   });
 
   it("ignores an @ glued to a word or a name that runs on", () => {
     expect(findMentions("mail@Legal @Legalese", agents)).toEqual([]);
+  });
+});
+
+describe("isMentionTokenAt", () => {
+  it("accepts an @Name followed by punctuation, not one glued to a word", () => {
+    expect(isMentionTokenAt("Ask @Legal, now", 4, "Legal")).toBe(true);
+    expect(isMentionTokenAt("Ask @Legalese", 4, "Legal")).toBe(false);
+    expect(isMentionTokenAt("mail@Legal", 4, "Legal")).toBe(false);
+    expect(isMentionTokenAt("Ask @Lgal", 4, "Legal")).toBe(false);
+  });
+});
+
+describe("placeMentions", () => {
+  // Two agents named alike, one in the project, one in its team.
+  const twins = [
+    { id: "legal-project", name: "Legal" },
+    { id: "legal-team", name: "Legal" },
+  ];
+
+  it("badges the agent the message mentioned when two share its name", () => {
+    expect(
+      placeMentions("@Legal hi", [{ kind: "agent", id: "legal-team" }], twins).map((token) => token.agent.id),
+    ).toEqual(["legal-team"]);
+  });
+
+  it("gives each same-name mention its agent, in the order they were mentioned", () => {
+    const mentions = [
+      { kind: "agent", id: "legal-team" },
+      { kind: "agent", id: "legal-project" },
+    ];
+    expect(placeMentions("@Legal and @Legal", mentions, twins).map((token) => token.agent.id)).toEqual([
+      "legal-team",
+      "legal-project",
+    ]);
+  });
+
+  it("places nothing for an agent the message did not mention", () => {
+    expect(placeMentions("@Legal hi", [{ kind: "document", id: "legal-team" }], twins)).toEqual([]);
   });
 });
 

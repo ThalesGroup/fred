@@ -52,6 +52,7 @@ const AGENTS: MentionableAgent[] = [
 ];
 
 let tokens: ReturnType<typeof useComposerMentions>["tokens"] = [];
+let mentioned: ReturnType<typeof useComposerMentions>["mentions"] = [];
 
 function Host({
   agents,
@@ -76,10 +77,11 @@ function Host({
     agents,
     enabled: true,
     value: commands.composerValue,
-    onChange: commands.onComposerChange,
+    onPick: commands.pickMention,
     trigger: commands.trigger,
   });
   tokens = mentions.tokens;
+  mentioned = mentions.mentions;
   return (
     <RichInputField
       value={commands.composerValue}
@@ -113,6 +115,7 @@ function render(agents: readonly MentionableAgent[] = AGENTS) {
 
 beforeEach(() => {
   tokens = [];
+  mentioned = [];
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
@@ -191,6 +194,7 @@ describe("the mention menu", () => {
     expect(textarea().value).toBe("Ask @Legal what");
     expect(container.querySelector('[role="listbox"]')).toBeNull();
     expect(tokens).toEqual([{ kind: "agent", from: 4, to: 10, name: "Legal", description: "Checks clauses." }]);
+    expect(mentioned).toEqual([{ kind: "agent", id: "legal" }]);
   });
 
   it("closes on Escape and leaves the line as typed", () => {
@@ -210,13 +214,73 @@ describe("the mention menu", () => {
   });
 });
 
+describe("what the line mentions", () => {
+  // Names are unique within one space only: a project agent and its team's.
+  const TWINS: MentionableAgent[] = [
+    { id: "legal-project", name: "Legal", icon: "gavel", space: { id: "p", name: "Tender", kind: "project" } },
+    { id: "legal-team", name: "Legal", icon: "description", space: { id: "t", name: "Bids", kind: "team" } },
+  ];
+
+  it("mentions the agent picked among two of the same name, each with its own token", () => {
+    render(TWINS);
+    type("@");
+    press("ArrowDown");
+    press("Enter");
+    expect(textarea().value).toBe("@Legal ");
+    expect(mentioned).toEqual([{ kind: "agent", id: "legal-team" }]);
+    type("@Legal and @", 12);
+    press("Enter");
+    expect(textarea().value).toBe("@Legal and @Legal ");
+    expect(mentioned).toEqual([
+      { kind: "agent", id: "legal-team" },
+      { kind: "agent", id: "legal-project" },
+    ]);
+    expect(tokens.map((token) => [token.from, token.icon])).toEqual([
+      [0, "description"],
+      [11, "gavel"],
+    ]);
+  });
+
+  it("mentions nobody for an @Name typed without the menu", () => {
+    render();
+    type("@Legal what about clause 4?");
+    expect(mentioned).toEqual([]);
+    expect(tokens).toEqual([]);
+  });
+
+  it("follows a pick when text moves it, and drops it once its name is edited", () => {
+    render();
+    type("@le");
+    press("Enter");
+    type("Please @Legal ", 7);
+    type("Please @Legal what");
+    expect(tokens.map((token) => [token.from, token.to])).toEqual([[7, 13]]);
+    expect(mentioned).toEqual([{ kind: "agent", id: "legal" }]);
+    type("Please @Lgal what", 9);
+    type("Please @Legal what", 10);
+    expect(tokens).toEqual([]);
+    expect(mentioned).toEqual([]);
+  });
+});
+
 describe("the mention token in the editor", () => {
-  it("shows an @Name as a badge and removes it whole with Backspace", () => {
+  it("shows no badge for an @Name nobody picked", () => {
     act(() => root.render(<Host agents={AGENTS} initial="@Legal hi" inline />));
+    expect(container.querySelector('[data-kind="agent"]')).toBeNull();
+  });
+
+  it("shows a picked agent as a badge and removes it whole with Backspace", () => {
+    // Picked in the plain field, then shown in the token editor.
+    render();
+    type("@le");
+    press("Enter");
+    type("@Legal hi");
+    act(() => root.render(<Host agents={AGENTS} inline />));
+    const view = EditorView.findFromDOM(container.querySelector(".cm-editor") as HTMLElement)!;
+    expect(view.state.doc.toString()).toBe("@Legal hi");
     const badge = container.querySelector('[data-kind="agent"]');
     expect(badge?.textContent).toBe("auto_awesomeLegal");
     expect(badge?.getAttribute("aria-label")).toBe("chatbot.mentions.badge");
-    const view = EditorView.findFromDOM(container.querySelector(".cm-editor") as HTMLElement)!;
     act(() => view.dispatch({ selection: { anchor: 6 } }));
     act(() => {
       view.contentDOM.dispatchEvent(

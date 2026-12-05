@@ -7,6 +7,7 @@ import type {
   SkillInvocation,
   TurnCommand,
 } from "../../slices/runtime/runtimeOpenApi";
+import { isMentionTokenAt } from "./agentMentions";
 
 /** Most prompt commands one message may hold. Mirrors `MAX_TURN_PROMPTS` in
  *  fred-sdk (`contracts/context.py`): the runtime refuses a longer list. */
@@ -126,6 +127,14 @@ export function isCommandTokenAt(value: string, from: number, name: string): boo
     (from === 0 || /\s/.test(value[from - 1])) &&
     (to === value.length || /\s/.test(value[to]))
   );
+}
+
+/** Whether a composer choice still stands where it was made: `/name` for a
+ *  command, `@name` for an agent mention. */
+export function isChoiceTokenAt(value: string, choice: { kind: string; from: number; name: string }): boolean {
+  return choice.kind === "mention"
+    ? isMentionTokenAt(value, choice.from, choice.name)
+    : isCommandTokenAt(value, choice.from, choice.name);
 }
 
 /** Resolve only complete, whitespace-delimited names in the current catalog. */

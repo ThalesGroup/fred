@@ -637,6 +637,21 @@ describe("UserTurn agent mentions", () => {
     expect(container.querySelector("[data-skill-message]")?.textContent).toBe("auto_awesomeLegal, what about Finance?");
   });
 
+  it("shows the mentioned agent when another callable agent has the same name", () => {
+    render(
+      <UserTurn
+        text="@Legal, check this"
+        mentions={[{ kind: "agent", id: "legal-team" }]}
+        mentionableAgents={[
+          { id: "legal-project", name: "Legal", icon: "gavel" },
+          { id: "legal-team", name: "Legal", icon: "description" },
+        ]}
+      />,
+    );
+    const badges = container.querySelectorAll('[data-kind="agent"]');
+    expect(Array.from(badges).map((badge) => badge.textContent)).toEqual(["descriptionLegal"]);
+  });
+
   it("keeps plain text for an agent it cannot name or that was not mentioned", () => {
     render(
       <UserTurn text="@Legal and @Finance" mentions={[{ kind: "agent", id: "gone" }]} mentionableAgents={agents} />,
