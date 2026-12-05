@@ -44,16 +44,27 @@ const CALLER = instance({
 });
 // The space's callable agents: "legal" belongs to the project's team; a disabled
 // agent ("off") or a deleted one ("gone") is not callable, so it is not listed.
+// Control Plane lists the own space first, then its ancestors.
 const ALL = [
-  profile("legal", "Legal", { description: "Checks clauses.", space_id: "team", space_kind: "team" }),
   profile("legal-ops", "Legal ops"),
+  profile("legal", "Legal", {
+    description: "Checks clauses.",
+    space_id: "team",
+    space_name: "Bids",
+    space_kind: "team",
+  }),
 ];
 
 describe("mentionableAgents", () => {
-  it("lists the active callable agents of both modes, by their current name", () => {
+  it("lists the active callable agents of both modes, by their current name, own space first", () => {
     expect(mentionableAgents(CALLER, ALL)).toEqual([
-      { id: "legal", name: "Legal", description: "Checks clauses." },
-      { id: "legal-ops", name: "Legal ops", description: null },
+      {
+        id: "legal-ops",
+        name: "Legal ops",
+        description: null,
+        space: { id: "project", name: "Tender", kind: "project" },
+      },
+      { id: "legal", name: "Legal", description: "Checks clauses.", space: { id: "team", name: "Bids", kind: "team" } },
     ]);
   });
 

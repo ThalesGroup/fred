@@ -958,7 +958,13 @@
     "mentions": {
       "ariaLabel": "Agents que vous pouvez mentionner",
       "section": "Agents",
-      "badge": "Mentionne {{name}}"
+      "badge": "Mentionne {{name}}",
+      "groups": {
+        "organization": "Organisation · {{name}}",
+        "team": "Équipe · {{name}}",
+        "project": "Projet · {{name}}",
+        "personal": "Espace personnel"
+      }
     },
     "commandMenu": {
       "ariaLabel": "Commandes disponibles",

@@ -5,7 +5,11 @@
 // the agents the current agent may ask; an `@Name` of one of them in the line
 // is a mention, sent beside the text as `mentions` of kind `agent`.
 
-import type { AgentProfile, ManagedAgentInstanceSummary } from "../../slices/controlPlane/controlPlaneOpenApi";
+import type {
+  AgentProfile,
+  ManagedAgentInstanceSummary,
+  SpaceKind,
+} from "../../slices/controlPlane/controlPlaneOpenApi";
 import type { Mention } from "../../slices/runtime/runtimeOpenApi";
 import type { MaterialIconType } from "@shared/utils/Type";
 
@@ -24,6 +28,8 @@ export interface MentionableAgent {
   id: string;
   name: string;
   description?: string | null;
+  /** The space the agent belongs to: its own, its team, its organization. */
+  space?: { id: string; name: string; kind: SpaceKind };
 }
 
 export interface MentionToken {
@@ -46,13 +52,24 @@ export function mentionableAgents(
   const envelope = agent.capability_config?.[CAPABILITY_ID] as { config?: { callable_agents?: unknown } } | undefined;
   const listed = envelope?.config?.callable_agents;
   if (!Array.isArray(listed)) return [];
-  return listed.flatMap((item: unknown) => {
+  const agents: MentionableAgent[] = listed.flatMap((item: unknown) => {
     const id = (item as { agent_instance_id?: unknown } | null)?.agent_instance_id;
     const profile = callable?.find((candidate) => candidate.agent_instance_id === id);
     return profile
-      ? [{ id: profile.agent_instance_id, name: profile.display_name, description: profile.description }]
+      ? [
+          {
+            id: profile.agent_instance_id,
+            name: profile.display_name,
+            description: profile.description,
+            space: { id: profile.space_id, name: profile.space_name, kind: profile.space_kind },
+          },
+        ]
       : [];
   });
+  // By space, in the order Control Plane lists them: own space first, then its ancestors.
+  const spaceOrder = [...new Set((callable ?? []).map((profile) => profile.space_id))];
+  const rank = (agent: MentionableAgent) => spaceOrder.indexOf(agent.space?.id ?? "");
+  return agents.sort((a, b) => rank(a) - rank(b));
 }
 
 /** The `@` query under the caret: an `@` at the start or after whitespace,

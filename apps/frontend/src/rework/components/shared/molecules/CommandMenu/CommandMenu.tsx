@@ -30,6 +30,8 @@ export type CommandMenuEntry = {
   name: string;
   description?: string | null;
   emoji?: string | null;
+  /** A finer section within the source, with its own heading (an agent's space). */
+  section?: { key: string; title: string };
 } & (
   | { kind: "skill"; skillId: string; spaceId: string }
   | { kind: "prompt"; promptTeamId: string }
@@ -124,10 +126,21 @@ export const CommandMenu = memo(function CommandMenu({
   };
   // Rows keep their index in `entries`: option ids and the focus are global.
   const indexed = entries.map((entry, index) => ({ entry, index }));
-  const sections = SECTION_ORDER.map((source) => ({
-    source,
-    rows: indexed.filter(({ entry }) => entry.source === source),
-  })).filter((section) => section.rows.length > 0);
+  // Within a source, entries with a finer section split into one group per
+  // section, in order of appearance (the caller keeps each one contiguous).
+  const sections = SECTION_ORDER.flatMap((source) => {
+    const groups: { key: string; source: CommandMenuSource; title: string; rows: typeof indexed }[] = [];
+    for (const row of indexed.filter(({ entry }) => entry.source === source)) {
+      const key = row.entry.section ? `${source}:${row.entry.section.key}` : source;
+      let group = groups.find((candidate) => candidate.key === key);
+      if (!group) {
+        group = { key, source, title: row.entry.section?.title ?? headings[source], rows: [] };
+        groups.push(group);
+      }
+      group.rows.push(row);
+    }
+    return groups;
+  });
 
   return (
     <div
@@ -138,18 +151,18 @@ export const CommandMenu = memo(function CommandMenu({
       aria-label={ariaLabel ?? t("chatbot.commandMenu.ariaLabel")}
       data-tour={TOUR_ANCHORS.chatCommandMenu}
     >
-      {sections.map(({ source, rows }) => (
+      {sections.map(({ key, source, title, rows }, position) => (
         <div
-          key={source}
+          key={key}
           className={styles.group}
           role="group"
-          aria-labelledby={`${headingIdPrefix}-${source}`}
+          aria-labelledby={`${headingIdPrefix}-${position}`}
           data-source={source}
           data-tour={source === "platform" ? TOUR_ANCHORS.chatSkills : undefined}
         >
-          <Tooltip content={headings[source]} asChild>
-            <div tabIndex={0} id={`${headingIdPrefix}-${source}`} className={styles.groupTitle}>
-              {headings[source]}
+          <Tooltip content={title} asChild>
+            <div tabIndex={0} id={`${headingIdPrefix}-${position}`} className={styles.groupTitle}>
+              {title}
             </div>
           </Tooltip>
           {rows.map(({ entry, index }) => (

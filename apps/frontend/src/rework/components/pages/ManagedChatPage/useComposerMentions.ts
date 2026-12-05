@@ -13,6 +13,7 @@
 // limitations under the License.
 
 import { useCallback, useId, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import type { CommandMenuEntry } from "@shared/molecules/CommandMenu/CommandMenu";
 import type { CommandKeyEvent, CommandTriggerBinding } from "@shared/molecules/RichInputField/RichInputField";
 import type { InlineMentionToken } from "@shared/molecules/RichInputField/InlineSkillInput";
@@ -41,6 +42,7 @@ export function useComposerMentions(params: {
   menu: ComposerCommandsMenu | null;
   tokens: InlineMentionToken[];
 } {
+  const { t } = useTranslation();
   const { enabled, value, trigger } = params;
   const agents = params.agents ?? NO_AGENTS;
   const [query, setQuery] = useState<string | null>(null);
@@ -70,16 +72,26 @@ export function useComposerMentions(params: {
     const needle = query.toLowerCase();
     const hits = agents.filter((agent) => agent.name.toLowerCase().includes(needle));
     const starts = (agent: MentionableAgent) => agent.name.toLowerCase().startsWith(needle);
-    return [...hits.filter(starts), ...hits.filter((agent) => !starts(agent))].map((agent) => ({
-      kind: "agent",
-      source: "agents",
-      agentInstanceId: agent.id,
-      promptId: agent.id,
-      command: agent.name,
-      name: agent.name,
-      description: agent.description,
-    }));
-  }, [agents, query]);
+    // One section per space level (project, team, organization), kept in the
+    // agents' order so each stays contiguous; best matches first within it.
+    const spaces = [...new Set(agents.map((agent) => agent.space?.id))];
+    const rank = (agent: MentionableAgent) => spaces.indexOf(agent.space?.id) * 2 + (starts(agent) ? 0 : 1);
+    return [...hits]
+      .sort((a, b) => rank(a) - rank(b))
+      .map((agent) => ({
+        kind: "agent",
+        source: "agents",
+        section: agent.space && {
+          key: agent.space.id,
+          title: t(`chatbot.mentions.groups.${agent.space.kind}`, { name: agent.space.name }),
+        },
+        agentInstanceId: agent.id,
+        promptId: agent.id,
+        command: agent.name,
+        name: agent.name,
+        description: agent.description,
+      }));
+  }, [agents, query, t]);
   const safeIndex = entries.length === 0 ? 0 : Math.min(activeIndex, entries.length - 1);
   // A completed mention under the caret is not a query: the menu stays shut.
   const open =

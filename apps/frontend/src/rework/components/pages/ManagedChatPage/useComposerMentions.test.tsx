@@ -158,6 +158,21 @@ describe("the mention menu", () => {
     expect(textarea().getAttribute("aria-activedescendant")).toBe(container.querySelector('[role="option"]')?.id);
   });
 
+  it("heads the agents of each space with its level, own space first", () => {
+    render([
+      { id: "draft", name: "Drafter", space: { id: "p", name: "Tender", kind: "project" } },
+      { id: "legal", name: "Legal", space: { id: "t", name: "Bids", kind: "team" } },
+      { id: "brief", name: "Briefer", space: { id: "p", name: "Tender", kind: "project" } },
+    ]);
+    type("@");
+    const groups = Array.from(container.querySelectorAll('[role="group"]'));
+    expect(groups.map((group) => group.querySelector("[class*=groupTitle]")?.textContent)).toEqual([
+      "chatbot.mentions.groups.project",
+      "chatbot.mentions.groups.team",
+    ]);
+    expect(labels()).toEqual(["@Drafter", "@Briefer", "@Legal"]);
+  });
+
   it("filters on the typed name and ignores an @ inside a word", () => {
     render();
     type("@fin");
