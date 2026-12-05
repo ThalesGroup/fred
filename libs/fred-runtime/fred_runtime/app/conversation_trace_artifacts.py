@@ -20,7 +20,7 @@ from __future__ import annotations
 import asyncio
 import re
 from _thread import LockType
-from base64 import b64encode
+from base64 import b64decode, b64encode
 from bisect import bisect_right
 from collections import OrderedDict
 from collections.abc import Awaitable, Callable, Coroutine, Iterable, Sequence
@@ -31,6 +31,7 @@ from itertools import islice, pairwise
 from threading import Lock
 from time import monotonic
 from typing import Annotated, Literal, TypeVar
+from urllib.parse import urlsplit, urlunsplit
 from uuid import uuid4
 
 import httpx
@@ -41,11 +42,14 @@ from fred_core.conversation_trace import (
     TRACE_HTTP_CHUNK_BYTES,
     TRACE_MAX_NORMALIZATION_REWRITES,
     EvidenceReference,
+    TraceApimKeyHeader,
     TraceHttpAttempt,
     TraceHttpBody,
     TraceHttpCompleteness,
     TraceHttpEvidence,
     TraceHttpFailureStage,
+    TraceHttpReplayAuth,
+    TraceMaskedHttpEndpoint,
     TraceModelEvidence,
     TraceModelOutputState,
     TraceModelSnapshot,
@@ -91,6 +95,7 @@ from fred_runtime.app.conversation_trace_tools import (
 _MAX_COUNT = 2**31 - 1
 _HTTP_BODY_PAGE_BLOCKS = 8
 _HTTP_BODY_INDEX_SPANS = 1024
+_MASKED_HTTP_BODY_BYTES = 4 * TRACE_BLOCK_BYTES
 _MAX_PROVIDER_TAILS = 16
 _SNAPSHOT_MANIFEST_MAX_BYTES = 512 * 1024
 # These object names are also used by existing compressed captures.
@@ -108,6 +113,11 @@ _REQUEST_HEADERS = frozenset(
 _REPLAY_TRANSPORT_HEADERS = _REQUEST_HEADERS.union(
     {"accept-encoding", "authorization", "connection", "host", "user-agent"}
 )
+_APIM_KEY_HEADERS: tuple[TraceApimKeyHeader, ...] = (
+    "Ocp-Apim-Subscription-Key",
+    "TrustNest-Apim-Subscription-Key",
+)
+_BEARER_TOKEN = re.compile(r"[A-Za-z0-9._~+/-]+=*\Z")
 _REQUEST_IDS = (
     "x-request-id",
     "apim-request-id",
@@ -132,24 +142,50 @@ def _headers(
     }
 
 
-def _has_replayable_bearer_headers(
+def _detect_replay_auth(
     headers: httpx.Headers | httpx2.Headers, authority: str
-) -> bool:
-    authorization = headers.get_list("authorization")
+) -> TraceHttpReplayAuth:
     hosts = headers.get_list("host")
-    return (
+    if len(hosts) != 1 or hosts[0].lower() != authority.lower():
+        return TraceHttpReplayAuth(scheme="unknown")
+    authorization = headers.get_list("authorization")
+    bearer = (
         len(authorization) == 1
         and authorization[0][:7].lower() == "bearer "
-        and len(hosts) == 1
-        and hosts[0].lower() == authority.lower()
-        and all(
-            len(headers.get(name, "")) <= TRACE_HEADER_VALUE_BYTES
-            for name in ("accept", "content-type")
-        )
-        and all(
-            name in _REPLAY_TRANSPORT_HEADERS or name.startswith("x-stainless-")
-            for name in headers.keys()
-        )
+        and _BEARER_TOKEN.fullmatch(authorization[0][7:].lstrip(" ")) is not None
+    )
+    apim: list[TraceApimKeyHeader] = [
+        header for header in _APIM_KEY_HEADERS if header in headers
+    ]
+    if apim:
+        if len(apim) == 1 and (bearer or not authorization):
+            key = headers.get_list(apim[0])
+            if (
+                len(key) == 1
+                and key[0].strip()
+                and _has_standard_replay_headers(headers, apim[0].lower())
+            ):
+                return TraceHttpReplayAuth(
+                    scheme="azure_apim",
+                    subscription_header=apim[0],
+                    requires_bearer=bearer,
+                )
+        return TraceHttpReplayAuth(scheme="unknown")
+    scheme = "bearer" if bearer and _has_standard_replay_headers(headers) else "unknown"
+    return TraceHttpReplayAuth(scheme=scheme)
+
+
+def _has_standard_replay_headers(
+    headers: httpx.Headers | httpx2.Headers, subscription_header: str | None = None
+) -> bool:
+    return all(
+        len(headers.get(name, "")) <= TRACE_HEADER_VALUE_BYTES
+        for name in ("accept", "content-type")
+    ) and all(
+        name in _REPLAY_TRANSPORT_HEADERS
+        or name == subscription_header
+        or name.startswith("x-stainless-")
+        for name in headers.keys()
     )
 
 
@@ -292,6 +328,8 @@ class RecordedHttpAttempt:
     request_headers: dict[str, str]
     tool_ref: str | None = None
     bearer_replay: bool = False
+    replay_auth: TraceHttpReplayAuth | None = None
+    replay_requires_url: bool = False
     sse: RecordedSseLane | None = None
     streams_sse: bool = False
     started: float = field(default_factory=monotonic)
@@ -629,13 +667,21 @@ class HttpTurnBuffer:
             path, query_separator, _ = url.raw_path.partition(b"?")
             authority = url.netloc.decode("ascii")
             target = f"{url.scheme}://{authority}{path.decode('ascii')}"
+            url_credentials = bool(url.username or url.password)
+            replay_auth = None
+            if tool_ref is None:
+                replay_auth = (
+                    TraceHttpReplayAuth(scheme="unknown")
+                    if url_credentials
+                    else _detect_replay_auth(request.headers, authority)
+                )
+            replay_requires_url = bool(
+                query_separator or url_credentials or len(target) >= 2048
+            )
             bearer_replay = (
-                tool_ref is None
-                and len(target) <= 2048
-                and not query_separator
-                and not url.username
-                and not url.password
-                and _has_replayable_bearer_headers(request.headers, authority)
+                replay_auth is not None
+                and replay_auth.scheme == "bearer"
+                and not replay_requires_url
             )
             attempt = RecordedHttpAttempt(
                 self,
@@ -648,6 +694,8 @@ class HttpTurnBuffer:
                 _headers(request.headers, _REQUEST_HEADERS),
                 tool_ref=tool_ref,
                 bearer_replay=bearer_replay,
+                replay_auth=replay_auth,
+                replay_requires_url=replay_requires_url,
             )
             if tool_ref is None:
                 attempt.sse = RecordedSseLane(
@@ -830,10 +878,69 @@ class _HttpManifest(BaseModel):
     method: str
     target: str
     bearer_replay: bool | None = None
+    replay_auth: TraceHttpReplayAuth | None = None
+    replay_requires_url: bool = False
     request_headers: dict[str, str]
     response_headers: dict[str, str]
     request: _BodyManifest
     response: _BodyManifest | None
+
+
+@dataclass(frozen=True)
+class MaskableHttpArtifact:
+    bodies: dict[str, bytes | None]
+    remote_tool: bool
+    endpoint: TraceMaskedHttpEndpoint | None
+    model: str | None
+
+
+_MASKED_OPENAI_PATHS = {
+    prefix + operation
+    for prefix in ("", "/v1", "/openai/v1", "/v1beta/openai")
+    for operation in ("/chat/completions", "/responses")
+}
+_MASKED_OTHER_PROVIDER_PATHS = {"/v1/messages", "/v1/complete"}
+
+
+def _masked_provider_endpoint(
+    manifest: _HttpManifest, model: str | None
+) -> TraceMaskedHttpEndpoint | None:
+    try:
+        target = urlsplit(manifest.target)
+    except ValueError:
+        return None
+    if (
+        target.scheme not in {"http", "https"}
+        or not target.hostname
+        or target.username is not None
+        or target.password is not None
+        or "?" in manifest.target
+        or "#" in manifest.target
+        or len(manifest.target) >= 2048
+    ):
+        return None
+    path = target.path.removesuffix("/")
+    openai_path = path in _MASKED_OPENAI_PATHS or (
+        model is not None and path == f"/openai/deployments/{model}/chat/completions"
+    )
+    path_masked = not openai_path and path not in _MASKED_OTHER_PROVIDER_PATHS
+    headers = manifest.request_headers
+    content_type = headers.get("content-type", "").partition(";")[0].strip().lower()
+    content_encoding = headers.get("content-encoding", "").lower()
+    return TraceMaskedHttpEndpoint(
+        method=manifest.method,
+        target=urlunsplit(
+            (target.scheme, target.netloc, "" if path_masked else target.path, "", "")
+        ),
+        path_masked=path_masked,
+        replay_auth=manifest.replay_auth,
+        replay_requires_url=manifest.replay_requires_url or path_masked,
+        bearer_replay=openai_path
+        and manifest.bearer_replay is True
+        and manifest.method == "POST"
+        and content_type == "application/json"
+        and content_encoding in {"", "identity"},
+    )
 
 
 class _ModelManifest(BaseModel):
@@ -1031,6 +1138,8 @@ class TraceHttpArtifactStore:
             method=attempt.method,
             target=attempt.target,
             bearer_replay=attempt.bearer_replay,
+            replay_auth=attempt.replay_auth,
+            replay_requires_url=attempt.replay_requires_url,
             request_headers=attempt.request_headers,
             response_headers=attempt.response_headers,
             request=request,
@@ -1092,10 +1201,69 @@ class TraceHttpArtifactStore:
             method=manifest.method,
             target=manifest.target,
             bearer_replay=manifest.bearer_replay,
+            replay_auth=manifest.replay_auth,
+            replay_requires_url=manifest.replay_requires_url,
             request_headers=manifest.request_headers,
             response_headers=manifest.response_headers,
             request_body=request,
             response_body=response,
+        )
+
+    async def read_maskable_http(
+        self, session_id: str, ref: str, *, remote_tool: bool
+    ) -> MaskableHttpArtifact:
+        """Reassemble bounded complete JSON bodies before any projection."""
+        manifest = await self._http_manifest(session_id, ref)
+        attempt = manifest.attempt
+        remote_tool = remote_tool or (
+            attempt is not None and attempt.tool_ref is not None
+        )
+        response_type = manifest.response_headers.get("content-type", "")
+        bodies: dict[str, bytes | None] = {}
+        sides: tuple[
+            tuple[Literal["request", "response"], _BodyManifest | None], ...
+        ] = (
+            ("request", manifest.request),
+            ("response", manifest.response),
+        )
+        for side, body in sides:
+            if body is None:
+                continue
+            if (
+                side == "response"
+                and response_type.partition(";")[0].strip().lower()
+                == "text/event-stream"
+            ):
+                continue
+            if remote_tool:
+                bodies[side] = b""
+                continue
+            bodies[side] = None
+            if not body.complete or body.size > _MASKED_HTTP_BODY_BYTES:
+                continue
+            buffer = bytearray()
+            while len(buffer) < body.size:
+                offset = len(buffer)
+                page = await self._read_http_body(session_id, ref, side, body, offset)
+                if page.offset != offset or not page.data:
+                    break
+                buffer.extend(b64decode(page.data))
+                if page.next_offset != len(buffer):
+                    break
+            if len(buffer) == body.size:
+                bodies[side] = bytes(buffer)
+        model = (
+            safe_identifier(attempt.model)
+            if attempt is not None and not remote_tool
+            else None
+        )
+        return MaskableHttpArtifact(
+            bodies=bodies,
+            remote_tool=remote_tool,
+            endpoint=None
+            if remote_tool
+            else _masked_provider_endpoint(manifest, model),
+            model=model,
         )
 
     async def _read_http_body(

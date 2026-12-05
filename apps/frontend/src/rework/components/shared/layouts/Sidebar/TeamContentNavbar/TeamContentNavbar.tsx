@@ -1,3 +1,4 @@
+import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
 // Copyright Thales 2026
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
@@ -298,6 +299,7 @@ export default function TeamContentNavbar() {
         />
       ) : (
         <SpaceHeader
+          tourAnchor={isPersonalTeam ? TOUR_ANCHORS.personalHeader : TOUR_ANCHORS.teamHeader}
           leading={teamAvatar}
           eyebrow={
             isPersonalTeam
@@ -316,6 +318,7 @@ export default function TeamContentNavbar() {
                 variant="icon"
                 icon={{ category: "outlined", type: "settings", filled: true }}
                 onClick={() => settingsLanding && navigate(settingsLanding, { state: { focusPanel: true } })}
+                data-tour={TOUR_ANCHORS.teamSettings}
                 title={t("rework.teamSettings.navigation.settings")}
               />
             ) : isPersonalTeam && !inUsage ? (
@@ -324,6 +327,7 @@ export default function TeamContentNavbar() {
                 variant="icon"
                 icon={{ category: "outlined", type: "settings", filled: true }}
                 onClick={() => navigate(usageBase)}
+                data-tour={TOUR_ANCHORS.personalUsage}
                 title={t("rework.teamUsage.title")}
               />
             ) : undefined

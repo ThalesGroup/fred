@@ -32,6 +32,7 @@ export default function ConsumptionUsage({
   detailed?: boolean;
 }) {
   const { t, i18n } = useTranslation();
+  const tokenFormat = new Intl.NumberFormat(i18n.language, { notation: "compact", maximumFractionDigits: 1 });
   const results = usage.isError || usage.isFetching ? undefined : usage.currentData?.results;
   const loading = usage.isLoading || usage.isFetching;
   return (
@@ -116,7 +117,13 @@ export default function ConsumptionUsage({
                   isError={usage.isError}
                 />
               ) : (
-                <BarChart title={title} rows={rows} isLoading={loading} isError={usage.isError} />
+                <BarChart
+                  title={title}
+                  rows={rows}
+                  isLoading={loading}
+                  isError={usage.isError}
+                  formatValue={tokenFormat.format}
+                />
               )}
               {detailed && key !== "series" && result && result.rows.length > 0 && (
                 <DataTable

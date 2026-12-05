@@ -106,9 +106,19 @@ pub async fn accept(
     if active != Some(version) {
         return Err(AppError::Conflict("gcu_version_changed".into()));
     }
+    let mut tx = pool.begin().await?;
+    let first_acceptance: bool =
+        sqlx::query_scalar("select not exists(select 1 from terms_acceptance where user_id=$1)")
+            .bind(uid)
+            .fetch_one(&mut *tx)
+            .await?;
     // Retrying the same consent keeps its original evidence; only a new version replaces it.
     let result = sqlx::query("insert into terms_acceptance (user_id, version) values ($1, $2) on conflict (user_id) do update set version = excluded.version, accepted_at = now() where terms_acceptance.version <> excluded.version")
-        .bind(uid).bind(version).execute(pool).await?;
+        .bind(uid).bind(version).execute(&mut *tx).await?;
+    if first_acceptance {
+        sqlx::query("insert into users_preferences(user_id,onboarding_state) select $1, 'starter' where not exists(select 1 from session_metadata where user_id=$1) and exists(select 1 from platform_ui_settings where singleton and onboarding_tour_enabled) on conflict(user_id) do update set onboarding_state='starter' where users_preferences.onboarding_state is null").bind(uid).execute(&mut *tx).await?;
+    }
+    tx.commit().await?;
     if result.rows_affected() != 0 {
         tracing::info!(target: "fred.security.audit", audit_event = "terms.accepted", actor_uid = uid, version, outcome = "succeeded", "[SECURITY] terms.accepted");
     }

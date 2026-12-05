@@ -492,6 +492,13 @@ revision. A conflict reload takes source, properties and base revision from one 
 A header closed at EOF gains only the line separator needed before a new body.
 Rules and files have no native format view; rules keep their existing write path.
 
+Agent text edits reuse this preparation path through `TeamWikiPort.prepare_page`:
+the type decoded from the read revision is preserved, or `untyped` is added when
+absent, including for whole-page replacements. Python does not interpret YAML.
+Preparation accepts a delegated turn bound to its live conversation without
+publishing anything; human editing retains its write permission. The existing
+proposal flow still owns confirmation and revision conflicts.
+
 Detail parsing and draft preparation run after releasing catalogue transactions;
 tree, history and proposal queues are not bulk-parsed. New text and immutable candidates
 selected for restore, submit or accept must satisfy the native contract before mutation,

@@ -1,0 +1,191 @@
+/*
+ * Copyright Thales 2026
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/* driver.js popovers dressed with the active theme's tokens (global: driver.js
+ * renders outside React, so a CSS module cannot reach it). */
+
+.driver-popover.fred-tour {
+  box-shadow: var(--shadow-m);
+  border: 1px solid var(--outline-muted);
+  border-radius: var(--radius-ms);
+  background: var(--surface-floating);
+  padding: var(--spacing-m);
+  max-width: 420px;
+  color: var(--on-surface);
+  font: var(--font-body-medium);
+}
+
+.fred-tour .driver-popover-title {
+  padding-right: var(--spacing-m);
+  font: var(--font-title-small);
+}
+
+.fred-tour .driver-popover-description {
+  max-height: 65dvh;
+  overflow-y: auto;
+  font: var(--font-body-medium);
+  white-space: pre-line;
+}
+
+.driver-popover.fred-tour-chat-wait {
+  width: min(14rem, calc(100vw - 24px));
+  min-width: 0;
+}
+
+.fred-tour-chat-wait .driver-popover-arrow {
+  display: none;
+}
+
+body:has(:is([data-tour="chat-trace-details"], [data-tour="chat-source-details"]).driver-allowed-element)
+  .fred-tour-chat-wait {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+body:has(.fred-tour-chat-wait-docked) [data-tour-chat-stage] {
+  padding-block-start: var(--chat-tour-wait-space);
+}
+
+.driver-active [data-tour="chat-command-menu"].driver-allowed-element {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+
+.driver-active [data-tour-demo-choice] {
+  outline: 1px solid var(--primary);
+  outline-offset: -1px;
+}
+
+.driver-active
+  :is(
+    [data-tour="chat-prompt-preview"],
+    [data-tour="chat-trace-details"],
+    [data-tour="chat-source-details"]
+  ).driver-allowed-element {
+  z-index: var(--driver-allowed-z-index, 10001);
+}
+
+/* Keep the form scrollable when the tour highlights the whole card. */
+.driver-active-element-parent-no-scroll:has(
+    > :is([data-tour="agent-modal"], [data-tour="prompt-modal"]).driver-active-element
+  ) {
+  overflow-y: auto !important;
+}
+
+.fred-tour .fred-tour-help {
+  display: block;
+  margin-top: var(--spacing-xs);
+  color: var(--primary);
+  font: var(--font-label-large);
+}
+
+.fred-tour .driver-popover-progress-text {
+  color: var(--on-surface-retreat);
+  font: var(--font-body-medium);
+}
+
+.fred-tour .driver-popover-close-btn {
+  color: var(--on-surface-retreat);
+}
+
+.fred-tour .driver-popover-close-btn:hover,
+.fred-tour .driver-popover-close-btn:focus-visible {
+  color: var(--on-surface);
+}
+
+.fred-tour .driver-popover-footer-btn {
+  border: 1px solid var(--outline-muted);
+  border-radius: var(--radius-m);
+  background: transparent;
+  padding: var(--spacing-2xs) var(--spacing-s);
+  color: var(--primary);
+  font: var(--font-label-large);
+  text-shadow: none;
+}
+
+.fred-tour .driver-popover-next-btn {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--on-primary);
+}
+
+.fred-tour .driver-popover-footer-btn:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.fred-tour .driver-popover-arrow-side-left {
+  border-left-color: var(--surface-floating);
+}
+
+.fred-tour .driver-popover-arrow-side-right {
+  border-right-color: var(--surface-floating);
+}
+
+.fred-tour .driver-popover-arrow-side-top {
+  border-top-color: var(--surface-floating);
+}
+
+.fred-tour .driver-popover-arrow-side-bottom {
+  border-bottom-color: var(--surface-floating);
+}
+
+.fred-tour .fred-tour-suggestions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xs);
+  margin-top: var(--spacing-s);
+}
+
+.fred-tour .fred-tour-suggestion {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: var(--spacing-3xs) var(--spacing-xs);
+  border: 1px solid var(--outline-muted);
+  border-radius: var(--radius-m);
+  padding: var(--spacing-xs);
+}
+
+.fred-tour .fred-tour-suggestion-label {
+  grid-column: 1 / -1;
+  color: var(--on-surface-retreat);
+  font: var(--font-label-large);
+}
+
+/* Multi-line values (instructions) stay readable without stretching the popover. */
+.fred-tour .fred-tour-suggestion-value {
+  max-height: 7.5em;
+  overflow-y: auto;
+  font: var(--font-body-medium);
+  white-space: pre-wrap;
+}
+
+.fred-tour .fred-tour-download {
+  display: inline-block;
+  margin-top: var(--spacing-s);
+  border-radius: var(--radius-m);
+  background: var(--primary);
+  padding: var(--spacing-2xs) var(--spacing-s);
+  color: var(--on-primary);
+  font: var(--font-label-large);
+  text-decoration: none;
+}
+
+.fred-tour .fred-tour-download:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}

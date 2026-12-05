@@ -208,3 +208,9 @@ describe("isolated role campaign recovery", () => {
     expect(report).toHaveBeenLastCalledWith(expect.objectContaining({ status: "failed" }));
   });
 });
+
+// Scenario fixtures mock transport; the shared read helper has its own RTK invalidation cases.
+vi.mock("@rework/core/utils/readOnce", () => ({
+  readOnce: (start: (options: { forceRefetch: boolean }) => { unwrap: () => Promise<unknown> }) =>
+    start({ forceRefetch: true }).unwrap(),
+}));

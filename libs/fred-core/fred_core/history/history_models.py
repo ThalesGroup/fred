@@ -34,7 +34,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import DateTime, Index, Integer, String
+from sqlalchemy import DateTime, Index, Integer, String, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from fred_core.models.base import Base, JsonColumn
@@ -118,3 +118,4 @@ class SessionTraceIncidentRow(Base):
         DateTime(timezone=True), nullable=False
     )
     failure_category: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    content_policy_blocked: Mapped[bool] = mapped_column(server_default=text("false"))

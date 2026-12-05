@@ -49,7 +49,9 @@ The frame, in `create_agent` middleware list order:
        from `llm.call_latency_ms`, while the normalized response still follows
        the normal reverse-order limit and HITL path.
     6. CurrentDateMiddleware        - adds the current UTC date to the final
-       model request for each attempt, including retries after midnight UTC.
+       model request for each attempt, including retries after midnight UTC;
+       UserIdentityMiddleware follows it and names the signed-in user (from
+       the verified token) when the turn has one.
     7. TracingKpiMiddleware          — model-call observability wrapper: the
        `v2.react.model` span, `llm.call_latency_ms` KPI timer, and the
        `[LLM][CALL]`/`[LLM][RESPONSE]` logs measure/describe the bare model
@@ -102,6 +104,7 @@ from .rate_limit_retry import ProviderRateLimitError, RateLimitRetryMiddleware
 from .tool_call_recovery import ToolCallTextRecoveryMiddleware
 from .tool_observability import ToolObservabilityMiddleware
 from .tracing_kpi import TracingKpiMiddleware
+from .user_identity import UserIdentityMiddleware
 
 __all__ = [
     "CapabilityHitlBinding",
@@ -114,6 +117,7 @@ __all__ = [
     "ToolObservabilityMiddleware",
     "ToolCallTextRecoveryMiddleware",
     "TracingKpiMiddleware",
+    "UserIdentityMiddleware",
     "build_react_platform_middleware_frame",
     "build_tool_approval_request",
 ]

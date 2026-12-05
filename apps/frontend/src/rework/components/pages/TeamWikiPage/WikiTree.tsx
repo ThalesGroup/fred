@@ -21,6 +21,7 @@ import { fileIconSpec } from "@rework/utils/fileIconSpec";
 import type { WikiPageSummary } from "../../../../slices/controlPlane/controlPlaneOpenApi";
 import { buildWikiTree, canHaveChild, visibleNodes } from "@rework/features/teamWiki/wikiTree";
 import styles from "./WikiTree.module.css";
+import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
 
 interface WikiTreeProps {
   pages: readonly WikiPageSummary[];
@@ -67,7 +68,7 @@ export function WikiTree({
   const anyExpandable = rows.some((row) => row.children.length > 0);
 
   return (
-    <nav className={styles.rail} aria-label={t("rework.wiki.tree.ariaLabel")}>
+    <nav className={styles.rail} aria-label={t("rework.wiki.tree.ariaLabel")} data-tour={TOUR_ANCHORS.wikiTree}>
       <ul className={styles.list}>
         {rows.map(({ page, depth, children }) => (
           <li key={page.page_id}>
@@ -135,6 +136,7 @@ export function WikiTree({
             className={`${styles.rulesRow} ${activeSlug === rulesPage.slug ? styles.rowActive : ""}`}
             onClick={onSelectRules}
             aria-current={activeSlug === rulesPage.slug ? "page" : undefined}
+            data-tour={TOUR_ANCHORS.wikiRules}
           >
             <Icon category="outlined" type="gavel" filled />
             <span>{t("rework.wiki.rules.title")}</span>

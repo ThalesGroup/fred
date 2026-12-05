@@ -15,6 +15,7 @@
 import { useRefetchOnWindowFocus } from "@core/hooks/crossSessionRefresh";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { fromEvent } from "file-selector";
+import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { useDispatch, useSelector } from "react-redux";
 import { Dialog } from "@shared/molecules/Dialog/Dialog";
@@ -76,6 +77,7 @@ import {
   useGetTeamQuery,
   useUsersByIdsQuery,
 } from "../../../../../slices/legacyControlPlane/legacyControlPlaneApiEnhancements";
+import { normalizeApiError } from "@core/errors/normalizeApiError";
 import { userDisplayName } from "@core/utils/userDisplayName.ts";
 import { useTeamCapabilities } from "@hooks/useTeamCapabilities.ts";
 import { formatBytes } from "@shared/utils/formatBytes.ts";
@@ -103,6 +105,7 @@ import {
   type DocumentOrdering,
   type DocumentSortField,
 } from "./documentOrdering.ts";
+import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
 
 import { startManagerProcessing } from "../../../../features/imports/managerImportRun";
 import {
@@ -178,6 +181,14 @@ const isUserAssetsTag = (name: string, path?: string | null) => name === "User A
 type Row = { kind: "folder"; node: TagNode } | { kind: "document"; doc: ResourceDocument };
 
 type DocumentPatch = { retrievable?: boolean; labels?: string[] };
+
+function managerDeletionDetail(error: unknown, t: TFunction): string | undefined {
+  const { kind, detail } = normalizeApiError(error);
+  if (kind === "conflict" && detail === "folder is not empty") {
+    return t("rework.resources.toast.deleteFolderNotEmpty");
+  }
+  return detail;
+}
 
 const pathIsWithinFolder = (path: string | null, folder: string) =>
   path !== null && (path === folder || path.startsWith(`${folder}/`));
@@ -926,8 +937,7 @@ function DocumentWorkspace({
               if (mounted.current && locationRef.current === location)
                 showError?.({
                   summary: t("validation.error"),
-                  detail:
-                    (e as { data?: { detail?: string } }).data?.detail ?? t("rework.resources.toast.deleteFolderError"),
+                  detail: managerDeletionDetail(e, t) ?? t("rework.resources.toast.deleteFolderError"),
                 });
             }
           },
@@ -1421,12 +1431,16 @@ function DocumentWorkspace({
           if (!mounted.current || locationRef.current !== location) return;
           setSelectedKeys(new Set());
           const failures = outcomes.filter((result) => result.status === "rejected").length;
-          if (failures)
+          if (failures) {
+            const outcome = outcomes.length === 1 ? outcomes[0] : undefined;
+            const detail = outcome?.status === "rejected" ? managerDeletionDetail(outcome.reason, t) : undefined;
             showError?.({
               summary: t("validation.error"),
-              detail: t("rework.resources.confirm.deleteManagerPartial", { failed: failures, count: outcomes.length }),
+              detail:
+                detail ??
+                t("rework.resources.confirm.deleteManagerPartial", { failed: failures, count: outcomes.length }),
             });
-          else
+          } else
             showSuccess?.({
               summary: t(
                 selectedDocs.length ? "documentLibrary.removeSuccess" : "rework.resources.toast.deleteFolderSuccess",
@@ -1843,7 +1857,7 @@ function DocumentWorkspace({
             if (mounted.current && locationRef.current === location)
               showError?.({
                 summary: t("validation.error"),
-                detail: (e as { data?: { detail?: string } }).data?.detail ?? t("validation.error"),
+                detail: managerDeletionDetail(e, t) ?? t("validation.error"),
               });
           }
         },
@@ -2304,7 +2318,7 @@ function DocumentWorkspace({
           {t("rework.resources.empty.loadError")}
         </div>
       )}
-      <div className={styles.explorerLayout}>
+      <div className={styles.explorerLayout} data-tour={TOUR_ANCHORS.resourcesExplorer}>
         <ResourceTreeDrawer
           root={managerSpaceId ? managerTreeRoot : baseFull ? findNode(tree, baseFull) : tree}
           rootLabel={
@@ -2451,6 +2465,7 @@ function DocumentWorkspace({
                         icon={{ category: "outlined", type: "create_new_folder" }}
                         aria-label={t("rework.resources.menu.newFolder")}
                         onClick={() => setCreateOpen(true)}
+                        data-tour={TOUR_ANCHORS.resourcesNewFolder}
                       />
                     </Tooltip>
                     <Tooltip
@@ -2468,6 +2483,8 @@ function DocumentWorkspace({
                         aria-label={t("rework.resources.action.addFile")}
                         disabled={managerSpaceId ? !currentFull || !directory : !currentTag}
                         onClick={() => setUploadOpen(true)}
+                        // Anchored only once usable: a tour waits for it to know a folder is open.
+                        data-tour={currentTag ? TOUR_ANCHORS.resourcesUpload : undefined}
                       />
                     </Tooltip>
                   </>

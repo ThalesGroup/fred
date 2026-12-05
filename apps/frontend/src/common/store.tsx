@@ -28,6 +28,7 @@ import { pptFillerCapabilityApi } from "../rework/features/capabilities/ppt_fill
 import { wordTemplateCapabilityApi } from "../rework/features/capabilities/word_template/api/wordTemplateCapabilityApi.ts";
 import pptPreviewReducer from "../rework/features/capabilities/ppt_filler/pptPreviewSlice.ts";
 import { pptBuilderCapabilityApi } from "../rework/features/capabilities/ppt_builder/api/pptBuilderCapabilityApi.ts";
+import { webResearchCapabilityApi } from "../rework/features/capabilities/web_research/api/webResearchCapabilityApi.ts";
 import htmlArtifactReducer from "../rework/features/capabilities/html_artifact/htmlArtifactSlice.ts";
 import spreadsheetPreviewReducer from "../rework/features/capabilities/spreadsheet/spreadsheetPreviewSlice.ts";
 import { sidePanelOpenRequestSlice } from "../rework/features/capabilities/sidePanelOpenRequestSlice.ts";
@@ -69,6 +70,7 @@ const combinedReducer = combineReducers({
   [pptFillerCapabilityApi.reducerPath]: pptFillerCapabilityApi.reducer,
   [wordTemplateCapabilityApi.reducerPath]: wordTemplateCapabilityApi.reducer,
   [pptBuilderCapabilityApi.reducerPath]: pptBuilderCapabilityApi.reducer,
+  [webResearchCapabilityApi.reducerPath]: webResearchCapabilityApi.reducer,
   pptPreview: pptPreviewReducer,
   htmlArtifact: htmlArtifactReducer,
   spreadsheetPreview: spreadsheetPreviewReducer,
@@ -90,6 +92,7 @@ export const store = configureStore({
       pptFillerCapabilityApi.middleware,
       wordTemplateCapabilityApi.middleware,
       pptBuilderCapabilityApi.middleware,
+      webResearchCapabilityApi.middleware,
       loggingMiddleware,
     ),
   devTools: true,

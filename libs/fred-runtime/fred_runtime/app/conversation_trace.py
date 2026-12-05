@@ -17,7 +17,7 @@ import asyncio
 import logging
 import os
 import re
-from base64 import b64encode
+from base64 import b64decode, b64encode
 from collections.abc import AsyncGenerator, Awaitable, Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, suppress
@@ -37,6 +37,7 @@ from fred_core.conversation_trace import (
     MAX_TRACE_CALL_IDS,
     MAX_TRACE_SPANS,
     TRACE_ADMISSION_STATUS_HEADER,
+    TRACE_CONTENT_POLICY_HEADER,
     TRACE_RESUME_HEADER,
     TRACE_SEGMENT_HEADER,
     TRACE_SSE_PAGE_FRAMES,
@@ -54,13 +55,20 @@ from fred_core.conversation_trace import (
     TraceHttpArtifactAccess,
     TraceHttpAttempt,
     TraceHttpEvidence,
+    TraceMaskedAccess,
+    TraceMaskedDocument,
+    TraceMaskedEvidence,
+    TraceMaskedKind,
     TraceModelArtifactAccess,
     TraceModelEvidence,
     TraceNormalization,
     TraceOutcome,
     TraceSseArtifactAccess,
     TraceSseEnding,
+    TraceSseEvent,
     TraceSseFrame,
+    TraceSseFrameIndexPage,
+    TraceSseFrameMarker,
     TraceSseFramePage,
     TraceSseHeaderAccess,
     TraceSseHeaders,
@@ -104,6 +112,7 @@ from fred_runtime.app.conversation_trace_blocks import (
     TraceBlockRef,
     TraceBlockWriter,
 )
+from fred_runtime.app.conversation_trace_masking import mask_http, mask_sse, unavailable
 from fred_runtime.app.conversation_trace_model import (
     ModelSnapshotCallback,
     SnapshotWork,
@@ -344,6 +353,40 @@ class ConversationTraceClient:
             ref,
         )
 
+    async def read_masked_http(
+        self, session_id: str, ref: str, *, remote_tool: bool
+    ) -> TraceMaskedEvidence:
+        """Authorize storage work through the same bounded reader used by full evidence."""
+        assert self.artifacts is not None
+        artifacts = self.artifacts
+
+        async def read(key: str, artifact_ref: str) -> TraceMaskedEvidence:
+            artifact = await artifacts.read_maskable_http(
+                key, artifact_ref, remote_tool=remote_tool
+            )
+
+            def project() -> TraceMaskedEvidence:
+                return TraceMaskedEvidence(
+                    http_endpoint=artifact.endpoint,
+                    documents={
+                        side: mask_http(
+                            body,
+                            request=side == "request",
+                            remote_tool=artifact.remote_tool,
+                            model=artifact.model,
+                        )
+                        if body is not None
+                        else unavailable()
+                        for side, body in artifact.bodies.items()
+                    },
+                )
+
+            return await asyncio.get_running_loop().run_in_executor(
+                self._serialization_pool, project
+            )
+
+        return await self._read_trace(read, session_id, ref)
+
     async def read_sse(
         self, session_id: str, ref: str, access: TraceSseArtifactAccess
     ) -> TraceSseFrame:
@@ -364,6 +407,20 @@ class ConversationTraceClient:
         )
         return TraceSseFramePage(
             frames=data.frames, start_index=page * TRACE_SSE_PAGE_FRAMES
+        )
+
+    async def read_sse_index_page(
+        self, session_id: str, ref: str, page: int
+    ) -> TraceSseFrameIndexPage:
+        data = await self._read_trace(
+            self._read_classified_sse_page, session_id, ref, page
+        )
+        return TraceSseFrameIndexPage(
+            frames=[
+                TraceSseFrameMarker(at_ms=frame.at_ms, kind=frame.kind)
+                for frame in data.frames
+            ],
+            start_index=page * TRACE_SSE_PAGE_FRAMES,
         )
 
     async def _export_outgoing_page(
@@ -477,6 +534,116 @@ class ConversationTraceClient:
         assert self.artifacts is not None
         return await self._read_trace(self.artifacts.read_sse_headers, session_id, ref)
 
+    async def read_masked_sse(
+        self, session_id: str, ref: str, index: int, *, outgoing: bool, batch: bool
+    ) -> TraceMaskedEvidence:
+        """Project a selected frame or a bounded batch from the private stream."""
+        if not batch:
+            frame = await self._read_trace(
+                self._read_paged_sse_frame, session_id, ref, index
+            )
+            return TraceMaskedEvidence(
+                documents={
+                    str(index): await asyncio.get_running_loop().run_in_executor(
+                        self._serialization_pool,
+                        partial(mask_sse, b64decode(frame.data), outgoing=outgoing),
+                    )
+                }
+            )
+        reader = partial(self._mask_sse_page, outgoing=outgoing)
+        return await self._read_trace(reader, session_id, ref, index)
+
+    async def _mask_sse_page(
+        self, session_id: str, ref: str, page: int, *, outgoing: bool
+    ) -> TraceMaskedEvidence:
+        assert self.artifacts is not None
+        data = await self._read_sse_page_data(session_id, ref, page)
+        start_index = page * TRACE_SSE_PAGE_FRAMES
+        documents = {
+            str(start_index + index): unavailable() for index in range(len(data.frames))
+        }
+        documents["index"] = TraceMaskedDocument(
+            data={
+                "start_index": start_index,
+                "frames": [
+                    {"at_ms": frame.at_ms, "kind": frame.kind.value}
+                    for frame in data.frames
+                ],
+            }
+        )
+        coverage = []
+        if not outgoing:
+            offsets = [frame for frame in data.frames if frame.offset is not None]
+            if offsets:
+                first, last = offsets[0], offsets[-1]
+                assert first.offset is not None and last.offset is not None
+                coverage = await self.artifacts.response_coverage(
+                    session_id, ref, first.offset, last.offset + last.size
+                )
+        groups: list[list[tuple[int, TraceSseEvent]]] = []
+        size = 0
+        end = -1
+        for index, frame in enumerate(data.frames):
+            offset = frame.offset
+            if offset is None or (outgoing and not data.outgoing.get(index)):
+                continue
+            if not outgoing and not any(
+                left <= offset and offset + frame.size <= right
+                for left, right in coverage
+            ):
+                continue
+            if (
+                not groups
+                or size + frame.size > TRACE_BLOCK_BYTES
+                or (not outgoing and end != offset)
+            ):
+                groups.append([])
+                size = 0
+            groups[-1].append((index, frame))
+            size += frame.size
+            end = offset + frame.size
+
+        def project(
+            raw: bytes, group: list[tuple[int, TraceSseEvent]], budget: int
+        ) -> tuple[dict[str, TraceMaskedDocument], int]:
+            masked = {}
+            cursor = 0
+            for index, frame in group:
+                end = cursor + frame.size
+                if budget <= 0 or end > len(raw):
+                    break
+                document = mask_sse(raw[cursor:end], outgoing=outgoing)
+                cursor = end
+                size = len(document.model_dump_json().encode())
+                if size <= budget:
+                    budget -= size
+                    masked[str(start_index + index)] = document
+            return masked, budget
+
+        remaining = TRACE_BLOCK_BYTES
+        for group in groups:
+            if remaining <= 0:
+                break
+            try:
+                if outgoing:
+                    raw = await self.artifacts.read_block_ranges(
+                        session_id,
+                        [part for index, _ in group for part in data.outgoing[index]],
+                    )
+                else:
+                    start = group[0][1].offset
+                    assert start is not None
+                    raw = await self.artifacts.read_body_range(
+                        session_id, ref, start, sum(frame.size for _, frame in group)
+                    )
+            except (FileNotFoundError, ValueError):
+                continue
+            masked, remaining = await asyncio.get_running_loop().run_in_executor(
+                self._serialization_pool, project, raw, group, remaining
+            )
+            documents.update(masked)
+        return TraceMaskedEvidence(documents=documents)
+
     async def read_model(self, session_id: str, ref: str) -> TraceModelEvidence:
         assert self.artifacts is not None
         return await self._read_trace(self.artifacts.read_model, session_id, ref)
@@ -583,9 +750,19 @@ class ConversationTraceClient:
                     admission=target, facts=facts
                 ).model_dump_json()
                 url = f"{self._url}/reconcile/{result.segment_id}"
-                committed = await self._commit_index(url, payload, timeout=1)
+                committed = await self._commit_index(
+                    url,
+                    payload,
+                    timeout=1,
+                    content_policy_blocked=result.content_policy_blocked,
+                )
                 if committed is None and not result.discarded:
-                    committed = await self._commit_index(url, payload, timeout=1)
+                    committed = await self._commit_index(
+                        url,
+                        payload,
+                        timeout=1,
+                        content_policy_blocked=result.content_policy_blocked,
+                    )
                 if committed is False or (result.discarded and committed is None):
                     retry_admission = (url, payload)
             else:
@@ -596,7 +773,11 @@ class ConversationTraceClient:
             # A missing receipt may still be committing on the admission replica.
             await asyncio.sleep(_ADMISSION_SECONDS)
             async with self._fact_workers:
-                committed = await self._commit_index(*retry_admission, timeout=1)
+                committed = await self._commit_index(
+                    *retry_admission,
+                    timeout=1,
+                    content_policy_blocked=result.content_policy_blocked,
+                )
         self._metric("facts", _finalization_status(committed))
 
     def submit_http(
@@ -1002,6 +1183,24 @@ class ConversationTraceClient:
             "http", session_id, exchange_id, ref, authorization, TraceHttpArtifactAccess
         )
 
+    async def masked_access(
+        self,
+        session_id: str,
+        exchange_id: str,
+        kind: TraceMaskedKind,
+        ref: str | None,
+        authorization: str,
+    ) -> TraceMaskedAccess:
+        return await self._artifact_access(
+            "masked",
+            session_id,
+            exchange_id,
+            ref,
+            authorization,
+            TraceMaskedAccess,
+            evidence_kind=kind,
+        )
+
     async def sse_access(
         self,
         session_id: str,
@@ -1009,6 +1208,8 @@ class ConversationTraceClient:
         ref: str,
         index: int,
         authorization: str,
+        *,
+        metadata_only: bool = False,
     ) -> TraceSseArtifactAccess:
         return await self._artifact_access(
             "sse",
@@ -1018,6 +1219,7 @@ class ConversationTraceClient:
             authorization,
             TraceSseArtifactAccess,
             index=index,
+            metadata_only=metadata_only,
         )
 
     async def sse_header_access(
@@ -1056,20 +1258,27 @@ class ConversationTraceClient:
         kind: str,
         session_id: str,
         exchange_id: str,
-        ref: str,
+        ref: str | None,
         authorization: str,
         decoder: type[_Access],
         *,
         index: int | None = None,
+        evidence_kind: TraceMaskedKind | None = None,
+        metadata_only: bool = False,
     ) -> _Access:
         key = quote(session_id, safe="")
         params: dict[str, str | int] = {
             "runtime_id": self._runtime_id,
             "exchange_id": exchange_id,
-            "ref": ref,
         }
+        if ref is not None:
+            params["ref"] = ref
+        if evidence_kind is not None:
+            params["kind"] = evidence_kind
         if index is not None:
             params["index"] = index
+        if metadata_only:
+            params["metadata_only"] = "true"
         try:
             response = await self._client.get(
                 f"{self._control_plane_url}/admin/conversation-traces/{key}/{kind}-access",
@@ -1112,6 +1321,7 @@ class ConversationTraceClient:
         agent_instance_id: str,
         history_rank: int,
         resuming: bool = False,
+        segment_id: UUID | None = None,
     ) -> ManagedTurnCapture | None:
         if not self._admission_enabled:
             self.note_ineligible()
@@ -1123,7 +1333,7 @@ class ConversationTraceClient:
         started = monotonic()
         status = "rejected"
         request = None
-        segment_id = uuid4()
+        segment_id = segment_id or uuid4()
         try:
             request = TraceAdmissionRequest(
                 session_id=session_id,
@@ -1238,6 +1448,7 @@ class ConversationTraceClient:
                 url,
                 payload,
                 timeout=0.75,
+                content_policy_blocked=result.content_policy_blocked,
             )
         except Exception:
             logger.debug("event=conversation_trace.finalization_unavailable")
@@ -1249,15 +1460,19 @@ class ConversationTraceClient:
         payload: str,
         *,
         timeout: float,
+        content_policy_blocked: bool = False,
     ) -> bool | None:
         try:
             with anyio.fail_after(timeout):
+                headers = {"Content-Type": "application/json"}
+                if content_policy_blocked:
+                    headers[TRACE_CONTENT_POLICY_HEADER] = "true"
 
                 async def put(body: str) -> httpx.Response:
                     return await self._client.put(
                         url,
                         content=body,
-                        headers={"Content-Type": "application/json"},
+                        headers=headers,
                         auth=self._auth
                         if self._auth is not None
                         else httpx.USE_CLIENT_DEFAULT,
@@ -1285,6 +1500,7 @@ class ManagedTurnCapture:
     history_rank: int = 0
     watchdog_timeout: bool = False
     failure_category: TraceFailureCategory | None = None
+    content_policy_blocked: bool = False
     support_error_ref: str | None = None
     call_ids: dict[str, None] = field(default_factory=dict)
     trace_id: str | None = None
@@ -1360,6 +1576,12 @@ class ManagedTurnCapture:
             raw_ref = event.get("support_error_ref")
             if isinstance(raw_ref, str) and _TRACE_ID.fullmatch(raw_ref):
                 self.support_error_ref = raw_ref
+            notice = event.get("content_notice")
+            self.content_policy_blocked = (
+                isinstance(notice, dict)
+                and notice.get("code")
+                == TraceFailureCategory.CONTENT_POLICY_BLOCKED.value
+            )
             raw_category = event.get("trace_failure_category")
             if isinstance(raw_category, str):
                 with suppress(ValueError):
@@ -1418,6 +1640,7 @@ class ManagedTurnCapture:
         result = TraceFinalization(
             outcome=self.outcome,
             failure_category=self.failure_category,
+            content_policy_blocked=self.content_policy_blocked,
             support_error_ref=self.support_error_ref,
             duration_ms=duration_ms,
             call_ids=list(self.call_ids),

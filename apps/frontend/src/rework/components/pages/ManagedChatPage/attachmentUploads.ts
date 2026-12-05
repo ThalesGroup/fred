@@ -1,3 +1,4 @@
+import { readOnce } from "@rework/core/utils/readOnce";
 // Copyright Thales 2026
 // SPDX-License-Identifier: Apache-2.0
 
@@ -90,9 +91,7 @@ function record(scope: UploadScope, key: string, receipt: UploadReceipt) {
 async function lookup(dispatch: ManagerDispatch, scope: UploadScope, key: string): Promise<UploadReceipt | null> {
   if (managerActor() !== scope.actor) throw new Error("account_changed");
   try {
-    const receipt = await dispatch(
-      api.endpoints.receipt.initiate({ id: key }, { subscribe: false, forceRefetch: true }),
-    ).unwrap();
+    const receipt = await readOnce((options) => dispatch(api.endpoints.receipt.initiate({ id: key }, options)));
     if (managerActor() !== scope.actor) throw new Error("account_changed");
     record(scope, key, receipt);
     return receipt;

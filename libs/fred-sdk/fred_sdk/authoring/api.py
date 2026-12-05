@@ -119,6 +119,14 @@ class ModelInvocationError(RuntimeError):
     """
 
 
+class ToolContentPolicyBlocked(RuntimeError):
+    """A trusted Fred tool explicitly blocked content and must end the turn."""
+
+    def __init__(self, *, blocked_document_uids: tuple[str, ...] = ()) -> None:
+        super().__init__("The tool blocked content in this turn.")
+        self.blocked_document_uids = blocked_document_uids
+
+
 class ToolInvocationError(RuntimeError):
     """
     Raised by ``ctx.invoke_tool()`` when the target tool is unknown or when
@@ -162,7 +170,7 @@ class ToolContext:
     Example::
 
         ```python
-        result = await ctx.invoke_tool("knowledge.search", query="policy", top_k=5)
+        result = await ctx.invoke_tool("knowledge_search", query="policy", top_k=5)
         return ctx.text(str(result))
         ```
     """
@@ -235,7 +243,7 @@ class ToolContext:
         Example::
 
             ```python
-            result = await ctx.invoke_tool("knowledge.search", query="policy", top_k=5)
+            result = await ctx.invoke_tool("knowledge_search", query="policy", top_k=5)
             ```
         """
         try:
@@ -754,6 +762,7 @@ class ReActAgent(ReActAgentDefinition):
 
 
 __all__ = [
+    "ToolContentPolicyBlocked",
     "ModelInvocationError",
     "ReActAgent",
     "ToolContext",

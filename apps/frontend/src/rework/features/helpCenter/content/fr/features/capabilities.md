@@ -84,8 +84,10 @@ qui donne un wiki à ses membres.
 
 **Ses limites** — aucun mode ne permet à l'agent de supprimer, renommer ou
 déplacer une page. Une proposition vous est toujours soumise avant d'être
-écrite. Le wiki est un espace de règles et de notes rédigées par l'équipe, pas
-un substitut au corpus documentaire.
+écrite. Pour compléter une page, l'agent ne touche qu'aux passages concernés ;
+si sa proposition modifie ou retire des lignes existantes, elles s'affichent
+directement dans la demande de confirmation. Le wiki est un espace de règles et
+de notes rédigées par l'équipe, pas un substitut au corpus documentaire.
 
 **Un exemple** — une équipe consigne dans son wiki ses conventions de nommage ;
 l'agent chargé de rédiger des comptes rendus les applique sans qu'on les lui

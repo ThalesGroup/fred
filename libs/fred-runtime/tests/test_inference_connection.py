@@ -19,6 +19,7 @@ import httpx
 import pytest
 from fred_core.model import factory as core_factory
 from fred_core.model.http_clients import TransportTuning
+from fred_core.model.openai_chat import FredChatOpenAI
 from fred_runtime.app import session_title
 from fred_runtime.app.config import InferenceCredentialBinding
 from fred_runtime.model_routing import provider as routed_provider
@@ -596,7 +597,7 @@ async def test_synchronous_path_uses_the_same_guarded_request(name, transport):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("name", MATRIX)
-async def test_the_client_is_always_the_plain_chat_openai_path(
+async def test_the_client_is_always_the_shared_chat_openai_path(
     name, transport, monkeypatch
 ):
     captured = []
@@ -612,7 +613,7 @@ async def test_the_client_is_always_the_plain_chat_openai_path(
     with turn(binding):
         model = build(routed(name), binding)
     [(config, built_type)] = captured
-    assert built_type is ChatOpenAI
+    assert built_type is FredChatOpenAI
     assert config.provider == "openai"
     assert isinstance(model, ChatOpenAI)
     assert model.cache is False

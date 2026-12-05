@@ -1,8 +1,8 @@
+import { readOnce } from "@rework/core/utils/readOnce";
 // Copyright Thales 2026
 // SPDX-License-Identifier: Apache-2.0
 
 import type { ManagedAgentInstanceSummary } from "../../../../slices/controlPlane/controlPlaneOpenApi";
-import { FRESH } from "../deps/api";
 import { countMarketplacePrompts, createPromptsDeps } from "../deps/prompts";
 import { tabularFixtures } from "../scenarios/formats";
 import { promptsScenario } from "../scenarios/promptsScenario";
@@ -37,8 +37,10 @@ import {
 async function deleteAgent(checks: WeaverChecks, agent: ManagedAgentInstanceSummary) {
   const args = { spaceId: checks.spaceId, agentInstanceId: agent.agent_instance_id };
   await checks.dispatch(cp.deleteAgentInstance.initiate(args)).unwrap();
-  await expectAbsent(() => checks.dispatch(cp.getAgentInstance.initiate(args, FRESH)).unwrap());
-  const catalog = await checks.dispatch(cp.listAgentInstances.initiate({ spaceId: checks.spaceId }, FRESH)).unwrap();
+  await expectAbsent(() => readOnce((options) => checks.dispatch(cp.getAgentInstance.initiate(args, options))));
+  const catalog = await readOnce((options) =>
+    checks.dispatch(cp.listAgentInstances.initiate({ spaceId: checks.spaceId }, options)),
+  );
   assert(
     !catalog.items.some((item) => item.agent_instance_id === agent.agent_instance_id),
     "Deleted agent remains in its catalog.",
@@ -91,21 +93,25 @@ const knowledgeText: Scenario<WeaverChecks> = async (checks, report, signal) => 
     const owned = fixture;
     await runStep(report, "knowledge.list", "Read back the document, folder and processing history", async () => {
       signal.throwIfAborted();
-      const directory = await checks
-        .dispatch(cp.entries.initiate({ id: checks.spaceId, parentId: owned.folderId }, FRESH))
-        .unwrap();
+      const directory = await readOnce((options) =>
+        checks.dispatch(cp.entries.initiate({ id: checks.spaceId, parentId: owned.folderId }, options)),
+      );
       assert(
         directory.items.some((entry) => entry.kind === "document" && entry.data.id === owned.documentId),
         "The uploaded document is absent from the directory.",
       );
-      const history = await checks.dispatch(cp.history.initiate({ id: owned.documentId }, FRESH)).unwrap();
+      const history = await readOnce((options) =>
+        checks.dispatch(cp.history.initiate({ id: owned.documentId }, options)),
+      );
       assert(
         history.some((attempt) => attempt.status === "succeeded"),
         "The document has no successful processing history.",
       );
       const renamed = `Self-test updated ${crypto.randomUUID()}`;
       await owned.renameFolder(renamed);
-      const root = await checks.dispatch(cp.entries.initiate({ id: checks.spaceId, search: renamed }, FRESH)).unwrap();
+      const root = await readOnce((options) =>
+        checks.dispatch(cp.entries.initiate({ id: checks.spaceId, search: renamed }, options)),
+      );
       assert(
         root.items.some(
           (entry) => entry.kind === "folder" && entry.data.id === owned.folderId && entry.data.name === renamed,
@@ -151,9 +157,9 @@ const knowledgeText: Scenario<WeaverChecks> = async (checks, report, signal) => 
         const bounded = AbortSignal.any([signal, AbortSignal.timeout(60_000)]);
         while (true) {
           bounded.throwIfAborted();
-          const directory = await checks
-            .dispatch(cp.entries.initiate({ id: checks.spaceId, parentId: owned.folderId }, FRESH))
-            .unwrap();
+          const directory = await readOnce((options) =>
+            checks.dispatch(cp.entries.initiate({ id: checks.spaceId, parentId: owned.folderId }, options)),
+          );
           if (
             directory.items.some(
               (entry) =>
@@ -203,14 +209,16 @@ export const agents: Scenario<WeaverChecks> = async (checks, report, signal) => 
       await checks
         .dispatch(cp.updateAgentInstance.initiate({ ...args, updateAgentInstanceRequest: { display_name: name } }))
         .unwrap();
-      const saved = await checks.dispatch(cp.getAgentInstance.initiate(args, FRESH)).unwrap();
+      const saved = await readOnce((options) => checks.dispatch(cp.getAgentInstance.initiate(args, options)));
       assert(
         saved.display_name === name &&
           saved.template_id === agent.template_id &&
           saved.logical_name === agent.logical_name,
         "Agent identity or display name did not round-trip.",
       );
-      const list = await checks.dispatch(cp.listAgentInstances.initiate({ spaceId: checks.spaceId }, FRESH)).unwrap();
+      const list = await readOnce((options) =>
+        checks.dispatch(cp.listAgentInstances.initiate({ spaceId: checks.spaceId }, options)),
+      );
       assert(
         list.items.some(
           (item) => item.agent_instance_id === agent.agent_instance_id && item.logical_name === agent.logical_name,
@@ -221,9 +229,9 @@ export const agents: Scenario<WeaverChecks> = async (checks, report, signal) => 
     });
     await runStep(report, "agents.tuning", "Change and read back a template tuning field", async () => {
       signal.throwIfAborted();
-      const templates = await checks
-        .dispatch(cp.spaceAgentTemplates.initiate({ spaceId: checks.spaceId }, FRESH))
-        .unwrap();
+      const templates = await readOnce((options) =>
+        checks.dispatch(cp.spaceAgentTemplates.initiate({ spaceId: checks.spaceId }, options)),
+      );
       const template = templates.find((item) => item.template_id === agent.template_id);
       const field = template?.default_tuning_fields.find(
         (item) =>
@@ -243,7 +251,7 @@ export const agents: Scenario<WeaverChecks> = async (checks, report, signal) => 
           }),
         )
         .unwrap();
-      const saved = await checks.dispatch(cp.getAgentInstance.initiate(args, FRESH)).unwrap();
+      const saved = await readOnce((options) => checks.dispatch(cp.getAgentInstance.initiate(args, options)));
       assert(saved.tuning_field_values[field.key] === value, "Agent tuning did not round-trip.");
       return { value: true };
     });
@@ -257,7 +265,7 @@ export const agents: Scenario<WeaverChecks> = async (checks, report, signal) => 
           await checks
             .dispatch(cp.updateAgentInstance.initiate({ ...args, updateAgentInstanceRequest: { status: "disabled" } }))
             .unwrap();
-          const saved = await checks.dispatch(cp.getAgentInstance.initiate(args, FRESH)).unwrap();
+          const saved = await readOnce((options) => checks.dispatch(cp.getAgentInstance.initiate(args, options)));
           assert(saved.status === "disabled", "Agent status did not round-trip.");
           let refused = false;
           try {
@@ -276,7 +284,7 @@ export const agents: Scenario<WeaverChecks> = async (checks, report, signal) => 
             .dispatch(cp.updateAgentInstance.initiate({ ...args, updateAgentInstanceRequest: { status: "enabled" } }))
             .unwrap();
         }
-        const restored = await checks.dispatch(cp.getAgentInstance.initiate(args, FRESH)).unwrap();
+        const restored = await readOnce((options) => checks.dispatch(cp.getAgentInstance.initiate(args, options)));
         assert(restored.status === "enabled", "The agent was not re-enabled.");
         const prepared = await checks.dispatch(cp.prepareExecution.initiate(args)).unwrap();
         assert(
@@ -349,12 +357,12 @@ export const conversations: Scenario<WeaverChecks> = async (checks, report, sign
           cp.updateSession.initiate({ ...args, updateSessionRequest: { title: "Updated disposable conversation" } }),
         )
         .unwrap();
-      const saved = await checks.dispatch(cp.getSession.initiate(args, FRESH)).unwrap();
+      const saved = await readOnce((options) => checks.dispatch(cp.getSession.initiate(args, options)));
       assert(
         saved.title === "Updated disposable conversation" && saved.agent_instance_id === agent.agent_instance_id,
         "Conversation update did not round-trip.",
       );
-      const list = await checks.dispatch(cp.listSessions.initiate({ spaceId }, FRESH)).unwrap();
+      const list = await readOnce((options) => checks.dispatch(cp.listSessions.initiate({ spaceId }, options)));
       assert(
         sessions.every((id) => list.some((item) => item.session_id === id)),
         "Registered conversations are missing from the list.",
@@ -446,7 +454,7 @@ export const teams: Scenario<WeaverChecks> = async (checks, report, signal) => {
   const deniedContent = async () => {
     signal.throwIfAborted();
     await expectRefused(
-      () => checks.dispatch(cp.entries.initiate({ id: team.id }, FRESH)).unwrap(),
+      () => readOnce((options) => checks.dispatch(cp.entries.initiate({ id: team.id }, options))),
       "Owner-only content read",
       [403],
     );
@@ -475,13 +483,15 @@ export const teams: Scenario<WeaverChecks> = async (checks, report, signal) => {
       "Verify owner governance without content access",
       async () => {
         signal.throwIfAborted();
-        const spaces = await checks.dispatch(cp.mySpaces.initiate(undefined, FRESH)).unwrap();
+        const spaces = await readOnce((options) => checks.dispatch(cp.mySpaces.initiate(undefined, options)));
         const saved = spaces.find((space) => space.id === team.id);
         assert(
           saved?.kind === "team" && saved.roles.includes("owner"),
           "Created team is not visible with the assigned owner role.",
         );
-        const members = await checks.dispatch(cp.spaceMembers.initiate({ id: team.id }, FRESH)).unwrap();
+        const members = await readOnce((options) =>
+          checks.dispatch(cp.spaceMembers.initiate({ id: team.id }, options)),
+        );
         assert(
           members.items.some((member) => member.user.id === checks.userId && member.roles.includes("owner")),
           "Owner membership is missing.",
@@ -508,7 +518,7 @@ export const teams: Scenario<WeaverChecks> = async (checks, report, signal) => {
         signal.throwIfAborted();
         editorMayExist = true;
         await checks.dispatch(cp.grant.initiate(editorGrant)).unwrap();
-        const directory = await checks.dispatch(cp.entries.initiate({ id: team.id }, FRESH)).unwrap();
+        const directory = await readOnce((options) => checks.dispatch(cp.entries.initiate({ id: team.id }, options)));
         assert(directory.total === 0, "Disposable team was not created empty.");
         return { value: true };
       },
@@ -529,9 +539,9 @@ export const teams: Scenario<WeaverChecks> = async (checks, report, signal) => {
         )
         .unwrap();
       try {
-        const saved = await checks
-          .dispatch(cp.getPrompt.initiate({ spaceId: team.id, promptId: prompt.prompt_id }, FRESH))
-          .unwrap();
+        const saved = await readOnce((options) =>
+          checks.dispatch(cp.getPrompt.initiate({ spaceId: team.id, promptId: prompt.prompt_id }, options)),
+        );
         assert(
           saved.space_id === team.id && saved.prompt_id === prompt.prompt_id && saved.text === prompt.text,
           "Team prompt scope or content did not round-trip.",
@@ -539,7 +549,9 @@ export const teams: Scenario<WeaverChecks> = async (checks, report, signal) => {
       } finally {
         await checks.dispatch(cp.deletePrompt.initiate({ spaceId: team.id, promptId: prompt.prompt_id })).unwrap();
         await expectAbsent(() =>
-          checks.dispatch(cp.getPrompt.initiate({ spaceId: team.id, promptId: prompt.prompt_id }, FRESH)).unwrap(),
+          readOnce((options) =>
+            checks.dispatch(cp.getPrompt.initiate({ spaceId: team.id, promptId: prompt.prompt_id }, options)),
+          ),
         );
       }
       return { value: true };
@@ -550,7 +562,7 @@ export const teams: Scenario<WeaverChecks> = async (checks, report, signal) => {
         .dispatch(cp.createFolder.initiate({ createFolder: { space_id: team.id, name: "Disposable team folder" } }))
         .unwrap();
       try {
-        const directory = await checks.dispatch(cp.entries.initiate({ id: team.id }, FRESH)).unwrap();
+        const directory = await readOnce((options) => checks.dispatch(cp.entries.initiate({ id: team.id }, options)));
         assert(
           directory.items.some(
             (entry) => entry.kind === "folder" && entry.data.id === folder.id && entry.data.space_id === team.id,
@@ -577,12 +589,14 @@ export const teams: Scenario<WeaverChecks> = async (checks, report, signal) => {
       await runStep(report, "teams.agentScope", "Verify the agent stays in its team and remove it", async () => {
         try {
           signal.throwIfAborted();
-          const saved = await checks
-            .dispatch(
-              cp.getAgentInstance.initiate({ spaceId: team.id, agentInstanceId: teamAgent.agent_instance_id }, FRESH),
-            )
-            .unwrap();
-          const catalog = await checks.dispatch(cp.listAgentInstances.initiate({ spaceId: team.id }, FRESH)).unwrap();
+          const saved = await readOnce((options) =>
+            checks.dispatch(
+              cp.getAgentInstance.initiate({ spaceId: team.id, agentInstanceId: teamAgent.agent_instance_id }, options),
+            ),
+          );
+          const catalog = await readOnce((options) =>
+            checks.dispatch(cp.listAgentInstances.initiate({ spaceId: team.id }, options)),
+          );
           assert(
             saved.space_id === team.id &&
               catalog.items.some((item) => item.agent_instance_id === teamAgent.agent_instance_id),
@@ -629,7 +643,7 @@ export const teams: Scenario<WeaverChecks> = async (checks, report, signal) => {
           receipt.actor_subject === checks.userId,
         "The team deletion receipt does not match the disposable team.",
       );
-      const spaces = await checks.dispatch(cp.mySpaces.initiate(undefined, FRESH)).unwrap();
+      const spaces = await readOnce((options) => checks.dispatch(cp.mySpaces.initiate(undefined, options)));
       assert(!spaces.some((space) => space.id === team.id), "Deleted team remains accessible.");
       const outcome = await waitForDeletion(checks, receipt);
       if (!outcome.completed) throw new Error(outcome.detail);

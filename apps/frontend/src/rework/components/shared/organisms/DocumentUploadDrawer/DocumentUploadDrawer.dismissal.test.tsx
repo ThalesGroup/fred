@@ -89,7 +89,9 @@ function button(label: string) {
 
 function pressEscape() {
   act(() => {
-    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    (document.activeElement ?? document.body).dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+    );
   });
 }
 

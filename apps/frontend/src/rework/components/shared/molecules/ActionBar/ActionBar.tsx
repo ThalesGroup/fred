@@ -31,13 +31,14 @@ interface ActionBarProps {
   /** When true, the bar is always visible regardless of parent hover state. */
   alwaysVisible?: boolean;
   className?: string;
+  tooltipRoot?: HTMLElement;
 }
 
-export function ActionBar({ actions, alwaysVisible = false, className }: ActionBarProps) {
+export function ActionBar({ actions, alwaysVisible = false, className, tooltipRoot }: ActionBarProps) {
   return (
     <div className={`${styles.bar} ${alwaysVisible ? styles.alwaysVisible : ""} ${className ?? ""}`} role="toolbar">
       {actions.map((action) => (
-        <Tooltip key={action.id} text={action.label}>
+        <Tooltip key={action.id} text={action.label} portalRoot={tooltipRoot}>
           <IconButton
             variant="icon"
             size="small"

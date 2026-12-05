@@ -13,6 +13,7 @@
 // limitations under the License.
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
 import type { VectorSearchHit } from "../../../../../../slices/runtime/runtimeOpenApi";
 import { MarkdownRenderer } from "../../MarkdownRenderer/MarkdownRenderer";
 import { Portal, uiPortalRoot } from "@shared/utils/Portal.tsx";
@@ -44,10 +45,12 @@ export function SourceDetailModal({ source, index, onClose }: SourceDetailModalP
 
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      e.preventDefault();
+      onClose();
     };
-    window.addEventListener("keydown", handler);
-    return () => window.removeEventListener("keydown", handler);
+    document.addEventListener("keydown", handler);
+    return () => document.removeEventListener("keydown", handler);
   }, [onClose]);
 
   return (
@@ -56,7 +59,13 @@ export function SourceDetailModal({ source, index, onClose }: SourceDetailModalP
       {portalRoot && (
         <Portal id="modal-portal" root={portalRoot}>
           <div className={styles.overlay} onClick={onClose} aria-hidden="true" />
-          <div className={styles.modal} role="dialog" aria-modal="true" aria-label={`Source ${index}: ${source.title}`}>
+          <div
+            className={styles.modal}
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Source ${index}: ${source.title}`}
+            data-tour={TOUR_ANCHORS.chatSourceDetails}
+          >
             <header className={styles.header}>
               <div className={styles.titleRow}>
                 <span className={styles.index}>[{index}]</span>

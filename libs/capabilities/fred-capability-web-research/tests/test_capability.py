@@ -1,6 +1,7 @@
 # Copyright Thales 2026
 # SPDX-License-Identifier: Apache-2.0
 import json
+from datetime import datetime, timezone
 from typing import cast
 
 import pytest
@@ -16,6 +17,7 @@ from fred_sdk.contracts.capability import (
 from fred_sdk.contracts.context import LinkKind, ToolFailure, ToolFailureCode
 from fred_sdk.contracts.runtime import RuntimeServices
 from fred_sdk.contracts.web_research import (
+    DailyQuota,
     WebPage,
     WebResearchError,
     WebResearchPort,
@@ -175,3 +177,27 @@ async def test_quota_guidance_names_the_spent_quota():
         messages[name] = json.loads(result.content)["message"]
     assert "web search quota" in messages["web_search"]
     assert "page-read quota" in messages["fetch_url"]
+
+
+class CappedPort(Port):
+    async def execute(self, request):
+        return WebResearchResult(
+            results=[WebPage(url="https://example.com", title="Source")],
+            daily_quota=DailyQuota(
+                limit=50,
+                remaining=49,
+                resets_at=datetime(2027, 1, 1, tzinfo=timezone.utc),
+            ),
+        )
+
+
+@pytest.mark.asyncio
+async def test_capped_result_reaches_the_model_with_its_reset_date():
+    tool = {t.name: t for t in WebResearchCapability().tools(context(CappedPort()))}[
+        "web_search"
+    ]
+    result = await tool.ainvoke(
+        {"type": "tool_call", "name": "web_search", "id": "1", "args": {"query": "q"}}
+    )
+    quota = json.loads(result.content)["daily_quota"]
+    assert quota == {"limit": 50, "remaining": 49, "resets_at": "2027-01-01T00:00:00Z"}

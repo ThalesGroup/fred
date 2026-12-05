@@ -45,6 +45,11 @@
   overflow-wrap: anywhere;
 }
 
+/* The changed lines only, inside the approval card: short, its own scroll. */
+.inline {
+  max-height: 30vh;
+}
+
 .same {
   color: var(--on-surface-retreat);
 }

@@ -35,12 +35,17 @@ from uuid import uuid4
 
 from fred_core.portable import MetricsProvider, Span
 from fred_core.technical_tracing import activate_span
+from fred_sdk.contracts.builtin_tool_refs import (
+    canonical_builtin_tool_ref,
+    legacy_builtin_tool_ref,
+)
 from fred_sdk.contracts.context import (
     AgentInvocationRequest,
     AgentInvocationResult,
     BoundRuntimeContext,
     ConversationTurn,
     InvocationScope,
+    RuntimeContext,
     ToolContentBlock,
     ToolContentKind,
     ToolFailure,
@@ -82,7 +87,13 @@ from fred_runtime.app.conversation_trace import (
 from fred_runtime.common.context_aware_tool import ContextAwareTool
 from fred_runtime.common.mcp_utils import MCP_TOOL_DISPLAY_NAME_METADATA_KEY
 from fred_runtime.react.react_prompting import compose_system_prompt
+from fred_runtime.runtime_support.content_policy import (
+    check_model_message,
+    normalize_model_error,
+    notice_from_exception,
+)
 from fred_runtime.runtime_support.current_date import current_date_instruction
+from fred_runtime.runtime_support.llm_diagnostics import classify_error
 from fred_runtime.runtime_support.model_metadata import (
     runtime_metadata_from_message,
     sum_token_usage,
@@ -100,12 +111,23 @@ from fred_runtime.runtime_support.trace_payloads import (
     serialize_model_output,
     to_langfuse_usage,
 )
+from fred_runtime.runtime_support.user_identity import user_identity_instruction
 
 logger = logging.getLogger(__name__)
 
 
-def _with_current_date(messages: list[BaseMessage]) -> list[BaseMessage]:
-    instruction = current_date_instruction()
+def _with_turn_context(
+    messages: list[BaseMessage], runtime_context: RuntimeContext | None
+) -> list[BaseMessage]:
+    """Append the current date, and who the user is, to the system prompt."""
+    instruction = "\n\n".join(
+        part
+        for part in (
+            current_date_instruction(),
+            user_identity_instruction(runtime_context),
+        )
+        if part
+    )
     for index in range(len(messages) - 1, -1, -1):
         message = messages[index]
         if isinstance(message, SystemMessage) and isinstance(message.content, str):
@@ -210,6 +232,7 @@ class NodeContext:
     sink: Callable[[RuntimeEvent], None]
     tool_approval: ToolApproval | None = None
     checkpoint_tools: bool = False
+    declared_tool_refs: frozenset[str] = frozenset()
     _last_model_name: str | None = None
     # A node may call the model several times; its usage is their sum.
     _total_token_usage: dict[str, int] | None = None
@@ -366,7 +389,7 @@ class NodeContext:
         """Call the bound model, streaming each token to the UI as it arrives."""
         messages = self._model_messages(messages)
         model = self._require_model()
-        effective_messages = _with_current_date(messages)
+        effective_messages = _with_turn_context(messages, self.binding.runtime_context)
         model_name = _resolve_model_name(model)
         call_id = uuid4().hex if is_trace_capture_active() else ""
         with (
@@ -381,12 +404,18 @@ class NodeContext:
                 phase="v2_graph_model",
                 dims={"model_name": model_name},
             ) as obs,
+            normalize_model_error(
+                model, effective_messages, conversation_messages=False
+            ),
         ):
             accumulated: BaseMessage | None = None
             async for chunk in model.astream(
                 effective_messages,
                 config={"callbacks": [snapshot]} if snapshot is not None else None,
             ):
+                check_model_message(
+                    model, chunk, effective_messages, conversation_messages=False
+                )
                 if isinstance(chunk.content, str) and chunk.content:
                     self.emit_assistant_delta(chunk.content)
                 # Adding chunks merges usage, tool calls and response metadata.
@@ -421,7 +450,7 @@ class NodeContext:
         """Call the bound model for validated routing or extraction output."""
         messages = self._model_messages(messages)
         model = self._require_model()
-        effective_messages = _with_current_date(messages)
+        effective_messages = _with_turn_context(messages, self.binding.runtime_context)
         model_name = _resolve_model_name(model)
         # include_raw: the parsed object alone carries no usage metadata, and
         # the call's tokens must still reach the turn total and the span.
@@ -441,6 +470,12 @@ class NodeContext:
                 phase="v2_graph_structured_model",
                 dims=observed,
             ) as obs,
+            normalize_model_error(
+                model,
+                effective_messages,
+                has_other_inputs=True,
+                conversation_messages=False,
+            ),
         ):
             response = cast(
                 dict[str, Any],
@@ -450,6 +485,14 @@ class NodeContext:
                 ),
             )
             raw = response["raw"]
+            if isinstance(raw, BaseMessage):
+                check_model_message(
+                    model,
+                    raw,
+                    effective_messages,
+                    has_other_inputs=True,
+                    conversation_messages=False,
+                )
             name, usage, finish_reason = (
                 runtime_metadata_from_message(raw)
                 if isinstance(raw, BaseMessage)
@@ -507,14 +550,22 @@ class NodeContext:
         return await call()
 
     async def _approve_tool(
-        self, name: str, arguments: dict[str, object], call_id: str
+        self,
+        name: str,
+        arguments: dict[str, object],
+        call_id: str,
+        *,
+        legacy_ref: str | None = None,
     ) -> bool:
         if self.tool_approval is None:
             return True
         needs, question = self.tool_approval.decision(
             name, {"name": name, "args": arguments, "id": call_id}
         )
-        if not needs:
+        if not needs and (
+            legacy_ref is None
+            or not self.tool_approval.requires_human_approval(legacy_ref)
+        ):
             return True
         request = build_tool_approval_request(
             binding=self.binding,
@@ -554,24 +605,49 @@ class NodeContext:
     async def _invoke_tool(
         self, tool_ref: str, payload: dict[str, object]
     ) -> ToolInvocationResult:
-        tool_ref, payload, call_id = (
+        requested_ref, payload, call_id = (
             await _checkpointed_tool_invocation(tool_ref, payload)
             if self.checkpoint_tools
             else (tool_ref, payload, _tool_call_id())
         )
-        if tool_ref not in self.allowed_tool_refs:
-            raise RuntimeError(
-                f"Graph node attempted to invoke undeclared tool_ref '{tool_ref}'."
-            )
-        local_spec = get_builtin_tool_spec(tool_ref)
-        local_builtin = None
-        if local_spec is not None and local_spec.backend == BuiltinToolBackend.LOCAL:
-            if local_spec.local_handler is None:
-                raise RuntimeError(f"Local built-in {tool_ref} has no handler.")
-            local_builtin = local_spec
+        tool_ref = canonical_builtin_tool_ref(requested_ref)
+        legacy_ref = legacy_builtin_tool_ref(tool_ref)
         tool_invoker = self.services.tool_invoker
+        has_custom_candidate = (
+            legacy_ref is not None
+            and tool_invoker is not None
+            and tool_invoker.has_exact_handler(tool_ref) is not False
+        )
+        declared_custom = has_custom_candidate and tool_ref in self.declared_tool_refs
+        use_custom = declared_custom and requested_ref == tool_ref
+
+        local_spec = get_builtin_tool_spec(tool_ref)
+        local_builtin = (
+            local_spec
+            if not use_custom
+            and local_spec is not None
+            and local_spec.backend == BuiltinToolBackend.LOCAL
+            else None
+        )
+        # A declared custom ref cannot authorize the identically named built-in.
+        if tool_ref not in self.allowed_tool_refs or (
+            declared_custom
+            and not use_custom
+            and local_builtin is None
+            and legacy_ref not in self.declared_tool_refs
+        ):
+            raise RuntimeError(
+                f"Graph node attempted to invoke undeclared tool_ref '{requested_ref}'."
+            )
+        if local_builtin is not None and local_builtin.local_handler is None:
+            raise RuntimeError(f"Local built-in {tool_ref} has no handler.")
         if tool_invoker is None and local_builtin is None:
             raise RuntimeError("GraphRuntime requires RuntimeServices.tool_invoker.")
+        invoker_ref = (
+            legacy_ref
+            if not use_custom and has_custom_candidate and legacy_ref is not None
+            else requested_ref
+        )
 
         self.sink(
             ToolCallRuntimeEvent(
@@ -581,7 +657,9 @@ class NodeContext:
                 arguments=payload,
             )
         )
-        if not await self._approve_tool(tool_ref, payload, call_id):
+        if not await self._approve_tool(
+            tool_ref, payload, call_id, legacy_ref=None if use_custom else legacy_ref
+        ):
             return self._refused_tool(tool_ref, call_id)
         with _observe(
             self,
@@ -595,7 +673,7 @@ class NodeContext:
                 assert tool_invoker is not None
                 return await tool_invoker.invoke(
                     ToolInvocationRequest(
-                        tool_ref=tool_ref,
+                        tool_ref=invoker_ref,
                         payload=payload,
                         context=self.binding.portable_context,
                     )
@@ -923,9 +1001,23 @@ def _observe(
         if span is not None:
             span.set_attribute("status", "cancelled")
         raise
-    except Exception:
+    except Exception as exc:
         if span is not None:
             span.set_attribute("status", "error")
+        if phase in ("v2_graph_model", "v2_graph_structured_model"):
+            notice = notice_from_exception(exc)
+            if notice is not None:
+                fields = {
+                    "content_policy_code": notice.code,
+                    "content_policy_kind": notice.kind,
+                }
+                http_status = classify_error(exc).get("http_status")
+                if isinstance(http_status, int):
+                    fields["http_status"] = str(http_status)
+                if span is not None:
+                    for key, value in fields.items():
+                        span.set_attribute(key, value)
+                logger.info("event=graph_model_content_policy", extra=fields)
         raise
     else:
         if span is not None:

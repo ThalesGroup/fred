@@ -20,7 +20,7 @@ import ButtonGroup from "@shared/atoms/ButtonGroup/ButtonGroup.tsx";
 import { SwitchRow } from "@shared/molecules/SwitchRow/SwitchRow";
 import Switch from "@shared/atoms/Switch/Switch.tsx";
 import { IconType } from "@shared/utils/Type.ts";
-import { useEffect, useState } from "react";
+import { type ComponentProps, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useDispatch } from "react-redux";
 import { Link } from "react-router-dom";
@@ -33,9 +33,9 @@ import type {
   CapabilityCatalogEntry,
   FieldSpec as ManagedAgentFieldSpec,
 } from "../../../../../slices/runtime/runtimeOpenApi";
-import { relativeTime } from "@rework/features/tasks/taskLabels";
 import { reservedTagInPromptField } from "@rework/utils/promptValidation";
 import { TuningFieldRenderer } from "./TuningFieldRenderer.tsx";
+import { StarterPromptsField } from "./StarterPromptsField/StarterPromptsField.tsx";
 import { CapabilityCard, CapabilityConfigForm } from "./CapabilityCard/CapabilityCard.tsx";
 import StatusBadge from "@shared/atoms/StatusBadge/StatusBadge";
 import { SimpleCapabilitiesView } from "./SimpleCapabilitiesView/SimpleCapabilitiesView.tsx";
@@ -58,10 +58,26 @@ import { DocumentAccessPackOptions } from "./DocumentAccessPackOptions/DocumentA
 import { helpPagePath } from "@rework/features/helpCenter/content";
 import { isHelpLang } from "@rework/features/helpCenter/manifest";
 import styles from "./AgentFormBody.module.css";
+import { relativeTime } from "@rework/features/tasks/taskLabels";
 import type { StagedAssetFile } from "../../../../features/capabilities/types.ts";
 import { BetaBadge } from "@shared/atoms/BetaBadge/BetaBadge";
+import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
 
 export type SectionKey = "general" | "prompts" | "tools" | "commitments";
+
+// Guided-tour anchors on the content of the sections a tour waits for the user to open.
+const SECTION_CONTENT_ANCHORS: Partial<Record<SectionKey, string>> = {
+  general: TOUR_ANCHORS.agentGeneral,
+  prompts: TOUR_ANCHORS.agentInstructions,
+  tools: TOUR_ANCHORS.agentCapabilities,
+  commitments: TOUR_ANCHORS.agentCommitments,
+};
+
+const SECTION_TAB_ANCHORS: Partial<Record<SectionKey, string>> = {
+  prompts: TOUR_ANCHORS.agentPromptsTab,
+  tools: TOUR_ANCHORS.agentCapabilitiesTab,
+  commitments: TOUR_ANCHORS.agentCommitmentsTab,
+};
 
 const SECTION_ORDER: SectionKey[] = ["general", "prompts", "tools", "commitments"];
 
@@ -99,6 +115,8 @@ type AgentFormBodyProps = {
   role: string;
   description: string;
   usageStatement: string;
+  /** The starter prompts editor, except its disabled state. */
+  starterPrompts: Omit<ComponentProps<typeof StarterPromptsField>, "disabled">;
   discoverable?: boolean;
   onDiscoverableChange?: (value: boolean) => void;
   tuningFieldValues: Record<string, unknown>;
@@ -144,6 +162,7 @@ export function AgentFormBody({
   role,
   description,
   usageStatement,
+  starterPrompts,
   discoverable,
   onDiscoverableChange,
   recommendedModel,
@@ -218,13 +237,25 @@ export function AgentFormBody({
   const promptFields = visibleFields.filter((f) => routeField(f) === "prompts");
   const generalFields = visibleFields.filter((f) => routeField(f) === "general");
 
-  const visibleSections = SECTION_ORDER.filter((s) => {
-    if (s === "prompts") return promptFields.length > 0;
-    return true; // general, tools and commitments always have content
-  });
+  // Who created and last edited the agent, on one line.
+  const authorship =
+    mode === "edit" && editInstance?.created_by
+      ? [
+          t("rework.teams.formAgent.createdBy", {
+            user: editInstance.created_by_name ?? t("rework.mcp.authorUnavailable"),
+          }) + (editInstance.created_at ? ` · ${relativeTime(Date.parse(editInstance.created_at), t)}` : ""),
+          editInstance.updated_by &&
+            t("rework.teams.formAgent.updatedBy", {
+              user: editInstance.updated_by_name ?? t("rework.mcp.authorUnavailable"),
+            }) + (editInstance.updated_at ? ` · ${relativeTime(Date.parse(editInstance.updated_at), t)}` : ""),
+        ]
+          .filter(Boolean)
+          .join(" — ")
+      : "";
 
-  const effectiveSection = visibleSections.includes(activeSection) ? activeSection : (visibleSections[0] ?? "general");
-  const activeSectionIndex = Math.max(0, visibleSections.indexOf(effectiveSection));
+  // Every section has content: "prompts" always holds the starter prompts.
+  const effectiveSection = activeSection;
+  const activeSectionIndex = Math.max(0, SECTION_ORDER.indexOf(activeSection));
 
   const nameError = nameTaken
     ? t("rework.teams.formAgent.fields.name.taken")
@@ -378,7 +409,7 @@ export function AgentFormBody({
   };
 
   return (
-    <div className={styles.body}>
+    <div className={styles.body} data-tour={TOUR_ANCHORS.agentFormBody}>
       {/* Absorbs Chrome's username+password credential heuristic away from real form fields */}
       <input
         type="text"
@@ -411,36 +442,29 @@ export function AgentFormBody({
           <div className={styles.tabStrip}>
             <div className={styles.tabGroup}>
               <ButtonGroup
-                key={visibleSections.join(",")}
+                key={SECTION_ORDER.join(",")}
                 size="small"
                 color="secondary"
                 variant="radio"
                 fullWidth
                 aria-label={t("rework.teams.formAgent.sections.aria")}
                 selectedIndex={activeSectionIndex}
-                onSelectedIndexChange={(i) => onSectionChange(visibleSections[i] as SectionKey)}
-                items={visibleSections.map((s) => ({
+                onSelectedIndexChange={(i) => onSectionChange(SECTION_ORDER[i] as SectionKey)}
+                items={SECTION_ORDER.map((s) => ({
                   label: t(SECTION_LABEL_KEYS[s]),
                   icon: SECTION_ICONS[s],
                   hasError: errorSections.has(s),
+                  "data-tour": SECTION_TAB_ANCHORS[s],
                   onClick: () => onSectionChange(s),
                 }))}
               />
             </div>
           </div>
 
-          <div className={styles.sectionContent}>
+          <div className={styles.sectionContent} data-tour={SECTION_CONTENT_ANCHORS[effectiveSection]}>
             {effectiveSection === "general" && (
               <>
-                {discoverable !== undefined && onDiscoverableChange && (
-                  <SwitchRow
-                    label={t("rework.resourceDiscovery.visible")}
-                    description={t("rework.resourceDiscovery.visibilityHint")}
-                    checked={discoverable}
-                    disabled={isSubmitting}
-                    onChange={onDiscoverableChange}
-                  />
-                )}
+                {authorship && <span className={styles.authorship}>{authorship}</span>}
                 <div className={styles.fieldRow}>
                   <TextInput
                     label={t("rework.teams.formAgent.fields.name.label")}
@@ -472,6 +496,25 @@ export function AgentFormBody({
                   maxLength={500}
                   disabled={isSubmitting}
                 />
+                {discoverable !== undefined && onDiscoverableChange && (
+                  // The whole card toggles; clicks on the switch or its label already do.
+                  <div
+                    className={styles.optionCard}
+                    data-disabled={isSubmitting || undefined}
+                    onClick={(event) => {
+                      if (isSubmitting || (event.target as HTMLElement).closest("label, input")) return;
+                      onDiscoverableChange(!discoverable);
+                    }}
+                  >
+                    <SwitchRow
+                      label={t("rework.resourceDiscovery.visible")}
+                      description={t("rework.resourceDiscovery.visibilityHint")}
+                      checked={discoverable}
+                      disabled={isSubmitting}
+                      onChange={onDiscoverableChange}
+                    />
+                  </div>
+                )}
                 <RecommendedModelField
                   teamId={teamId}
                   value={recommendedModel}
@@ -481,7 +524,12 @@ export function AgentFormBody({
                 {renderFieldList(generalFields)}
               </>
             )}
-            {effectiveSection === "prompts" && renderFieldList(promptFields)}
+            {effectiveSection === "prompts" && (
+              <>
+                {renderFieldList(promptFields)}
+                <StarterPromptsField {...starterPrompts} disabled={isSubmitting} />
+              </>
+            )}
             {effectiveSection === "tools" && (
               <>
                 <div className={styles.capabilitiesHeader}>
@@ -619,24 +667,6 @@ export function AgentFormBody({
           </div>
         </>
       }
-
-      {mode === "edit" && editInstance?.created_by && (
-        <p className={styles.metadataFooter}>
-          {t("rework.teams.formAgent.createdBy", {
-            user: editInstance.created_by_name ?? t("rework.mcp.authorUnavailable"),
-          })}
-          {editInstance.created_at && ` · ${relativeTime(Date.parse(editInstance.created_at), t)}`}
-          {editInstance.updated_by && (
-            <>
-              {" — "}
-              {t("rework.teams.formAgent.updatedBy", {
-                user: editInstance.updated_by_name ?? t("rework.mcp.authorUnavailable"),
-              })}
-              {editInstance.updated_at && ` · ${relativeTime(Date.parse(editInstance.updated_at), t)}`}
-            </>
-          )}
-        </p>
-      )}
     </div>
   );
 }

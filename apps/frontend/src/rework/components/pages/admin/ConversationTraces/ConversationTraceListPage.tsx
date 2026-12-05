@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
 import { useConversationTraceAccess } from "@core/hooks/useConversationTraceAccess";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
@@ -265,7 +266,7 @@ function TraceCatalog() {
   ];
 
   return (
-    <div className={`${styles.page} ${styles.catalogPage}`}>
+    <div className={`${styles.page} ${styles.catalogPage}`} data-tour={TOUR_ANCHORS.conversationTraces}>
       <PageHeader
         title={t("title")}
         subtitle={t("catalogDescription")}
@@ -400,7 +401,7 @@ function TraceCatalog() {
           </div>
         </div>
       </div>
-      <div className={styles.tableSection}>
+      <div className={styles.tableSection} data-tour={TOUR_ANCHORS.conversationTraceResults}>
         <div className={styles.bulkActions}>
           <span aria-live="polite">
             {t(picked.length ? "selectedCount" : "pageCount", { count: picked.length || rows.length })}

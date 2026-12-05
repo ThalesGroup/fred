@@ -63,7 +63,7 @@ async fn preferences_are_personal_before_consent_and_patch_only_submitted_fields
     });
     let path = "/users/me/preferences";
     let defaults = json!({"initialized": false, "ui_theme_id": null, "theme_mode": "system",
-        "language": null, "sidebar_collapsed": false, "team_sort_mode": "recent", "agent_sort": "name"});
+        "language": null, "sidebar_collapsed": false, "team_sort_mode": "recent", "agent_sort": "name", "completed_tours": {}});
     assert_eq!(request(&app, None, "GET", path, Value::Null).await.0, 401);
     assert_eq!(
         request(
@@ -122,7 +122,49 @@ async fn preferences_are_personal_before_consent_and_patch_only_submitted_fields
         request(&app, Some(identity.token("bob")), "GET", path, Value::Null).await,
         (200, defaults.clone())
     );
+    // Concurrent tour completions must merge without losing progress or theme choices.
+    let (a, b) = tokio::join!(
+        request(
+            &app,
+            Some(identity.token("alice")),
+            "PATCH",
+            path,
+            json!({"completed_tours":{"welcome":2}})
+        ),
+        request(
+            &app,
+            Some(identity.token("alice")),
+            "PATCH",
+            path,
+            json!({"completed_tours":{"chat":1}})
+        ),
+    );
+    assert_eq!((a.0, b.0), (200, 200));
+    let (_, merged) = request(
+        &app,
+        Some(identity.token("alice")),
+        "PATCH",
+        path,
+        json!({"completed_tours":{"welcome":1}}),
+    )
+    .await;
+    assert_eq!(merged["completed_tours"], json!({"welcome":2,"chat":1}));
+    assert_eq!(merged["ui_theme_id"], "acme");
+    assert_eq!(
+        request(
+            &app,
+            Some(identity.token("alice")),
+            "PATCH",
+            path,
+            json!({"completed_tours":{}})
+        )
+        .await
+        .1["completed_tours"],
+        json!({})
+    );
     for invalid in [
+        json!({"completed_tours":{"welcome":0}}),
+        json!({"completed_tours":{"not/a/tour":1}}),
         json!({}),
         json!({"ui_theme_id":""}),
         json!({"ui_theme_id":"Cloud"}),

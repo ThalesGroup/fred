@@ -926,7 +926,8 @@ async fn marketplace_native_ralph_uses_local_owner_and_independent_installation(
     let collection = format!("/spaces/{}/agent-instances", personal.id);
     let (status,source)=request(&app,&identity,Some("bob"),"POST",&collection,json!({
         "template_id":template,"logical_name":"source-ralph","display_name":"Local Ralph",
-        "role":"Original role","usage_statement":"Original usage","description":"Original description"
+        "role":"Original role","usage_statement":"Original usage","description":"Original description",
+        "starter_prompts":["Quel temps ?"]
     })).await;
     assert_eq!(status, 201, "{source}");
     let source_id: Uuid = source["agent_instance_id"]
@@ -1142,6 +1143,8 @@ async fn marketplace_native_ralph_uses_local_owner_and_independent_installation(
     assert_eq!(status, 200, "{installed}");
     assert_eq!(installed["role"], "Original role");
     assert_eq!(installed["usage_statement"], "Original usage");
+    assert_eq!(installed["starter_prompts"], json!(["Quel temps ?"]));
+    assert_eq!(installed["starter_prompts_auto"], false);
     assert_eq!(installed["description"], "Original description");
     assert_eq!(installed["template_id"], json!(template));
     assert_eq!(

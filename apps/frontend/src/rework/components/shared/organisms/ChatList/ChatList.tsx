@@ -31,6 +31,7 @@ import { abortTurn } from "@core/hooks/backgroundTurns";
 import { conversationHref } from "@core/hooks/useBackgroundTurnNotifications";
 import { crossSessionRefreshOptions, useRefetchOnWindowFocus } from "@core/hooks/crossSessionRefresh";
 import { clearToolApprovalGrants } from "@core/utils/toolApprovalGrants";
+import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
 
 interface ChatListProps {
   teamId?: string;
@@ -131,7 +132,7 @@ export default function ChatList({ teamId, spaceId }: ChatListProps) {
     : null;
 
   return (
-    <div className={styles.chatListContainer} data-team-id={teamId}>
+    <div className={styles.chatListContainer} data-team-id={teamId} data-tour={TOUR_ANCHORS.conversations}>
       <div className={styles.chatListHeader}>
         {t("rework.sidebar.chatList.title")}
         <Tooltip text={t("rework.sidebar.chatList.groupByAgent", { agentsNicknameSingular })}>
