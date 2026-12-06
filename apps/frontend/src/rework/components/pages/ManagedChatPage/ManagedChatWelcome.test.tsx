@@ -49,8 +49,8 @@ describe("ManagedChatWelcome", () => {
     sessionStorage.clear();
   });
 
-  function showWelcome() {
-    act(() => root.render(<ManagedChatWelcome />));
+  function showWelcome(Welcome = ManagedChatWelcome) {
+    act(() => root.render(<Welcome />));
     return container.textContent;
   }
 
@@ -103,6 +103,28 @@ describe("ManagedChatWelcome", () => {
     vi.spyOn(Math, "random").mockReturnValue(0.25);
 
     expect(showWelcome()).toBe("On lance quoi ce matin, Simon ?");
+  });
+
+  it("reserves the name for chat only after it appears in the invitation", async () => {
+    vi.resetModules();
+    const { ManagedChatWelcome: FreshWelcome } = await import("./ManagedChatWelcome");
+    const { canUseWelcomeName } = await import("@rework/utils/welcomeContext");
+    const address = "chatbot.welcome.address";
+    const shipped = i18n.getResource("fr", "translation", address);
+    firstName = "Simon";
+    vi.setSystemTime(new Date(2026, 11, 2, 9));
+    vi.spyOn(Math, "random").mockReturnValue(0.25);
+    try {
+      i18n.addResource("fr", "translation", address, ", mon ami");
+      expect(showWelcome(FreshWelcome)).toBe("On lance quoi ce matin, mon ami ?");
+      expect(canUseWelcomeName("home")).toBe(true);
+
+      i18n.addResource("fr", "translation", address, shipped);
+      expect(showWelcome(FreshWelcome)).toBe("On lance quoi ce matin, Simon ?");
+      expect(canUseWelcomeName("home")).toBe(false);
+    } finally {
+      i18n.addResource("fr", "translation", address, shipped);
+    }
   });
 
   it("uses the English order and punctuation for a time expression and given name", async () => {

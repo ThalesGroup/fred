@@ -222,9 +222,9 @@ describe("HomePage mode", () => {
 
 describe("Home to empty chat", () => {
   it.each([
-    ["classic", "fr", 9, 0.9, "Bonjour !", "ce mercredi", false],
-    ["advanced", "en", 19, 0.9, "Good evening!", "this Wednesday", false],
-    ["classic", "fr", 15, 0.4, "Bon mercredi !", "cet après-midi", false],
+    ["classic", "fr", 9, 0.9, "Bonjour, Ada !", "ce mercredi", false],
+    ["advanced", "en", 19, 0.9, "Good evening, Ada!", "this Wednesday", false],
+    ["classic", "fr", 15, 0.4, "Bon mercredi, Ada !", "cet après-midi", false],
     ["classic", "fr", 9, 0.9, "Bonjour, que faisons-nous aujourd'hui ?", "ce matin", true],
   ])(
     "complements the %s greeting in %s at %i:00 after showing %s and %s",
@@ -234,6 +234,7 @@ describe("Home to empty chat", () => {
       vi.setSystemTime(new Date(2026, 11, 9, hour));
       const random = vi.spyOn(Math, "random").mockReturnValue(draw);
       homeQuery.current = { data: { layout, featured: [] }, isLoading: false };
+      givenName = themeOverride ? null : "Ada";
       sessionStorage.clear();
 
       const greetingKey = "rework.home.greeting";
@@ -258,11 +259,13 @@ describe("Home to empty chat", () => {
         act(() => root.render(<RouterProvider router={router} />));
         expect(container.querySelector("h1")?.textContent).toBe(heading);
 
-        random.mockReturnValue(0.99);
+        random.mockReturnValue(0.25);
         await act(() => router.navigate("/chat"));
         expect(container.textContent).toContain(expression);
+        expect(container.textContent).not.toContain("Ada");
 
         await act(() => router.navigate("/settings"));
+        random.mockReturnValue(0.99);
         await act(() => router.navigate(-1));
         expect(container.textContent).toContain(expression);
       } finally {

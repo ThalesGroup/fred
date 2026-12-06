@@ -29,6 +29,9 @@ you with the time of day, open an empty chat through the app and check that a co
 uses the local weekday. Refresh the chat in the same tab and check that it picks a different
 invitation, with contextual prompts now using the time of day.
 
+With a given name set, move between Home and an empty chat in either order. Once one greeting
+shows the name, check that the other screen uses its unnamed wording.
+
 ## Rollback
 
 Use the normal rollback procedure.

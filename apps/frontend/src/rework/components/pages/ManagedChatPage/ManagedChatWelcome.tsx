@@ -16,7 +16,12 @@ import type { TFunction } from "i18next";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { v5 } from "uuid";
-import { getHomeGreetingUsedTime, localWelcomeTime } from "@rework/utils/welcomeContext";
+import {
+  canUseWelcomeName,
+  getHomeGreetingUsedTime,
+  localWelcomeTime,
+  rememberWelcomeName,
+} from "@rework/utils/welcomeContext";
 import Icon from "@shared/atoms/Icon/Icon";
 import { resolveAgentIcon } from "@shared/utils/agentIcon";
 import { useFrontendProperties } from "../../../../hooks/useFrontendProperties";
@@ -44,10 +49,12 @@ function welcomeText(
   firstName?: string,
 ) {
   const address =
-    firstName && (!moment || prompt === "start") ? t("chatbot.welcome.address", { username: firstName }) : "";
+    firstName !== undefined && (!moment || prompt === "start")
+      ? t("chatbot.welcome.address", { username: firstName })
+      : "";
   if (!moment) {
     // Existing theme translations can interpolate the name in any of the original lines.
-    return t(prompt, { address, username: firstName || t("chatbot.welcomeFallback") });
+    return t(prompt, { address, username: firstName ?? t("chatbot.welcomeFallback") });
   }
 
   return t("chatbot.welcome.question", {
@@ -101,19 +108,23 @@ export function ManagedChatWelcome({ agent }: { agent?: ManagedAgentInstanceSumm
   const { t } = useTranslation();
   const { agentIconName } = useFrontendProperties();
   const [{ firstName, time, variant }] = useState(() => {
-    const firstName = KeyCloakService.GetUserGivenName()?.trim();
+    const name = KeyCloakService.GetUserGivenName()?.trim();
+    const firstName = name && canUseWelcomeName("chat") ? name : undefined;
     const time = localWelcomeTime();
     return { firstName, time, variant: pickWelcomeVariant(t, time, getHomeGreetingUsedTime(), firstName) };
   });
   const text = welcomeText(t, variant, time, firstName);
+  // Keep static theme address text when checking whether the name changes the greeting.
+  const greetingUsesName = Boolean(firstName) && text !== welcomeText(t, variant, time, "");
 
   useEffect(() => {
+    if (greetingUsesName) rememberWelcomeName("chat");
     try {
       sessionStorage.setItem(LAST_WELCOME_VARIANT, `${variant.prompt}|${welcomeTextId(text)}`);
     } catch {
       // Remembering the variant is optional when storage is unavailable.
     }
-  }, [variant.prompt, text]);
+  }, [greetingUsesName, variant.prompt, text]);
 
   return (
     <div className={styles.welcomeBlock}>

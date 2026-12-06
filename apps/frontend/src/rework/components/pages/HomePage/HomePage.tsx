@@ -15,7 +15,12 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import ButtonGroup from "@shared/atoms/ButtonGroup/ButtonGroup.tsx";
-import { localWelcomeTime, setHomeGreetingUsedTime } from "@rework/utils/welcomeContext";
+import {
+  canUseWelcomeName,
+  localWelcomeTime,
+  rememberWelcomeName,
+  setHomeGreetingUsedTime,
+} from "@rework/utils/welcomeContext";
 import { KeyCloakService } from "../../../../security/KeycloakService";
 import HomeSearch from "./HomeSearch/HomeSearch.tsx";
 import ActivityKpis from "./ActivityKpis/ActivityKpis.tsx";
@@ -51,10 +56,8 @@ function homeSalutation({ weekday, moment }: ReturnType<typeof localWelcomeTime>
  */
 export default function HomePage() {
   const { t } = useTranslation();
-  // Same source as the chat welcome: the `given_name` claim. The bootstrap
-  // payload has no first name and its `username` is an opaque identifier on
-  // real realms, so no name here means the unnamed greeting, never an id.
-  const firstName = KeyCloakService.GetUserGivenName()?.trim();
+  // The bootstrap username can be an opaque identifier.
+  const firstName = canUseWelcomeName("home") ? KeyCloakService.GetUserGivenName()?.trim() : undefined;
   const [{ date, timeZone, moment, salutationKey }] = useState(() => {
     const time = localWelcomeTime();
     return { ...time, salutationKey: homeSalutation(time) };
@@ -62,8 +65,9 @@ export default function HomePage() {
   const salutation = t(`rework.home.salutations.${salutationKey}`, { date, formatParams: { date: { timeZone } } });
   const greetingKey = firstName ? "rework.home.greetingNamed" : "rework.home.greeting";
   const greeting = t(greetingKey, { name: firstName, salutation });
-  // A theme can replace the heading with copy that omits the salutation.
+  // Themes can omit either variable from the visible heading.
   const greetingUsesTime = salutationKey === moment && greeting !== t(greetingKey, { name: firstName, salutation: "" });
+  const greetingUsesName = Boolean(firstName) && greeting !== t(greetingKey, { name: "", salutation });
 
   // Default to 30 days (index 1 in PERIODS) — a fuller picture than 7 on landing.
   const [periodIndex, setPeriodIndex] = useState(1);
@@ -85,8 +89,10 @@ export default function HomePage() {
   const advanced = home?.layout === "advanced";
 
   useEffect(() => {
-    if (tab === "quickAccess" && !homeLoading) setHomeGreetingUsedTime(greetingUsesTime);
-  }, [greetingUsesTime, homeLoading, tab]);
+    if (tab !== "quickAccess" || homeLoading) return;
+    setHomeGreetingUsedTime(greetingUsesTime);
+    if (greetingUsesName) rememberWelcomeName("home");
+  }, [greetingUsesName, greetingUsesTime, homeLoading, tab]);
 
   return (
     // Fills the shell card (no shell inset), so the scrollbar sits at the card's right edge.

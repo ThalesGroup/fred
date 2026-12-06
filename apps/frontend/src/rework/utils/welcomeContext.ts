@@ -15,12 +15,23 @@
 // Keep the last Home cue for this page load, even when navigation swaps layouts.
 let homeGreetingUsedTime = false;
 
+type WelcomeScreen = "home" | "chat";
+let namedWelcomeScreen: WelcomeScreen | undefined;
+
 export function setHomeGreetingUsedTime(usedTime: boolean) {
   homeGreetingUsedTime = usedTime;
 }
 
 export function getHomeGreetingUsedTime() {
   return homeGreetingUsedTime;
+}
+
+export function canUseWelcomeName(screen: WelcomeScreen) {
+  return namedWelcomeScreen === undefined || namedWelcomeScreen === screen;
+}
+
+export function rememberWelcomeName(screen: WelcomeScreen) {
+  namedWelcomeScreen ??= screen;
 }
 
 function momentForHour(hour: number) {
