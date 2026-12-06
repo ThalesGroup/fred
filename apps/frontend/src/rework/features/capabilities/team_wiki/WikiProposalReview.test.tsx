@@ -93,3 +93,22 @@ describe("WikiProposalReview", () => {
     expect(card.querySelector("pre")?.textContent).not.toContain("AI SHIFT");
   });
 });
+
+it("shows notes as a draft until the server reports publication", () => {
+  render("Old notes", "Updated notes");
+  const card = () => (
+    <WikiProposalReview
+      call={{
+        tool_name: "agent_notes_submit_proposal",
+        tool_call_id: "notes-call",
+        args_preview: '{"proposal_id": "p1"}',
+      }}
+    />
+  );
+  act(() => root!.render(card()));
+  expect(container!.querySelector('[role="status"]')?.textContent).toBe("rework.wiki.proposal.draft");
+  expect(container!.textContent).not.toContain("rework.wiki.proposal.published");
+  h.proposal = { ...h.proposal!, status: "published" };
+  act(() => root!.render(card()));
+  expect(container!.querySelector('[role="status"]')?.textContent).toBe("rework.wiki.proposal.published");
+});

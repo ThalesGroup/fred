@@ -284,7 +284,13 @@ async def test_draft_keeps_read_revision_conflicts_require_explicit_reread_and_g
                 {"type": "tool_call", "id": "call", "name": name, "args": args}
             )
 
-        await invoke("agent_notes_read", {})
+        read = await invoke("agent_notes_read", {})
+        assert read.content == "Existing notes"
+        assert not read.artifact.ui_parts  # Instructions are not source citations.
+        invalid = await invoke("agent_notes_propose", {})
+        assert invalid.status == "error"
+        assert "content_md" in invalid.content
+        assert len(calls) == 1
         result = await invoke("agent_notes_propose", {"content_md": ""})
         assert result.artifact.failure is not None
         count = len(calls)
@@ -297,17 +303,34 @@ async def test_draft_keeps_read_revision_conflicts_require_explicit_reread_and_g
         result = await invoke("agent_notes_propose", {"content_md": ""})
         assert result.artifact.tool_ref == "agent_notes"
         assert "Nothing was published" in result.content
+        assert result.artifact.blocks[0].data == {
+            "proposal_id": "proposal-a",
+            "status": "draft",
+            "next_tool_call": {
+                "name": "agent_notes_submit_proposal",
+                "args": {"proposal_id": "proposal-a"},
+            },
+        }
         assert (await adapter.read_agent_notes()).content_md == "Existing notes"
         pending = await invoke(
             "agent_notes_submit_proposal", {"proposal_id": "proposal-a"}
         )
         assert "waits for an editor" in pending.content
+        assert pending.artifact.blocks[0].data == {
+            "proposal_id": "proposal-a",
+            "status": "pending",
+        }
         assert (await adapter.read_agent_notes()).content_md == "Existing notes"
         status = "published"
         published = await invoke(
             "agent_notes_submit_proposal", {"proposal_id": "proposal-a"}
         )
         assert "Published:" in published.content
+        assert published.artifact.blocks[0].data == {
+            "proposal_id": "proposal-a",
+            "status": "published",
+        }
+        assert "No further approval is pending" in published.content
         revision = "revision-c"
         assert (await adapter.read_agent_notes()).revision_id == revision
         await invoke("agent_notes_read", {})

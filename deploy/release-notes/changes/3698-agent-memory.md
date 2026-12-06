@@ -21,6 +21,12 @@ They share Wiki revisions and human publication decisions, but do not appear in
 the shared Wiki tree or search. The runtime reads published notes directly for
 the selected agent; it does not search for them or copy them into agent tuning.
 
+Wiki navigation follows the enabled capability in team, project and personal
+spaces. Each space retains its own Wiki; exposing a project's entry does not
+copy or inherit its parent's pages. Notes reads are instructions, not documentary
+citations. Source cards use readable labels rather than internal managed-source
+identifiers.
+
 ## Upgrade
 
 Only fresh initialization is supported. The immutable migration chain includes
@@ -30,7 +36,7 @@ import or upgrade from an earlier Weaver installation is supported.
 
 ## Validation
 
-Deployed functional reception remains to be performed. Ask an agent to retain
+Complete functional reception on the deployment to be accepted. Ask an agent to retain
 a short instruction. Inspect the proposed change, confirm as a member and have
 an editor publish it; an editor's own confirmation publishes immediately.
 Verify that a new conversation with that agent receives the published notes,
@@ -51,3 +57,6 @@ Notes are shared by the members of the agent's space, not private per person.
 They supplement the agent's configured instructions. Shared Wiki knowledge is
 still retrieved on demand; only this agent's published notes are loaded directly.
 An unavailable notes read stops the turn instead of silently omitting instructions.
+Human publication validates a sharing decision, not the factual accuracy of generated
+content. Review the source and proposed diff. A prose request for approval does not
+submit a proposal; the confirmation card and its recorded outcome remain authoritative.

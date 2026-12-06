@@ -12,12 +12,14 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { useTranslation } from "react-i18next";
+import IconButton from "@shared/atoms/IconButton/IconButton";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
 import type { VectorSearchHit } from "../../../../../../slices/runtime/runtimeOpenApi";
 import { MarkdownRenderer } from "../../MarkdownRenderer/MarkdownRenderer";
 import { Portal, uiPortalRoot } from "@shared/utils/Portal.tsx";
-import { buildDocumentViewerPath } from "../../../../../utils/documentViewerUtils";
+import { buildDocumentViewerPath, sourceRepositoryLabel } from "../../../../../utils/documentViewerUtils";
 import styles from "./SourceDetailModal.module.css";
 
 interface SourceDetailModalProps {
@@ -37,6 +39,8 @@ function MetaRow({ label, value }: { label: string; value: string | number | nul
 }
 
 export function SourceDetailModal({ source, index, onClose }: SourceDetailModalProps) {
+  const { t } = useTranslation();
+  const title = source.title || source.file_name || t("chatbot.sourceDetails.title");
   const score = typeof source.score === "number" ? Math.round(source.score * 100) : null;
   const originRef = useRef<HTMLSpanElement>(null);
   const [portalRoot, setPortalRoot] = useState<HTMLElement | null>(null);
@@ -63,34 +67,41 @@ export function SourceDetailModal({ source, index, onClose }: SourceDetailModalP
             className={styles.modal}
             role="dialog"
             aria-modal="true"
-            aria-label={`Source ${index}: ${source.title}`}
+            aria-label={t("chatbot.sourceDetails.sourceLabel", { index, title })}
             data-tour={TOUR_ANCHORS.chatSourceDetails}
           >
             <header className={styles.header}>
               <div className={styles.titleRow}>
                 <span className={styles.index}>[{index}]</span>
-                <h2 className={styles.title}>{source.title || source.file_name || "Untitled"}</h2>
+                <h2 className={styles.title}>{title}</h2>
                 {score !== null && <span className={styles.score}>{score}%</span>}
               </div>
-              <button className={styles.closeBtn} onClick={onClose} aria-label="Close">
-                ✕
-              </button>
+              <IconButton
+                variant="icon"
+                size="small"
+                icon={{ category: "outlined", type: "close" }}
+                onClick={onClose}
+                aria-label={t("common.close")}
+              />
             </header>
 
             <div className={styles.body}>
               <div className={styles.meta}>
-                <MetaRow label="File" value={source.file_name} />
-                <MetaRow label="Page" value={source.page} />
-                <MetaRow label="Section" value={source.section} />
-                <MetaRow label="Type" value={source.mime_type} />
-                <MetaRow label="Language" value={source.language} />
-                <MetaRow label="Author" value={source.author} />
-                <MetaRow label="Repository" value={source.repository} />
+                <MetaRow label={t("chatbot.sourceDetails.file")} value={source.file_name} />
+                <MetaRow label={t("chatbot.sourceDetails.page")} value={source.page} />
+                <MetaRow label={t("chatbot.sourceDetails.section")} value={source.section} />
+                <MetaRow label={t("chatbot.sourceDetails.type")} value={source.mime_type} />
+                <MetaRow label={t("chatbot.sourceDetails.language")} value={source.language} />
+                <MetaRow label={t("chatbot.sourceDetails.author")} value={source.author} />
+                <MetaRow
+                  label={t("chatbot.sourceDetails.repository")}
+                  value={sourceRepositoryLabel(source.repository)}
+                />
               </div>
 
               {source.content && (
                 <div className={styles.contentSection}>
-                  <p className={styles.contentLabel}>Extract</p>
+                  <p className={styles.contentLabel}>{t("chatbot.sourceDetails.extract")}</p>
                   <div className={styles.content}>
                     <MarkdownRenderer text={source.content} />
                   </div>
@@ -99,7 +110,7 @@ export function SourceDetailModal({ source, index, onClose }: SourceDetailModalP
 
               {source.uid && source.uid !== "Unknown" && (
                 <a className={styles.openDocLink} href={buildDocumentViewerPath(source)} target="_blank" rel="opener">
-                  Open document ↗
+                  {t("chatbot.sourceDetails.openDocument")} ↗
                 </a>
               )}
             </div>

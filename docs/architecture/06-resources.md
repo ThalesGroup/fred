@@ -54,12 +54,15 @@ canonical explanation of simple text reuse.
 
 ## Shared knowledge and agent notes
 
-An assistant can help retain either knowledge for a space or instructions for its
-own future work. The distinction is what the text should do: inform an answer
-when relevant, or guide how the assistant works across conversations.
+Documents supply evidence, Wiki pages maintain shared knowledge, and agent notes
+guide future behavior. A conversation attachment and a document in Resources use
+the same document capabilities, but have different access and lifecycle boundaries.
+The distinction is what should be retained, for whom, and how it should be used.
 
 | Content | Scope | Use by an agent |
 | --- | --- | --- |
+| Conversation attachments | The private conversation | Inputs for the current work; attaching does not share with the space |
+| Documents in Resources | The owning space | Source material, retrieved through authorized document capabilities |
 | Wiki knowledge | Shared facts and reference pages for the space | Retrieved when needed through the selected Wiki capability |
 | Wiki rules | Common instructions for agents using the space's Wiki | Loaded automatically when the Wiki capability is selected |
 | Agent notes | Instructions specific to one configured agent instance | Loaded directly each turn when that agent's Notes capability is selected |
@@ -68,13 +71,15 @@ Notes are one short Markdown document per agent, limited to 4,000 characters.
 They are shared by everyone using that instance; another agent in the same space
 has its own notes. They appear in the agent's Notes view, outside the common Wiki
 tree and search. Selecting Notes is independent of selecting the Wiki capability.
+Notes retain user-approved working instructions, not a conversation transcript,
+task progress or a copy of the source documents and Wiki pages.
 
 Wiki knowledge pages and agent notes use the same document storage, revision history and
 [proposal and publication workflow](05-documents.md#sharing-a-page-or-file-in-the-wiki).
 A member can read notes and propose changes. In a conversation, the person confirms
 the assistant's draft before it enters review; an editor publishes it, or confirms
-their own proposal for immediate publication. Drafts and pending proposals never
-become active instructions. Published notes survive deletion of their source
+their own proposal for immediate publication. Drafts and pending or refused
+proposals never become active instructions. Published notes survive deletion of their source
 conversation; deleting the agent removes its notes and history.
 
 Control Plane owns these documents and publication decisions. The Agent Pod loads

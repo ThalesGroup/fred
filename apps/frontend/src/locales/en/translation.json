@@ -953,6 +953,21 @@
     "newConversation": "New conversation",
     "hideNavPanel": "Hide navigation panel",
     "showNavPanel": "Show navigation panel",
+    "sourceDetails": {
+      "title": "Document",
+      "information": "Document information",
+      "file": "File",
+      "page": "Page",
+      "section": "Section",
+      "type": "Type",
+      "language": "Language",
+      "author": "Author",
+      "repository": "Repository",
+      "extract": "Extract",
+      "openDocument": "Open document",
+      "sourceLabel": "Source {{index}}: {{title}}",
+      "documentTitle": "Title"
+    },
     "uiParts": {
       "sources": "Sources",
       "ariaLabel": "Agent cards",
@@ -3764,6 +3779,11 @@
           "writableDocument": {
             "open_writable_document": "Importing a file into the editor",
             "write_document": "Writing in the editor"
+          },
+          "agentNotes": {
+            "agent_notes_read": "Reading agent notes",
+            "agent_notes_propose": "Preparing an update to agent notes",
+            "agent_notes_submit_proposal": "Requesting confirmation of agent notes"
           },
           "teamWiki": {
             "wiki_list_pages": "Listing wiki pages",

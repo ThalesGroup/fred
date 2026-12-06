@@ -953,6 +953,21 @@
     "newConversation": "Nouvelle conversation",
     "hideNavPanel": "Masquer le panneau de navigation",
     "showNavPanel": "Afficher le panneau de navigation",
+    "sourceDetails": {
+      "title": "Document",
+      "information": "Informations du document",
+      "file": "Fichier",
+      "page": "Page",
+      "section": "Section",
+      "type": "Type",
+      "language": "Langue",
+      "author": "Auteur",
+      "repository": "Dépôt",
+      "extract": "Extrait",
+      "openDocument": "Ouvrir le document",
+      "sourceLabel": "Source {{index}} : {{title}}",
+      "documentTitle": "Titre"
+    },
     "uiParts": {
       "sources": "Sources",
       "ariaLabel": "Cartes de l'agent",
@@ -3764,6 +3779,11 @@
           "writableDocument": {
             "open_writable_document": "Import d'un fichier dans l'éditeur",
             "write_document": "Rédaction dans l'éditeur"
+          },
+          "agentNotes": {
+            "agent_notes_read": "Lecture des notes de l'agent",
+            "agent_notes_propose": "Préparation d'une modification des notes de l'agent",
+            "agent_notes_submit_proposal": "Demande de confirmation des notes de l'agent"
           },
           "teamWiki": {
             "wiki_list_pages": "Liste des pages du wiki",

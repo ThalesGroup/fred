@@ -43,7 +43,13 @@ from langchain.agents.middleware.types import (
 )
 from langchain_core.tools import BaseTool, tool
 
-from .wiki.capability import _SUBMIT_OUTCOMES, _ok, _wiki_tool_failure
+from .wiki.capability import (
+    _SUBMIT_OUTCOMES,
+    _ok,
+    _proposal_result,
+    _validated_tools,
+    _wiki_tool_failure,
+)
 
 _notes_ok = partial(_ok, tool_ref="agent_notes")
 _notes_failure = partial(_wiki_tool_failure, tool_ref="agent_notes")
@@ -154,9 +160,7 @@ class AgentNotesCapability(AgentCapability[EmptyModel, EmptyModel, EmptyModel]):
                     exc=exc,
                     elapsed_s=time.monotonic() - started,
                 )
-            return _notes_ok(
-                notes.content_md or "This agent has no published notes.", page=notes
-            )
+            return _notes_ok(notes.content_md or "This agent has no published notes.")
 
         @tool("agent_notes_propose", response_format="content_and_artifact")
         async def agent_notes_propose(
@@ -191,9 +195,12 @@ class AgentNotesCapability(AgentCapability[EmptyModel, EmptyModel, EmptyModel]):
                     exc=exc,
                     elapsed_s=time.monotonic() - started,
                 )
-            return _notes_ok(
-                f"Proposal {proposal.proposal_id} prepared. Nothing was published. "
-                "Call agent_notes_submit_proposal now to show the confirmation card."
+            return _proposal_result(
+                proposal.proposal_id,
+                "draft",
+                "Notes proposal prepared. Nothing was published.",
+                submit_tool="agent_notes_submit_proposal",
+                tool_ref="agent_notes",
             )
 
         @tool("agent_notes_submit_proposal", response_format="content_and_artifact")
@@ -217,13 +224,24 @@ class AgentNotesCapability(AgentCapability[EmptyModel, EmptyModel, EmptyModel]):
                 )
             if outcome.status == "published":
                 last_read = None
-                return _notes_ok(
+                return _proposal_result(
+                    proposal_id,
+                    outcome.status,
                     "Published: these notes will be loaded for this agent in future turns. "
-                    "Call agent_notes_read before proposing another change."
+                    "No further approval is pending for this proposal. "
+                    "Call agent_notes_read before proposing another change.",
+                    tool_ref="agent_notes",
                 )
-            return _notes_ok(_SUBMIT_OUTCOMES[outcome.status])
+            return _proposal_result(
+                proposal_id,
+                outcome.status,
+                _SUBMIT_OUTCOMES[outcome.status],
+                tool_ref="agent_notes",
+            )
 
-        return [agent_notes_read, agent_notes_propose, agent_notes_submit_proposal]
+        return _validated_tools(
+            agent_notes_read, agent_notes_propose, agent_notes_submit_proposal
+        )
 
     def middleware(
         self, ctx: CapabilityContext[EmptyModel, EmptyModel]

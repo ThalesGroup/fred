@@ -23,6 +23,7 @@ takes the turn down; a tool that lies about an empty wiki is worse.
 from __future__ import annotations
 
 import asyncio
+import json
 import re
 from collections.abc import Awaitable, Callable
 from typing import Any
@@ -1018,6 +1019,92 @@ def test_listing_the_pages_refreshes_what_a_path_resolves_against() -> None:
     message = _call(port, "wiki_read_page", {"path": "Fresh"}, turn)
 
     assert message.artifact.is_error is False
+
+
+def test_missing_parent_invalidates_stale_tree_without_retrying_creation() -> None:
+    port = _FakePort(pages=(_page("a", "Old"),))
+    turn = _tools(port, "read_write")
+    _call(port, "wiki_list_pages", {}, turn)
+    # A human publishes the parent while this turn's path snapshot is cached.
+    port.set_pages((_page("a", "Old"), _page("b", "New parent")))
+    args = {"title": "Child", "content_md": "body", "parent_path": "New parent"}
+    missing = _call(port, "wiki_create_page", args, turn)
+    assert missing.artifact.is_error
+    assert "wiki_list_pages" in missing.content
+    assert "omit parent_path" in missing.content
+    assert port.list_calls == 1
+    assert not port.proposed
+
+    result = _call(port, "wiki_create_page", args, turn)
+    assert not result.artifact.is_error
+    assert port.list_calls == 2
+    assert port.proposed == [("Child", "body")]
+
+
+@pytest.mark.parametrize(
+    "edit,field",
+    [
+        ({"kind": "replace_passage", "anchor": "old", "new_text": "new"}, "new_text"),
+        ({"kind": "replace_passage", "anchor": "old"}, "text"),
+        ({"kind": "replace", "anchor": "old", "text": "new"}, "kind"),
+    ],
+)
+def test_invalid_edits_report_fields_without_proposing_or_echoing_source(
+    edit: dict[str, str], field: str
+) -> None:
+    port = _FakePort(pages=(_page("a", "Page"),), content="old\nkept")
+    edit["anchor"] = "confidential source passage"
+    result = _call(port, "wiki_edit_page", {"path": "Page", "edits": [edit]})
+    assert result.status == "error"
+    assert field in result.content
+    assert "Nothing was executed" in result.content
+    assert "confidential source passage" not in result.content
+    assert port.list_calls == 0
+    assert not port.proposed
+
+
+def test_explicit_empty_replacement_remains_a_supported_passage_deletion() -> None:
+    port = _FakePort(pages=(_page("a", "Page"),), content="old\nkept")
+    result = _call(
+        port,
+        "wiki_edit_page",
+        {
+            "path": "Page",
+            "edits": [{"kind": "replace_passage", "anchor": "old", "text": ""}],
+        },
+    )
+    assert not result.artifact.is_error
+    assert "old" not in port.proposed[0][1]
+    assert "kept" in port.proposed[0][1]
+
+
+@pytest.mark.parametrize("status", ["draft", "pending", "closed", "published"])
+def test_proposal_states_reach_model_and_artifact_without_a_new_submit(
+    status: str,
+) -> None:
+    port = _FakePort()
+    turn = _tools(port, "read_write")
+    prepared = _call(
+        port, "wiki_create_page", {"title": "New", "content_md": "body"}, turn
+    )
+    state = json.loads(prepared.content.splitlines()[0])
+    assert state == prepared.artifact.blocks[0].data
+    assert state == {
+        "proposal_id": "prop-1",
+        "status": "draft",
+        "next_tool_call": {
+            "name": "wiki_submit_proposal",
+            "args": {"proposal_id": "prop-1"},
+        },
+    }
+    assert not port.published
+    port.status = status
+    outcome = _call(port, "wiki_submit_proposal", {"proposal_id": "prop-1"}, turn)
+    state = json.loads(outcome.content.splitlines()[0])
+    assert state == outcome.artifact.blocks[0].data
+    assert state == {"proposal_id": "prop-1", "status": status}
+    if status == "published":
+        assert "no further approval is pending" in outcome.content
 
 
 def test_the_text_tool_is_named_for_its_scope() -> None:

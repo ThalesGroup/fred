@@ -80,23 +80,6 @@
   font: var(--font-label-small);
 }
 
-.closeBtn {
-  flex-shrink: 0;
-  cursor: pointer;
-  border: none;
-  border-radius: var(--radius-s);
-  background: none;
-  padding: 4px 8px;
-  color: var(--on-surface-retreat);
-  font-size: 1rem;
-  line-height: 1;
-}
-
-.closeBtn:hover {
-  background: var(--state-on-surface-hover);
-  color: var(--on-surface);
-}
-
 .body {
   display: flex;
   flex: 1;

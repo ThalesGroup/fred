@@ -188,7 +188,32 @@ async fn agent_notes_publication_isolation_history_and_cascade() {
         .decide(draft.proposal_id, false, format::revision)
         .await
         .unwrap();
+    let published_notes = writer.agent_notes(second).await.unwrap();
     writer.tx.commit().await.unwrap();
+
+    let mut delegated = access(&pool, space, false).await;
+    delegated.delegated = true;
+    delegated.own_session(session).await.unwrap();
+    let abandoned = delegated
+        .propose_agent_notes(
+            second,
+            text("Unconfirmed change", published_notes.revision_id),
+        )
+        .await
+        .unwrap();
+    delegated.tx.commit().await.unwrap();
+    sqlx::query("delete from session_metadata where session_id=$1")
+        .bind(session)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let mut writer = access(&pool, space, true).await;
+    assert_eq!(
+        writer.agent_notes(second).await.unwrap().content_md,
+        "Own notes"
+    );
+    assert!(writer.proposal(abandoned.proposal_id).await.is_err());
+    writer.tx.rollback().await.unwrap();
 
     super::super::reconcile(&pool).await.unwrap();
     let indexed: i64 = sqlx::query_scalar("select count(*) from wiki_page_index")

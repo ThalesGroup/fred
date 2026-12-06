@@ -199,3 +199,8 @@ export function buildDocumentViewerPath(
   const path = buildFrontendPath(`/documents/${encodeURIComponent(source.uid)}`, basename);
   return query ? `${path}?${query}` : path;
 }
+
+/** Managed source references are routing metadata, not repository display names. */
+export function sourceRepositoryLabel(repository: string | null | undefined): string | undefined {
+  return repository?.startsWith("manager:") ? undefined : repository || undefined;
+}

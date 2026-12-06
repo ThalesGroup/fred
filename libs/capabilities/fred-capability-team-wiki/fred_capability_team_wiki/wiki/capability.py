@@ -51,6 +51,7 @@ from __future__ import annotations
 
 import asyncio
 import difflib
+import json
 import logging
 import re
 import time
@@ -91,7 +92,7 @@ from langchain.agents.middleware.types import (
 )
 from langchain_core.tools import BaseTool, tool
 from markdown_it import MarkdownIt
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, ValidationError, model_validator
 
 logger = logging.getLogger(__name__)
 
@@ -179,6 +180,56 @@ _SUBMIT_OUTCOMES = {
     "closed": "This proposal is no longer pending: it was declined, refused or "
     "withdrawn. Nothing was written.",
 }
+
+
+def _proposal_result(
+    proposal_id: str,
+    status: str,
+    text: str,
+    *,
+    submit_tool: str | None = None,
+    tool_ref: str = TEAM_WIKI_TOOL_REF,
+) -> tuple[str, ToolInvocationResult]:
+    """Keep the authoritative state in both model content and runtime artifacts."""
+    state: dict[str, object] = {"proposal_id": proposal_id, "status": status}
+    if submit_tool is not None:
+        state["next_tool_call"] = {
+            "name": submit_tool,
+            "args": {"proposal_id": proposal_id},
+        }
+        text += (
+            f" Nothing is written yet — call {submit_tool} directly with this id, "
+            "without a prior prose confirmation question. Its card is the user's confirmation."
+        )
+    return json.dumps(state, ensure_ascii=False) + "\n" + text, ToolInvocationResult(
+        tool_ref=tool_ref,
+        blocks=(
+            ToolContentBlock(kind=ToolContentKind.JSON, data=state),
+            ToolContentBlock(kind=ToolContentKind.TEXT, text=text),
+        ),
+    )
+
+
+def _invalid_arguments(error: Exception) -> str:
+    # Field paths and messages are sufficient; never echo document text in errors.
+    details = "; ".join(
+        f"{'.'.join(map(str, item['loc']))}: {item['msg']}"
+        for item in (
+            error.errors(include_input=False, include_url=False)[:5]
+            if isinstance(error, ValidationError)
+            else []
+        )
+    )
+    return (
+        f"Invalid tool arguments: {details}. Nothing was executed. "
+        "Correct these fields using the tool schema before calling again."
+    )
+
+
+def _validated_tools(*tools: BaseTool) -> list[BaseTool]:
+    for candidate in tools:
+        candidate.handle_validation_error = _invalid_arguments
+    return list(tools)
 
 
 def _wiki_tool_failure(
@@ -434,6 +485,8 @@ class WikiPageEdit(BaseModel):
     `replace_page_content`: `text` becomes the whole page; last resort.
     """
 
+    model_config = ConfigDict(extra="forbid")
+
     kind: Literal[
         "insert_passage",
         "replace_passage",
@@ -444,6 +497,16 @@ class WikiPageEdit(BaseModel):
     anchor: str = ""
     text: str = ""
     after: str = ""
+
+    @model_validator(mode="after")
+    def require_replacement_text(self) -> WikiPageEdit:
+        if self.kind in ("replace_passage", "replace_page_content") and (
+            "text" not in self.model_fields_set
+        ):
+            raise ValueError(
+                "A replacement requires text; use an explicit empty string to remove it"
+            )
+        return self
 
 
 def _changed_lines(before: str, after: str) -> str:
@@ -1053,6 +1116,7 @@ class TeamWikiCapability(AgentCapability[TeamWikiConfig, TeamWikiConfig, EmptyMo
             from — as ordinary tool output the model can act on.
             """
 
+            nonlocal tree
             started = time.monotonic()
             try:
                 pages = await _tree()
@@ -1071,10 +1135,15 @@ class TeamWikiCapability(AgentCapability[TeamWikiConfig, TeamWikiConfig, EmptyMo
                     "again with the full path of the one you mean."
                 )
             if page is None:
+                # Another editor can publish a parent after this turn's first
+                # listing. A concrete miss invalidates the snapshot, without
+                # retrying a mutation or issuing another request here.
+                tree = None
                 return _resolution_failure(
                     f"There is no wiki page at '{path}'. Address a page by its "
-                    "path in the index in your instructions, parent first, "
-                    "like 'Parent page / Child page'.",
+                    "current path from wiki_list_pages, parent first, like "
+                    "'Parent page / Child page'. A draft parent does not exist "
+                    "until it is published; omit parent_path for a top-level creation.",
                     ToolFailureCode.resource_unavailable,
                 )
             if page.kind != kind:
@@ -1350,7 +1419,9 @@ class TeamWikiCapability(AgentCapability[TeamWikiConfig, TeamWikiConfig, EmptyMo
             )
 
         if ctx.config.mode != "read_write":
-            return [wiki_list_pages, wiki_search, wiki_read_page, wiki_read_file]
+            return _validated_tools(
+                wiki_list_pages, wiki_search, wiki_read_page, wiki_read_file
+            )
 
         # --- the write half ------------------------------------------------
         #
@@ -1359,18 +1430,17 @@ class TeamWikiCapability(AgentCapability[TeamWikiConfig, TeamWikiConfig, EmptyMo
         # it. No delete, rename or move tool exists — that is the enforcement
         # of the RFC's §5.4 invariant, an absence rather than a check.
 
-        _PREPARED = (
-            "Nothing is written yet — call wiki_submit_proposal directly with "
-            "this id, without a prior prose confirmation question. Its card "
-            "is the user's confirmation."
-        )
-
         # #3767 vocabulary: one verb per step (create, edit, submit). Two
         # near-synonyms for changing a page ("propose page text" and "propose
         # page") left models and people unsure which did what.
 
         def _prepared(proposal_id: str, what: str) -> tuple[str, ToolInvocationResult]:
-            return _ok(f"Proposal {proposal_id} ready: {what}. {_PREPARED}")
+            return _proposal_result(
+                proposal_id,
+                "draft",
+                f"Proposal ready: {what}.",
+                submit_tool="wiki_submit_proposal",
+            )
 
         async def _read_whole(
             found: WikiPageRef, path: str, base_revision_id: str | None
@@ -1655,9 +1725,7 @@ class TeamWikiCapability(AgentCapability[TeamWikiConfig, TeamWikiConfig, EmptyMo
                 return _wiki_tool_failure(
                     action=action, exc=exc, elapsed_s=time.monotonic() - started
                 )
-            return _ok(
-                f"Proposal {proposal.proposal_id} prepared ({proposal.summary}). {_PREPARED}"
-            )
+            return _prepared(proposal.proposal_id, proposal.summary)
 
         @tool("wiki_submit_proposal", response_format="content_and_artifact")
         async def wiki_submit_proposal(
@@ -1688,7 +1756,9 @@ class TeamWikiCapability(AgentCapability[TeamWikiConfig, TeamWikiConfig, EmptyMo
                     elapsed_s=time.monotonic() - started,
                 )
             if outcome.status != "published":
-                return _ok(_SUBMIT_OUTCOMES[outcome.status])
+                return _proposal_result(
+                    proposal_id, outcome.status, _SUBMIT_OUTCOMES[outcome.status]
+                )
             # Published. A failure reading the tree back must not read as a
             # failure: the model's recovery would be to submit the same id again.
             where = " (its path could not be read back)"
@@ -1709,12 +1779,15 @@ class TeamWikiCapability(AgentCapability[TeamWikiConfig, TeamWikiConfig, EmptyMo
             # The entry's ACTUAL path, not a general assurance that nothing
             # moved: an agent that believed it had moved a page restated a
             # hierarchy that did not exist.
-            return _ok(
+            return _proposal_result(
+                proposal_id,
+                outcome.status,
                 f"Published: it is in the wiki at{where}. Publishing never "
-                "moves an existing page."
+                "moves an existing page. The person's decision is complete; "
+                "no further approval is pending for this proposal.",
             )
 
-        return [
+        return _validated_tools(
             wiki_list_pages,
             wiki_search,
             wiki_read_page,
@@ -1723,7 +1796,7 @@ class TeamWikiCapability(AgentCapability[TeamWikiConfig, TeamWikiConfig, EmptyMo
             wiki_create_page,
             wiki_propose_file,
             wiki_submit_proposal,
-        ]
+        )
 
     def middleware(
         self, ctx: CapabilityContext[TeamWikiConfig, EmptyModel]

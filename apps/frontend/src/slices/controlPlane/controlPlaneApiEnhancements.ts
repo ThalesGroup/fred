@@ -1169,6 +1169,7 @@ export const {
   useStartMutation,
   useSetRetrievableMutation,
   useLazyPreviewQuery,
+  usePreviewQuery,
   useEntriesQuery,
   useLazyEntriesQuery,
   useSummaryQuery,

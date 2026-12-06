@@ -133,6 +133,33 @@ async fn agent_notes_http_roles_delegation_and_common_wiki_separation() {
     let (_, current) = request(&app, &identity, Some("member"), "GET", &notes, Value::Null).await;
     let page = current["page"]["page_id"].as_str().unwrap();
     assert_eq!(current["content_md"], "Editor notes");
+    // Even membership in both spaces cannot address an instance in the wrong one.
+    let other_space = Uuid::new_v4();
+    sqlx::query("insert into space(id,kind,name,organization_id) values($1,'organization','Other notes',$1)")
+        .bind(other_space).execute(&pool).await.unwrap();
+    sqlx::query("insert into space_role_grant(space_id,subject,role) values($1,'member','member')")
+        .bind(other_space)
+        .execute(&pool)
+        .await
+        .unwrap();
+    for (method, body) in [
+        ("GET", Value::Null),
+        (
+            "POST",
+            json!({"content_md":"Cross-space replacement","base_revision_id":current["revision_id"]}),
+        ),
+    ] {
+        let response = request(
+            &app,
+            &identity,
+            Some("member"),
+            method,
+            &format!("/spaces/{other_space}/agent-instances/{first}/notes"),
+            body,
+        )
+        .await;
+        assert_eq!(response.0, 404, "{response:?}");
+    }
     assert_eq!(
         request(
             &app,
@@ -216,6 +243,19 @@ async fn agent_notes_http_roles_delegation_and_common_wiki_separation() {
     .await;
     assert_eq!(status, 201, "{draft}");
     assert_eq!(draft["status"], "draft");
+    let (status, inactive) = request_with_headers(
+        &app,
+        &identity,
+        None,
+        "GET",
+        &other_notes,
+        Value::Null,
+        &headers,
+    )
+    .await;
+    assert_eq!(status, 200, "{inactive}");
+    assert_eq!(inactive["content_md"], "");
+    assert_eq!(inactive["revision_id"], Value::Null);
     let submit = format!(
         "{wiki}/proposals/{}/submit",
         draft["proposal_id"].as_str().unwrap()
@@ -245,6 +285,19 @@ async fn agent_notes_http_roles_delegation_and_common_wiki_separation() {
     .await;
     assert_eq!(status, 200, "{confirmed}");
     assert_eq!(confirmed["status"], "pending");
+    let (status, inactive) = request_with_headers(
+        &app,
+        &identity,
+        None,
+        "GET",
+        &other_notes,
+        Value::Null,
+        &headers,
+    )
+    .await;
+    assert_eq!(status, 200, "{inactive}");
+    assert_eq!(inactive["content_md"], "");
+    assert_eq!(inactive["revision_id"], Value::Null);
     let (status, list) = request(
         &app,
         &identity,
@@ -256,4 +309,47 @@ async fn agent_notes_http_roles_delegation_and_common_wiki_separation() {
     .await;
     assert_eq!(status, 200, "{list}");
     assert_eq!(list["proposals"].as_array().unwrap().len(), 1);
+    let proposal = format!(
+        "{wiki}/proposals/{}",
+        draft["proposal_id"].as_str().unwrap()
+    );
+    assert_eq!(
+        request(
+            &app,
+            &identity,
+            Some("editor"),
+            "DELETE",
+            &proposal,
+            Value::Null
+        )
+        .await
+        .0,
+        204
+    );
+    assert_eq!(
+        request(
+            &app,
+            &identity,
+            Some("member"),
+            "GET",
+            &proposal,
+            Value::Null
+        )
+        .await
+        .0,
+        404
+    );
+    let (status, inactive) = request_with_headers(
+        &app,
+        &identity,
+        None,
+        "GET",
+        &other_notes,
+        Value::Null,
+        &headers,
+    )
+    .await;
+    assert_eq!(status, 200, "{inactive}");
+    assert_eq!(inactive["content_md"], "");
+    assert_eq!(inactive["revision_id"], Value::Null);
 }
