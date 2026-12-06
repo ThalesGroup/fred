@@ -62,11 +62,11 @@ export function useSpaceContentItems({
   const { currentData: wikiAvailability, isError: wikiUnavailable } = useWikiAvailabilityQuery(
     { spaceId: space?.id ?? "" },
     {
-      skip: !canReadContent || !space || !["team", "personal"].includes(space.kind),
+      skip: !canReadContent || !space || !["team", "project", "personal"].includes(space.kind),
       refetchOnMountOrArgChange: true,
     },
   );
-  const showWiki = !wikiUnavailable && canReadContent && wikiAvailability?.enabled === true;
+  const showWiki = !!space && !wikiUnavailable && canReadContent && wikiAvailability?.enabled === true;
   // Porting entry only: it does not depend on the removed Swift catalog.
   const showKnowledgeBases = canReadContent && (!!space || capabilities.canUseTeamKnowledgeBases);
 

@@ -43,6 +43,7 @@ vi.mock("../../../components/pages/TeamAgentsPage/weaverAgents", () => ({
 
 vi.mock("../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
   useMySpacesQuery: () => ({ currentData: [] }),
+  useGetAgentInstanceQuery: () => ({ currentData: undefined }),
   useWikiProposalQuery: () => ({ currentData: h.proposal, isFetching: false }),
   useSubmitWikiProposalMutation: () => [vi.fn()],
   useWithdrawWikiProposalMutation: () => [vi.fn()],
@@ -85,9 +86,29 @@ describe("WikiProposalReview", () => {
     expect(inline?.textContent).not.toContain("AI SHIFT");
   });
 
-  it("keeps an addition-only proposal folded behind the button", () => {
+  it("shows an addition-only proposal in the card", () => {
     const card = render("* AI SHIFT\n", "* AI SHIFT\n * Next: X\n");
 
-    expect(card.querySelector("pre")).toBeNull();
+    expect(card.querySelector("pre")?.textContent).toContain("+  * Next: X");
+    expect(card.querySelector("pre")?.textContent).not.toContain("AI SHIFT");
   });
+});
+
+it("shows notes as a draft until the server reports publication", () => {
+  render("Old notes", "Updated notes");
+  const card = () => (
+    <WikiProposalReview
+      call={{
+        tool_name: "agent_notes_submit_proposal",
+        tool_call_id: "notes-call",
+        args_preview: '{"proposal_id": "p1"}',
+      }}
+    />
+  );
+  act(() => root!.render(card()));
+  expect(container!.querySelector('[role="status"]')?.textContent).toBe("rework.wiki.proposal.draft");
+  expect(container!.textContent).not.toContain("rework.wiki.proposal.published");
+  h.proposal = { ...h.proposal!, status: "published" };
+  act(() => root!.render(card()));
+  expect(container!.querySelector('[role="status"]')?.textContent).toBe("rework.wiki.proposal.published");
 });

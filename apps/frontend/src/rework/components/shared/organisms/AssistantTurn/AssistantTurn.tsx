@@ -75,6 +75,11 @@ export const AssistantTurn = memo(function AssistantTurn({
 
   // All hooks before any conditional returns.
   const uiSources = useMemo(() => sources.map((h, i) => hitToSource(h, i)), [sources]);
+  // A search hit already presents this document with richer metadata.
+  const visibleParts = uiParts.filter(
+    (part) =>
+      !(part.type === "link" && part.kind === "citation" && sources.some((hit) => hit.uid === part.document_uid)),
+  );
   // Tool results carry references before the final frame copies them to uiParts.
   // History restores that final copy; both paths stay scoped to this turn.
   const artifactParts = useMemo(
@@ -163,7 +168,7 @@ export const AssistantTurn = memo(function AssistantTurn({
         </div>
       )}
 
-      {!isStreaming && uiParts.length > 0 && <UiParts parts={uiParts} />}
+      {!isStreaming && visibleParts.length > 0 && <UiParts parts={visibleParts} />}
 
       {!isStreaming && text && (
         <div className={styles.footer}>

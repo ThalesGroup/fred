@@ -87,6 +87,25 @@ wiki holds rules and notes written by the team; it does not replace the document
 **An example** — a team records its naming conventions in its wiki; the agent
 in charge of writing minutes applies them without being reminded every time.
 
+### Agent notes
+
+Each agent has one Markdown notes document, limited to 4,000 characters. It
+belongs to that agent and is shared with members of its space. It stays
+separate from Wiki pages and search.
+
+Enable **Agent notes** in the agent’s tools to apply this document
+automatically to future exchanges. It complements the agent’s instructions;
+other agents do not receive these notes.
+
+Open **Notes** on the agent card or in its settings to read and edit the
+document, review proposals and consult its history. A member can propose a
+change; an editor publishes it. History lets an editor restore an older version.
+
+In conversation, the agent proposes the updated document. The **Change agent
+notes** card shows a preview and the full diff before confirmation. If you are
+a member, confirmation submits the proposal to an editor; if you are an
+editor, it publishes it. Declining cannot undo an existing publication.
+
 ## Document production
 
 ### Generate a Word document

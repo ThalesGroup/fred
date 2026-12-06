@@ -19,6 +19,7 @@
 import type {
   ChatMessage,
   HitlRequestPart,
+  HitlResponsePart,
   CommandDescriptor,
   SkillInvocation,
   VectorSearchHit,
@@ -58,8 +59,9 @@ export interface ThreadMessage {
    *  broken (Graph agents, pre-#2403 history), where the badge falls back to
    *  `tokenUsage`. */
   marginalTokenUsage?: TokenUsage | null;
-  hitlChoices?: Array<{ id: string; label: string }>;
-  hitlTitle?: string | null;
+  /** Preserve the request identity and tool context for read-only capability presentation. */
+  hitlRequest?: HitlRequestPart;
+  hitlDecision?: HitlResponsePart["choice_id"];
   hitlResumeStatus?: HitlRequestPart["resume_status"];
   hitlSkipped?: boolean;
   hitlAnswerSummary?: HitlAnswerSummary;

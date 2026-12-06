@@ -22,9 +22,10 @@ const B = () => null;
 
 describe("hitlRendererForTool", () => {
   it("resolves a renderer by the gated tool's name", () => {
-    const plugins = [{ id: "x", hitlRenderers: { some_tool: A } }] as CapabilityUiPlugin[];
-    const registry = new Map(Object.entries({ some_tool: A }));
-    expect(hitlRendererForTool("some_tool", registry)).toBe(A);
+    const spec = { Component: A };
+    const plugins = [{ id: "x", hitlRenderers: { some_tool: spec } }] as CapabilityUiPlugin[];
+    const registry = new Map(Object.entries({ some_tool: spec }));
+    expect(hitlRendererForTool("some_tool", registry)?.Component).toBe(A);
     expect(plugins.length).toBe(1);
   });
 
@@ -32,8 +33,8 @@ describe("hitlRendererForTool", () => {
   // every deploy. Absent is the correct answer, not a crash.
   it("returns nothing for a tool with no renderer, and for no tool at all", () => {
     expect(hitlRendererForTool("unknown_tool", new Map())).toBeUndefined();
-    expect(hitlRendererForTool(undefined, new Map([["a", A]]))).toBeUndefined();
-    expect(hitlRendererForTool(null, new Map([["a", B]]))).toBeUndefined();
+    expect(hitlRendererForTool(undefined, new Map([["a", { Component: A }]]))).toBeUndefined();
+    expect(hitlRendererForTool(null, new Map([["a", { Component: B }]]))).toBeUndefined();
   });
 
   it("wires the wiki's publish tool through the real plugin index", () => {

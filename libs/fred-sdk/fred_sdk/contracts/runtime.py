@@ -69,6 +69,7 @@ from .context import (
     BoundRuntimeContext,
     ConversationTurn,
     JsonScalar,
+    LinkPart,
     PublishedArtifact,
     ToolInvocationRequest,
     ToolInvocationResult,
@@ -1262,6 +1263,7 @@ class DocumentSummaryResult(FrozenModel):
     """Typed result of one on-demand document summarization."""
 
     document_uid: str
+    source: LinkPart | None = None
     summary: str = ""
     shrunk_for_budget: bool = False
     keywords: tuple[str, ...] = ()
@@ -1395,6 +1397,7 @@ class DocumentMarkdownResult(FrozenModel):
     """
 
     document_uid: str
+    source: LinkPart | None = None
     text: str = ""
     offset: int = 0
     next_offset: int | None = None
@@ -1441,6 +1444,7 @@ class DocumentExtractionResult(FrozenModel):
     """
 
     document_uid: str
+    source: LinkPart | None = None
     extraction: str = ""
     item_count: int = 0
     chunks_processed: int = 0
@@ -1478,6 +1482,9 @@ class DocumentExtractionPort(ABC):
 #
 # The team's shared knowledge base, read by an agent through the `team_wiki`
 # capability. Design: docs/swift/rfc/TEAM-WIKI-RFC.md.
+
+AGENT_NOTES_MAX_CHARS: Final[int] = 4_000
+"""Maximum complete Markdown document for an instance's published notes."""
 
 WIKI_RULES_MAX_CHARS: Final[int] = 4_000
 """Cap the rules page is truncated to before it enters a prompt.
@@ -1551,6 +1558,8 @@ class WikiPageContent(FrozenModel):
 
     slug: str
     title: str
+    href: str
+    """Canonical root-relative UI link supplied by the runtime, never inferred."""
     content_md: str = ""
     # Native type decoded by the format owner (untyped for unclassified pages).
     page_type: str = ""
@@ -1755,6 +1764,25 @@ class TeamWikiPort(ABC):
         Raises `TeamWikiPortError` with `status_code=409` when the entry
         changed since it was read.
         """
+
+    async def read_agent_notes(self) -> WikiPageContent:
+        """The bound instance's complete published notes, empty before publication.
+
+        No discovery or model-supplied identity is needed. Adapters may pin the
+        revision for one turn, invalidating it after a conflict or publication.
+        Loading failures must propagate: notes are instructions, not optional data.
+        """
+        raise NotImplementedError("This Wiki adapter does not support agent notes")
+
+    async def propose_agent_notes(
+        self, *, content_md: str, base_revision_id: str | None
+    ) -> WikiProposalRef:
+        """Draft a whole-document replacement, never publish it.
+
+        The base is the revision read for this instance, or None before its
+        first publication. The existing Wiki confirmation/review gate applies.
+        """
+        raise NotImplementedError("This Wiki adapter does not support agent notes")
 
     @abstractmethod
     async def proposal_status(self, proposal_id: str) -> WikiProposalStatus:

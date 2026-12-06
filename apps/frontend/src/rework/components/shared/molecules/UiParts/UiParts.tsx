@@ -16,6 +16,7 @@ import { useTranslation } from "react-i18next";
 import { CitationLinkChip } from "@shared/molecules/ArtifactLinks/CitationLinkChip";
 import { FaviconIcon } from "@shared/atoms/FaviconIcon/FaviconIcon";
 import { hostOf, safeHttpUrl } from "@rework/utils/externalUrl";
+import { isSafeRootPath, resolveSourceHref } from "@rework/utils/frontendPath";
 import type { RawUiPart } from "@rework/types/parts";
 import { latestPartPerObject, rendererForPartKind } from "../../../../features/capabilities/partRendererRegistry";
 import styles from "./UiParts.module.css";
@@ -37,11 +38,12 @@ export function UiParts({ parts }: UiPartsProps) {
 
   const citations = parts.flatMap((part) => {
     if (part.type !== "link" || part.kind !== "citation" || typeof part.href !== "string") return [];
-    const href = safeHttpUrl(part.href);
+    const href = isSafeRootPath(part.href) ? resolveSourceHref(part.href) : safeHttpUrl(part.href);
     return href ? [{ href, title: typeof part.title === "string" ? part.title : undefined }] : [];
   });
   const domains = new Map<string, string>();
   for (const { href } of citations) {
+    if (isSafeRootPath(href)) continue;
     const host = hostOf(href);
     if (!domains.has(host)) domains.set(host, href);
     if (domains.size === MAX_SOURCE_FAVICONS) break;
@@ -82,7 +84,7 @@ export function UiParts({ parts }: UiPartsProps) {
           <ul className={styles.citationList}>
             {citations.map((link, index) => (
               <li key={index}>
-                <CitationLinkChip link={link} showDomain />
+                <CitationLinkChip link={link} showDomain={!isSafeRootPath(link.href)} />
               </li>
             ))}
           </ul>

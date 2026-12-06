@@ -70,6 +70,7 @@ interface WikiEditorProps {
   /** Character cap the backend enforces; shown once the draft approaches it. */
   maxChars: number;
   saving: boolean;
+  saveLabel?: string;
   /** Set when the server refused the save because the page moved on. */
   conflict: { currentContentMd: string } | null;
   /** Shown above the editor when it opened on a starting outline rather than on
@@ -96,6 +97,7 @@ export function WikiEditor({
   onPrepare,
   maxChars,
   saving,
+  saveLabel,
   conflict,
   hint,
   onSave,
@@ -207,7 +209,7 @@ export function WikiEditor({
             onClick={() => void prepare("save")}
             disabled={busy || tooLong || titleMissing || (mode === "rich-text" && visualFailed.current)}
           >
-            {t("rework.wiki.editor.save")}
+            {saveLabel ?? t("rework.wiki.editor.save")}
           </Button>
         </div>
       </header>

@@ -131,15 +131,19 @@ describe("tool failure message", () => {
     expect(host.textContent?.match(/429/g)).toHaveLength(1);
   });
 
-  it("presents a declined call as a decision, without a support reference", async () => {
-    await openDrawer(
-      entry("summarize_document", "Tool execution was not approved.", {
-        code: "not_approved",
-        message: "Call declined by the user.",
-      }),
+  it.each([
+    ["en", en],
+    ["fr", fr],
+  ] as const)("presents a declined call as a decision without retry or support in %s", async (_lang, catalogue) => {
+    locale.catalogue = catalogue;
+    await openDrawer(entry("wiki_submit_proposal", "", { code: "not_approved" }));
+    expect(host.textContent).toContain(catalogue.rework.chatTrace.failure.declined);
+    expect(host.querySelector('[data-status="cancelled"]')?.textContent).toBe(
+      catalogue.rework.chatTrace.cancelledByUser,
     );
-    expect(host.textContent).toContain("Call declined by the user.");
-    expect(host.textContent).not.toContain("Reference:");
+    expect(host.textContent).not.toContain(catalogue.rework.chatTrace.failure.unexpected);
+    expect(host.textContent).not.toContain(catalogue.rework.chatTrace.failure.reference);
+    expect(host.textContent).not.toContain(catalogue.rework.chatTrace.toolStatus.failure);
     expect(host.querySelector('[class*="errorBox"]')).toBeNull();
   });
 });

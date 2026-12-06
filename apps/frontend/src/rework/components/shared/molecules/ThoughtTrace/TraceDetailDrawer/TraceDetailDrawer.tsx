@@ -41,6 +41,7 @@ import {
   formatLatencyMs,
   genericToolPayload,
   inactiveHitlStatus,
+  isCancelledByUser,
   isDocumentTreeTool,
   isReadDocumentTool,
   isSummarizeDocumentTool,
@@ -291,9 +292,13 @@ function FailedToolDetail({ detail }: { detail: ToolFailureDetail }) {
         </div>
       )}
       <div className={styles.toolSection}>
-        <p className={styles.sectionLabel}>{t("rework.chatTrace.failure.error")}</p>
+        <p className={styles.sectionLabel}>
+          {t(detail.declined ? "rework.hitlPrompt.refused" : "rework.chatTrace.failure.error")}
+        </p>
         <div className={detail.declined ? styles.declinedBox : styles.errorBox}>
-          {detail.error ?? detail.message ?? t("rework.chatTrace.failure.unexpected")}
+          {detail.declined
+            ? t("rework.chatTrace.failure.declined")
+            : (detail.error ?? detail.message ?? t("rework.chatTrace.failure.unexpected"))}
         </div>
         {detail.setting && (
           <p className={styles.failureMeta}>
@@ -425,7 +430,10 @@ export function TraceDetailDrawer({ entry, messages, entries = [], onClose }: Tr
   const isError = entry?.kind === "solo" && statusForEntry(entry) === "error";
   const toolStatus =
     entry?.kind === "combo"
-      ? (inactiveHitlStatus(entry) ?? (!entry.result ? "running" : toolResultOk(entry.result) ? "success" : "failure"))
+      ? isCancelledByUser(entry)
+        ? "cancelled"
+        : (inactiveHitlStatus(entry) ??
+          (!entry.result ? "running" : toolResultOk(entry.result) ? "success" : "failure"))
       : null;
   const toolLatency = entry?.kind === "combo" && entry.result ? formatLatencyMs(toolResultLatencyMs(entry.result)) : "";
 
@@ -439,7 +447,11 @@ export function TraceDetailDrawer({ entry, messages, entries = [], onClose }: Tr
         toolStatus ? (
           <>
             <span className={styles.statusBadge} data-status={toolStatus}>
-              {t(`rework.chatTrace.toolStatus.${toolStatus}`)}
+              {t(
+                toolStatus === "cancelled"
+                  ? "rework.chatTrace.cancelledByUser"
+                  : `rework.chatTrace.toolStatus.${toolStatus}`,
+              )}
             </span>
             {toolLatency && (
               <span

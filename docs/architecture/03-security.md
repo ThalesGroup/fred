@@ -166,3 +166,11 @@ data out through an image the browser loads on its own.
 Fred does not scan prompts, documents or answers for injection, secrets or personal
 data; a deployment that requires it places an AI gateway in front of the model providers
 ([#3387](https://github.com/ThalesGroup/fred/issues/3387)).
+
+## 3.7. What an assistant may write
+
+An assistant acting in Bob's conversation never changes the space's content on
+its own authority. It may propose a Wiki draft bound to that conversation.
+The person confirms sharing it with their own token and an editor accepts it.
+An editor's confirmation publishes immediately; a member's confirmation awaits
+an editor. The [technical annex](A6-security.md#delegated-writes) lists the checks.

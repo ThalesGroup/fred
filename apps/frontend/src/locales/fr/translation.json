@@ -902,6 +902,10 @@
         "patternsPdf": "PDF des slides",
         "pdfError": "Le PDF des slides n'a pas pu être téléchargé."
       }
+    },
+    "agent_notes": {
+      "name": "Notes de l’agent",
+      "description": "Un document court propre à cet agent, appliqué à ses conversations lorsque cette capacité est active. Chaque modification proposée dans la conversation demande votre confirmation ; les propositions des membres attendent ensuite un éditeur."
     }
   },
   "chatbot": {
@@ -949,6 +953,21 @@
     "newConversation": "Nouvelle conversation",
     "hideNavPanel": "Masquer le panneau de navigation",
     "showNavPanel": "Afficher le panneau de navigation",
+    "sourceDetails": {
+      "title": "Document",
+      "information": "Informations du document",
+      "file": "Fichier",
+      "page": "Page",
+      "section": "Section",
+      "type": "Type",
+      "language": "Langue",
+      "author": "Auteur",
+      "repository": "Dépôt",
+      "extract": "Extrait",
+      "openDocument": "Ouvrir le document",
+      "sourceLabel": "Source {{index}} : {{title}}",
+      "documentTitle": "Titre"
+    },
     "uiParts": {
       "sources": "Sources",
       "ariaLabel": "Cartes de l'agent",
@@ -3761,6 +3780,11 @@
             "open_writable_document": "Import d'un fichier dans l'éditeur",
             "write_document": "Rédaction dans l'éditeur"
           },
+          "agentNotes": {
+            "agent_notes_read": "Lecture des notes de l'agent",
+            "agent_notes_propose": "Préparation d'une modification des notes de l'agent",
+            "agent_notes_submit_proposal": "Demande de confirmation des notes de l'agent"
+          },
           "teamWiki": {
             "wiki_list_pages": "Liste des pages du wiki",
             "wiki_search": "Recherche dans le wiki",
@@ -3855,7 +3879,8 @@
         "httpStatus": "Statut HTTP {{status}}",
         "reference": "Référence :",
         "copyReference": "Copier la référence",
-        "referenceCopied": "Référence copiée"
+        "referenceCopied": "Référence copiée",
+        "declined": "Vous avez refusé cette action. Elle n’a pas été exécutée."
       },
       "turnErrorLabel": "Erreur d'exécution"
     },
@@ -5709,12 +5734,21 @@
         "close": "Fermer",
         "unavailable": "Cette proposition n’est plus disponible.",
         "file": "Cet agent propose le fichier « {{title}} ».",
-        "submitted": "Soumise aux éditeurs de l’espace.",
+        "submitted": "En attente d’un éditeur — pas encore publié",
         "published": "Publiée dans le Wiki.",
         "outdated": "Le contenu a changé depuis cette proposition. Retirez cette proposition, puis confirmez pour continuer. Les modifications déjà publiées sont conservées.",
         "withdrawOutdated": "Retirer cette proposition",
-        "alreadyPublished": "Cette proposition a déjà été publiée. Validez pour continuer ; un refus ne peut pas annuler une publication.",
-        "closed": "Cette proposition a été retirée ou n’est plus disponible. La reprise clôt cet appel sans publier de contenu."
+        "alreadyPublished": "Cette proposition a déjà été publiée. Reprenez avec Confirmer ; un refus ne peut pas annuler une publication.",
+        "closed": "Cette proposition a été retirée ou n’est plus disponible. La reprise clôt cet appel sans publier de contenu.",
+        "audience": "Destination : Wiki · {{space}} (membres de l’espace)",
+        "draft": "En attente de votre confirmation",
+        "metadataChanged": "Métadonnées de la page également modifiées — voir les modifications",
+        "approval": {
+          "title": "Partager dans le Wiki",
+          "question": "Vérifiez le contenu et l’espace destinataire. Votre confirmation publie la proposition si vous êtes éditeur ; sinon, elle est transmise à un éditeur pour validation.",
+          "confirm": "Confirmer le partage",
+          "decline": "Refuser le partage"
+        }
       },
       "newPageDialog": {
         "title": "Nouvelle page de wiki",
@@ -5740,6 +5774,29 @@
         "delete": "Impossible de supprimer la page",
         "duplicateTitle": "Une page portant ce titre existe déjà au même niveau. Choisissez-en un autre.",
         "restore": "Impossible de restaurer cette version"
+      },
+      "proposals": {
+        "title": "Propositions",
+        "publish": "Publier",
+        "refuse": "Refuser",
+        "withdraw": "Retirer",
+        "back": "Retour aux propositions",
+        "loadError": "Impossible de charger les propositions. La proposition a peut-être été retirée ou refusée.",
+        "destination": "Destination : {{destination}}",
+        "noLongerPending": "Cette proposition n’attend plus de décision.",
+        "editorHint": "Examinez les contributions soumises par les membres avant de les publier.",
+        "memberHint": "Vos contributions en attente de la décision d’un éditeur.",
+        "empty": "Aucune proposition en attente.",
+        "previous": "Précédent",
+        "next": "Suivant",
+        "kind": {
+          "page": "Nouvelle page",
+          "edit": "Modification de page",
+          "file": "Fichier",
+          "agent_notes": "Notes de l’agent"
+        },
+        "refused": "Proposition refusée",
+        "withdrawn": "Proposition retirée"
       }
     },
     "promptEditor": {
@@ -7617,6 +7674,24 @@
           "title": "La recherche de l'agent",
           "body": "Ce résumé montre comment l'agent a travaillé. Après le parcours, déployez-le pour voir la recherche lancée dans vos documents et les extraits qu'elle a retrouvés."
         }
+      }
+    },
+    "agentNotes": {
+      "title": "Notes",
+      "description": "Un document partagé avec les membres de l’espace, propre à {{agent}}. Il reste séparé des pages et de la recherche Wiki.",
+      "active": "Ces notes sont automatiquement appliquées aux prochains échanges avec cet agent.",
+      "inactive": "La capacité Notes de l’agent est désactivée. Un éditeur peut l’activer dans les outils de l’agent pour appliquer ce document aux prochains échanges.",
+      "empty": "Aucune note publiée.",
+      "edit": "Modifier les notes",
+      "propose": "Proposer une modification",
+      "editorHint": "Un seul document Markdown, 4 000 caractères maximum. La publication remplace la version courante ; l’historique permet de la restaurer.",
+      "memberHint": "Votre proposition sera visible par les éditeurs. Elle sera appliquée après leur publication.",
+      "audience": "Notes de {{agent}}, partagées dans {{space}}.",
+      "approval": {
+        "title": "Modifier les notes de l’agent",
+        "question": "Vérifiez les changements proposés. Votre confirmation publie les notes si vous êtes éditeur ; sinon, elle les soumet à un éditeur.",
+        "confirm": "Confirmer les notes",
+        "decline": "Refuser les notes"
       }
     }
   },

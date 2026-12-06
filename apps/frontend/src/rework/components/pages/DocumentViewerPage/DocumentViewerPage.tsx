@@ -12,7 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { usePreviewQuery } from "../../../../slices/controlPlane/controlPlaneApiEnhancements";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import IconButton from "@shared/atoms/IconButton/IconButton";
 import { InlineDrawer } from "@shared/molecules/InlineDrawer/InlineDrawer";
@@ -21,10 +23,11 @@ import {
   DocumentViewerModeToggle,
   type ViewMode,
 } from "@shared/organisms/DocumentViewer/DocumentViewer";
-import { extractH1, hasNativePreview, isEmailFile } from "../../../utils/documentViewerUtils";
+import { extractH1, hasNativePreview, isEmailFile, sourceRepositoryLabel } from "../../../utils/documentViewerUtils";
 import styles from "./DocumentViewerPage.module.css";
 
 export default function DocumentViewerPage() {
+  const { t } = useTranslation();
   const { uid } = useParams<{ uid: string }>();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
@@ -42,14 +45,32 @@ export default function DocumentViewerPage() {
     setView("file");
   }, [uid]);
 
-  const paramTitle = searchParams.get("title");
-  const paramFile = searchParams.get("file");
+  const paramTitle = searchParams.get("title")?.trim() || null;
+  const paramFile = searchParams.get("file")?.trim() || null;
   const paramAuthor = searchParams.get("author");
-  const paramRepo = searchParams.get("repo");
+  const paramRepo = sourceRepositoryLabel(searchParams.get("repo"));
+  const { currentData: metadata } = usePreviewQuery(
+    { id: uid ?? "", artifact: "metadata" },
+    { skip: !uid || !!paramTitle || !!paramFile },
+  );
+  const metadataTitle = useMemo(() => {
+    try {
+      const facts = typeof metadata === "string" ? JSON.parse(metadata) : metadata;
+      return typeof facts?.identity?.title === "string" ? facts.identity.title.trim() || null : null;
+    } catch {
+      return null;
+    }
+  }, [metadata]);
 
   if (!uid) return null;
 
-  const title = (isEmailFile(paramFile) ? paramFile : null) ?? paramTitle ?? derivedTitle ?? paramFile ?? uid;
+  const title =
+    (isEmailFile(paramFile) ? paramFile : null) ??
+    paramTitle ??
+    metadataTitle ??
+    derivedTitle ??
+    paramFile ??
+    t("chatbot.sourceDetails.title");
 
   const handleBack = () => {
     if (window.history.length <= 1) {
@@ -68,7 +89,7 @@ export default function DocumentViewerPage() {
           variant="icon"
           size="small"
           icon={{ category: "outlined", type: "arrow_back" }}
-          aria-label="Back"
+          aria-label={t("rework.back")}
           onClick={handleBack}
         />
         <span className={styles.title}>{title}</span>
@@ -83,7 +104,7 @@ export default function DocumentViewerPage() {
             variant="icon"
             size="small"
             icon={{ category: "outlined", type: "info" }}
-            aria-label="Document information"
+            aria-label={t("chatbot.sourceDetails.information")}
             onClick={() => setInfoOpen(true)}
           />
         )}
@@ -100,13 +121,12 @@ export default function DocumentViewerPage() {
         </main>
       </div>
 
-      <InlineDrawer open={infoOpen} onClose={() => setInfoOpen(false)} title="Document information">
+      <InlineDrawer open={infoOpen} onClose={() => setInfoOpen(false)} title={t("chatbot.sourceDetails.information")}>
         <dl className={styles.metaList}>
-          {paramTitle && <MetaItem label="Title" value={paramTitle} />}
-          {paramFile && <MetaItem label="File" value={paramFile} />}
-          {paramAuthor && <MetaItem label="Author" value={paramAuthor} />}
-          {paramRepo && <MetaItem label="Repository" value={paramRepo} />}
-          <MetaItem label="UID" value={uid} />
+          {paramTitle && <MetaItem label={t("chatbot.sourceDetails.documentTitle")} value={paramTitle} />}
+          {paramFile && <MetaItem label={t("chatbot.sourceDetails.file")} value={paramFile} />}
+          {paramAuthor && <MetaItem label={t("chatbot.sourceDetails.author")} value={paramAuthor} />}
+          {paramRepo && <MetaItem label={t("chatbot.sourceDetails.repository")} value={paramRepo} />}
         </dl>
       </InlineDrawer>
     </div>

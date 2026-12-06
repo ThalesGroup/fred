@@ -166,6 +166,7 @@ const TOOL_LABEL_GROUPS: Record<string, readonly string[]> = {
   "capabilities.documentAccess": ["list_document_tree"],
   "capabilities.documents": ["read_document", "summarize_document", "extract_from_document", "find_similar_passages"],
   "capabilities.writableDocument": ["open_writable_document", "write_document"],
+  "capabilities.agentNotes": ["agent_notes_read", "agent_notes_propose", "agent_notes_submit_proposal"],
   "capabilities.teamWiki": [
     "wiki_list_pages",
     "wiki_search",

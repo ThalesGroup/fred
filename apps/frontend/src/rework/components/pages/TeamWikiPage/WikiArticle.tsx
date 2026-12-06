@@ -191,8 +191,12 @@ export function WikiArticle({
     })),
     { key: page.page_id || "__current__", label: pageTitle },
   ];
-  // Without a format view (nonconforming header), the stored text is shown as is.
-  const body = isRules ? detail.content_md : isFile ? "" : (detail.format?.body_md ?? detail.content_md);
+  // Without a format view (nonconforming header), render the stored text.
+  const storedBody = isRules ? detail.content_md : isFile ? "" : (detail.format?.body_md ?? detail.content_md);
+  // The page header already owns its title. Keep every other heading and the stored Markdown intact.
+  const body = storedBody.replace(/^(?:[ \t]*\r?\n)* {0,3}#[ \t]+([^\r\n]+)\r?\n?/, (heading, title: string) =>
+    title.trim() === pageTitle.trim() ? "" : heading,
+  );
   const isEmpty = body.trim().length === 0;
 
   return (

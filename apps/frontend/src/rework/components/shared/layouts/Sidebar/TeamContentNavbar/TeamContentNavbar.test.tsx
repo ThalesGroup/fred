@@ -305,14 +305,14 @@ describe("TeamContentNavbar — the wiki entry", () => {
     }
   });
 
-  it("keeps the wiki available for an authorized personal space", () => {
-    h.memberships = [{ id: "team-1", kind: "personal", name: "Personal", roles: [] }];
+  it.each(["personal", "project"])("keeps the wiki available for an authorized %s space", (kind) => {
+    h.memberships = [{ id: "team-1", kind, name: "Workspace", roles: ["member"] }];
     h.wikiEnabled = true;
     expect(renderToStaticMarkup(<TeamContentNavbar />)).toContain('href="/team/team-1/wiki"');
     expect(h.wiki).toHaveBeenLastCalledWith({ spaceId: "team-1" }, { skip: false, refetchOnMountOrArgChange: true });
   });
 
-  it.each([undefined, "organization", "project"])("skips availability for unsupported space kind %s", (kind) => {
+  it.each([undefined, "organization"])("skips availability for unsupported space kind %s", (kind) => {
     h.memberships = kind ? [{ id: "team-1", kind, name: "Unsupported", roles: ["member"] }] : [];
     h.wikiEnabled = true;
     expect(renderToStaticMarkup(<TeamContentNavbar />)).not.toContain('href="/team/team-1/wiki"');
@@ -328,7 +328,8 @@ describe("TeamContentNavbar — the wiki entry", () => {
     expect(renderToStaticMarkup(<TeamContentNavbar />)).not.toContain('href="/team/team-1/wiki"');
   });
 
-  it("hides it when the capability is off", () => {
+  it.each(["team", "personal", "project"])("hides it in a %s space when the capability is off", (kind) => {
+    h.memberships = [{ id: "team-1", kind, name: "Workspace", roles: ["member"] }];
     h.wikiEnabled = false;
     expect(renderToStaticMarkup(<TeamContentNavbar />)).not.toContain("/team/team-1/wiki");
   });

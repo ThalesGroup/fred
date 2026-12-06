@@ -42,6 +42,8 @@ import type {
   ManagedAgentInstanceSummary,
   MySpace,
 } from "../../../../slices/controlPlane/controlPlaneOpenApi";
+import SettingsModal from "@shared/organisms/SettingsModal/SettingsModal";
+import { AgentNotes } from "./AgentFormModal/AgentNotes";
 import AgentFormModal, { type AgentFormPayload } from "./AgentFormModal/AgentFormModal";
 import TeamAgentEmptyState from "./TeamAgentEmptyState/TeamAgentEmptyState";
 import { filterAgents } from "./agentFilter";
@@ -112,7 +114,13 @@ function SpaceAgents({ space }: { space: MySpace }) {
   const templates = catalog.isError ? [] : (catalog.currentData ?? []);
   const [isEnrollOpen, setIsEnrollOpen] = useState(false);
   const [params] = useSearchParams();
-  const [editingId, setEditingId] = useState<string | undefined>(params.get("resource") ?? undefined);
+  const [editingId, setEditingId] = useState<string | undefined>(
+    params.get("section") === "notes" ? undefined : (params.get("resource") ?? undefined),
+  );
+  const [notesId, setNotesId] = useState<string | null>(
+    params.get("section") === "notes" ? params.get("resource") : null,
+  );
+  const notesInstance = managedInstances.find((item) => item.agent_instance_id === notesId);
   const [proposing, setProposing] = useState<ManagedAgentInstanceSummary>();
   const [refusedNames, setRefusedNames] = useState<ReadonlySet<string>>(new Set());
   const [search, setSearch] = useState("");
@@ -394,6 +402,7 @@ function SpaceAgents({ space }: { space: MySpace }) {
                 canManageAgents={offersManagement}
                 managementBusy={busy}
                 unavailableActionsReason={unavailable}
+                onNotes={() => setNotesId(instance.agent_instance_id)}
                 onEdit={() => {
                   setIsEnrollOpen(false);
                   setEditingId(instance.agent_instance_id);
@@ -407,6 +416,28 @@ function SpaceAgents({ space }: { space: MySpace }) {
             ))}
           </div>
         </div>
+      )}
+      {notesId && (
+        <SettingsModal
+          isOpen
+          onClose={() => setNotesId(null)}
+          id="agent-notes-modal"
+          title={t("rework.agentNotes.title")}
+          subtitle={notesInstance?.display_name}
+          actions={
+            <Button color="primary" variant="outlined" size="medium" onClick={() => setNotesId(null)}>
+              {t("common.close")}
+            </Button>
+          }
+        >
+          {notesInstance ? (
+            <AgentNotes key={notesId} spaceId={spaceId} instance={notesInstance} />
+          ) : instances.isFetching ? (
+            <Spinner size={20} />
+          ) : (
+            <ServiceNotice icon="info" title={t("rework.wiki.proposal.unavailable")} />
+          )}
+        </SettingsModal>
       )}
       {proposing && canManageAgents && (
         <MarketplaceProposalDialog

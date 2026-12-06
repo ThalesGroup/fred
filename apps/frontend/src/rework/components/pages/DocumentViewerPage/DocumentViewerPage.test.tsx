@@ -29,6 +29,13 @@ declare global {
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 const searchParams = vi.hoisted(() => ({ current: new URLSearchParams() }));
+const metadataState = vi.hoisted(() => ({ value: undefined as string | undefined, query: vi.fn() }));
+vi.mock("../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
+  usePreviewQuery: (args: unknown, options: unknown) => {
+    metadataState.query(args, options);
+    return { currentData: metadataState.value };
+  },
+}));
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key }),
@@ -63,6 +70,7 @@ function renderFor(fileName: string) {
 afterEach(() => {
   act(() => root.unmount());
   container.remove();
+  metadataState.value = undefined;
 });
 
 describe("DocumentViewerPage", () => {
@@ -96,4 +104,29 @@ it("keeps the email filename in the header and exposes the existing mode control
   expect(container.querySelector("header")?.textContent).toContain("mail-001.eml");
   expect(container.querySelector("header")?.textContent).not.toContain("Offre Atlas");
   expect(container.querySelector('[data-testid="mode-toggle"]')).not.toBeNull();
+});
+
+it("loads a direct document's extracted title without displaying its routing UUID", () => {
+  renderFor("");
+  expect(container.querySelector("header")?.textContent).not.toContain("doc-1");
+  expect(metadataState.query).toHaveBeenLastCalledWith({ id: "doc-1", artifact: "metadata" }, { skip: false });
+  metadataState.value = JSON.stringify({ identity: { title: "Guide Atlas" } });
+  act(() => root.render(<DocumentViewerPage />));
+  expect(container.querySelector("header")?.textContent).toContain("Guide Atlas");
+});
+it("keeps citation metadata and suppresses managed repository identities from the information drawer", () => {
+  renderFor("atlas.md");
+  searchParams.current = new URLSearchParams({ title: "Guide Atlas", repo: "manager:space:folder" });
+  act(() => root.render(<DocumentViewerPage />));
+  expect(metadataState.query).toHaveBeenLastCalledWith(expect.anything(), { skip: true });
+  act(() => container.querySelector<HTMLButtonElement>('[aria-label="chatbot.sourceDetails.information"]')!.click());
+  expect(container.textContent).toContain("Guide Atlas");
+  expect(document.body.textContent).not.toContain("manager:");
+  expect(document.body.textContent).not.toContain("doc-1");
+});
+it("keeps a document fallback when extracted metadata is missing or invalid", () => {
+  metadataState.value = "invalid metadata";
+  renderFor("");
+  expect(container.querySelector("header")?.textContent).toContain("chatbot.sourceDetails.title");
+  expect(container.querySelector("header")?.textContent).not.toContain("doc-1");
 });
