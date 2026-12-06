@@ -17,6 +17,7 @@ import { useParams } from "react-router-dom";
 import { useSelector } from "react-redux";
 import { useTranslation } from "react-i18next";
 import { ConversationThread } from "./ConversationThread/ConversationThread";
+import { ManagedChatWelcome } from "./ManagedChatWelcome";
 import { ConversationOutlineRail } from "@shared/molecules/ConversationOutlineRail/ConversationOutlineRail";
 import { sameTurnIds, toOutlinePreview, toTurnIds } from "@shared/molecules/ConversationOutlineRail/outlineItems";
 import { RichInputField } from "@shared/molecules/RichInputField/RichInputField";
@@ -79,7 +80,6 @@ import {
   useGetAgentInstanceSkillDetailQuery,
   useLazyGetTeamPromptControlPlaneV1TeamsTeamIdPromptsPromptIdGetQuery,
   type ContextPromptSummary,
-  type ManagedAgentInstanceSummary,
 } from "../../../../slices/controlPlane/controlPlaneOpenApi";
 import { useTeamCapabilities } from "@hooks/useTeamCapabilities.ts";
 import { useToast } from "@shared/molecules/Toast/ToastProvider";
@@ -89,66 +89,9 @@ import IconButton from "@shared/atoms/IconButton/IconButton";
 import { resolveAgentIcon } from "@shared/utils/agentIcon";
 import { useFrontendProperties } from "../../../../hooks/useFrontendProperties";
 import { Tooltip } from "@shared/atoms/Tooltip/Tooltip";
-import { KeyCloakService } from "../../../../security/KeycloakService";
 import { useTranscribeAudioKnowledgeFlowV1AudioTranscriptionsPostMutation } from "../../../../slices/knowledgeFlow/knowledgeFlowOpenApi";
 import { transcribeAudioClip } from "./knowledgeFlowTranscription";
 import styles from "./ManagedChatPage.module.scss";
-
-const WELCOME_VARIANT_KEYS = [
-  "chatbot.startConversationVariantAnalyze",
-  "chatbot.startConversationVariantDraft",
-  "chatbot.startConversationVariantExplore",
-  "chatbot.startConversationVariantSearch",
-] as const;
-
-function pickWelcomeVariant(previous: number | null): number {
-  const next = Math.floor(Math.random() * WELCOME_VARIANT_KEYS.length);
-  if (previous == null || WELCOME_VARIANT_KEYS.length < 2 || next !== previous) {
-    return next;
-  }
-  return (next + 1) % WELCOME_VARIANT_KEYS.length;
-}
-
-// The header's agent name is easy to miss, so the empty chat restates which
-// agent the conversation will be with.
-function ManagedChatWelcome({ agent }: { agent?: ManagedAgentInstanceSummary }) {
-  const { t } = useTranslation();
-  const { agentIconName } = useFrontendProperties();
-  const firstName = KeyCloakService.GetUserGivenName();
-  const [variantIndex] = useState(() => pickWelcomeVariant(null));
-  const welcomeName = firstName ?? t("chatbot.welcomeFallback");
-
-  return (
-    <div className={styles.welcomeBlock}>
-      {agent && (
-        <div className={styles.welcomeAgent} data-chat-welcome-agent>
-          <span className={styles.welcomeAgentIcon} data-chat-agent-icon>
-            <Icon category="outlined" type={resolveAgentIcon(agent, agentIconName)} />
-          </span>
-          <span className={styles.welcomeAgentIdentity}>
-            <span className={styles.welcomeAgentName} title={agent.display_name}>
-              {agent.display_name}
-            </span>
-            <span className={styles.welcomeAgentRole} title={agent.role}>
-              {agent.role}
-            </span>
-          </span>
-          {agent.description && (
-            <span
-              className={styles.welcomeAgentDescription}
-              data-chat-welcome-agent-description
-              tabIndex={0}
-              title={agent.description}
-            >
-              {agent.description}
-            </span>
-          )}
-        </div>
-      )}
-      <p className={styles.welcomeTitle}>{t(WELCOME_VARIANT_KEYS[variantIndex], { username: welcomeName })}</p>
-    </div>
-  );
-}
 
 type ActivePushDrawer =
   | { kind: "skill"; name: string }

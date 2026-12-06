@@ -32,11 +32,11 @@ interface AdvancedQuickAccessProps {
   /** Agent chosen by the admin for the question field; none hides it. */
   askAgent?: ManagedAgentInstanceSummary | null;
   askMaxChars?: number | null;
-  firstName?: string;
+  greeting: string;
 }
 
 /** "Accès rapide" tab of the advanced home: greeting, featured banner, the user's agents. */
-export default function AdvancedQuickAccess({ featured, askAgent, askMaxChars, firstName }: AdvancedQuickAccessProps) {
+export default function AdvancedQuickAccess({ featured, askAgent, askMaxChars, greeting }: AdvancedQuickAccessProps) {
   const { t } = useTranslation();
   const { darkMode } = useContext(ApplicationContext);
   const { logoName, logoNameDark, siteDisplayName } = useFrontendProperties();
@@ -58,9 +58,7 @@ export default function AdvancedQuickAccess({ featured, askAgent, askMaxChars, f
           alt={siteDisplayName}
         />
         <div className={styles.greetingText}>
-          <h1 className={styles.title}>
-            {firstName ? t("rework.home.greetingNamed", { name: firstName }) : t("rework.home.greeting")}
-          </h1>
+          <h1 className={styles.title}>{greeting}</h1>
         </div>
       </div>
       {featured.length > 0 && <FeaturedCarousel featured={featured} teamName={teamName} />}
