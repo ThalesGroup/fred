@@ -20,18 +20,18 @@
 // the pod must never crash on a tool it has no renderer for.
 
 import { capabilityUiPlugins } from "./index";
-import type { CapabilityHitlRenderer, CapabilityUiPlugin } from "./types";
+import type { CapabilityHitlRendererSpec, CapabilityUiPlugin } from "./types";
 
 function buildRegistry(
   plugins: readonly CapabilityUiPlugin[] = capabilityUiPlugins,
-): ReadonlyMap<string, CapabilityHitlRenderer> {
-  const registry = new Map<string, CapabilityHitlRenderer>();
+): ReadonlyMap<string, CapabilityHitlRendererSpec> {
+  const registry = new Map<string, CapabilityHitlRendererSpec>();
   for (const plugin of plugins) {
-    for (const [toolName, Renderer] of Object.entries(plugin.hitlRenderers ?? {})) {
+    for (const [toolName, spec] of Object.entries(plugin.hitlRenderers ?? {})) {
       // First wins, like the part-renderer registry: the backend already
       // refuses two capabilities exposing one tool name, so a collision here
       // means a stale build, not a decision to make at runtime.
-      if (!registry.has(toolName)) registry.set(toolName, Renderer);
+      if (!registry.has(toolName)) registry.set(toolName, spec);
     }
   }
   return registry;
@@ -42,7 +42,7 @@ const hitlRendererRegistry = buildRegistry();
 /** The approval-card renderer for this tool, or undefined when none exists. */
 export function hitlRendererForTool(
   toolName: string | null | undefined,
-  registry: ReadonlyMap<string, CapabilityHitlRenderer> = hitlRendererRegistry,
-): CapabilityHitlRenderer | undefined {
+  registry: ReadonlyMap<string, CapabilityHitlRendererSpec> = hitlRendererRegistry,
+): CapabilityHitlRendererSpec | undefined {
   return toolName ? registry.get(toolName) : undefined;
 }

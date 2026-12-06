@@ -53,6 +53,11 @@ function hit(overrides: Partial<VectorSearchHit> = {}): VectorSearchHit {
 // ── hitToSource ───────────────────────────────────────────────────────────────
 
 describe("hitToSource", () => {
+  it("keeps managed routing metadata out of the source card", () => {
+    const source = hit({ repository: "manager:space-id:folder-id", file_path: "internal/object" });
+    expect(hitToSource(source, 0).domain).toBe("Fred");
+    expect(source.repository).toBe("manager:space-id:folder-id");
+  });
   it("maps uid + index to a stable id", () => {
     const src = hitToSource(hit(), 0);
     expect(src.id).toBe("doc-1-0");

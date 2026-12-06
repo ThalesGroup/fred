@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { useTranslation } from "react-i18next";
 import type { VectorSearchHit } from "../../../../../../slices/runtime/runtimeOpenApi";
 import styles from "./SourceCard.module.css";
 
@@ -23,6 +24,8 @@ interface SourceCardProps {
 }
 
 export function SourceCard({ source, index, active = false, onSelect }: SourceCardProps) {
+  const { t } = useTranslation();
+  const title = source.title || source.file_name || t("chatbot.sourceDetails.title");
   const score = typeof source.score === "number" ? Math.round(source.score * 100) : null;
 
   return (
@@ -30,13 +33,13 @@ export function SourceCard({ source, index, active = false, onSelect }: SourceCa
       className={`${styles.card} ${active ? styles.active : ""}`}
       role="button"
       tabIndex={0}
-      aria-label={`Source ${index}: ${source.title}`}
+      aria-label={t("chatbot.sourceDetails.sourceLabel", { index, title })}
       onClick={() => onSelect(source)}
       onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && onSelect(source)}
     >
       <div className={styles.header}>
         <span className={styles.index}>[{index}]</span>
-        <span className={styles.title}>{source.title || source.file_name || "Untitled"}</span>
+        <span className={styles.title}>{title}</span>
         {score !== null && <span className={styles.score}>{score}%</span>}
       </div>
       {source.content && <p className={styles.excerpt}>{source.content}</p>}

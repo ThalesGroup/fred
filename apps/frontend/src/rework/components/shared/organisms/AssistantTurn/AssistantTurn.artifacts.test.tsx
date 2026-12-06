@@ -10,6 +10,9 @@ import type { ChatMessage, LinkPart } from "../../../../../slices/runtime/runtim
 import { toThreadMessages } from "@rework/components/pages/ManagedChatPage/toThreadMessages";
 import { AssistantTurn } from "./AssistantTurn";
 
+const config = vi.hoisted(() => ({ frontend_basename: "/fred/" }));
+vi.mock("../../../../../common/config", () => ({ getConfig: () => config }));
+
 const { showError, getToken } = vi.hoisted(() => ({ showError: vi.fn(), getToken: vi.fn(() => "fred-test-token") }));
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 vi.mock("../../../../../security/KeycloakService", () => ({ KeyCloakService: { GetToken: getToken } }));
@@ -59,6 +62,7 @@ function render(
   parts: LinkPart[] = [artifact],
   carrier: "stream" | "history" | "tool_result" = "stream",
   streaming = false,
+  sources: NonNullable<ChatMessage["metadata"]>["sources"] = [],
 ) {
   // The live SSE adapter adds UI parts to the core message union at runtime.
   const message: Omit<ChatMessage, "parts"> & { parts: (ChatMessage["parts"][number] | LinkPart)[] } = {
@@ -72,7 +76,7 @@ function render(
       { type: "text", text: `[Download **the file**](${href} "Deliverable")` },
       ...(carrier === "stream" ? parts : []),
     ],
-    metadata: carrier === "history" ? { ui_parts: parts } : undefined,
+    metadata: { sources, ...(carrier === "history" ? { ui_parts: parts } : {}) },
   };
   // Exercise the real history/stream fold, then the real Markdown renderer.
   const toolResult = {
@@ -222,3 +226,61 @@ it("reports a network or redirect failure without falling back to navigation", a
   expect(showError).toHaveBeenCalledOnce();
   expect(chip()).toBeNull();
 });
+
+it.each(["stream", "history"] as const)(
+  "resolves Wiki citations and Markdown under the deployment basename (%s)",
+  (carrier) => {
+    const href = "/team/space/wiki/rule";
+    render(href, [{ type: "link", kind: "citation", href, title: "Rule" }], carrier);
+    expect(Array.from(container.querySelectorAll("a"), (a) => a.getAttribute("href"))).toEqual([
+      "/fred" + href,
+      "/fred" + href,
+    ]);
+    render(href, [], carrier);
+    expect(anchor().getAttribute("href")).toBe("/fred" + href);
+  },
+);
+
+it.each(["stream", "history"] as const)(
+  "uses the existing search source instead of a duplicate document citation (%s)",
+  (carrier) => {
+    const source = { uid: documentId, title: "Original", content: "Source text", score: 0.9 };
+    const citation: LinkPart = {
+      type: "link",
+      kind: "citation",
+      href: `/documents/${documentId}`,
+      document_uid: documentId,
+      title: "Document",
+    };
+    render(citation.href!, [citation], carrier, false, [source]);
+    expect(container.querySelector('[aria-label="chatbot.artifactLinks.citationAria"]')).toBeNull();
+    render(citation.href!, [citation], carrier);
+    expect(container.querySelector('[aria-label="chatbot.artifactLinks.citationAria"]')).not.toBeNull();
+  },
+);
+
+it.each(["stream", "history"] as const)(
+  "authenticates attachment source links without using the corpus viewer (%s)",
+  async (carrier) => {
+    const href = path.replace("/files/", "/attachments/");
+    render(href, [{ ...artifact, href, file_name: "Input.pdf", mime: "application/pdf" }], carrier);
+    expect(anchor().getAttribute("href")).toBe(href);
+    expect(await click(anchor())).toBe(true);
+    expect(fetchMock).toHaveBeenCalledWith(new URL(href, window.location.href).href, {
+      headers: { Authorization: "Bearer fred-test-token" },
+      redirect: "error",
+    });
+    expect((save.mock.instances[0] as HTMLAnchorElement).download).toBe("Input.pdf");
+    expect(chip()).toBeNull();
+  },
+);
+
+it.each(["preview", "content?redirect=/other", "content#fragment"])(
+  "does not authenticate an invented attachment target %s",
+  async (suffix) => {
+    const href = path.replace("/files/", "/attachments/").replace(/content$/, suffix);
+    render(href, [{ ...artifact, href }]);
+    expect(await click(anchor())).toBe(false);
+    expect(fetchMock).not.toHaveBeenCalled();
+  },
+);

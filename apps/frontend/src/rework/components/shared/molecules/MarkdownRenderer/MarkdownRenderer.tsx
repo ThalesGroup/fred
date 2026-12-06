@@ -15,7 +15,8 @@
 import { Tooltip } from "@shared/atoms/Tooltip/Tooltip";
 import { forwardRef, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import ReactMarkdown from "react-markdown";
+import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
+import { isSafeRootPath, resolveSourceHref } from "@rework/utils/frontendPath";
 import rehypeKatex from "rehype-katex";
 import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
 import { CodeBlock } from "../CodeBlock/CodeBlock";
@@ -379,7 +380,16 @@ export const MarkdownRenderer = forwardRef<HTMLDivElement, MarkdownRendererProps
       data-copyable-content
     >
       {stableMarkdown ? (
-        <ReactMarkdown remarkPlugins={REMARK_PLUGINS} rehypePlugins={REHYPE_PLUGINS} components={components}>
+        <ReactMarkdown
+          remarkPlugins={REMARK_PLUGINS}
+          rehypePlugins={REHYPE_PLUGINS}
+          components={components}
+          urlTransform={(url, key) => {
+            const safe = defaultUrlTransform(url);
+            if (safe.startsWith("/") && !isSafeRootPath(safe)) return "";
+            return key === "href" && !localLinksAsText ? resolveSourceHref(safe) : safe;
+          }}
+        >
           {stableMarkdown}
         </ReactMarkdown>
       ) : null}

@@ -11,8 +11,8 @@ Fred v5 Weaver fresh installations. Upgrades from Swift or earlier Weaver instal
 
 ## Prerequisites
 
-Deploy matching frontend, Control Plane and Agent Pod components. The Control Plane
-applies SQL migration `0062_delegated_child_sessions` at startup.
+Deploy matching frontend, Control Plane and Agent Pod components. The initialization command or deployment hook applies SQL migration
+`0065_delegated_child_sessions`; API startup verifies the schema.
 
 ## Configuration
 
@@ -22,7 +22,7 @@ capability is shipped with the agent pod and is off until an editor enables it.
 
 ## Upgrade
 
-Use the normal fresh-install deployment procedure. Migration `0062` adds the nullable
+Use the normal fresh-install deployment procedure. Migration `0065` adds the nullable
 `parent_session_id` and `parent_exchange_id` columns to `control_plane.session_metadata`, an
 index on the parent link, and makes the parent link immutable. Existing sessions keep
 null values. Delegated child conversations are hidden from conversation lists and

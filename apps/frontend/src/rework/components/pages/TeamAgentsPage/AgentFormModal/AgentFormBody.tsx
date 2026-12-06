@@ -61,10 +61,11 @@ import { isHelpLang } from "@rework/features/helpCenter/manifest";
 import styles from "./AgentFormBody.module.css";
 import { relativeTime } from "@rework/features/tasks/taskLabels";
 import type { StagedAssetFile } from "../../../../features/capabilities/types.ts";
+import { AgentNotes } from "./AgentNotes";
 import { BetaBadge } from "@shared/atoms/BetaBadge/BetaBadge";
 import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
 
-export type SectionKey = "general" | "prompts" | "tools" | "commitments";
+export type SectionKey = "general" | "prompts" | "tools" | "notes" | "commitments";
 
 // Guided-tour anchors on the content of the sections a tour waits for the user to open.
 const SECTION_CONTENT_ANCHORS: Partial<Record<SectionKey, string>> = {
@@ -80,13 +81,14 @@ const SECTION_TAB_ANCHORS: Partial<Record<SectionKey, string>> = {
   commitments: TOUR_ANCHORS.agentCommitmentsTab,
 };
 
-const SECTION_ORDER: SectionKey[] = ["general", "prompts", "tools", "commitments"];
+const SECTION_ORDER: SectionKey[] = ["general", "prompts", "tools", "notes", "commitments"];
 
 const SECTION_LABEL_KEYS: Record<SectionKey, string> = {
   general: "rework.teams.formAgent.sections.general",
   prompts: "rework.teams.formAgent.sections.prompts",
   tools: "rework.teams.formAgent.sections.tools",
   commitments: "rework.teams.formAgent.sections.commitments",
+  notes: "rework.agentNotes.title",
 };
 
 const SECTION_ICONS: Record<SectionKey, { category: "outlined"; type: IconType }> = {
@@ -94,6 +96,7 @@ const SECTION_ICONS: Record<SectionKey, { category: "outlined"; type: IconType }
   prompts: { category: "outlined", type: "chat" },
   tools: { category: "outlined", type: "build" },
   commitments: { category: "outlined", type: "shield" },
+  notes: { category: "outlined", type: "edit" },
 };
 
 /**
@@ -254,9 +257,14 @@ export function AgentFormBody({
           .join(" — ")
       : "";
 
-  // Every section has content: "prompts" always holds the starter prompts.
-  const effectiveSection = activeSection;
-  const activeSectionIndex = Math.max(0, SECTION_ORDER.indexOf(activeSection));
+  const visibleSections = SECTION_ORDER.filter((s) => {
+    if (s === "notes") return mode === "edit" && !!teamId && !!editInstance;
+    return true; // general, tools and commitments always have content
+  });
+
+  // Starter prompts remain available even without a template instruction field.
+  const effectiveSection = visibleSections.includes(activeSection) ? activeSection : "general";
+  const activeSectionIndex = Math.max(0, visibleSections.indexOf(effectiveSection));
 
   const nameError = nameTaken
     ? t("rework.teams.formAgent.fields.name.taken")
@@ -352,8 +360,9 @@ export function AgentFormBody({
         />
       );
     }
+    // Packs backed by one capability whose own settings fit under the switch.
     if (pack.id === CAP_TABULAR) {
-      const capability = capabilities.find((entry) => entry.id === CAP_TABULAR);
+      const capability = capabilities.find((entry) => entry.id === pack.id);
       return capability ? renderConfigForm(capability) : undefined;
     }
     // Team wiki: the capability's own `mode` field, read from the live manifest.
@@ -448,15 +457,14 @@ export function AgentFormBody({
           <div className={styles.tabStrip}>
             <div className={styles.tabGroup}>
               <ButtonGroup
-                key={SECTION_ORDER.join(",")}
+                key={visibleSections.join(",")}
                 size="small"
                 color="secondary"
                 variant="radio"
-                fullWidth
                 aria-label={t("rework.teams.formAgent.sections.aria")}
                 selectedIndex={activeSectionIndex}
-                onSelectedIndexChange={(i) => onSectionChange(SECTION_ORDER[i] as SectionKey)}
-                items={SECTION_ORDER.map((s) => ({
+                onSelectedIndexChange={(i) => onSectionChange(visibleSections[i] as SectionKey)}
+                items={visibleSections.map((s) => ({
                   label: t(SECTION_LABEL_KEYS[s]),
                   icon: SECTION_ICONS[s],
                   hasError: errorSections.has(s),
@@ -468,6 +476,9 @@ export function AgentFormBody({
           </div>
 
           <div className={styles.sectionContent} data-tour={SECTION_CONTENT_ANCHORS[effectiveSection]}>
+            {effectiveSection === "notes" && teamId && editInstance && (
+              <AgentNotes key={editInstance.agent_instance_id} spaceId={teamId} instance={editInstance} />
+            )}
             {effectiveSection === "general" && (
               <>
                 {authorship && <span className={styles.authorship}>{authorship}</span>}

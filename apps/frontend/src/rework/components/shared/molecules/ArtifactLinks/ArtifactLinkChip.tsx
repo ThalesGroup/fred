@@ -31,14 +31,15 @@ interface ArtifactLinkChipProps {
 
 const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 const CONVERSATION_FILE = new RegExp(
-  `^/control-plane/v1/spaces/${UUID}/sessions/${UUID}/files/(${UUID})/(?:content|preview)$`,
+  `^/control-plane/v1/spaces/${UUID}/sessions/${UUID}/(?:files/(${UUID})/(?:content|preview)|attachments/(${UUID})/content)$`,
 );
 
 /** Match the exact stored reference, never infer download authority from prose. */
 export function conversationArtifactForHref(href: string, parts: readonly RawUiPart[]): LinkPart | undefined {
   const url = sameOriginDownloadUrl(href);
   if (!url || url.search || url.hash) return undefined;
-  const documentId = CONVERSATION_FILE.exec(url.pathname)?.[1];
+  const match = CONVERSATION_FILE.exec(url.pathname);
+  const documentId = match?.[1] ?? match?.[2];
   if (!documentId) return undefined;
   const part = parts.find(
     (part) =>

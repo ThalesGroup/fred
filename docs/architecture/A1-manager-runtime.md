@@ -515,6 +515,7 @@ Capabilities add their instructions, per model call, as named fragments at the e
 | Capability | Fragment |
 | --- | --- |
 | Team wiki | Its instructions and the page index; its rules go in `agent_instructions` |
+| Agent notes | The selected capability loads only the bound instance's published Markdown directly; its notes go in `agent_instructions`, below configured instructions. No Wiki tree or search is needed. A failed read stops the turn. |
 | Writable document | Its instructions and the list of open documents |
 | HTML artifact, PowerPoint template | Their instructions |
 | Word template | Its instructions, which also carry template and document data |

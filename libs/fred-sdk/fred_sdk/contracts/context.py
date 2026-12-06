@@ -75,7 +75,7 @@ class LinkPart(BaseModel):
     """
 
     type: Literal["link"] = "link"
-    href: Optional[str] = None  # absolute URL
+    href: Optional[str] = None  # absolute URL or root-relative Fred UI path
     title: Optional[str] = None  # human label; fallback to href if None
     kind: LinkKind = LinkKind.external
     rel: Optional[str] = None  # e.g. "noopener", "noreferrer", "ugc"

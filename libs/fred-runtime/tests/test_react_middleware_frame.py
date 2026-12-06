@@ -301,7 +301,11 @@ async def test_hitl_cancel_accepts_plain_string_decision() -> None:
     res = await in_turn(_binding(), agent.ainvoke(Command(resume="cancel"), cfg))
 
     assert EXECUTED_TOOLS == []
-    assert str(res["messages"][-1].content) == "okay, cancelled"
+    assert (
+        str(res["messages"][-1].content)
+        == "Request rejected. Pending actions were not executed."
+    )
+    assert len(model.script) == 1
 
 
 @pytest.mark.asyncio

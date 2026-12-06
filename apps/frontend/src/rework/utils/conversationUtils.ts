@@ -18,12 +18,16 @@
 
 import type { ChatMessage, VectorSearchHit } from "../../slices/runtime/runtimeOpenApi";
 import type { Conversation, Message, MessageContent, Source, TraceMessage } from "../types/conversation.ts";
+import { sourceRepositoryLabel } from "./documentViewerUtils";
 import { isFinalChannel, isTraceChannel, textOf } from "./traceUtils.ts";
 
 // ── Source mapping ────────────────────────────────────────────────────────────
 
 export function hitToSource(hit: VectorSearchHit, index: number): Source {
-  const domain = hit.repository ?? hit.file_path?.split("/")[0] ?? "document";
+  const domain =
+    sourceRepositoryLabel(hit.repository) ??
+    (hit.repository?.startsWith("manager:") ? "Fred" : hit.file_path?.split("/")[0]) ??
+    "document";
   return {
     id: `${hit.uid}-${index}`,
     title: hit.title,

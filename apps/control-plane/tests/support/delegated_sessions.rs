@@ -525,6 +525,22 @@ async fn a_project_agent_calls_its_team_agents_never_downward_or_sideways() {
         )
         .await;
     assert_eq!(status, 404);
+
+    // The team's callee reads its own notes from the project's child conversation.
+    // The same bound run cannot read the caller's or another team agent's notes.
+    for (space, agent, expected) in [
+        (team, f.callee, 200),
+        (team, f.caller, 404),
+        (project.id, analyst, 404),
+    ] {
+        let response = f.app.clone().oneshot(
+            Request::builder()
+                .uri(format!("/spaces/{space}/agent-instances/{agent}/notes?person=alice&run=run-1&agent={}&session_id={child}", f.callee))
+                .header("authorization", format!("Bearer {}", f.workload))
+                .body(Body::empty()).unwrap(),
+        ).await.unwrap();
+        assert_eq!(response.status().as_u16(), expected);
+    }
 }
 
 // Deleting a conversation retires its hidden delegated children (#3799), and a late

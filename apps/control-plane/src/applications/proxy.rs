@@ -245,6 +245,25 @@ async fn forward(url: reqwest::Url, request: Request, authenticated: bool) -> Ap
         return Err(unavailable());
     }
     let status = response.status();
+    if authenticated && (status.is_client_error() || status.is_server_error()) {
+        let [request_id, correlation_id] = ["x-request-id", "x-correlation-id"].map(|name| {
+            response
+                .headers()
+                .get(name)
+                .and_then(|value| value.to_str().ok())
+                .and_then(|value| Uuid::parse_str(value).ok())
+                .map(|id| id.to_string())
+        });
+        if request_id.is_some() || correlation_id.is_some() {
+            // Link backend diagnostics to this CP span without replacing its references.
+            tracing::warn!(
+                http_status = status.as_u16(),
+                upstream_request_id = request_id.as_deref(),
+                upstream_correlation_id = correlation_id.as_deref(),
+                "Application upstream error"
+            );
+        }
+    }
     let mut headers = axum::http::HeaderMap::new();
     for name in [
         header::CONTENT_TYPE,
@@ -286,6 +305,147 @@ async fn forward(url: reqwest::Url, request: Request, authenticated: bool) -> Ap
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn upstream_error_references_link_to_cp_without_changing_responses() {
+        use fred_rust_sdk::logging::StdoutLayer;
+        use std::{
+            io::Write,
+            sync::{Arc, Mutex},
+        };
+        use tower::ServiceExt;
+        use tracing_subscriber::prelude::*;
+
+        const UPSTREAM_REQUEST: &str = "11111111-1111-4111-8111-111111111111";
+        const UPSTREAM_CORRELATION: &str = "22222222-2222-4222-8222-222222222222";
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}/", listener.local_addr().unwrap());
+        let upstream_app = Router::new().fallback(|request: Request| async move {
+            let path = request.uri().path();
+            let status = if path == "/success" {
+                StatusCode::OK
+            } else if path == "/invalid-request" {
+                StatusCode::SERVICE_UNAVAILABLE
+            } else {
+                StatusCode::BAD_REQUEST
+            };
+            let mut response = (status, "upstream body").into_response();
+            if path != "/absent" {
+                response.headers_mut().insert(
+                    "x-request-id",
+                    if path.starts_with("/invalid") {
+                        "not-a-uuid"
+                    } else {
+                        UPSTREAM_REQUEST
+                    }
+                    .parse()
+                    .unwrap(),
+                );
+                response.headers_mut().insert(
+                    "x-correlation-id",
+                    if path == "/invalid-both" {
+                        "invalid-correlation"
+                    } else {
+                        UPSTREAM_CORRELATION
+                    }
+                    .parse()
+                    .unwrap(),
+                );
+            }
+            response
+        });
+        let server =
+            tokio::spawn(async move { axum::serve(listener, upstream_app).await.unwrap() });
+        #[derive(Clone, Default)]
+        struct Buffer(Arc<Mutex<Vec<u8>>>);
+        impl Write for Buffer {
+            fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+                self.0.lock().unwrap().extend_from_slice(data);
+                Ok(data.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        let capture = Buffer::default();
+        let sink = capture.clone();
+        let subscriber = tracing_subscriber::registry().with(StdoutLayer::new(
+            crate::logging::identity("api"),
+            crate::logging::LogFormat::Json,
+            false,
+            move || sink,
+        ));
+        let _guard = tracing::subscriber::set_default(subscriber);
+        let app = Router::new()
+            .fallback(move |request: Request| {
+                let url =
+                    upstream(&base, request.uri().path().trim_start_matches('/'), None).unwrap();
+                let authenticated = request.uri().path() != "/assets";
+                async move { forward(url, request, authenticated).await }
+            })
+            .layer(axum::middleware::from_fn(crate::logging::request_logging));
+        for (path, expected_status, linked) in [
+            ("/valid", StatusCode::BAD_REQUEST, true),
+            ("/invalid-request", StatusCode::SERVICE_UNAVAILABLE, true),
+            ("/invalid-both", StatusCode::BAD_REQUEST, false),
+            ("/absent", StatusCode::BAD_REQUEST, false),
+            ("/success", StatusCode::OK, false),
+            ("/assets", StatusCode::BAD_REQUEST, false),
+        ] {
+            let response = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .uri(path)
+                        .header(header::AUTHORIZATION, "Bearer synthetic-test-token")
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(response.status(), expected_status);
+            let request_id = response.headers()["x-request-id"]
+                .to_str()
+                .unwrap()
+                .to_owned();
+            let correlation_id = response.headers()["x-correlation-id"]
+                .to_str()
+                .unwrap()
+                .to_owned();
+            assert_ne!(request_id, UPSTREAM_REQUEST);
+            assert_ne!(correlation_id, UPSTREAM_CORRELATION);
+            assert_eq!(
+                to_bytes(response.into_body(), 1024).await.unwrap(),
+                "upstream body"
+            );
+            let output = String::from_utf8(capture.0.lock().unwrap().clone()).unwrap();
+            let events: Vec<serde_json::Value> = output
+                .lines()
+                .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
+                .filter(|line| {
+                    line["request_id"] == request_id
+                        && line["message"] == "Application upstream error"
+                })
+                .collect();
+            assert_eq!(events.len(), usize::from(linked), "{path}: {output}");
+            if let Some(event) = events.first() {
+                assert_eq!(event["correlation_id"], correlation_id);
+                assert_eq!(event["http_status"], expected_status.as_u16());
+                assert_eq!(event["upstream_correlation_id"], UPSTREAM_CORRELATION);
+                if path == "/invalid-request" {
+                    assert!(event.get("upstream_request_id").is_none());
+                } else {
+                    assert_eq!(event["upstream_request_id"], UPSTREAM_REQUEST);
+                }
+            }
+            assert!(!output.contains("not-a-uuid"));
+            assert!(!output.contains("invalid-correlation"));
+            assert!(!output.contains("synthetic-test-token"));
+            assert!(!output.contains("upstream body"));
+        }
+        server.abort();
+    }
+
     #[test]
     fn approved_destination_preserves_directory_and_rejects_ambiguous_paths() {
         assert_eq!(

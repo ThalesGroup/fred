@@ -23,6 +23,7 @@ pub(super) struct Query {
     pub delegation: Delegation,
     pub session_id: Option<Uuid>,
     pub cursor: Option<String>,
+    pub owner_agent_instance_id: Option<Uuid>,
 }
 
 pub(super) struct Access {

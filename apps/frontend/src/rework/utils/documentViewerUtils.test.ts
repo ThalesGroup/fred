@@ -21,6 +21,7 @@ import {
   hasNativePreview,
   isOfficeDocumentFile,
   isPdfFile,
+  sourceRepositoryLabel,
 } from "./documentViewerUtils";
 
 describe("decodeMaybeBase64Utf8", () => {
@@ -135,5 +136,17 @@ describe("buildDocumentViewerPath", () => {
   it("omits empty params and does not duplicate the root basename slash", () => {
     const path = buildDocumentViewerPath({ uid: "doc-1" }, "/");
     expect(path).toBe("/documents/doc-1");
+  });
+});
+
+it("keeps the document namespace when it is also the deployment basename", () => {
+  expect(buildDocumentViewerPath({ uid: "doc" }, "/documents")).toBe("/documents/documents/doc");
+});
+
+describe("sourceRepositoryLabel", () => {
+  it("hides internal managed references without losing named repositories", () => {
+    expect(sourceRepositoryLabel("manager:space:folder")).toBeUndefined();
+    expect(sourceRepositoryLabel("Team library")).toBe("Team library");
+    expect(sourceRepositoryLabel(null)).toBeUndefined();
   });
 });

@@ -115,13 +115,14 @@ def test_discover_finds_installed_ppt_filler() -> None:
     assert "ppt_filler" in registry
 
 
-# Every capability the pod ships today, by id — one entry per installed
-# capability package. fred-runtime contributes none: it ships the framework.
+# Every capability the pod ships today, by id. An installed package can register
+# several capabilities. fred-runtime contributes none: it ships the framework.
 # Pinned as a set so a package left out of the image (a missing Dockerfile
 # COPY, a stale editable install after a directory move) fails here instead
 # of silently shrinking an agent's tools.
 _SHIPPED_CAPABILITY_IDS = frozenset(
     {
+        "agent_notes",
         "mcp-knowledge-flow-mcp-tabular",
         "agent_delegation",
         "document_access",

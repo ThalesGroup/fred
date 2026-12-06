@@ -76,6 +76,7 @@ erDiagram
 "control_plane.document_content" }o--|| "control_plane.document" : "document_id"
 "control_plane.document_content" }o--|| "control_plane.document_content" : "source_content_id, document_id"
 "control_plane.wiki_page" }o--|| "control_plane.space" : "space_id"
+"control_plane.wiki_page" }o--|| "control_plane.agent_instance" : "owner_agent_instance_id, space_id"
 "control_plane.wiki_page" }o--|| "control_plane.wiki_revision" : "current_revision_id, page_id, space_id"
 "control_plane.wiki_page" }o--|| "control_plane.wiki_page" : "parent_page_id, space_id, parent_kind"
 "control_plane.wiki_revision" }o--|| "control_plane.space" : "space_id"
@@ -742,6 +743,7 @@ erDiagram
   timestamp_with_time_zone updated_at
   text updated_by
   text parent_kind FK
+  uuid owner_agent_instance_id FK
 }
 "control_plane.wiki_revision" {
   uuid revision_id

@@ -163,10 +163,6 @@ impl WikiIndex for PostgresIndex {
 }
 
 #[cfg(test)]
-#[path = "../../tests/support/database.rs"]
-mod test_database;
-
-#[cfg(test)]
 mod tests {
     use super::*;
 

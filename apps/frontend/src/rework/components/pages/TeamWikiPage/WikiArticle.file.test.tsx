@@ -271,3 +271,19 @@ it("shows stored text without a format view and says why", async () => {
   expect(container.querySelector('[role="status"]')?.textContent).toBe("rework.wiki.article.formatError");
   expect(container.textContent).toContain("Stored body");
 });
+
+it.each([
+  ["# parent.md\n\nBody\n## Next", 1],
+  ["# Other heading\n\nBody", 2],
+  ["Intro\n\n# parent.md", 2],
+  ["```markdown\n# parent.md\n```", 1],
+  ["    # parent.md", 1],
+])("renders a duplicate leading page title once without removing other content: %s", async (body, headings) => {
+  const props = articleProps();
+  props.detail.format!.body_md = body;
+  root = createRoot(container);
+  await act(async () => root.render(<WikiArticle {...props} />));
+  expect(container.querySelectorAll("h1")).toHaveLength(headings);
+  expect(props.detail.format!.body_md).toBe(body);
+  if (body.startsWith("    ")) expect(container.querySelector("pre")?.textContent).toContain("# parent.md");
+});

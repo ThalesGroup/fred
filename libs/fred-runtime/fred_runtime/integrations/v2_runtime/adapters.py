@@ -69,6 +69,8 @@ from fred_sdk.contracts.builtin_tool_refs import canonical_builtin_tool_ref
 from fred_sdk.contracts.context import (
     BoundRuntimeContext,
     JsonScalar,
+    LinkKind,
+    LinkPart,
     PortableContext,
     PortableEnvironment,
     PublishedArtifact,
@@ -81,6 +83,7 @@ from fred_sdk.contracts.context import (
     ToolInvocationResult,
 )
 from fred_sdk.contracts.runtime import (
+    AGENT_NOTES_MAX_CHARS,
     AgentAssetPort,
     ChatModelFactoryPort,
     ConversationFileContent,
@@ -1852,6 +1855,34 @@ class DocumentTreeAdapter(DocumentTreePort):
             raise _wrap_document_port_error(exc) from exc
 
 
+def _document_source(document_uid: str, context: DocumentAccessContext) -> LinkPart:
+    """Describe a successful read; attachments retain their conversation boundary."""
+    uid = str(UUID(document_uid))
+    if UUID(uid) in context.attachment_ids:
+        attachment = next(
+            item
+            for item in current_turn().binding.attachments
+            if str(item.document_id) == uid
+        )
+        return LinkPart(
+            kind=LinkKind.download,
+            href=(
+                f"/control-plane/v1/spaces/{context.space_id}"
+                f"/sessions/{context.conversation_id}/attachments/{uid}/content"
+            ),
+            title=attachment.name,
+            file_name=attachment.name,
+            mime=attachment.mime,
+            document_uid=uid,
+        )
+    return LinkPart(
+        kind=LinkKind.citation,
+        href=f"/documents/{uid}",
+        title="Document",
+        document_uid=uid,
+    )
+
+
 class DocumentSummarizeAdapter(DocumentSummarizePort):
     """Summarize within the turn selection; KF checks space and publication."""
 
@@ -1899,6 +1930,7 @@ class DocumentSummarizeAdapter(DocumentSummarizePort):
             raise _wrap_document_port_error(exc) from exc
         return DocumentSummaryResult(
             document_uid=result.document_uid,
+            source=_document_source(document_uid, document_context),
             summary=result.summary,
             shrunk_for_budget=result.shrunk_for_budget,
             keywords=tuple(result.keywords),
@@ -2010,6 +2042,8 @@ class DocumentMarkdownAdapter(DocumentMarkdownPort):
             full=full,
             offset=offset,
             max_chars=max_chars,
+        ).model_copy(
+            update={"source": _document_source(document_uid, document_context)}
         )
 
 
@@ -2055,6 +2089,7 @@ class DocumentExtractionAdapter(DocumentExtractionPort):
             raise _wrap_document_port_error(exc) from exc
         return DocumentExtractionResult(
             document_uid=result.document_uid,
+            source=_document_source(document_uid, document_context),
             extraction=result.extraction,
             item_count=result.item_count,
             chunks_processed=result.chunks_processed,
@@ -3008,6 +3043,20 @@ def _wiki_route(name: str, **ids: str) -> str:
     )
 
 
+def _raise_for_control_plane_status(response: httpx.Response, delegated: bool) -> None:
+    if delegated and (
+        response.status_code in (401, 403)
+        or (
+            response.status_code == 503
+            and response.headers.get(DENIAL_CAUSE_HEADER)
+            == ACCOUNT_STATUS_UNAVAILABLE_CAUSE
+        )
+    ):
+        # Refused authority ends the run under this same identity.
+        raise AuthorityLostError()
+    response.raise_for_status()
+
+
 class TeamWikiAdapter(TeamWikiPort):
     """
     Runtime adapter behind `RuntimeServices.team_wiki` (WIKI-03).
@@ -3053,10 +3102,11 @@ class TeamWikiAdapter(TeamWikiPort):
 
     def rebind(self, binding: BoundRuntimeContext) -> None:
         self._binding = binding
+        self._notes_cache: WikiPageContent | None = None
         self._page_cache: dict[str, dict[str, Any]] = {}
         self._page_cache_lock = asyncio.Lock()
 
-    def _base(self) -> str:
+    def _base(self, *, notes: bool = False) -> str:
         if not self._control_plane_url:
             raise TeamWikiPortError(
                 "The team wiki is unavailable: this pod has no control-plane URL "
@@ -3067,10 +3117,20 @@ class TeamWikiAdapter(TeamWikiPort):
             raise TeamWikiPortError(
                 "The team wiki is unavailable: this conversation has no bound space."
             )
-        return f"{self._control_plane_url.rstrip('/')}/spaces/{space_id}/wiki"
+        base = (
+            f"{self._control_plane_url.rstrip('/')}/spaces/{quote(space_id, safe='')}"
+        )
+        if notes:
+            instance_id = self._binding.runtime_context.agent_instance_id
+            if not instance_id:
+                raise TeamWikiPortError("Agent notes require a bound agent instance.")
+            return f"{base}/agent-instances/{quote(instance_id, safe='')}/notes"
+        return f"{base}/wiki"
 
-    async def _prepare(self, path: str) -> tuple[Any, str, dict[str, Any], bool]:
-        url = f"{self._base()}{path}"
+    async def _prepare(
+        self, path: str, *, notes: bool = False
+    ) -> tuple[Any, str, dict[str, Any], bool]:
+        url = f"{self._base(notes=notes)}{path}"
         client = self._http_client
         if client is None:
             raise TeamWikiPortError(
@@ -3082,20 +3142,17 @@ class TeamWikiAdapter(TeamWikiPort):
                 _workspace_access_token, self._binding.runtime_context
             ),
         )
-        credentials = await provider.credentials()
+        outbound = await provider.credentials()
         session_id = self._binding.runtime_context.session_id
         if not session_id:
             raise TeamWikiPortError("The Wiki requires a bound conversation.")
         request_kwargs: dict[str, Any] = attach_grant(
-            {"params": {"session_id": session_id}},
-            credentials.parameters,
+            {"params": {"session_id": session_id}}, outbound.parameters
         )
         headers = (
-            {"Authorization": credentials.authorization}
-            if credentials.authorization
-            else {}
+            {"Authorization": outbound.authorization} if outbound.authorization else {}
         )
-        if credentials.delegated:
+        if outbound.delegated:
             headers.update(outbound_context_headers())
             request_kwargs["follow_redirects"] = False
         auth = httpx.USE_CLIENT_DEFAULT
@@ -3105,22 +3162,8 @@ class TeamWikiAdapter(TeamWikiPort):
             client,
             url,
             {"headers": headers, "auth": auth, **request_kwargs},
-            credentials.delegated,
+            outbound.delegated,
         )
-
-    @staticmethod
-    def _check(response: httpx.Response, delegated: bool) -> None:
-        if delegated and (
-            response.status_code in (401, 403)
-            or (
-                response.status_code == 503
-                and response.headers.get(DENIAL_CAUSE_HEADER)
-                == ACCOUNT_STATUS_UNAVAILABLE_CAUSE
-            )
-        ):
-            # Refused authority ends the run under this same identity.
-            raise AuthorityLostError()
-        response.raise_for_status()
 
     async def _request(
         self,
@@ -3130,8 +3173,9 @@ class TeamWikiAdapter(TeamWikiPort):
         *,
         idempotency_key: str | None = None,
         params: Mapping[str, str] | None = None,
+        notes: bool = False,
     ) -> Any:
-        client, url, request_kwargs, delegated = await self._prepare(path)
+        client, url, request_kwargs, delegated = await self._prepare(path, notes=notes)
         if params:
             request_kwargs["params"] = {**params, **request_kwargs["params"]}
         if json is not None:
@@ -3147,7 +3191,7 @@ class TeamWikiAdapter(TeamWikiPort):
                 if idempotency_key is None:
                     raise
                 response = await client.request(method, url, **request_kwargs)
-            self._check(response, delegated)
+            _raise_for_control_plane_status(response, delegated)
         except Exception as exc:
             raise _wrap_team_wiki_error(exc) from exc
         return response.json() if response.content else None
@@ -3159,7 +3203,7 @@ class TeamWikiAdapter(TeamWikiPort):
             async with client.stream("GET", url, **request_kwargs) as response:
                 if response.is_error:
                     await response.aread()
-                self._check(response, delegated)
+                _raise_for_control_plane_status(response, delegated)
                 async for chunk in response.aiter_bytes():
                     content.extend(chunk)
                     if len(content) > max_bytes:
@@ -3259,6 +3303,11 @@ class TeamWikiAdapter(TeamWikiPort):
         return WikiPageContent(
             slug=cached["slug"],
             title=cached["title"],
+            # The UI's legacy `team` route also addresses project spaces.
+            href=(
+                f"/team/{quote(self._binding.runtime_context.space_id or '', safe='')}"
+                f"/wiki/{quote(cached['slug'], safe='')}"
+            ),
             content_md=text,
             page_type=cached["page_type"],
             updated_at=cached["updated_at"],
@@ -3393,6 +3442,53 @@ class TeamWikiAdapter(TeamWikiPort):
             idempotency_key=str(uuid4()),
         )
 
+    async def read_agent_notes(self) -> WikiPageContent:
+        async with self._page_cache_lock:
+            if self._notes_cache is None:
+                payload = await self._request("GET", "", notes=True)
+                page = payload.get("page") or {}
+                content = payload["content_md"]
+                if len(content) > AGENT_NOTES_MAX_CHARS:
+                    raise TeamWikiPortError(
+                        "Published agent notes exceed the size limit."
+                    )
+                context = self._binding.runtime_context
+                self._notes_cache = WikiPageContent(
+                    slug=page.get("slug") or "",
+                    title=page.get("title") or "Agent notes",
+                    href=(
+                        f"/team/{quote(context.space_id or '', safe='')}/agents"
+                        f"?resource={quote(context.agent_instance_id or '', safe='')}"
+                        "&section=notes"
+                    ),
+                    content_md=content,
+                    revision_id=payload["revision_id"],
+                    total_chars=len(content),
+                )
+            return self._notes_cache
+
+    async def propose_agent_notes(
+        self, *, content_md: str, base_revision_id: str | None
+    ) -> WikiProposalRef:
+        try:
+            payload = await self._request(
+                "POST",
+                "",
+                {"content_md": content_md, "base_revision_id": base_revision_id},
+                notes=True,
+            )
+        except TeamWikiPortError as exc:
+            if exc.status_code == 409:
+                async with self._page_cache_lock:
+                    self._notes_cache = None
+            raise
+        return WikiProposalRef(
+            proposal_id=payload["proposal_id"],
+            title=payload.get("title") or "Agent notes",
+            slug=payload.get("slug"),
+            summary="replace this agent's notes",
+        )
+
     async def proposal_status(self, proposal_id: str) -> WikiProposalStatus:
         try:
             payload = await self._get(_wiki_route("proposal", proposal_id=proposal_id))
@@ -3406,6 +3502,8 @@ class TeamWikiAdapter(TeamWikiPort):
             # Accepted: a same-turn re-read must see it, not a cached snapshot.
             async with self._page_cache_lock:
                 self._page_cache.pop(slug or "", None)
+                if payload.get("kind") == "agent_notes":
+                    self._notes_cache = None
         return WikiProposalStatus(
             proposal_id=proposal_id, status=payload.get("status"), slug=slug
         )

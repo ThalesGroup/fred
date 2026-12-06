@@ -448,8 +448,8 @@ export function toThreadMessages(
           traceMessages: [],
           sources: [],
           uiParts: [],
-          hitlChoices: requestPart?.choices ?? [],
-          hitlTitle: requestPart?.title,
+          hitlRequest: requestPart,
+          hitlDecision: hitlRespMsg ? hitlResponsePart(hitlRespMsg)?.choice_id : undefined,
           hitlResumeStatus: inactive ? resumeStatus : undefined,
         });
       }

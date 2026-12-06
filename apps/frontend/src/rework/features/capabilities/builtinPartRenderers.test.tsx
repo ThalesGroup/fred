@@ -23,6 +23,9 @@ vi.mock("react-i18next", () => ({
 }));
 vi.mock("@shared/molecules/Toast/ToastProvider", () => ({ useToast: () => ({ showError: vi.fn() }) }));
 
+const config = vi.hoisted(() => ({ frontend_basename: "/" }));
+vi.mock("../../../common/config", () => ({ getConfig: () => config }));
+
 const LinkRenderer = builtinPartRenderers.link;
 const render = (part: Record<string, unknown>) =>
   renderToStaticMarkup(<LinkRenderer part={{ type: "link", ...part } as UiPartRendererProps["part"]} />);
@@ -37,12 +40,35 @@ describe("link part renderer", () => {
     expect(html).not.toContain("<button");
   });
 
-  it("drops citations whose URL is not http(s)", () => {
-    expect(render({ kind: "citation", href: "javascript:alert(1)", title: "x" })).toBe("");
+  it.each(["team-1", "project-1"])("renders a Wiki source in canonical space %s", (spaceId) => {
+    const href = `/team/${spaceId}/wiki/support-rule`;
+    const html = render({ kind: "citation", href, title: "Support rule" });
+    expect(html).toContain(`<a `);
+    expect(html).toContain(`href="${href}"`);
+    expect(html).toContain("Support rule");
+    expect(html).not.toContain("<button");
   });
+
+  it.each(["javascript:alert(1)", "data:text/html,x", "//evil.test/x", "/\\evil.test/x", "/\n/evil.test/x", "team/x"])(
+    "drops unsafe citation URL %j",
+    (href) => {
+      expect(render({ kind: "citation", href, title: "x" })).toBe("");
+    },
+  );
 
   it("leaves Fred downloads to the Files drawer", () => {
     const html = render({ kind: "download", href: "/fs/download/a.pptx", file_name: "a.pptx" });
     expect(html).toBe("");
   });
+});
+
+it.each(["/", "/fred", "/fred/"])("resolves citation UI paths with basename %s", (basename) => {
+  config.frontend_basename = basename;
+  const prefix = basename === "/" ? "" : "/fred";
+  for (const path of ["/team/space/wiki/page", "/documents/doc"]) {
+    expect(render({ kind: "citation", href: path })).toContain(`href="${prefix}${path}"`);
+    expect(render({ kind: "citation", href: prefix + path })).toContain(`href="${prefix}${path}"`);
+  }
+  expect(render({ kind: "citation", href: "https://example.com/a" })).toContain('href="https://example.com/a"');
+  config.frontend_basename = "/";
 });

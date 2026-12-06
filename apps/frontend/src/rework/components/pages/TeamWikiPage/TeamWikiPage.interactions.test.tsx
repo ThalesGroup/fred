@@ -87,6 +87,14 @@ vi.mock("../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
   useDeleteWikiPageMutation: () => [vi.fn()],
 }));
 
+vi.mock("./WikiProposals", () => ({
+  WikiProposals: (props: { onClose: () => void }) => (
+    <button data-testid="close-proposals" onClick={props.onClose}>
+      close
+    </button>
+  ),
+}));
+
 vi.mock("./WikiTree", () => ({ WikiTree: () => null }));
 vi.mock("./WikiEditor", () => ({
   WikiEditor: (props: NonNullable<typeof h.editorProps>) => {
@@ -176,6 +184,21 @@ describe("TeamWikiPage — interactions", () => {
     });
     await settle();
   };
+
+  it("opens and closes proposals without unmounting the page editor or changing its draft", async () => {
+    await openEditor();
+    const editor = container.querySelector('[data-testid="wiki-editor"]');
+    const initialContent = h.editorProps!.initialContent;
+    const proposals = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "rework.wiki.proposals.title",
+    );
+    await act(async () => proposals!.click());
+    expect(container.querySelector('[data-testid="wiki-editor"]')).toBe(editor);
+    await act(async () => container.querySelector<HTMLButtonElement>('[data-testid="close-proposals"]')!.click());
+    expect(container.querySelector('[data-testid="wiki-editor"]')).toBe(editor);
+    expect(h.editorProps!.initialContent).toBe(initialContent);
+    expect(h.writePage).not.toHaveBeenCalled();
+  });
 
   it("saves a new title and parent before the text, then closes the editor", async () => {
     const calls: string[] = [];

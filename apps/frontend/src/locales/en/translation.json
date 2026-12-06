@@ -944,6 +944,10 @@
         "personal": "Personal space",
         "unavailable": "No longer available"
       }
+    },
+    "agent_notes": {
+      "name": "Agent notes",
+      "description": "One short document for this agent, applied in its conversations while this capability is active. Each change proposed in conversation requires your confirmation; member proposals then await an editor."
     }
   },
   "chatbot": {
@@ -1002,6 +1006,21 @@
     "newConversation": "New conversation",
     "hideNavPanel": "Hide navigation panel",
     "showNavPanel": "Show navigation panel",
+    "sourceDetails": {
+      "title": "Document",
+      "information": "Document information",
+      "file": "File",
+      "page": "Page",
+      "section": "Section",
+      "type": "Type",
+      "language": "Language",
+      "author": "Author",
+      "repository": "Repository",
+      "extract": "Extract",
+      "openDocument": "Open document",
+      "sourceLabel": "Source {{index}}: {{title}}",
+      "documentTitle": "Title"
+    },
     "uiParts": {
       "sources": "Sources",
       "ariaLabel": "Agent cards",
@@ -3814,6 +3833,11 @@
             "open_writable_document": "Importing a file into the editor",
             "write_document": "Writing in the editor"
           },
+          "agentNotes": {
+            "agent_notes_read": "Reading agent notes",
+            "agent_notes_propose": "Preparing an update to agent notes",
+            "agent_notes_submit_proposal": "Requesting confirmation of agent notes"
+          },
           "teamWiki": {
             "wiki_list_pages": "Listing wiki pages",
             "wiki_search": "Searching the wiki",
@@ -3908,7 +3932,8 @@
         "httpStatus": "HTTP status {{status}}",
         "reference": "Reference:",
         "copyReference": "Copy the reference",
-        "referenceCopied": "Reference copied"
+        "referenceCopied": "Reference copied",
+        "declined": "You declined this action. It was not executed."
       },
       "turnErrorLabel": "Execution error",
       "delegation": {
@@ -5776,12 +5801,21 @@
         "close": "Close",
         "unavailable": "This proposal is no longer available.",
         "file": "This agent proposes the file “{{title}}”.",
-        "submitted": "Submitted to the space editors.",
+        "submitted": "Awaiting an editor — not published yet",
         "published": "Published in the Wiki.",
         "outdated": "The content changed since this proposal. Withdraw this proposal, then confirm to continue. Already published changes are kept.",
         "withdrawOutdated": "Withdraw this proposal",
-        "alreadyPublished": "This proposal was already published. Approve to continue; declining cannot undo a publication.",
-        "closed": "This proposal was withdrawn or is no longer available. Continuing closes this call without publishing content."
+        "alreadyPublished": "This proposal was already published. Continue with Confirm; declining cannot undo a publication.",
+        "closed": "This proposal was withdrawn or is no longer available. Continuing closes this call without publishing content.",
+        "audience": "Destination: Wiki · {{space}} (space members)",
+        "draft": "Awaiting your confirmation",
+        "metadataChanged": "Page metadata also changed — see full changes",
+        "approval": {
+          "title": "Share in the Wiki",
+          "question": "Review the content and destination space. Your confirmation publishes the proposal if you are an editor; otherwise, it sends it to an editor for approval.",
+          "confirm": "Confirm sharing",
+          "decline": "Decline sharing"
+        }
       },
       "newPageDialog": {
         "title": "New wiki page",
@@ -5807,6 +5841,29 @@
         "delete": "Could not delete the page",
         "duplicateTitle": "A page with this title already exists at the same level. Pick another one.",
         "restore": "Could not restore this version"
+      },
+      "proposals": {
+        "title": "Proposals",
+        "publish": "Publish",
+        "refuse": "Refuse",
+        "withdraw": "Withdraw",
+        "back": "Back to proposals",
+        "loadError": "Unable to load proposals. The proposal may have been withdrawn or refused.",
+        "destination": "Destination: {{destination}}",
+        "noLongerPending": "This proposal no longer awaits a decision.",
+        "editorHint": "Review the contributions submitted by members before publishing them.",
+        "memberHint": "Your contributions awaiting an editor’s decision.",
+        "empty": "No pending proposals.",
+        "previous": "Previous",
+        "next": "Next",
+        "kind": {
+          "page": "New page",
+          "edit": "Page change",
+          "file": "File",
+          "agent_notes": "Agent notes"
+        },
+        "refused": "Proposal refused",
+        "withdrawn": "Proposal withdrawn"
       }
     },
     "promptEditor": {
@@ -7693,6 +7750,24 @@
           "title": "The agent's search",
           "body": "This summary shows how the agent worked. After the tour, expand it to see the search it ran in your documents and the excerpts it found."
         }
+      }
+    },
+    "agentNotes": {
+      "title": "Notes",
+      "description": "One document shared with space members, specific to {{agent}}. It stays separate from Wiki pages and search.",
+      "active": "These notes are automatically applied to the next exchanges with this agent.",
+      "inactive": "The Agent notes capability is off. An editor can enable it in the agent’s tools to apply this document to future exchanges.",
+      "empty": "No published notes.",
+      "edit": "Edit notes",
+      "propose": "Propose a change",
+      "editorHint": "One Markdown document, up to 4,000 characters. Publishing replaces the current version; history lets you restore it.",
+      "memberHint": "Editors will see your proposal. It will apply after they publish it.",
+      "audience": "Notes for {{agent}}, shared in {{space}}.",
+      "approval": {
+        "title": "Change agent notes",
+        "question": "Review the proposed changes. Your confirmation publishes the notes if you are an editor; otherwise it submits them to an editor.",
+        "confirm": "Confirm notes",
+        "decline": "Decline notes"
       }
     }
   },

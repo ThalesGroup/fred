@@ -53,6 +53,7 @@ import type { WikiPagePlacement } from "./WikiEditor";
 // only ever rendered in edit mode — a static import put all of it in the chunk
 // every eagerly-routed page loads, the chat included.
 const WikiEditor = lazy(async () => ({ default: (await import("./WikiEditor")).WikiEditor }));
+import { WikiProposals } from "./WikiProposals";
 import { WikiRevisions } from "./WikiRevisions";
 import { WikiTree } from "./WikiTree";
 import styles from "./TeamWikiPage.module.css";
@@ -104,6 +105,7 @@ export default function TeamWikiPage() {
   // One identity per opening, including reopening the same page and revision.
   const activeEditor = useRef<object | null>(null);
   const [showHistory, setShowHistory] = useState(false);
+  const [proposalsSpace, setProposalsSpace] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [newTitle, setNewTitle] = useState("");
   // The page the new one goes under, set by the rail's "+". Null creates a root.
@@ -211,6 +213,7 @@ export default function TeamWikiPage() {
     setEditingTarget(null);
     setConflict(null);
     setShowHistory(false);
+    setProposalsSpace(null);
     setDeleteTarget(null);
   }, [spaceId, slug]);
 
@@ -366,6 +369,15 @@ export default function TeamWikiPage() {
 
   return (
     <div className={styles.frame} data-shell-scroll="contained">
+      {proposalsSpace === spaceId && (
+        <WikiProposals
+          key={spaceId}
+          spaceId={spaceId}
+          canEdit={canEdit}
+          pages={pages}
+          onClose={() => setProposalsSpace(null)}
+        />
+      )}
       <div className={styles.page}>
         <div
           className={styles.railColumn}
@@ -392,6 +404,9 @@ export default function TeamWikiPage() {
               </Button>
             )}
           </div>
+          <Button color="primary" variant="text" size="small" onClick={() => setProposalsSpace(spaceId)}>
+            {t("rework.wiki.proposals.title")}
+          </Button>
           <WikiTree
             pages={pages}
             rulesPage={
