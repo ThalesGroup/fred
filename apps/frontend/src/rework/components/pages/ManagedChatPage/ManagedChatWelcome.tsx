@@ -16,7 +16,7 @@ import type { TFunction } from "i18next";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { v5 } from "uuid";
-import { localWelcomeTime } from "@rework/utils/localWelcomeTime";
+import { getHomeGreetingUsedTime, localWelcomeTime } from "@rework/utils/welcomeContext";
 import Icon from "@shared/atoms/Icon/Icon";
 import { resolveAgentIcon } from "@shared/utils/agentIcon";
 import { useFrontendProperties } from "../../../../hooks/useFrontendProperties";
@@ -28,14 +28,21 @@ const LAST_WELCOME_VARIANT = "chat.welcome.lastVariant";
 const WELCOME_TEXT_NAMESPACE = v5(LAST_WELCOME_VARIANT, v5.URL);
 const textEncoder = new TextEncoder();
 
+type WelcomeTime = ReturnType<typeof localWelcomeTime>;
+
 interface WelcomeVariant {
   prompt: string;
-  moment?: string;
+  moment?: "weekday" | WelcomeTime["moment"];
 }
 
 const CONTEXTUAL_PROMPTS = ["start", "explore", "prepare", "clarify"];
 
-function welcomeText(t: TFunction, { prompt, moment }: WelcomeVariant, firstName?: string): string {
+function welcomeText(
+  t: TFunction,
+  { prompt, moment }: WelcomeVariant,
+  { date, timeZone }: WelcomeTime,
+  firstName?: string,
+) {
   const address =
     firstName && (!moment || prompt === "start") ? t("chatbot.welcome.address", { username: firstName }) : "";
   if (!moment) {
@@ -45,7 +52,7 @@ function welcomeText(t: TFunction, { prompt, moment }: WelcomeVariant, firstName
 
   return t("chatbot.welcome.question", {
     prompt: t(`chatbot.welcome.prompts.${prompt}`),
-    moment: t(`chatbot.welcome.moments.${moment}`),
+    moment: t(`chatbot.welcome.moments.${moment}`, { date, formatParams: { date: { timeZone } } }),
     address,
   });
 }
@@ -55,7 +62,13 @@ function welcomeTextId(text: string): string {
   return v5(textEncoder.encode(text.replace(/\s+/g, " ").trim()), WELCOME_TEXT_NAMESPACE);
 }
 
-function pickWelcomeVariant(t: TFunction, moment: string, firstName?: string): WelcomeVariant {
+function pickWelcomeVariant(
+  t: TFunction,
+  time: WelcomeTime,
+  preferWeekday: boolean,
+  firstName?: string,
+): WelcomeVariant {
+  const moment = preferWeekday ? "weekday" : time.moment;
   const candidates: WelcomeVariant[] = [
     { prompt: "chatbot.startConversationVariantDraft" },
     { prompt: "chatbot.startConversationVariantExplore" },
@@ -72,13 +85,13 @@ function pickWelcomeVariant(t: TFunction, moment: string, firstName?: string): W
     // The browser can block tab storage.
   }
   const distinct = previousTextId
-    ? candidates.filter((variant) => welcomeTextId(welcomeText(t, variant, firstName)) !== previousTextId)
+    ? candidates.filter((variant) => welcomeTextId(welcomeText(t, variant, time, firstName)) !== previousTextId)
     : candidates;
   const eligible = distinct.length ? distinct : candidates;
   const newPrompts = eligible.filter((variant) => variant.prompt !== previousPrompt);
   const choices = newPrompts.length ? newPrompts : eligible;
-  const timed = choices.filter((variant) => variant.moment);
-  const weighted = [...choices, ...timed, ...timed];
+  const contextual = choices.filter((variant) => variant.moment);
+  const weighted = [...choices, ...contextual, ...contextual];
   return weighted[Math.floor(Math.random() * weighted.length)];
 }
 
@@ -87,11 +100,12 @@ function pickWelcomeVariant(t: TFunction, moment: string, firstName?: string): W
 export function ManagedChatWelcome({ agent }: { agent?: ManagedAgentInstanceSummary }) {
   const { t } = useTranslation();
   const { agentIconName } = useFrontendProperties();
-  const [{ firstName, variant }] = useState(() => {
+  const [{ firstName, time, variant }] = useState(() => {
     const firstName = KeyCloakService.GetUserGivenName()?.trim();
-    return { firstName, variant: pickWelcomeVariant(t, localWelcomeTime().moment, firstName) };
+    const time = localWelcomeTime();
+    return { firstName, time, variant: pickWelcomeVariant(t, time, getHomeGreetingUsedTime(), firstName) };
   });
-  const text = welcomeText(t, variant, firstName);
+  const text = welcomeText(t, variant, time, firstName);
 
   useEffect(() => {
     try {

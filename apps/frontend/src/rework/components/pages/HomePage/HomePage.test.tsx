@@ -13,11 +13,14 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { act } from "react";
+import { act, type PropsWithChildren } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
+import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import MainLayout from "@shared/layouts/MainLayout/MainLayout";
 import i18n from "../../../../i18n";
+import { ManagedChatWelcome } from "../ManagedChatPage/ManagedChatWelcome";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -26,6 +29,16 @@ let givenName: string | null = null;
 vi.mock("../../../../security/KeycloakService", () => ({
   KeyCloakService: { GetUserGivenName: () => givenName },
 }));
+vi.mock("../../../../hooks/useFrontendProperties", () => ({
+  useFrontendProperties: () => ({}),
+}));
+vi.mock("@shared/layouts/Sidebar/Sidebar.tsx", () => ({ default: () => null }));
+vi.mock("@shared/organisms/TeamAdminCharterGate/TeamAdminCharterGate.tsx", () => ({
+  default: ({ children }: PropsWithChildren) => children,
+}));
+vi.mock("@rework/features/tasks/useTaskPolling.ts", () => ({ useTaskPolling: () => undefined }));
+vi.mock("@rework/features/tasks/useTaskRehydration.ts", () => ({ useTaskRehydration: () => undefined }));
+vi.mock("@rework/features/onboarding/TutorialHost.tsx", () => ({ default: () => null }));
 vi.mock("@shared/atoms/ButtonGroup/ButtonGroup.tsx", () => ({
   default: ({
     items,
@@ -205,4 +218,59 @@ describe("HomePage mode", () => {
     expect(html).not.toContain("Access any agent, team or prompt from here.");
     expect(html).not.toContain("advanced:");
   });
+});
+
+describe("Home to empty chat", () => {
+  it.each([
+    ["classic", "fr", 9, 0.9, "Bonjour !", "ce mercredi", false],
+    ["advanced", "en", 19, 0.9, "Good evening!", "this Wednesday", false],
+    ["classic", "fr", 15, 0.4, "Bon mercredi !", "cet après-midi", false],
+    ["classic", "fr", 9, 0.9, "Bonjour, que faisons-nous aujourd'hui ?", "ce matin", true],
+  ])(
+    "complements the %s greeting in %s at %i:00 after showing %s and %s",
+    async (layout, language, hour, draw, heading, expression, themeOverride) => {
+      await i18n.changeLanguage(language);
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date(2026, 11, 9, hour));
+      const random = vi.spyOn(Math, "random").mockReturnValue(draw);
+      homeQuery.current = { data: { layout, featured: [] }, isLoading: false };
+      sessionStorage.clear();
+
+      const greetingKey = "rework.home.greeting";
+      const shipped = i18n.getResource(language, "translation", greetingKey);
+      if (themeOverride) i18n.addResource(language, "translation", greetingKey, heading);
+      const container = document.createElement("div");
+      const root = createRoot(container);
+      const router = createMemoryRouter(
+        [
+          {
+            element: <MainLayout />,
+            children: [
+              { path: "home", element: <HomePage /> },
+              { path: "chat", element: <ManagedChatWelcome /> },
+            ],
+          },
+          { path: "settings", element: <p>Settings</p> },
+        ],
+        { initialEntries: ["/home"] },
+      );
+      try {
+        act(() => root.render(<RouterProvider router={router} />));
+        expect(container.querySelector("h1")?.textContent).toBe(heading);
+
+        random.mockReturnValue(0.99);
+        await act(() => router.navigate("/chat"));
+        expect(container.textContent).toContain(expression);
+
+        await act(() => router.navigate("/settings"));
+        await act(() => router.navigate(-1));
+        expect(container.textContent).toContain(expression);
+      } finally {
+        act(() => root.unmount());
+        router.dispose();
+        if (themeOverride) i18n.addResource(language, "translation", greetingKey, shipped);
+        sessionStorage.clear();
+      }
+    },
+  );
 });

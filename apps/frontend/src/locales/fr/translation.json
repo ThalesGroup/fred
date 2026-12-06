@@ -1181,6 +1181,7 @@
         "clarify": "Un point à éclaircir"
       },
       "moments": {
+        "weekday": "ce {{date, datetime(weekday: long)}}",
         "morning": "ce matin",
         "lunch": "ce midi",
         "afternoon": "cet après-midi",
@@ -3996,6 +3997,9 @@
       "greetingNamed": "{{salutation}}, {{name}} !",
       "salutations": {
         "weekday": "Bon {{date, datetime(weekday: long)}}",
+        "morning": "Bonjour",
+        "afternoon": "Bon après-midi",
+        "evening": "Bonsoir",
         "welcome": "Bienvenue",
         "weekStart": "Bon début de semaine",
         "weekEnd": "Bonne fin de semaine",

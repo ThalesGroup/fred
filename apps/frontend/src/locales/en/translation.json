@@ -1181,6 +1181,7 @@
         "clarify": "Something you'd like to clear up"
       },
       "moments": {
+        "weekday": "this {{date, datetime(weekday: long)}}",
         "morning": "this morning",
         "lunch": "at lunchtime",
         "afternoon": "this afternoon",
@@ -3996,6 +3997,9 @@
       "greetingNamed": "{{salutation}}, {{name}}!",
       "salutations": {
         "weekday": "Happy {{date, datetime(weekday: long)}}",
+        "morning": "Good morning",
+        "afternoon": "Good afternoon",
+        "evening": "Good evening",
         "welcome": "Welcome",
         "weekStart": "Welcome to a new week",
         "weekEnd": "The weekend is almost here",

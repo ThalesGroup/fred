@@ -12,6 +12,17 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+// Keep the last Home cue for this page load, even when navigation swaps layouts.
+let homeGreetingUsedTime = false;
+
+export function setHomeGreetingUsedTime(usedTime: boolean) {
+  homeGreetingUsedTime = usedTime;
+}
+
+export function getHomeGreetingUsedTime() {
+  return homeGreetingUsedTime;
+}
+
 function momentForHour(hour: number) {
   if (hour < 5 || hour >= 22) return "night";
   if (hour < 12) return "morning";

@@ -24,9 +24,10 @@ Follow the normal deployment procedure.
 
 ## Validation
 
-Open Home and check that a weekday salutation names the browser's current day. Open an empty
-chat and check that it invites a first message. Refresh the chat in the same tab and check that
-it displays a different invitation.
+Open Home and check that a weekday salutation names the browser's current day. When Home greets
+you with the time of day, open an empty chat through the app and check that a contextual invitation
+uses the local weekday. Refresh the chat in the same tab and check that it picks a different
+invitation, with contextual prompts now using the time of day.
 
 ## Rollback
 

@@ -12,10 +12,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import ButtonGroup from "@shared/atoms/ButtonGroup/ButtonGroup.tsx";
-import { localWelcomeTime } from "@rework/utils/localWelcomeTime";
+import { localWelcomeTime, setHomeGreetingUsedTime } from "@rework/utils/welcomeContext";
 import { KeyCloakService } from "../../../../security/KeycloakService";
 import HomeSearch from "./HomeSearch/HomeSearch.tsx";
 import ActivityKpis from "./ActivityKpis/ActivityKpis.tsx";
@@ -35,7 +35,9 @@ const PERIODS: HomePeriod[] = [7, 30, 90];
 type HomeTab = "quickAccess" | "activity" | "trending";
 
 function homeSalutation({ weekday, moment }: ReturnType<typeof localWelcomeTime>) {
-  if (Math.random() < 2 / 3) return "weekday";
+  const draw = Math.random();
+  if (draw < 2 / 3) return "weekday";
+  if (draw >= 5 / 6 && moment !== "lunch" && moment !== "night") return moment;
   if (weekday === 1 && moment === "morning") return "weekStart";
   if (weekday === 5 && moment === "afternoon") return "weekEnd";
   if (weekday === 0 || weekday === 6) return "weekend";
@@ -53,14 +55,15 @@ export default function HomePage() {
   // payload has no first name and its `username` is an opaque identifier on
   // real realms, so no name here means the unnamed greeting, never an id.
   const firstName = KeyCloakService.GetUserGivenName()?.trim();
-  const [{ date, timeZone, salutationKey }] = useState(() => {
+  const [{ date, timeZone, moment, salutationKey }] = useState(() => {
     const time = localWelcomeTime();
-    return { date: time.date, timeZone: time.timeZone, salutationKey: homeSalutation(time) };
+    return { ...time, salutationKey: homeSalutation(time) };
   });
-  const greeting = t(firstName ? "rework.home.greetingNamed" : "rework.home.greeting", {
-    name: firstName,
-    salutation: t(`rework.home.salutations.${salutationKey}`, { date, formatParams: { date: { timeZone } } }),
-  });
+  const salutation = t(`rework.home.salutations.${salutationKey}`, { date, formatParams: { date: { timeZone } } });
+  const greetingKey = firstName ? "rework.home.greetingNamed" : "rework.home.greeting";
+  const greeting = t(greetingKey, { name: firstName, salutation });
+  // A theme can replace the heading with copy that omits the salutation.
+  const greetingUsesTime = salutationKey === moment && greeting !== t(greetingKey, { name: firstName, salutation: "" });
 
   // Default to 30 days (index 1 in PERIODS) — a fuller picture than 7 on landing.
   const [periodIndex, setPeriodIndex] = useState(1);
@@ -80,6 +83,10 @@ export default function HomePage() {
   // Refetched on each visit: agents may have changed since (no reload in a single-page app).
   const { data: home, isLoading: homeLoading } = useMyHomeQuery(undefined, { refetchOnMountOrArgChange: true });
   const advanced = home?.layout === "advanced";
+
+  useEffect(() => {
+    if (tab === "quickAccess" && !homeLoading) setHomeGreetingUsedTime(greetingUsesTime);
+  }, [greetingUsesTime, homeLoading, tab]);
 
   return (
     // Fills the shell card (no shell inset), so the scrollbar sits at the card's right edge.
