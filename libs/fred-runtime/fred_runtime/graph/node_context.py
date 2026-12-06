@@ -379,10 +379,17 @@ class NodeContext:
         return self.model
 
     async def _model_inputs(
-        self, messages: list[BaseMessage], image_document_uids: Sequence[str]
+        self,
+        messages: list[BaseMessage],
+        image_document_uids: Sequence[str],
+        *,
+        include_turn_images: bool,
     ) -> tuple[list[BaseMessage], list[BaseMessage], tuple[VisionImage, ...]]:
         attachments = build_attachment_context_suffix(
-            self.binding, tabular_tools_available=False, images_only=True
+            self.binding,
+            tabular_tools_available=False,
+            images_only=True,
+            compact_images=self.vision is not None,
         )
         original = _with_turn_context(
             messages, self.binding.runtime_context, attachments
@@ -391,7 +398,9 @@ class NodeContext:
             return original, original, ()
         requested = (*image_document_uids, *self._requested_image_uids)
         self._requested_image_uids.clear()
-        images = await self.vision.select(requested)
+        images = await self.vision.select(
+            requested, include_turn_images=include_turn_images
+        )
         if (
             not images
             or total_char_len(original) + images_chars(images)
@@ -435,11 +444,12 @@ class NodeContext:
         messages: list[BaseMessage],
         *,
         image_document_uids: Sequence[str] = (),
+        include_turn_images: bool = False,
     ) -> BaseMessage:
         """Call the bound model, streaming each token to the UI as it arrives."""
         model = self._require_model()
         original, effective_messages, images = await self._model_inputs(
-            messages, image_document_uids
+            messages, image_document_uids, include_turn_images=include_turn_images
         )
         model_name = _resolve_model_name(model)
         call_id = uuid4().hex if is_trace_capture_active() else ""
@@ -499,11 +509,12 @@ class NodeContext:
         messages: list[BaseMessage],
         *,
         image_document_uids: Sequence[str] = (),
+        include_turn_images: bool = False,
     ) -> BaseModel:
         """Call the bound model for validated routing or extraction output."""
         model = self._require_model()
         original, effective_messages, images = await self._model_inputs(
-            messages, image_document_uids
+            messages, image_document_uids, include_turn_images=include_turn_images
         )
         model_name = _resolve_model_name(model)
         # include_raw: the parsed object alone carries no usage metadata, and

@@ -641,7 +641,9 @@ def _build_deepagent_runtime_middleware(
         *(
             (
                 VisionAttachmentsMiddleware(
-                    vision=vision, max_history_chars=VISION_HISTORY_MAX_CHARS
+                    vision=vision,
+                    max_history_chars=VISION_HISTORY_MAX_CHARS,
+                    include_turn_images=not child,
                 ),
             )
             if vision is not None

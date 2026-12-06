@@ -363,6 +363,7 @@ describe("useManagedChat — session write reliability", () => {
     chatSseMessages = [];
     chatSseWaitResponse = false;
     chatSseMaxChatInputChars = undefined;
+    chatAttachmentsValue.persistedAttachments = [];
     registerSessionImpl = async () => ({});
     patchSessionImpl = async () => ({});
     registerSessionCalls.length = 0;
@@ -2081,6 +2082,21 @@ describe("useManagedChat — session write reliability", () => {
   });
 
   it("continue on an interrupted run sends the interruption, not a HITL resume, and keeps the draft", async () => {
+    chatAttachmentsValue.persistedAttachments = [
+      { attachmentId: "paused", name: "paused.png", documentUid: "uid-paused", mime: "image/png" },
+    ];
+    chatSseMessages = [
+      {
+        session_id: "session-1",
+        exchange_id: interruptedEvent.exchange_id,
+        timestamp: "2026-10-09T00:00:00Z",
+        rank: 0,
+        role: "user",
+        channel: "final",
+        parts: [{ type: "text", text: "Check the image." }],
+        metadata: { extras: { attachments: [{ attachment_id: "paused" }], skill_invocations: [{ name: "scan" }] } },
+      },
+    ];
     mount();
     bindSession("session-1");
     act(() => latest.setInput("again"));
@@ -2093,10 +2109,14 @@ describe("useManagedChat — session write reliability", () => {
     });
 
     expect(sendHitlResumeMock).not.toHaveBeenCalled();
-    expect(sendMock).toHaveBeenCalledWith("", "session-1", expect.any(Object), undefined, {
-      action: "continue",
-      interruptionId: "int-1",
-    });
+    expect(sendMock).toHaveBeenCalledWith(
+      "",
+      "session-1",
+      expect.objectContaining({ attachments: [{ attachment_id: "paused", name: "paused.png", mime: "image/png" }] }),
+      undefined,
+      { action: "continue", interruptionId: "int-1" },
+    );
+    expect(sendMock.mock.calls[0]?.[2]).not.toHaveProperty("skills");
     expect(latest.pendingHitl).toBeNull();
     expect(latest.input).toBe("again");
   });
@@ -2861,6 +2881,40 @@ describe("useManagedChat — session write reliability", () => {
     });
     expect(sendMock).toHaveBeenCalledOnce();
     expect(sendMock.mock.calls[0]?.[2]).not.toHaveProperty("skill");
+  });
+
+  it("resumes with the surviving attachments of the interrupted exchange", async () => {
+    chatAttachmentsValue.persistedAttachments = [
+      { attachmentId: "older-image", name: "older.png", documentUid: "uid-older" },
+      { attachmentId: "paused-image", name: "paused.png", documentUid: "uid-paused", mime: "image/png" },
+      { attachmentId: "draft-image", name: "draft.png", documentUid: "uid-draft" },
+    ];
+    const userRow = (exchangeId: string, rank: number, ids: string[]): ChatMessage => ({
+      session_id: "session-1",
+      exchange_id: exchangeId,
+      timestamp: "2026-10-09T00:00:00Z",
+      rank,
+      role: "user",
+      channel: "final",
+      parts: [{ type: "text", text: "Confirm the attachment." }],
+      metadata: { extras: { attachments: ids.map((attachment_id) => ({ attachment_id })) } },
+    });
+    chatSseMessages = [
+      userRow("exch-older", 0, ["older-image"]),
+      userRow("exch-1", 1, ["paused-image", "deleted-image"]),
+    ];
+    mount();
+    bindSession("session-1");
+    act(() => capturedOnAwaitingHuman?.(awaitingHumanEvent));
+    rerender();
+
+    await act(async () => latest.handleHitlAnswer("proceed"));
+
+    expect(sendHitlResumeMock.mock.calls[0]?.[3]).toEqual(
+      expect.objectContaining({
+        attachments: [{ attachment_id: "paused-image", name: "paused.png", mime: "image/png" }],
+      }),
+    );
   });
 
   it("sends a prompt with all skills and restores them only for its interrupted exchange", async () => {

@@ -139,7 +139,7 @@ from fred_runtime.common.outbound_credentials import (
 )
 from fred_runtime.common.session_image_previews import (
     SessionImage,
-    fetch_recent_session_images,
+    fetch_session_images,
 )
 from fred_runtime.common.session_vision import invoke_local_builtin
 from fred_runtime.common.structures import AgentSettingsLike
@@ -1682,12 +1682,12 @@ class DocumentContentAdapter(DocumentContentPort):
         )
         self._client = KfDocumentClient(agent=self._agent)
 
-    async def recent_session_images(self, limit: int) -> list[SessionImage]:
-        """Pixels of this conversation's newest image attachments (vision models)."""
-        return await fetch_recent_session_images(self._agent, limit=limit)
+    async def turn_session_images(self, limit: int) -> list[SessionImage]:
+        """Pixels of the images attached or explicitly selected for this turn."""
+        return await fetch_session_images(self._agent, limit=limit)
 
     async def session_image(self, document_uid: str) -> SessionImage | None:
-        images = await fetch_recent_session_images(
+        images = await fetch_session_images(
             self._agent, limit=1, document_uid=document_uid
         )
         return images[0] if images else None

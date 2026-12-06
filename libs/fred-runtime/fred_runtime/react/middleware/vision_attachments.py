@@ -30,7 +30,7 @@ from fred_runtime.common.session_vision import (
 from fred_runtime.common.session_vision import (
     SessionVision,
     images_chars,
-    trailing_image_requests,
+    turn_image_requests,
     with_vision_images,
     without_image_descriptions,
 )
@@ -52,6 +52,7 @@ class VisionAttachmentsMiddleware(AgentMiddleware):
         session_id: str | None = None,
         vision: SessionVision | None = None,
         max_history_chars: int | None = None,
+        include_turn_images: bool = True,
     ) -> None:
         super().__init__()
         if vision is None:
@@ -60,10 +61,14 @@ class VisionAttachmentsMiddleware(AgentMiddleware):
             vision = SessionVision(source, session_id=session_id)
         self._vision = vision
         self._max_history_chars = max_history_chars
+        self._include_turn_images = include_turn_images
 
     async def reserved_chars(self, messages: Sequence[BaseMessage] = ()) -> int:
         return images_chars(
-            await self._vision.select(trailing_image_requests(messages))
+            await self._vision.select(
+                turn_image_requests(messages),
+                include_turn_images=self._include_turn_images,
+            )
         )
 
     def release(self) -> None:
@@ -74,7 +79,10 @@ class VisionAttachmentsMiddleware(AgentMiddleware):
         request: ModelRequest,
         handler: Callable[[ModelRequest], Awaitable[ModelResponse]],
     ) -> ModelResponse:
-        images = await self._vision.select(trailing_image_requests(request.messages))
+        images = await self._vision.select(
+            turn_image_requests(request.messages),
+            include_turn_images=self._include_turn_images,
+        )
         if (
             self._max_history_chars is not None
             and total_char_len(request.messages) + images_chars(images)
@@ -83,6 +91,20 @@ class VisionAttachmentsMiddleware(AgentMiddleware):
             return await handler(request)
         messages = with_vision_images(request.messages, images)
         if messages is request.messages:
+            system = request.system_message
+            if (
+                system
+                and isinstance(system.content, str)
+                and "(last opened)" not in system.content
+            ):
+                uid = self._vision.previous_read_uid(request.messages)
+                if uid is not None:
+                    system = system.model_copy(
+                        update={
+                            "content": f"{system.content}\nLast opened conversation image: [{uid}]."
+                        }
+                    )
+                    return await handler(request.override(system_message=system))
             return await handler(request)
         system = request.system_message
         tools = request.tools

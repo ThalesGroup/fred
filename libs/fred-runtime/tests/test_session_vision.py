@@ -34,6 +34,7 @@ from fred_runtime.graph.graph_executor import GraphExecutor
 from fred_runtime.graph.node_context import NodeContext
 from fred_runtime.react.middleware.vision_attachments import VisionAttachmentsMiddleware
 from fred_runtime.react.react_prompting import build_attachment_context_suffix
+from fred_runtime.react.react_runtime import _TransportBackedReActExecutor
 from fred_runtime.react.react_tool_binding import ReActToolBinder, read_image_tool_name
 from fred_runtime.react.react_tool_loop import build_tool_loop_compiled_react_agent
 from fred_runtime.react.react_tool_resolution import ReActRuntimeToolResolver
@@ -48,12 +49,26 @@ from fred_sdk.contracts.context import (
     RuntimeContext,
 )
 from fred_sdk.contracts.models import ReActAgentDefinition, ToolApprovalPolicy
-from fred_sdk.contracts.runtime import ExecutionConfig, RuntimeServices
+from fred_sdk.contracts.react_contract import ReActInput, ReActMessage, ReActMessageRole
+from fred_sdk.contracts.runtime import (
+    ExecutionConfig,
+    RuntimeServices,
+    ToolCallRuntimeEvent,
+    ToolResultRuntimeEvent,
+)
+from fred_sdk.graph.authoring import model_text_step, structured_model_step
 from fred_sdk.graph.runtime import GraphNodeContext, GraphNodeResult
 from fred_sdk.support.builtins import get_builtin_tool_spec
 from langchain.agents.middleware import ModelRequest, ModelResponse
 from langchain_core.language_models.chat_models import BaseChatModel
-from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
+from langchain_core.messages import (
+    AIMessage,
+    AnyMessage,
+    BaseMessage,
+    HumanMessage,
+    SystemMessage,
+    ToolMessage,
+)
 from langchain_core.outputs import ChatGeneration, ChatResult
 from langchain_core.runnables import Runnable, RunnableLambda
 from langgraph.checkpoint.memory import InMemorySaver
@@ -71,7 +86,7 @@ class ImageSource:
         self.recent: list[int] = []
         self.opened: list[str] = []
 
-    async def recent_session_images(self, limit: int) -> list[SessionImage]:
+    async def turn_session_images(self, limit: int) -> list[SessionImage]:
         self.recent.append(limit)
         return list(reversed(self.images.values()))[:limit]
 
@@ -262,14 +277,45 @@ async def test_local_read_image_opens_an_older_attachment(runtime: str) -> None:
             permissions=[],
         )
     config = {"configurable": {"thread_id": runtime}}
-    await agent.ainvoke(
-        {"messages": [HumanMessage(content="What is in panel 1?")]}, config
+    executor = _TransportBackedReActExecutor(
+        compiled_agent=agent,
+        binding=binding,
+        services=RuntimeServices(),
+        runtime_class_name=runtime,
+        preload_selected_skill=runtime == "react",
+        collect_subgraph_artifacts=runtime == "deep",
+    )
+    input_model = ReActInput(
+        messages=(
+            ReActMessage(role=ReActMessageRole.USER, content="What is in panel 1?"),
+        ),
+    )
+    events = [
+        event
+        async for event in executor.stream(
+            input_model, ExecutionConfig(session_id=runtime)
+        )
+    ]
+    image_calls = [
+        event
+        for event in events
+        if isinstance(event, ToolCallRuntimeEvent)
+        and event.tool_name == TOOL_REF_READ_IMAGE
+    ]
+    assert len(image_calls) == 1
+    assert image_calls[0].arguments == {"document_uid": "uid-1"}
+    assert any(
+        isinstance(event, ToolResultRuntimeEvent)
+        and event.call_id == image_calls[0].call_id
+        and not event.is_error
+        and event.content == "Image preview opened for inspection."
+        for event in events
     )
     assert source.recent == [5]
     assert source.opened == ["uid-1"]
-    expected = [[7, 6, 5, 4, 3], [1, 7, 6, 5, 4]]
+    expected = [[7, 6, 5, 4, 3], [1]]
     if runtime == "deep":
-        expected = [expected[0], *expected, expected[0]]
+        expected = [expected[0], [], expected[1], expected[0]]
     assert [_images(messages) for messages in model.calls] == expected
     state = await agent.aget_state(config)
     assert "data:image/" not in str(state.values)
@@ -298,17 +344,26 @@ async def test_graph_uses_image_refs_in_plain_and_structured_calls() -> None:
     context = _graph_context(binding, SessionVision.for_binding(source, binding), model)
     messages: list[BaseMessage] = [HumanMessage(content="Please inspect panel 1.")]
     await context.invoke_model(messages)
+    await model_text_step(
+        context, user_prompt="Please inspect panel 1.", include_turn_images=True
+    )
     result = await context.invoke_tool(TOOL_REF_READ_IMAGE, {"document_uid": "uid-1"})
     assert not result.is_error and "data:image/" not in result.model_dump_json()
-    await context.invoke_structured_model(_Selection, messages)
+    await structured_model_step(
+        context,
+        output_model=_Selection,
+        user_prompt="Please inspect panel 1.",
+        include_turn_images=True,
+    )
     await context.invoke_model(
         [SystemMessage(content="Inspect the requested image.")],
         image_document_uids=["uid-2"],
     )
     assert [_images(call) for call in model.calls] == [
+        [],
         [7, 6, 5, 4, 3],
-        [1, 7, 6, 5, 4],
-        [2, 7, 6, 5, 4],
+        [1],
+        [2],
     ]
     assert source.opened == ["uid-1", "uid-2"]
     assert messages[0].content == "Please inspect panel 1."
@@ -319,7 +374,9 @@ async def test_graph_refusal_restores_text_description() -> None:
     binding, source = _binding(), ImageSource()
     model = _VisionModel(refuse_first=True)
     context = _graph_context(binding, SessionVision.for_binding(source, binding), model)
-    await context.invoke_model([HumanMessage(content="Describe panel 7.")])
+    await context.invoke_model(
+        [HumanMessage(content="Describe panel 7.")], include_turn_images=True
+    )
     assert _images(model.calls[0]) and not _images(model.calls[1])
     first, second = [
         next(m.content for m in call if isinstance(m, SystemMessage))
@@ -344,9 +401,11 @@ async def test_graph_data_protection_error_is_not_retried_without_images(
     messages: list[BaseMessage] = [HumanMessage(content="Describe panel 7.")]
     with pytest.raises(ContentPolicyError) as error:
         if structured:
-            await context.invoke_structured_model(_Selection, messages)
+            await context.invoke_structured_model(
+                _Selection, messages, include_turn_images=True
+            )
         else:
-            await context.invoke_model(messages)
+            await context.invoke_model(messages, include_turn_images=True)
     assert error.value.reason == "thales_data_protection"
     assert len(model.calls) == 1 and _images(model.calls[0])
 
@@ -374,8 +433,8 @@ def test_attachment_prompt_uses_the_bound_name_when_read_image_collides() -> Non
     suffix = build_attachment_context_suffix(
         binding, tabular_tools_available=False, read_image_tool=name
     )
-    assert "call read_image_2" in suffix
-    assert "description not included (too many images)" in suffix
+    assert "read_image_2 with the bracketed UID" in suffix
+    assert "Image 1: panel-1.png [uid-1]" in suffix
     assert "re-attach it if needed" not in suffix
 
 
@@ -417,6 +476,47 @@ async def test_read_image_is_offered_only_when_some_attachments_are_outside_the_
     await VisionAttachmentsMiddleware(vision=vision).awrap_model_call(request, handler)
 
 
+@pytest.mark.asyncio
+async def test_two_successful_reads_share_pixels_only_in_their_turn() -> None:
+    source = ImageSource()
+    vision = SessionVision.for_binding(source, _binding())
+    middleware = VisionAttachmentsMiddleware(vision=vision, include_turn_images=False)
+    spec = get_builtin_tool_spec(TOOL_REF_READ_IMAGE)
+    assert spec is not None
+    requested: list[AnyMessage] = [
+        HumanMessage(content="Compare the first two panels.")
+    ]
+    for uid in ("uid-1", "uid-2"):
+        artifact = await invoke_local_builtin(spec, {"document_uid": uid}, vision)
+        requested.append(
+            ToolMessage(content="Opened", tool_call_id=uid, artifact=artifact)
+        )
+    calls: list[ModelRequest] = []
+
+    async def handler(effective: ModelRequest) -> ModelResponse:
+        calls.append(effective)
+        return ModelResponse(result=[AIMessage(content="done")])
+
+    model = _VisionModel()
+    system = SystemMessage(content="Consider the conversation images.")
+    await middleware.awrap_model_call(
+        ModelRequest(model=model, messages=requested, system_message=system), handler
+    )
+    await middleware.awrap_model_call(
+        ModelRequest(
+            model=model,
+            messages=[*requested, HumanMessage(content="What time is it?")],
+            system_message=system,
+        ),
+        handler,
+    )
+
+    assert [_images(call.messages) for call in calls] == [[1, 2], []]
+    assert calls[1].system_message is not None
+    assert "Last opened conversation image: [uid-2]." in calls[1].system_message.text
+    assert source.opened == ["uid-1", "uid-2"]
+
+
 class _GraphState(BaseModel):
     message: str
     answer: str = ""
@@ -424,7 +524,9 @@ class _GraphState(BaseModel):
 
 async def _inspect(state: BaseModel, context: GraphNodeContext) -> GraphNodeResult:
     assert isinstance(state, _GraphState)
-    await context.invoke_model([HumanMessage(content=state.message)])
+    await context.invoke_model(
+        [HumanMessage(content=state.message)], include_turn_images=True
+    )
     return GraphNodeResult(state_update={"answer": "done"})
 
 
@@ -450,7 +552,7 @@ class _GuardedGraph(GraphAgent):
 @pytest.mark.asyncio
 async def test_graph_vision_authority_loss_stops_the_stream() -> None:
     class _RevokedSource(ImageSource):
-        async def recent_session_images(self, limit: int) -> list[SessionImage]:
+        async def turn_session_images(self, limit: int) -> list[SessionImage]:
             raise AuthorityLostError()
 
     model = _VisionModel()

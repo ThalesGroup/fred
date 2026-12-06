@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Previews (PNG, or JPEG for photos) of a conversation's newest images, for a vision model.
+"""Previews (PNG, or JPEG for photos) of selected conversation images.
 
 The inventory comes from control-plane, the pixels from Knowledge Flow, both with the
 turn's own credentials (person or delegated), like the other conversation-scoped reads.
@@ -102,14 +102,19 @@ def image_size(data: bytes) -> tuple[int, int] | None:
     return None
 
 
-def _is_image(entry: dict[str, Any]) -> bool:
-    return str(entry.get("mime") or "").startswith("image/") or bool(
-        _IMAGE_FILE_NAME_RE.search(str(entry.get("name") or ""))
+def _is_image(name: object, mime: object) -> bool:
+    return str(mime or "").startswith("image/") or bool(
+        _IMAGE_FILE_NAME_RE.search(str(name or ""))
     )
 
 
 def select_recent_images(
-    inventory: Any, limit: int, *, image_uids: Set[str] | None = None
+    inventory: Any,
+    limit: int,
+    *,
+    image_uids: Set[str] | None = None,
+    attachment_ids: Set[str] | None = None,
+    selected_uids: Set[str] = frozenset(),
 ) -> list[tuple[str, str]]:
     """(name, document_uid) of the newest image attachments, newest first, one per uid."""
     if not isinstance(inventory, list):
@@ -120,12 +125,19 @@ def select_recent_images(
         if not (
             isinstance(entry, dict)
             and isinstance(entry.get("document_uid"), str)
-            and _is_image(entry)
+            and _is_image(entry.get("name"), entry.get("mime"))
         ):
             continue
         uid = entry["document_uid"]
         if image_uids is not None and uid not in image_uids:
             continue
+        if attachment_ids is not None and uid not in selected_uids:
+            attachment_id = entry.get("attachment_id")
+            if (
+                not isinstance(attachment_id, str)
+                or attachment_id not in attachment_ids
+            ):
+                continue
         key = (str(entry.get("created_at") or ""), position)
         if uid not in newest or key > newest[uid][0]:
             newest[uid] = (key, str(entry.get("name") or uid))
@@ -137,7 +149,15 @@ def session_image_uids(attachments_markdown: str | None) -> frozenset[str]:
     return frozenset(_IMAGE_LINE_RE.findall(attachments_markdown or ""))
 
 
-async def fetch_recent_session_images(
+def session_image_header(line: str) -> tuple[str, str] | None:
+    match = _IMAGE_LINE_RE.fullmatch(line)
+    if match is None:
+        return None
+    end = match.end(1) + 1
+    return line[2:end], line[end:]
+
+
+async def fetch_session_images(
     agent: KnowledgeFlowAgentContext, *, limit: int, document_uid: str | None = None
 ) -> list[SessionImage]:
     """Never raises for a missing or unreadable image: it is skipped with a warning.
@@ -150,13 +170,35 @@ async def fetch_recent_session_images(
         return []
     # The session inventory also contains unsent drafts; only the turn can select them.
     image_uids = session_image_uids(context.attachments_markdown)
-    if document_uid is not None:
-        image_uids = image_uids.intersection({document_uid})
     if not image_uids:
         return []
+    attachment_ids: frozenset[str] | None = None
+    selected_uids: frozenset[str] = frozenset()
+    if document_uid is not None:
+        image_uids = image_uids.intersection({document_uid})
+        if not image_uids:
+            return []
+    else:
+        attachment_ids = frozenset(
+            item.attachment_id
+            for item in context.attachments or ()
+            if _is_image(item.name, item.mime)
+        )
+        selected_uids = image_uids.intersection(context.selected_document_uids or ())
+        if not attachment_ids and not selected_uids:
+            return []
     try:
         return await asyncio.wait_for(
-            _fetch(agent, team_id, session_id, limit, image_uids), _FETCH_BUDGET_S
+            _fetch(
+                agent,
+                team_id,
+                session_id,
+                limit,
+                image_uids,
+                attachment_ids,
+                selected_uids,
+            ),
+            _FETCH_BUDGET_S,
         )
     except TimeoutError:
         logger.warning(
@@ -171,6 +213,8 @@ async def _fetch(
     session_id: str,
     limit: int,
     image_uids: Set[str],
+    attachment_ids: Set[str] | None,
+    selected_uids: Set[str],
 ) -> list[SessionImage]:
     config = get_runtime_context().config
     if not config.control_plane_url or config.control_plane_http_client is None:
@@ -185,7 +229,13 @@ async def _fetch(
             f"/teams/{quote(team_id, safe='')}/sessions/{quote(session_id, safe='')}/attachments",
             phase_name="vision_attachment_inventory",
         )
-        selected = select_recent_images(response.json(), limit, image_uids=image_uids)
+        selected = select_recent_images(
+            response.json(),
+            limit,
+            image_uids=image_uids,
+            attachment_ids=attachment_ids,
+            selected_uids=selected_uids,
+        )
     except RunStopError:
         raise
     except Exception as exc:

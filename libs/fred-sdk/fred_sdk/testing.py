@@ -163,6 +163,7 @@ class FakeGraphNodeContext:
         messages: Any,
         *,
         image_document_uids: Sequence[str] = (),
+        include_turn_images: bool = False,
     ) -> Any:
         if not self._structured_results:
             raise AssertionError(

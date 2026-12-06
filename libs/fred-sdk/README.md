@@ -59,6 +59,9 @@ as an image block in the next model input. The tool result stores a reference.
 Graph nodes can call `context.invoke_tool("read_image", {"document_uid": uid})`
 before invoking the model. To carry the selection across nodes, persist the
 UID in graph state and pass `image_document_uids=[uid]` to the next model call.
+For a node that should inspect the turn's new or selected attachments, pass
+`include_turn_images=True` to `invoke_model`, `invoke_structured_model` or
+the graph model-step helpers.
 
 Add a new pure rendering tool by defining its Pydantic arguments and part,
 returning a `ToolInvocationResult` from its handler, and adding one catalog

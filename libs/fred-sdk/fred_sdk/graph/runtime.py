@@ -212,8 +212,9 @@ class GraphNodeContext(Protocol):
         messages: list[BaseMessage],
         *,
         image_document_uids: Sequence[str] = (),
+        include_turn_images: bool = False,
     ) -> BaseMessage:
-        """Call the model with any image references carried from earlier nodes."""
+        """Include image references, or opt in to the user's new or selected images."""
         raise NotImplementedError()
 
     async def invoke_structured_model(
@@ -222,6 +223,7 @@ class GraphNodeContext(Protocol):
         messages: list[BaseMessage],
         *,
         image_document_uids: Sequence[str] = (),
+        include_turn_images: bool = False,
     ) -> BaseModel:
         raise NotImplementedError()
 

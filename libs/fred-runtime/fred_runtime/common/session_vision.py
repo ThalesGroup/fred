@@ -57,6 +57,7 @@ _DESCRIPTION_STARTS = (
     "Limits: this description was written once",
     "Vision summary:",
     "No visual description is available for this image",
+    "Description:",
 )
 _SUMMARY_INDENT = "    "
 _QUOTED_LINE = f"{_SUMMARY_INDENT}>"
@@ -69,7 +70,7 @@ _Message = TypeVar("_Message", bound=BaseMessage)
 
 @runtime_checkable
 class SessionImageSource(Protocol):
-    async def recent_session_images(self, limit: int) -> list[SessionImage]: ...
+    async def turn_session_images(self, limit: int) -> list[SessionImage]: ...
 
 
 @runtime_checkable
@@ -102,7 +103,7 @@ class SessionVision:
         self._source = source
         self._session_id = session_id
         self._readable_uids = readable_uids
-        self._recent: tuple[VisionImage, ...] | None = None
+        self._turn_images: tuple[VisionImage, ...] | None = None
         self._opened: dict[str, VisionImage] = {}
         self._lock = asyncio.Lock()
         self._released = False
@@ -130,13 +131,21 @@ class SessionVision:
             image.document_uid for image in images
         )
 
+    def previous_read_uid(self, messages: Sequence[BaseMessage]) -> str | None:
+        for message in reversed(messages):
+            if isinstance(message, ToolMessage) and message.status != "error":
+                uid = read_image_uid(message.artifact)
+                if uid is not None and uid in self._readable_uids:
+                    return uid
+        return None
+
     async def read(self, document_uid: str) -> VisionImage | None:
         if self._released or document_uid not in self._readable_uids:
             return None
         cached = self._opened.get(document_uid) or next(
             (
                 image
-                for image in self._recent or ()
+                for image in self._turn_images or ()
                 if image.document_uid == document_uid
             ),
             None,
@@ -154,40 +163,44 @@ class SessionVision:
             del self._opened[next(iter(self._opened))]
         return image
 
-    async def select(self, requested: Sequence[str] = ()) -> tuple[VisionImage, ...]:
+    async def select(
+        self, requested: Sequence[str] = (), *, include_turn_images: bool = True
+    ) -> tuple[VisionImage, ...]:
         if self._released:
             return ()
+        if requested:
+            uids = tuple(dict.fromkeys(requested))[:MAX_VISION_IMAGES]
+            opened = await gather_preview_reads(*(self.read(uid) for uid in uids))
+            return (
+                ()
+                if self._released
+                else tuple(image for image in opened if image is not None)
+            )
+        if not include_turn_images:
+            return ()
         async with self._lock:
-            if self._recent is None:
-                previews = await self._source.recent_session_images(MAX_VISION_IMAGES)
+            if self._turn_images is None:
+                previews = await self._source.turn_session_images(MAX_VISION_IMAGES)
                 if self._released:
                     return ()
-                self._recent = tuple(
+                self._turn_images = tuple(
                     VisionImage.from_preview(image)
                     for image in previews[:MAX_VISION_IMAGES]
                 )
-                if self._recent:
+                if self._turn_images:
                     logger.info(
                         "[VISION] %d image(s) selected for the model requests: session=%s uids=%s",
-                        len(self._recent),
+                        len(self._turn_images),
                         self._session_id,
-                        ",".join(sorted(image.document_uid for image in self._recent)),
+                        ",".join(
+                            sorted(image.document_uid for image in self._turn_images)
+                        ),
                     )
-        if not requested:
-            return self._recent
-        # The requested images take priority over the automatic recent set.
-        uids = tuple(dict.fromkeys(requested))[:MAX_VISION_IMAGES]
-        opened = await gather_preview_reads(*(self.read(uid) for uid in uids))
-        if self._released:
-            return ()
-        selected = {image.document_uid: image for image in opened if image is not None}
-        for image in self._recent:
-            selected.setdefault(image.document_uid, image)
-        return tuple(selected.values())[:MAX_VISION_IMAGES]
+            return self._turn_images
 
     def release(self) -> None:
         self._released = True
-        self._recent = ()
+        self._turn_images = ()
         self._opened.clear()
 
     def retry_without_images(
@@ -226,14 +239,16 @@ def read_image_uid(result: object) -> str | None:
     )
 
 
-def trailing_image_requests(messages: Sequence[BaseMessage]) -> tuple[str, ...]:
-    uids = []
+def turn_image_requests(messages: Sequence[BaseMessage]) -> tuple[str, ...]:
+    uids: dict[str, None] = {}
     for message in reversed(messages):
-        if not isinstance(message, ToolMessage):
+        if isinstance(message, HumanMessage):
             break
-        uid = read_image_uid(message.artifact)
-        if message.status != "error" and uid is not None:
-            uids.append(uid)
+        if isinstance(message, ToolMessage) and message.status != "error":
+            if (uid := read_image_uid(message.artifact)) is not None:
+                uids[uid] = None
+                if len(uids) == MAX_VISION_IMAGES:
+                    break
     return tuple(reversed(uids))
 
 
@@ -279,7 +294,11 @@ def with_vision_images(
     messages: list[_Message], images: Sequence[VisionImage]
 ) -> list[_Message]:
     index = next(
-        (i for i, message in enumerate(messages) if isinstance(message, HumanMessage)),
+        (
+            i
+            for i in range(len(messages) - 1, -1, -1)
+            if isinstance(messages[i], HumanMessage)
+        ),
         None,
     )
     if index is None or not images:

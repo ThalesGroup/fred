@@ -42,6 +42,7 @@ from typing import Literal, TypedDict, cast
 
 from fred_core.kpi import BaseKPIWriter
 from fred_core.store import VectorSearchHit
+from fred_sdk.contracts.builtin_tool_refs import TOOL_REF_READ_IMAGE
 from fred_sdk.contracts.context import (
     BoundRuntimeContext,
     ConversationTurn,
@@ -93,7 +94,11 @@ from fred_runtime.capabilities.assembly import (
     collect_available_tool_names,
 )
 from fred_runtime.common.outbound_credentials import delegation_enabled
-from fred_runtime.common.session_vision import SessionImageSource, SessionVision
+from fred_runtime.common.session_vision import (
+    SessionImageSource,
+    SessionVision,
+    read_image_uid,
+)
 from fred_runtime.model_routing.provider import RoutedChatModelFactory
 from fred_runtime.runtime_support.authority import RunStopError
 
@@ -926,6 +931,24 @@ class _TransportBackedReActExecutor(Executor[ReActInput, ReActOutput]):
                             collected_ui_parts = _merge_ui_parts(
                                 collected_ui_parts, child_parts
                             )
+                        # The chat can reopen the image even when a native child inspected it.
+                        uid = read_image_uid(artifact)
+                        if uid is not None and message.status != "error":
+                            name = message.name or TOOL_REF_READ_IMAGE
+                            yield ToolCallRuntimeEvent(
+                                sequence=sequence,
+                                call_id=message.tool_call_id,
+                                tool_name=name,
+                                arguments={"document_uid": uid},
+                            )
+                            sequence += 1
+                            yield ToolResultRuntimeEvent(
+                                sequence=sequence,
+                                call_id=message.tool_call_id,
+                                tool_name=name,
+                                content=_stringify_content(message.content),
+                            )
+                            sequence += 1
                     continue
 
                 if mode != "updates":

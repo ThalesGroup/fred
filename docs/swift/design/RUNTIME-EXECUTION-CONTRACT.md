@@ -500,9 +500,10 @@ fresh turns do not inherit selection intent. Graph agents and deployments with
 skills disabled reject selections. `/skill <name>` remains a legacy submit form.
 
 The optional `runtime_context.attachments: list[TurnAttachment]` (`attachment_id`,
-`name`, optional `mime`) lists only the files sent with this turn. It is display
-data: the runtime stores it on the user message as `metadata.extras.attachments`
-and the agent never reads it; model input stays `attachments_markdown`.
+`name`, optional `mime`) lists only the files sent with this turn. The runtime
+stores it on the user message as `metadata.extras.attachments` and uses its IDs
+to select new image previews. Attachment text for the model comes from
+`attachments_markdown`.
 
 ### 2.4 Pre-execution authorization gate — `_authorize_and_resolve`
 
@@ -7878,17 +7879,26 @@ uses the name from its latest content response. The DOCX route serves the
 current document, so an edit between the two requests can leave the name
 based on an earlier version.
 
-### Chat image previews in ReAct (2026-12-06)
+### Chat image previews (2026-12-06)
 
-For a ReAct turn whose routed chat profile declares `supports_vision: true`,
-the runtime appends previews of up to five images to the first user message of
-each model call. Only attachments listed by UID in the turn's image context
-and found in the session inventory are eligible. This keeps unsent drafts out
-of earlier turns. A turn without an image list skips the reads.
+For chat profiles declaring `supports_vision: true`, ReAct and the main Deep
+agent can append previews of up to five new or selected images to the current
+user message. Only attachments listed by UID in the turn's image context
+and found in the authorised session inventory are eligible. Automatic reads
+skip turns without new or explicitly selected images. Later turns can use
+`read_image` with an eligible UID. Only requested previews reach the model
+after a successful read in that turn.
+
+Deep subagents open images on demand. A Graph node can pass
+`image_document_uids`, open images with the local tool, or pass
+`include_turn_images=True` to a model call that needs the new or selected
+images. The image catalogue for vision models includes attachment order,
+file name, UID, a short description and the last opened image when known.
 
 The turn's credentials cover the inventory and the concurrent Knowledge Flow
 preview reads. The total fetch budget is five seconds. Pixels stay out of
 checkpoints. The history size trim reserves their estimated cost. When the
 budget or provider refuses the pixels, the runtime can proceed with image
-descriptions instead. When pixels are present, their model-generated
-descriptions are omitted and exact SVG facts are retained.
+descriptions. When pixels are present, the corresponding descriptions are
+omitted. Text-only models use full descriptions or excerpts within the
+attachment text budget.

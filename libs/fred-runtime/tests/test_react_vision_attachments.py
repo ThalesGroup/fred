@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""The newest session images reach every vision model call, never the checkpoint."""
+"""Preview inputs are scoped to a vision turn and stay out of checkpoints."""
 
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ import pytest
 from fred_runtime.common import session_image_previews
 from fred_runtime.common.session_image_previews import (
     SessionImage,
-    fetch_recent_session_images,
+    fetch_session_images,
     image_size,
     select_recent_images,
 )
@@ -59,6 +59,7 @@ from fred_sdk.contracts.context import (
     PortableContext,
     PortableEnvironment,
     RuntimeContext,
+    TurnAttachment,
 )
 from fred_sdk.contracts.models import ReActAgentDefinition, ToolApprovalPolicy
 from langchain.agents.middleware.types import ModelRequest, ModelResponse
@@ -81,7 +82,7 @@ class FakeSource:
         self.images = images
         self.calls: list[int] = []
 
-    async def recent_session_images(self, limit: int) -> list[SessionImage]:
+    async def turn_session_images(self, limit: int) -> list[SessionImage]:
         self.calls.append(limit)
         return self.images[:limit]
 
@@ -174,6 +175,7 @@ def _image_urls(message: BaseMessage) -> list[str]:
 
 def _attachment(name: str, created_at: str, mime: str = "image/png") -> dict:
     return {
+        "attachment_id": f"a-{name}",
         "name": name,
         "mime": mime,
         "document_uid": f"u-{name}",
@@ -319,7 +321,14 @@ def _fake_kf(
         )
     return SimpleNamespace(
         runtime_context=SimpleNamespace(
-            team_id="t-1", session_id="s-1", attachments_markdown=attachments_markdown
+            team_id="t-1",
+            session_id="s-1",
+            attachments_markdown=attachments_markdown,
+            attachments=[
+                TurnAttachment(attachment_id=f"a-{name}", name=name, mime="image/png")
+                for name in fake.previews
+            ],
+            selected_document_uids=[],
         )
     )
 
@@ -358,7 +367,7 @@ async def test_an_unusable_preview_is_skipped_with_an_actionable_log(
     monkeypatch.setattr(session_image_previews, "_MAX_PREVIEW_BYTES", len(_BIG) - 1)
 
     with caplog.at_level(logging.DEBUG, logger=session_image_previews.__name__):
-        images = await fetch_recent_session_images(cast(Any, agent), limit=5)
+        images = await fetch_session_images(cast(Any, agent), limit=5)
 
     # The others still go, newest first, with their served type.
     assert [(i.name, i.document_uid, i.mime) for i in images] == [
@@ -401,7 +410,7 @@ async def test_only_a_context_that_may_list_images_asks_the_session(
     if not asks:
         monkeypatch.setattr(session_image_previews, "KfBaseClient", unexpected_client)
 
-    images = await fetch_recent_session_images(cast(Any, agent), limit=5)
+    images = await fetch_session_images(cast(Any, agent), limit=5)
 
     assert [image.name for image in images] == (["new.png"] if asks else [])
 
@@ -415,9 +424,52 @@ async def test_newer_draft_does_not_displace_an_image_in_the_turn(
         attachments_markdown="- old.png [u-old.png]: conversation image",
     )
 
-    images = await fetch_recent_session_images(cast(Any, agent), limit=1)
+    images = await fetch_session_images(cast(Any, agent), limit=1)
 
     assert [image.name for image in images] == ["old.png"]
+
+
+@pytest.mark.asyncio
+async def test_history_alone_does_not_request_inventory(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    agent = _fake_kf(monkeypatch)
+    agent.runtime_context.attachments = []
+
+    def no_client(*_args: Any, **_kwargs: Any) -> Any:
+        raise AssertionError("no request expected")
+
+    monkeypatch.setattr(session_image_previews, "KfBaseClient", no_client)
+
+    assert await fetch_session_images(agent, limit=5) == []
+
+
+@pytest.mark.asyncio
+async def test_only_new_and_selected_images_reach_automatic_preview(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    previews = {
+        **_PREVIEWS,
+        "older.png": ("image/png", _png(800, 600)),
+        "draft.png": ("image/png", _png(800, 600)),
+    }
+    agent = _fake_kf(
+        monkeypatch,
+        previews,
+        attachments_markdown="\n".join(
+            f"- {name} [u-{name}]: conversation image"
+            for name in previews
+            if name != "draft.png"
+        ),
+    )
+    agent.runtime_context.attachments = [
+        TurnAttachment(attachment_id="a-new.png", name="new.png")
+    ]
+    agent.runtime_context.selected_document_uids = ["u-old.png", "u-draft.png"]
+
+    images = await fetch_session_images(agent, limit=5)
+
+    assert [image.name for image in images] == ["new.png", "old.png"]
 
 
 @pytest.mark.asyncio
@@ -433,7 +485,7 @@ async def test_no_team_or_conversation_asks_nothing(
 
     monkeypatch.setattr(session_image_previews, "KfBaseClient", no_client)
 
-    assert await fetch_recent_session_images(cast(Any, agent), limit=5) == []
+    assert await fetch_session_images(cast(Any, agent), limit=5) == []
 
 
 @pytest.mark.asyncio
@@ -457,7 +509,7 @@ async def test_a_slow_or_missing_inventory_falls_back_to_the_descriptions(
     monkeypatch.setattr(session_image_previews, "_FETCH_BUDGET_S", 0.05)
 
     with caplog.at_level(logging.DEBUG, logger=session_image_previews.__name__):
-        assert await fetch_recent_session_images(cast(Any, agent), limit=5) == []
+        assert await fetch_session_images(cast(Any, agent), limit=5) == []
     assert [(r.levelno, log in r.getMessage()) for r in caplog.records] == [
         (level, True)
     ]
@@ -478,7 +530,7 @@ async def test_a_run_stop_on_any_read_stops_the_run(
         monkeypatch.setattr(session_image_previews, "_FETCH_BUDGET_S", 0.05)
 
     with pytest.raises(error):
-        await fetch_recent_session_images(cast(Any, agent), limit=5)
+        await fetch_session_images(cast(Any, agent), limit=5)
 
 
 @pytest.mark.asyncio
@@ -486,12 +538,12 @@ async def test_an_explicit_read_filters_the_authorized_session_inventory(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     agent = _fake_kf(monkeypatch)
-    images = await fetch_recent_session_images(
+    images = await fetch_session_images(
         cast(Any, agent), limit=1, document_uid="u-old.png"
     )
     assert [image.document_uid for image in images] == ["u-old.png"]
     assert (
-        await fetch_recent_session_images(
+        await fetch_session_images(
             cast(Any, agent), limit=1, document_uid="missing-from-conversation"
         )
         == []
@@ -499,7 +551,7 @@ async def test_an_explicit_read_filters_the_authorized_session_inventory(
 
 
 class _StoppingSource:
-    async def recent_session_images(self, limit: int) -> list[SessionImage]:
+    async def turn_session_images(self, limit: int) -> list[SessionImage]:
         raise AuthorityLostError()
 
 
@@ -577,7 +629,7 @@ def test_descriptions_of_pixel_images_are_omitted_others_kept() -> None:
 
 
 @pytest.mark.asyncio
-async def test_images_join_the_first_user_message_of_every_call_fetched_once() -> None:
+async def test_images_join_the_current_user_message_of_each_call() -> None:
     model = ScriptedModel(
         script=[
             AIMessage(
@@ -610,14 +662,12 @@ async def test_images_join_the_first_user_message_of_every_call_fetched_once() -
         system = next(m.content for m in call if isinstance(m, SystemMessage))
         assert "A red roof." not in system and "A blue door." in system
 
-    # Next turn: a new request-scoped middleware fetches again; the images stay on
-    # the first user message, the new question carries none.
     next_source = FakeSource([PNG_A, PNG_B])
     next_agent = _agent(model, next_source, saver)
     await next_agent.ainvoke({"messages": [HumanMessage(content="And now?")]}, cfg)
     humans = [m for m in model.calls[-1] if isinstance(m, HumanMessage)]
-    assert _image_urls(humans[0]) == [_url(PNG_A), _url(PNG_B)]
-    assert _image_urls(humans[-1]) == []
+    assert _image_urls(humans[0]) == []
+    assert _image_urls(humans[-1]) == [_url(PNG_A), _url(PNG_B)]
     assert next_source.calls == [5]
     state = await next_agent.aget_state(cfg)
     assert all(_image_urls(m) == [] for m in state.values["messages"])
@@ -704,7 +754,8 @@ async def test_a_long_history_is_trimmed_to_leave_room_for_the_images() -> None:
     sent = [m for m in model.calls[0] if not isinstance(m, SystemMessage)]
     assert len(sent) < len(history)
     humans = [m for m in sent if isinstance(m, HumanMessage)]
-    assert len(_image_urls(humans[0])) == 5
+    assert len(_image_urls(humans[-1])) == 5
+    assert all(not _image_urls(message) for message in humans[:-1])
     reserved = 5 * image_chars(_png(1568, 1568))
     text = sum(len(content_to_text(m.content)) for m in sent)
     assert text + reserved <= _V2_MAX_HISTORY_CHARS
