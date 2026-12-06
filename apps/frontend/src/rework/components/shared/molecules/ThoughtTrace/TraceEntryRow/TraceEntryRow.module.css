@@ -80,6 +80,23 @@
   background: var(--state-on-surface-focused);
 }
 
+/* A step that opens nothing. */
+.row.inert {
+  cursor: default;
+}
+
+.row.inert:hover {
+  background: none;
+}
+
+/* Marks a delegate row whose action opens the other agent's exchange. */
+.exchangeIcon {
+  display: flex;
+  flex-shrink: 0;
+  color: var(--primary);
+  font-size: 1rem;
+}
+
 /* Status dot + step number cluster — its own gap, wider than the gap before
    the label, so the two read as one marker distinct from the row's content. */
 .marker {

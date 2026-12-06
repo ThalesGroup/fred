@@ -800,6 +800,8 @@ export const enhancedControlPlaneApi = controlPlaneApi.enhanceEndpoints({
         if (getCacheEntry().isUninitialized) request?.abort();
       };
     },
+    // Agents callable from a space (#3799): its own and its ancestors', read fresh by each picker.
+    listCallableAgents: { keepUnusedDataFor: 0 },
     getAgentInstance: {
       providesTags: (_result, _error, { spaceId, agentInstanceId }) => [
         { type: "AgentInstances", id: `${spaceId}:${agentInstanceId}` },
@@ -1128,6 +1130,7 @@ export const {
   usePrepareExecutionMutation,
   useTranscribeAgentAudioMutation,
   useListAgentInstancesQuery,
+  useListCallableAgentsQuery,
   useGetAgentInstanceQuery,
   useCreateAgentInstanceMutation,
   useUpdateAgentInstanceMutation,

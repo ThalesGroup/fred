@@ -132,7 +132,8 @@ impl Access {
     }
 
     /// A proposal cannot name another user's conversation, nor change the bound
-    /// conversation of a delegated turn. The share lock keeps the conversation, its
+    /// conversation of a delegated turn. The conversation's agent belongs to this space;
+    /// the conversation itself may be a project's child of a call to it (#3799). The share lock keeps the conversation, its
     /// agent snapshot and its outputs fixed until commit.
     pub async fn own_session(&mut self, session: Uuid) -> Result<Uuid> {
         if self.session.is_some_and(|bound| bound != session) {
@@ -140,7 +141,7 @@ impl Access {
         }
         let (agent, name): (Uuid, String) = sqlx::query_as(
             "select agent_instance_id,agent_display_name from session_metadata where session_id=$1
-             and space_id=$2 and user_id=$3 and deletion_id is null for share",
+             and agent_space_id=$2 and user_id=$3 and deletion_id is null for share",
         )
         .bind(session)
         .bind(self.space.id)

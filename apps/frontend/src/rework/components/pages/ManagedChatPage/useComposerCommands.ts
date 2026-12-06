@@ -29,6 +29,7 @@ import {
   findCommandWords,
   findSkillInvocations,
   skillReferenceAt,
+  isChoiceTokenAt,
   isCommandTokenAt,
   MAX_TURN_PROMPTS,
   usablePromptList,
@@ -168,6 +169,9 @@ function answerOf<T>(source: { missing: boolean; refetch: () => PromiseLike<{ da
   );
 }
 
+/** An agent mention of the line: its `@Name` at `from`..`to`. */
+export type PickedMention = { from: number; to: number; name: string; agentId: string };
+
 export interface ComposerCommandsMenu {
   id: string;
   entries: CommandMenuEntry[];
@@ -209,7 +213,10 @@ export function useComposerCommands(params: {
   trigger: CommandTriggerBinding;
   menu: ComposerCommandsMenu | null;
   submit: () => void;
-  dismiss: (line: string, message?: ThreadMessage) => void;
+  dismiss: (line: string, message?: ThreadMessage, mentions?: readonly PickedMention[]) => void;
+  /** Writes an agent picked in the `@` menu: `value` is the new line, `edit`
+   *  the span it replaced. The pick is then a choice like a picked command. */
+  pickMention: (value: string, edit: DraftEdit, mention: PickedMention) => void;
   selectedSkills: { name: string; from: number; to: number; skillId: string; spaceId: string; spaceName: string }[];
   /** Every prompt command shown as a token, in the order of the line. */
   selectedPrompts: (Omit<Extract<CommandMenuEntry, { kind: "prompt" }>, "source"> & {
@@ -435,7 +442,7 @@ export function useComposerCommands(params: {
     // dropped for good: the text left behind is ordinary typed text.
     const mappedChoices = previous.flatMap((choice) => {
       const mapped = mapRange(choice, edits);
-      return mapped && isCommandTokenAt(value, mapped.from, mapped.name) ? [mapped] : [];
+      return mapped && isChoiceTokenAt(value, mapped) ? [mapped] : [];
     });
     for (const token of findSkillInvocations(
       value,
@@ -550,7 +557,7 @@ export function useComposerCommands(params: {
   }, []);
 
   // Recall preserves selected identities and leaves the menu closed until editing.
-  const dismiss = useCallback((line: string, message?: ThreadMessage) => {
+  const dismiss = useCallback((line: string, message?: ThreadMessage, mentions?: readonly PickedMention[]) => {
     const command = message?.command;
     const listed = message ? usablePromptList(command, message.text) : null;
     // One restored prompt per listed entry; an older turn has its single one.
@@ -593,6 +600,8 @@ export function useComposerCommands(params: {
         scope: scopeRef.current.version,
       });
     }
+    for (const mention of mentions ?? [])
+      restored.push({ ...mention, kind: "mention", scope: scopeRef.current.version });
     choicesRef.current = restored;
     setChoices(restored);
     setQuery(null);
@@ -608,7 +617,7 @@ export function useComposerCommands(params: {
   const complete = useCallback(
     (entry: CommandMenuEntry) => {
       const activeRange = commandRangeRef.current;
-      if (!activeRange) return;
+      if (!activeRange || entry.kind === "agent") return;
       const input = paramsRef.current.input;
       const range = completionRange(input, activeRange);
       const name = entry.command;
@@ -633,6 +642,14 @@ export function useComposerCommands(params: {
         id: (previous?.id ?? 0) + 1,
         caret: range.start + token.length + (separator.length || (/^\s/.test(trailing) ? 1 : 0)),
       }));
+    },
+    [mapChoices, updateDraft],
+  );
+
+  const pickMention = useCallback(
+    (value: string, edit: DraftEdit, mention: PickedMention) => {
+      const preserved = mapChoices(value, [edit]).filter((choice) => choice.from !== mention.from);
+      updateDraft(value, [...preserved, { ...mention, kind: "mention", scope: scopeRef.current.version }]);
     },
     [mapChoices, updateDraft],
   );
@@ -1006,6 +1023,7 @@ export function useComposerCommands(params: {
     menu: enabled ? menu : null,
     submit,
     dismiss,
+    pickMention,
     selectedSkills,
     selectedPrompts,
     selectedSkillArgumentHint: selectedSkills.length === 1 ? selectedSummary?.argument_hint?.trim() || null : null,

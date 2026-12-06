@@ -903,6 +903,48 @@
         "pdfError": "Le PDF des slides n'a pas pu être téléchargé."
       }
     },
+    "agent_delegation": {
+      "name": "Solliciter d'autres agents",
+      "description": "Permet à l'agent de demander de l'aide à d'autres agents : ceux de son espace et, pour un agent de projet, ceux de son équipe. Chacun répond avec ses propres instructions, documents et connecteurs.",
+      "fields": {
+        "callable_agents": {
+          "title": "Agents qu'il peut solliciter"
+        }
+      },
+      "connectors": "Connecteurs : {{names}}",
+      "noCandidates": "Aucun autre agent actif ne peut encore être sollicité.",
+      "loading": "Chargement des agents…",
+      "loadFailed": "Les agents n'ont pas pu être chargés.",
+      "mode": {
+        "label": "Comment {{name}} est sollicité",
+        "autonomous": "Autonome",
+        "on_request": "Sur demande",
+        "hint": {
+          "autonomous": "Votre agent le sollicite de lui-même quand la demande le justifie.",
+          "on_request": "Sollicitable seulement quand l'utilisateur le mentionne avec @ dans le chat."
+        }
+      },
+      "unavailableAgent": "Agent plus disponible",
+      "unavailableHint": "Ces agents ne peuvent plus être sollicités. Décochez-les pour les retirer.",
+      "limitReached": "{{max}} agents maximum : décochez-en un pour en choisir un autre.",
+      "summary": {
+        "none": "Aucun agent choisi",
+        "count_one": "{{count}} agent sollicitable",
+        "count_other": "{{count}} agents sollicitables",
+        "unavailable_one": "{{count}} agent plus disponible",
+        "unavailable_other": "{{count}} agents plus disponibles"
+      },
+      "choose": "Choisir les agents",
+      "edit": "Modifier",
+      "apply": "Valider",
+      "groups": {
+        "organization": "Organisation · {{name}}",
+        "team": "Équipe · {{name}}",
+        "project": "Projet · {{name}}",
+        "personal": "Espace personnel",
+        "unavailable": "Plus disponibles"
+      }
+    },
     "agent_notes": {
       "name": "Notes de l’agent",
       "description": "Un document court propre à cet agent, appliqué à ses conversations lorsque cette capacité est active. Chaque modification proposée dans la conversation demande votre confirmation ; les propositions des membres attendent ensuite un éditeur."
@@ -924,6 +966,17 @@
       "previewLoading": "Chargement du prompt…",
       "previewEmpty": "Ce prompt est vide.",
       "previewError": "Ce prompt ne peut pas être affiché. Il a peut-être été supprimé, ou vous n'y avez plus accès."
+    },
+    "mentions": {
+      "ariaLabel": "Agents que vous pouvez mentionner",
+      "section": "Agents",
+      "badge": "Mentionne {{name}}",
+      "groups": {
+        "organization": "Agents de l'organisation · {{name}}",
+        "team": "Agents de l'équipe · {{name}}",
+        "project": "Agents du projet · {{name}}",
+        "personal": "Agents de l'espace personnel"
+      }
     },
     "commandMenu": {
       "ariaLabel": "Commandes disponibles",
@@ -3882,7 +3935,20 @@
         "referenceCopied": "Référence copiée",
         "declined": "Vous avez refusé cette action. Elle n’a pas été exécutée."
       },
-      "turnErrorLabel": "Erreur d'exécution"
+      "turnErrorLabel": "Erreur d'exécution",
+      "delegation": {
+        "asking": "Sollicite un autre agent",
+        "asked": "A sollicité {{name}}",
+        "askedUnnamed": "A sollicité un agent",
+        "notAsked": "N'a pas pu solliciter un agent",
+        "open": "Voir l'échange",
+        "status": {
+          "needs_input": "A besoin de plus d'informations",
+          "failed": "N'a pas pu répondre",
+          "timed_out": "N'a pas répondu à temps",
+          "busy": "Indisponible pour le moment"
+        }
+      }
     },
     "collapse": "Réduire",
     "create": "Créer",
@@ -5149,7 +5215,8 @@
           },
           "sections": {
             "dataKnowledge": "Données et connaissances",
-            "documentProduction": "Production de documents"
+            "documentProduction": "Production de documents",
+            "orchestration": "Orchestration"
           },
           "builtIn": {
             "section": "Inclus avec cet agent",
@@ -7035,6 +7102,15 @@
       "failed": "Impossible de créer le projet. Réessayez.",
       "avatarFailed": "Le projet est créé, mais son avatar n'a pas pu être enregistré. Vous pourrez l'ajouter dans ses paramètres.",
       "nameRequired": "Saisissez un nom de 180 caractères au plus."
+    },
+    "delegatedConversation": {
+      "close": "Fermer l'échange",
+      "unnamed": "Autre agent",
+      "loading": "Chargement de l'échange…",
+      "empty": "Cet échange est vide.",
+      "unavailable": "Cet échange ne peut pas être affiché.",
+      "title": "Appel de {{callee}} par {{caller}}",
+      "titleElided": "Appel d'{{callee}} par {{caller}}"
     },
     "contentPolicy": {
       "prompt_blocked": {

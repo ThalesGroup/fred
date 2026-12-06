@@ -43,6 +43,7 @@ from typing import Annotated, Any, Dict, Literal, Optional, Self, cast
 from urllib.parse import urlsplit
 
 from fred_core.history.history_schema import FailureReason as FailureReason
+from fred_core.history.history_schema import Mention as Mention
 from fred_core.history.history_schema import ToolFailure as ToolFailure
 from fred_core.history.history_schema import ToolFailureCode as ToolFailureCode
 from fred_core.model.models import ModelProvider
@@ -409,6 +410,8 @@ class ModelBinding(FrozenModel):
 
 # Bounds the stored descriptor and the prompt reads a client makes on send.
 MAX_TURN_PROMPTS = 16
+# Bounds what one message can mention with `@`.
+MAX_MENTIONS = 20
 
 
 class TurnCommandPrompt(BaseModel):
@@ -635,6 +638,10 @@ class RuntimeContext(BaseModel):
     # this. It travels to the stored turn's metadata so the transcript can
     # render the command instead of the prompt it ran.
     command: Optional[TurnCommand] = None
+    # What the user picked with `@` in this message (#3799), by kind. Each
+    # capability acts on its own kind (delegation: agents in its allowlist);
+    # they are also stored with the message so the transcript shows them again.
+    mentions: Optional[list[Mention]] = Field(default=None, max_length=MAX_MENTIONS)
 
 
 class ChatProfileOrigin(str, Enum):
@@ -993,6 +1000,14 @@ class BoundRuntimeContext(FrozenModel):
 
     unavailable_skill_ids: tuple[str, ...] = ()
     is_resuming: bool = False
+    conversation_space_id: str | None = Field(
+        default=None,
+        description=(
+            "Space holding the conversation when it differs from the admitted "
+            "space: a delegated call to an agent of an ancestor space (#3799). "
+            "Bound from the Control Plane admission, never from the client."
+        ),
+    )
     runtime_context: RuntimeContext = Field(
         ...,
         description=(

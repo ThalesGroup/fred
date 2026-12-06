@@ -116,6 +116,8 @@ let capturedOnBackgroundTurnSettled: ((sessionId: string, messages: unknown[]) =
 // Mutable so the #2239 departure-snapshot test below can put a displayed
 // thread on screen; reset to [] in beforeEach.
 let chatSseMessages: unknown[] = [];
+let agentInstanceItems: unknown[] | undefined;
+let callableProfiles: unknown[] | undefined;
 let chatSseMaxChatInputChars: number | undefined;
 let chatSseChatControls: unknown[] = [];
 let hostModels: PreparationModels | undefined;
@@ -289,7 +291,11 @@ function deferred<T>() {
 vi.mock("../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
   enhancedControlPlaneApi: { util: { invalidateTags: (tags: unknown) => ({ type: "invalidate", payload: tags }) } },
   useGetContextPromptsEarlyControlPlaneV1TeamsTeamIdPromptsContextGetQuery: () => ({ data: [] }),
-  useListAgentInstancesQuery: () => ({ data: [] }),
+  useListAgentInstancesQuery: () => ({
+    data: [],
+    currentData: agentInstanceItems && { items: agentInstanceItems, next_cursor: null },
+  }),
+  useListCallableAgentsQuery: () => ({ currentData: callableProfiles }),
   useGetSessionQuery: () => ({
     data: sessionData,
     currentData:
@@ -787,6 +793,61 @@ describe("useManagedChat — session write reliability", () => {
 
     expect(latest.inputTooLong).toBe(false);
     expect(sendMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("lists the callable agents of the agent, its own space first", async () => {
+    agentInstanceItems = [
+      {
+        agent_instance_id: "agent-1",
+        display_name: "Caller",
+        status: "enabled",
+        selected_capability_ids: ["agent_delegation"],
+        capability_config: {
+          agent_delegation: {
+            schema_version: "0.1.0",
+            config: {
+              callable_agents: [
+                { agent_instance_id: "legal", invocation_mode: "on_request" },
+                { agent_instance_id: "finance", invocation_mode: "autonomous" },
+              ],
+            },
+          },
+        },
+      },
+    ];
+    // Callable from this project: its own "finance" and its team's "legal".
+    callableProfiles = [
+      { agent_instance_id: "finance", display_name: "Finance", space_id: "space-1", space_kind: "project" },
+      { agent_instance_id: "legal", display_name: "Legal", space_id: "team-1", space_kind: "team" },
+    ];
+    try {
+      mount();
+      expect(latest.callableAgents.map((agent) => agent.id)).toEqual(["finance", "legal"]);
+      // A typed `@Name` nobody picked in the menu mentions nobody.
+      act(() => {
+        latest.setInput("@Legal what about clause 4?");
+      });
+      rerender();
+      await act(async () => {
+        await latest.handleSend();
+      });
+      expect(sendMock.mock.calls[0][2]).not.toHaveProperty("mentions");
+    } finally {
+      agentInstanceItems = undefined;
+      callableProfiles = undefined;
+    }
+  });
+
+  it("sends the agents picked in the composer as the message's mentions", async () => {
+    mount();
+    act(() => {
+      latest.setInput("@Legal what about clause 4?");
+    });
+    rerender();
+    await act(async () => {
+      await latest.handleSend([{ kind: "agent", id: "legal-team" }]);
+    });
+    expect(sendMock.mock.calls[0][2]).toMatchObject({ mentions: [{ kind: "agent", id: "legal-team" }] });
   });
 
   it.each([true, false])("does not send unadvertised ask_user control on the Weaver path (%s)", async (askUser) => {
@@ -1534,6 +1595,18 @@ describe("useManagedChat — session write reliability", () => {
     expect(latest.input).toBe("try again");
   });
 
+  it("keeps a line that mentions an agent in the composer while the agent is working", async () => {
+    chatSseWaitResponse = true;
+    mount();
+    bindSession("session-1");
+    act(() => latest.setInput("@Legal check clause 4"));
+    await act(async () => latest.handleSend([{ kind: "agent", id: "legal" }]));
+    expect(steerActiveTurnMock).not.toHaveBeenCalled();
+    expect(sendMock).not.toHaveBeenCalled();
+    expect(latest.input).toBe("@Legal check clause 4");
+    expect(showWarnMock).toHaveBeenCalledWith({ summary: "chatbot.steering.textOnly" });
+  });
+
   it("starts a persisted pending message as the next turn and retries the same identity", async () => {
     chatSseMessages = [
       {
@@ -1732,14 +1805,18 @@ describe("useManagedChat — session write reliability", () => {
     expect(latest.pendingHitl).toEqual(interruptedEvent);
   });
 
-  it("restart on an interrupted run re-sends the same turn, command included, with restart", async () => {
+  it("restart on an interrupted run re-sends the same turn, command and mentions included, with restart", async () => {
     mount();
     bindSession("session-1");
     const command = { command: "plan", prompt_name: "Plan", appended_text: "" };
     act(() => latest.setInput("/plan"));
     rerender();
     await act(async () => {
-      await latest.runCommand({ text: "assembled prompt", command } as never);
+      await latest.runCommand({
+        text: "assembled prompt",
+        command,
+        mentions: [{ kind: "agent", id: "legal" }],
+      } as never);
     });
     act(() => capturedOnAwaitingHuman?.(interruptedEvent));
     rerender();
@@ -1752,7 +1829,7 @@ describe("useManagedChat — session write reliability", () => {
     expect(sendHitlResumeMock).not.toHaveBeenCalled();
     const restart = sendMock.mock.calls[1];
     expect(restart[0]).toBe("assembled prompt");
-    expect(restart[2]).toMatchObject({ command });
+    expect(restart[2]).toMatchObject({ command, mentions: [{ kind: "agent", id: "legal" }] });
     expect(restart[4]).toEqual({ action: "restart" });
   });
 

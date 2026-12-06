@@ -56,9 +56,10 @@ def _request() -> Request:
     return Request({"type": "http", "method": "GET", "path": "/", "headers": []})
 
 
-def test_capability_model_is_optional_and_appended_last() -> None:
+def test_capability_model_is_optional_and_keeps_its_position() -> None:
+    # Later ports are appended after it, so positional callers stay valid.
     fields = [field.name for field in dataclasses.fields(RuntimeServices)]
-    assert fields[-1] == "capability_model"
+    assert fields.index("capability_model") == fields.index("skills") + 1
     assert RuntimeServices().capability_model is None
 
 

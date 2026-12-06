@@ -318,6 +318,31 @@ recherche simple, davantage sur une analyse en plusieurs étapes.
 **Un exemple** — comparer deux offres sur une dizaine de critères et justifier
 un classement.
 
+### Solliciter d'autres agents
+
+**Ce qu'elle fait** — l'agent peut confier une tâche à d'autres agents de
+l'espace, qui répondent avec leurs propres instructions, documents et
+connecteurs. Un agent de projet peut aussi solliciter les agents de son équipe ;
+un agent d'équipe ne sollicite jamais ceux d'un projet. Dans le formulaire de
+l'agent, ouvrez la liste des agents qu'il peut solliciter, choisissez-les et,
+pour chacun, indiquez comment : **Autonome** (l'agent décide quand le
+solliciter) ou **Sur demande** (il ne peut le solliciter que si l'utilisateur
+le mentionne avec `@` dans un message, voir
+[Les conversations](/help/fr/features/chat#mentionner-un-agent)).
+
+Un agent choisi qui n'est plus disponible (désactivé, supprimé ou plus
+accessible) n'est plus sollicité : la liste le signale comme plus disponible,
+décochez-le pour le retirer. Ce que consomme l'autre agent est compté sur
+l'espace de la conversation : un projet qui sollicite un agent de son équipe
+paie cette consommation.
+
+**Ses limites** — l'autre agent ne reçoit que la demande que l'agent rédige
+pour lui, jamais la conversation. Il ne peut ni vous poser de questions ni
+lancer d'actions qui demandent votre accord.
+
+**Un exemple** — un assistant commercial qui demande à l'agent juridique de
+vérifier une clause avant de rédiger sa réponse.
+
 ## En dehors des packs
 
 La vue **Simple** présente des packs : des ensembles cohérents, activés d'un

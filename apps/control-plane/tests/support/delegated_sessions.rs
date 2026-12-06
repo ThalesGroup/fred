@@ -1,0 +1,679 @@
+// Copyright Thales 2026
+// SPDX-License-Identifier: Apache-2.0
+
+//! Agent delegation (#3799): a runtime opens the callee conversation of a call only
+//! under the caller conversation's person, space and agent.
+
+use super::*;
+use axum::{
+    Router,
+    body::{Body, to_bytes},
+    http::Request,
+};
+use control_plane::{
+    api::{AppState, routes},
+    auth::Authenticator,
+    config::Configuration,
+};
+use serde_json::{Value, json};
+use tower::ServiceExt;
+
+struct Fixture {
+    pool: PgPool,
+    app: Router,
+    // Kept alive: tokens are verified against its keys.
+    _identity: support::IdentityServer,
+    workload: String,
+    space: Uuid,
+    caller: Uuid,
+    callee: Uuid,
+    parent: Uuid,
+}
+
+impl Fixture {
+    async fn new() -> Self {
+        let e = env().await;
+        let (_, team) = org_and_team(&e).await;
+        let runtime = fred_rust_agent::DEFINITION.provider;
+        let template = control_plane::agents::template_id(
+            team.organization,
+            runtime,
+            fred_rust_agent::AGENT_ID,
+        );
+        sqlx::query("insert into agent_template_policy(organization_id,template_id) values($1,$2) on conflict do nothing")
+            .bind(team.organization).bind(template).execute(&e.pool).await.unwrap();
+        let (caller, callee) = (Uuid::new_v4(), Uuid::new_v4());
+        for (agent, name) in [(caller, "writer"), (callee, "legal")] {
+            sqlx::query("insert into agent_instance(agent_instance_id,space_id,template_id,source_runtime_id,source_agent_id,display_name,tuning,created_by,logical_name) values($1,$2,$3,$4,$5,$6,'{}','alice',$6)")
+                .bind(agent).bind(team.id).bind(template).bind(runtime)
+                .bind(fred_rust_agent::AGENT_ID).bind(name).execute(&e.pool).await.unwrap();
+        }
+        let parent = Uuid::new_v4();
+        sqlx::query("insert into session_metadata(session_id,user_id,space_id,agent_instance_id,template_id,runtime_id,agent_display_name,agent_configuration_revision) values($1,'alice',$2,$3,$4,$5,'writer',1)")
+            .bind(parent).bind(team.id).bind(caller).bind(template).bind(runtime)
+            .execute(&e.pool).await.unwrap();
+        let identity = support::IdentityServer::start().await;
+        let mut config: Configuration =
+            serde_yaml_ng::from_str(include_str!("../../config/configuration.yaml")).unwrap();
+        config.security.user.realm_url = identity.realm.clone();
+        config.security.m2m = None;
+        config.security.delegation.accept_delegated_calls = true;
+        config.security.delegation.service_accounts_only = true;
+        let auth = Authenticator::start(config.security().unwrap())
+            .await
+            .unwrap();
+        let app = routes(AppState {
+            history: None,
+            pool: e.pool.clone(),
+            auth: std::sync::Arc::new(auth),
+            onboarding: Default::default(),
+            agent_catalog: Default::default(),
+            lifecycle: Default::default(),
+            directory: None,
+            content: None,
+            processing: None,
+        });
+        let now = chrono::Utc::now().timestamp();
+        let workload = identity.sign(json!({
+            "sub":"service-account-runtime", "preferred_username":"service-account-runtime",
+            "azp":"runtime", "client_id":"runtime", "iss":identity.realm,
+            "aud":"fred-delegation", "iat":now, "exp":now+300,
+            "resource_access":{"fred-delegation":{"roles":["delegation_caller"]}}
+        }));
+        Self {
+            pool: e.pool,
+            app,
+            _identity: identity,
+            workload,
+            space: team.id,
+            caller,
+            callee,
+            parent,
+        }
+    }
+
+    async fn post(&self, path: &str, person: &str, agent: Uuid, body: &Value) -> (u16, Value) {
+        let uri = format!("{path}?person={person}&run=run-1&agent={agent}");
+        let response = self
+            .app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(uri)
+                    .header("authorization", format!("Bearer {}", self.workload))
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let status = response.status().as_u16();
+        let bytes = to_bytes(response.into_body(), 65536).await.unwrap();
+        (
+            status,
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        )
+    }
+
+    async fn open_child(
+        &self,
+        parent: Uuid,
+        person: &str,
+        agent: Uuid,
+        body: &Value,
+    ) -> (u16, Value) {
+        let path = format!("/spaces/{}/sessions/{parent}/children", self.space);
+        self.post(&path, person, agent, body).await
+    }
+
+    fn child(&self, session: Uuid) -> Value {
+        json!({"session_id": session, "parent_exchange_id": "exchange-1",
+            "agent_instance_id": self.callee, "title": "Asked legal"})
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs disposable Postgres: make test-integration"]
+async fn a_runtime_opens_a_child_conversation_only_for_the_parent_owner() {
+    let f = Fixture::new().await;
+    let child = Uuid::new_v4();
+
+    // Another person, or another caller agent, cannot hang a child on alice's conversation.
+    let (status, _) = f
+        .open_child(f.parent, "bob", f.caller, &f.child(child))
+        .await;
+    assert!(matches!(status, 403 | 404), "{status}");
+    let (status, body) = f
+        .open_child(f.parent, "alice", f.callee, &f.child(child))
+        .await;
+    assert_eq!(
+        (status, body["code"].as_str()),
+        (403, Some("delegation_target_mismatch"))
+    );
+    let (status, _) = f
+        .open_child(Uuid::new_v4(), "alice", f.caller, &f.child(child))
+        .await;
+    assert_eq!(status, 404);
+
+    let (status, body) = f
+        .open_child(f.parent, "alice", f.caller, &f.child(child))
+        .await;
+    assert_eq!(status, 201, "{body}");
+    assert_eq!(body["parent_session_id"], json!(f.parent));
+    assert_eq!(body["agent_instance_id"], json!(f.callee));
+    assert_eq!(body["title"], "Asked legal");
+    let pending: bool =
+        sqlx::query_scalar("select title_pending from session_metadata where session_id=$1")
+            .bind(child)
+            .fetch_one(&f.pool)
+            .await
+            .unwrap();
+    assert!(!pending, "a child never claims a generated title");
+
+    // A retry of the same call returns the same conversation; a different call cannot reuse it.
+    let (status, _) = f
+        .open_child(f.parent, "alice", f.caller, &f.child(child))
+        .await;
+    assert_eq!(status, 200);
+    let mut other = f.child(child);
+    other["parent_exchange_id"] = json!("exchange-2");
+    let (status, _) = f.open_child(f.parent, "alice", f.caller, &other).await;
+    assert_eq!(status, 409);
+
+    // Depth 1: a child conversation cannot delegate again.
+    let (status, body) = f
+        .open_child(child, "alice", f.callee, &f.child(Uuid::new_v4()))
+        .await;
+    assert_eq!(
+        (status, body["code"].as_str()),
+        (409, Some("delegation_depth_exceeded"))
+    );
+
+    // Children stay out of the sidebar listing.
+    let listed: i64 = sqlx::query_scalar(
+        "select count(*) from session_metadata where space_id=$1 and parent_session_id is null",
+    )
+    .bind(f.space)
+    .fetch_one(&f.pool)
+    .await
+    .unwrap();
+    assert_eq!(listed, 1);
+
+    // A retired parent gains no child.
+    let mut lifecycle = control_plane::lifecycle::Lifecycle::default();
+    lifecycle.config.enabled = true;
+    lifecycle
+        .accept_session(&f.pool, "alice", f.space, f.parent, false)
+        .await
+        .unwrap();
+    let (status, _) = f
+        .open_child(f.parent, "alice", f.caller, &f.child(Uuid::new_v4()))
+        .await;
+    assert_eq!(status, 404);
+}
+
+// One user message opens at most three delegated calls (runtime MAX_CALLS_PER_TURN);
+// retries never count again, race into a conflict or recreate a retired child.
+#[tokio::test]
+#[ignore = "needs disposable Postgres: make test-integration"]
+async fn a_parent_exchange_opens_at_most_three_children_and_retries_stay_idempotent() {
+    let f = Fixture::new().await;
+    let call = |session: Uuid, exchange: &str| {
+        let mut body = f.child(session);
+        body["parent_exchange_id"] = json!(exchange);
+        body
+    };
+    // Identical concurrent retries both get the same conversation.
+    let first = Uuid::new_v4();
+    let retried = call(first, "limit");
+    let (a, b) = tokio::join!(
+        f.open_child(f.parent, "alice", f.caller, &retried),
+        f.open_child(f.parent, "alice", f.caller, &retried),
+    );
+    let mut statuses = [a.0, b.0];
+    statuses.sort();
+    assert_eq!(statuses, [200, 201], "{a:?} {b:?}");
+    let mut children = vec![first];
+    for _ in 0..2 {
+        let child = Uuid::new_v4();
+        let (status, body) = f
+            .open_child(f.parent, "alice", f.caller, &call(child, "limit"))
+            .await;
+        assert_eq!(status, 201, "{body}");
+        children.push(child);
+    }
+    let (status, body) = f
+        .open_child(f.parent, "alice", f.caller, &call(Uuid::new_v4(), "limit"))
+        .await;
+    assert_eq!(
+        (status, body["code"].as_str()),
+        (409, Some("call_limit_reached"))
+    );
+    for child in &children {
+        let (status, _) = f
+            .open_child(f.parent, "alice", f.caller, &call(*child, "limit"))
+            .await;
+        assert_eq!(status, 200);
+    }
+    // The limit is per exchange.
+    let (status, _) = f
+        .open_child(f.parent, "alice", f.caller, &call(Uuid::new_v4(), "next"))
+        .await;
+    assert_eq!(status, 201);
+
+    // A retired, then purged, child is not recreated by a runtime retry.
+    let mut lifecycle = control_plane::lifecycle::Lifecycle::default();
+    lifecycle.config.enabled = true;
+    let receipt = lifecycle
+        .accept_session(&f.pool, "alice", f.space, first, false)
+        .await
+        .unwrap();
+    let (status, _) = f
+        .open_child(f.parent, "alice", f.caller, &call(first, "limit"))
+        .await;
+    assert_eq!(status, 404);
+    sqlx::query("update deletion set due_at=requested_at where id=$1")
+        .bind(receipt.id)
+        .execute(&f.pool)
+        .await
+        .unwrap();
+    control_plane::lifecycle::cleanup::batch(&f.pool, receipt.id, &Default::default(), None)
+        .await
+        .unwrap();
+    let (status, _) = f
+        .open_child(f.parent, "alice", f.caller, &call(first, "limit"))
+        .await;
+    assert_eq!(status, 404);
+}
+
+// The parent link is part of the immutable association.
+#[tokio::test]
+#[ignore = "needs disposable Postgres: make test-integration"]
+async fn a_child_parent_link_is_immutable() {
+    let f = Fixture::new().await;
+    let child = Uuid::new_v4();
+    let (status, _) = f
+        .open_child(f.parent, "alice", f.caller, &f.child(child))
+        .await;
+    assert_eq!(status, 201);
+    for update in [
+        "update session_metadata set parent_session_id=null, parent_exchange_id=null where session_id=$1",
+        "update session_metadata set parent_exchange_id='exchange-2' where session_id=$1",
+    ] {
+        let error = sqlx::query(update)
+            .bind(child)
+            .execute(&f.pool)
+            .await
+            .unwrap_err();
+        assert!(error.to_string().contains("immutable"), "{error}");
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs disposable Postgres: make test-integration"]
+async fn a_runtime_reads_profiles_of_usable_agents_for_the_person() {
+    let f = Fixture::new().await;
+    let path = format!("/spaces/{}/agent-instances/profiles", f.space);
+    let ids = json!({"agent_instance_ids": [f.callee, Uuid::new_v4()]});
+    let (status, body) = f.post(&path, "alice", f.caller, &ids).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body.as_array().map(Vec::len), Some(1));
+    assert_eq!(body[0]["display_name"], "legal");
+    let (status, _) = f.post(&path, "bob", f.caller, &ids).await;
+    assert!(matches!(status, 403 | 404), "{status}");
+    // 20 callable agents and the caller itself, read in one request.
+    let mut many: Vec<Uuid> = (0..20).map(|_| Uuid::new_v4()).collect();
+    many.push(f.caller);
+    let (status, body) = f
+        .post(
+            &path,
+            "alice",
+            f.caller,
+            &json!({"agent_instance_ids": many}),
+        )
+        .await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body[0]["display_name"], "writer");
+    many.push(Uuid::new_v4());
+    let (status, _) = f
+        .post(
+            &path,
+            "alice",
+            f.caller,
+            &json!({"agent_instance_ids": many}),
+        )
+        .await;
+    assert_eq!(status, 422);
+}
+
+impl Fixture {
+    async fn agent(&self, space: Uuid, name: &str) -> Uuid {
+        let id = Uuid::new_v4();
+        sqlx::query("insert into agent_instance(agent_instance_id,space_id,template_id,source_runtime_id,source_agent_id,display_name,tuning,created_by,logical_name) select $1,$2,template_id,source_runtime_id,source_agent_id,$3,'{\"selected_capability_ids\":[]}','alice',$3 from agent_instance where agent_instance_id=$4")
+            .bind(id).bind(space).bind(name).bind(self.caller).execute(&self.pool).await.unwrap();
+        id
+    }
+
+    async fn get(&self, path: &str, person: &str) -> (u16, Value) {
+        let response = self
+            .app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(path)
+                    .header(
+                        "authorization",
+                        format!("Bearer {}", self._identity.token(person)),
+                    )
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let status = response.status().as_u16();
+        let bytes = to_bytes(response.into_body(), 65536).await.unwrap();
+        (
+            status,
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        )
+    }
+}
+
+fn ids(body: &Value) -> Vec<Value> {
+    body.as_array()
+        .map(|items| {
+            items
+                .iter()
+                .map(|i| i["agent_instance_id"].clone())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+// Strictly upward (#3799): a project agent calls its own and its team's agents; a team
+// agent never calls a project agent, and a project never reaches a sibling project.
+#[tokio::test]
+#[ignore = "needs disposable Postgres: make test-integration"]
+async fn a_project_agent_calls_its_team_agents_never_downward_or_sideways() {
+    let f = Fixture::new().await;
+    let team = f.space;
+    let project = spaces::create_space(
+        &f.pool,
+        "alice",
+        SpaceKind::Project,
+        team,
+        "P".into(),
+        "alice",
+    )
+    .await
+    .unwrap();
+    let sibling = spaces::create_space(
+        &f.pool,
+        "alice",
+        SpaceKind::Project,
+        team,
+        "Q".into(),
+        "alice",
+    )
+    .await
+    .unwrap();
+    let analyst = f.agent(project.id, "analyst").await;
+    let other = f.agent(sibling.id, "other").await;
+    sqlx::query("update agent_instance set tuning='{\"selected_capability_ids\":[]}' where agent_instance_id=$1")
+        .bind(f.callee).execute(&f.pool).await.unwrap();
+    let parent = Uuid::new_v4();
+    sqlx::query("insert into session_metadata(session_id,user_id,space_id,agent_instance_id,template_id,runtime_id,agent_display_name,agent_configuration_revision) select $1,'alice',$2,agent_instance_id,template_id,source_runtime_id,display_name,1 from agent_instance where agent_instance_id=$3")
+        .bind(parent).bind(project.id).bind(analyst).execute(&f.pool).await.unwrap();
+
+    // Listings: the project sees its own agents first, then its team's, never a sibling's.
+    let (status, body) = f
+        .get(
+            &format!("/spaces/{}/agent-instances/callable", project.id),
+            "alice",
+        )
+        .await;
+    assert_eq!(status, 200, "{body}");
+    let listed = ids(&body);
+    assert_eq!(listed.first(), Some(&json!(analyst)));
+    assert!(listed.contains(&json!(f.callee)) && !listed.contains(&json!(other)));
+    let legal = body
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["agent_instance_id"] == json!(f.callee))
+        .unwrap();
+    assert_eq!(
+        (legal["space_id"].clone(), legal["space_kind"].as_str()),
+        (json!(team), Some("team"))
+    );
+    let (_, body) = f
+        .get(&format!("/spaces/{team}/agent-instances/callable"), "alice")
+        .await;
+    let listed = ids(&body);
+    assert!(!listed.contains(&json!(analyst)) && !listed.contains(&json!(other)));
+    let (status, body) = f
+        .post(
+            &format!("/spaces/{}/agent-instances/profiles", project.id),
+            "alice",
+            analyst,
+            &json!({"agent_instance_ids": [f.callee, other]}),
+        )
+        .await;
+    assert_eq!((status, ids(&body)), (200, vec![json!(f.callee)]), "{body}");
+
+    // Upward call: the child stays in the project and records the team as the agent's space.
+    let child = Uuid::new_v4();
+    let call = |agent: Uuid, session: Uuid| {
+        json!({"session_id": session, "parent_exchange_id": "exchange-1",
+            "agent_instance_id": agent, "title": "Asked legal"})
+    };
+    let children = format!("/spaces/{}/sessions/{parent}/children", project.id);
+    let (status, body) = f
+        .post(&children, "alice", analyst, &call(f.callee, child))
+        .await;
+    assert_eq!(status, 201, "{body}");
+    assert_eq!(
+        (body["space_id"].clone(), body["agent_space_id"].clone()),
+        (json!(project.id), json!(team))
+    );
+    let (status, body) = f
+        .get(&format!("/spaces/{}/sessions/{child}", project.id), "alice")
+        .await;
+    assert_eq!(
+        (status, body["agent_display_name"].as_str()),
+        (200, Some("legal")),
+        "{body}"
+    );
+
+    // Sideways and downward calls are refused.
+    let (status, _) = f
+        .post(&children, "alice", analyst, &call(other, Uuid::new_v4()))
+        .await;
+    assert_eq!(status, 404);
+    let downward = format!("/spaces/{team}/sessions/{}/children", f.parent);
+    let (status, _) = f
+        .post(&downward, "alice", f.caller, &call(analyst, Uuid::new_v4()))
+        .await;
+    assert_eq!(status, 404);
+
+    // The callee is admitted in its own space on the project's child conversation.
+    let (status, body) = f
+        .get(
+            &format!(
+                "/spaces/{team}/agent-instances/{}/runtime?conversation={child}",
+                f.callee
+            ),
+            "alice",
+        )
+        .await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(
+        (
+            body["space"]["id"].clone(),
+            body["conversation_space_id"].clone()
+        ),
+        (json!(team), json!(project.id))
+    );
+    let (status, _) = f
+        .get(
+            &format!(
+                "/spaces/{}/agent-instances/{}/runtime?conversation={child}",
+                project.id, f.callee
+            ),
+            "alice",
+        )
+        .await;
+    assert_eq!(status, 404);
+
+    // The team's callee reads its own notes from the project's child conversation.
+    // The same bound run cannot read the caller's or another team agent's notes.
+    for (space, agent, expected) in [
+        (team, f.callee, 200),
+        (team, f.caller, 404),
+        (project.id, analyst, 404),
+    ] {
+        let response = f.app.clone().oneshot(
+            Request::builder()
+                .uri(format!("/spaces/{space}/agent-instances/{agent}/notes?person=alice&run=run-1&agent={}&session_id={child}", f.callee))
+                .header("authorization", format!("Bearer {}", f.workload))
+                .body(Body::empty()).unwrap(),
+        ).await.unwrap();
+        assert_eq!(response.status().as_u16(), expected);
+    }
+}
+
+// Deleting a conversation retires its hidden delegated children (#3799), and a late
+// usage report of a purged child still lands in the conversation's (project) space,
+// even though the callee is a team agent.
+#[tokio::test]
+#[ignore = "needs disposable Postgres: make test-integration"]
+async fn deleting_a_parent_retires_its_children_and_keeps_late_usage_in_the_project() {
+    let f = Fixture::new().await;
+    let team = f.space;
+    let project = spaces::create_space(
+        &f.pool,
+        "alice",
+        SpaceKind::Project,
+        team,
+        "P".into(),
+        "alice",
+    )
+    .await
+    .unwrap();
+    let analyst = f.agent(project.id, "analyst").await;
+    sqlx::query("update agent_instance set tuning='{\"selected_capability_ids\":[]}' where agent_instance_id=$1")
+        .bind(f.callee).execute(&f.pool).await.unwrap();
+    let parent = Uuid::new_v4();
+    sqlx::query("insert into session_metadata(session_id,user_id,space_id,agent_instance_id,template_id,runtime_id,agent_display_name,agent_configuration_revision) select $1,'alice',$2,agent_instance_id,template_id,source_runtime_id,display_name,1 from agent_instance where agent_instance_id=$3")
+        .bind(parent).bind(project.id).bind(analyst).execute(&f.pool).await.unwrap();
+    let child = Uuid::new_v4();
+    let (status, body) = f
+        .post(
+            &format!("/spaces/{}/sessions/{parent}/children", project.id),
+            "alice",
+            analyst,
+            &json!({"session_id": child, "parent_exchange_id": "exchange-1",
+                "agent_instance_id": f.callee, "title": "Asked legal"}),
+        )
+        .await;
+    assert_eq!(status, 201, "{body}");
+
+    let mut lifecycle = control_plane::lifecycle::Lifecycle::default();
+    lifecycle.config.enabled = true;
+    let receipt = lifecycle
+        .accept_session(&f.pool, "alice", project.id, parent, false)
+        .await
+        .unwrap();
+    // The child is retired in the same transaction, under its own receipt and deadline.
+    let (operation, due_at, target_parent): (Uuid, chrono::DateTime<chrono::Utc>, Uuid) =
+        sqlx::query_as(
+            "select d.id, d.due_at, d.target_parent_id from session_metadata s
+             join deletion d on d.id = s.deletion_id and d.target_id = s.session_id
+             where s.session_id = $1 and d.target_kind = 'session'",
+        )
+        .bind(child)
+        .fetch_one(&f.pool)
+        .await
+        .unwrap();
+    assert_ne!(operation, receipt.id);
+    assert_eq!((due_at, target_parent), (receipt.due_at, project.id));
+    // A replay neither duplicates the child receipt nor fails.
+    lifecycle
+        .accept_session(&f.pool, "alice", project.id, parent, false)
+        .await
+        .unwrap();
+    let receipts: i64 = sqlx::query_scalar(
+        "select count(*) from deletion where target_kind='session' and target_id=$1",
+    )
+    .bind(child)
+    .fetch_one(&f.pool)
+    .await
+    .unwrap();
+    assert_eq!(receipts, 1);
+
+    // The same retirement pipeline purges both conversations.
+    sqlx::query("update deletion set due_at=requested_at where id = any($1)")
+        .bind([receipt.id, operation])
+        .execute(&f.pool)
+        .await
+        .unwrap();
+    for id in [receipt.id, operation] {
+        control_plane::lifecycle::cleanup::batch(&f.pool, id, &Default::default(), None)
+            .await
+            .unwrap();
+    }
+    let (completed, remaining): (i64, i64) = sqlx::query_as(
+        "select (select count(*) from deletion where id = any($1) and status='completed'),
+                (select count(*) from session_metadata where session_id = any($2))",
+    )
+    .bind([receipt.id, operation])
+    .bind([parent, child])
+    .fetch_one(&f.pool)
+    .await
+    .unwrap();
+    assert_eq!((completed, remaining), (2, 0));
+
+    // The callee's runtime reports usage late, in the conversation's (project) space.
+    let usage = |space: Uuid, key: Uuid| {
+        Request::builder()
+            .method("POST")
+            .uri(format!(
+                "/spaces/{space}/sessions/{child}/exchanges/late-turn/usage"
+            ))
+            .header("authorization", format!("Bearer {}", f.workload))
+            .header("content-type", "application/json")
+            .header("Idempotency-Key", key.to_string())
+            .body(Body::from(
+                json!({"occurred_at": "2026-01-01T12:00:00Z", "models": [{
+                    "model_source_id": "test-source", "upstream_model_id": "test-model",
+                    "input_tokens": 10, "output_tokens": 3, "cache_read_tokens": 0,
+                    "cache_creation_tokens": 0}]})
+                .to_string(),
+            ))
+            .unwrap()
+    };
+    let report = Uuid::new_v4();
+    let response = f
+        .app
+        .clone()
+        .oneshot(usage(project.id, report))
+        .await
+        .unwrap();
+    assert_eq!(response.status().as_u16(), 204);
+    let response = f
+        .app
+        .clone()
+        .oneshot(usage(team, Uuid::new_v4()))
+        .await
+        .unwrap();
+    assert_eq!(response.status().as_u16(), 404);
+    let recorded: (Uuid, String, Uuid) = sqlx::query_as(
+        "select space_id, user_id, agent_instance_id from model_usage where report_id=$1",
+    )
+    .bind(report)
+    .fetch_one(&f.pool)
+    .await
+    .unwrap();
+    assert_eq!(recorded, (project.id, "alice".into(), f.callee));
+}

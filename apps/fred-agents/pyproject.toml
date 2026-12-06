@@ -23,6 +23,7 @@ dependencies = [
   "fred-capability-mcp>=5.0.0,<6",
   "fred-capability-web-research>=5.0.0,<6",
   "fred-capability-spreadsheet>=5.0.0,<6",
+  "fred-capability-agent-delegation>=5.0.0,<6",
   "uvicorn>=0.35",
 ]
 
@@ -68,6 +69,7 @@ fred-capability-document-access = { path = "../../libs/capabilities/fred-capabil
 fred-capability-mcp = { path = "../../libs/capabilities/fred-capability-mcp", editable = true }
 fred-capability-web-research = { path = "../../libs/capabilities/fred-capability-web-research", editable = true }
 fred-capability-spreadsheet = { path = "../../libs/capabilities/fred-capability-spreadsheet", editable = true }
+fred-capability-agent-delegation = { path = "../../libs/capabilities/fred-capability-agent-delegation", editable = true }
 
 [dependency-groups]
 dev = [

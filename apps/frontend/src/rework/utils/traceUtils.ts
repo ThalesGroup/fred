@@ -28,6 +28,7 @@ import { failedToolCallIds, parseWriteTodosSnapshot } from "./agentTodo";
 import { parseDocumentTreeTrace } from "./documentTreeTrace";
 import { parseTabularTraceResult, tabularToolKind } from "./tabularTrace";
 import { parseWebResearchResult, webResearchTarget, webResearchToolKind } from "./webResearchTrace";
+import { DELEGATE_TOOL, parseDelegationResult, type DelegationResult } from "./agentDelegation";
 
 export function skillLoadOf(
   message: ChatMessage,
@@ -772,6 +773,16 @@ export function entryLabel(entry: TraceEntry, translate?: TraceTranslate, entrie
       if (skillFilePathOf(entry) && translate) {
         return translate("rework.chatTrace.toolLabels.platform.readSkillFile");
       }
+      if (toolName(entry.call) === DELEGATE_TOOL && translate) {
+        if (!entry.result) return translate("rework.chatTrace.delegation.asking");
+        const delegation = delegationOf(entry);
+        // Refused before any agent ran (invalid arguments, no delegation result).
+        if (!delegation) return translate("rework.chatTrace.delegation.notAsked");
+        const name = delegation.agentName;
+        return name
+          ? translate("rework.chatTrace.delegation.asked", { name })
+          : translate("rework.chatTrace.delegation.askedUnnamed");
+      }
       if (toolSlug(toolName(entry.call)) === "query_tabular_documents" && translate) {
         return translate("rework.chatTrace.toolLabels.mcp.tabular.readQuery");
       }
@@ -804,6 +815,12 @@ export function entryLabel(entry: TraceEntry, translate?: TraceTranslate, entrie
     default:
       return channel;
   }
+}
+
+/** The result of an agent-to-agent `delegate` call, once it has one. */
+export function delegationOf(entry: TraceEntry): DelegationResult | null {
+  if (entry.kind !== "combo" || !entry.result || toolName(entry.call) !== DELEGATE_TOOL) return null;
+  return parseDelegationResult(toolResultContent(entry.result));
 }
 
 // Short preview text shown inline in the row

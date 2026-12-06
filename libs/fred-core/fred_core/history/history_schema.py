@@ -208,6 +208,19 @@ class FailureReason(StrEnum):
 
     # The value is not a document uid: a file name, a path, a shortened uid.
     not_a_document_uid = "not_a_document_uid"
+    # The turn reached its limit of calls to other agents: retrying in this
+    # turn is refused too.
+    delegation_limit_reached = "delegation_limit_reached"
+    # An agent called by another agent cannot ask a person for an approval.
+    approval_unavailable = "approval_unavailable"
+
+
+# The one code each reason refines.
+_REASON_CODES: Dict[FailureReason, ToolFailureCode] = {
+    FailureReason.not_a_document_uid: ToolFailureCode.invalid_arguments,
+    FailureReason.delegation_limit_reached: ToolFailureCode.rate_limited,
+    FailureReason.approval_unavailable: ToolFailureCode.not_approved,
+}
 
 
 # The name of an environment variable; never its value.
@@ -263,11 +276,8 @@ class ToolFailure(BaseModel):
     def _facets_fit_code(self) -> "ToolFailure":
         if self.setting is not None and self.code is not ToolFailureCode.misconfigured:
             raise ValueError("a setting names what to correct in a misconfiguration")
-        if (
-            self.reason is not None
-            and self.code is not ToolFailureCode.invalid_arguments
-        ):
-            raise ValueError("a reason refines a refused call")
+        if self.reason is not None and self.code is not _REASON_CODES.get(self.reason):
+            raise ValueError("a reason refines the one code it belongs to")
         return self
 
     def platform_explanation(self) -> Optional[str]:
@@ -565,6 +575,24 @@ class CommandPromptDescriptor(BaseModel):
     text_length: int = Field(ge=1)
 
 
+# The `@` mention kinds a reader acts on; any other kind is kept and ignored.
+MENTION_AGENT = "agent"
+
+
+class Mention(BaseModel):
+    """Something the user picked with `@` in a message (#3799).
+
+    An agent today; a document, a wiki page or a knowledge base later. The kind
+    is open text so a stored message never fails to load on a kind its reader
+    does not know yet: each reader acts on the kinds it handles.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    kind: str = Field(min_length=1, max_length=40)
+    id: str = Field(min_length=1, max_length=200)
+
+
 class CommandDescriptor(BaseModel):
     """What a user turn ran, when it was launched by a prompt command.
 
@@ -697,6 +725,9 @@ class ChatMetadata(BaseModel):
     # User rows: set when the turn was launched by a prompt command. A reader
     # that does not know it renders the turn as plain text.
     command: Optional[CommandDescriptor] = None
+    # User rows: what the user mentioned with `@` (#3799), as sent. A reader
+    # shows the ones it can still name and ignores the others.
+    mentions: Optional[List[Mention]] = None
     # Runtime-generated terminal error correlation, written only on error rows.
     support_error_ref: Optional[str] = Field(default=None, pattern=r"^[0-9a-f]{32}$")
 
@@ -762,6 +793,7 @@ def make_user_text(
     text: str,
     *,
     command: Optional[CommandDescriptor] = None,
+    mentions: Optional[List[Mention]] = None,
 ) -> ChatMessage:
     """
     Build a user message with a single TextPart.
@@ -779,7 +811,7 @@ def make_user_text(
         role=Role.user,
         channel=Channel.final,
         parts=[TextPart(text=text)],
-        metadata=ChatMetadata(command=command),
+        metadata=ChatMetadata(command=command, mentions=mentions or None),
     )
 
 

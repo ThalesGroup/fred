@@ -1019,6 +1019,10 @@ export type TurnCommand = {
   prompt_name?: string | null;
   prompts?: TurnCommandPrompt[] | null;
 };
+export type Mention = {
+  id: string;
+  kind: string;
+};
 export type SkillInvocation = {
   draft_offset?: number | null;
   name: string;
@@ -1043,6 +1047,7 @@ export type RuntimeContext = {
   include_corpus_scope?: boolean | null;
   include_session_scope?: boolean | null;
   language?: string | null;
+  mentions?: Mention[] | null;
   /** Requested source/upstream offer; never an authority. */
   model_choice?: ModelOfferKey | null;
   /** The user's per-question reasoning choice (REASON-01 level 4, `MODEL-REASONING-ENABLEMENT-RFC.md` §7), set by the composer toggle. Travels per turn on this context exactly like `search_policy`/`search_rag_scope` — reasoning is a property of the model call, not a tool, so it is a platform chat option and NOT a capability's `turn_options` slice.
@@ -1504,7 +1509,7 @@ export type ToolFailureCode =
   | "service_error"
   | "unexpected";
 export type FailureOrigin = "knowledge_flow" | "object_storage" | "search_index" | "database";
-export type FailureReason = "not_a_document_uid";
+export type FailureReason = "not_a_document_uid" | "delegation_limit_reached" | "approval_unavailable";
 export type ToolFailure = {
   code: ToolFailureCode;
   message?: string | null;
@@ -1627,6 +1632,7 @@ export type ChatMetadata = {
   context_tokens?: number | null;
   finish_reason?: FinishReason | null;
   latency_ms?: number | null;
+  mentions?: Mention[] | null;
   model?: string | null;
   sources?: VectorSearchHit[];
   support_error_ref?: string | null;

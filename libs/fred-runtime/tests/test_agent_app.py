@@ -23,10 +23,11 @@ Ref: docs/backlog/BACKLOG.md §3d — managed agent tuning application, MCP serv
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import json
 import logging
 from collections.abc import Iterator
-from threading import Event
+from threading import Event, Lock
 from time import monotonic
 from types import SimpleNamespace
 from typing import Any, cast
@@ -92,6 +93,7 @@ from fred_runtime.runtime_support.llm_diagnostics import (
     MODEL_ID_METADATA,
     MODEL_ROUTE_METADATA,
 )
+from fred_runtime.runtime_support.run_scope import enter_nested_run
 from fred_sdk.authoring import ReActAgent, tool
 from fred_sdk.authoring.api import ToolContext
 from fred_sdk.contracts.context import (
@@ -2542,6 +2544,49 @@ def test_emit_turn_completed_carries_session_id(monkeypatch, tmp_path) -> None:
     assert turns[0]["session_id"] == "session-depth"
 
 
+def test_emit_turn_completed_marks_only_delegated_turns(monkeypatch) -> None:
+    """A callee turn (#3799) carries `delegated=true`; a top-level turn has no such dim."""
+    emitted: list[dict] = []
+
+    class _RecordingKPIWriter(NoOpKPIWriter):
+        def emit(self, **kwargs) -> None:
+            emitted.append(kwargs)
+
+    runtime = SimpleNamespace(
+        get_kpi_writer=lambda: _RecordingKPIWriter(),
+        config=SimpleNamespace(service_name="pod"),
+    )
+    monkeypatch.setattr(agent_app_module, "get_runtime_context", lambda: runtime)
+    container = SimpleNamespace(kpi_turns_buffer=[], _kpi_turns_lock=Lock())
+
+    def emit() -> None:
+        agent_app_module._emit_turn_completed(
+            cast(PodApplicationContext, container),
+            session_id="s",
+            exchange_id="e",
+            user_id="u",
+            team_id=None,
+            space_id=SPACE_ID,
+            agent_instance_id="a",
+            agent_instance_name="A",
+            template_agent_id="t",
+            payloads=[{"kind": "final", "sequence": 0, "content": "ok"}],
+            turn_start=monotonic(),
+        )
+
+    def nested() -> None:
+        enter_nested_run()
+        emit()
+
+    emit()
+    contextvars.copy_context().run(nested)
+
+    dims = [e["dims"] for e in emitted if e["name"] == "agent.turn_completed"]
+    assert len(dims) == 2
+    assert "delegated" not in dims[0]
+    assert dims[1]["delegated"] == "true"
+
+
 @pytest.mark.parametrize(
     ("upstream_status", "recovers"), [(502, False), (429, False), (429, True)]
 )
@@ -2716,6 +2761,8 @@ def test_execute_route_propagates_observability_context(monkeypatch, tmp_path) -
         "user_name": "alice",
         "team_id": SPACE_ID,
         "space_id": SPACE_ID,
+        # Always set by the runtime, so a client value never survives (#3799).
+        "conversation_space_id": None,
         "agent_instance_id": INSTANCE_ID,
         "template_agent_id": "rags.sample.echo",
         "trace_id": "trace-1",
