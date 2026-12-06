@@ -1999,9 +1999,13 @@ describe("useManagedChat — session write reliability", () => {
       expect(sendMock).toHaveBeenCalledTimes(2);
       expect(sendMock.mock.calls[1][5]).toBe("m1");
       for (const [, , context] of sendMock.mock.calls) {
-        expect(context.attachments).toEqual([]);
-        expect(context.attachments_markdown).toContain("sent.pdf");
-        expect(context.attachments_markdown).not.toContain("draft.pdf");
+        expect(context).toMatchObject({
+          attachments: [],
+          attachments_markdown: expect.stringContaining("sent.pdf"),
+        });
+        expect(context).not.toMatchObject({
+          attachments_markdown: expect.stringContaining("draft.pdf"),
+        });
       }
     } finally {
       chatAttachmentsValue.isHydratingAttachments = false;
