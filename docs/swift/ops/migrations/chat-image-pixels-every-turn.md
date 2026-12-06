@@ -7,8 +7,8 @@ configuration_reason: "The bundled Helm model catalogue enables supports_vision 
 ---
 ## Applicability
 
-Existing Fred deployments upgrading to this release. Only ReAct agents whose
-chat model profile declares `supports_vision` are affected.
+Existing Fred deployments upgrading to this release. The change applies to
+ReAct, Deep and Graph agents whose chat model profile declares `supports_vision`.
 
 ## Prerequisites
 
@@ -34,11 +34,20 @@ and preview dimensions. Calls after tool results carry the previews again.
 Input tokens are included in per-user and per-agent usage when the provider
 reports them.
 
+The local `read_image` tool can open an older sent image by document UID.
+Requested images take priority within the same five-image limit. ReAct and
+Deep offer the tool when an attachment is outside the visible previews. Graph
+agents can call it through `GraphNodeContext` and use the preview in their
+next model call. The tool result stores a reference, and the runtime adds
+the pixels to the provider request as an image block.
+
 ## Validation
 
 With a vision model, attach a chart and ask two follow-up questions: fred-agents
 logs `[VISION] 1 image(s) selected for the model requests` on each turn, and
 Knowledge Flow answers `GET /knowledge-flow/v1/fast/preview/...` with 200.
+With at least six images attached, also ask for a visual detail from the
+oldest image and check that the tool opens the corresponding UID.
 
 ## Rollback
 

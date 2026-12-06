@@ -472,10 +472,30 @@ async def test_a_run_stop_on_any_read_stops_the_run(
     if on_inventory:
         agent = _fake_kf(monkeypatch, inventory_error=error())
     else:
-        agent = _fake_kf(monkeypatch, {**_PREVIEWS, "lost.png": error()})
+        agent = _fake_kf(
+            monkeypatch, {**_PREVIEWS, "lost.png": error(), "slow.png": 5.0}
+        )
+        monkeypatch.setattr(session_image_previews, "_FETCH_BUDGET_S", 0.05)
 
     with pytest.raises(error):
         await fetch_recent_session_images(cast(Any, agent), limit=5)
+
+
+@pytest.mark.asyncio
+async def test_an_explicit_read_filters_the_authorized_session_inventory(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    agent = _fake_kf(monkeypatch)
+    images = await fetch_recent_session_images(
+        cast(Any, agent), limit=1, document_uid="u-old.png"
+    )
+    assert [image.document_uid for image in images] == ["u-old.png"]
+    assert (
+        await fetch_recent_session_images(
+            cast(Any, agent), limit=1, document_uid="missing-from-conversation"
+        )
+        == []
+    )
 
 
 class _StoppingSource:

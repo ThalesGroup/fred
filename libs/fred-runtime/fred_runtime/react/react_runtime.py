@@ -93,6 +93,7 @@ from fred_runtime.capabilities.assembly import (
     collect_available_tool_names,
 )
 from fred_runtime.common.outbound_credentials import delegation_enabled
+from fred_runtime.common.session_vision import SessionImageSource, SessionVision
 from fred_runtime.model_routing.provider import RoutedChatModelFactory
 from fred_runtime.runtime_support.authority import RunStopError
 
@@ -121,7 +122,6 @@ from .middleware.tool_call_recovery import (
     is_mistral_model_name,
     is_tool_call_recovery_reference_block,
 )
-from .middleware.vision_attachments import SessionImageSource
 from .react_langchain_adapter import (
     CompiledReActAgent as _CompiledReActAgent,
 )
@@ -178,13 +178,12 @@ from .react_prompting import (
 )
 from .react_tool_binding import (
     ReActToolBinder,
+    read_image_tool_name,
 )
 from .react_tool_binding import (
     build_runtime_tool_prompt_suffix as _build_runtime_tool_prompt_suffix,
 )
-from .react_tool_binding import (
-    tabular_tools_bound as _tabular_tools_bound,
-)
+from .react_tool_binding import tabular_tools_bound as _tabular_tools_bound
 from .react_tool_loop import build_tool_loop_compiled_react_agent
 from .react_tool_rendering import (
     GENERIC_TOOL_FAILURE_MESSAGE as _GENERIC_TOOL_FAILURE_MESSAGE,
@@ -1366,6 +1365,7 @@ class ReActRuntime(AgentRuntime[ReActAgentDefinition, ReActInput, ReActOutput]):
                 [r.tool_ref for r in self.definition.declared_tool_refs],
                 self._toolset_key(),
             )
+        vision = self._session_vision(binding)
         runtime_tools = ReActRuntimeToolResolver(
             declared_tool_refs=self.definition.declared_tool_refs,
             toolset_key=self._toolset_key(),
@@ -1376,6 +1376,7 @@ class ReActRuntime(AgentRuntime[ReActAgentDefinition, ReActInput, ReActOutput]):
             )
             if self._capability_block is not None
             else (),
+            vision=vision,
         ).resolve_tools()
         bound_tools = ReActToolBinder(
             runtime_tools=runtime_tools,
@@ -1426,6 +1427,7 @@ class ReActRuntime(AgentRuntime[ReActAgentDefinition, ReActInput, ReActOutput]):
                 ),
             ),
             tabular_tools_available=_tabular_tools_bound(bound_tools),
+            read_image_tool=read_image_tool_name(bound_tools),
         )
         if delegation_enabled():
             logger.debug("[LLM][SYSTEM PROMPT] total_len=%d", len(system_prompt))
@@ -1454,7 +1456,7 @@ class ReActRuntime(AgentRuntime[ReActAgentDefinition, ReActInput, ReActOutput]):
             available_tool_names=available_tool_names,
             max_tool_calls_per_turn=policy.tool_selection.max_tool_calls_per_turn,
             capability_block=self._capability_block,
-            session_images=self._session_images(),
+            session_images=vision,
         )
         return _TransportBackedReActExecutor(
             compiled_agent=compiled_agent,
@@ -1470,6 +1472,12 @@ class ReActRuntime(AgentRuntime[ReActAgentDefinition, ReActInput, ReActOutput]):
         if self._model_supports_vision and isinstance(source, SessionImageSource):
             return source
         return None
+
+    def _session_vision(self, binding: BoundRuntimeContext) -> SessionVision | None:
+        source = self._session_images()
+        return (
+            SessionVision.for_binding(source, binding) if source is not None else None
+        )
 
     async def on_dispose(self) -> None:
         if self.services.tool_provider is not None:
@@ -1513,7 +1521,7 @@ def _create_compiled_react_agent(
     max_tool_calls_per_turn: int | None = None,
     capability_block: CapabilityAgentBlock | None = None,
     skills: SkillsPort | None = None,
-    session_images: SessionImageSource | None = None,
+    session_images: SessionImageSource | SessionVision | None = None,
 ) -> _CompiledReActAgent:
     """
     Create the compiled ReAct agent implementation used at runtime.

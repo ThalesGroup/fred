@@ -161,6 +161,8 @@ class FakeGraphNodeContext:
         self,
         output_model: type,
         messages: Any,
+        *,
+        image_document_uids: Sequence[str] = (),
     ) -> Any:
         if not self._structured_results:
             raise AssertionError(

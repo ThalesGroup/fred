@@ -23,6 +23,7 @@ Why this module exists:
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from contextlib import AbstractAsyncContextManager
 from typing import Protocol
 
@@ -209,13 +210,18 @@ class GraphNodeContext(Protocol):
     async def invoke_model(
         self,
         messages: list[BaseMessage],
+        *,
+        image_document_uids: Sequence[str] = (),
     ) -> BaseMessage:
+        """Call the model with any image references carried from earlier nodes."""
         raise NotImplementedError()
 
     async def invoke_structured_model(
         self,
         output_model: type[BaseModel],
         messages: list[BaseMessage],
+        *,
+        image_document_uids: Sequence[str] = (),
     ) -> BaseModel:
         raise NotImplementedError()
 

@@ -43,7 +43,7 @@ Requires Python 3.12.
 
 ### Native local chat tools
 
-Fred ships a small set of native rendering tools in
+Fred ships native chat tools in
 `fred_sdk.support.builtins.catalog`. Each `BuiltinToolSpec` has one stable
 tool ref, argument model, description, `LOCAL` handler, and optional output
 part model. `geo_render_points` and `chart_render` use this declaration;
@@ -51,6 +51,14 @@ ReAct, Deep, and Graph discover them without agent-specific registration or
 an application tool invoker. A Graph node can call them with
 `context.invoke_tool(tool_ref, payload)`, and a Python-authored tool can call
 them with `ctx.invoke_tool(tool_ref, **payload)`.
+
+`read_image` accepts the `document_uid` of a sent image in the current
+conversation. ReAct and native Deep make it available when the selected chat
+profile supports vision. The runtime validates access and sends the preview
+as an image block in the next model input. The tool result stores a reference.
+Graph nodes can call `context.invoke_tool("read_image", {"document_uid": uid})`
+before invoking the model. To carry the selection across nodes, persist the
+UID in graph state and pass `image_document_uids=[uid]` to the next model call.
 
 Add a new pure rendering tool by defining its Pydantic arguments and part,
 returning a `ToolInvocationResult` from its handler, and adding one catalog
@@ -299,6 +307,7 @@ class SearchAgent(ReActAgent):
 | ---------------------------------------- | --------------------------------------------- |
 | `TOOL_REF_KNOWLEDGE_SEARCH`              | Semantic/hybrid search over indexed documents |
 | `TOOL_REF_GEO_RENDER_POINTS`             | Render geographic points on a map             |
+| `TOOL_REF_READ_IMAGE`                    | Open a conversation image for visual inspection |
 | `TOOL_REF_TRACES_SUMMARIZE_CONVERSATION` | Summarize conversation traces                 |
 
 `geo_render_points` is available to ReAct, Deep, and Graph agents without a

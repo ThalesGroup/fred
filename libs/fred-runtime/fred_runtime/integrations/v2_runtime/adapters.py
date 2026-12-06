@@ -141,6 +141,7 @@ from fred_runtime.common.session_image_previews import (
     SessionImage,
     fetch_recent_session_images,
 )
+from fred_runtime.common.session_vision import invoke_local_builtin
 from fred_runtime.common.structures import AgentSettingsLike
 from fred_runtime.common.table_hits import repair_table_hits
 from fred_runtime.react.react_tracing import RUNTIME_TOOL_SPAN_NAME
@@ -1001,7 +1002,7 @@ class FredKnowledgeSearchToolInvoker(ToolInvokerPort):
             return result
         spec = get_builtin_tool_spec(request.tool_ref)
         if spec is not None and spec.backend == BuiltinToolBackend.LOCAL:
-            return spec.invoke_local(request.payload)
+            return await invoke_local_builtin(spec, request.payload, None)
         raise RuntimeError(f"Unsupported Fred tool ref: {request.tool_ref!r}")
 
     async def _invoke_knowledge_search(
@@ -1684,6 +1685,12 @@ class DocumentContentAdapter(DocumentContentPort):
     async def recent_session_images(self, limit: int) -> list[SessionImage]:
         """Pixels of this conversation's newest image attachments (vision models)."""
         return await fetch_recent_session_images(self._agent, limit=limit)
+
+    async def session_image(self, document_uid: str) -> SessionImage | None:
+        images = await fetch_recent_session_images(
+            self._agent, limit=1, document_uid=document_uid
+        )
+        return images[0] if images else None
 
     async def fetch_raw(self, document_uid: str) -> DocumentRawContent:
         blob = await self._client.fetch_raw_content(document_uid=document_uid)

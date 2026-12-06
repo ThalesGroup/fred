@@ -128,7 +128,7 @@ class CheckpointHygieneMiddleware(AgentMiddleware):
             # provider's real context window (#2350 field evidence: ~60
             # messages, 178k+ tokens). Trim again, this time by size.
             reservation = self._image_reservation
-            reserved = await reservation.reserved_chars() if reservation else 0
+            reserved = await reservation.reserved_chars(messages) if reservation else 0
             trimmed = trim_to_char_budget(messages, self._max_history_chars - reserved)
             if reservation and self._too_large(messages, trimmed, reserved):
                 text_only = trim_to_char_budget(messages, self._max_history_chars)

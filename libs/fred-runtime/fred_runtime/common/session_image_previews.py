@@ -23,9 +23,9 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
-from collections.abc import Set
+from collections.abc import Coroutine, Set
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, TypeVar
 from urllib.parse import quote
 
 import httpx
@@ -35,8 +35,9 @@ from fred_runtime.runtime_context import get_runtime_context
 from fred_runtime.runtime_support.authority import RunStopError
 
 logger = logging.getLogger(__name__)
+_Preview = TypeVar("_Preview")
 
-# Resent on every model call of the turn: past this an image keeps its description only.
+# Cap the size of each preview that can reach a model call.
 _MAX_PREVIEW_BYTES = 4 * 1024 * 1024
 # Inventory plus previews, before the first model call of a turn: past it, descriptions only.
 _FETCH_BUDGET_S = 5.0
@@ -56,6 +57,20 @@ class SessionImage:
     document_uid: str
     data: bytes
     mime: str
+
+
+async def gather_preview_reads(
+    *reads: Coroutine[Any, Any, _Preview],
+) -> list[_Preview]:
+    tasks = [asyncio.create_task(read) for read in reads]
+    try:
+        return await asyncio.gather(*tasks)
+    finally:
+        # A run-stop must cancel sibling previews rather than wait for their IO.
+        for task in tasks:
+            if not task.done():
+                task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
 
 
 def _not_found(result: object) -> bool:
@@ -118,8 +133,12 @@ def select_recent_images(
     return [(name, uid) for uid, (_, name) in ranked[:limit]]
 
 
+def session_image_uids(attachments_markdown: str | None) -> frozenset[str]:
+    return frozenset(_IMAGE_LINE_RE.findall(attachments_markdown or ""))
+
+
 async def fetch_recent_session_images(
-    agent: KnowledgeFlowAgentContext, *, limit: int
+    agent: KnowledgeFlowAgentContext, *, limit: int, document_uid: str | None = None
 ) -> list[SessionImage]:
     """Never raises for a missing or unreadable image: it is skipped with a warning.
 
@@ -130,7 +149,9 @@ async def fetch_recent_session_images(
     if not (team_id and session_id and context.attachments_markdown):
         return []
     # The session inventory also contains unsent drafts; only the turn can select them.
-    image_uids = frozenset(_IMAGE_LINE_RE.findall(context.attachments_markdown))
+    image_uids = session_image_uids(context.attachments_markdown)
+    if document_uid is not None:
+        image_uids = image_uids.intersection({document_uid})
     if not image_uids:
         return []
     try:
@@ -183,48 +204,43 @@ async def _fetch(
 
     kf_client = KfBaseClient(frozenset({"GET"}), agent=agent)
 
-    async def preview(document_uid: str) -> tuple[bytes, str]:
-        response = await kf_client._request_with_token_refresh(
-            "GET",
-            f"/fast/preview/{quote(document_uid, safe='')}",
-            phase_name="vision_attachment_preview",
-            params={"session_id": session_id},
-        )
-        if len(response.content) > _MAX_PREVIEW_BYTES:
-            raise ValueError(
-                f"preview of {len(response.content)} bytes over the {_MAX_PREVIEW_BYTES} cap"
+    async def preview(name: str, uid: str) -> SessionImage | None:
+        try:
+            response = await kf_client._request_with_token_refresh(
+                "GET",
+                f"/fast/preview/{quote(uid, safe='')}",
+                phase_name="vision_attachment_preview",
+                params={"session_id": session_id},
             )
-        mime = response.headers.get("content-type", "").split(";")[0].strip().lower()
-        # Anything else (an HTML error page, corrupt bytes) would fail every turn
-        # at the provider: the image keeps its description instead.
-        size = image_size(response.content)
-        if mime != _sniffed_mime(response.content) or not size or 0 in size:
-            raise ValueError(
-                f"not a readable PNG or JPEG preview ({mime or 'no type'})"
-            )
-        return response.content, mime
-
-    results = await asyncio.gather(
-        *(preview(uid) for _, uid in selected), return_exceptions=True
-    )
-    images: list[SessionImage] = []
-    for (name, uid), result in zip(selected, results, strict=True):
-        if isinstance(result, RunStopError):
-            raise result
-        if _not_found(result):
-            # Attached before previews existed: its description answers instead.
-            logger.debug("[VISION] Image uid=%s has no preview", uid)
-        elif isinstance(result, BaseException):
-            logger.warning(
-                "[VISION] Image uid=%s skipped: %s: %s",
-                uid,
-                type(result).__name__,
-                result,
-            )
-        else:
-            images.append(
-                SessionImage(
-                    name=name, document_uid=uid, data=result[0], mime=result[1]
+            data = response.content
+            if len(data) > _MAX_PREVIEW_BYTES:
+                raise ValueError(
+                    f"preview of {len(data)} bytes over the {_MAX_PREVIEW_BYTES} cap"
                 )
+            mime = (
+                response.headers.get("content-type", "").split(";")[0].strip().lower()
             )
-    return images
+            size = image_size(data)
+            if mime != _sniffed_mime(data) or not size or 0 in size:
+                raise ValueError(
+                    f"not a readable PNG or JPEG preview ({mime or 'no type'})"
+                )
+            return SessionImage(name=name, document_uid=uid, data=data, mime=mime)
+        except RunStopError:
+            raise
+        except Exception as exc:
+            if _not_found(exc):
+                logger.debug("[VISION] Image uid=%s has no preview", uid)
+            else:
+                logger.warning(
+                    "[VISION] Image uid=%s skipped: %s: %s",
+                    uid,
+                    type(exc).__name__,
+                    exc,
+                )
+            return None
+
+    previews = await gather_preview_reads(
+        *(preview(name, uid) for name, uid in selected)
+    )
+    return [image for image in previews if image is not None]
