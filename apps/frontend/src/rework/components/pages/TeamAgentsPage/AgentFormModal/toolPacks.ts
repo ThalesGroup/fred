@@ -74,6 +74,7 @@ export const CAP_DOCUMENT_VERBATIM = "document_verbatim";
 export const CAP_DOCUMENT_EXTRACT = "document_extract";
 export const CAP_TEAM_WIKI = "team_wiki";
 export const CAP_AGENT_NOTES = "agent_notes";
+export const CAP_BUSINESS_PROCESS = "business_process";
 
 /** `document_access` source keys, one per document pack. */
 export const DOC_ACCESS_ATTACHMENTS = "attachments";
@@ -137,6 +138,14 @@ export const TOOL_PACK_SECTIONS: ToolPackSection[] = [
         descriptionKey: "rework.teams.formAgent.capabilities.packs.teamWiki.description",
         includes: [{ capabilityId: CAP_TEAM_WIKI, labelKey: "capability.team_wiki.name" }],
         enablesCapabilityIds: [CAP_TEAM_WIKI],
+      },
+      {
+        id: CAP_BUSINESS_PROCESS,
+        icon: "fact_check",
+        titleKey: "capability.business_process.name",
+        descriptionKey: "capability.business_process.description",
+        includes: [{ capabilityId: CAP_BUSINESS_PROCESS, labelKey: "capability.business_process.name" }],
+        enablesCapabilityIds: [CAP_BUSINESS_PROCESS],
       },
       {
         id: CAP_AGENT_NOTES,

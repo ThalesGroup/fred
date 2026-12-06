@@ -6,6 +6,7 @@
 mod access;
 mod files;
 mod format;
+pub(crate) use format::procedure_extension;
 pub mod http;
 mod index_pg;
 pub(crate) mod lifecycle;

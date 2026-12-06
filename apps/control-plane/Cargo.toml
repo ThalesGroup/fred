@@ -6,6 +6,7 @@ edition = "2024"
 [dependencies]
 fred-rust-sdk = { workspace = true }
 fred-wiki = { path = "../../libs/fred-wiki" }
+fred-business-process = { path = "../../libs/fred-business-process" }
 fred-rust-agent = { path = "../../libs/fred-rust-agent" }
 anyhow.workspace = true
 aws-sdk-s3 = { version = "=1.152.0", default-features = false, features = ["rt-tokio", "rustls", "default-https-client", "http-1x"] }
@@ -42,7 +43,7 @@ utoipa = { workspace = true, features = ["uuid", "axum_extras", "chrono"] }
 utoipa-axum = "0.3"
 zip = { version = "9.0.3", default-features = false, features = ["deflate"] }
 
-rmcp = { version = "=3.9.0", default-features = false, features = ["client", "transport-streamable-http-client-reqwest", "reqwest"] }
+rmcp = { version = "=3.9.0", default-features = false, features = ["client", "transport-streamable-http-client-reqwest", "reqwest", "server", "transport-streamable-http-server"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 
 [dev-dependencies]

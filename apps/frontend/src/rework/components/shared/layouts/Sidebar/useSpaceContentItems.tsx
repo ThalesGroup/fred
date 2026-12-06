@@ -105,6 +105,14 @@ export function useSpaceContentItems({
         },
       ]
     : [];
+  if (canReadContent && space?.kind === "project") {
+    items.push({
+      type: "link",
+      label: t("rework.businessProcess.title"),
+      icon: { category: "outlined", type: "fact_check", filled: true },
+      linkProps: { to: `/team/${teamId}/processes` },
+    });
+  }
   if (showProjects) {
     items.unshift({
       type: "link",

@@ -352,6 +352,17 @@ Operations: [`/admin`](#admin-routes) · [`/agents`](#agents-routes) · [`/analy
 | POST | `/spaces/{space_id}/agent-templates/{template_id}/creation-assistant/runtime` | `admit_agent_draft` | Required |
 | POST | `/spaces/{space_id}/agent-templates/{template_id}/creation-assistant/starter-prompts` | `suggest_starter_prompts` | Required |
 | GET | `/spaces/{space_id}/applications` | `space_applications` | Required |
+| GET | `/spaces/{space_id}/business-process/cases` | `bp_cases` | Required |
+| POST | `/spaces/{space_id}/business-process/cases` | `bp_create_case` | Required |
+| GET | `/spaces/{space_id}/business-process/cases/{case_id}` | `bp_case` | Required |
+| POST | `/spaces/{space_id}/business-process/cases/{case_id}/reviews` | `bp_start_review` | Required |
+| PUT | `/spaces/{space_id}/business-process/cases/{case_id}/reviews/{review_id}` | `bp_update_review` | Required |
+| POST | `/spaces/{space_id}/business-process/cases/{case_id}/reviews/{review_id}/decide` | `bp_decide_review` | Required |
+| POST | `/spaces/{space_id}/business-process/cases/{case_id}/reviews/{review_id}/submit` | `bp_submit_review` | Required |
+| GET | `/spaces/{space_id}/business-process/examples` | `bp_examples` | Required |
+| GET | `/spaces/{space_id}/business-process/methods` | `bp_methods` | Required |
+| POST | `/spaces/{space_id}/business-process/preview` | `bp_preview` | Required |
+| POST | `/spaces/{space_id}/business-process/validate` | `bp_validate` | Required |
 | GET | `/spaces/{space_id}/capability-policies` | `space_capability_policies` | Required |
 | PUT | `/spaces/{space_id}/capability-policies/{source_id}` | `replace_space_capability_policy` | Required |
 | GET | `/spaces/{space_id}/knowledge-base-definitions` | `available_knowledge_base_definitions` | Required |

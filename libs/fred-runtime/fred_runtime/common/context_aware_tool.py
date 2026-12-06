@@ -33,7 +33,7 @@ from fred_sdk.contracts.context import (
 from fred_sdk.contracts.runtime import unwrap_run_stop_error
 from fred_sdk.contracts.services import FredService
 from fred_sdk.support.mcp_utils import normalize_mcp_content
-from langchain_core.tools import BaseTool
+from langchain_core.tools import BaseTool, ToolException
 from pydantic import Field
 
 from fred_runtime.common.kf_base_client import reported_failure
@@ -213,6 +213,18 @@ def _tool_failure(
         parsed = _parse_fastapi_mcp_http_error(exc, tool_name=tool_name)
         if parsed is not None:
             status, body = parsed
+        elif service is FredService.CONTROL_PLANE and isinstance(exc, ToolException):
+            # The native CP MCP preserves REST status inside its tool-error
+            # content. Only this configured service may supply that classification;
+            # the shared failure contract still owns all user/model-facing text.
+            try:
+                report = json.loads(str(exc))
+            except (ValueError, TypeError):
+                report = None
+            if isinstance(report, dict) and set(report) == {"status"}:
+                code = report["status"]
+                if type(code) is int and 400 <= code <= 599:
+                    status = code
     return reported_failure(
         service if isinstance(service, FredService) else None, status, body
     )
@@ -380,7 +392,7 @@ class ContextAwareTool(BaseTool):
         origin = (self.base_tool.metadata or {}).get(MCP_SERVER_ID_METADATA_KEY)
         if (
             (self.base_tool.metadata or {}).get("mcp_trusted_service")
-            == "knowledge_flow_tabular"
+            in ("knowledge_flow_tabular", "business_process")
             or (self.base_tool.metadata or {}).get("mcp_connection_id")
             or (isinstance(origin, str) and origin.startswith("managed-mcp:"))
         ):

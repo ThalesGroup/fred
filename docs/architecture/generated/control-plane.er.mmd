@@ -146,6 +146,10 @@ erDiagram
 "control_plane.organization_vector_reindex" }o--|| "control_plane.space" : "organization_id"
 "control_plane.application_service" }o--|| "control_plane.space" : "organization_id"
 "control_plane.kb_service" }o--|| "control_plane.space" : "organization_id"
+"control_plane.business_process_case" }o--|| "control_plane.space" : "space_id"
+"control_plane.business_process_case" }o--|| "control_plane.business_process_review" : "current_review_id, id"
+"control_plane.business_process_review" }o--|| "control_plane.business_process_case" : "case_id"
+"control_plane.business_process_decision" |o--|| "control_plane.business_process_review" : "review_id"
 
 "control_plane.deletion" {
   uuid id
@@ -1143,4 +1147,38 @@ erDiagram
   boolean onboarding_tour_enabled
   text updated_by
   timestamp_with_time_zone updated_at
+}
+"control_plane.business_process_case" {
+  uuid id FK
+  uuid space_id FK
+  uuid request_id
+  jsonb request
+  text name
+  jsonb method
+  jsonb method_source
+  uuid current_review_id FK
+  text created_by
+  timestamp_with_time_zone created_at
+  timestamp_with_time_zone updated_at
+}
+"control_plane.business_process_review" {
+  uuid id
+  uuid case_id FK
+  integer number
+  text status
+  integer revision
+  jsonb input
+  jsonb preview
+  text reviewer_user_id
+  timestamp_with_time_zone submitted_at
+  text created_by
+  timestamp_with_time_zone created_at
+}
+"control_plane.business_process_decision" {
+  uuid review_id FK
+  text actor_user_id
+  timestamp_with_time_zone decided_at
+  text outcome
+  text comment
+  jsonb snapshot
 }

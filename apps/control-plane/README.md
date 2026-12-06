@@ -2535,3 +2535,44 @@ row lock; an empty map explicitly resets progress. First-time terms acceptance
 can offer the starter tutorial, while discovery announcements are recorded once.
 These preferences grant no space or capability access. Conversation-trace tours
 remain unavailable while conversation capture and inspection are disabled.
+
+## Business-process reviews (reception pending)
+
+The native `business_process` capability uses the internal MCP at
+`/spaces/{space_id}/business-process/mcp`; no extra service or MCP connection is
+configured. Its MCP transport accepts loopback hosts and the exact internal
+service name `control-plane-backend`; other hosts and browser Origin headers are
+rejected. Enable it with the existing Wiki and document-reading capabilities.
+An assistant using it requires space Editor and Wiki availability at turn admission.
+Human method discovery and adoption also enforce the existing Wiki enablement
+policy; disabling Wiki does not erase previously adopted case snapshots. The capability
+helps propose a method; normal human Wiki publication makes it available.
+
+Methods are Wiki `procedure` pages with an `x-fred-method` frontmatter object.
+`libs/fred-business-process` owns the shared declarative contract and evaluation.
+In a project, **Dossiers** lists accessible methods, offers editable Gate 2 and
+delivery examples, and starts a case with an immutable method snapshot. Examples
+are illustrative, not an extraction or certification of the Chorus reference.
+Shared Drive documents become evidence only when explicitly adopted by ID and
+content hash. Adoption grants no source-document read permission; current metadata
+and approval checks retain the reader's direct space rights. Conversation
+attachments must first be shared through Drive.
+
+An Editor prepares the evidence, criteria and findings, then nominates an existing
+project member and submits a frozen review. Only that authenticated person can
+decide in the UI; the MCP cannot submit, nominate or approve. Nomination records
+responsibility, not proof of corporate accreditation. Missing or uncertain support
+blocks approval. Changed inputs require a new review; earlier decisions retain
+their original scope. Original files are not archived by this MVP: unavailable
+pinned evidence blocks a new approval. Retiring the space deletes its cases.
+
+Migration `0065` adds case, review and decision storage. Apply supported pending
+migrations with `initialize-schema`; never rewrite incompatible migration history.
+The REST contract generates the frontend client and the MCP schemas. This is a
+bounded review lifecycle, not an arbitrary workflow engine: at most 100 reviews
+per case, 100 listed cases and 100 candidate method pages per catalogue. Runtime
+agents discover new methods/evidence only in their admitted space; people may
+adopt accessible ancestor sources through the project UI. PostgreSQL integration
+tests exercise both examples' authority, revisions, frozen reviews and decisions.
+Full user-journey acceptance remains pending; these checks do not certify a
+corporate procedure or an agent's analysis.

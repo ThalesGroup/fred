@@ -1430,6 +1430,74 @@ const injectedRtkApi = api.injectEndpoints({
     spaceApplications: build.query<SpaceApplicationsApiResponse, SpaceApplicationsApiArg>({
       query: (queryArg) => ({ url: `/control-plane/v1/spaces/${queryArg.spaceId}/applications` }),
     }),
+    bpCases: build.query<BpCasesApiResponse, BpCasesApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/spaces/${queryArg.spaceId}/business-process/cases`,
+        params: {
+          limit: queryArg.limit,
+        },
+      }),
+    }),
+    bpCreateCase: build.mutation<BpCreateCaseApiResponse, BpCreateCaseApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/spaces/${queryArg.spaceId}/business-process/cases`,
+        method: "POST",
+        body: queryArg.createCase,
+      }),
+    }),
+    bpCase: build.query<BpCaseApiResponse, BpCaseApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/spaces/${queryArg.spaceId}/business-process/cases/${queryArg.caseId}`,
+      }),
+    }),
+    bpStartReview: build.mutation<BpStartReviewApiResponse, BpStartReviewApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/spaces/${queryArg.spaceId}/business-process/cases/${queryArg.caseId}/reviews`,
+        method: "POST",
+        body: queryArg.startReview,
+      }),
+    }),
+    bpUpdateReview: build.mutation<BpUpdateReviewApiResponse, BpUpdateReviewApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/spaces/${queryArg.spaceId}/business-process/cases/${queryArg.caseId}/reviews/${queryArg.reviewId}`,
+        method: "PUT",
+        body: queryArg.updateReview,
+      }),
+    }),
+    bpDecideReview: build.mutation<BpDecideReviewApiResponse, BpDecideReviewApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/spaces/${queryArg.spaceId}/business-process/cases/${queryArg.caseId}/reviews/${queryArg.reviewId}/decide`,
+        method: "POST",
+        body: queryArg.decideReview,
+      }),
+    }),
+    bpSubmitReview: build.mutation<BpSubmitReviewApiResponse, BpSubmitReviewApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/spaces/${queryArg.spaceId}/business-process/cases/${queryArg.caseId}/reviews/${queryArg.reviewId}/submit`,
+        method: "POST",
+        body: queryArg.submitReview,
+      }),
+    }),
+    bpExamples: build.query<BpExamplesApiResponse, BpExamplesApiArg>({
+      query: (queryArg) => ({ url: `/control-plane/v1/spaces/${queryArg.spaceId}/business-process/examples` }),
+    }),
+    bpMethods: build.query<BpMethodsApiResponse, BpMethodsApiArg>({
+      query: (queryArg) => ({ url: `/control-plane/v1/spaces/${queryArg.spaceId}/business-process/methods` }),
+    }),
+    bpPreview: build.mutation<BpPreviewApiResponse, BpPreviewApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/spaces/${queryArg.spaceId}/business-process/preview`,
+        method: "POST",
+        body: queryArg.previewRequest,
+      }),
+    }),
+    bpValidate: build.mutation<BpValidateApiResponse, BpValidateApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/spaces/${queryArg.spaceId}/business-process/validate`,
+        method: "POST",
+        body: queryArg.validateMethod,
+      }),
+    }),
     spaceCapabilityPolicies: build.query<SpaceCapabilityPoliciesApiResponse, SpaceCapabilityPoliciesApiArg>({
       query: (queryArg) => ({ url: `/control-plane/v1/spaces/${queryArg.spaceId}/capability-policies` }),
     }),
@@ -3259,6 +3327,66 @@ export type SuggestStarterPromptsApiArg = {
 export type SpaceApplicationsApiResponse = /** status 200 undefined */ SpaceApplication[];
 export type SpaceApplicationsApiArg = {
   spaceId: string;
+};
+export type BpCasesApiResponse = /** status 200 undefined */ CaseSummary[];
+export type BpCasesApiArg = {
+  spaceId: string;
+  limit?: number;
+};
+export type BpCreateCaseApiResponse = /** status 200 undefined */ CaseDetail;
+export type BpCreateCaseApiArg = {
+  spaceId: string;
+  createCase: CreateCase;
+};
+export type BpCaseApiResponse = /** status 200 undefined */ CaseDetail;
+export type BpCaseApiArg = {
+  spaceId: string;
+  caseId: string;
+};
+export type BpStartReviewApiResponse = /** status 200 undefined */ CaseDetail;
+export type BpStartReviewApiArg = {
+  spaceId: string;
+  caseId: string;
+  startReview: StartReview;
+};
+export type BpUpdateReviewApiResponse = /** status 200 undefined */ CaseDetail;
+export type BpUpdateReviewApiArg = {
+  spaceId: string;
+  caseId: string;
+  reviewId: string;
+  updateReview: UpdateReview;
+};
+export type BpDecideReviewApiResponse = /** status 200 undefined */ CaseDetail;
+export type BpDecideReviewApiArg = {
+  spaceId: string;
+  caseId: string;
+  reviewId: string;
+  decideReview: DecideReview;
+};
+export type BpSubmitReviewApiResponse = /** status 200 undefined */ CaseDetail;
+export type BpSubmitReviewApiArg = {
+  spaceId: string;
+  caseId: string;
+  reviewId: string;
+  submitReview: SubmitReview;
+};
+export type BpExamplesApiResponse = /** status 200 undefined */ MethodDefinition[];
+export type BpExamplesApiArg = {
+  spaceId: string;
+};
+export type BpMethodsApiResponse = /** status 200 undefined */ MethodSource[];
+export type BpMethodsApiArg = {
+  spaceId: string;
+};
+export type BpPreviewApiResponse = /** status 200 undefined */ PreviewResult;
+export type BpPreviewApiArg = {
+  spaceId: string;
+  previewRequest: PreviewRequest;
+};
+export type BpValidateApiResponse = /** status 200 undefined */ ValidationResult;
+export type BpValidateApiArg = {
+  spaceId: string;
+  validateMethod: ValidateMethod;
 };
 export type SpaceCapabilityPoliciesApiResponse = /** status 200 undefined */ SpaceCapabilityPolicy[];
 export type SpaceCapabilityPoliciesApiArg = {
@@ -6850,6 +6978,209 @@ export type SpaceApplication = ApplicationMetadata & {
   source_id: string;
   ui_path: string;
 };
+export type ReviewStatus = "preparing" | "submitted" | "decided" | "abandoned";
+export type CaseSummary = {
+  current_review_id: string;
+  id: string;
+  name: string;
+  status: ReviewStatus;
+  updated_at: string;
+};
+export type EvidenceDocument = {
+  id: string;
+  name: string;
+  space_id: string;
+  version: string;
+};
+export type FixedCriterion = {
+  /** Every listed category must be cited by a supported finding. */
+  evidence: string[];
+  id: string;
+  text: string;
+};
+export type CriteriaDefinition =
+  | {
+      items: FixedCriterion[];
+      kind: "fixed";
+    }
+  | {
+      evidence: string;
+      kind: "from_evidence";
+      /** Every listed category must be cited to support an extracted criterion. */
+      supporting_evidence: string[];
+    };
+export type EvidenceCategory = {
+  id: string;
+  multiple: boolean;
+  name: string;
+  required: boolean;
+};
+export type MethodDefinition = {
+  analysis_instructions: string;
+  criteria: CriteriaDefinition;
+  /** A business responsibility, never an authenticated identity or permission. */
+  decision_role: string;
+  evidence: EvidenceCategory[];
+  id: string;
+  name: string;
+  schema_version: number;
+  version: number;
+};
+export type MethodReference = {
+  page_id: string;
+  revision_id: string;
+  space_id: string;
+};
+export type ProposedOutcome = "approved" | "changes_requested" | "rejected";
+export type Decision = {
+  actor_user_id: string;
+  comment: string;
+  decided_at: string;
+  outcome: ProposedOutcome;
+};
+export type CriterionSource = {
+  evidence_id: string;
+  locator: string;
+};
+export type InventoryCriterion = {
+  id: string;
+  source: CriterionSource;
+  text: string;
+};
+export type CriteriaInventory = {
+  /** Declaration by the contributor; the core cannot certify extraction completeness. */
+  complete: boolean;
+  items: InventoryCriterion[];
+};
+export type EvidenceRef = {
+  category: string;
+  id: string;
+  version: string;
+};
+export type SubjectRef = {
+  id: string;
+  version: string;
+};
+export type AnalysisBasis = {
+  criteria_inventory?: CriteriaInventory | null;
+  evidence: EvidenceRef[];
+  method_id: string;
+  /** Declared identity/version only: the caller must keep each method version immutable.
+    Stateless preview cannot detect content rewritten under the same identity/version. */
+  method_version: number;
+  subject: SubjectRef;
+};
+export type FindingResult = "supported" | "gap" | "uncertain";
+export type Finding = {
+  criterion_id: string;
+  evidence_ids: string[];
+  explanation: string;
+  result: FindingResult;
+};
+export type Analysis = {
+  based_on: AnalysisBasis;
+  findings: Finding[];
+};
+export type ReviewInput = {
+  analysis?: Analysis | null;
+  criteria_inventory?: CriteriaInventory | null;
+  evidence: EvidenceRef[];
+  subject: SubjectRef;
+};
+export type Diagnostic = {
+  code: string;
+  message: string;
+  path: string;
+};
+export type CriterionStatus = {
+  evidence_ids: string[];
+  explanation?: string | null;
+  id: string;
+  result?: FindingResult | null;
+  text: string;
+};
+export type ReviewStage = "collect_evidence" | "define_scope" | "analyze" | "human_review";
+export type PreviewResult = {
+  approval_blockers: Diagnostic[];
+  criteria: CriterionStatus[];
+  errors: Diagnostic[];
+  input_valid: boolean;
+  issues: Diagnostic[];
+  next_action: string;
+  /** Suggestions only. A preview never records or authenticates a decision. */
+  proposed_outcomes: ProposedOutcome[];
+  stage: ReviewStage;
+  warnings: Diagnostic[];
+};
+export type Review = {
+  created_at: string;
+  created_by: string;
+  decision?: Decision | null;
+  id: string;
+  input: ReviewInput;
+  number: number;
+  preview: PreviewResult;
+  reviewer_user_id?: string | null;
+  revision: number;
+  status: ReviewStatus;
+  submitted_at?: string | null;
+};
+export type CaseDetail = {
+  created_at: string;
+  created_by: string;
+  current_review_id: string;
+  evidence_documents: EvidenceDocument[];
+  id: string;
+  method: MethodDefinition;
+  method_source: MethodReference;
+  name: string;
+  reviews: Review[];
+};
+export type CreateCase = {
+  method_source: MethodReference;
+  name: string;
+  request_id: string;
+  subject: SubjectRef;
+};
+export type StartReview = {
+  expected_review_id: string;
+  expected_revision: number;
+};
+export type UpdateReview = {
+  expected_revision: number;
+  input: ReviewInput;
+};
+export type DecideReview = {
+  comment: string;
+  expected_revision: number;
+  outcome: ProposedOutcome;
+};
+export type SubmitReview = {
+  expected_revision: number;
+  reviewer_user_id: string;
+};
+export type MethodSource = {
+  method: MethodDefinition;
+  page_id: string;
+  revision_id: string;
+  space_id: string;
+  title: string;
+};
+export type PreviewRequest = {
+  analysis?: Analysis | null;
+  criteria_inventory?: CriteriaInventory | null;
+  evidence: EvidenceRef[];
+  method: MethodDefinition;
+  subject: SubjectRef;
+};
+export type ValidationResult = {
+  errors: Diagnostic[];
+  valid: boolean;
+  warnings: Diagnostic[];
+};
+export type ValidateMethod = {
+  method: MethodDefinition;
+};
 export type LocalOffer = {
   advertised: boolean;
   capability_id: string;
@@ -7666,6 +7997,21 @@ export const {
   useSuggestStarterPromptsMutation,
   useSpaceApplicationsQuery,
   useLazySpaceApplicationsQuery,
+  useBpCasesQuery,
+  useLazyBpCasesQuery,
+  useBpCreateCaseMutation,
+  useBpCaseQuery,
+  useLazyBpCaseQuery,
+  useBpStartReviewMutation,
+  useBpUpdateReviewMutation,
+  useBpDecideReviewMutation,
+  useBpSubmitReviewMutation,
+  useBpExamplesQuery,
+  useLazyBpExamplesQuery,
+  useBpMethodsQuery,
+  useLazyBpMethodsQuery,
+  useBpPreviewMutation,
+  useBpValidateMutation,
   useSpaceCapabilityPoliciesQuery,
   useLazySpaceCapabilityPoliciesQuery,
   useReplaceSpaceCapabilityPolicyMutation,

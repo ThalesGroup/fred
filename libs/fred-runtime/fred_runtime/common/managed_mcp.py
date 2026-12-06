@@ -29,7 +29,7 @@ from fred_sdk.contracts.managed_mcp import (
 from fred_sdk.contracts.runtime import unwrap_run_stop_error
 from fred_sdk.contracts.services import FredService
 from langchain.mcp import as_langchain_tool
-from langchain_core.tools import BaseTool, StructuredTool
+from langchain_core.tools import BaseTool, StructuredTool, ToolException
 
 from fred_runtime.execution_errors import UserFacingExecutionError
 
@@ -161,7 +161,13 @@ def _contract(tool) -> McpTool:
     )
 
 
-def _guard_call(call, secrets=(), *, trusted_tool: str | None = None):
+def _guard_call(
+    call,
+    secrets=(),
+    *,
+    trusted_tool: str | None = None,
+    preserve_tool_errors: bool = False,
+):
     async def guarded(**arguments):
         try:
             result = await call(**arguments)
@@ -179,6 +185,9 @@ def _guard_call(call, secrets=(), *, trusted_tool: str | None = None):
                 stop = unwrap_run_stop_error(exc)
                 if stop is not None:
                     raise stop from None
+                if preserve_tool_errors and isinstance(exc, ToolException):
+                    # Native CP tools return bounded, recoverable domain diagnostics.
+                    raise
                 if str(exc) == "Tool access was refused.":
                     raise AuthorityLostError() from None
                 if (

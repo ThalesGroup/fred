@@ -1,0 +1,100 @@
+/* Copyright Thales 2026
+ * SPDX-License-Identifier: Apache-2.0 */
+
+.page {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--spacing-l);
+  padding-bottom: var(--spacing-m);
+  min-width: 0;
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-m);
+  min-width: 0;
+}
+
+.section + .section {
+  border-top: 1px solid var(--outline-variant);
+  padding-top: var(--spacing-l);
+}
+
+.section h2 {
+  margin: 0;
+  font: var(--font-title-medium);
+}
+
+.section p,
+.hint {
+  margin: 0;
+  color: var(--on-surface-retreat);
+  font: var(--font-body-medium);
+  overflow-wrap: anywhere;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-s);
+}
+
+.fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  align-items: start;
+  gap: var(--spacing-m);
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-s);
+  min-width: 0;
+}
+
+.table {
+  min-width: 0;
+  max-height: 28rem;
+  overflow: auto;
+}
+
+.text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.link {
+  color: var(--primary);
+  overflow-wrap: anywhere;
+}
+
+.picker {
+  max-height: 24rem;
+  overflow: auto;
+}
+
+.finding {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: var(--spacing-m);
+  border-bottom: 1px solid var(--outline-variant);
+  padding-bottom: var(--spacing-m);
+}
+
+.checkbox {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-s);
+  font: var(--font-body-medium);
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 700px) {
+  .finding {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

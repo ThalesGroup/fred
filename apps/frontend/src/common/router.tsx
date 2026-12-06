@@ -38,6 +38,7 @@ import MarketplacePage from "@components/pages/marketplace/MarketplacePage";
 import PptFillerHelpPage from "@components/pages/PptFillerHelpPage/PptFillerHelpPage.tsx";
 import SkillsPage from "@components/pages/SkillsPage/SkillsPage";
 import PromptsPage from "@components/pages/PromptsPage/PromptsPage.tsx";
+import BusinessProcessesPage from "@components/pages/BusinessProcessesPage/BusinessProcessesPage";
 import TeamProjectsPage from "@components/pages/TeamProjectsPage/TeamProjectsPage.tsx";
 import TeamResourcesPage from "@components/pages/TeamResourcesPage/TeamResourcesPage.tsx";
 import TeamWikiPage from "@components/pages/TeamWikiPage/TeamWikiPage.tsx";
@@ -181,6 +182,10 @@ const applicationRoutes: RouteObject[] = [
       {
         path: "team/:teamId/managed-chat/:agentInstanceId",
         element: <ManagedChatPageRoute />,
+      },
+      {
+        path: "team/:teamId/processes/:caseId?",
+        element: <BusinessProcessesPage />,
       },
       {
         path: "team/:teamId/projects",

@@ -379,6 +379,19 @@ async fn resolve_runtime_binding(
         &super::tuning::saved_selection(&record.tuning.0)?,
     )?;
     let selected = super::tuning::saved_selection(&record.tuning.0)?;
+    // This native capability edits shared review drafts directly. Admit that
+    // authority once per turn; tools retain it, just like the other turn grants.
+    let execution_permission = if private && selected.iter().any(|id| id == "business_process") {
+        // The native catalogue reads published Wiki procedures. Selecting its
+        // capability cannot bypass the existing Wiki enablement policy.
+        if !policy.any_usable(&space, "team_wiki") {
+            return Err(enablement::not_enabled("team_wiki"));
+        }
+        authorization::authorize(&mut *tx, subject, space_id, Permission::Write).await?;
+        Permission::Write
+    } else {
+        Permission::Read
+    };
     if selected.iter().any(|id| {
         id.starts_with("managed-mcp:") || id == crate::mcp_connections::TABULAR_CAPABILITY_ID
     }) {
@@ -465,7 +478,8 @@ async fn resolve_runtime_binding(
         subject,
     )
     .await?;
-    let space = authorization::authorize(&state.pool, subject, space_id, Permission::Read).await?;
+    let space =
+        authorization::authorize(&state.pool, subject, space_id, execution_permission).await?;
     if !authorization::can_use_agent(&state.pool, record.template_id, &space).await? {
         return Err(AppError::NotFound);
     }

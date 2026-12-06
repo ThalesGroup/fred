@@ -248,8 +248,15 @@ class DeepAgentRuntime(ReActRuntime):
             tracer=self.services.tracer,
             binding=binding,
         ).build_tools()
+        parent_only = (
+            capability_block.parent_only_capability_ids
+            if capability_block
+            else frozenset()
+        )
         child_bound_tools = [
-            tool for tool in bound_tools if tool.runtime_name != "ask_user"
+            tool
+            for tool in bound_tools
+            if tool.runtime_name != "ask_user" and tool.mcp_server_id not in parent_only
         ]
         child_capability_block = (
             capability_block.subagent_block or capability_block
