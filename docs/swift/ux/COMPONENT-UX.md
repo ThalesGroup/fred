@@ -1326,6 +1326,12 @@ The bundled Leaflet map follows the current light or dark UI mode. Its basemap,
 point markers, labels, popups, and controls change palette in an open chat map
 without resetting the map's center or zoom. The map remains available offline.
 
+When a user asks for a zone from a set of points, the map tool determines a
+closed contour through every distinct location. Markers keep their labels and
+details. The tool needs at least three distinct locations that form an area.
+The map uses the geographic projection if Web Mercator would make the
+contour cross itself.
+
 ### `ChatInputBar`
 
 **Location:** `src/rework/components/shared/molecules/ChatInputBar/ChatInputBar.tsx`
