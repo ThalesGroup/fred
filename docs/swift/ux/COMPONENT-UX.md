@@ -166,6 +166,12 @@ successful empty state and partial history failure have separate messages. A
 partial failure preserves suggestions. Reopening home refreshes permissions
 and ranking. Legacy conversations have no inferred activity date.
 
+Both home layouts show a short salutation. Two thirds of draws name the browser's local weekday.
+Other draws use a morning, afternoon or evening greeting, a neutral welcome, or a short
+salutation for Monday morning, Friday afternoon or the weekend.
+The selection stays fixed while home is open. Themes can customize the heading with the existing
+home greeting translation keys.
+
 ### Advanced home
 
 **Locations:** `src/rework/components/pages/HomePage/` (`AdvancedQuickAccess`,
@@ -4150,6 +4156,17 @@ currently just RAG scope, see "Composer option chips" (`COMPOSER_CHIP_WIDGETS` c
 placement is iterated on); `leftSlot` holds the add/tune `ComposerActionsMenu` buttons (search
 policy, document scope, reasoning, library selection, when the agent exposes them). No
 `AgentOptionsPanel`, no `ConversationHeader`.
+
+The empty chat chooses a short invitation to start the conversation, with more weight on
+contextual prompts. The first of Home and empty chat to display the given name keeps it during
+in-app navigation until the next page load. Unnamed greetings leave the other screen free to
+use the name. When the last Home heading included the time of day, contextual chat prompts name
+the current weekday.
+Opening the chat directly, refreshing it, or coming from a neutral or calendar-based Home
+greeting favors the time of day. The time windows start at 05:00 (morning), 12:00 (lunch),
+13:00 (afternoon), 18:00 (evening) and 22:00 (night). Night prompts use an immediate expression
+such as "right now". The prompt stays fixed while the welcome is on screen. Tab storage lets
+the next draw prefer a different prompt and skip the previous text when another line is available.
 
 #### Open UX issues
 

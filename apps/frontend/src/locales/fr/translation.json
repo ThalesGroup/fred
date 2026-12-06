@@ -1167,10 +1167,28 @@
       "inputAria": "Nouveau nom de la conversation"
     },
     "startConversationHint": "Envoyez un message pour démarrer la conversation.",
-    "startConversationVariantAnalyze": "Quel est le programme aujourd'hui, {{username}} ?",
-    "startConversationVariantDraft": "Qu'avez-vous en tête aujourd'hui ?",
-    "startConversationVariantExplore": "Sur quoi travaillons-nous aujourd'hui ?",
-    "startConversationVariantSearch": "Dans quoi veut-on plonger aujourd'hui, {{username}} ?",
+    "startConversationVariantAnalyze": "On s'attaque à quoi{{address}} ?",
+    "startConversationVariantDraft": "Qu'avez-vous en tête ?",
+    "startConversationVariantExplore": "Qu'est-ce qu'on explore ?",
+    "startConversationVariantSearch": "Un sujet à creuser{{address}} ?",
+    "welcome": {
+      "question": "{{prompt}} {{moment}}{{address}} ?",
+      "address": ", {{username}}",
+      "prompts": {
+        "start": "On lance quoi",
+        "explore": "Une idée à creuser",
+        "prepare": "Et si on préparait quelque chose",
+        "clarify": "Un point à éclaircir"
+      },
+      "moments": {
+        "weekday": "ce {{date, datetime(weekday: long)}}",
+        "morning": "ce matin",
+        "lunch": "ce midi",
+        "afternoon": "cet après-midi",
+        "evening": "ce soir",
+        "night": "maintenant"
+      }
+    },
     "stopRecording": "Arrêter l'enregistrement",
     "stopResponse": "Arrêter la réponse",
     "transcribingAudio": "Transcription de l'audio",
@@ -3975,8 +3993,18 @@
       },
       "pageTitle": "Accueil",
       "pageSubtitle": "Sélectionnez un espace dans le panneau de gauche pour commencer.",
-      "greeting": "Bonjour, que faisons-nous aujourd'hui ?",
-      "greetingNamed": "Bonjour {{name}}, que faisons-nous aujourd'hui ?",
+      "greeting": "{{salutation}} !",
+      "greetingNamed": "{{salutation}}, {{name}} !",
+      "salutations": {
+        "weekday": "Bon {{date, datetime(weekday: long)}}",
+        "morning": "Bonjour",
+        "afternoon": "Bon après-midi",
+        "evening": "Bonsoir",
+        "welcome": "Bienvenue",
+        "weekStart": "Bon début de semaine",
+        "weekEnd": "Bonne fin de semaine",
+        "weekend": "Bon week-end"
+      },
       "subtitle": "Accédez à n'importe quel agent, équipe ou prompt à partir d'ici.",
       "tabs": {
         "aria": "Sections de l'accueil",
