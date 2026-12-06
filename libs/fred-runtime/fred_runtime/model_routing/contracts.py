@@ -184,15 +184,6 @@ class ModelProfile(FrozenModel):
     - `chat.azure_apim.gpt4o`
     """
 
-    @model_validator(mode="before")
-    @classmethod
-    def _ignore_legacy_vision_flag(cls, value: object) -> object:
-        if isinstance(value, dict) and "supports_vision" in value:
-            return {
-                key: item for key, item in value.items() if key != "supports_vision"
-            }
-        return value
-
     profile_id: str = Field(..., min_length=1)
     capability: ModelCapability
     model: ModelConfiguration
@@ -226,6 +217,11 @@ class ModelProfile(FrozenModel):
     context_window_tokens: int | None = Field(default=None, gt=0)
     max_input_tokens: int | None = Field(default=None, gt=0)
     max_output_tokens: int | None = Field(default=None, gt=0)
+    supports_vision: bool = Field(
+        default=False,
+        exclude=True,
+        description="Allow image inputs on ReAct chat turns for this profile.",
+    )
     supports_thinking: bool = Field(
         default=False,
         description=(
@@ -435,6 +431,7 @@ class ModelSelection(FrozenModel):
     profile_id: str
     model: ModelConfiguration
     replay_mistral_thinking: bool = False
+    supports_vision: bool = False
     capability_id: str = Field(
         ...,
         min_length=1,

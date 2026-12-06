@@ -669,14 +669,10 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel }: 
     return [...attachments.attachments, ...restored];
   }, [attachments.attachments, draftAttachments, sessionId]);
   // A composer send also carries its drafts; any other turn only knows the sent files.
-  const sentAttachmentsMarkdown = useMemo(() => buildAttachmentsMarkdown(sentAttachments, []), [sentAttachments]);
+  const sentAttachmentsMarkdown = useMemo(() => buildAttachmentsMarkdown(sentAttachments), [sentAttachments]);
   const composerTurnAttachmentsMarkdown = useMemo(
-    () =>
-      buildAttachmentsMarkdown(
-        [...sentAttachments, ...draftAttachments],
-        attachments.attachments.filter((attachment) => attachment.status === "ready"),
-      ),
-    [attachments.attachments, draftAttachments, sentAttachments],
+    () => buildAttachmentsMarkdown([...sentAttachments, ...draftAttachments]),
+    [draftAttachments, sentAttachments],
   );
   reloadHitlHistoryRef.current = retryHitlAvailability;
 
@@ -953,8 +949,8 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel }: 
         setSelectedHitlKey(null);
         console.debug(`[useManagedChat] sendTurn() — calling send() with sid=${sid}`);
         const { runtimeContext, turnOptions } = buildTurnContext();
-        if (resumingPending) delete runtimeContext.attachments_markdown;
-        else if (interrupted?.action !== "restart" && composerTurnAttachmentsMarkdown != null) {
+        if (resumingPending && historyUnavailable) delete runtimeContext.attachments_markdown;
+        if (!resumingPending && interrupted?.action !== "restart" && composerTurnAttachmentsMarkdown != null) {
           runtimeContext.attachments_markdown = composerTurnAttachmentsMarkdown;
         }
         // Only this turn's files: earlier ones already sit on their own turns. A
@@ -1013,6 +1009,7 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel }: 
     [
       composerAttachments,
       composerTurnAttachmentsMarkdown,
+      historyUnavailable,
       attachments.hasUploadingAttachments,
       attachments.isHydratingAttachments,
       input,

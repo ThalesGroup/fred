@@ -1965,9 +1965,11 @@ describe("useManagedChat — session write reliability", () => {
     expect(latest.input).toBe("try again");
   });
 
-  it("starts a persisted pending message as the next turn and retries the same identity", async () => {
+  it("starts a persisted pending message with sent attachments and retries the same identity", async () => {
     chatAttachmentsValue.isHydratingAttachments = true;
+    chatAttachmentsValue.persistedAttachments = [attachmentRow("sent"), attachmentRow("draft")];
     chatSseMessages = [
+      userTurnListing("sent"),
       {
         session_id: "session-1",
         exchange_id: "pending:m1",
@@ -1996,8 +1998,14 @@ describe("useManagedChat — session write reliability", () => {
       await act(async () => latest.retryPendingMessage("m1"));
       expect(sendMock).toHaveBeenCalledTimes(2);
       expect(sendMock.mock.calls[1][5]).toBe("m1");
+      for (const [, , context] of sendMock.mock.calls) {
+        expect(context.attachments).toEqual([]);
+        expect(context.attachments_markdown).toContain("sent.pdf");
+        expect(context.attachments_markdown).not.toContain("draft.pdf");
+      }
     } finally {
       chatAttachmentsValue.isHydratingAttachments = false;
+      chatAttachmentsValue.persistedAttachments = [];
     }
   });
 

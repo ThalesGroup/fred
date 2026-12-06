@@ -7427,8 +7427,8 @@ re-reads them at most every 30 s, so a background job holding the port stops usi
 revoked model. A platform binding is never accepted on this user-reachable request, so the
 save path routes to catalogue profiles only.
 
-The legacy `supports_vision` catalog property is tolerated during rollout but
-is not exposed by the runtime model catalog.
+The `supports_vision` profile setting is used internally for ReAct chat image
+attachments. The runtime model catalog API omits it.
 
 Capability routers can depend on `fred_sdk.contracts.runtime.capability_team_authorizer`.
 The pod binds it before every capability route. `require_agent_editor(team_id)` returns
@@ -7877,3 +7877,18 @@ The `word_template` content, edit and undo responses include
 uses the name from its latest content response. The DOCX route serves the
 current document, so an edit between the two requests can leave the name
 based on an earlier version.
+
+### Chat image previews in ReAct (2026-12-06)
+
+For a ReAct turn whose routed chat profile declares `supports_vision: true`,
+the runtime appends previews of up to five images to the first user message of
+each model call. Only attachments listed by UID in the turn's image context
+and found in the session inventory are eligible. This keeps unsent drafts out
+of earlier turns. A turn without an image list skips the reads.
+
+The turn's credentials cover the inventory and the concurrent Knowledge Flow
+preview reads. The total fetch budget is five seconds. Pixels stay out of
+checkpoints. The history size trim reserves their estimated cost. When the
+budget or provider refuses the pixels, the runtime can proceed with image
+descriptions instead. When pixels are present, their model-generated
+descriptions are omitted and exact SVG facts are retained.

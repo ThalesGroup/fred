@@ -190,6 +190,7 @@ class TestModelRoutingResolver:
         result = resolver.resolve(_request())
         assert result.source == ModelSelectionSource.DEFAULT
         assert result.profile_id == "default.chat"
+        assert not result.supports_vision
 
     def test_raises_when_no_default_for_capability(self) -> None:
         policy = ModelRoutingPolicy(
@@ -201,7 +202,9 @@ class TestModelRoutingResolver:
             resolver.resolve(_request())
 
     def test_matching_agent_override_wins(self) -> None:
-        specific = _profile("specific.chat")
+        specific = _profile("specific.chat").model_copy(
+            update={"supports_vision": True}
+        )
         policy = ModelRoutingPolicy(
             default_profile_by_capability={ModelCapability.CHAT: "default.chat"},
             profiles=(_profile("default.chat"), specific),
@@ -210,6 +213,7 @@ class TestModelRoutingResolver:
         result = ModelRoutingResolver(policy).resolve(_request(agent_id="rico"))
         assert result.source == ModelSelectionSource.AGENT_OVERRIDE
         assert result.profile_id == "specific.chat"
+        assert result.supports_vision
 
     def test_non_matching_agent_falls_through_to_default(self) -> None:
         specific = _profile("specific.chat")

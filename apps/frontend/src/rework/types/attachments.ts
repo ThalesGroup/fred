@@ -17,13 +17,6 @@ export type ChatAttachmentStatus = "uploading" | "ready" | "ingesting" | "error"
 /** Composer entry point a file came from. */
 export type AttachmentSource = "picker" | "drop" | "paste";
 
-export interface ChatImageContext {
-  name: string;
-  mime: string;
-  size: number;
-  dataUrl: string;
-}
-
 export interface ChatAttachment {
   id: string;
   /** The conversation the file was dropped in. */
@@ -34,7 +27,6 @@ export interface ChatAttachment {
   status: ChatAttachmentStatus;
   isImage: boolean;
   documentUid?: string;
-  imageContext?: ChatImageContext;
   taskIds: string[];
   error?: string;
 }
