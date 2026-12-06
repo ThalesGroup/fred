@@ -1167,10 +1167,27 @@
       "inputAria": "New conversation name"
     },
     "startConversationHint": "Send a message to start the conversation.",
-    "startConversationVariantAnalyze": "What's on the agenda today, {{username}}?",
-    "startConversationVariantDraft": "What's on your mind today?",
-    "startConversationVariantExplore": "What are we tackling today?",
-    "startConversationVariantSearch": "What should we dive into today, {{username}}?",
+    "startConversationVariantAnalyze": "Anything to wrap up{{address}}?",
+    "startConversationVariantDraft": "Ready to get started?",
+    "startConversationVariantExplore": "What should we start with?",
+    "startConversationVariantSearch": "Have a priority in mind{{address}}?",
+    "welcome": {
+      "question": "{{prompt}} {{moment}}{{address}}?",
+      "address": ", {{username}}",
+      "prompts": {
+        "start": "What can we make progress on",
+        "explore": "What should we work on",
+        "prepare": "An idea you'd like to put into action"
+      },
+      "moments": {
+        "weekday": "this {{date, datetime(weekday: long)}}",
+        "morning": "this morning",
+        "lunch": "at lunchtime",
+        "afternoon": "this afternoon",
+        "evening": "this evening",
+        "night": "tonight"
+      }
+    },
     "stopRecording": "Stop recording",
     "stopResponse": "Stop response",
     "transcribingAudio": "Transcribing audio",
@@ -3975,8 +3992,18 @@
       },
       "pageTitle": "Home",
       "pageSubtitle": "Select a space in the left panel to get started.",
-      "greeting": "Hello, what are we doing today?",
-      "greetingNamed": "Hello {{name}}, what are we doing today?",
+      "greeting": "{{salutation}}!",
+      "greetingNamed": "{{salutation}}, {{name}}!",
+      "salutations": {
+        "weekday": "Happy {{date, datetime(weekday: long)}}",
+        "morning": "Good morning",
+        "afternoon": "Good afternoon",
+        "evening": "Good evening",
+        "welcome": "Welcome",
+        "weekStart": "Welcome to a new week",
+        "weekEnd": "The weekend is almost here",
+        "weekend": "Welcome to the weekend"
+      },
       "subtitle": "Access any agent, team or prompt from here.",
       "tabs": {
         "aria": "Home sections",
