@@ -310,11 +310,16 @@ platform admin grants it per team. Its `ConfigModel` carries a single field:
 Tools, built per turn in `tools()`:
 
 - always: `wiki_list_pages`, `wiki_read_page`
-- when `mode = read_write`: `wiki_propose_page`, `wiki_propose_page_text`
-  (2026-09-07: named for its scope — an agent read `wiki_propose_edit` as
-  covering a reorganisation and used it to "move" two pages by republishing
-  their own text), and `wiki_publish_proposal`, which carries
-  `HitlSpec(require=True)`
+- when `mode = read_write`: `wiki_create_page`, `wiki_edit_page` and
+  `wiki_publish_proposal`, which carries
+  `HitlSpec(require=True)`. #3767: one verb per step and one noun for what
+  waits for the user. `wiki_edit_page` takes `insert` / `replace` edits on
+  exact, unique passages, applied to the revision the model read so the rest
+  of the page is kept as stored, or a lone `replace_page_content` that requires a read
+  to the end. It replaces `wiki_propose_page_text`, and `wiki_create_page`
+  replaces `wiki_propose_page`. Names keep "page" for their scope: on
+  2026-09-07 an agent read `wiki_propose_edit` as covering a reorganisation
+  and "moved" two pages by republishing their own text.
 
 No delete tool and no rename tool exist. That is the enforcement of §5.4's
 invariant — not a check that could be bypassed, but an absence.
@@ -387,7 +392,7 @@ shipping the risk without the mitigation.
 ### 8.6 The rules page
 
 One per team, at a fixed slug, `kind = "rules"`. Editable only by editors, and
-only in the UI. Excluded from `wiki_propose_page_text` by its `kind`, so no agent can
+only in the UI. Excluded from `wiki_edit_page` by its `kind`, so no agent can
 modify it under any configuration. Capped at 4 000 characters.
 
 **What it is honestly worth.** A rules page in the prompt *orients strongly*; it
