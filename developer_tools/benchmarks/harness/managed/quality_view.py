@@ -71,6 +71,11 @@ def details(q):
         f"<p><strong>Agent shown as {v['candidate']} / {v['result']}</strong><br>{escape(v['evidence'])}</p>"
         for v in c["votes"]
     )
+    if c["result"] == "pending":
+        votes = (
+            f"<p>{len(c['votes'])} of 2 orders graded. Both are required for a verdict.</p>"
+            + votes
+        )
     return f"""<p>Human gold {g["percent"]:.1f}% ({p["percent"] - g["percent"]:+.1f} percentage points for the agent)</p>
     <small>Automated estimate / {escape(q["model"])} / {escape(q["effort"])} reasoning</small>
     <details><summary>Blind comparison / {c["result"]}</summary>{votes}</details>

@@ -32,12 +32,12 @@ def box(t, x):
 
 
 PAGE = """<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Managed eval comparison</title><style>
-body{font:15px/1.5 system-ui;background:#f1f5f7;color:#183346;margin:3vw}h1,h2,h3,p{margin:8px 0}small{color:#526879}select,button{font:inherit;padding:7px;border:1px solid #aebfc8;border-radius:6px;background:white}label{display:inline-block;margin:10px 14px 10px 0;cursor:pointer}main{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(291px,1fr);gap:14px;overflow:auto;align-items:start}article{background:white;border:1px solid #cedbe1;border-top:4px solid #216577;border-radius:9px;padding:16px;overflow-wrap:anywhere}summary{cursor:pointer;padding:8px 0;border-top:1px solid #e0e7eb}pre{white-space:pre-wrap;overflow:auto;max-height:46vh;background:#f4f7fa;padding:10px;font:13px/1.5 monospace}a{color:#08668a;margin-right:8px}b{background:#ffe6cb;padding:3px 7px;border-radius:5px}.pass{background:#d5f3df}.execution_error{background:#ffd6da}.graded{background:#cdeeea}.review{background:#dce6ff}h3{font-size:16px;margin-top:20px}
+body{font:15px/1.5 system-ui;background:#f1f5f7;color:#183346;margin:3vw}h1,h2,h3,p{margin:8px 0}small{color:#526879}select,button{font:inherit;padding:7px;border:1px solid #aebfc8;border-radius:6px;background:white}label{display:inline-block;margin:10px 14px 10px 0;cursor:pointer}main{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(291px,1fr);gap:14px;overflow:auto;align-items:start}article{background:white;border:1px solid #cedbe1;border-top:4px solid #216577;border-radius:9px;padding:16px;overflow-wrap:anywhere}summary{cursor:pointer;padding:8px 0;border-top:1px solid #e0e7eb}pre{white-space:pre-wrap;overflow:auto;max-height:46vh;background:#f4f7fa;padding:10px;font:13px/1.5 monospace}a{color:#08668a;margin-right:8px}b{background:#ffe6cb;padding:3px 7px;border-radius:5px}.pass{background:#d5f3df}.execution_error,.error,.collection_error{background:#ffd6da}.graded{background:#cdeeea}.review{background:#dce6ff}h3{font-size:16px;margin-top:20px}
 [hidden]{display:none!important}section{max-width:1480px;margin:auto}.scroll{overflow:auto;border:1px solid #cbd9df;border-radius:12px;margin-top:20px}table{width:100%;border-collapse:collapse;background:white;text-align:left}th,td{padding:10px 15px;border-bottom:1px solid #e0e7eb}thead{background:#e6eff2}th select{display:block;width:100%;min-width:165px;max-width:285px;margin-top:5px;font-size:14px}tbody tr{cursor:pointer}tbody tr:hover,tbody tr:focus-within{background:#edf8fa}tbody th{min-width:185px}td a{display:block;text-decoration:none;color:inherit}td small{display:block;margin-top:5px}td b{display:inline-block;font-size:13px}tfoot{background:#f6fafb;font-weight:600}button{cursor:pointer}#back{display:inline-block;margin-top:12px}#summary{color:#526879}select:focus-visible,a:focus-visible,button:focus-visible{outline:3px solid #07899b}
 </style><small>MANAGED EVALUATIONS</small>
 <section id="overview"><h1>Evaluation results</h1><a id="suite" href="suite.html">Browse prompts, files and scoring</a>
 <p>Choose four runs in the column headers. Open a task to compare its traces.</p>
-<p id="summary">GDPval percentages use the official weighted rubric. Means include every scored file, even when execution failed. Gold comparisons are automated. Inconsistent means the two orders disagreed. Open a task for evidence. Review means ungraded. No run means skipped.</p>
+<p id="summary">GDPval percentages use the official weighted rubric. @JUDGE@ Means include every scored file, even when execution failed. Gold comparisons are automated. Pending means a comparison is incomplete. Inconsistent means the two orders disagreed. Both are excluded from win-or-tie rates. Open a task for evidence. Review means ungraded. No run means skipped.</p>
 <button id="reset">Restore baseline runs</button>
 <div class="scroll"><table aria-label="Task outcomes by run"><thead></thead><tbody></tbody><tfoot></tfoot></table></div></section>
 <div id="detail" hidden><a id="back">Back to all tasks</a> <a id="inputs">Task prompt, files and scoring</a><h1>Compare a task</h1>
@@ -69,8 +69,8 @@ function overview(){
   selected.forEach((run,i)=>{
    const td=tr.insertCell(),r=rows.find(x=>x[0]===run);
    if(!r){el('small','No run',td);return}
-   const [,,v,score,q]=r,a=el('a','',td);a.href=href;a.setAttribute('aria-label',[name,run,q?q[0].toFixed(1)+'%':titles[v],score].join(' '));
-   el('b',q?q[0].toFixed(1)+'%':titles[v],a).className=v;if(score)el('small',score.slice(3),a);
+   const [,,v,score,q]=r,a=el('a','',td);a.href=href;a.setAttribute('aria-label',[name,run,q?q[0].toFixed(1)+'%':(titles[v]||v.replaceAll('_',' ')),score].join(' '));
+   el('b',q?q[0].toFixed(1)+'%':(titles[v]||v.replaceAll('_',' ')),a).className=v;if(score)el('small',score.slice(3),a);
    if(k.startsWith('gdpval-')){if(q)totals[i].quality.push(q);return}totals[i].count++;if(v==='pass'||v==='review')totals[i][v]++;
   });
  }
@@ -79,10 +79,10 @@ function overview(){
  const avg=foot.insertRow(),pref=foot.insertRow();
  el('th','GDPval mean (scored files)',avg);el('th','Win or tie vs gold',pref);
  totals.forEach(({quality:q})=>{
-  const stable=q.filter(x=>x[1]!=='inconsistent'),wins=stable.filter(x=>['win','tie'].includes(x[1])).length;
+  const stable=q.filter(x=>['win','tie','loss'].includes(x[1])),wins=stable.filter(x=>['win','tie'].includes(x[1])).length;
   avg.insertCell().textContent=q.length?(q.reduce((a,x)=>a+x[0],0)/q.length).toFixed(1)+'% ('+q.length+' files)':'No scores';
   const cell=pref.insertCell();cell.textContent=stable.length?wins+' / '+stable.length+' ('+Math.round(100*wins/stable.length)+'%)':'No consistent votes';
-  if(q.length>stable.length)el('small',(q.length-stable.length)+' inconsistent',cell);
+  for(const state of ['pending','inconsistent']){const n=q.filter(x=>x[1]===state).length;if(n)el('small',n+' '+state,cell)}
  });
 }
 function show(){
@@ -125,6 +125,7 @@ def build_reports():
         "batch-80": "80 requirements",
         "batch-500": "500 requirements",
     }
+    judges = set()
     cards = {}
     labels = {}
     for d in [
@@ -160,13 +161,18 @@ def build_reports():
                 if "focused" in d
                 else "Retry"
             )
+            trace = p / "events.jsonl"
+            request = p / "request.json"
+            result = p / "result.json"
             events = [
                 json.loads(event_line)
-                for event_line in (p / "events.jsonl").read_text().splitlines()
+                for event_line in (
+                    trace.read_text().splitlines() if trace.exists() else []
+                )
             ]
             results = {e["call_id"]: e for e in events if e["kind"] == "tool_result"}
             calls = [e for e in events if e["kind"] == "tool_call"]
-            times = {c["call_id"]: c for c in r["tool_calls"]}
+            times = {c["call_id"]: c for c in r.get("tool_calls", [])}
             m = r.get("metrics") or {}
             v = r["verdict"]
             u = (r.get("usage") or {}).get("total_tokens")
@@ -183,21 +189,25 @@ def build_reports():
             badge = v.replace("_", " ")
             summary = None
             if q:
+                judges.add((q["model"], q["effort"]))
                 pct = q["primary"]["percent"]
                 preference = q["comparison"]["result"]
                 badge = f"{pct:.1f}%"
                 score = f" · {preference.title()} vs gold ({q['gold']['percent']:.1f}%)"
-                if v == "execution_error":
-                    score += " / execution error"
+                if v not in ("review", "pass"):
+                    score += " / " + v.replace("_", " ")
                 else:
                     v = "graded"
                 summary = [pct, preference]
-            s = f"""<article><small>{variant}</small><h2>{E(title)}</h2><b class="{v}">{badge}</b>{score}<p>{r.get("latency_s", "?")} s · {len(calls)} calls · {format(u, ",") if u else "?"} tokens</p>"""
+            s = f"""<article><small>{variant}</small><h2>{E(title)}</h2><b class="{E(v)}">{E(badge)}</b>{E(score)}<p>{E(r.get("latency_s", "?"))} s · {len(calls)} calls · {format(u, ",") if u else "?"} tokens</p>"""
             if q:
                 s += details(q)
             s += (
                 box(
-                    "User prompt", json.loads((p / "request.json").read_text())["input"]
+                    "User prompt",
+                    json.loads(request.read_text())["input"]
+                    if request.exists()
+                    else "No saved request",
                 )
                 + box(
                     "Original execution checks and diagnostics",
@@ -206,6 +216,10 @@ def build_reports():
                         for key in [
                             "checks",
                             "metrics",
+                            "error",
+                            "detail",
+                            "http_status",
+                            "endpoint",
                             "error_kind",
                             "turn_status",
                             "tool_errors",
@@ -219,14 +233,18 @@ def build_reports():
                 )
                 + box(
                     "Final answer",
-                    json.loads((p / "result.json").read_text()).get("answer")
+                    (
+                        json.loads(result.read_text()).get("answer")
+                        if result.exists()
+                        else None
+                    )
                     or "No saved answer",
                 )
             )
 
             s += (
                 "<p>"
-                + link(p / "events.jsonl", "Raw events")
+                + (link(trace, "Raw events") if trace.exists() else "")
                 + link(root / "results.jsonl", "Replay grades")
                 + "</p>"
             )
@@ -238,10 +256,14 @@ def build_reports():
                 id = c["call_id"]
                 o = results.get(id, {})
                 t = times.get(id, {})
-                s += f"""<details class="call"><summary>{i}. {E(c["tool_name"])} <small>{t.get("latency_ms", "?")} ms</small></summary><strong>Arguments</strong><pre>{fmt(c.get("arguments"))}</pre><strong>Result</strong><pre>{fmt(o.get("content", o or "No matching result recorded"))}</pre></details>"""
+                s += f"""<details class="call"><summary>{i}. {E(c["tool_name"])} <small>{E(t.get("latency_ms", "?"))} ms</small></summary><strong>Arguments</strong><pre>{fmt(c.get("arguments"))}</pre><strong>Result</strong><pre>{fmt(o.get("content", o or "No matching result recorded"))}</pre></details>"""
             cards.setdefault(k, []).append(
                 (title + " / " + variant, s + "</article>", v, score, summary)
             )
+    if len(judges) > 1:
+        raise ValueError(
+            "Mixed judges. Regrade the displayed runs with one model and effort before comparing them."
+        )
     if any(len({r[0] for r in rows}) != len(rows) for rows in cards.values()):
         raise ValueError("Duplicate run labels for a task")
     if set(cards) != set(plan):
@@ -251,6 +273,10 @@ def build_reports():
         json.dumps({k: [labels[k], v] for k, v in cards.items()}).replace(
             "<", "\\u003c"
         ),
+    )
+    judge_label = " ".join(next(iter(judges))) if judges else ""
+    out = out.replace(
+        "@JUDGE@", ("Judge: " + E(judge_label) + ".") if judge_label else "", 1
     )
     build(labels)
     Path("compare-traces.html").write_text(out)

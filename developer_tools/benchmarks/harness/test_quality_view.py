@@ -46,3 +46,51 @@ def test_changed_submission_cannot_inherit_a_score(tmp_path, monkeypatch):
     output.write_bytes(b"replacement")
     with pytest.raises(ValueError, match="Stale"):
         view.load_quality(folder, "attempt", {})
+
+
+def test_explorer_preserves_failed_attempts_and_rejects_mixed_judges(
+    tmp_path, monkeypatch
+):
+    from managed import explorer
+
+    monkeypatch.chdir(tmp_path)
+    key = "gdpval-test"
+    Path("plan.json").write_text(json.dumps([{"id": key}]))
+    run = Path("replay-standard-small")
+    run.mkdir()
+    (run / "manifest.json").write_text(json.dumps(dict(profile="chat.mistral.small")))
+    (run / "results.jsonl").write_text(
+        "\n".join(
+            json.dumps(
+                dict(
+                    path=a,
+                    case=key,
+                    agent=a,
+                    verdict="collection_error",
+                    detail="missing output",
+                )
+            )
+            for a in ("react", "deep")
+        )
+    )
+    monkeypatch.setattr(explorer, "build", lambda labels: None)
+    monkeypatch.setattr(explorer, "details", lambda q: "")
+
+    def quality(folder, attempt, case):
+        return dict(
+            model=attempt,
+            effort="high",
+            primary=dict(percent=50),
+            gold=dict(percent=75),
+            comparison=dict(result="loss"),
+        )
+
+    monkeypatch.setattr(explorer, "load_quality", quality)
+    with pytest.raises(ValueError, match="Mixed judges"):
+        explorer.build_reports()
+    monkeypatch.setattr(
+        explorer, "load_quality", lambda *args: quality(None, "same", None)
+    )
+    explorer.build_reports()
+    html = Path("compare-traces.html").read_text()
+    assert "collection error" in html and "missing output" in html and "50.0%" in html

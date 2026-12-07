@@ -62,8 +62,11 @@ python -m managed.explorer
 
 Preserve the original plan if already saved. The two named directories are
 the default baseline. Other saved run names can be passed to the judge.
-Use --model to change the default gpt-6.2-astra judge. Use one judge per
-comparison. This local CLI runs up to three tasks concurrently. Run one
+Use --model to change the default gpt-6.2-astra judge. The explorer rejects
+mixed judges. Regrade all displayed runs together when
+changing models. The explorer reads the two default baseline directories and
+the optional guided, retry and focused variants listed in explorer.py.
+This local CLI runs up to three tasks concurrently. Run one
 writer per output tree. It does not start a service or change agent sessions.
 
 The primary score sums applicable signed weights and divides by all positive
@@ -89,7 +92,10 @@ describes the file only. Ambiguous or absent files remain unscored. Gold files
 and rubrics stay outside agent inputs. Add a verified gold_sha256 pin when
 extending the selection. New source workbook layouts need an evidence adapter.
 
-Resume by repeating the command. Completed judgments are cached by request
+Resume by repeating the command. Add --cached-only to rebuild reports without
+allowing any new model calls. A missing rubric stops the rebuild. Missing
+comparison votes leave the rubric visible and the comparison pending.
+Completed judgments are cached by request
 content including images, instructions, model and settings. API retries are
 disabled. A timeout without returned usage may require checking the provider
 invoice. The cost command totals the entire local usage ledger, including

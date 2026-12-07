@@ -52,8 +52,11 @@ def test_grade_anonymous_swapped_and_cached(tmp_path, monkeypatch):
         judge, "evidence", lambda path, **kw: [judge.text(path.read_text())]
     )
     calls = []
+    interrupt = True
 
     def create(**request):
+        if interrupt and len(calls) == 3:
+            raise RuntimeError("quota")
         content = request["input"][0]["content"]
         calls.append([part["text"] for part in content])
         answer = (
@@ -76,6 +79,13 @@ def test_grade_anonymous_swapped_and_cached(tmp_path, monkeypatch):
         lambda **kw: SimpleNamespace(responses=SimpleNamespace(create=create)),
     )
     client = judge.Judge(tmp_path / "cache", "test")
+    with pytest.raises(RuntimeError, match="quota"):
+        judge.grade(tmp_path, [], dict(id="task"), client)
+    partial = json.loads((tmp_path / "quality/run/attempt.json").read_text())
+    assert partial["primary"]["percent"] == 60
+    assert partial["comparison"]["result"] == "pending"
+    assert len(partial["comparison"]["votes"]) == 1
+    interrupt = False
     for _ in range(2):
         judge.grade(tmp_path, [], dict(id="task"), client)
     assert len(calls) == 4
@@ -111,3 +121,12 @@ def test_cost_separates_cache_writes_reads_and_output():
     result = report([line, line])
     assert result["total"]["estimated_usd"] == pytest.approx(0.1036)
     assert result["gold"]["calls"] == 1
+
+
+def test_cached_only_never_constructs_a_paid_client(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        judge, "OpenAI", lambda **kw: pytest.fail("Unexpected API client")
+    )
+    client = judge.Judge(tmp_path, "test", cached_only=True)
+    with pytest.raises(ValueError, match="No cached judgment"):
+        client.ask("missing", [judge.text("task")], judge.Preference)

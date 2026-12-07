@@ -65,13 +65,17 @@ def weighted(rules, assessment):
     )
 
 
-def compare(first, second):
+def compare(first=None, second=None):
     votes = []
     for candidate, p in zip("AB", (first, second), strict=True):
+        if p is None:
+            continue
         result = (
             "tie" if p.winner == "tie" else "win" if p.winner == candidate else "loss"
         )
         votes.append(dict(candidate=candidate, result=result, evidence=p.evidence))
+    if len(votes) < 2:
+        return dict(result="pending", votes=votes)
     return dict(
         result=votes[0]["result"]
         if votes[0]["result"] == votes[1]["result"]
@@ -86,12 +90,16 @@ def save(path, value):
     tmp.replace(path)
 
 
+class CacheMiss(ValueError):
+    pass
+
+
 class Judge:
-    def __init__(self, folder, model):
+    def __init__(self, folder, model, *, cached_only=False):
         self.folder = folder
         folder.mkdir(parents=True, exist_ok=True)
         self.model = model
-        self.client = OpenAI(max_retries=0, timeout=600)
+        self.client = None if cached_only else OpenAI(max_retries=0, timeout=600)
 
     def ask(self, label, content, schema, *, rules=None, independent=False):
         request = dict(
@@ -117,6 +125,8 @@ class Judge:
         if path.exists():
             result = schema.model_validate_json(path.read_text())
             return weighted(rules, result) if rules is not None else result
+        if self.client is None:
+            raise CacheMiss("No cached judgment for " + label)
         print("Request", label, flush=True)
         response = self.client.responses.create(**request)
         with (self.folder / "usage.jsonl").open("a") as log:
@@ -193,32 +203,40 @@ def grade(root, runs, case, judge):
         label = name + "/" + attempt
         candidate = evidence(path)
         primary = score(label + " rubric", candidate)
-        votes = [
-            judge.ask(
-                label + " " + order,
-                common + [text("Submission A")] + a + [text("Submission B")] + b,
-                Preference,
-                independent=order == "second" and candidate == reference,
-            )
+        target = root / "quality" / name
+        target.mkdir(parents=True, exist_ok=True)
+        report = dict(
+            model=judge.model,
+            effort="high",
+            artifact=digest(path),
+            gold_hash=digest(gold),
+            primary=primary,
+            gold=calibration,
+        )
+        votes = []
+        try:
             for order, a, b in [
                 ("first", candidate, reference),
                 ("second", reference, candidate),
-            ]
-        ]
-        target = root / "quality" / name
-        target.mkdir(parents=True, exist_ok=True)
-        save(
-            target / (attempt + ".json"),
-            dict(
-                model=judge.model,
-                effort="high",
-                artifact=digest(path),
-                gold_hash=digest(gold),
-                primary=primary,
-                gold=calibration,
-                comparison=compare(*votes),
-            ),
-        )
+            ]:
+                votes.append(
+                    judge.ask(
+                        label + " " + order,
+                        common
+                        + [text("Submission A")]
+                        + a
+                        + [text("Submission B")]
+                        + b,
+                        Preference,
+                        independent=order == "second" and candidate == reference,
+                    )
+                )
+        except CacheMiss as exc:
+            print(exc, flush=True)
+        finally:
+            save(
+                target / (attempt + ".json"), dict(**report, comparison=compare(*votes))
+            )
 
 
 def main():
@@ -227,9 +245,14 @@ def main():
     parser.add_argument("runs", nargs="*", default=BASELINE)
     parser.add_argument("--root", type=Path, default=Path("runs"))
     parser.add_argument("--model", default="gpt-6.2-astra")
+    parser.add_argument(
+        "--cached-only",
+        action="store_true",
+        help="Rebuild without model calls. Missing comparisons stay pending",
+    )
     args = parser.parse_args()
     root = args.root.resolve()
-    judge = Judge(root / "quality/cache", args.model)
+    judge = Judge(root / "quality/cache", args.model, cached_only=args.cached_only)
     cases = json.loads((root / "plan.json").read_text())
     with ThreadPoolExecutor(max_workers=3) as pool:
         jobs = [
