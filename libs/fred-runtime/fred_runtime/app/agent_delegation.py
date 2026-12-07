@@ -508,6 +508,10 @@ class TurnDelegation(AgentDelegationPort):
                     return refused("failed", "callee_unavailable", _elapsed_ms(started))
                 admission_ms = _elapsed_ms(started)
                 body = _json(response)
+                if response.status_code == 404:
+                    # The callee is out of the caller's reach (another project,
+                    # access removed, deleted): retrying cannot help.
+                    return refused("failed", "agent_not_callable", admission_ms)
                 if response.status_code not in (200, 201):
                     # A 409 names why, e.g. `call_limit_reached` once the user
                     # message already opened its maximum of child conversations.

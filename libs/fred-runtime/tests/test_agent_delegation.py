@@ -406,6 +406,29 @@ async def test_a_conflict_reason_is_its_code_only_when_it_is_one(
     assert (result.status, result.reason) == ("failed", reason)
 
 
+@pytest.mark.parametrize(
+    ("cp_status", "reason"),
+    [
+        (404, "agent_not_callable"),
+        (403, "callee_unavailable"),
+        (500, "callee_unavailable"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_an_out_of_reach_callee_is_not_callable_rather_than_unavailable(
+    monkeypatch: pytest.MonkeyPatch, cp_status: int, reason: str
+) -> None:
+    pod = Pod(monkeypatch, cp_status=cp_status)
+
+    async def runner(_request: CalleeRequest) -> list[dict[str, Any]]:
+        raise AssertionError("no callee may run without its conversation")
+
+    result = await pod.port(runner).delegate(
+        agent_instance_id=CALLEE, brief=BRIEF, call_id="call-1"
+    )
+    assert (result.status, result.reason) == ("failed", reason)
+
+
 @pytest.mark.asyncio
 async def test_a_callee_name_that_is_not_text_is_unknown(
     monkeypatch: pytest.MonkeyPatch,
