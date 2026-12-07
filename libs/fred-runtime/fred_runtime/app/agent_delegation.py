@@ -150,7 +150,9 @@ def callee_message(
         "When your tools can find or check what the request needs, use them before "
         "answering. State what a document contains only after reading it. Answer "
         "with the expected output; if something only the user can tell is missing, "
-        "say what is missing."
+        "say what is missing. You cannot call other agents in this conversation: "
+        "if your instructions say to ask another agent, answer with what you have "
+        "and say what is missing and which agent could provide it."
     )
     return "\n\n".join(parts)
 

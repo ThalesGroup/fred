@@ -934,6 +934,9 @@ def test_the_brief_names_documents_and_sends_the_callee_to_its_tools_first() -> 
     assert message.index("Request:") < message.index("Expected output:")
     assert "When your tools can find or check" in message
     assert "only after reading it" in message
+    # A callee has no delegate tool, whatever its own instructions say.
+    assert "You cannot call other agents in this conversation" in message
+    assert "which agent could provide it" in message
 
 
 def test_sources_are_only_the_documents_the_callee_read() -> None:
