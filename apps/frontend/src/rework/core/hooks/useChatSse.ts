@@ -1875,7 +1875,7 @@ export function useChatSse(
           const persisted = (await response.json()) as ChatMessage;
           const latest = read().find((message) => message.metadata?.extras?.steered_message_id === messageId);
           if (latest?.metadata?.extras?.steering_state === "pending") {
-            write(upsertOne(read(), { ...persisted, rank: latest.rank, timestamp: latest.timestamp }));
+            write(upsertOne(read(), persisted));
           }
           return (outcome = "accepted");
         }
@@ -1931,6 +1931,50 @@ export function useChatSse(
     [teamId, agentInstanceId, prepareExecution, setAll],
   );
 
+  const changePendingMessage = useCallback(
+    async (
+      sessionId: string,
+      messageId: string,
+      action: "begin" | "save" | "cancel" | "delete",
+      input = "",
+    ): Promise<ChatMessage> => {
+      const prep = await prepareExecution({ teamId, agentInstanceId, sessionId }).unwrap();
+      const streamPath = runtimeExecuteStreamPath(prep.execute_stream_url);
+      const path = streamPath.replace(/\/execute\/stream$/, `/sessions/${encodeURIComponent(sessionId)}/steer`);
+      await KeyCloakService.ensureFreshToken(TURN_TOKEN_HARD_FLOOR_S);
+      const request: RuntimeExecuteRequest = {
+        agent_instance_id: agentInstanceId,
+        session_id: sessionId,
+        input,
+        runtime_context: { team_id: canonicalizeRuntimeTeamId(teamId) },
+      };
+      const query = new URLSearchParams({ message_id: messageId });
+      if (action !== "delete") query.set("action", action);
+      const response = await fetch(`${path}?${query}`, {
+        method: action === "delete" ? "DELETE" : "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${KeyCloakService.GetToken() ?? ""}`,
+        },
+        body: JSON.stringify(request),
+      });
+      if (!response.ok) throw new Error(`Pending message ${action} failed: ${response.status}`);
+      const persisted = (await response.json()) as ChatMessage;
+      const turn = liveTurnRef.current?.sessionId === sessionId ? liveTurnRef.current : null;
+      const current = turn ? readTurnMessages(turn) : messagesRef.current;
+      const visible = current.find((message) => message.metadata?.extras?.steered_message_id === messageId);
+      if (!visible || visible.metadata?.extras?.steering_state === "delivered") return persisted;
+      const next =
+        action === "delete"
+          ? current.filter((message) => message.metadata?.extras?.steered_message_id !== messageId)
+          : upsertOne(current, persisted);
+      if (turn) writeTurnMessages(turn, next);
+      else setAll(next);
+      return persisted;
+    },
+    [teamId, agentInstanceId, prepareExecution, setAll],
+  );
+
   return {
     messages,
     waitResponse,
@@ -1939,6 +1983,7 @@ export function useChatSse(
     maxChatInputChars,
     prepareChatControls,
     steerActiveTurn,
+    changePendingMessage,
     send,
     sendHitlResume,
     abort,

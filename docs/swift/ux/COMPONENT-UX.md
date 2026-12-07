@@ -6373,6 +6373,19 @@ an icon to keep it compact. The action menu is hidden until the delivery outcome
 is known. Send and Sending keep their natural widths and align by their right
 edges, reserving the hidden menu slot while delivery is pending.
 
+### Accepted queued message actions (2026-12-02)
+
+After the server accepts a queued text message, its bubble offers Edit and
+Delete until the agent takes it. Edit places the text in the composer and keeps
+the bubble at its queue position with an editing indicator. The original
+composer draft and attachments are preserved. Save updates that bubble at its
+original position; Cancel restores its original text there. Later messages may
+be taken while editing; the saved message goes ahead of those still waiting.
+Reloading the page resumes an unfinished edit in the composer. Delete removes
+the waiting bubble. These actions are unavailable during initial submission or
+an uncertain submission outcome. If an action loses a race with the agent, the
+bubble remains and the composer text is preserved with a visible error.
+
 ## Admin Analytics page (2026-10-28)
 
 `AnalyticsPage` (`AnalyticsView`, shared with the team usage page): a fixed header card with the

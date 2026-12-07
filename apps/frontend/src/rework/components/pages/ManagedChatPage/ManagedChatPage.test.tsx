@@ -109,6 +109,8 @@ vi.mock("@shared/molecules/RichInputField/RichInputField", async (importOriginal
     };
     value?: string;
     onSend?: () => void;
+    onInterrupt?: () => void;
+    sendButtonLabel?: string;
     onRecallKeyDown?: (event: unknown) => boolean;
   }) => {
     composerKeys.recall = props.onRecallKeyDown;
@@ -119,6 +121,8 @@ vi.mock("@shared/molecules/RichInputField/RichInputField", async (importOriginal
         data-placeholder={props.placeholder}
         data-description={props.accessibleDescription}
         data-send-disabled={props.sendDisabled}
+        data-interrupt-enabled={!!props.onInterrupt}
+        data-send-label={props.sendButtonLabel}
         data-composer-disabled={props.disabled}
         data-character-count={props.characterCount}
         data-character-limit={props.characterLimit}
@@ -442,6 +446,38 @@ const baseChatValue = (messages: Record<string, unknown>[]) => {
     waitResponse: false,
   };
 };
+
+describe("ManagedChatPage queued message editing", () => {
+  it("keeps Save available while the agent is running", () => {
+    const handleSend = vi.fn();
+    chatValue = {
+      ...baseChatValue([]),
+      handleSend,
+      input: "revised",
+      pendingEdit: { sessionId: "session-1", messageId: "m1", originalDraft: "draft", text: "revised" },
+      cancelPendingEdit: () => undefined,
+      waitResponse: true,
+    };
+
+    const html = renderToStaticMarkup(<ManagedChatPage />);
+
+    expect(html).toContain('data-interrupt-enabled="false"');
+    expect(html).toContain('data-send-label="chatbot.steering.saveEdit"');
+    expect(html).toContain('data-description="chatbot.steering.editPlaceholder"');
+    composerKeys.send?.();
+    expect(handleSend).toHaveBeenCalledOnce();
+
+    tour.active = true;
+    try {
+      const touringHtml = renderToStaticMarkup(<ManagedChatPage />);
+      expect(touringHtml).toContain('data-send-disabled="true"');
+      composerKeys.send?.();
+      expect(handleSend).toHaveBeenCalledOnce();
+    } finally {
+      tour.active = false;
+    }
+  });
+});
 
 describe("ManagedChatPage conversation files", () => {
   it("uses ingested attachments for the folder badge and drawer", () => {

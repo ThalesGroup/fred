@@ -76,7 +76,7 @@ function TestHost({
   onRender,
 }: {
   sessionId: string | null;
-  onLoaded: (messages: ChatMessage[]) => void;
+  onLoaded: (messages: ChatMessage[], fromCache?: boolean) => void;
   isTurnActive: () => boolean;
   onRender: (hook: ReturnType<typeof useSessionHistory>) => void;
 }) {
@@ -138,7 +138,7 @@ describe("useSessionHistory serve-then-revalidate cache", () => {
     routeOverride = null;
     render("B");
     await act(async () => {});
-    expect(onLoaded).toHaveBeenCalledWith([msg("cached-B")]);
+    expect(onLoaded).toHaveBeenCalledWith([msg("cached-B")], true);
   });
 
   const mount = (sessionId: string | null) => {
@@ -204,7 +204,7 @@ describe("useSessionHistory serve-then-revalidate cache", () => {
 
     mount("session-a");
     // Served from cache before any network round-trip, composer never gated.
-    expect(onLoaded).toHaveBeenCalledWith(cachedHistory);
+    expect(onLoaded).toHaveBeenCalledWith(cachedHistory, true);
     expect(latest.isLoading).toBe(false);
 
     response.resolve(okResponse(freshHistory));
@@ -327,7 +327,7 @@ describe("useSessionHistory serve-then-revalidate cache", () => {
     routeOverride = undefined;
     mount("legacy");
     await settle();
-    expect(onLoaded).toHaveBeenCalledWith(history);
+    expect(onLoaded).toHaveBeenCalledWith(history, true);
     expect(fetch).not.toHaveBeenCalled();
     expect(latest.isUnavailable).toBe(false);
     routeOverride = null;

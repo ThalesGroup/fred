@@ -74,10 +74,12 @@ They carry no conversation, exchange, person, team, call, or payload identifiers
 The artifact series counts reservation trouble and final publication outcomes,
 so it can increment twice for a single degraded segment.
 
-The existing `runtime_stage_latency_ms` series includes `history_opening` and
-`history_terminal` stage values for managed history. These timers cover the
-entire operation, including connection checkout, the persisted write fence
-and transaction completion.
+The existing `runtime_stage_latency_ms` series includes `history_opening`,
+`history_terminal`, `history_steering_claim` and `history_steering_renew` stage
+values for managed history. These timers cover the entire operation, including
+connection checkout, the persisted write fence where applicable, and
+transaction completion. `runtime_stage` is a Prometheus label; these values
+are visible in Grafana without adding conversation identifiers.
 
 ## 4. Stream 2 — Product analytics (owned by a separate track, referenced here)
 

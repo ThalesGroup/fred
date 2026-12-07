@@ -101,6 +101,7 @@ interface RichInputFieldProps {
   disabled?: boolean;
   /** Blocks sending (Enter + send button) while typing stays enabled — e.g. attachments still uploading. */
   sendDisabled?: boolean;
+  sendButtonLabel?: string;
   /** Code-point count for the exact value the caller will submit. */
   characterCount?: number;
   /** Runtime-published code-point limit; omitted for older runtime pods. */
@@ -176,6 +177,7 @@ export function RichInputField({
   onInterrupt,
   disabled = false,
   sendDisabled = false,
+  sendButtonLabel,
   characterCount,
   characterLimit,
   placeholder,
@@ -442,7 +444,7 @@ export function RichInputField({
       icon={{ category: "outlined", type: "arrow_upward" }}
       onClick={onSend}
       disabled={sendDisabled || !hasText}
-      aria-label={t("chatbot.sendMessage")}
+      aria-label={sendButtonLabel ?? t("chatbot.sendMessage")}
     />
   );
 

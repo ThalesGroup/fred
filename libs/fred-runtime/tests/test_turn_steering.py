@@ -1,10 +1,12 @@
 """History-backed in-thread user messages across runtime replicas."""
 
 import asyncio
+from datetime import datetime, timedelta, timezone
 from typing import Any, cast
 
 import pytest
 from fastapi import HTTPException
+from fred_core.history.history_models import SessionHistoryRow
 from fred_core.history.history_schema import (
     ChatMessage,
     TextPart,
@@ -40,6 +42,7 @@ from langchain_core.messages import (
 from langchain_core.outputs import ChatGeneration, ChatResult
 from langgraph.runtime import Runtime
 from pydantic import Field
+from sqlalchemy import update
 from sqlalchemy.ext.asyncio import create_async_engine
 
 
@@ -233,6 +236,337 @@ async def test_submission_is_durable_ordered_and_idempotent_across_replicas(tmp_
             row.rank for row in await second.pending_steered_messages("s", "u")
         ] == [-2]
         assert [row.rank for row in await second.get("s", "u")] == [-2, 0]
+    finally:
+        await first_engine.dispose()
+        await second_engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_retracting_pending_message_keeps_later_queue_entries(tmp_path):
+    first, second, first_engine, second_engine = await _replicas(tmp_path)
+    try:
+        for message_id in ("m1", "m2"):
+            await first.submit_steered_message(
+                session_id="s",
+                user_id="u",
+                team_id="t",
+                agent_instance_id="a",
+                message_id=message_id,
+                content=message_id,
+            )
+        retracted = await second.retract_steered_message(
+            session_id="s", user_id="u", message_id="m1"
+        )
+        assert retracted.rank == -1
+        assert [
+            row.exchange_id for row in await first.pending_steered_messages("s", "u")
+        ] == ["pending:m2"]
+        assert [row.exchange_id for row in await first.get("s", "u")] == ["pending:m2"]
+        with pytest.raises(ValueError, match="pending_message_cancelled"):
+            await first.submit_steered_message(
+                session_id="s",
+                user_id="u",
+                team_id="t",
+                agent_instance_id="a",
+                message_id="m1",
+                content="m1",
+            )
+        replacement = await first.submit_steered_message(
+            session_id="s",
+            user_id="u",
+            team_id="t",
+            agent_instance_id="a",
+            message_id="m3",
+            content="revised",
+        )
+        assert replacement.rank == -3
+        assert [
+            row.exchange_id for row in await second.pending_steered_messages("s", "u")
+        ] == [
+            "pending:m2",
+            "pending:m3",
+        ]
+    finally:
+        await first_engine.dispose()
+        await second_engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_editing_keeps_rank_and_allows_later_messages_to_pass(tmp_path):
+    first, second, first_engine, second_engine = await _replicas(tmp_path)
+    try:
+        for message_id in ("m1", "m2", "m3"):
+            await first.submit_steered_message(
+                session_id="s",
+                user_id="u",
+                team_id="t",
+                agent_instance_id="a",
+                message_id=message_id,
+                content=message_id,
+            )
+        editing = await second.edit_steered_message(
+            session_id="s", user_id="u", message_id="m1", action="begin"
+        )
+        assert editing.rank == -1
+        assert [
+            row.exchange_id for row in await first.pending_steered_messages("s", "u")
+        ] == ["pending:m2", "pending:m3"]
+        assert [row.exchange_id for row in await first.get("s", "u")] == [
+            "pending:m3",
+            "pending:m2",
+            "pending:m1",
+        ]
+        await first.deliver_steered_message(
+            session_id="s", user_id="u", message_id="m2", rank=0, exchange_id="ex"
+        )
+        saved = await second.edit_steered_message(
+            session_id="s",
+            user_id="u",
+            message_id="m1",
+            action="save",
+            content="revised",
+        )
+        assert saved.rank == -1
+        assert _text(saved) == "revised"
+        assert [
+            row.exchange_id for row in await first.pending_steered_messages("s", "u")
+        ] == ["pending:m1", "pending:m3"]
+        await first.edit_steered_message(
+            session_id="s", user_id="u", message_id="m3", action="begin"
+        )
+        restored = await second.edit_steered_message(
+            session_id="s", user_id="u", message_id="m3", action="cancel"
+        )
+        assert restored.rank == -3
+        assert _text(restored) == "m3"
+    finally:
+        await first_engine.dispose()
+        await second_engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_claim_and_retraction_are_arbitrated_across_replicas(tmp_path):
+    first, second, first_engine, second_engine = await _replicas(tmp_path)
+    try:
+        await first.submit_steered_message(
+            session_id="s",
+            user_id="u",
+            team_id="t",
+            agent_instance_id="a",
+            message_id="m1",
+            content="original",
+        )
+        claimed = await first.claim_pending_steered_messages(
+            session_id="s",
+            user_id="u",
+            agent_instance_id="a",
+            claim_token="run-1",
+            message_id="m1",
+        )
+        assert len(claimed) == 1
+        with pytest.raises(ValueError, match="pending_message_already_claimed"):
+            await second.retract_steered_message(
+                session_id="s", user_id="u", message_id="m1"
+            )
+        with pytest.raises(ValueError, match="pending_message_already_claimed"):
+            await second.edit_steered_message(
+                session_id="s", user_id="u", message_id="m1", action="begin"
+            )
+        with pytest.raises(ValueError, match="pending_message_already_claimed"):
+            await second.claim_pending_steered_messages(
+                session_id="s",
+                user_id="u",
+                agent_instance_id="a",
+                claim_token="run-2",
+            )
+        delivered = await second.deliver_steered_message(
+            session_id="s",
+            user_id="u",
+            message_id="m1",
+            rank=0,
+            exchange_id="ex",
+            claim_token="run-1",
+        )
+        assert delivered is not None and delivered.rank == 0
+        with pytest.raises(ValueError, match="pending_message_already_claimed"):
+            await first.retract_steered_message(
+                session_id="s", user_id="u", message_id="m1"
+            )
+
+        await first.submit_steered_message(
+            session_id="s",
+            user_id="u",
+            team_id="t",
+            agent_instance_id="a",
+            message_id="m2",
+            content="new",
+        )
+        await second.retract_steered_message(
+            session_id="s", user_id="u", message_id="m2"
+        )
+        assert (
+            await first.claim_pending_steered_messages(
+                session_id="s",
+                user_id="u",
+                agent_instance_id="a",
+                claim_token="run-3",
+                message_id="m2",
+            )
+            == []
+        )
+        with pytest.raises(ValueError, match="pending_message_cancelled"):
+            await first.deliver_steered_message(
+                session_id="s", user_id="u", message_id="m2", rank=1, exchange_id="ex"
+            )
+    finally:
+        await first_engine.dispose()
+        await second_engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_stale_opening_content_does_not_mark_message_taken(tmp_path):
+    first, second, first_engine, second_engine = await _replicas(tmp_path)
+    try:
+        await first.submit_steered_message(
+            session_id="s",
+            user_id="u",
+            team_id="t",
+            agent_instance_id="a",
+            message_id="m1",
+            content="original",
+        )
+        await second.edit_steered_message(
+            session_id="s", user_id="u", message_id="m1", action="begin"
+        )
+        await second.edit_steered_message(
+            session_id="s",
+            user_id="u",
+            message_id="m1",
+            action="save",
+            content="revised",
+        )
+        with pytest.raises(ValueError, match="pending_message_no_longer_available"):
+            await first.claim_pending_steered_messages(
+                session_id="s",
+                user_id="u",
+                agent_instance_id="a",
+                claim_token="stale-run",
+                message_id="m1",
+                expected_content="original",
+            )
+        editing = await second.edit_steered_message(
+            session_id="s", user_id="u", message_id="m1", action="begin"
+        )
+        assert _text(editing) == "revised"
+    finally:
+        await first_engine.dispose()
+        await second_engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_opening_claim_rechecks_queue_order_after_edit_save(tmp_path):
+    first, second, first_engine, second_engine = await _replicas(tmp_path)
+    try:
+        for message_id, content in (("m1", "first"), ("m2", "second")):
+            await first.submit_steered_message(
+                session_id="s",
+                user_id="u",
+                team_id="t",
+                agent_instance_id="a",
+                message_id=message_id,
+                content=content,
+            )
+        await second.edit_steered_message(
+            session_id="s", user_id="u", message_id="m1", action="begin"
+        )
+        assert [
+            _text(row) for row in await first.pending_steered_messages("s", "u")
+        ] == ["second"]
+        await second.edit_steered_message(
+            session_id="s",
+            user_id="u",
+            message_id="m1",
+            action="save",
+            content="revised",
+        )
+        with pytest.raises(ValueError, match="pending_message_no_longer_available"):
+            await first.claim_pending_steered_messages(
+                session_id="s",
+                user_id="u",
+                agent_instance_id="a",
+                claim_token="stale-run",
+                message_id="m2",
+                expected_content="second",
+            )
+        claimed = await first.claim_pending_steered_messages(
+            session_id="s",
+            user_id="u",
+            agent_instance_id="a",
+            claim_token="current-run",
+            message_id="m1",
+            expected_content="revised",
+        )
+        assert [_text(row) for row in claimed] == ["revised"]
+    finally:
+        await first_engine.dispose()
+        await second_engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_expired_claim_can_be_recovered_but_not_edited_or_retracted(tmp_path):
+    first, second, first_engine, second_engine = await _replicas(tmp_path)
+    try:
+        await first.submit_steered_message(
+            session_id="s",
+            user_id="u",
+            team_id="t",
+            agent_instance_id="a",
+            message_id="m1",
+            content="original",
+        )
+        await first.claim_pending_steered_messages(
+            session_id="s", user_id="u", agent_instance_id="a", claim_token="old-run"
+        )
+        async with first_engine.begin() as connection:
+            await connection.execute(
+                update(SessionHistoryRow)
+                .where(
+                    SessionHistoryRow.session_id == "s",
+                    SessionHistoryRow.message_id == "m1",
+                )
+                .values(
+                    claim_expires_at=datetime.now(timezone.utc) - timedelta(seconds=1)
+                )
+            )
+        with pytest.raises(ValueError, match="pending_message_already_claimed"):
+            await second.edit_steered_message(
+                session_id="s", user_id="u", message_id="m1", action="begin"
+            )
+        with pytest.raises(ValueError, match="pending_message_already_claimed"):
+            await second.retract_steered_message(
+                session_id="s", user_id="u", message_id="m1"
+            )
+        await first.renew_steered_claims(
+            session_id="s", user_id="u", claim_token="old-run"
+        )
+        claimed = await second.claim_pending_steered_messages(
+            session_id="s", user_id="u", agent_instance_id="a", claim_token="new-run"
+        )
+        assert [_text(row) for row in claimed] == ["original"]
+        assert (claimed[0].metadata.model_extra or {})["extras"][
+            "steering_taken"
+        ] is True
+        await second.release_steered_claims(
+            session_id="s", user_id="u", claim_token="new-run"
+        )
+        with pytest.raises(ValueError, match="pending_message_already_claimed"):
+            await first.edit_steered_message(
+                session_id="s", user_id="u", message_id="m1", action="begin"
+            )
+        with pytest.raises(ValueError, match="pending_message_already_claimed"):
+            await first.retract_steered_message(
+                session_id="s", user_id="u", message_id="m1"
+            )
     finally:
         await first_engine.dispose()
         await second_engine.dispose()
@@ -623,14 +957,14 @@ async def test_two_steers_after_tool_result_deliver_before_one_model_call(
                 content=content,
             )
         wrong_agent = turn_steering.TurnSteeringMiddleware(
-            "s", exchange_id="ex", agent_instance_id="b"
+            "s", exchange_id="ex", user_id="u", agent_instance_id="b"
         )
         assert (
             await wrong_agent.abefore_model({"messages": []}, Runtime(context=None))
             is None
         )
         middleware = turn_steering.TurnSteeringMiddleware(
-            "s", exchange_id="ex", agent_instance_id="a"
+            "s", exchange_id="ex", user_id="u", agent_instance_id="a"
         )
         prior = [
             HumanMessage(content="Read the sources"),
@@ -737,7 +1071,7 @@ async def test_failed_delivery_keeps_message_pending_and_skips_model(
             content="Stop now",
         )
         middleware = turn_steering.TurnSteeringMiddleware(
-            "s", exchange_id="ex", agent_instance_id="a"
+            "s", exchange_id="ex", user_id="u", agent_instance_id="a"
         )
         update = await middleware.abefore_model({"messages": []}, Runtime(context=None))
         assert update is not None
@@ -852,7 +1186,11 @@ async def test_opening_steer_uses_its_existing_rank(monkeypatch, tmp_path):
             content="New turn",
         )
         middleware = turn_steering.TurnSteeringMiddleware(
-            "s", pending_message_id="m1", exchange_id="ex", agent_instance_id="a"
+            "s",
+            pending_message_id="m1",
+            exchange_id="ex",
+            user_id="u",
+            agent_instance_id="a",
         )
         assert (
             await middleware.abefore_model({"messages": []}, Runtime(context=None))
