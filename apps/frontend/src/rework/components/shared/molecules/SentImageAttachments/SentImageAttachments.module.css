@@ -246,7 +246,7 @@
 
 .gallery[data-deleted] .fanPhoto > :global(.material-symbols-outlined),
 .stripThumbnail[data-unavailable] > :global(.material-symbols-outlined) {
-  font-size: 1.625rem;
+  font-size: 1.1rem;
 }
 
 @media (prefers-reduced-motion: reduce) {
