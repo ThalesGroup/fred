@@ -6435,6 +6435,92 @@ async def test_document_ceiling_is_shared_by_all_services_and_child_invoker(
     assert builtin._bound_library_ids is None
 
 
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("empty_runtime_context")
+@pytest.mark.parametrize("team_documents", [True, False])
+async def test_agent_selection_leaves_the_running_project_whole(
+    team_documents: bool,
+) -> None:
+    """A team agent run in a project: its own selection (or the absence of team
+    documents) narrows only the team, never the project corpus."""
+    from uuid import UUID
+
+    from fred_core.documents.selection import DocumentScope
+    from fred_sdk.contracts.models import AgentTuning, StoredCapabilityConfig
+    from pydantic import BaseModel
+    from weaver_fixtures import INSTANCE_ID, SPACE_ID
+
+    folder = "00000000-0000-0000-0000-000000000201"
+
+    class DocumentConfig(BaseModel):
+        attachments: bool = False
+        team_documents: bool = True
+        bind_libraries: bool = False
+        library_tag_ids: list[str] = []
+        document_uids: list[str] | None = None
+
+    class Registry:
+        def __contains__(self, capability_id: str) -> bool:
+            return capability_id == "document_access"
+
+        def capability(self, capability_id: str) -> Any:
+            return SimpleNamespace(ConfigModel=DocumentConfig)
+
+    definition = _EchoAgent()
+    tuning = AgentTuning(
+        role=definition.role,
+        description=definition.description,
+        capability_config={
+            "document_access": StoredCapabilityConfig(
+                schema_version="0.3.0",
+                config={
+                    "team_documents": team_documents,
+                    "bind_libraries": True,
+                    "library_tag_ids": [folder],
+                },
+            )
+        },
+    )
+    binding = BoundRuntimeContext(
+        runtime_context=RuntimeContext(
+            user_id="alice",
+            session_id="s",
+            space_id=SPACE_ID,
+            agent_instance_id=INSTANCE_ID,
+        ),
+        portable_context=PortableContext(
+            request_id="r",
+            correlation_id="c",
+            actor="alice",
+            tenant=SPACE_ID,
+            environment=PortableEnvironment.DEV,
+        ),
+    )
+    project = UUID(SPACE_ID)
+    with active_turn(definition.agent_id, session="s") as authority:
+        authority.binding = authority.binding.model_copy(
+            update={"local_space_ids": (project,)}
+        )
+        services = agent_app_module._build_runtime_services(
+            definition,
+            binding,
+            tuning=tuning,
+            registry={definition.agent_id: definition},
+            capability_registry=cast(Any, Registry()),
+            turn_options={},
+        )
+    own = (
+        DocumentScope.from_ids([folder])
+        if team_documents
+        else DocumentScope.from_ids([], [])
+    )
+    scope = getattr(services.document_search, "_document_scope")
+    assert scope == own.exempting([project])
+    team_doc = UUID("00000000-0000-0000-0000-000000000301")
+    assert scope.covers(team_doc, None, project)
+    assert not scope.covers(team_doc, None, UUID(int=9))
+
+
 @pytest.mark.parametrize("kind", ["project", "personal"])
 @pytest.mark.parametrize(
     "route,pause",

@@ -428,10 +428,10 @@ function SpaceAgents({ space, parents }: { space: MySpace; parents: MySpace[] })
       )}
       {access.error != null && <AgentNotice error={access.error} />}
       {offersManagement && catalog.isError && <AgentNotice error={catalog.error} />}
-      {inherited.isError && <ServiceNotice icon="info" title={t("rework.inheritedResourcesUnavailable")} />}
+      {inherited.isError && <ServiceNotice icon="info" title={t("rework.teams.agents.inheritedUnavailable")} />}
       {instances.isError ? (
         <AgentNotice error={instances.error} />
-      ) : !instances.currentData ? (
+      ) : !instances.currentData || (parents.length > 0 && inherited.isFetching && !inherited.currentData) ? (
         <div className={styles.loadingState}>
           <Spinner size={20} />
           {t("rework.teams.agents.loading", { agentsNicknamePlural })}

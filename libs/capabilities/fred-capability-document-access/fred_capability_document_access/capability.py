@@ -52,13 +52,16 @@ Doctrine (RFC §3.5, §3.8, §10):
   identity reach the tools through the middleware closure, never the tool schema
 
 Scoping precedence (`turn_option ⊆ capability_config ⊆ session_binding`):
-- HERE both tools narrow their stored-config scope (`config.library_tag_ids` /
-  `config.document_uids`) by the per-turn `document_scope` selection
-  (`turn_options`), enforcing `turn_option ⊆ capability_config`; a library pick
-  and a document pick each narrow on their own, and UNION when both are made -
-  "that library, plus that file", the rule Knowledge Flow already applies to
-  search hits;
-- the runtime adapter then bounds the result by the session binding's own scope,
+- the runtime binds every document port to the stored-config scope
+  (`config.library_tag_ids` / `config.document_uids`, nothing when
+  `team_documents` is off). It leaves whole the spaces below the agent's own
+  space: a team agent run in a project keeps its team selection and searches
+  the whole project corpus;
+- HERE both tools only add the per-turn `document_scope` selection
+  (`turn_options`); a library pick and a document pick each narrow on their
+  own, and UNION when both are made - "that library, plus that file", the
+  rule Knowledge Flow already applies to search hits;
+- the runtime adapter bounds the result by the session binding's own scope,
   enforcing `⊆ session_binding` (see `DocumentSearchAdapter`).
 
 The builtin `knowledge.search` (`TOOL_REF_KNOWLEDGE_SEARCH`) also exposes vector
@@ -668,8 +671,12 @@ class DocumentAccessCapability(
         turn = ctx.turn_options
         services = ctx.services
 
-        # Keep unions intact: only Knowledge Flow knows folder/document membership.
-        document_scope = config.document_scope.intersect(turn.document_scope)
+        # The runtime already bounds every document port by the agent's own
+        # selection, leaving whole the project a parent-space agent runs in;
+        # re-applying `config.document_scope` here would drop that exemption.
+        # Only the turn's pick narrows further. Unions stay intact: only
+        # Knowledge Flow knows folder/document membership.
+        document_scope = turn.document_scope
         default_top_k = config.default_top_k if config.default_top_k > 0 else 8
         # With the search-policy picker shown, the configured policy is only
         # the picker's DEFAULT: pass None so the adapter falls back to the
@@ -735,7 +742,9 @@ class DocumentAccessCapability(
                     document_scope=document_scope,
                     search_policy=search_policy,
                     include_attachments=config.attachments,
-                    include_team_documents=config.team_documents,
+                    # Without team documents the runtime scope already keeps
+                    # only the project an ancestor-space agent runs in.
+                    include_team_documents=True,
                     rerank=config.rerank,
                 )
             except Exception as exc:

@@ -4262,4 +4262,31 @@ async fn a_team_agent_in_a_project_proposes_to_the_project_and_team_wikis() {
     )
     .await;
     assert_eq!(rejected.0, 404, "{rejected:?}");
+    // The agent's notes stay in the team and remain reachable from this project
+    // conversation, but not through the project path.
+    let memory = |space: Uuid| {
+        format!(
+            "/spaces/{space}/agent-instances/{agent}/memory?person=reader&run=test-run&agent={agent}&session_id={session}"
+        )
+    };
+    let notes = delegated_json(
+        &d,
+        &token,
+        "GET",
+        &memory(team),
+        Value::Null,
+        Uuid::new_v4(),
+    )
+    .await;
+    assert_eq!(notes.0, 200, "{notes:?}");
+    let wrong = delegated_json(
+        &d,
+        &token,
+        "GET",
+        &memory(project.id),
+        Value::Null,
+        Uuid::new_v4(),
+    )
+    .await;
+    assert_eq!(wrong.0, 404, "{wrong:?}");
 }

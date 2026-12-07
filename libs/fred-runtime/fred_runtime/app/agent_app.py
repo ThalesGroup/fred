@@ -1075,16 +1075,19 @@ def _build_runtime_services(
     if document_access_config is not None:
         # The agent's own selection narrows the spaces it was configured in; a
         # team agent run in a project still searches the whole project corpus.
-        document_scope = document_scope.intersect(
+        agent_selection = (
             DocumentScope.from_ids(
                 document_access_config["library_tag_ids"]
                 if document_access_config["bind_libraries"]
                 else None,
                 document_access_config["document_uids"],
-            ).exempting(current_turn().binding.local_space_ids)
+            )
+            if document_access_config["team_documents"]
+            else DocumentScope.from_ids([], [])
         )
-        if not document_access_config["team_documents"]:
-            document_scope = document_scope.intersect(DocumentScope.from_ids([], []))
+        document_scope = document_scope.intersect(
+            agent_selection.exempting(current_turn().binding.local_space_ids)
+        )
     options = (turn_options or {}).get("document_access", {})
     document_scope = document_scope.intersect(
         DocumentScope.from_ids(

@@ -463,7 +463,7 @@ async def test_read_file_refuses_a_non_text_format_before_downloading() -> None:
     ids=["new-file", "new-version"],
 )
 async def test_propose_file_sends_only_the_contract_fields(
-    args: dict[str, str], body: dict[str, str]
+    args: dict[str, Any], body: dict[str, str]
 ) -> None:
     seen: list[httpx.Request] = []
     routes = {
@@ -526,7 +526,7 @@ async def test_native_format_view_does_not_change_raw_source_pagination() -> Non
     ],
 )
 async def test_search_preserves_the_wire_contract_and_is_not_cached(
-    filters: dict[str, str],
+    filters: dict[str, Any],
 ) -> None:
     payload = {
         "hits": [
@@ -627,20 +627,24 @@ async def test_file_listing_keeps_the_published_copy_identity_and_hash() -> None
     assert by_id["file"].parent_slug == "guide"
 
 
-async def test_a_team_agent_in_a_project_switches_to_its_team_wiki() -> None:
-    """The conversation's wiki by default; the agent's own space's on request,
-    for calls and citations alike, with nothing cached across the two."""
+def _two_wiki_adapter(client: Any) -> TeamWikiAdapter:
+    return TeamWikiAdapter(
+        binding=_binding().model_copy(update={"agent_space_id": "team-9"}),
+        control_plane_url="https://control-plane.internal",
+        http_client=client,
+    )
+
+
+async def test_a_team_agent_in_a_project_reads_the_wiki_each_call_names() -> None:
+    """The conversation's wiki by default, the agent's own space's when a call
+    names it, for calls and citations alike, with nothing cached across the two
+    and nothing remembered from one call to the next."""
 
     client = _RecordingClient(
         {"page": {"slug": "p", "title": "P"}, "content_md": "x", "revision_id": "r"}
     )
-    binding = _binding().model_copy(update={"agent_space_id": "team-9"})
-    adapter = TeamWikiAdapter(
-        binding=binding,
-        control_plane_url="https://control-plane.internal",
-        http_client=client,
-    )
-    assert adapter.wikis() == ("current", "agent")
+    adapter = _two_wiki_adapter(client)
+    assert adapter.wikis() == ("conversation", "agent")
 
     page = await adapter.read_page("p")
     assert client.last_call is not None
@@ -649,17 +653,38 @@ async def test_a_team_agent_in_a_project_switches_to_its_team_wiki() -> None:
     )
     assert page.href == "/team/space-1/wiki/p"
 
-    adapter.use_wiki("agent")
-    page = await adapter.read_page("p")
+    page = await adapter.read_page("p", wiki="agent")
     assert client.call_count == 2
     assert client.last_call["url"].startswith(
         "https://control-plane.internal/spaces/team-9/wiki"
     )
     assert page.href == "/team/team-9/wiki/p"
 
+    # Both snapshots stay cached under their own wiki.
+    assert (await adapter.read_page("p")).href == "/team/space-1/wiki/p"
+    assert client.call_count == 2
+
+
+async def test_a_resumed_turn_finds_a_proposal_in_the_agent_wiki() -> None:
+    """After the person's decision the turn only has the proposal id: a 404 in
+    the conversation's wiki is not "closed" while the team's wiki holds it."""
+
+    missing = httpx.Response(
+        404,
+        json={"detail": "not found"},
+        request=httpx.Request("GET", "https://control-plane.internal/x"),
+    )
+    client = _ScriptedClient([missing, {"status": "pending", "slug": "p"}])
+    outcome = await _two_wiki_adapter(client).proposal_status("prop-1")
+    assert (outcome.status, outcome.wiki) == ("pending", "agent")
+
+    client = _ScriptedClient([missing, missing])
+    outcome = await _two_wiki_adapter(client).proposal_status("prop-1")
+    assert outcome.status == "closed"
+
 
 async def test_an_agent_of_the_conversation_space_has_one_wiki() -> None:
     adapter = _adapter(_RecordingClient({}))
-    assert adapter.wikis() == ("current",)
+    assert adapter.wikis() == ("conversation",)
     with pytest.raises(TeamWikiPortError):
-        adapter.use_wiki("agent")
+        await adapter.read_page("p", wiki="agent")

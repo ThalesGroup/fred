@@ -33,7 +33,9 @@ const h = vi.hoisted(() => ({
 }));
 
 vi.mock("react-i18next", () => ({
-  useTranslation: () => ({ t: (key: string) => key }),
+  useTranslation: () => ({
+    t: (key: string, options?: { space?: string }) => (options?.space ? `${key}:${options.space}` : key),
+  }),
 }));
 
 vi.mock("react-router-dom", () => ({
@@ -41,7 +43,8 @@ vi.mock("react-router-dom", () => ({
 }));
 
 vi.mock("../../../components/pages/TeamAgentsPage/weaverAgents", () => ({
-  resolveAgentSpace: () => ({ id: "space-1" }),
+  resolveAgentSpace: (_: unknown, id: string) =>
+    id === "team-9" ? { id: "team-9", name: "Legal team" } : { id: "space-1", name: "Tender project" },
 }));
 
 vi.mock("../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
@@ -132,4 +135,13 @@ it("finds a team agent's proposal to its team's wiki when the project has none",
   const card = render("Old notes", "Updated notes");
   expect(h.askedIn).toContain("team-9");
   expect(card.querySelector("pre")?.textContent).toContain("Updated notes");
+  // The card names the wiki that receives the change.
+  expect(card.textContent).toContain("rework.wiki.proposal.audience:Legal team");
+  expect(card.textContent).not.toContain("Tender project");
+});
+
+it("names the conversation's wiki for a proposal found there", () => {
+  const card = render("Old notes", "Updated notes");
+  expect(h.askedIn).not.toContain("team-9");
+  expect(card.textContent).toContain("rework.wiki.proposal.audience:Tender project");
 });

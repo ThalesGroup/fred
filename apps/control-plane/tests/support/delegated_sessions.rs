@@ -780,4 +780,34 @@ async fn a_team_agent_opened_in_a_project_runs_in_the_project() {
         .user_post(&format!("/spaces/{}/sessions", project.id), "bob", &other)
         .await;
     assert_eq!(status, 403);
+    // A disabled team agent stays out of its projects, as on their Agents page.
+    sqlx::query("update agent_instance set enabled=false where agent_instance_id=$1")
+        .bind(counsel)
+        .execute(&f.pool)
+        .await
+        .unwrap();
+    other["session_id"] = json!(Uuid::new_v4());
+    let (status, _) = f
+        .user_post(&format!("/spaces/{}/sessions", project.id), "alice", &other)
+        .await;
+    assert_eq!(status, 404);
+    // SQL keeps a sibling project's agent out of this project's conversations.
+    let sibling = spaces::create_space(
+        &f.pool,
+        "alice",
+        SpaceKind::Project,
+        team,
+        "Q".into(),
+        "alice",
+    )
+    .await
+    .unwrap();
+    let stranger = f.agent(sibling.id, "stranger").await;
+    let refused = sqlx::query("insert into session_metadata(session_id,user_id,space_id,agent_instance_id,template_id,runtime_id,agent_display_name,agent_configuration_revision) select $1,'alice',$2,agent_instance_id,template_id,source_runtime_id,'stranger',1 from agent_instance where agent_instance_id=$3")
+        .bind(Uuid::new_v4()).bind(project.id).bind(stranger)
+        .execute(&f.pool).await.unwrap_err();
+    assert!(
+        refused.to_string().contains("association is inconsistent"),
+        "{refused}"
+    );
 }

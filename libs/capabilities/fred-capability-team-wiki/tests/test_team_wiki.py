@@ -101,6 +101,8 @@ class _FakePort(TeamWikiPort):
             hits=(), next_offset=None, truncated=False
         )
         self.search_calls: list[tuple[Any, ...]] = []
+        # (method, wiki) of every call naming a wiki.
+        self.wiki_calls: list[tuple[str, str]] = []
         self.list_calls = 0
         self.rules_calls = 0
         self.proposed: list[tuple[str, str]] = []
@@ -130,14 +132,19 @@ class _FakePort(TeamWikiPort):
         page_type: str | None = None,
         tag: str | None = None,
         offset: int = 0,
+        wiki: str = "conversation",
     ) -> WikiSearchResult:
         if self._raises is not None:
             raise self._raises
+        self.wiki_calls.append(("search", wiki))
         self.search_calls.append((query, page_type, tag, offset))
         return self.search_result
 
-    async def list_pages(self) -> tuple[WikiPageRef, ...]:
+    async def list_pages(
+        self, *, wiki: str = "conversation"
+    ) -> tuple[WikiPageRef, ...]:
         self.list_calls += 1
+        self.wiki_calls.append(("list_pages", wiki))
         if self.raise_on_list is not None:
             raise self.raise_on_list
         if self._raises is not None:
@@ -157,10 +164,16 @@ class _FakePort(TeamWikiPort):
         self._revision_id = revision_id
 
     async def read_page(
-        self, slug: str, *, max_chars: int = 8_000, offset: int = 0
+        self,
+        slug: str,
+        *,
+        max_chars: int = 8_000,
+        offset: int = 0,
+        wiki: str = "conversation",
     ) -> WikiPageContent:
         if self._raises is not None:
             raise self._raises
+        self.wiki_calls.append(("read_page", wiki))
         total = len(self._content)
         start = max(offset, 0)
         end = min(start + max_chars, total)
@@ -178,24 +191,31 @@ class _FakePort(TeamWikiPort):
             total_chars=total,
         )
 
-    async def read_rules(self) -> str:
+    async def read_rules(self, *, wiki: str = "conversation") -> str:
         self.rules_calls += 1
+        self.wiki_calls.append(("read_rules", wiki))
         if self._raises is not None:
             raise self._raises
         return self._rules
 
     async def propose_page(
-        self, *, title: str, content_md: str, parent_slug: str | None = None
+        self,
+        *,
+        title: str,
+        content_md: str,
+        parent_slug: str | None = None,
+        wiki: str = "conversation",
     ) -> WikiProposalRef:
         if self._raises is not None:
             raise self._raises
+        self.wiki_calls.append(("propose_page", wiki))
         self.proposed.append((title, content_md))
         return WikiProposalRef(
             proposal_id="prop-1", title=title, summary=f"create “{title}”"
         )
 
     async def prepare_page(
-        self, *, content_md: str, page_type: str
+        self, *, content_md: str, page_type: str, wiki: str = "conversation"
     ) -> WikiPreparedPage:
         self.prepare_types.append(page_type)
         content = content_md if self.prepared_content is None else self.prepared_content
@@ -205,10 +225,16 @@ class _FakePort(TeamWikiPort):
         )
 
     async def propose_edit(
-        self, *, slug: str, content_md: str, base_revision_id: str
+        self,
+        *,
+        slug: str,
+        content_md: str,
+        base_revision_id: str,
+        wiki: str = "conversation",
     ) -> WikiProposalRef:
         if self._raises is not None:
             raise self._raises
+        self.wiki_calls.append(("propose_edit", wiki))
         if self.raise_on_propose_edit is not None:
             exc, self.raise_on_propose_edit = self.raise_on_propose_edit, None
             raise exc
@@ -219,11 +245,16 @@ class _FakePort(TeamWikiPort):
         )
 
     async def read_file(
-        self, slug: str, *, max_chars: int = 8_000, offset: int = 0
+        self,
+        slug: str,
+        *,
+        max_chars: int = 8_000,
+        offset: int = 0,
+        wiki: str = "conversation",
     ) -> WikiPageContent:
         if not slug.endswith(".csv"):
             raise WikiFileUnreadableError("not text")
-        return await self.read_page(slug, max_chars=max_chars, offset=offset)
+        return await self.read_page(slug, max_chars=max_chars, offset=offset, wiki=wiki)
 
     async def propose_file(
         self,
@@ -232,7 +263,9 @@ class _FakePort(TeamWikiPort):
         title: str | None = None,
         parent_slug: str | None = None,
         slug: str | None = None,
+        wiki: str = "conversation",
     ) -> WikiProposalRef:
+        self.wiki_calls.append(("propose_file", wiki))
         self.proposed_files.append((document_id, title, parent_slug, slug))
         return WikiProposalRef(
             proposal_id="prop-3", title=title or "f.csv", summary="add the file"
@@ -2573,27 +2606,64 @@ def test_file_identity_counts_toward_listing_pagination(
 class _TwoWikiPort(_FakePort):
     """A team agent run in a project: its team's wiki is reachable too."""
 
-    def __init__(self, **kwargs: Any) -> None:
-        super().__init__(**kwargs)
-        self.used: list[str] = []
-
-    def wikis(self) -> tuple[str, ...]:
-        return ("current", "agent")
-
-    def use_wiki(self, wiki: str) -> None:
-        super().use_wiki(wiki)
-        self.used.append(wiki)
+    def wikis(self) -> tuple[Any, ...]:
+        return ("conversation", "agent")
 
 
-def test_the_switch_tool_exists_only_with_a_second_wiki() -> None:
-    assert "wiki_switch" not in _tools(_FakePort())
-    assert "wiki_switch" in _tools(_TwoWikiPort())
-    assert "wiki_switch" in _tools(_TwoWikiPort(), mode="read_write")
+def _tool_args(port: _FakePort, mode: str = "read") -> dict[str, set[str]]:
+    return {name: set(tool.args) for name, tool in _tools(port, mode).items()}
 
 
-def test_switching_selects_the_wiki_and_returns_its_rules_and_index() -> None:
-    port = _TwoWikiPort(pages=(_page("a", "Team page"),), rules="Cite sources.")
-    text = _call(port, "wiki_switch", {"wiki": "agent"}).content
-    assert port.used == ["agent"]
-    assert "Cite sources." in text
-    assert "Team page" in text
+def test_the_wiki_argument_is_offered_only_with_a_second_wiki() -> None:
+    for mode in ("read", "read_write"):
+        one = _tool_args(_FakePort(), mode)
+        two = _tool_args(_TwoWikiPort(), mode)
+        assert all("wiki" not in args for args in one.values())
+        named = {name for name, args in two.items() if "wiki" in args}
+        # Every tool naming a page names its wiki; submitting reads the
+        # proposal wherever it is.
+        assert named == set(two) - {"wiki_submit_proposal"}
+        assert "wiki_switch" not in two
+
+
+def test_each_call_acts_on_the_wiki_it_names() -> None:
+    port = _TwoWikiPort(pages=(_page("a", "Team page"),), content="Body")
+    args = {"path": "Team page", "wiki": "agent"}
+    text = _call(port, "wiki_read_page", args).content
+    assert "Body" in text
+    assert ("read_page", "agent") in port.wiki_calls
+    assert ("list_pages", "agent") in port.wiki_calls
+    port.wiki_calls.clear()
+    _call(port, "wiki_read_page", {"path": "Team page"})
+    # Nothing was remembered from the previous call.
+    assert ("read_page", "conversation") in port.wiki_calls
+    assert all(wiki == "conversation" for _, wiki in port.wiki_calls)
+
+
+def test_a_one_wiki_turn_reads_its_conversation_wiki() -> None:
+    port = _FakePort(pages=(_page("a", "Page"),), content="Body")
+    _call(port, "wiki_read_page", {"path": "Page"})
+    assert port.wiki_calls and all(w == "conversation" for _, w in port.wiki_calls)
+
+
+@pytest.mark.asyncio
+async def test_two_wikis_bring_both_rules_and_say_how_to_reach_the_other() -> None:
+    port = _TwoWikiPort(rules="Cite sources.")
+    middleware = _TeamWikiPromptMiddleware(port, can_write=True)
+    block, rules = await middleware._compose()
+    assert 'wiki="agent"' in block
+    assert "explicitly asks" in block
+    assert ("read_rules", "agent") in port.wiki_calls
+    assert rules.count("Cite sources.") == 2
+
+
+@pytest.mark.asyncio
+async def test_one_wiki_reads_only_its_own_rules() -> None:
+    port = _FakePort(rules="Cite sources.")
+    block, rules = await _TeamWikiPromptMiddleware(port, can_write=True)._compose()
+    assert 'wiki="agent"' not in block
+    assert rules.count("Cite sources.") == 1
+    assert sorted(port.wiki_calls) == [
+        ("list_pages", "conversation"),
+        ("read_rules", "conversation"),
+    ]

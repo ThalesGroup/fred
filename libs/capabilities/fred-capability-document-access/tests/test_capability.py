@@ -526,7 +526,7 @@ def test_narrow_scope_ids_primitive() -> None:
 
 
 @pytest.mark.asyncio
-async def test_turn_option_bounded_by_capability_config() -> None:
+async def test_tool_adds_only_the_turn_pick_to_the_runtime_scope() -> None:
     cap = DocumentAccessCapability()
     port = _FakePort(hits=(_hit("d1"),))
     ctx = build_capability_context(
@@ -555,25 +555,14 @@ async def test_turn_option_bounded_by_capability_config() -> None:
 
     message = await _invoke_tool(cap, ctx)
 
-    # Preserve both unions for intersection by actual document coverage in KF.
+    # The runtime binds the configured selection to the port (it knows which
+    # spaces it narrows); the tool only adds the turn's pick, unions intact.
     assert port.calls[0]["document_scope"] == DocumentScope.from_ids(
         [
             "00000000-0000-0000-0000-00000000012d",
-            "00000000-0000-0000-0000-00000000012e",
             "00000000-0000-0000-0000-000000000130",
-        ],
-        [
-            "00000000-0000-0000-0000-000000000132",
-            "00000000-0000-0000-0000-000000000133",
-        ],
-    ).intersect(
-        DocumentScope.from_ids(
-            [
-                "00000000-0000-0000-0000-00000000012d",
-                "00000000-0000-0000-0000-000000000130",
-                "00000000-0000-0000-0000-000000000131",
-            ]
-        )
+            "00000000-0000-0000-0000-000000000131",
+        ]
     )
     # sources ride the tool artifact for the chat Sources panel.
     assert message.artifact.tool_ref == DOCUMENT_ACCESS_TOOL_REF
@@ -750,7 +739,7 @@ async def test_search_failure_is_an_error_artifact() -> None:
 
 
 @pytest.mark.asyncio
-async def test_capability_narrows_scope_before_calling_the_port() -> None:
+async def test_tool_passes_the_turn_pick_without_the_stored_binding() -> None:
     port = _FakePort()
     cap = DocumentAccessCapability()
     ctx = build_capability_context(
@@ -781,20 +770,8 @@ async def test_capability_narrows_scope_before_calling_the_port() -> None:
     assert port.calls[0]["document_scope"] == DocumentScope.from_ids(
         [
             "00000000-0000-0000-0000-00000000012d",
-            "00000000-0000-0000-0000-00000000012e",
             "00000000-0000-0000-0000-000000000130",
-        ],
-        [
-            "00000000-0000-0000-0000-000000000132",
-            "00000000-0000-0000-0000-000000000133",
-        ],
-    ).intersect(
-        DocumentScope.from_ids(
-            [
-                "00000000-0000-0000-0000-00000000012d",
-                "00000000-0000-0000-0000-000000000130",
-            ]
-        )
+        ]
     )
 
 
@@ -835,7 +812,10 @@ async def test_stored_binding_is_inert_without_team_documents() -> None:
     )
     await _invoke_tool(cap, ctx)
 
-    assert port.calls[0]["document_scope"].is_empty
+    # The runtime scope removes the corpus (keeping only the project a
+    # parent-space agent runs in); the tool adds no selection of its own.
+    assert port.calls[0]["document_scope"] == DocumentScope()
+    assert port.calls[0]["include_team_documents"] is True
     config = DocumentAccessConfig.model_validate(stored)
     assert "document_scope" not in _widgets(cap.chat_controls(config))
     # Kept in storage for when team documents is turned back on.
@@ -1011,10 +991,8 @@ async def test_tree_tool_scopes_by_bound_libraries_and_clamps_budget() -> None:
 
     call = tree_port.calls[0]
     assert call["folder_id"] == "00000000-0000-0000-0000-00000000012d"
-    # Hard binding flows to the port as the capability-side scope.
-    assert call["document_scope"] == DocumentScope.from_ids(
-        ["00000000-0000-0000-0000-00000000012d", "00000000-0000-0000-0000-00000000012e"]
-    )
+    # The hard binding is the runtime's port scope, not a tool-side filter.
+    assert call["document_scope"] == DocumentScope()
     assert call["limit"] == 1000
     assert message.content == "(empty)"
     assert message.artifact.tool_ref == "list_document_tree"

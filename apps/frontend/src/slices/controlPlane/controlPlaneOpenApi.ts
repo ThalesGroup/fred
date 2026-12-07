@@ -6967,17 +6967,22 @@ export type TitleAdmission = {
 };
 export type RuntimeBinding = {
   agent: RuntimeAgent;
+  /** Present only when the agent belongs to an ancestor of `space` (a project's
+    team). The agent runs in `space`, which holds the conversation, its files and
+    history and gives the context and corpus; only the agent's own resources, such
+    as its memory, are reached through its space. */
+  agent_space_id?: string | null;
   attachments: RuntimeAttachment[];
   /** Readable corpus fixed at admission; document publication/lifecycle stays live. */
   authorized_space_ids: string[];
   /** Workspace draft contribution right fixed at turn admission. */
   can_update_workspace: boolean;
   conversation_id: string | null;
-  /** Present only when the conversation lives in another space than `space`: a
-    delegated call to an agent of an ancestor space (#3799) keeps its conversation,
-    files and history in the caller's space while the agent works in `space`. */
-  conversation_space_id?: string | null;
   inference?: InferenceAdmission | null;
+  /** Readable spaces below the agent's own space, down to `space`: the agent's
+    document selection, made in its own space, leaves their corpus whole. Empty
+    when the agent belongs to `space`. */
+  local_space_ids?: string[];
   mcp_bindings: McpBinding[];
   models: RuntimeModels;
   /** Organization common text fixed at admission. Null uses the runtime default. */
@@ -6991,6 +6996,7 @@ export type RuntimeBinding = {
         [key: string]: string;
       };
   skills?: SkillCatalog | null;
+  /** Where the agent runs: the conversation's space. */
   space: RuntimeSpace;
   /** Business contexts fixed at admission, organization first. Follows the
     conversation's space and names every level once one has a context.
@@ -7582,8 +7588,8 @@ export type SessionDetails = {
   /** Current name, or the registration snapshot after instance removal. */
   agent_display_name: string;
   agent_instance_id: string;
-  /** Space of the agent: this conversation's space, or an ancestor's for a delegated
-    call to an agent of the parent team (#3799). */
+  /** Space owning the agent: this conversation's space or an ancestor's (a project's
+    team). The agent always runs in the conversation's space. */
   agent_space_id: string;
   created_at: string;
   /** Public history destination, independent of instance/template execution state.

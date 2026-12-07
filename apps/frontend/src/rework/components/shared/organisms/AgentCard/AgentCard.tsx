@@ -48,7 +48,7 @@ export interface AgentCardProps {
   > & { logical_name?: string; preparation_state?: string; preparation_error?: string | null };
   templateDisplayName?: string;
   runtimeId?: string;
-  /** Needed to build the managed-chat route for the Chat button: the agent's own space. */
+  /** Needed to build the managed-chat route for the Chat button: the space the chat runs in. */
   teamId?: string;
   /** Kind of the space owning the agent (Team, Project…), shown when a list mixes origins. */
   origin?: { label: string; hint?: string; color?: ChipProps["color"] };

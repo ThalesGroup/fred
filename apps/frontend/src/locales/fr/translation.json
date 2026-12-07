@@ -5266,6 +5266,7 @@
         "firstCreate": "Créer",
         "loading": "Chargement des {{agentsNicknamePlural}}...",
         "noAgent": "Créez votre premier {{agentsNicknameSingular}} pour commencer.",
+        "inheritedUnavailable": "Certains agents des espaces parents sont indisponibles.",
         "originHint": {
           "organization": "Ceci est un agent partagé au sein de toute l'organisation",
           "team": "Ceci est un agent partagé au sein de toute l'équipe",

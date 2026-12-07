@@ -270,10 +270,11 @@ currently callable; a matching name never substitutes another agent. Older
 messages without snapshots retain the current-name fallback; renamed mentions
 cannot reliably be reconstructed. These presentation snapshots grant no permission.
 
-An agent always runs in its conversation's space. That agent is an enabled agent
-of the space or of a readable ancestor (a project's team), never of a child or
-sibling space: Control Plane resolves it from `Space.path`, like the search scope,
-and checks Read on both spaces at each admission. A person opens such a
+An agent always runs in its conversation's space. That agent belongs to the space
+or is an enabled agent of a readable ancestor (a project's team), never of a child
+or sibling space: Control Plane resolves it from `Space.path`, like the search
+scope, and checks Read on both spaces at each admission; the session trigger
+also bounds `agent_space_id` to the conversation's space, parent or organization. A person opens such a
 conversation directly, or an agent opens it as a delegated call. The session
 records the agent's owner as `agent_space_id`; the binding names it only when it
 differs, for the agent's own resources such as its memory. Everything else is
@@ -281,13 +282,17 @@ the running space's: business context chain, corpus, attachments, skills,
 capability policy, models, files, history, KPI dimensions and token consumption.
 A project pays for the team agents it runs, and a team's consumption already
 includes its projects'. Its Wiki capability works in the running space's Wiki by
-default; `wiki_switch` moves it to the agent's own space's Wiki, to read it or, when
-the user explicitly asks, to propose a change there. Control Plane and the
-`wiki_revision` trigger accept no third space.
+default; each Wiki tool also takes `wiki="agent"` to read the agent's own space's
+Wiki or, when the user explicitly asks, to propose a change there. Each call names
+its Wiki, so concurrent calls and a turn resumed after the person's decision never
+inherit another call's choice. Control Plane and the `wiki_revision` trigger accept
+no third space.
 
-A team agent configured with its own folders or documents keeps them as a
-selection of its team's corpus only: the binding's `local_space_ids`, the readable
-spaces below the agent's own space, stay whole in its search.
+A team agent configured with its own folders or documents, or without its team's
+documents, keeps that choice for its team's corpus only: the binding's
+`local_space_ids`, the readable spaces below the agent's own space, stay whole in
+its search. The runtime binds that selection to every document port; the
+document tools add only the turn's own pick.
 
 A delegated call (#3799) opens one child of the caller's conversation, in the
 caller's space, where the callee runs. A child never delegates again. The

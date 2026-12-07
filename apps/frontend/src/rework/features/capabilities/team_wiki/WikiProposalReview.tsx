@@ -99,6 +99,8 @@ export function WikiProposalReview({ call, onDecide }: CapabilityHitlRendererPro
     { skip: !inAgentSpace || !proposalId, refetchOnMountOrArgChange: true },
   );
   const spaceId = inAgentSpace ? agentSpaceId : conversationSpaceId;
+  // The audience names the wiki that receives the change, not the conversation's.
+  const audience = inAgentSpace ? resolveAgentSpace(memberships.currentData, agentSpaceId) : space;
   const { currentData: proposal, isFetching, refetch } = inAgentSpace ? there : here;
   const [submit] = useSubmitWikiProposalMutation();
   const [withdraw] = useWithdrawWikiProposalMutation();
@@ -227,7 +229,9 @@ export function WikiProposalReview({ call, onDecide }: CapabilityHitlRendererPro
         <Icon category="outlined" type="book_2" />
       </span>
       <div className={styles.content}>
-        {space && <span className={styles.summary}>{t("rework.wiki.proposal.audience", { space: space.name })}</span>}
+        {audience && (
+          <span className={styles.summary}>{t("rework.wiki.proposal.audience", { space: audience.name })}</span>
+        )}
         <span className={styles.summary}>
           {isFetching && !proposal ? (
             <Spinner size={16} />

@@ -5266,6 +5266,7 @@
         "firstCreate": "Create",
         "loading": "Loading {{agentsNicknamePlural}}...",
         "noAgent": "Create your first team {{agentsNicknameSingular}} to get started.",
+        "inheritedUnavailable": "Some agents of parent spaces are unavailable.",
         "originHint": {
           "organization": "This agent is shared across the whole organization",
           "team": "This agent is shared across the whole team",

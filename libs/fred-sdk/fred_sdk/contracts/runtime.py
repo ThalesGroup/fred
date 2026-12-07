@@ -1617,6 +1617,13 @@ class WikiFileUnreadableError(TeamWikiPortError):
         super().__init__(message, status_code=415)
 
 
+# The wikis a turn can name: its conversation's space's, and the agent's own
+# space's when the agent comes from an ancestor (a team agent in a project).
+WIKI_CONVERSATION: Final = "conversation"
+WIKI_AGENT: Final = "agent"
+WikiName = Literal["conversation", "agent"]
+
+
 class WikiProposalStatus(FrozenModel):
     """What became of a proposal, as the Control Plane reports it now.
 
@@ -1627,6 +1634,8 @@ class WikiProposalStatus(FrozenModel):
     proposal_id: str
     status: Literal["draft", "pending", "published", "closed"]
     slug: str | None = None
+    # The wiki that holds it; meaningless once closed.
+    wiki: WikiName = WIKI_CONVERSATION
 
 
 class TeamWikiPort(ABC):
@@ -1648,19 +1657,15 @@ class TeamWikiPort(ABC):
     check that could be bypassed.
 
     A team agent run in a project reaches two wikis: the conversation's space's
-    (`"current"`, the default) and its own space's (`"agent"`). Every call acts on
-    the wiki last chosen with `use_wiki`.
+    (`WIKI_CONVERSATION`, the default) and its own space's (`WIKI_AGENT`). Each
+    call names its wiki; nothing is remembered between calls, so concurrent
+    calls and a resumed turn never act on a wiki chosen elsewhere.
     """
 
-    def wikis(self) -> tuple[str, ...]:
-        """The wikis this turn can use: `"current"`, and `"agent"` when the agent
-        belongs to an ancestor of the conversation's space."""
-        return ("current",)
-
-    def use_wiki(self, wiki: str) -> None:
-        """Make `wiki`, one of `wikis()`, the target of the following calls."""
-        if wiki not in self.wikis():
-            raise TeamWikiPortError(f"No {wiki!r} wiki in this conversation.")
+    def wikis(self) -> tuple[WikiName, ...]:
+        """The wikis this turn can use: the conversation's, and the agent's own
+        when the agent belongs to an ancestor of the conversation's space."""
+        return (WIKI_CONVERSATION,)
 
     @abstractmethod
     async def search(
@@ -1670,6 +1675,7 @@ class TeamWikiPort(ABC):
         page_type: str | None = None,
         tag: str | None = None,
         offset: int = 0,
+        wiki: WikiName = WIKI_CONVERSATION,
     ) -> WikiSearchResult:
         """Find up to ten published ordinary pages, excluding rules and files.
 
@@ -1678,7 +1684,9 @@ class TeamWikiPort(ABC):
         """
 
     @abstractmethod
-    async def list_pages(self) -> tuple[WikiPageRef, ...]:
+    async def list_pages(
+        self, *, wiki: WikiName = WIKI_CONVERSATION
+    ) -> tuple[WikiPageRef, ...]:
         """Every page and file of the team's wiki, excluding the rules page.
 
         Ordered as the wiki's own tree orders it (parents before children), so
@@ -1687,7 +1695,12 @@ class TeamWikiPort(ABC):
 
     @abstractmethod
     async def read_page(
-        self, slug: str, *, max_chars: int = 8_000, offset: int = 0
+        self,
+        slug: str,
+        *,
+        max_chars: int = 8_000,
+        offset: int = 0,
+        wiki: WikiName = WIKI_CONVERSATION,
     ) -> WikiPageContent:
         """One bounded window `[offset : offset+max_chars]` of a page's
         Markdown. `next_offset` on the result is the offset to pass to read
@@ -1709,7 +1722,7 @@ class TeamWikiPort(ABC):
         """
 
     @abstractmethod
-    async def read_rules(self) -> str:
+    async def read_rules(self, *, wiki: WikiName = WIKI_CONVERSATION) -> str:
         """The team's rules for agents, or an empty string when unwritten.
 
         Never raises for an absent rules page: a team that has not written one
@@ -1718,7 +1731,12 @@ class TeamWikiPort(ABC):
 
     @abstractmethod
     async def propose_page(
-        self, *, title: str, content_md: str, parent_slug: str | None = None
+        self,
+        *,
+        title: str,
+        content_md: str,
+        parent_slug: str | None = None,
+        wiki: WikiName = WIKI_CONVERSATION,
     ) -> WikiProposalRef:
         """Store a suggestion for a page that does not exist yet.
 
@@ -1729,7 +1747,7 @@ class TeamWikiPort(ABC):
 
     @abstractmethod
     async def prepare_page(
-        self, *, content_md: str, page_type: str
+        self, *, content_md: str, page_type: str, wiki: WikiName = WIKI_CONVERSATION
     ) -> WikiPreparedPage:
         """Apply a native type with the format owner's lossless header editor.
 
@@ -1739,7 +1757,12 @@ class TeamWikiPort(ABC):
 
     @abstractmethod
     async def propose_edit(
-        self, *, slug: str, content_md: str, base_revision_id: str
+        self,
+        *,
+        slug: str,
+        content_md: str,
+        base_revision_id: str,
+        wiki: WikiName = WIKI_CONVERSATION,
     ) -> WikiProposalRef:
         """Store a suggestion replacing one page's whole content, anchored to
         the revision it was read from.
@@ -1753,7 +1776,12 @@ class TeamWikiPort(ABC):
 
     @abstractmethod
     async def read_file(
-        self, slug: str, *, max_chars: int = 8_000, offset: int = 0
+        self,
+        slug: str,
+        *,
+        max_chars: int = 8_000,
+        offset: int = 0,
+        wiki: WikiName = WIKI_CONVERSATION,
     ) -> WikiPageContent:
         """One bounded window of a text file's content (md, csv, txt, json),
         with the same continuation contract as `read_page`.
@@ -1770,6 +1798,7 @@ class TeamWikiPort(ABC):
         title: str | None = None,
         parent_slug: str | None = None,
         slug: str | None = None,
+        wiki: WikiName = WIKI_CONVERSATION,
     ) -> WikiProposalRef:
         """Store a draft adding one of this conversation's files to the wiki,
         or, with `slug`, a new version of that file entry (same extension).
@@ -1783,7 +1812,9 @@ class TeamWikiPort(ABC):
 
     @abstractmethod
     async def proposal_status(self, proposal_id: str) -> WikiProposalStatus:
-        """Read what became of a proposal; never changes it."""
+        """Read what became of a proposal, in whichever of `wikis()` holds it;
+        never changes it. Takes no wiki: a turn resumed after the person's
+        decision no longer knows which wiki the proposal was made in."""
 
 
 # Bounds the Control Plane enforces on an agent instance's memory (#3698).

@@ -5,7 +5,8 @@
 -- conversation's space (a team agent in a project). Its Wiki drafts may target the
 -- conversation's space or the agent's own space; Control Plane checks the same two
 -- spaces before writing. A Wiki file still copies an output of that conversation,
--- which lives in the conversation's space. Otherwise unchanged from 0045.
+-- which lives in the conversation's space. Otherwise unchanged from 0045, and the
+-- session association (0065) also bounds the agent to the conversation's ancestors.
 set local lock_timeout = '5s';
 
 -- A draft from a project conversation can now sit in its team's Wiki: it keeps its
@@ -88,6 +89,55 @@ begin
            ((old.status = 'proposed' and new.status = 'published')
              or (old.status = 'published' and new.status = 'superseded'))) then
         raise exception 'wiki revision content and provenance are immutable' using errcode = '23514',
+            constraint = TG_NAME, table = TG_TABLE_NAME;
+    end if;
+    return new;
+end $$;
+
+-- A conversation runs its agent in the agent's own space or in a space below it:
+-- the agent belongs to the conversation space, its parent or its organization.
+-- Wiki drafts above trust agent_space_id, so a sibling space must not reach it.
+create or replace function protect_session_association() returns trigger language plpgsql as $$
+declare
+    deployment uuid;
+    agent_organization uuid;
+    chat_organization uuid;
+    agent_template uuid;
+    agent_runtime text;
+    chat_parent uuid;
+begin
+    if tg_op = 'INSERT' then
+        -- Hold the association's sources through commit, including against concurrent purge.
+        select a.space_id, sa.organization_id, sc.organization_id, a.template_id, a.source_runtime_id,
+            sc.parent_id
+            into deployment, agent_organization, chat_organization, agent_template, agent_runtime,
+                chat_parent
+            from agent_instance a
+            join space sa on sa.id = a.space_id
+            join space sc on sc.id = new.space_id
+            where a.agent_instance_id = new.agent_instance_id
+            for key share of a, sa, sc;
+        if not found then
+            raise exception 'conversation requires an existing agent and conversation space' using errcode = '23514',
+            constraint = TG_NAME, table = TG_TABLE_NAME;
+        end if;
+        if (new.agent_space_id is not null and new.agent_space_id <> deployment)
+            or agent_organization <> chat_organization
+            or (deployment not in (new.space_id, chat_organization)
+                and deployment is distinct from chat_parent)
+            or new.template_id <> agent_template or new.runtime_id <> agent_runtime then
+            raise exception 'conversation agent association is inconsistent' using errcode = '23514',
+            constraint = TG_NAME, table = TG_TABLE_NAME;
+        end if;
+        new.agent_space_id := deployment;
+    elsif (new.session_id, new.space_id, new.user_id, new.agent_instance_id,
+            new.agent_space_id, new.template_id, new.runtime_id,
+            new.parent_session_id, new.parent_exchange_id)
+        is distinct from
+          (old.session_id, old.space_id, old.user_id, old.agent_instance_id,
+            old.agent_space_id, old.template_id, old.runtime_id,
+            old.parent_session_id, old.parent_exchange_id) then
+        raise exception 'conversation ownership and agent association are immutable' using errcode = '23514',
             constraint = TG_NAME, table = TG_TABLE_NAME;
     end if;
     return new;

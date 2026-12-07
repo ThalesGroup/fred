@@ -64,7 +64,9 @@
   margin-right: calc(-1 * var(--spacing-m));
   padding-bottom: var(--spacing-m);
   min-height: 0;
-  overflow: auto;
+  /* A classic scrollbar wider than the inset must not add a horizontal one. */
+  overflow-x: hidden;
+  overflow-y: auto;
 }
 
 .loadingState {

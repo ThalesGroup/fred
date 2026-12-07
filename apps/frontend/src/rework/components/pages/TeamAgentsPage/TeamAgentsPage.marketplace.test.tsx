@@ -83,6 +83,7 @@ let writable: boolean;
 let catalogEmpty: boolean;
 let emptyContext: boolean;
 let failure: { target: "list" | "catalog" | "write" | "authorize" | "get"; status: number | "network" } | undefined;
+let inheritedFails: boolean;
 let blockedSpace: string | undefined;
 let releaseList: (() => void) | undefined;
 let blockedAgent: string | undefined;
@@ -104,6 +105,7 @@ beforeEach(() => {
   catalogEmpty = false;
   emptyContext = false;
   failure = undefined;
+  inheritedFails = false;
   calls = [];
   blockedSpace = undefined;
   releaseList = undefined;
@@ -177,6 +179,7 @@ beforeEach(() => {
         return json({ items: [], next_cursor: null });
       const inheritedFor = path.match(/\/spaces\/([^/]+)\/agent-instances\/inherited$/)?.[1];
       if (inheritedFor) {
+        if (inheritedFails) return json({ detail: "Unavailable", code: "refused" }, 503);
         const ancestors = spaces.find((space) => space.id === inheritedFor)?.path.slice(0, -1) ?? [];
         return json({ items: rows.filter((row) => ancestors.includes(row.space_id)) });
       }
@@ -687,6 +690,23 @@ describe("Agents inherited from readable ancestor spaces", () => {
     expect(host.textContent).not.toContain("Own Agent");
     await click("rework.teams.agents.originFilter.all");
     expect(host.textContent).toContain("Own Agent");
+    expect(button("rework.teams.agents.originFilter.all").textContent).toContain("2");
+  });
+
+  it("lists only the team's agents in a project without its own, never its empty state", async () => {
+    rows = [structuredClone(INSTANCE)];
+    await mount(PROJECT);
+    expect(host.textContent).toContain("Saved Agent");
+    expect(host.textContent).not.toContain("rework.teams.agents.noAgent");
+    expect(document.querySelectorAll('[aria-label="rework.agentCard.moreMenu"]')).toHaveLength(0);
+  });
+
+  it("keeps the project's own agents and says so when its parents' agents are unavailable", async () => {
+    inheritedFails = true;
+    await mount(PROJECT);
+    expect(host.textContent).toContain("Own Agent");
+    expect(host.textContent).not.toContain("Saved Agent");
+    expect(host.textContent).toContain("rework.teams.agents.inheritedUnavailable");
   });
 
   it("asks for no inherited agents in a space without ancestors and hides the origin chips", async () => {

@@ -176,7 +176,6 @@
   padding: 0 var(--spacing-s) var(--spacing-s);
 }
 
-/* A plain hint, not a button: aligned with the card content, focusable for its tooltip. */
 // Info icon and the agent's origin chip, kept together on the left of the actions row.
 .meta {
   display: flex;
@@ -185,6 +184,7 @@
   min-width: 0;
 }
 
+/* A plain hint, not a button: aligned with the card content, focusable for its tooltip. */
 .infoIcon {
   display: flex;
   margin-left: var(--spacing-2xs);

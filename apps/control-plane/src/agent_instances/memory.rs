@@ -234,11 +234,12 @@ async fn open(
     .await?
     .ok_or(AppError::NotFound)?;
     let session = if delegated {
-        // The conversation belongs to the person, in this space, with this instance.
+        // The conversation belongs to the person, with this instance, and runs in
+        // the agent's space or in a space below it (agent_space_id records the former).
         let session = query.session_id;
         let owned: bool = sqlx::query_scalar(
-            "select exists(select 1 from session_metadata where session_id=$1 and space_id=$2
-             and user_id=$3 and agent_instance_id=$4 and deletion_id is null)",
+            "select exists(select 1 from session_metadata where session_id=$1
+             and $2 in (space_id, agent_space_id) and user_id=$3 and agent_instance_id=$4 and deletion_id is null)",
         )
         .bind(session)
         .bind(space_id)
