@@ -17,6 +17,7 @@
 from __future__ import annotations
 
 import asyncio
+import sqlite3
 from types import SimpleNamespace
 from typing import cast
 
@@ -425,26 +426,29 @@ async def test_initialize_sql_fails_fast_when_the_schema_was_never_migrated(
 
 
 @pytest.mark.asyncio
-async def test_initialize_sql_rejects_the_schema_before_checkpoint_links(
-    minimal_config, tmp_path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    ("statement", "missing"),
+    [
+        (
+            "ALTER TABLE session_history RENAME COLUMN fork_checkpoint_id TO legacy_checkpoint_id",
+            "fork_checkpoint_id",
+        ),
+        ("DROP TABLE session_editing_versions", "session_editing_versions"),
+    ],
+)
+async def test_initialize_sql_rejects_an_incomplete_fork_schema(
+    minimal_config, tmp_path, statement: str, missing: str
 ) -> None:
     from fred_core.sql.schema_guard import SchemaNotMigratedError
-    from fred_runtime.migrations import downgrade_migration_tree
 
     config = _sqlite_config(minimal_config, tmp_path)
     _migrate_sqlite(config)
-    monkeypatch.setenv(
-        "DATABASE_URL", f"sqlite+aiosqlite:///{config.storage.postgres.sqlite_path}"
-    )
-    await asyncio.to_thread(
-        downgrade_migration_tree,
-        "runtime",
-        "2ca6e751bfd3",  # pragma: allowlist secret
-    )
+    with sqlite3.connect(config.storage.postgres.sqlite_path) as connection:
+        connection.execute(statement)
     container = PodApplicationContext(config)
     container.initialize_kpi_writer()
 
-    with pytest.raises(SchemaNotMigratedError, match="fork_checkpoint_id"):
+    with pytest.raises(SchemaNotMigratedError, match=missing):
         await container.initialize_sql()
     assert container.get_history_store() is None
 
