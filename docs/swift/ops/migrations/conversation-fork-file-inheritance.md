@@ -32,6 +32,11 @@ replica from the previous release can physically delete a document shared by
 several conversations. The new fork worker requires the Runtime file receipt
 before making a branch ready.
 
+When replacing an earlier draft build, also pause automatic attachment cleanup
+by stopping the Control Plane workers that retry it. Resume cleanup after
+every Control Plane and Knowledge Flow replica uses the same attachment lock
+keys.
+
 ## Validation
 
 Branch a completed reply and verify preparation, continuation and provenance.
