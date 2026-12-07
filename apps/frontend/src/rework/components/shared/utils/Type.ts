@@ -101,6 +101,7 @@ export const materialIcons = [
   "send",
   "attach_file",
   "image",
+  "broken_image",
   "chevron_right",
   "chevron_left",
   "first_page",

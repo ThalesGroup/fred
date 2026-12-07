@@ -52,6 +52,7 @@ interface UserTurnProps {
   /** Files sent with the turn. */
   attachments?: TurnAttachment[];
   imagePreviews?: ReadonlyMap<string, AttachmentImagePreviewRequest>;
+  sessionAttachmentIds?: ReadonlySet<string>;
 }
 
 // Memoized alongside AssistantTurn — see #2221.
@@ -71,6 +72,7 @@ export const UserTurn = memo(function UserTurn({
   onOpenCommand,
   attachments,
   imagePreviews,
+  sessionAttachmentIds,
 }: UserTurnProps) {
   const { t } = useTranslation();
   const { copied, confirmCopied } = useCopyConfirmation();
@@ -132,6 +134,7 @@ export const UserTurn = memo(function UserTurn({
         onOpenCommand={command && onOpenCommand ? openCommand : undefined}
         attachments={attachments}
         imagePreviews={imagePreviews}
+        sessionAttachmentIds={sessionAttachmentIds}
       />
       {steeringState === "pending" && onRetryPending ? (
         <button

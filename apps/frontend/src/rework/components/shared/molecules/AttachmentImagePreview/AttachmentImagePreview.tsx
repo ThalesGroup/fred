@@ -14,6 +14,7 @@
 
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import Icon from "@shared/atoms/Icon/Icon";
 import type { AttachmentImagePreviewRequest } from "@core/utils/fetchAttachmentImagePreview";
 import { useAttachmentPreviewUrl, type PreviewReads } from "./useAttachmentPreviewUrl";
 import styles from "./AttachmentImagePreview.module.css";
@@ -21,20 +22,34 @@ import styles from "./AttachmentImagePreview.module.css";
 interface AttachmentImagePreviewProps {
   name: string;
   preview?: AttachmentImagePreviewRequest;
+  deleted?: boolean;
   reads: PreviewReads;
   className: string;
 }
 
-export function AttachmentImagePreview({ name, preview, reads, className }: AttachmentImagePreviewProps) {
+export function AttachmentImagePreview({
+  name,
+  preview,
+  deleted = false,
+  reads,
+  className,
+}: AttachmentImagePreviewProps) {
   const { t } = useTranslation();
-  const url = useAttachmentPreviewUrl(preview, reads);
+  const url = useAttachmentPreviewUrl(preview, reads, !deleted);
   const [broken, setBroken] = useState(false);
+  const unavailable = url === null || broken;
+  const statusKey = deleted
+    ? "chatbot.sentImageAttachments.deleted"
+    : unavailable
+      ? "chatbot.sentImageAttachments.unavailable"
+      : "chatbot.sentImageAttachments.loading";
 
   return url && !broken ? (
     <img className={className} src={url} alt={name} onError={() => setBroken(true)} />
   ) : (
     <p className={styles.status} role="status">
-      {t(url === null || broken ? "chatbot.sentImageAttachments.unavailable" : "chatbot.sentImageAttachments.loading")}
+      {(deleted || unavailable) && <Icon type="broken_image" />}
+      <span>{t(statusKey)}</span>
     </p>
   );
 }

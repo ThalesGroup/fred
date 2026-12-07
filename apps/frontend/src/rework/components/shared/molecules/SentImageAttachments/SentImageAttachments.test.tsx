@@ -156,17 +156,58 @@ it("keeps images without a preview out of the bubble and shows them in the image
   await act(async () => fan.click());
   const dialog = document.querySelector('[role="dialog"][aria-modal="true"]');
   expect(dialog?.querySelector('img[alt="chart.png"]')).toBeTruthy();
-  const archived = button("select:archived.JPG");
+  const archived = button("selectUnavailable:archived.JPG");
   await act(async () => {
     archived.focus();
     archived.click();
   });
-  expect(dialog?.querySelector('[role="status"]')?.textContent).toBe("chatbot.sentImageAttachments.unavailable");
+  expect(dialog?.querySelector('[role="status"]')?.textContent).toContain("chatbot.sentImageAttachments.unavailable");
 
   const hydrated = new Map(source).set("old", { documentUid: "doc-old", sessionId: "session" });
   await act(async () => root.render(<UserMessage text="Review this" attachments={mixed} imagePreviews={hydrated} />));
   expect(dialog?.querySelector('img[alt="archived.JPG"]')).toBeTruthy();
   expect(document.activeElement).toBe(archived);
+});
+
+it("marks deleted thumbnails and keeps the fan when all its images are deleted", async () => {
+  previews.mockResolvedValue(new Blob());
+  const render = (imagePreviews: typeof source, sessionAttachmentIds: ReadonlySet<string>) =>
+    act(async () =>
+      root.render(
+        <UserMessage
+          text="Review this"
+          attachments={attachments}
+          imagePreviews={imagePreviews}
+          sessionAttachmentIds={sessionAttachmentIds}
+        />,
+      ),
+    );
+  await render(source, new Set(attachments.map(({ attachment_id }) => attachment_id)));
+  const fan = button("openGallery:4");
+  await act(async () => observers.get(fan)?.(true));
+  await act(async () => fan.click());
+  const dialog = document.querySelector('[role="dialog"][aria-modal="true"]');
+
+  const remaining = new Map(source);
+  remaining.delete("two");
+  await render(remaining, new Set([...remaining.keys(), "notes"]));
+  const deletedImage = button("selectDeleted:map.jpg");
+  expect(deletedImage.textContent).toBe("broken_image");
+  await act(async () => deletedImage.click());
+  expect(dialog?.querySelector('[role="status"]')?.textContent).toContain("chatbot.sentImageAttachments.deleted");
+
+  previews.mockClear();
+  await render(new Map(), new Set(["notes"]));
+  act(() => dialog?.parentElement?.click());
+  expect(document.activeElement).toBe(fan);
+  expect(button("openDeletedGallery:4")).toBe(fan);
+  expect(fan.parentElement?.textContent).toContain("chatbot.sentImageAttachments.allDeleted");
+  expect(fan.querySelectorAll("[data-position]")).toHaveLength(3);
+  expect(fan.querySelector('[data-position="0"] .material-symbols-outlined')?.textContent).toBe("broken_image");
+
+  await act(async () => fan.click());
+  expect(button("selectDeleted:chart.png").getAttribute("aria-pressed")).toBe("true");
+  expect(previews).not.toHaveBeenCalled();
 });
 
 it("retries a failed thumbnail when the user opens the viewer", async () => {

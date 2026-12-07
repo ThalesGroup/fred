@@ -18,6 +18,20 @@
   max-width: 100%;
 }
 
+.gallery[data-deleted] {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-xs);
+}
+
+.deletedLabel {
+  min-width: 0;
+  color: var(--on-surface-retreat);
+  font: var(--font-label-medium);
+  text-align: end;
+  overflow-wrap: anywhere;
+}
+
 .trigger {
   display: block;
   position: relative;
@@ -43,6 +57,10 @@
   height: calc(4.25rem + var(--spacing-xs));
 }
 
+.gallery[data-deleted] > .trigger {
+  flex: none;
+}
+
 .fanPhoto {
   display: block;
   position: absolute;
@@ -61,6 +79,12 @@
   height: 4.25rem;
   overflow: hidden;
   color: var(--on-surface);
+}
+
+.gallery[data-deleted] .fanPhoto {
+  display: grid;
+  place-items: center;
+  color: var(--on-surface-retreat);
 }
 
 .fanPhoto > img {
@@ -217,10 +241,12 @@
 }
 
 .stripThumbnail > span {
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  color: var(--on-surface-retreat);
+}
+
+.gallery[data-deleted] .fanPhoto > :global(.material-symbols-outlined),
+.stripThumbnail[data-unavailable] > :global(.material-symbols-outlined) {
+  font-size: 1.625rem;
 }
 
 @media (prefers-reduced-motion: reduce) {

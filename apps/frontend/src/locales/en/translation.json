@@ -1155,12 +1155,17 @@
     "sentImageAttachments": {
       "label": "Attached images",
       "openGallery": "View all {{count}} attached images",
+      "openDeletedGallery": "View the names of the {{count}} deleted images",
       "open": "Preview {{name}}",
       "previewTitle": "Image preview",
       "previous": "Previous image",
       "next": "Next image",
       "select": "Select {{name}}",
+      "selectDeleted": "{{name}}, image deleted",
+      "selectUnavailable": "{{name}}, preview unavailable",
       "loading": "Loading image preview...",
+      "deleted": "Image deleted.",
+      "allDeleted": "All images have been deleted.",
       "unavailable": "Image preview unavailable."
     },
     "sessionAttachments": {

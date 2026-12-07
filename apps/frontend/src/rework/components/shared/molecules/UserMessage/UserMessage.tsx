@@ -45,6 +45,8 @@ interface UserMessageProps {
   /** Files sent with this turn and the previews from the current conversation inventory. */
   attachments?: TurnAttachment[];
   imagePreviews?: ReadonlyMap<string, AttachmentImagePreviewRequest>;
+  /** Available after a successful read of the current session attachment inventory. */
+  sessionAttachmentIds?: ReadonlySet<string>;
 }
 
 export function UserMessage({
@@ -59,6 +61,7 @@ export function UserMessage({
   onOpenCommand,
   attachments,
   imagePreviews,
+  sessionAttachmentIds,
 }: UserMessageProps) {
   const { t } = useTranslation();
   const names = skillNames ?? (skillName ? [skillName] : []);
@@ -93,9 +96,10 @@ export function UserMessage({
   const images: SentImage[] = [];
   const files: TurnAttachment[] = [];
   for (const attachment of attachments ?? []) {
-    const preview = imagePreviews?.get(attachment.attachment_id);
+    const { attachment_id: id, name } = attachment;
+    const preview = imagePreviews?.get(id);
     if (preview || isImageAttachment(attachment)) {
-      images.push({ id: attachment.attachment_id, name: attachment.name, preview });
+      images.push({ id, name, preview, deleted: sessionAttachmentIds?.has(id) === false });
     } else {
       files.push(attachment);
     }

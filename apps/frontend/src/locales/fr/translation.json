@@ -1155,12 +1155,17 @@
     "sentImageAttachments": {
       "label": "Images jointes",
       "openGallery": "Voir les {{count}} images jointes",
+      "openDeletedGallery": "Voir les noms des {{count}} images supprimées",
       "open": "Afficher l'aperçu de {{name}}",
       "previewTitle": "Aperçu de l'image",
       "previous": "Image précédente",
       "next": "Image suivante",
       "select": "Sélectionner {{name}}",
+      "selectDeleted": "{{name}}, image supprimée",
+      "selectUnavailable": "{{name}}, aperçu indisponible",
       "loading": "Chargement de l'aperçu...",
+      "deleted": "Image supprimée.",
+      "allDeleted": "Toutes les images ont été supprimées.",
       "unavailable": "Aperçu de l'image indisponible."
     },
     "sessionAttachments": {

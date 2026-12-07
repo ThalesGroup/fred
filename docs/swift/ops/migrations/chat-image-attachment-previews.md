@@ -31,7 +31,9 @@ thumbnails and the message bubble shows the document chip. Open the fan and
 select the fourth image using the thumbnail row. Verify that the preview dialog
 closes when you click outside it. Reopen the conversation and check that the fan
 appears on the same message. Open an image from the conversation documents
-panel and check that the image appears above its description.
+panel and check that the image appears above its description. Delete an image
+and check that its thumbnail shows a broken-image icon. Delete the remaining
+images and check that the fan indicates all images were deleted.
 
 ## Rollback
 

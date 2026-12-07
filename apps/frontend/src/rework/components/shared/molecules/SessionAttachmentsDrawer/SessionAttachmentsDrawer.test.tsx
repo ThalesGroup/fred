@@ -162,6 +162,8 @@ it("shows the image description when the preview cannot be loaded", async () => 
   await act(async () => container.querySelector("button")?.click());
 
   expect(preview()?.querySelector('img[alt="screenshot.png"]')).toBeNull();
-  expect(preview()?.querySelector('[role="status"]')?.textContent).toBe("chatbot.sentImageAttachments.unavailable");
+  expect(preview()?.querySelector('[role="status"]')?.textContent).toContain(
+    "chatbot.sentImageAttachments.unavailable",
+  );
   expect(preview()?.textContent).toContain("Image description");
 });

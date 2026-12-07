@@ -21,12 +21,13 @@ vi.mock("@shared/organisms/ChatMessagesArea/ChatMessagesArea", () => ({
   ChatMessagesArea: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
 }));
 vi.mock("@shared/organisms/UserTurn/UserTurn", () => ({
-  UserTurn: ({ attachments, imagePreviews }: ComponentProps<typeof UserTurn>) => (
+  UserTurn: ({ attachments, imagePreviews, sessionAttachmentIds }: ComponentProps<typeof UserTurn>) => (
     <span
       data-preview-requests={attachments?.flatMap(({ attachment_id }) => {
         const preview = imagePreviews?.get(attachment_id);
         return preview ? [`${preview.sessionId}/${preview.documentUid}`] : [];
       })}
+      data-inventory-ids={sessionAttachmentIds ? Array.from(sessionAttachmentIds).join(",") : undefined}
     />
   ),
 }));
@@ -84,6 +85,7 @@ it("links only images on the sent turn to previews in the current inventory", ()
     <ConversationThread
       messages={messages}
       sessionId="session"
+      hasAttachmentInventory
       sessionAttachments={[
         { attachmentId: "chart", name: "chart.PNG", documentUid: "image-preview", summaryMd: "" },
         { attachmentId: "notes", name: "notes.pdf", documentUid: "text-document", summaryMd: "" },
@@ -99,6 +101,7 @@ it("links only images on the sent turn to previews in the current inventory", ()
     />,
   );
   expect(html).toContain('data-preview-requests="session/image-preview"');
+  expect(html).toContain('data-inventory-ids="chart,notes,other"');
 });
 
 it("renders a persisted content policy notice with document context as one accessible alert", () => {

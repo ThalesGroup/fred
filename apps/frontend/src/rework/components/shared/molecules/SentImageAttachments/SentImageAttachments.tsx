@@ -14,6 +14,7 @@
 
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
+import Icon from "@shared/atoms/Icon/Icon";
 import IconButton from "@shared/atoms/IconButton/IconButton";
 import type { AttachmentImagePreviewRequest } from "@core/utils/fetchAttachmentImagePreview";
 import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
@@ -26,6 +27,7 @@ export interface SentImage {
   id: string;
   name: string;
   preview?: AttachmentImagePreviewRequest;
+  deleted: boolean;
 }
 
 function useInView(elementRef: RefObject<HTMLElement | null>) {
@@ -52,14 +54,21 @@ function FanPhoto({
   position: number;
   count?: number;
 }) {
-  const url = useAttachmentPreviewUrl(image.preview, reads, visible);
+  const url = useAttachmentPreviewUrl(image.preview, reads, visible && !image.deleted);
   const [broken, setBroken] = useState<string>();
-  return url && url !== broken ? (
+  const thumbnail = url && url !== broken ? url : undefined;
+  if (!thumbnail && !image.deleted) return null;
+
+  return (
     <span className={styles.fanPhoto} data-position={position} aria-hidden="true">
-      <img src={url} alt="" onError={() => setBroken(url)} />
+      {image.deleted ? (
+        position === 0 && <Icon type="broken_image" />
+      ) : (
+        <img src={thumbnail} alt="" onError={() => setBroken(thumbnail)} />
+      )}
       {count !== undefined && <span className={styles.count}>{count}</span>}
     </span>
-  ) : null;
+  );
 }
 
 function StripThumbnail({
@@ -76,26 +85,36 @@ function StripThumbnail({
   const { t } = useTranslation();
   const button = useRef<HTMLButtonElement>(null);
   const visible = useInView(button);
-  const url = useAttachmentPreviewUrl(image.preview, reads, visible || selected);
+  const url = useAttachmentPreviewUrl(image.preview, reads, (visible || selected) && !image.deleted);
   const [broken, setBroken] = useState<string>();
   useEffect(() => {
     if (selected) button.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [selected]);
+  const unavailable = !image.preview || url === null || (url !== undefined && url === broken);
+  const thumbnailLabel = t(
+    image.deleted
+      ? "chatbot.sentImageAttachments.selectDeleted"
+      : unavailable
+        ? "chatbot.sentImageAttachments.selectUnavailable"
+        : "chatbot.sentImageAttachments.select",
+    { name: image.name },
+  );
 
   return (
     <button
       ref={button}
       type="button"
       className={styles.stripThumbnail}
-      aria-label={t("chatbot.sentImageAttachments.select", { name: image.name })}
+      data-unavailable={image.deleted || unavailable || undefined}
+      aria-label={thumbnailLabel}
       aria-pressed={selected}
-      title={image.name}
+      title={image.deleted || unavailable ? thumbnailLabel : image.name}
       onClick={onSelect}
     >
-      {url && url !== broken ? (
+      {url && !unavailable ? (
         <img src={url} alt="" onError={() => setBroken(url)} />
       ) : (
-        <span aria-hidden="true">{image.name}</span>
+        <Icon type={image.deleted || unavailable ? "broken_image" : "image"} />
       )}
     </button>
   );
@@ -151,7 +170,6 @@ function Filmstrip({ images, reads, selectedIndex, onSelect }: FilmstripProps) {
   );
 }
 
-/** At most three real previews lead into the full set in Fred's standard dialog. */
 export function SentImageAttachments({ images }: { images: readonly SentImage[] }) {
   const { t } = useTranslation();
   const trigger = useRef<HTMLButtonElement>(null);
@@ -160,17 +178,27 @@ export function SentImageAttachments({ images }: { images: readonly SentImage[] 
   const [selectedId, setSelectedId] = useState<string>();
   const first = images[0];
   if (!first) return null;
-  const covers = images.filter((image) => image.preview).slice(0, 3);
   const multiple = images.length > 1;
+  const allDeleted = images.every((image) => image.deleted);
+  const covers = (allDeleted ? images : images.filter((image) => image.preview && !image.deleted)).slice(0, 3);
   const selectedIndex = images.findIndex((image) => image.id === selectedId);
   const selected = images[selectedIndex];
   const close = () => setSelectedId(undefined);
   const label = multiple
-    ? t("chatbot.sentImageAttachments.openGallery", { count: images.length })
-    : t("chatbot.sentImageAttachments.open", { name: first.name });
+    ? t(allDeleted ? "chatbot.sentImageAttachments.openDeletedGallery" : "chatbot.sentImageAttachments.openGallery", {
+        count: images.length,
+      })
+    : t(allDeleted ? "chatbot.sentImageAttachments.selectDeleted" : "chatbot.sentImageAttachments.open", {
+        name: first.name,
+      });
 
   return (
-    <div className={styles.gallery} data-tour={TOUR_ANCHORS.chatSentImages}>
+    <div className={styles.gallery} data-deleted={allDeleted || undefined} data-tour={TOUR_ANCHORS.chatSentImages}>
+      {allDeleted && (
+        <span className={styles.deletedLabel}>
+          {t(multiple ? "chatbot.sentImageAttachments.allDeleted" : "chatbot.sentImageAttachments.deleted")}
+        </span>
+      )}
       <button
         ref={trigger}
         type="button"
@@ -239,6 +267,7 @@ export function SentImageAttachments({ images }: { images: readonly SentImage[] 
               key={`${selected.id}/${selected.preview?.documentUid ?? ""}`}
               name={selected.name}
               preview={selected.preview}
+              deleted={selected.deleted}
               reads={reads.current}
               className={styles.fullImage}
             />

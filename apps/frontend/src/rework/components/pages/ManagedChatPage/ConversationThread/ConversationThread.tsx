@@ -42,6 +42,7 @@ interface ConversationThreadProps {
   messages: ThreadMessage[];
   sessionId?: string | null;
   sessionAttachments?: readonly SessionAttachment[];
+  hasAttachmentInventory?: boolean;
   pendingHitl: RuntimeAwaitingHumanEvent | null;
   pendingHitlTabs?: RuntimeAwaitingHumanEvent[];
   onSelectHitlTab?: (event: RuntimeAwaitingHumanEvent) => void;
@@ -84,6 +85,7 @@ export const ConversationThread = memo(function ConversationThread({
   messages,
   sessionId,
   sessionAttachments,
+  hasAttachmentInventory = false,
   pendingHitl,
   pendingHitlTabs = [],
   onSelectHitlTab,
@@ -108,16 +110,18 @@ export const ConversationThread = memo(function ConversationThread({
 }: ConversationThreadProps) {
   const { t } = useTranslation();
   useAssistantCopyInterception(scrollContainerRef);
-  const imagePreviews = useMemo(() => {
-    if (!sessionId || !sessionAttachments?.length) return undefined;
+  const { imagePreviews, sessionAttachmentIds } = useMemo(() => {
+    if (!sessionId || !sessionAttachments) return {};
     const previews = new Map<string, AttachmentImagePreviewRequest>();
+    const ids = hasAttachmentInventory ? new Set<string>() : undefined;
     for (const attachment of sessionAttachments) {
+      ids?.add(attachment.attachmentId);
       if (attachment.documentUid && isImageAttachment(attachment)) {
         previews.set(attachment.attachmentId, { documentUid: attachment.documentUid, sessionId });
       }
     }
-    return previews;
-  }, [sessionId, sessionAttachments]);
+    return { imagePreviews: previews, sessionAttachmentIds: ids };
+  }, [sessionId, sessionAttachments, hasAttachmentInventory]);
   // The pending tool call(s) this HITL prompt gates, if the runtime reported
   // any (see build_tool_approval_request's HumanInputRequest.pending_calls —
   // #2177: one prompt can batch several calls at once) — lets the trace row
@@ -167,6 +171,7 @@ export const ConversationThread = memo(function ConversationThread({
               onOpenCommand={onOpenCommandPrompt}
               attachments={msg.attachments}
               imagePreviews={msg.attachments?.length ? imagePreviews : undefined}
+              sessionAttachmentIds={msg.attachments?.length ? sessionAttachmentIds : undefined}
             />
           );
         }

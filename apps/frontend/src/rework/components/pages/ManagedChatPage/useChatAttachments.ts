@@ -327,7 +327,7 @@ export function useChatAttachments({ teamId, sessionId, capabilityIds = NO_CAPAB
     setDeletedAttachmentIds(new Set());
   }, [sessionId]);
 
-  const { currentData: persistedAttachmentsData = [], isFetching: isHydratingAttachments } =
+  const { currentData: persistedAttachmentsData, isFetching: isHydratingAttachments } =
     useGetTeamSessionAttachmentsControlPlaneV1TeamsTeamIdSessionsSessionIdAttachmentsGetQuery(
       { teamId, sessionId: sessionId ?? "" },
       { skip: !teamId || !sessionId },
@@ -341,7 +341,7 @@ export function useChatAttachments({ teamId, sessionId, capabilityIds = NO_CAPAB
   const [deleteFastArtifactsMutation] = useDeleteFastArtifactsKnowledgeFlowV1FastDeleteDocumentUidDeleteMutation();
 
   const fetchedAttachments = useMemo(
-    () => (persistedAttachmentsData as SessionAttachmentApiPayload[]).map(toSessionAttachment),
+    () => (persistedAttachmentsData ?? []).map(toSessionAttachment),
     [persistedAttachmentsData],
   );
   const persistedAttachments = useMemo(() => {
@@ -617,6 +617,7 @@ export function useChatAttachments({ teamId, sessionId, capabilityIds = NO_CAPAB
   return {
     attachments,
     persistedAttachments,
+    hasAttachmentInventory: persistedAttachmentsData !== undefined,
     isHydratingAttachments,
     hasUploadingAttachments,
     addFiles,

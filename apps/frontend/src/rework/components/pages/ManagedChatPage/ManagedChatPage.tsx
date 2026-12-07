@@ -986,6 +986,7 @@ export default function ManagedChatPage() {
                         messages={chat.threadMessages}
                         sessionId={chat.sessionId}
                         sessionAttachments={chat.persistedAttachments}
+                        hasAttachmentInventory={chat.hasAttachmentInventory}
                         pendingHitl={chat.pendingHitl}
                         pendingHitlTabs={chat.pendingHitlTabs}
                         onSelectHitlTab={chat.selectHitlTab}

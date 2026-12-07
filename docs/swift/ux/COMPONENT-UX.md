@@ -4206,8 +4206,11 @@ Advanced chat tutorial describes the controls when a fan or thumbnail is present
 The thread matches the turn's attachment IDs to the current session inventory.
 Thumbnails fetch the existing authorized preview only when visible or open in
 the dialog. They release the image bytes when they leave view or the session
-changes. Images without a preview reference stay in the image viewer with an
-unavailable state. The bubble shows attachment chips for other file types.
+changes. An image missing from the loaded inventory is marked as deleted.
+Deleted or unavailable thumbnails show a broken-image icon and keep the file
+name available in the tooltip and viewer. When every image on a message is
+deleted, the fan keeps its shape and count and shows a deletion label next to it.
+The bubble shows attachment chips for other file types.
 
 ### `SessionAttachmentsDrawer`
 
