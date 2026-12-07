@@ -342,6 +342,7 @@ fn all_registered_routes_have_a_unique_operation_and_auth_contract() {
         "post /spaces/{space_id}/agent-instances",
         "get /spaces/{space_id}/agent-instances",
         "get /spaces/{space_id}/agent-instances/callable",
+        "get /spaces/{space_id}/agent-instances/inherited",
         "get /spaces/{space_id}/agent-instances/{agent_instance_id}",
         "get /spaces/{space_id}/agent-instances/{agent_instance_id}/runtime",
         "post /spaces/{space_id}/agent-instances/{agent_instance_id}/runtime",

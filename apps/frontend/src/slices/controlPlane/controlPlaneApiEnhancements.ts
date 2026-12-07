@@ -847,6 +847,7 @@ export const enhancedControlPlaneApi = controlPlaneApi.enhanceEndpoints({
     },
     // Agents callable from a space (#3799): its own and its ancestors', read fresh by each picker.
     listCallableAgents: { keepUnusedDataFor: 0 },
+    listInheritedAgentInstances: { keepUnusedDataFor: 0, providesTags: ["AgentInstances"] },
     getAgentInstance: {
       providesTags: (_result, _error, { spaceId, agentInstanceId }) => [
         { type: "AgentInstances", id: `${spaceId}:${agentInstanceId}` },
@@ -1194,6 +1195,7 @@ export const {
   useTranscribeAgentAudioMutation,
   useListAgentInstancesQuery,
   useListCallableAgentsQuery,
+  useListInheritedAgentInstancesQuery,
   useGetAgentInstanceQuery,
   useCreateAgentInstanceMutation,
   useUpdateAgentInstanceMutation,

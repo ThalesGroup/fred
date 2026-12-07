@@ -20,6 +20,8 @@ export interface FilterChipsOption<T extends string = string> {
   label: string;
   /** Shown right after the label (e.g. a per-category prompt count). */
   count?: number;
+  /** Container role of the chip when active; primary by default. */
+  color?: "primary" | "secondary" | "tertiary";
 }
 
 export interface FilterChipsProps<T extends string = string> {
@@ -28,6 +30,8 @@ export interface FilterChipsProps<T extends string = string> {
   onChange: (value: T | null) => void;
   /** Label for the "All" chip. When undefined, no "All" chip is rendered. */
   allLabel?: string;
+  /** Shown after the "All" label, styled like the option counts. */
+  allCount?: number;
   /** Maximum chips shown before a "show more" toggle appears. */
   maxVisible?: number;
   /** Called with the hidden count to produce the "show more" label. */
@@ -42,6 +46,7 @@ export default function FilterChips<T extends string = string>({
   value,
   onChange,
   allLabel,
+  allCount,
   maxVisible,
   showMoreLabel,
   showLessLabel = "−",
@@ -66,6 +71,7 @@ export default function FilterChips<T extends string = string>({
           onClick={() => onChange(null)}
         >
           {allLabel}
+          {allCount !== undefined && <span className={styles.count}>{allCount}</span>}
         </button>
       )}
       {visible.map((opt) => (
@@ -74,6 +80,7 @@ export default function FilterChips<T extends string = string>({
           type="button"
           className={styles.chip}
           data-active={value === opt.id}
+          data-color={opt.color}
           aria-pressed={value === opt.id}
           onClick={() => onChange(value === opt.id ? null : opt.id)}
         >

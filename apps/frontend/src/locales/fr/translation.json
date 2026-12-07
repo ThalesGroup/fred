@@ -5266,13 +5266,30 @@
         "firstCreate": "Créer",
         "loading": "Chargement des {{agentsNicknamePlural}}...",
         "noAgent": "Créez votre premier {{agentsNicknameSingular}} pour commencer.",
+        "originHint": {
+          "organization": "Ceci est un agent partagé au sein de toute l'organisation",
+          "team": "Ceci est un agent partagé au sein de toute l'équipe",
+          "project": "Ceci est un agent spécifique au projet",
+          "personal": "Ceci est un agent de votre espace personnel"
+        },
+        "originKind": {
+          "organization": "Organisation",
+          "team": "Équipe",
+          "project": "Projet",
+          "personal": "Espace personnel"
+        },
+        "originFilter": {
+          "all": "Tous",
+          "aria": "Filtrer par provenance"
+        },
         "podFilter": {
           "all": "Tous",
           "aria": "Filtrer par pod"
         },
-        "title": "Agents de l'équipe",
+        "title": "Agents",
         "titlePersonal": "Vos agents personnels",
         "subtitle": "Les {{agentsNicknamePlural}} utilisables par l'équipe.",
+        "subtitleProject": "Les {{agentsNicknamePlural}} utilisables dans le projet.",
         "subtitlePersonal": "Vos {{agentsNicknamePlural}}, pour votre seul usage.",
         "searchPlaceholder": "Rechercher des {{agentsNicknamePlural}}...",
         "clearSearch": "Effacer la recherche",

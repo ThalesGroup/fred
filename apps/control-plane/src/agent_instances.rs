@@ -391,6 +391,29 @@ pub(super) async fn list_by_space<'e>(
     .await
 }
 
+/// Enabled instances of the given ancestor spaces, nearest ancestor first.
+/// Space kind is not filtered: any ancestor that owns agents cascades down.
+pub(super) async fn list_inherited<'e>(
+    ex: impl sqlx::PgExecutor<'e>,
+    ancestors: &[Uuid],
+    organization: Uuid,
+) -> sqlx::Result<Vec<AgentInstance>> {
+    sqlx::query_as(
+        "select a.agent_instance_id, a.space_id, a.template_id, a.source_runtime_id, a.source_agent_id,
+            a.logical_name, a.display_name, a.description, a.discoverable, a.enabled, a.created_by, a.updated_by,
+            a.tuning, a.configuration_revision, a.preparation_state, a.preparation_error, a.created_at, a.updated_at
+        from agent_instance a join agent_template_policy policy
+            on policy.template_id = a.template_id and policy.organization_id = $2
+        where a.space_id = any($1) and a.enabled
+        order by array_position($1, a.space_id) desc, a.logical_name limit $3",
+    )
+    .bind(ancestors)
+    .bind(organization)
+    .bind(PAGE_SIZE as i64)
+    .fetch_all(ex)
+    .await
+}
+
 /// A live instance's saved capability selection, with its space.
 pub struct SelectingInstance {
     pub agent_instance_id: Uuid,

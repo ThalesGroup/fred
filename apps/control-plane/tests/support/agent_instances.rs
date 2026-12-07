@@ -2149,6 +2149,86 @@ async fn instances_logical_identity_and_authorized_catalog_pagination() {
 
 #[tokio::test]
 #[ignore = "needs disposable Postgres: make test-integration"]
+async fn inherited_listing_cascades_enabled_agents_of_readable_ancestors() {
+    let e = env().await;
+    let (org, team) = org_and_team(&e).await;
+    grant(&e, team.id, Role::Editor, "alice").await;
+    let project = spaces::create_space(
+        &e.pool,
+        "alice",
+        SpaceKind::Project,
+        team.id,
+        "Project".into(),
+        "alice",
+    )
+    .await
+    .unwrap();
+    grant(&e, project.id, Role::Editor, "alice").await;
+    let template = enable(&e, org.id, "custom", true).await;
+    let catalog = Catalog::start().await;
+    let identity = support::IdentityServer::start().await;
+    let app = app(&e, &identity, &catalog).await;
+    let shared = create(&app, &identity, team.id, creation(template, "Team agent")).await;
+    let off = create(
+        &app,
+        &identity,
+        team.id,
+        creation(template, "Disabled agent"),
+    )
+    .await;
+    create(&app, &identity, project.id, creation(template, "Own agent")).await;
+    let patched = request(
+        &app,
+        &identity,
+        Some("alice"),
+        "PATCH",
+        &item(team.id, &off),
+        json!({"status":"disabled"}),
+    )
+    .await;
+    assert_eq!(patched.0, 200, "{}", patched.1);
+    let inherited = |space: Uuid, user: &'static str| {
+        let app = app.clone();
+        let identity = &identity;
+        async move {
+            request(
+                &app,
+                identity,
+                Some(user),
+                "GET",
+                &format!("{}/inherited", collection(space)),
+                Value::Null,
+            )
+            .await
+        }
+    };
+    // Own agents stay on the regular listing; only enabled ancestor agents cascade.
+    let (status, body) = inherited(project.id, "alice").await;
+    assert_eq!(status, 200, "{body}");
+    let items = body["items"].as_array().unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0]["agent_instance_id"], shared["agent_instance_id"]);
+    assert_eq!(items[0]["space_id"], json!(team.id));
+    // A team has no instance-owning ancestor today, and a personal space has none at all.
+    assert_eq!(inherited(team.id, "alice").await.1, json!({"items":[]}));
+    let (personal, _) = spaces::create_personal_space(&e.pool, "alice", org.id)
+        .await
+        .unwrap();
+    assert_eq!(inherited(personal.id, "alice").await.1, json!({"items":[]}));
+    // Without a direct role on the parent team, its agents do not cascade.
+    grant(&e, org.id, Role::Member, "bob").await;
+    sqlx::query("insert into space_role_grant(space_id,subject,role) values($1,'bob','member')")
+        .bind(project.id)
+        .execute(&e.pool)
+        .await
+        .unwrap();
+    let (status, body) = inherited(project.id, "bob").await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body, json!({"items":[]}));
+}
+
+#[tokio::test]
+#[ignore = "needs disposable Postgres: make test-integration"]
 async fn manual_session_title_write_cancels_attempt_even_when_text_is_identical() {
     let e = env().await;
     let (org, team) = org_and_team(&e).await;

@@ -5266,13 +5266,30 @@
         "firstCreate": "Create",
         "loading": "Loading {{agentsNicknamePlural}}...",
         "noAgent": "Create your first team {{agentsNicknameSingular}} to get started.",
+        "originHint": {
+          "organization": "This agent is shared across the whole organization",
+          "team": "This agent is shared across the whole team",
+          "project": "This agent is specific to the project",
+          "personal": "This agent belongs to your personal space"
+        },
+        "originKind": {
+          "organization": "Organization",
+          "team": "Team",
+          "project": "Project",
+          "personal": "Personal space"
+        },
+        "originFilter": {
+          "all": "All",
+          "aria": "Filter by origin"
+        },
         "podFilter": {
           "all": "All",
           "aria": "Filter by pod"
         },
-        "title": "Team agents",
+        "title": "Agents",
         "titlePersonal": "Your personal agents",
         "subtitle": "The {{agentsNicknamePlural}} available to the team.",
+        "subtitleProject": "The {{agentsNicknamePlural}} available in the project.",
         "subtitlePersonal": "Your {{agentsNicknamePlural}}, for your own use.",
         "searchPlaceholder": "Search {{agentsNicknamePlural}}...",
         "clearSearch": "Clear search",

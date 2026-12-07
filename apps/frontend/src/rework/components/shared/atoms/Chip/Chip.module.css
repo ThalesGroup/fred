@@ -42,6 +42,24 @@
   color: var(--on-secondary-container);
 }
 
+.chip[data-color="primary"] {
+  border-color: transparent;
+  background: var(--primary-container);
+  color: var(--on-primary-container);
+}
+
+.chip[data-color="secondary"] {
+  border-color: transparent;
+  background: var(--secondary-container);
+  color: var(--on-secondary-container);
+}
+
+.chip[data-color="tertiary"] {
+  border-color: transparent;
+  background: var(--tertiary-container);
+  color: var(--on-tertiary-container);
+}
+
 .chip[data-appearance="tonal"] .leading {
   color: var(--on-secondary-container);
 }

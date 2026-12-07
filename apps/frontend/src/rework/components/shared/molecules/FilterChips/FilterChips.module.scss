@@ -48,6 +48,18 @@
     background: var(--primary-container);
     color: var(--on-primary-container);
   }
+
+  &[data-active="true"][data-color="secondary"] {
+    border-color: var(--secondary-container);
+    background: var(--secondary-container);
+    color: var(--on-secondary-container);
+  }
+
+  &[data-active="true"][data-color="tertiary"] {
+    border-color: var(--tertiary-container);
+    background: var(--tertiary-container);
+    color: var(--on-tertiary-container);
+  }
 }
 
 .count {

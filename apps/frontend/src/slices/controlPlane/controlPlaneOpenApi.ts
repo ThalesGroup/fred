@@ -1309,6 +1309,11 @@ const injectedRtkApi = api.injectEndpoints({
     listCallableAgents: build.query<ListCallableAgentsApiResponse, ListCallableAgentsApiArg>({
       query: (queryArg) => ({ url: `/control-plane/v1/spaces/${queryArg.spaceId}/agent-instances/callable` }),
     }),
+    listInheritedAgentInstances: build.query<ListInheritedAgentInstancesApiResponse, ListInheritedAgentInstancesApiArg>(
+      {
+        query: (queryArg) => ({ url: `/control-plane/v1/spaces/${queryArg.spaceId}/agent-instances/inherited` }),
+      },
+    ),
     agentProfiles: build.mutation<AgentProfilesApiResponse, AgentProfilesApiArg>({
       query: (queryArg) => ({
         url: `/control-plane/v1/spaces/${queryArg.spaceId}/agent-instances/profiles`,
@@ -3276,6 +3281,10 @@ export type CreateAgentInstanceApiArg = {
 };
 export type ListCallableAgentsApiResponse = /** status 200 undefined */ AgentProfile[];
 export type ListCallableAgentsApiArg = {
+  spaceId: string;
+};
+export type ListInheritedAgentInstancesApiResponse = /** status 200 undefined */ InheritedAgentInstances;
+export type ListInheritedAgentInstancesApiArg = {
   spaceId: string;
 };
 export type AgentProfilesApiResponse = /** status 200 undefined */ AgentProfile[];
@@ -6684,6 +6693,10 @@ export type AgentProfile = {
   space_kind: SpaceKind;
   space_name: string;
 };
+export type InheritedAgentInstances = {
+  /** Enabled instances of readable ancestor spaces, nearest ancestor first; at most 100 rows. */
+  items: ManagedAgentInstanceSummary[];
+};
 export type AgentProfilesRequest = {
   /** A configuration's callable agents (at most 20) and the calling agent itself. */
   agent_instance_ids: string[];
@@ -8280,6 +8293,8 @@ export const {
   useCreateAgentInstanceMutation,
   useListCallableAgentsQuery,
   useLazyListCallableAgentsQuery,
+  useListInheritedAgentInstancesQuery,
+  useLazyListInheritedAgentInstancesQuery,
   useAgentProfilesMutation,
   useGetAgentInstanceQuery,
   useLazyGetAgentInstanceQuery,

@@ -26,6 +26,23 @@ Cliquez sur **Créer un agent**. Si un seul modèle vous est accessible, le
 formulaire de configuration s'ouvre directement avec lui. Si plusieurs modèles
 sont disponibles, choisissez-en un d'abord.
 
+## Les agents des espaces parents
+
+Dans un projet, la page **Agents** montre aussi les agents de l'équipe qui le
+contient et de son organisation. Dans une équipe, elle montre aussi ceux de
+l'organisation. Vous ne voyez que les agents activés des espaces dont vous
+êtes membre.
+
+Quand la liste mélange plusieurs provenances, une étiquette à côté de l'icône
+d'information indique d'où vient chaque agent : **Organisation**, **Équipe** ou
+**Projet**. Les agents des espaces parents sont en lecture seule : vous ne
+pouvez pas les modifier depuis votre espace. **Chat** ouvre la conversation
+dans l'espace d'origine de l'agent.
+
+Au-dessus de la liste, une rangée de filtres permet de n'afficher qu'une
+provenance. **Tous** (sélectionné par défaut) affiche l'ensemble, avec leur
+nombre.
+
 ## Les principaux réglages
 
 - **Les instructions** — les consignes de fond : son rôle, son ton, ses limites.

@@ -23,6 +23,21 @@ freely. You always talk to an agent of your own team.
 Click **Create agent**. With one template available to you, the configuration
 form opens directly with it. With several templates, choose one first.
 
+## Agents from parent spaces
+
+In a project, the **Agents** page also shows the agents of the team that
+contains it and of its organization. In a team, it also shows the
+organization's agents. You only see enabled agents of spaces you are a member
+of.
+
+When the list mixes several origins, a label next to the information icon
+shows where each agent comes from: **Organization**, **Team** or **Project**.
+Agents from parent spaces are read-only: you cannot edit them from your space.
+**Chat** opens the conversation in the agent's own space.
+
+Above the list, a row of filters shows one origin at a time. **All** (selected
+by default) shows everything, with the count.
+
 ## The main settings
 
 - **Instructions** — the substantive brief: its role, its tone, its limits. This
