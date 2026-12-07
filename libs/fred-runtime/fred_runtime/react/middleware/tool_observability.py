@@ -16,12 +16,18 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from typing import Any, cast
 
 from fred_core.kpi import BaseKPIWriter
-from fred_sdk.contracts.context import BoundRuntimeContext
+from fred_sdk.contracts.context import (
+    BoundRuntimeContext,
+    ToolFailure,
+    ToolFailureCode,
+    ToolInvocationResult,
+)
 from fred_sdk.contracts.prompt_utils import escape_reserved_prompt_tags
 from fred_sdk.contracts.runtime import TracerPort
 from fred_sdk.contracts.skills import SkillsPort
@@ -35,6 +41,40 @@ from fred_runtime.runtime_support.tool_execution import ToolExecution, capabilit
 
 from ..react_tool_binding import SELF_TRACED_TOOL_METADATA_KEY
 from ..react_tracing import RUNTIME_TOOL_SPAN_NAME, tool_span
+
+logger = logging.getLogger(__name__)
+
+
+def _typed_call_rejection(
+    request: ToolCallRequest, result: ToolMessage | Command[Any], tool_name: str
+) -> ToolMessage | Command[Any]:
+    """Type the error LangChain returns for a call it refused to run.
+
+    The tool node answers an unknown tool name, or arguments that fail the
+    tool schema, with an untyped error message the model can act on (the
+    available tools, or the validation detail). Tools report their own
+    failures with a typed artifact, so an untyped error here is the call
+    itself: classify it as `invalid_arguments` instead of `unexpected`, and
+    keep the model-facing text unchanged.
+    """
+
+    if (
+        not isinstance(result, ToolMessage)
+        or result.status != "error"
+        or result.artifact is not None
+    ):
+        return result
+    cause = "unknown_tool" if request.tool is None else "invalid_arguments"
+    # The cause only: arguments and message text may carry user content.
+    logger.warning("Tool call rejected before execution cause=%s", cause)
+    return result.model_copy(
+        update={
+            "artifact": ToolInvocationResult(
+                tool_ref=tool_name[:256] or "unknown",
+                failure=ToolFailure(code=ToolFailureCode.invalid_arguments),
+            )
+        }
+    )
 
 
 class ToolObservabilityMiddleware(AgentMiddleware):
@@ -87,9 +127,14 @@ class ToolObservabilityMiddleware(AgentMiddleware):
             if isinstance(tool_call, dict)
             else None,
         ) as span:
+            tool_name = self._tool_name(request)
+
+            async def invoke() -> ToolMessage | Command[Any]:
+                return _typed_call_rejection(request, await handler(request), tool_name)
+
             result = await self._execution.run(
-                lambda: handler(request),
-                tool_name=self._tool_name(request),
+                invoke,
+                tool_name=tool_name,
                 source="mcp"
                 if isinstance(request.tool, ContextAwareTool)
                 else "capability",
