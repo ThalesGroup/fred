@@ -21,6 +21,7 @@ if TYPE_CHECKING:
     from fred_runtime.app.conversation_trace_artifacts import RecordedHttpAttempt
 
 _ATTEMPT = "fred_conversation_tool_http_attempt"
+OMIT_TRACE_RESPONSE_BODY = "fred_omit_trace_response_body"
 _MCP_METHOD = re.compile(rb'^[^{]*\{[^{}]{0,256}?"method"\s*:\s*"tools/call"')
 
 
@@ -35,6 +36,7 @@ def _begin(request: httpx.Request | httpx2.Request, source: TraceToolSource) -> 
         call_id=tool.call_id or tool.ref,
         number=tool.http_count,
         tool_ref=tool.ref,
+        retain_response_body=not request.extensions.get(OMIT_TRACE_RESPONSE_BODY),
     )
     if attempt is not None:
         request.extensions[_ATTEMPT] = attempt

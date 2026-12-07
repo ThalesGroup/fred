@@ -114,6 +114,20 @@ def select_content_document_uids(hits: Sequence[VectorSearchHit]) -> tuple[str, 
     )
 
 
+def select_corpus_image_uids(hits: Sequence[VectorSearchHit]) -> tuple[str, ...]:
+    """Keep standalone images from authorized corpus hits, in retrieval order."""
+    return tuple(
+        dict.fromkeys(
+            hit.uid
+            for hit in hits
+            if hit.tag_ids
+            and hit.content
+            and hit.mime_type in {"image/jpeg", "image/png"}
+            and hit.chunk_kind != DATASET_POINTER_CHUNK_KIND
+        )
+    )
+
+
 def select_citable_sources(
     hits: Sequence[VectorSearchHit],
     *,

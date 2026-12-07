@@ -46,8 +46,7 @@ class _FakeSettings:
 
 
 class _FakeSearchClientWithNoise:
-    """Stand-in for VectorSearchClient — one strong hit, one hit that's noise
-    relative to it."""
+    """Vector results with one strong text hit and two weak image hits."""
 
     def __init__(self, agent: object) -> None:
         self._agent = agent
@@ -58,7 +57,21 @@ class _FakeSearchClientWithNoise:
                 uid="d1", title="Doc 1", content="alpha", score=0.5, type="document"
             ),
             VectorSearchHit(
-                uid="d2", title="Doc 2", content="beta", score=0.05, type="document"
+                uid="d2",
+                title="Diagram",
+                content="beta",
+                score=0.05,
+                file_name="diagram.png",
+                mime_type="image/png",
+                tag_ids=["library"],
+            ),
+            VectorSearchHit(
+                uid="attached",
+                title="Attached",
+                content="gamma",
+                score=0.04,
+                file_name="attached.jpg",
+                mime_type="image/jpeg",
             ),
         ]
 
@@ -100,9 +113,10 @@ async def test_low_relevance_hit_excluded_from_knowledge_search_sources(
         )
     )
 
-    # The model still sees both hits (blocks carry the full JSON hit list).
+    # Image references come from the full model-visible hit list.
     assert result.blocks[0].data is not None
     hits_payload = cast(list[dict[str, Any]], result.blocks[0].data["hits"])
-    assert any(hit.get("content") == "beta" for hit in hits_payload)
+    assert [hit["uid"] for hit in hits_payload if hit.get("can_read_image")] == ["d2"]
+    assert result.blocks[1].corpus_image_uids == ("d2",)
     # Only the strong hit clears the default 0.5 score ratio.
     assert [hit.uid for hit in result.sources] == ["d1"]

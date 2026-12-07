@@ -6458,7 +6458,7 @@
         },
         "tools": {
           "title": "Réglages des outils",
-          "body": "Selon l'agent, ce bouton règle ses outils : activer la recherche, limiter les documents consultés à une sélection, etc. Un point sur le bouton signale une sélection de documents ponctuelle en cours."
+          "body": "Selon l'agent, ce bouton permet d'activer la recherche ou de limiter les documents consultés à une sélection. Un point signale une sélection ponctuelle en cours. Avec la recherche documentaire et un modèle qui accepte les images, demandez un détail sur un JPEG ou un PNG d'une bibliothèque."
         },
         "reasoning": {
           "title": "Modèle et raisonnement",

@@ -463,7 +463,10 @@ def test_narrow_scope_ids_primitive() -> None:
 @pytest.mark.asyncio
 async def test_turn_option_bounded_by_capability_config() -> None:
     cap = DocumentAccessCapability()
-    port = _FakePort(hits=(_hit("d1"),))
+    hit = _hit("d1").model_copy(
+        update={"file_name": "logo.jpg", "mime_type": "image/jpeg", "tag_ids": ["A"]}
+    )
+    port = _FakePort(hits=(hit,))
     ctx = build_capability_context(
         cap,
         identity=_identity(),
@@ -483,8 +486,10 @@ async def test_turn_option_bounded_by_capability_config() -> None:
     assert message.artifact.sources[0].uid == "d1"
     payload = json.loads(message.content)
     assert payload["hits"][0]["document_uid"] == "d1"
+    assert payload["hits"][0]["can_read_image"] is True
     assert "uid" not in payload["hits"][0]
     assert message.artifact.blocks[0].data == payload
+    assert message.artifact.blocks[1].corpus_image_uids == ("d1",)
 
 
 @pytest.mark.asyncio

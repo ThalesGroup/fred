@@ -35,7 +35,7 @@ Example:
 from __future__ import annotations
 
 import logging
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import cast
 
@@ -54,13 +54,17 @@ from fred_sdk.support.builtins import (
     get_builtin_tool_spec,
     list_builtin_tool_specs,
 )
-from langchain_core.messages import ToolMessage
+from langchain_core.messages import BaseMessage, ToolMessage
 from langchain_core.tools import BaseTool
 from pydantic import BaseModel, Field, ValidationError
 
 from fred_runtime.common.context_aware_tool import ContextAwareTool
 from fred_runtime.common.mcp_utils import MCP_SERVER_ID_METADATA_KEY
-from fred_runtime.common.session_vision import SessionVision, invoke_local_builtin
+from fred_runtime.common.session_vision import (
+    SessionVision,
+    invoke_local_builtin,
+    turn_corpus_image_uids,
+)
 from fred_runtime.runtime_support.ask_user import (
     ASK_USER_DESCRIPTION,
     AskUserArgs,
@@ -79,6 +83,10 @@ logger = logging.getLogger(__name__)
 
 RuntimeToolInvoke = Callable[
     [dict[str, object]],
+    Awaitable[tuple[str, ToolInvocationResult | None]],
+]
+RuntimeToolInvokeWithMessages = Callable[
+    [dict[str, object], Sequence[BaseMessage]],
     Awaitable[tuple[str, ToolInvocationResult | None]],
 ]
 RuntimeToolTraceAttrs = Callable[[dict[str, object]], Mapping[str, object]]
@@ -138,6 +146,7 @@ class FredRuntimeToolSpec:
     mcp_server_id: str | None = None
     is_builtin: bool = False
     accepts_tool_ref_alias: bool = True
+    invoke_with_messages: RuntimeToolInvokeWithMessages | None = None
 
 
 class ReActRuntimeToolResolver:
@@ -477,8 +486,14 @@ class ReActRuntimeToolResolver:
 
             async def invoke_local(
                 payload: dict[str, object],
+                messages: Sequence[BaseMessage] = (),
             ) -> tuple[str, ToolInvocationResult]:
-                result = await invoke_local_builtin(builtin_spec, payload, self._vision)
+                result = await invoke_local_builtin(
+                    builtin_spec,
+                    payload,
+                    self._vision,
+                    corpus_uids=turn_corpus_image_uids(messages) if messages else (),
+                )
                 return render_tool_result(result), result
 
             return FredRuntimeToolSpec(
@@ -487,6 +502,13 @@ class ReActRuntimeToolResolver:
                 args_schema=builtin_spec.args_schema,
                 tool_ref=requirement.tool_ref,
                 invoke=invoke_local,
+                invoke_with_messages=(
+                    invoke_local
+                    if builtin_spec.tool_ref == TOOL_REF_READ_IMAGE
+                    and self._vision is not None
+                    and self._vision.can_read_corpus
+                    else None
+                ),
                 validation_error_handler=builtin_spec.validation_error_text,
                 is_builtin=True,
             )

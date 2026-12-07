@@ -51,6 +51,7 @@ from fred_runtime.app.conversation_trace_artifacts import (
     DiscardedResponseDrains,
     HttpTurnBuffer,
     ModelHttpCapture,
+    RecordedHttpAttempt,
     TraceHttpArtifactStore,
 )
 from fred_runtime.app.conversation_trace_blocks import (
@@ -72,6 +73,7 @@ from fred_runtime.app.conversation_trace_sse import (
 from fred_runtime.app.conversation_trace_storage import TraceObjectIO
 from fred_runtime.runtime_support.tool_capture import active_tool_buffer, capture_tool
 from fred_runtime.runtime_support.tool_capture_http import (
+    OMIT_TRACE_RESPONSE_BODY,
     kf_trace_request,
     kf_trace_response,
     mcp_trace_request,
@@ -757,6 +759,65 @@ async def test_partial_sse_keeps_exact_line_endings_and_separates_gap_from_lifet
         (0, first_size),
         (first_size, second_size),
     ]
+
+
+@pytest.mark.asyncio
+async def test_image_trace_keeps_metadata_without_model_or_download_pixels(
+    trace_storage: tuple[TraceHttpArtifactStore, TraceBlockWriter],
+) -> None:
+    store, writer = trace_storage
+    buffer = HttpTurnBuffer(block_writer=writer)
+    observer = ModelHttpCapture(buffer, "image-call", "model-fixture")
+    assert observer.record_model_call()
+    data_url = "data:image/png;base64,cGl4ZWxz"
+    content = [
+        {"type": "text", "text": "Corpus image: diagram.png"},
+        {"type": "image_url", "image_url": {"url": data_url}},
+    ]
+    await ModelSnapshotCallback(observer).on_chat_model_start(
+        {}, [[HumanMessage(content=content)]], run_id=uuid4()
+    )
+    request = httpx.Request(
+        "POST", "https://provider.example/chat", json={"content": content}
+    )
+    model_attempt = observer.begin(request)
+    assert isinstance(model_attempt, RecordedHttpAttempt)
+    assert model_attempt.request_body.observed == len(request.content)
+    assert model_attempt.request_body.size == 0
+
+    token = active_tool_buffer.set(buffer)
+    try:
+        async with capture_tool("read_image", "image-tool", TraceToolSource.NATIVE, {}):
+            async with httpx.AsyncClient(
+                transport=httpx.MockTransport(
+                    lambda _request: httpx.Response(206, stream=BodyStream([b"pixels"]))
+                ),
+                event_hooks={
+                    "request": [kf_trace_request],
+                    "response": [kf_trace_response],
+                },
+            ) as client:
+                response = await client.get(
+                    "https://kf.example/raw_content/stream/image",
+                    extensions={OMIT_TRACE_RESPONSE_BODY: True},
+                )
+                assert response.content == b"pixels"
+    finally:
+        active_tool_buffer.reset(token)
+
+    _, image_attempt = buffer.close()
+    assert image_attempt.status == 206
+    assert image_attempt.response_body.observed == len(b"pixels")
+    assert image_attempt.response_body.size == 0
+    await writer.finish()
+    snapshot = observer.snapshot
+    assert snapshot is not None
+    await store.publish(
+        "session", snapshot.ref, store.model_files(snapshot, snapshot.evidence([]))
+    )
+    saved = await store.read_model("session", snapshot.ref)
+    assert saved.input is not None
+    assert saved.input.messages[0]["content"] == [content[0], {"type": "image_url"}]
 
 
 @pytest.mark.asyncio

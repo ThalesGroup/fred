@@ -38,7 +38,7 @@ logger = logging.getLogger(__name__)
 _Preview = TypeVar("_Preview")
 
 # Cap the size of each preview that can reach a model call.
-_MAX_PREVIEW_BYTES = 4 * 1024 * 1024
+MAX_IMAGE_PREVIEW_BYTES = 4 * 1024 * 1024
 # Inventory plus previews, before the first model call of a turn: past it, descriptions only.
 _FETCH_BUDGET_S = 5.0
 # An image head line of the frontend's attachments context, never a quoted description line.
@@ -79,7 +79,7 @@ def _not_found(result: object) -> bool:
     )
 
 
-def _sniffed_mime(data: bytes) -> str | None:
+def sniff_image_mime(data: bytes) -> str | None:
     if data.startswith(b"\x89PNG\r\n\x1a\n"):
         return "image/png"
     return "image/jpeg" if data.startswith(b"\xff\xd8\xff") else None
@@ -263,15 +263,15 @@ async def _fetch(
                 params={"session_id": session_id},
             )
             data = response.content
-            if len(data) > _MAX_PREVIEW_BYTES:
+            if len(data) > MAX_IMAGE_PREVIEW_BYTES:
                 raise ValueError(
-                    f"preview of {len(data)} bytes over the {_MAX_PREVIEW_BYTES} cap"
+                    f"preview of {len(data)} bytes over the {MAX_IMAGE_PREVIEW_BYTES} cap"
                 )
             mime = (
                 response.headers.get("content-type", "").split(";")[0].strip().lower()
             )
             size = image_size(data)
-            if mime != _sniffed_mime(data) or not size or 0 in size:
+            if mime != sniff_image_mime(data) or not size or 0 in size:
                 raise ValueError(
                     f"not a readable PNG or JPEG preview ({mime or 'no type'})"
                 )

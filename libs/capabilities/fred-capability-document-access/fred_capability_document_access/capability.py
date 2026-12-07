@@ -77,6 +77,7 @@ from fred_core.store.vector_search import (
     DEFAULT_MIN_SOURCE_SCORE_RATIO,
     select_citable_sources,
     select_content_document_uids,
+    select_corpus_image_uids,
 )
 from fred_sdk.contracts.capability import (
     AgentCapability,
@@ -645,7 +646,7 @@ class DocumentAccessCapability(
             Search hits are selected passages, not proof of complete coverage or
             absence. Report any truncation or incomplete reading in the answer.
 
-            Covers prose/text documents. If a hit describes a structured/tabular
+            If a hit describes a structured/tabular
             dataset (a "dataset pointer"), do not answer from it directly — pivot
             to the tabular/SQL tool it names instead.
 
@@ -653,7 +654,9 @@ class DocumentAccessCapability(
             document_uid unchanged into read_document or summarize_document's
             document_uid
             argument; file_name and title are display names, not identifiers.
-            Only use information actually present in the returned hits.
+            For a JPEG or PNG hit marked can_read_image, pass its exact
+            document_uid to the image preview tool when available.
+            Use evidence from the returned passages and any opened image.
             """
 
             port = services.document_search
@@ -695,6 +698,8 @@ class DocumentAccessCapability(
                     elapsed_s=time.monotonic() - started,
                 )
             hits = result.hits
+            corpus_images = select_corpus_image_uids(hits)
+            corpus_image_uids = frozenset(corpus_images)
 
             content = {
                 "query": question,
@@ -704,6 +709,7 @@ class DocumentAccessCapability(
                         for k, v in hit.model_dump(mode="json").items()
                         if k in _LLM_FIELDS
                     }
+                    | ({"can_read_image": True} if hit.uid in corpus_image_uids else {})
                     for hit in hits
                 ],
             }
@@ -719,7 +725,8 @@ class DocumentAccessCapability(
                 blocks=(
                     ToolContentBlock(kind=ToolContentKind.JSON, data=content),
                     ToolContentBlock.document_context(
-                        select_content_document_uids(hits)
+                        select_content_document_uids(hits),
+                        corpus_image_uids=corpus_images,
                     ),
                 ),
                 sources=select_citable_sources(

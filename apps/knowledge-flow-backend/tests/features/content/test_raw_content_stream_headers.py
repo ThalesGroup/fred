@@ -50,15 +50,15 @@ async def _allow(*args, **kwargs) -> None:
     return None
 
 
-def _client(body: bytes, content_type: str, document_name: str) -> TestClient:
-    service = ContentService.__new__(ContentService)
-    service.content_store = _FakeContentStore(body, content_type)
+def _client(body: bytes, content_type: str, document_name: str, monkeypatch: pytest.MonkeyPatch) -> TestClient:
+    service = ContentService()
+    monkeypatch.setattr(service, "content_store", _FakeContentStore(body, content_type))
 
     async def get_metadata_by_uid(document_uid: str):
         return SimpleNamespace(document_name=document_name)
 
-    service.metadata_store = SimpleNamespace(get_metadata_by_uid=get_metadata_by_uid)
-    service.rebac = SimpleNamespace(check_user_permission_or_raise=_allow)
+    monkeypatch.setattr(service, "metadata_store", SimpleNamespace(get_metadata_by_uid=get_metadata_by_uid))
+    monkeypatch.setattr(service, "rebac", SimpleNamespace(check_user_permission_or_raise=_allow))
 
     controller = ContentController.__new__(ContentController)
     controller.service = service
@@ -78,8 +78,8 @@ def _assert_sandboxed_inline(response, content_type: str) -> None:
     assert response.headers["content-disposition"].startswith("inline;")
 
 
-def test_full_svg_stream_is_sandboxed() -> None:
-    response = _client(SVG, "image/svg+xml", "probe.svg").get("/raw_content/stream/doc-1")
+def test_full_svg_stream_is_sandboxed(monkeypatch: pytest.MonkeyPatch) -> None:
+    response = _client(SVG, "image/svg+xml", "probe.svg", monkeypatch).get("/raw_content/stream/doc-1")
 
     assert response.status_code == 200
     assert response.content == SVG
@@ -87,8 +87,8 @@ def test_full_svg_stream_is_sandboxed() -> None:
 
 
 @pytest.mark.parametrize("range_header", ["bytes=0-9", "bytes=10-", "bytes=-5"])
-def test_ranged_svg_stream_is_sandboxed(range_header: str) -> None:
-    response = _client(SVG, "image/svg+xml", "probe.svg").get("/raw_content/stream/doc-1", headers={"Range": range_header})
+def test_ranged_svg_stream_is_sandboxed(range_header: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    response = _client(SVG, "image/svg+xml", "probe.svg", monkeypatch).get("/raw_content/stream/doc-1", headers={"Range": range_header})
 
     assert response.status_code == 206
     start, end = (int(bound) for bound in response.headers["content-range"].removeprefix("bytes ").split("/")[0].split("-"))
@@ -96,8 +96,8 @@ def test_ranged_svg_stream_is_sandboxed(range_header: str) -> None:
     _assert_sandboxed_inline(response, "image/svg+xml")
 
 
-def test_pdf_preview_stream_still_serves_inline() -> None:
-    response = _client(PDF, "application/pdf", "rapport.pdf").get("/raw_content/stream/doc-1")
+def test_pdf_preview_stream_still_serves_inline(monkeypatch: pytest.MonkeyPatch) -> None:
+    response = _client(PDF, "application/pdf", "rapport.pdf", monkeypatch).get("/raw_content/stream/doc-1")
 
     assert response.status_code == 200
     assert response.content == PDF

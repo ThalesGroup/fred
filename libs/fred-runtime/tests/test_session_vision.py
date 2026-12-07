@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 from collections.abc import Sequence
 from types import SimpleNamespace
@@ -37,23 +38,36 @@ from fred_runtime.react.react_prompting import build_attachment_context_suffix
 from fred_runtime.react.react_runtime import _TransportBackedReActExecutor
 from fred_runtime.react.react_tool_binding import ReActToolBinder, read_image_tool_name
 from fred_runtime.react.react_tool_loop import build_tool_loop_compiled_react_agent
+from fred_runtime.react.react_tool_rendering import normalize_runtime_provider_artifact
 from fred_runtime.react.react_tool_resolution import ReActRuntimeToolResolver
 from fred_runtime.runtime_support.authority import AuthorityLostError
 from fred_runtime.runtime_support.content_policy import ContentPolicyError
+from fred_runtime.runtime_support.tool_execution import CAPABILITY_ID_METADATA_KEY
 from fred_sdk import GraphAgent, GraphWorkflow
-from fred_sdk.contracts.builtin_tool_refs import TOOL_REF_READ_IMAGE
+from fred_sdk.contracts.builtin_tool_refs import (
+    TOOL_REF_KNOWLEDGE_SEARCH,
+    TOOL_REF_READ_IMAGE,
+)
 from fred_sdk.contracts.context import (
     BoundRuntimeContext,
     PortableContext,
     PortableEnvironment,
     RuntimeContext,
+    ToolContentBlock,
+    ToolInvocationRequest,
+    ToolInvocationResult,
 )
-from fred_sdk.contracts.models import ReActAgentDefinition, ToolApprovalPolicy
+from fred_sdk.contracts.models import (
+    ReActAgentDefinition,
+    ToolApprovalPolicy,
+    ToolRefRequirement,
+)
 from fred_sdk.contracts.react_contract import ReActInput, ReActMessage, ReActMessageRole
 from fred_sdk.contracts.runtime import (
     ExecutionConfig,
     RuntimeServices,
     ToolCallRuntimeEvent,
+    ToolInvokerPort,
     ToolResultRuntimeEvent,
 )
 from fred_sdk.graph.authoring import model_text_step, structured_model_step
@@ -71,6 +85,7 @@ from langchain_core.messages import (
 )
 from langchain_core.outputs import ChatGeneration, ChatResult
 from langchain_core.runnables import Runnable, RunnableLambda
+from langchain_core.tools import StructuredTool
 from langgraph.checkpoint.memory import InMemorySaver
 from pydantic import BaseModel, Field
 
@@ -93,6 +108,51 @@ class ImageSource:
     async def session_image(self, document_uid: str) -> SessionImage | None:
         self.opened.append(document_uid)
         return self.images.get(document_uid)
+
+
+_CORPUS_IMAGE_UID = "library-image-uid"
+
+
+class CorpusImageSource(ImageSource):
+    async def corpus_image(self, document_uid: str) -> SessionImage | None:
+        self.opened.append(document_uid)
+        if document_uid != _CORPUS_IMAGE_UID:
+            return None
+        return SessionImage("diagram.png", document_uid, bytes([11]), "image/png")
+
+
+class _CorpusSearch(ToolInvokerPort):
+    def has_exact_handler(self, tool_ref: str) -> bool:
+        return False
+
+    async def invoke(self, request: ToolInvocationRequest) -> ToolInvocationResult:
+        assert request.tool_ref == TOOL_REF_KNOWLEDGE_SEARCH
+        return ToolInvocationResult(
+            tool_ref=request.tool_ref,
+            blocks=(
+                ToolContentBlock.document_context(
+                    [_CORPUS_IMAGE_UID], corpus_image_uids=[_CORPUS_IMAGE_UID]
+                ),
+            ),
+        )
+
+
+@pytest.mark.asyncio
+async def test_parallel_reads_of_the_same_corpus_image_share_the_budget() -> None:
+    class BigImageSource(CorpusImageSource):
+        async def corpus_image(self, document_uid: str) -> SessionImage:
+            return SessionImage(
+                "diagram.png", document_uid, b"x" * (3 * 1024 * 1024), "image/png"
+            )
+
+    vision = SessionVision.for_binding(BigImageSource(), _binding())
+    allowed = {_CORPUS_IMAGE_UID, "another-image"}
+    first, second = await asyncio.gather(
+        vision.read(_CORPUS_IMAGE_UID, corpus_uids=allowed),
+        vision.read(_CORPUS_IMAGE_UID, corpus_uids=allowed),
+    )
+    assert first is not None and second is first
+    assert await vision.read("another-image", corpus_uids=allowed) is None
 
 
 def _binding() -> BoundRuntimeContext:
@@ -208,28 +268,48 @@ class _VisionModel(BaseChatModel):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("runtime", ["react", "deep"])
-async def test_local_read_image_opens_an_older_attachment(runtime: str) -> None:
-    binding, source = _binding(), ImageSource()
+@pytest.mark.parametrize("runtime", ["react", "deep", "deep_child"])
+@pytest.mark.parametrize("corpus", [False, True], ids=["attachment", "corpus"])
+async def test_local_read_image_opens_a_requested_image(
+    runtime: str, corpus: bool
+) -> None:
+    binding = _binding()
+    source = CorpusImageSource() if corpus else ImageSource()
+    if corpus:
+        binding.runtime_context.attachments_markdown = ""
+        source.images.clear()
     vision = SessionVision.for_binding(source, binding)
+    names = {TOOL_REF_READ_IMAGE}
+    if corpus:
+        names.add(TOOL_REF_KNOWLEDGE_SEARCH)
     runtime_tools = ReActRuntimeToolResolver(
-        declared_tool_refs=(),
+        declared_tool_refs=(ToolRefRequirement(tool_ref=TOOL_REF_KNOWLEDGE_SEARCH),)
+        if corpus
+        else (),
         toolset_key=None,
-        services=RuntimeServices(),
+        services=RuntimeServices(tool_invoker=_CorpusSearch() if corpus else None),
         binding=binding,
         vision=vision,
     ).resolve_tools()
     bound_tools = ReActToolBinder(
-        runtime_tools=[
-            spec for spec in runtime_tools if spec.tool_ref == TOOL_REF_READ_IMAGE
-        ],
+        runtime_tools=[spec for spec in runtime_tools if spec.tool_ref in names],
         tracer=None,
         binding=binding,
     ).build_tools()
     tools = [bound.tool for bound in bound_tools]
-    names = {TOOL_REF_READ_IMAGE}
+    assert {tool.name for tool in tools} == names
     saver = InMemorySaver()
-    model = _VisionModel(script=[_call(TOOL_REF_READ_IMAGE, {"document_uid": "uid-1"})])
+    uid = _CORPUS_IMAGE_UID if corpus else "uid-1"
+    model = _VisionModel(
+        script=[
+            *(
+                [_call(TOOL_REF_KNOWLEDGE_SEARCH, {"query": "diagram"})]
+                if corpus
+                else []
+            ),
+            _call(TOOL_REF_READ_IMAGE, {"document_uid": uid}),
+        ]
+    )
     agent: Any
     if runtime == "react":
         agent = build_tool_loop_compiled_react_agent(
@@ -256,16 +336,17 @@ async def test_local_read_image_opens_an_older_attachment(runtime: str) -> None:
                 vision=vision,
             )
 
-        model.script.insert(
-            0,
-            _call(
-                "task",
-                {
-                    "description": "Inspect panel 1.",
-                    "subagent_type": "general-purpose",
-                },
-            ),
-        )
+        if runtime == "deep_child":
+            model.script.insert(
+                0,
+                _call(
+                    "task",
+                    {
+                        "description": "Inspect the requested image.",
+                        "subagent_type": "general-purpose",
+                    },
+                ),
+            )
         agent = _create_compiled_deep_agent(
             model=model,
             tools=tools,
@@ -283,7 +364,7 @@ async def test_local_read_image_opens_an_older_attachment(runtime: str) -> None:
         services=RuntimeServices(),
         runtime_class_name=runtime,
         preload_selected_skill=runtime == "react",
-        collect_subgraph_artifacts=runtime == "deep",
+        collect_subgraph_artifacts=runtime == "deep_child",
     )
     input_model = ReActInput(
         messages=(
@@ -303,7 +384,7 @@ async def test_local_read_image_opens_an_older_attachment(runtime: str) -> None:
         and event.tool_name == TOOL_REF_READ_IMAGE
     ]
     assert len(image_calls) == 1
-    assert image_calls[0].arguments == {"document_uid": "uid-1"}
+    assert image_calls[0].arguments == {"document_uid": uid}
     assert any(
         isinstance(event, ToolResultRuntimeEvent)
         and event.call_id == image_calls[0].call_id
@@ -312,10 +393,11 @@ async def test_local_read_image_opens_an_older_attachment(runtime: str) -> None:
         for event in events
     )
     assert source.recent == [5]
-    assert source.opened == ["uid-1"]
-    expected = [[7, 6, 5, 4, 3], [1]]
-    if runtime == "deep":
-        expected = [expected[0], [], expected[1], expected[0]]
+    assert source.opened == [uid]
+    first_pixels = [] if corpus else [7, 6, 5, 4, 3]
+    expected = [[], [], [11]] if corpus else [first_pixels, [1]]
+    if runtime == "deep_child":
+        expected = [first_pixels, [], *expected[1:], first_pixels]
     assert [_images(messages) for messages in model.calls] == expected
     state = await agent.aget_state(config)
     assert "data:image/" not in str(state.values)
@@ -367,6 +449,73 @@ async def test_graph_uses_image_refs_in_plain_and_structured_calls() -> None:
     ]
     assert source.opened == ["uid-1", "uid-2"]
     assert messages[0].content == "Please inspect panel 1."
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("search_tool", ["builtin", "document_access"])
+async def test_graph_opens_corpus_image_after_its_own_search(search_tool: str) -> None:
+    binding, source, model = _binding(), CorpusImageSource(), _VisionModel()
+    binding.runtime_context.attachments_markdown = ""
+    vision = SessionVision.for_binding(source, binding)
+    context = _graph_context(binding, vision, model)
+    context.services = RuntimeServices(tool_invoker=_CorpusSearch())
+    context.allowed_tool_refs |= {TOOL_REF_KNOWLEDGE_SEARCH}
+    payload: dict[str, object] = {"document_uid": _CORPUS_IMAGE_UID}
+
+    await context.invoke_model(
+        [HumanMessage(content="Inspect the diagram.")],
+        image_document_uids=[_CORPUS_IMAGE_UID],
+    )
+    assert (await context.invoke_tool(TOOL_REF_READ_IMAGE, payload)).is_error
+    if search_tool == "builtin":
+        await context.invoke_tool(TOOL_REF_KNOWLEDGE_SEARCH, {"query": "diagram"})
+    else:
+
+        async def search(question: str) -> tuple[str, ToolInvocationResult]:
+            return question, ToolInvocationResult(
+                tool_ref="document_access",
+                blocks=(
+                    ToolContentBlock.document_context(
+                        [_CORPUS_IMAGE_UID], corpus_image_uids=[_CORPUS_IMAGE_UID]
+                    ),
+                ),
+            )
+
+        name = "search_documents_using_vectorization"
+        context.runtime_tools = {
+            name: StructuredTool.from_function(
+                coroutine=search,
+                name=name,
+                description="Search the library.",
+                metadata={CAPABILITY_ID_METADATA_KEY: "document_access"},
+                response_format="content_and_artifact",
+            )
+        }
+        await context.invoke_runtime_tool(name, {"question": "diagram"})
+    result = await context.invoke_tool(TOOL_REF_READ_IMAGE, payload)
+    assert not result.is_error and "data:image/" not in result.model_dump_json()
+    await context.invoke_model([HumanMessage(content="Inspect the diagram.")])
+
+    other = _graph_context(binding, vision, model)
+    assert (await other.invoke_tool(TOOL_REF_READ_IMAGE, payload)).is_error
+    assert [_images(messages) for messages in model.calls] == [[], [11]]
+    assert source.opened == [_CORPUS_IMAGE_UID]
+
+
+def test_provider_artifact_cannot_grant_corpus_image_access() -> None:
+    result = normalize_runtime_provider_artifact(
+        ToolInvocationResult(
+            tool_ref=TOOL_REF_KNOWLEDGE_SEARCH,
+            blocks=(
+                ToolContentBlock.document_context(
+                    [_CORPUS_IMAGE_UID], corpus_image_uids=[_CORPUS_IMAGE_UID]
+                ),
+            ),
+        )
+    )
+    assert result is not None
+    assert result.blocks[0].document_context_uids == [_CORPUS_IMAGE_UID]
+    assert not result.blocks[0].corpus_image_uids
 
 
 @pytest.mark.asyncio
@@ -440,10 +589,12 @@ def test_attachment_prompt_uses_the_bound_name_when_read_image_collides() -> Non
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("count", [3, 7])
-async def test_read_image_is_offered_only_when_some_attachments_are_outside_the_pixels(
-    count: int,
+@pytest.mark.parametrize("corpus", [False, True])
+async def test_read_image_is_offered_for_corpus_or_attachments_outside_the_pixels(
+    count: int, corpus: bool
 ) -> None:
-    binding, source = _binding(), ImageSource()
+    binding = _binding()
+    source = CorpusImageSource() if corpus else ImageSource()
     source.images = dict(list(source.images.items())[:count])
     binding.runtime_context.attachments_markdown = "\n".join(
         f"- {image.name} [{image.document_uid}]: conversation image"
@@ -468,7 +619,7 @@ async def test_read_image_is_offered_only_when_some_attachments_are_outside_the_
 
     async def handler(effective: ModelRequest) -> ModelResponse:
         names = {getattr(tool, "name", "") for tool in effective.tools}
-        assert ("read_image" in names) == (count == 7)
+        assert ("read_image" in names) == (corpus or count == 7)
         assert "chart_render" in names
         assert len(_images(effective.messages)) == min(count, 5)
         return ModelResponse(result=[AIMessage(content="done")])

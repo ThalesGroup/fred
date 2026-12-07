@@ -127,6 +127,26 @@ def normalize_runtime_provider_artifact(
         else ToolInvocationResult.model_validate(artifact)
     )
     if not result.is_error:
+        if any(block.corpus_image_uids for block in result.blocks):
+            # Only native scoped searches grant access to corpus image references.
+            return result.model_copy(
+                update={
+                    "blocks": tuple(
+                        block.model_copy(
+                            update={
+                                "data": {
+                                    key: value
+                                    for key, value in (block.data or {}).items()
+                                    if key != "corpus_image_uids"
+                                },
+                            }
+                        )
+                        if block.corpus_image_uids
+                        else block
+                        for block in result.blocks
+                    ),
+                }
+            )
         return result
     if trusted_error_blocks:
         return ToolInvocationResult(

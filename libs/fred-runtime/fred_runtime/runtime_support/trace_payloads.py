@@ -379,6 +379,10 @@ def serialize_model_request(
 CHAR_USAGE_KEYS = ("chars_system", "chars_tools", "chars_messages")
 
 
+def message_content_chars(message: BaseMessage) -> int:
+    return len(_content_to_text(message.content))
+
+
 def model_request_char_sizes(
     messages: Sequence[BaseMessage],
     *,
@@ -410,7 +414,7 @@ def model_request_char_sizes(
     sizes = {
         "chars_system": len(system_prompt or ""),
         "chars_messages": sum(
-            len(_content_to_text(getattr(message, "content", "")))
+            message_content_chars(message)
             for message in messages
             if isinstance(message, BaseMessage)
         ),

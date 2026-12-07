@@ -26,7 +26,9 @@ from fred_runtime.common.session_vision import (
 )
 from fred_runtime.common.session_vision import (
     SessionVision,
+    VisionImage,
     images_chars,
+    turn_corpus_image_uids,
     turn_image_requests,
     with_vision_images,
     without_image_descriptions,
@@ -54,13 +56,20 @@ class VisionAttachmentsMiddleware(AgentMiddleware):
         self._max_history_chars = max_history_chars
         self._include_turn_images = include_turn_images
 
-    async def reserved_chars(self, messages: Sequence[BaseMessage] = ()) -> int:
-        return images_chars(
-            await self._vision.select(
-                turn_image_requests(messages),
-                include_turn_images=self._include_turn_images,
-            )
+    async def _select_images(
+        self, messages: Sequence[BaseMessage]
+    ) -> tuple[VisionImage, ...]:
+        requested = turn_image_requests(messages)
+        return await self._vision.select(
+            requested,
+            include_turn_images=self._include_turn_images,
+            corpus_uids=turn_corpus_image_uids(messages)
+            if requested and self._vision.can_read_corpus
+            else (),
         )
+
+    async def reserved_chars(self, messages: Sequence[BaseMessage] = ()) -> int:
+        return images_chars(await self._select_images(messages))
 
     def release(self) -> None:
         self._vision.release()
@@ -70,10 +79,7 @@ class VisionAttachmentsMiddleware(AgentMiddleware):
         request: ModelRequest,
         handler: Callable[[ModelRequest], Awaitable[ModelResponse]],
     ) -> ModelResponse:
-        images = await self._vision.select(
-            turn_image_requests(request.messages),
-            include_turn_images=self._include_turn_images,
-        )
+        images = await self._select_images(request.messages)
         if (
             self._max_history_chars is not None
             and total_char_len(request.messages) + images_chars(images)

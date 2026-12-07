@@ -24,7 +24,11 @@ from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from typing import Protocol, TypeVar, runtime_checkable
 
-from fred_sdk.contracts.builtin_tool_refs import TOOL_REF_READ_IMAGE
+from fred_sdk.contracts.builtin_tool_refs import (
+    TOOL_REF_KNOWLEDGE_SEARCH,
+    TOOL_REF_READ_IMAGE,
+    canonical_builtin_tool_ref,
+)
 from fred_sdk.contracts.context import (
     BoundRuntimeContext,
     ToolContentBlock,
@@ -40,6 +44,7 @@ from langchain_core.messages import (
 )
 
 from fred_runtime.common.session_image_previews import (
+    MAX_IMAGE_PREVIEW_BYTES,
     SessionImage,
     gather_preview_reads,
     image_size,
@@ -51,7 +56,9 @@ logger = logging.getLogger(__name__)
 
 MAX_VISION_IMAGES = 5
 VISION_HISTORY_MAX_CHARS = 200_000
-_PREFACE = "[Pixels of images attached to this conversation. Each image follows its file name.]"
+CORPUS_IMAGE_TIMEOUT_S = 5.0
+_PREFACE = "[Image pixels. Each image follows its file name.]"
+_CORPUS_SEARCH_TOOLS = frozenset({TOOL_REF_KNOWLEDGE_SEARCH, "document_access"})
 PIXELS_ONLY_LINE = "Pixels included in this conversation; no text description provided."
 _DESCRIPTION_STARTS = (
     "Limits: this description was written once",
@@ -80,18 +87,32 @@ class ReadableSessionImageSource(SessionImageSource, Protocol):
         raise NotImplementedError
 
 
+@runtime_checkable
+class CorpusImageSource(Protocol):
+    async def corpus_image(self, document_uid: str) -> SessionImage | None:
+        raise NotImplementedError
+
+
 @dataclass(frozen=True)
 class VisionImage:
     document_uid: str
     label: str
     url: str
     chars: int
+    corpus_bytes: int = 0
 
     @classmethod
-    def from_preview(cls, image: SessionImage) -> VisionImage:
+    def from_preview(cls, image: SessionImage, *, corpus: bool = False) -> VisionImage:
         url = f"data:{image.mime};base64,{base64.b64encode(image.data).decode('ascii')}"
-        label = f"Image attachment: {image.name} [{image.document_uid}]"
-        return cls(image.document_uid, label, url, len(label) + image_chars(image.data))
+        kind = "Corpus image" if corpus else "Image attachment"
+        label = f"{kind}: {image.name} [{image.document_uid}]"
+        return cls(
+            image.document_uid,
+            label,
+            url,
+            len(label) + image_chars(image.data),
+            len(image.data) if corpus else 0,
+        )
 
 
 class SessionVision:
@@ -108,6 +129,7 @@ class SessionVision:
         self._turn_images: tuple[VisionImage, ...] | None = None
         self._opened: dict[str, VisionImage] = {}
         self._lock = asyncio.Lock()
+        self._corpus_reads = asyncio.Semaphore(MAX_VISION_IMAGES)
         self._released = False
 
     @classmethod
@@ -124,13 +146,20 @@ class SessionVision:
 
     @property
     def can_read(self) -> bool:
-        return bool(self._readable_uids) and isinstance(
-            self._source, ReadableSessionImageSource
+        return self.can_read_corpus or (
+            bool(self._readable_uids)
+            and isinstance(self._source, ReadableSessionImageSource)
         )
 
+    @property
+    def can_read_corpus(self) -> bool:
+        return isinstance(self._source, CorpusImageSource)
+
     def covers_all_readable(self, images: Sequence[VisionImage]) -> bool:
-        return self.can_read and self._readable_uids.issubset(
-            image.document_uid for image in images
+        return (
+            not self.can_read_corpus
+            and self.can_read
+            and self._readable_uids.issubset(image.document_uid for image in images)
         )
 
     def previous_read_uid(self, messages: Sequence[BaseMessage]) -> str | None:
@@ -141,8 +170,11 @@ class SessionVision:
                     return uid
         return None
 
-    async def read(self, document_uid: str) -> VisionImage | None:
-        if self._released or document_uid not in self._readable_uids:
+    async def read(
+        self, document_uid: str, *, corpus_uids: Collection[str] = ()
+    ) -> VisionImage | None:
+        attached = document_uid in self._readable_uids
+        if self._released or (not attached and document_uid not in corpus_uids):
             return None
         cached = self._opened.get(document_uid) or next(
             (
@@ -154,25 +186,72 @@ class SessionVision:
         )
         if cached is not None:
             return cached
-        if not isinstance(self._source, ReadableSessionImageSource):
+        if attached and isinstance(self._source, ReadableSessionImageSource):
+            preview = await self._source.session_image(document_uid)
+        elif not attached and isinstance(self._source, CorpusImageSource):
+            return await self._read_corpus_image(self._source, document_uid)
+        else:
             return None
-        preview = await self._source.session_image(document_uid)
         if self._released or preview is None or preview.document_uid != document_uid:
             return None
-        image = VisionImage.from_preview(preview)
-        self._opened[document_uid] = image
+        return self._remember(VisionImage.from_preview(preview))
+
+    async def _read_corpus_image(
+        self, source: CorpusImageSource, document_uid: str
+    ) -> VisionImage | None:
+        try:
+            async with asyncio.timeout(CORPUS_IMAGE_TIMEOUT_S), self._corpus_reads:
+                if self._released:
+                    return None
+                if cached := self._opened.get(document_uid):
+                    return cached
+                preview = await source.corpus_image(document_uid)
+                if (
+                    self._released
+                    or preview is None
+                    or preview.document_uid != document_uid
+                    or not self._fits_corpus_budget(len(preview.data))
+                ):
+                    return None
+                image = await asyncio.to_thread(
+                    VisionImage.from_preview, preview, corpus=True
+                )
+                if self._released:
+                    return None
+                if cached := self._opened.get(document_uid):
+                    return cached
+                if not self._fits_corpus_budget(image.corpus_bytes):
+                    return None
+                return self._remember(image)
+        except TimeoutError:
+            return None
+
+    def _fits_corpus_budget(self, size: int) -> bool:
+        return (
+            size + sum(image.corpus_bytes for image in self._opened.values())
+            <= MAX_IMAGE_PREVIEW_BYTES
+        )
+
+    def _remember(self, image: VisionImage) -> VisionImage:
+        self._opened[image.document_uid] = image
         if len(self._opened) > MAX_VISION_IMAGES:
             del self._opened[next(iter(self._opened))]
         return image
 
     async def select(
-        self, requested: Sequence[str] = (), *, include_turn_images: bool = True
+        self,
+        requested: Sequence[str] = (),
+        *,
+        include_turn_images: bool = True,
+        corpus_uids: Collection[str] = (),
     ) -> tuple[VisionImage, ...]:
         if self._released:
             return ()
         if requested:
             uids = tuple(dict.fromkeys(requested))[:MAX_VISION_IMAGES]
-            opened = await gather_preview_reads(*(self.read(uid) for uid in uids))
+            opened = await gather_preview_reads(
+                *(self.read(uid, corpus_uids=corpus_uids) for uid in uids)
+            )
             return (
                 ()
                 if self._released
@@ -254,19 +333,49 @@ def turn_image_requests(messages: Sequence[BaseMessage]) -> tuple[str, ...]:
     return tuple(reversed(uids))
 
 
+def corpus_image_uids(result: object) -> tuple[str, ...]:
+    if (
+        not isinstance(result, ToolInvocationResult)
+        or result.is_error
+        or canonical_builtin_tool_ref(result.tool_ref) not in _CORPUS_SEARCH_TOOLS
+    ):
+        return ()
+    return tuple(uid for block in result.blocks for uid in block.corpus_image_uids)
+
+
+def turn_corpus_image_uids(messages: Sequence[BaseMessage]) -> frozenset[str]:
+    uids: set[str] = set()
+    for message in reversed(messages):
+        if isinstance(message, HumanMessage):
+            break
+        if isinstance(message, ToolMessage) and message.status != "error":
+            uids.update(corpus_image_uids(message.artifact))
+    return frozenset(uids)
+
+
 async def invoke_local_builtin(
-    spec: BuiltinToolSpec, payload: dict[str, object], vision: SessionVision | None
+    spec: BuiltinToolSpec,
+    payload: dict[str, object],
+    vision: SessionVision | None,
+    *,
+    corpus_uids: Collection[str] = (),
 ) -> ToolInvocationResult:
     result = spec.invoke_local(payload)
     uid = read_image_uid(result)
-    if uid is None or (vision is not None and await vision.read(uid) is not None):
+    if uid is None or (
+        vision is not None
+        and await vision.read(uid, corpus_uids=corpus_uids) is not None
+    ):
         return result
     return ToolInvocationResult(
         tool_ref=spec.tool_ref,
         blocks=(
             ToolContentBlock(
                 kind=ToolContentKind.TEXT,
-                text="No visual preview is available for this image in the current conversation.",
+                text=(
+                    "No visual preview is available for this image. Use an attached image "
+                    "or the exact UID of a JPEG or PNG found by document search this turn."
+                ),
             ),
         ),
         is_error=True,

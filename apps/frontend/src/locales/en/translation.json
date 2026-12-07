@@ -6458,7 +6458,7 @@
         },
         "tools": {
           "title": "Tool settings",
-          "body": "Depending on the agent, this button tunes its tools: turn search on, limit the documents it reads to a selection, and so on. A dot on the button means a one-off document selection is active."
+          "body": "Depending on the agent, this button lets you turn on search or limit it to selected documents. A dot means a one-off selection is active. With document search and a model that supports images, ask for a detail in a JPEG or PNG from a library."
         },
         "reasoning": {
           "title": "Model and reasoning",
