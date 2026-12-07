@@ -42,6 +42,12 @@ from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.tools import BaseTool
 from langgraph.types import Checkpointer
 
+from fred_runtime.common.session_vision import (
+    VISION_HISTORY_MAX_CHARS,
+    SessionImageSource,
+    SessionVision,
+)
+
 from .middleware import CapabilityHitlBinding, build_react_platform_middleware_frame
 
 logger = logging.getLogger(__name__)
@@ -80,7 +86,7 @@ _V2_MAX_HISTORY_MESSAGES = 500
 # deployment's measured ratio, not a universal constant — re-derive it (or at
 # least sanity-check it) if the configured models or typical content mix
 # change materially, and tune the raw number per deployment either way.
-_V2_MAX_HISTORY_CHARS = 200_000
+_V2_MAX_HISTORY_CHARS = VISION_HISTORY_MAX_CHARS
 
 
 def build_tool_loop_compiled_react_agent(
@@ -100,6 +106,7 @@ def build_tool_loop_compiled_react_agent(
     capability_middleware: Sequence[AgentMiddleware] = (),
     skills_middleware: Sequence[AgentMiddleware] = (),
     capability_hitl: Mapping[str, CapabilityHitlBinding] | None = None,
+    session_images: SessionImageSource | SessionVision | None = None,
 ) -> object:
     """
     Build the compiled ReAct agent: `create_agent` + the platform middleware frame.
@@ -138,6 +145,7 @@ def build_tool_loop_compiled_react_agent(
         capability_middleware=capability_middleware,
         skills_middleware=skills_middleware,
         capability_hitl=capability_hitl,
+        session_images=session_images,
     )
     # Names, per middleware, exactly what tools reach `create_agent` — the
     # boundary past which tool binding is LangChain's own responsibility, not

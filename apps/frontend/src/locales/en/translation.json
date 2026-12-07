@@ -6434,7 +6434,7 @@
         "summary": "Use a skill with /, files, tool settings, reasoning and the agent's trace.",
         "attachments": {
           "title": "Files and library",
-          "body": "When the Attachments capability is enabled for this agent, use + to attach files to the conversation, or drag and drop or paste them into the page. The agent can read those files to answer you. The library inserts an existing prompt from your team."
+          "body": "When the Attachments capability is enabled for this agent, use + to attach files to the conversation, or drag and drop or paste them into the page. The agent can read those files to answer you. You can ask follow-up questions about an attached image in the same conversation. A model that supports images can look at it again. The library inserts an existing prompt from your team."
         },
         "tools": {
           "title": "Tool settings",

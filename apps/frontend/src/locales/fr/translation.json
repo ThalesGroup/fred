@@ -6434,7 +6434,7 @@
         "summary": "Utiliser un skill avec /, les fichiers, les réglages des outils, le raisonnement et la trace de l'agent.",
         "attachments": {
           "title": "Fichiers et bibliothèque",
-          "body": "Si la capacité Pièces jointes est activée pour cet agent, vous pouvez joindre des fichiers avec +, les glisser-déposer ou les coller directement dans la page. L'agent peut les lire pour vous répondre. La bibliothèque insère un prompt existant de votre équipe."
+          "body": "Si la capacité Pièces jointes est activée pour cet agent, vous pouvez joindre des fichiers avec +, les glisser-déposer ou les coller directement dans la page. L'agent peut les lire pour vous répondre. Vous pouvez poser d'autres questions sur une image jointe dans la même conversation. Un modèle qui accepte les images peut l'examiner à nouveau. La bibliothèque insère un prompt existant de votre équipe."
         },
         "tools": {
           "title": "Réglages des outils",

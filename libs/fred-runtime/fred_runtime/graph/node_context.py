@@ -26,7 +26,7 @@ import json
 import logging
 import time as _time
 import uuid
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import AsyncIterator, Callable, Iterator, Mapping, Sequence
 from contextlib import asynccontextmanager, contextmanager, nullcontext
 from dataclasses import dataclass, field
 from typing import Any, cast
@@ -68,7 +68,13 @@ from fred_sdk.contracts.runtime import (
 from fred_sdk.support.builtins import BuiltinToolBackend, get_builtin_tool_spec
 from fred_sdk.support.mcp_utils import normalize_mcp_content
 from langchain_core.language_models.chat_models import BaseChatModel
-from langchain_core.messages import BaseMessage, SystemMessage, ToolMessage
+from langchain_core.messages import (
+    BaseMessage,
+    HumanMessage,
+    SystemMessage,
+    ToolMessage,
+)
+from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import BaseTool
 from langgraph.errors import GraphBubbleUp, GraphInterrupt
 from langgraph.func import task
@@ -81,6 +87,17 @@ from fred_runtime.app.conversation_trace import (
     is_trace_capture_active,
 )
 from fred_runtime.common.context_aware_tool import ContextAwareTool
+from fred_runtime.common.session_vision import (
+    MAX_VISION_IMAGES,
+    VISION_HISTORY_MAX_CHARS,
+    SessionVision,
+    VisionImage,
+    images_chars,
+    invoke_local_builtin,
+    read_image_uid,
+    with_vision_images,
+)
+from fred_runtime.react.react_prompting import build_attachment_context_suffix
 from fred_runtime.runtime_support.content_policy import (
     check_model_message,
     normalize_model_error,
@@ -108,12 +125,15 @@ from fred_runtime.runtime_support.trace_payloads import (
     to_langfuse_usage,
 )
 from fred_runtime.runtime_support.user_identity import user_identity_instruction
+from fred_runtime.support.tool_loop import total_char_len
 
 logger = logging.getLogger(__name__)
 
 
 def _with_turn_context(
-    messages: list[BaseMessage], runtime_context: RuntimeContext | None
+    messages: list[BaseMessage],
+    runtime_context: RuntimeContext | None,
+    attachments: str = "",
 ) -> list[BaseMessage]:
     """Append the current date, and who the user is, to the system prompt."""
     instruction = "\n\n".join(
@@ -121,6 +141,7 @@ def _with_turn_context(
         for part in (
             current_date_instruction(),
             user_identity_instruction(runtime_context),
+            attachments.strip(),
         )
         if part
     )
@@ -236,6 +257,8 @@ class NodeContext:
     # Pauses asked so far in this run of the node; see request_human_input.
     _pauses: int = 0
     trace_parent: Span | None = None
+    vision: SessionVision | None = None
+    _requested_image_uids: list[str] = field(default_factory=list)
 
     def record_model_metadata(
         self,
@@ -355,13 +378,79 @@ class NodeContext:
             raise RuntimeError("GraphRuntime requires a bound chat model.")
         return self.model
 
+    async def _model_inputs(
+        self,
+        messages: list[BaseMessage],
+        image_document_uids: Sequence[str],
+        *,
+        include_turn_images: bool,
+    ) -> tuple[list[BaseMessage], list[BaseMessage], tuple[VisionImage, ...]]:
+        attachments = build_attachment_context_suffix(
+            self.binding,
+            tabular_tools_available=False,
+            images_only=True,
+            compact_images=self.vision is not None,
+        )
+        original = _with_turn_context(
+            messages, self.binding.runtime_context, attachments
+        )
+        if self.vision is None:
+            return original, original, ()
+        requested = (*image_document_uids, *self._requested_image_uids)
+        self._requested_image_uids.clear()
+        images = await self.vision.select(
+            requested, include_turn_images=include_turn_images
+        )
+        if (
+            not images
+            or total_char_len(original) + images_chars(images)
+            > VISION_HISTORY_MAX_CHARS
+        ):
+            return original, original, ()
+        inputs = (
+            original
+            if any(isinstance(message, HumanMessage) for message in original)
+            else [*original, HumanMessage(content="")]
+        )
+        return original, with_vision_images(inputs, images), images
+
+    async def _stream_model(
+        self,
+        model: BaseChatModel,
+        original: list[BaseMessage],
+        effective: list[BaseMessage],
+        images: Sequence[VisionImage],
+        config: RunnableConfig | None,
+    ) -> AsyncIterator[tuple[BaseMessage, list[BaseMessage]]]:
+        received_chunk = False
+        try:
+            with normalize_model_error(model, effective, conversation_messages=False):
+                async for chunk in model.astream(effective, config=config):
+                    received_chunk = True
+                    yield chunk, effective
+        except Exception as exc:
+            if (
+                received_chunk
+                or self.vision is None
+                or not self.vision.retry_without_images(exc, images)
+            ):
+                raise
+            with normalize_model_error(model, original, conversation_messages=False):
+                async for chunk in model.astream(original, config=config):
+                    yield chunk, original
+
     async def invoke_model(
         self,
         messages: list[BaseMessage],
+        *,
+        image_document_uids: Sequence[str] = (),
+        include_turn_images: bool = False,
     ) -> BaseMessage:
         """Call the bound model, streaming each token to the UI as it arrives."""
         model = self._require_model()
-        effective_messages = _with_turn_context(messages, self.binding.runtime_context)
+        original, effective_messages, images = await self._model_inputs(
+            messages, image_document_uids, include_turn_images=include_turn_images
+        )
         model_name = _resolve_model_name(model)
         call_id = uuid4().hex if is_trace_capture_active() else ""
         with (
@@ -376,14 +465,14 @@ class NodeContext:
                 phase="v2_graph_model",
                 dims={"model_name": model_name},
             ) as obs,
-            normalize_model_error(
-                model, effective_messages, conversation_messages=False
-            ),
         ):
             accumulated: BaseMessage | None = None
-            async for chunk in model.astream(
+            async for chunk, effective_messages in self._stream_model(
+                model,
+                original,
                 effective_messages,
-                config={"callbacks": [snapshot]} if snapshot is not None else None,
+                images,
+                {"callbacks": [snapshot]} if snapshot is not None else None,
             ):
                 check_model_message(
                     model, chunk, effective_messages, conversation_messages=False
@@ -418,10 +507,15 @@ class NodeContext:
         self,
         output_model: type[BaseModel],
         messages: list[BaseMessage],
+        *,
+        image_document_uids: Sequence[str] = (),
+        include_turn_images: bool = False,
     ) -> BaseModel:
         """Call the bound model for validated routing or extraction output."""
         model = self._require_model()
-        effective_messages = _with_turn_context(messages, self.binding.runtime_context)
+        original, effective_messages, images = await self._model_inputs(
+            messages, image_document_uids, include_turn_images=include_turn_images
+        )
         model_name = _resolve_model_name(model)
         # include_raw: the parsed object alone carries no usage metadata, and
         # the call's tokens must still reach the turn total and the span.
@@ -441,20 +535,27 @@ class NodeContext:
                 phase="v2_graph_structured_model",
                 dims=observed,
             ) as obs,
-            normalize_model_error(
-                model,
-                effective_messages,
-                has_other_inputs=True,
-                conversation_messages=False,
-            ),
         ):
-            response = cast(
-                dict[str, Any],
-                await structured_model.ainvoke(
-                    effective_messages,
-                    config={"callbacks": [snapshot]} if snapshot is not None else None,
-                ),
+            config: RunnableConfig | None = (
+                {"callbacks": [snapshot]} if snapshot is not None else None
             )
+
+            async def invoke(messages: list[BaseMessage]) -> Any:
+                with normalize_model_error(
+                    model, messages, has_other_inputs=True, conversation_messages=False
+                ):
+                    return await structured_model.ainvoke(messages, config=config)
+
+            try:
+                result = await invoke(effective_messages)
+            except Exception as exc:
+                if self.vision is None or not self.vision.retry_without_images(
+                    exc, images
+                ):
+                    raise
+                effective_messages = original
+                result = await invoke(effective_messages)
+            response = cast(dict[str, Any], result)
             raw = response["raw"]
             if isinstance(raw, BaseMessage):
                 check_model_message(
@@ -490,15 +591,22 @@ class NodeContext:
     async def invoke_tool(
         self, tool_ref: str, payload: dict[str, object]
     ) -> ToolInvocationResult:
-        if not self.checkpoint_tools:
-            return await self._invoke_tool(tool_ref, payload)
-
         @task(name="fred_tool_ref")
         async def call() -> dict[str, object]:
             result = await self._invoke_tool(tool_ref, payload)
             return result.model_dump(mode="json")
 
-        return ToolInvocationResult.model_validate(await call())
+        result = (
+            ToolInvocationResult.model_validate(await call())
+            if self.checkpoint_tools
+            else await self._invoke_tool(tool_ref, payload)
+        )
+        uid = read_image_uid(result)
+        if uid is not None and uid not in self._requested_image_uids:
+            self._requested_image_uids.append(uid)
+            if len(self._requested_image_uids) > MAX_VISION_IMAGES:
+                self._requested_image_uids.pop(0)
+        return result
 
     async def invoke_runtime_tool(
         self, tool_name: str, arguments: dict[str, object]
@@ -631,7 +739,9 @@ class NodeContext:
 
             async def invoke() -> ToolInvocationResult:
                 if local_builtin is not None:
-                    return local_builtin.invoke_local(payload)
+                    return await invoke_local_builtin(
+                        local_builtin, payload, self.vision
+                    )
                 assert tool_invoker is not None
                 return await tool_invoker.invoke(
                     ToolInvocationRequest(

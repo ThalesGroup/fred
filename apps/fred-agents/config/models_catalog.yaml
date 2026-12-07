@@ -49,6 +49,7 @@ profiles:
   - profile_id: chat.mistral.medium
     capability: chat
     model_display_name: "Mistral Medium 3.5"
+    supports_vision: true
     supports_thinking: true
     # Enable replay on the direct Mistral API. Leave it off on vLLM gateways.
     replay_mistral_thinking: true
@@ -66,6 +67,7 @@ profiles:
   - profile_id: chat.mistral.small
     capability: chat
     model_display_name: "Mistral Small 4"
+    supports_vision: true
     description: "Faster and lower-cost Mistral Small profile for everyday chat tasks."
     # Declared aptitude, NOT activation (REASON-01 §4): this profile ships
     # `reasoning_effort`, so it must say so — a reasoning setting without this

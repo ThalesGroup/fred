@@ -37,6 +37,7 @@ Exact built-in list today:
 - `geo_render_points`: UI helper that turns latitude/longitude points into a map
   payload Fred can render.
 - `chart_render`: UI helper that turns returned tabular rows into a chart.
+- `read_image`: requests the visual preview of one conversation attachment.
 
 
 How to use it:
@@ -78,6 +79,9 @@ from fred_sdk.contracts.builtin_tool_refs import (
     TOOL_REF_KNOWLEDGE_SEARCH as TOOL_REF_KNOWLEDGE_SEARCH,
 )
 from fred_sdk.contracts.builtin_tool_refs import (
+    TOOL_REF_READ_IMAGE as TOOL_REF_READ_IMAGE,
+)
+from fred_sdk.contracts.builtin_tool_refs import (
     TOOL_REF_SIMILARITY_SEARCH as TOOL_REF_SIMILARITY_SEARCH,
 )
 from fred_sdk.contracts.builtin_tool_refs import (
@@ -108,7 +112,7 @@ class BuiltinToolBackend(str, Enum):
     Current mapping:
     - `TOOL_INVOKER`: `knowledge_search`, `knowledge_similarity_search`,
       `traces_summarize_conversation`
-    - `LOCAL`: SDK-owned pure rendering tools
+    - `LOCAL`: native tools executed inside the agent runtime
     """
 
     TOOL_INVOKER = "tool_invoker"
@@ -126,6 +130,14 @@ class KnowledgeSearchToolArgs(BaseModel):
         ge=1,
         le=20,
         description="Maximum number of retrieved snippets to return.",
+    )
+
+
+class ReadImageToolArgs(BaseModel):
+    document_uid: str = Field(
+        min_length=1,
+        max_length=256,
+        description="Exact bracketed document UID of the image attachment.",
     )
 
 
@@ -311,6 +323,19 @@ def _render_geo_points(payload: dict[str, object]) -> ToolInvocationResult:
     return render_geo_points(payload)
 
 
+def _request_image(payload: dict[str, object]) -> ToolInvocationResult:
+    args = ReadImageToolArgs.model_validate(payload)
+    return ToolInvocationResult(
+        tool_ref=TOOL_REF_READ_IMAGE,
+        blocks=(
+            ToolContentBlock(
+                kind=ToolContentKind.TEXT, text="Image preview opened for inspection."
+            ),
+            ToolContentBlock.document_context((args.document_uid,)),
+        ),
+    )
+
+
 _BUILTIN_TOOL_SPECS: dict[str, BuiltinToolSpec] = {
     TOOL_REF_KNOWLEDGE_SEARCH: BuiltinToolSpec(
         tool_ref=TOOL_REF_KNOWLEDGE_SEARCH,
@@ -358,6 +383,20 @@ _BUILTIN_TOOL_SPECS: dict[str, BuiltinToolSpec] = {
             "Use numeric coordinates in degrees and keep the "
             "user-facing reply concise. The tool returns the renderable map, so do not "
             "copy its GeoJSON into the reply."
+        ),
+    ),
+    TOOL_REF_READ_IMAGE: BuiltinToolSpec(
+        tool_ref=TOOL_REF_READ_IMAGE,
+        args_schema=ReadImageToolArgs,
+        backend=BuiltinToolBackend.LOCAL,
+        local_handler=_request_image,
+        default_description=(
+            "Open the pixels of a conversation image when you need visual details "
+            "such as a code, label, number or layout that the description does not give. "
+            "Use the tool when the requested image is missing from the current pixels, "
+            "even if other images are visible. Choose by file name or short description "
+            "and pass the exact bracketed document_uid. The next model input includes the preview. "
+            "Use the supplied pixels directly when the image is already visible."
         ),
     ),
     TOOL_REF_CHART_RENDER: BuiltinToolSpec(

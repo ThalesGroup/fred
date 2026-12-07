@@ -39,6 +39,7 @@ from dataclasses import dataclass
 from typing import Any, cast
 
 from fred_sdk import MCP_SERVER_KNOWLEDGE_FLOW_TABULAR
+from fred_sdk.contracts.builtin_tool_refs import TOOL_REF_READ_IMAGE
 from fred_sdk.contracts.capability.mcp import McpPromptGroup
 from fred_sdk.contracts.context import BoundRuntimeContext, ToolInvocationResult
 from fred_sdk.contracts.prompt_utils import escape_reserved_prompt_tags
@@ -87,6 +88,26 @@ class BoundTool:
     # `build_runtime_tool_prompt_suffix` group the tool listing by server
     # (#2455).
     mcp_server_id: str | None = None
+
+
+def is_builtin_read_image(tool: object) -> bool:
+    if not isinstance(tool, BaseTool):
+        return False
+    metadata = tool.metadata or {}
+    return bool(metadata.get(BUILTIN_TOOL_METADATA_KEY)) and (
+        metadata.get(TOOL_REF_METADATA_KEY) == TOOL_REF_READ_IMAGE
+    )
+
+
+def read_image_tool_name(bound_tools: Sequence[BoundTool]) -> str | None:
+    return next(
+        (
+            bound.runtime_name
+            for bound in bound_tools
+            if is_builtin_read_image(bound.tool)
+        ),
+        None,
+    )
 
 
 def tabular_tools_bound(bound_tools: Sequence[BoundTool]) -> bool:

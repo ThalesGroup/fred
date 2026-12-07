@@ -23,6 +23,7 @@ Why this module exists:
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from contextlib import AbstractAsyncContextManager
 from typing import Protocol
 
@@ -209,13 +210,20 @@ class GraphNodeContext(Protocol):
     async def invoke_model(
         self,
         messages: list[BaseMessage],
+        *,
+        image_document_uids: Sequence[str] = (),
+        include_turn_images: bool = False,
     ) -> BaseMessage:
+        """Include image references, or opt in to the user's new or selected images."""
         raise NotImplementedError()
 
     async def invoke_structured_model(
         self,
         output_model: type[BaseModel],
         messages: list[BaseMessage],
+        *,
+        image_document_uids: Sequence[str] = (),
+        include_turn_images: bool = False,
     ) -> BaseModel:
         raise NotImplementedError()
 

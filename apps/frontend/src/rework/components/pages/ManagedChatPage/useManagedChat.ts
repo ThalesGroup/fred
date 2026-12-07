@@ -34,8 +34,10 @@ import { useSessionHistory } from "./useSessionHistory";
 import { forgetCachedSessionHistory, setCachedSessionHistory } from "./sessionHistoryCache";
 import {
   buildAttachmentsMarkdown,
+  lastReadImageUid,
   splitSessionAttachments,
   toDraftChip,
+  turnAttachmentIds,
   useChatAttachments,
 } from "./useChatAttachments";
 import { buildComposerRuntimeContext, toTurnAttachments } from "./runtimeContextBuilder";
@@ -684,14 +686,17 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel }: 
     return [...attachments.attachments, ...restored];
   }, [attachments.attachments, draftAttachments, sessionId]);
   // A composer send also carries its drafts; any other turn only knows the sent files.
-  const sentAttachmentsMarkdown = useMemo(() => buildAttachmentsMarkdown(sentAttachments, []), [sentAttachments]);
+  const lastOpenedUid = useMemo(
+    () => lastReadImageUid(messages, sentAttachments, sessionId),
+    [messages, sentAttachments, sessionId],
+  );
+  const sentAttachmentsMarkdown = useMemo(
+    () => buildAttachmentsMarkdown(sentAttachments, lastOpenedUid),
+    [sentAttachments, lastOpenedUid],
+  );
   const composerTurnAttachmentsMarkdown = useMemo(
-    () =>
-      buildAttachmentsMarkdown(
-        [...sentAttachments, ...draftAttachments],
-        attachments.attachments.filter((attachment) => attachment.status === "ready"),
-      ),
-    [attachments.attachments, draftAttachments, sentAttachments],
+    () => buildAttachmentsMarkdown([...sentAttachments, ...draftAttachments], lastOpenedUid),
+    [draftAttachments, sentAttachments, lastOpenedUid],
   );
   reloadHitlHistoryRef.current = retryHitlAvailability;
 
@@ -805,6 +810,16 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel }: 
               : [],
           )
         : [];
+      const resumedAttachmentIds = new Set(turnAttachmentIds(extras?.attachments));
+      const resumedAttachments = resumedAttachmentIds.size
+        ? sentAttachments
+            .filter((attachment) => resumedAttachmentIds.has(attachment.attachmentId))
+            .map((attachment) => ({
+              attachment_id: attachment.attachmentId,
+              name: attachment.name,
+              mime: attachment.mime ?? null,
+            }))
+        : [];
       return {
         runtimeContext: {
           ...buildComposerRuntimeContext({
@@ -819,11 +834,13 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel }: 
             chatProfileId: composer.chatProfileId,
           }),
           ...(skills?.length ? { skills } : {}),
+          ...(resumedAttachments.length ? { attachments: resumedAttachments } : {}),
         },
         turnOptions,
       };
     },
     [
+      sentAttachments,
       sentAttachmentsMarkdown,
       chatControls,
       composer.selectedLibraryIds,
@@ -965,8 +982,8 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel }: 
         setSelectedHitlKey(null);
         console.debug(`[useManagedChat] sendTurn() — calling send() with sid=${sid}`);
         const { runtimeContext, turnOptions } = buildTurnContext();
-        if (resumingPending) delete runtimeContext.attachments_markdown;
-        else if (interrupted?.action !== "restart" && composerTurnAttachmentsMarkdown != null) {
+        if (resumingPending && historyUnavailable) delete runtimeContext.attachments_markdown;
+        if (!resumingPending && interrupted?.action !== "restart" && composerTurnAttachmentsMarkdown != null) {
           runtimeContext.attachments_markdown = composerTurnAttachmentsMarkdown;
         }
         // Only this turn's files: earlier ones already sit on their own turns. A
@@ -1025,6 +1042,7 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel }: 
     [
       composerAttachments,
       composerTurnAttachmentsMarkdown,
+      historyUnavailable,
       attachments.hasUploadingAttachments,
       attachments.isHydratingAttachments,
       input,
@@ -1185,7 +1203,9 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel }: 
           }
         };
         if (answer === "continue" && typeof interruptionId === "string" && interruptionId) {
-          const { runtimeContext, turnOptions } = buildTurnContextRef.current();
+          const { runtimeContext, turnOptions } = buildTurnContextRef.current(prompt.exchange_id);
+          // A continued checkpoint has already processed its skill selections.
+          delete runtimeContext.skills;
           void send("", prompt.session_id, runtimeContext, turnOptions, { action: "continue", interruptionId }).then(
             restoreIfNotSent,
           );

@@ -42,6 +42,7 @@ from typing import Literal, TypedDict, cast
 
 from fred_core.kpi import BaseKPIWriter
 from fred_core.store import VectorSearchHit
+from fred_sdk.contracts.builtin_tool_refs import TOOL_REF_READ_IMAGE
 from fred_sdk.contracts.context import (
     BoundRuntimeContext,
     ConversationTurn,
@@ -93,6 +94,12 @@ from fred_runtime.capabilities.assembly import (
     collect_available_tool_names,
 )
 from fred_runtime.common.outbound_credentials import delegation_enabled
+from fred_runtime.common.session_vision import (
+    SessionImageSource,
+    SessionVision,
+    read_image_uid,
+)
+from fred_runtime.model_routing.provider import RoutedChatModelFactory
 from fred_runtime.runtime_support.authority import RunStopError
 
 # Everything imported from `react_langchain_adapter` below is SDK-bound glue.
@@ -176,13 +183,12 @@ from .react_prompting import (
 )
 from .react_tool_binding import (
     ReActToolBinder,
+    read_image_tool_name,
 )
 from .react_tool_binding import (
     build_runtime_tool_prompt_suffix as _build_runtime_tool_prompt_suffix,
 )
-from .react_tool_binding import (
-    tabular_tools_bound as _tabular_tools_bound,
-)
+from .react_tool_binding import tabular_tools_bound as _tabular_tools_bound
 from .react_tool_loop import build_tool_loop_compiled_react_agent
 from .react_tool_rendering import (
     GENERIC_TOOL_FAILURE_MESSAGE as _GENERIC_TOOL_FAILURE_MESSAGE,
@@ -925,6 +931,24 @@ class _TransportBackedReActExecutor(Executor[ReActInput, ReActOutput]):
                             collected_ui_parts = _merge_ui_parts(
                                 collected_ui_parts, child_parts
                             )
+                        # The chat can reopen the image even when a native child inspected it.
+                        uid = read_image_uid(artifact)
+                        if uid is not None and message.status != "error":
+                            name = message.name or TOOL_REF_READ_IMAGE
+                            yield ToolCallRuntimeEvent(
+                                sequence=sequence,
+                                call_id=message.tool_call_id,
+                                tool_name=name,
+                                arguments={"document_uid": uid},
+                            )
+                            sequence += 1
+                            yield ToolResultRuntimeEvent(
+                                sequence=sequence,
+                                call_id=message.tool_call_id,
+                                tool_name=name,
+                                content=_stringify_content(message.content),
+                            )
+                            sequence += 1
                     continue
 
                 if mode != "updates":
@@ -1283,6 +1307,7 @@ class ReActRuntime(AgentRuntime[ReActAgentDefinition, ReActInput, ReActOutput]):
         super().__init__(definition=definition, services=services)
         self._skill_source = services.skills
         self._model: BaseChatModel | None = None
+        self._model_supports_vision = False
         # Selected capabilities, pre-assembled into the frame block (#1974):
         # id-sorted middleware stacks + HitlSpec bindings for the single
         # platform HITL gate. None when the agent selects no capabilities.
@@ -1311,11 +1336,16 @@ class ReActRuntime(AgentRuntime[ReActAgentDefinition, ReActInput, ReActOutput]):
             raise RuntimeError(
                 "ReActRuntime requires RuntimeServices.chat_model_factory."
             )
-        model = cast(
-            BaseChatModel,
-            self.services.chat_model_factory.build(self.definition, binding),
-        )
-        self._model = with_openai_reasoning(model)
+        factory = self.services.chat_model_factory
+        if isinstance(factory, RoutedChatModelFactory):
+            model, selection = factory.build_for_chat(
+                definition=self.definition, binding=binding
+            )
+            self._model_supports_vision = selection.supports_vision
+        else:
+            model = factory.build(self.definition, binding)
+            self._model_supports_vision = False
+        self._model = with_openai_reasoning(cast(BaseChatModel, model))
         if self.services.tool_provider is not None:
             await self.services.tool_provider.activate()
         if delegation_enabled():
@@ -1358,6 +1388,7 @@ class ReActRuntime(AgentRuntime[ReActAgentDefinition, ReActInput, ReActOutput]):
                 [r.tool_ref for r in self.definition.declared_tool_refs],
                 self._toolset_key(),
             )
+        vision = self._session_vision(binding)
         runtime_tools = ReActRuntimeToolResolver(
             declared_tool_refs=self.definition.declared_tool_refs,
             toolset_key=self._toolset_key(),
@@ -1368,6 +1399,7 @@ class ReActRuntime(AgentRuntime[ReActAgentDefinition, ReActInput, ReActOutput]):
             )
             if self._capability_block is not None
             else (),
+            vision=vision,
         ).resolve_tools()
         bound_tools = ReActToolBinder(
             runtime_tools=runtime_tools,
@@ -1418,6 +1450,7 @@ class ReActRuntime(AgentRuntime[ReActAgentDefinition, ReActInput, ReActOutput]):
                 ),
             ),
             tabular_tools_available=_tabular_tools_bound(bound_tools),
+            read_image_tool=read_image_tool_name(bound_tools),
         )
         if delegation_enabled():
             logger.debug("[LLM][SYSTEM PROMPT] total_len=%d", len(system_prompt))
@@ -1446,6 +1479,7 @@ class ReActRuntime(AgentRuntime[ReActAgentDefinition, ReActInput, ReActOutput]):
             available_tool_names=available_tool_names,
             max_tool_calls_per_turn=policy.tool_selection.max_tool_calls_per_turn,
             capability_block=self._capability_block,
+            session_images=vision,
         )
         return _TransportBackedReActExecutor(
             compiled_agent=compiled_agent,
@@ -1454,6 +1488,18 @@ class ReActRuntime(AgentRuntime[ReActAgentDefinition, ReActInput, ReActOutput]):
             runtime_class_name=type(self).__name__,
             available_tool_names=available_tool_names,
             model_name=_extract_model_name_from_object(self._model),
+        )
+
+    def _session_images(self) -> SessionImageSource | None:
+        source = self.services.document_content
+        if self._model_supports_vision and isinstance(source, SessionImageSource):
+            return source
+        return None
+
+    def _session_vision(self, binding: BoundRuntimeContext) -> SessionVision | None:
+        source = self._session_images()
+        return (
+            SessionVision.for_binding(source, binding) if source is not None else None
         )
 
     async def on_dispose(self) -> None:
@@ -1498,6 +1544,7 @@ def _create_compiled_react_agent(
     max_tool_calls_per_turn: int | None = None,
     capability_block: CapabilityAgentBlock | None = None,
     skills: SkillsPort | None = None,
+    session_images: SessionImageSource | SessionVision | None = None,
 ) -> _CompiledReActAgent:
     """
     Create the compiled ReAct agent implementation used at runtime.
@@ -1552,5 +1599,6 @@ def _create_compiled_react_agent(
             capability_hitl=(
                 capability_block.hitl if capability_block is not None else None
             ),
+            session_images=session_images,
         ),
     )

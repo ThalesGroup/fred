@@ -232,7 +232,9 @@ async def _demo_context_prompt(ctx: ToolContext) -> str:
     - `await _demo_context_prompt(ctx)`
     """
 
-    return f"ctxprompt:{ctx.binding.runtime_context.context_prompt_text or 'none'}"
+    runtime = ctx.binding.runtime_context
+    attachment_ids = ",".join(item.attachment_id for item in runtime.attachments or ())
+    return f"ctxprompt:{runtime.context_prompt_text or 'none'}|attachments:{attachment_ids}"
 
 
 @tool("demo.team_routing", description="Return the bound team routing policy snapshot.")
@@ -1315,9 +1317,7 @@ class _TeamRoutingAgent(ReActAgent):
     tools = (_demo_team_routing,)
 
 
-def test_execute_forwards_context_prompt_text_to_agent_binding(
-    monkeypatch, tmp_path
-) -> None:
+def test_execute_forwards_chat_context_to_agent_binding(monkeypatch, tmp_path) -> None:
     """
     Regression: `runtime_context.context_prompt_text` must reach the agent binding.
 
@@ -1367,6 +1367,13 @@ def test_execute_forwards_context_prompt_text_to_agent_binding(
                 "runtime_context": {
                     "user_id": "alice",
                     "context_prompt_text": "CTXMARKER-9f3a",
+                    "attachments": [
+                        {
+                            "attachment_id": "image-attachment",
+                            "name": "photo.png",
+                            "mime": "image/png",
+                        }
+                    ],
                 },
             },
         )
@@ -1381,7 +1388,10 @@ def test_execute_forwards_context_prompt_text_to_agent_binding(
     assert tool_results, "expected a tool_result event"
     # The tool echoed the bound context_prompt_text — proving the field survived
     # the request → RuntimeContext binding (not dropped → not "ctxprompt:none").
-    assert any("CTXMARKER-9f3a" in p.get("content", "") for p in tool_results)
+    assert any(
+        p.get("content") == "ctxprompt:CTXMARKER-9f3a|attachments:image-attachment"
+        for p in tool_results
+    )
 
 
 def test_execute_forwards_ask_user_to_agent_tool_catalog(monkeypatch, tmp_path) -> None:

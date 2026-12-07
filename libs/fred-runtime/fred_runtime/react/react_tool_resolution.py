@@ -39,7 +39,7 @@ from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field, replace
 from typing import cast
 
-from fred_sdk.contracts.builtin_tool_refs import TOOL_REF_ASK_USER
+from fred_sdk.contracts.builtin_tool_refs import TOOL_REF_ASK_USER, TOOL_REF_READ_IMAGE
 from fred_sdk.contracts.context import (
     BoundRuntimeContext,
     ToolInvocationRequest,
@@ -60,6 +60,7 @@ from pydantic import BaseModel, Field, ValidationError
 
 from fred_runtime.common.context_aware_tool import ContextAwareTool
 from fred_runtime.common.mcp_utils import MCP_SERVER_ID_METADATA_KEY
+from fred_runtime.common.session_vision import SessionVision, invoke_local_builtin
 from fred_runtime.runtime_support.ask_user import (
     ASK_USER_DESCRIPTION,
     AskUserArgs,
@@ -166,6 +167,7 @@ class ReActRuntimeToolResolver:
         binding: BoundRuntimeContext,
         capability_tool_names: tuple[str, ...] = (),
         include_skill_tools: bool = True,
+        vision: SessionVision | None = None,
     ) -> None:
         """
         Store the collaborators needed to resolve one runtime tool surface.
@@ -188,6 +190,7 @@ class ReActRuntimeToolResolver:
         self._binding = binding
         self._capability_tool_names = capability_tool_names
         self._include_skill_tools = include_skill_tools
+        self._vision = vision
 
     def resolve_tools(self) -> list[FredRuntimeToolSpec]:
         """
@@ -265,6 +268,7 @@ class ReActRuntimeToolResolver:
             if (
                 builtin_spec.backend != BuiltinToolBackend.LOCAL
                 or builtin_spec.tool_ref in declared_builtins
+                or not self._builtin_available(builtin_spec)
             ):
                 continue
             requirement = ToolRefRequirement(tool_ref=builtin_spec.tool_ref)
@@ -324,6 +328,8 @@ class ReActRuntimeToolResolver:
             ):
                 builtin_spec = None
             if builtin_spec is not None and builtin_spec.tool_ref in declared_builtins:
+                continue
+            if builtin_spec is not None and not self._builtin_available(builtin_spec):
                 continue
 
             tool_name = self._claim_runtime_name(
@@ -472,7 +478,7 @@ class ReActRuntimeToolResolver:
             async def invoke_local(
                 payload: dict[str, object],
             ) -> tuple[str, ToolInvocationResult]:
-                result = builtin_spec.invoke_local(payload)
+                result = await invoke_local_builtin(builtin_spec, payload, self._vision)
                 return render_tool_result(result), result
 
             return FredRuntimeToolSpec(
@@ -487,6 +493,11 @@ class ReActRuntimeToolResolver:
 
         raise RuntimeError(
             f"Unsupported built-in tool backend {backend!r} for {requirement.tool_ref}."
+        )
+
+    def _builtin_available(self, spec: BuiltinToolSpec) -> bool:
+        return spec.tool_ref != TOOL_REF_READ_IMAGE or (
+            self._vision is not None and self._vision.can_read
         )
 
     def _resolve_transport_declared_tool(

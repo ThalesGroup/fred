@@ -180,6 +180,7 @@ if TYPE_CHECKING:
         TOOL_REF_CHART_RENDER,
         TOOL_REF_GEO_RENDER_POINTS,
         TOOL_REF_KNOWLEDGE_SEARCH,
+        TOOL_REF_READ_IMAGE,
         TOOL_REF_SIMILARITY_SEARCH,
         TOOL_REF_TRACES_SUMMARIZE_CONVERSATION,
     )
@@ -279,6 +280,7 @@ _LAZY: dict[str, str] = {
     # Built-in tool references
     "TOOL_REF_CHART_RENDER": "fred_sdk.support.builtins",
     "TOOL_REF_GEO_RENDER_POINTS": "fred_sdk.support.builtins",
+    "TOOL_REF_READ_IMAGE": "fred_sdk.support.builtins",
     "TOOL_REF_KNOWLEDGE_SEARCH": "fred_sdk.support.builtins",
     "TOOL_REF_SIMILARITY_SEARCH": "fred_sdk.support.builtins",
     "TOOL_REF_TRACES_SUMMARIZE_CONVERSATION": "fred_sdk.support.builtins",
@@ -392,6 +394,7 @@ __all__ = [
     # Built-in tool references
     "TOOL_REF_CHART_RENDER",
     "TOOL_REF_GEO_RENDER_POINTS",
+    "TOOL_REF_READ_IMAGE",
     "TOOL_REF_KNOWLEDGE_SEARCH",
     "TOOL_REF_SIMILARITY_SEARCH",
     "TOOL_REF_TRACES_SUMMARIZE_CONVERSATION",
