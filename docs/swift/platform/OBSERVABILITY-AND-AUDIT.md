@@ -86,7 +86,8 @@ per team/user — are answered by Fred's own analytics surface (`/admin/analytic
 and personal dashboards), not by Grafana. This surface resolves the caller's authorization scope
 **server-side, before querying**: an org admin sees platform-wide aggregates, a team owner sees
 only their own teams, an individual user sees only their own consumption. It is backed by
-OpenSearch and — deliberately — carries full identity (including `user_id`) in that store, because
+the KPI event store (OpenSearch, or PostgreSQL's `kpi_events` table) and —
+deliberately — carries full identity (including `user_id`) in that store, because
 without it the per-viewer scoping in the paragraph above could not be enforced.
 Token consumption there sums `agent.turn_completed` and
 `agent.creation_assistant_completed` (the agent form's creation assistant),
@@ -95,7 +96,7 @@ by-agent views; the admin Analytics page also totals it alone
 (`creation_assistant_usage`). Its bounded dims `calls`, `hedged` and `winner`
 mark drafts where a slow reasoning call was hedged by a second call: a
 cancelled call's tokens are not counted, though the provider may bill them.
-These three are OpenSearch analytics only, never Prometheus labels (only
+These three are event-store analytics only, never Prometheus labels (only
 `model_name`, `status` and `actor_type` are). The event is emitted for every
 outcome, so timeouts and provider errors show in latency/status; it carries
 tokens only when the provider answered, and only those events are summed.
@@ -541,7 +542,7 @@ and nothing else does. This observability architecture is designed against that 
 | Fred exposes no log-query surface of its own (no Log Console UI, no `/logs/query` endpoint, no `logs.query` agent tool) | **True today** — reversed 2026-07-18: the Log Console UI, its backend endpoint, and the `logs.query` built-in agent tool (all shipped earlier the same day under issue #2009) were removed the same day in favor of OpenSearch Dashboards as the sole log exploration surface |
 | The remaining OpenSearch Ops surface (cluster health, indices, mappings, shards) requires `CAN_OBSERVE_PLATFORM` server-side | **True today** — fixed 2026-07-18 (issue #2009); previously gated only by the frontend route |
 | Generic-log `category` is a closed, structurally-derived field | **True today** — fixed 2026-07-18 (issue #2009); previously only a decorative `[KPI]`-text convention with no queryable field |
-| A KPI/log sink outage cannot fail or stall a business request | **True today** — fixed 2026-07-18 (issue #2009); writes are now fail-open with a bounded queue and circuit breaker in front of the OpenSearch-backed stores |
+| A KPI/log sink outage cannot fail or stall a business request | **True today** — fixed 2026-07-18 (issue #2009); writes are now fail-open with a bounded queue and circuit breaker in front of the OpenSearch- and PostgreSQL-backed stores |
 | A successfully ingested tabular (CSV→Parquet) artifact leaves a positive confirmation in generic logs | **True today** — fixed 2026-07-19; `TabularProcessor._persist_parquet_artifact` (knowledge-flow-backend) uploaded the Parquet artifact to content storage without logging anything on success, so an operator diagnosing the SQL-agent/DuckDB ingestion path had no stdout/OpenSearch evidence that ingestion actually produced a queryable dataset — only a `logger.exception` on failure. Now emits one `[TABULAR] document_uid=... object_key=... rows=... size_bytes=... format=... compression=...` line per artifact, mirroring the tag already used for query execution in `TabularService.query_read`. No content: only opaque identifiers and volume metrics already exposed elsewhere in the same log. |
 | Downstream retention/access/integrity for the audit trail | **Deployment responsibility, not yet established at any classification level** — requires action by whoever operates the target cluster, independent of Fred's own code |
 
