@@ -7362,6 +7362,7 @@ export type ConversationTraceSummary = {
   access: TraceContentAccess;
   has_active_consent?: boolean;
   latest_started_at: string;
+  last_error_at?: string | null;
   recorded_turn_count?: number;
   outcome: TraceOutcome;
   chat_stream_end?: TraceChatStreamEnd | null;

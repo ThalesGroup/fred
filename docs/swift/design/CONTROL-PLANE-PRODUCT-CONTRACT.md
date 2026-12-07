@@ -5489,9 +5489,14 @@ Each row counts distinct recorded exchanges visible in Control Plane. The count
 depends on capture and retained diagnostic history. A selection-only read uses
 the same filters and returns conversation IDs and effective access for up to
 50,000 matches. A larger selection asks the operator to refine the filters.
-The operator-only failures endpoint projects recorded error categories, turn
-numbers and confirmed HTTP statuses for one conversation. It includes technical
-HTTP and tool errors from captured evidence and omits message and tool payloads.
+The operator-only failures endpoint projects recorded error categories, content
+blocks, turn numbers and confirmed HTTP statuses for one conversation. It
+includes technical HTTP and tool errors from captured evidence and omits
+message and tool payloads. The catalog's optional `last_error_at` is the latest
+timestamp among these diagnostics. It uses capture completion when available
+and falls back to the recorded turn start. Reports without a matching capture
+use the original turn start. A conversation without a recorded diagnostic
+returns null.
 
 The trace detail response includes the conversation's team name and signed
 uploaded image URL, agent instance ID, source template key, role and

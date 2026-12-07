@@ -14,6 +14,7 @@
 
 import asyncio
 import json
+from datetime import datetime, timedelta
 from io import BytesIO
 from pathlib import Path
 from re import fullmatch
@@ -502,18 +503,14 @@ async def test_catalog_admission_finalization_and_erasure_through_api(
         failures = await client.get(failures_path, headers=_READER)
         assert failures.status_code == 200
         assert failures.headers["Cache-Control"] == "no-store"
-        assert failures.json() == (
-            []
-            if category == "content_policy_blocked"
-            else [
-                {
-                    "exchange_id": admission["exchange_id"],
-                    "turn_number": 2,
-                    "outcome": "http_400",
-                    "http_status": None,
-                }
-            ]
-        )
+        assert failures.json() == [
+            {
+                "exchange_id": admission["exchange_id"],
+                "turn_number": 2,
+                "outcome": category,
+                "http_status": 400 if category == "content_policy_blocked" else None,
+            }
+        ]
         spans_path = f"{_ADMIN}/session/spans/{admission['exchange_id']}"
         assert (await client.get(spans_path)).status_code == 403
         spans = await client.get(spans_path, headers=_READER)
@@ -875,8 +872,14 @@ async def test_catalog_page_and_selection_share_scope_and_failure_details(
     control_plane_sql_engine: AsyncEngine,
 ) -> None:
     engine = control_plane_sql_engine
+    started_at = utcnow()
     async with async_sessionmaker(engine).begin() as session:
-        teams = {"retry": "personal-user", "blocked": "personal-user", "other": "team"}
+        teams = {
+            "retry": "personal-user",
+            "blocked": "personal-user",
+            "other": "team",
+            "healthy": "team",
+        }
         session.add_all(
             SessionMetadataRow(session_id=id_, team_id=team, user_id="owner")
             for id_, team in teams.items()
@@ -901,10 +904,12 @@ async def test_catalog_page_and_selection_share_scope_and_failure_details(
                 "failed",
                 "http_other_4xx",
                 True,
-                [{"status": 422}],
+                [{"status": 422, "model": "model"}],
                 [],
             ),
+            ("retry", "healthy-followup", 3, "completed", None, False, [], []),
             ("other", "first", 1, "failed", "http_5xx", False, [{"status": 503}], []),
+            ("healthy", "first", 1, "completed", None, False, [], []),
         ):
             session.add(
                 ConversationTraceTurnRow(
@@ -915,11 +920,13 @@ async def test_catalog_page_and_selection_share_scope_and_failure_details(
                     runtime_id="fred-agents",
                     agent_display_name="Assistant",
                     history_rank=number,
-                    completed_at=utcnow(),
+                    started_at=started_at + timedelta(minutes=number),
+                    completed_at=started_at + timedelta(minutes=number, seconds=10),
                     outcome=outcome,
                     failure_category=category,
                     content_policy_blocked=blocked,
                     http_attempts=attempts,
+                    http_availability="captured",
                     tool_calls=calls,
                 )
             )
@@ -938,7 +945,23 @@ async def test_catalog_page_and_selection_share_scope_and_failure_details(
         row.session_id: row.recorded_turn_count
         for row in [*page.conversations, *next_page.conversations]
     }
-    assert counts == {"retry": 2, "blocked": 1}
+    assert counts == {"retry": 3, "blocked": 1}
+    assert {
+        row.session_id: row.last_error_at
+        for row in [*page.conversations, *next_page.conversations]
+    } == {
+        "retry": started_at + timedelta(minutes=2, seconds=10),
+        "blocked": started_at + timedelta(minutes=1, seconds=10),
+    }
+    ordinary = await store.list_conversations(
+        TraceCatalogFilters(failed_only=False, team_ids=["team"])
+    )
+    assert (
+        next(
+            row for row in ordinary.conversations if row.session_id == "healthy"
+        ).last_error_at
+        is None
+    )
     selection = await store.list_conversations(
         filters.model_copy(update={"selection_only": True})
     )
@@ -949,7 +972,10 @@ async def test_catalog_page_and_selection_share_scope_and_failure_details(
         filters.model_copy(update={"technical_failures_only": True})
     )
     assert [row.session_id for row in errors.conversations] == ["retry"]
-    assert await store.catalog_turn_failures("blocked") == []
+    assert [
+        (item.turn_number, item.outcome, item.http_status)
+        for item in await store.catalog_turn_failures("blocked")
+    ] == [(1, "content_policy_blocked", 422)]
     assert {
         (item.turn_number, item.outcome, item.http_status)
         for item in await store.catalog_turn_failures("retry")
@@ -1036,6 +1062,13 @@ async def test_policy_statuses_keep_only_confirmed_codes_in_catalog_and_detail(
     assert {
         turn.exchange_id: turn.content_policy_http_status for turn in detail.turns
     } == {exchange: expected for exchange, _, _, _, _, expected in cases}
+    assert {
+        item.exchange_id: item.http_status
+        for item in await store.catalog_turn_failures("policy")
+        if item.outcome == "content_policy_blocked"
+    } == {
+        exchange: expected for exchange, _, blocked, _, _, expected in cases if blocked
+    }
 
     await store.set_consent(
         reference,
@@ -1048,10 +1081,12 @@ async def test_policy_statuses_keep_only_confirmed_codes_in_catalog_and_detail(
         ),
     )
     unrelated_ref = uuid4().hex
+    unknown_ref = uuid4().hex
     async with async_sessionmaker(engine).begin() as session:
         for error_ref, category, last_rank in (
             (error_refs["422"], "http_other_4xx", 3),
             (unrelated_ref, "http_400", 4),
+            (unknown_ref, None, 5),
         ):
             session.add(
                 ConversationTraceIncidentRow(
@@ -1080,12 +1115,18 @@ async def test_policy_statuses_keep_only_confirmed_codes_in_catalog_and_detail(
         (failure.support_error_ref, failure.content_policy_http_status)
         for failure in turn.reported_failures
     ] == [
+        (unknown_ref, None),
         (unrelated_ref, 400),
         (error_refs["422"], 422),
     ]
     assert (await store.list_conversations(filters)).conversations[
         0
     ].content_policy_http_statuses == [400, 422, None]
+    assert {
+        item.http_status
+        for item in await store.catalog_turn_failures("policy")
+        if item.exchange_id == "422" and item.outcome == "content_policy_blocked"
+    } == {400, 422, None}
 
 
 @pytest.mark.asyncio
@@ -1918,6 +1959,9 @@ async def test_owner_share_catalog_extension_and_revocation(
         ] == [("history_only", "failed", error_ref)]
         assert rows[0]["title"] is None
         assert rows[0]["failure_category"] == "content_policy_blocked"
+        assert datetime.fromisoformat(
+            rows[0]["last_error_at"]
+        ) == datetime.fromisoformat(turns[0]["started_at"])
         assert (
             await client.get(
                 f"{_ADMIN}/shared-session/history/exchange-2", headers=reader

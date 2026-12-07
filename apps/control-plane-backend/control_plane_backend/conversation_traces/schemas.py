@@ -181,6 +181,7 @@ class ConversationTraceSummary(BaseModel):
     access: TraceContentAccess
     has_active_consent: bool = False
     latest_started_at: datetime
+    last_error_at: datetime | None = None
     recorded_turn_count: int = 0
     outcome: TraceOutcome
     chat_stream_end: TraceChatStreamEnd | None = None

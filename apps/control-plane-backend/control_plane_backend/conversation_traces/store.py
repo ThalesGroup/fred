@@ -1851,6 +1851,9 @@ class ConversationTraceStore:
                     access=TraceContentAccess(row.access),
                     has_active_consent=row.grant_id is not None,
                     latest_started_at=_utc(row.latest_started_at),
+                    last_error_at=_utc(row.last_error_at)
+                    if row.last_error_at is not None
+                    else None,
                     recorded_turn_count=row.recorded_turn_count or 0,
                     outcome=TraceOutcome(row.outcome),
                     chat_stream_end=row.chat_stream_end,
@@ -1897,6 +1900,7 @@ class ConversationTraceStore:
             (row.exchange_id, row.outcome)
             for row in rows
             if row.http_status is not None
+            and row.outcome != TraceFailureCategory.CONTENT_POLICY_BLOCKED.value
         }
         failures = {
             (row.exchange_id, row.outcome, row.http_status): TraceCatalogTurnFailure(

@@ -142,6 +142,7 @@ def _catalog_events(owners, name: str = "trace_events"):
             Turn.capture_id.label("policy_capture_id"),
             Turn.exchange_id,
             Turn.turn_number,
+            func.coalesce(Turn.completed_at, Turn.started_at).label("diagnostic_at"),
         )
         .select_from(Turn)
         .join(owners, owners.c.session_id == Turn.session_id)
@@ -217,6 +218,15 @@ def _catalog_events(owners, name: str = "trace_events"):
             ),
             Incident.exchange_id,
             Incident.turn_number,
+            func.coalesce(
+                case(
+                    (
+                        Turn.support_error_ref == Incident.support_error_ref,
+                        Turn.completed_at,
+                    )
+                ),
+                Incident.started_at,
+            ),
         )
         .select_from(Incident)
         .join(owners, owners.c.session_id == Incident.session_id)
@@ -251,6 +261,7 @@ def _catalog_events(owners, name: str = "trace_events"):
             literal(None),
             Grant.exchange_id,
             Grant.turn_number,
+            literal(None),
         )
         .select_from(Grant)
         .join(owners, owners.c.session_id == Grant.session_id)
@@ -668,25 +679,12 @@ async def catalog_selection(
     return rows
 
 
-async def catalog_failure_rows(session: AsyncSession, session_id: str) -> list[Any]:
-    owners = (
-        select(Owner.session_id)
-        .where(Owner.session_id == session_id, *_visible_owner())
-        .cte("trace_failure_owner")
-    )
-    events = _catalog_events(owners)
-    terminal = select(
-        events.c.exchange_id,
-        events.c.turn_number,
-        _display_outcome(events, events.c.outcome).label("outcome"),
-        cast(literal(None), Integer).label("http_status"),
-    ).where(_is_technical_failure(events))
-    postgres = session.get_bind().dialect.name == "postgresql"
+def _http_diagnostics(*, postgres: bool):
+    """Share the attempt classification between catalog dates and popup details."""
     attempt = _json_elements(Turn.http_attempts, postgres=postgres)
     status = attempt["status"].as_integer()
     stage = attempt["failure_stage"].as_string()
     status_failure = status.between(400, 599)
-    captures = Turn.__table__.join(owners, owners.c.session_id == Turn.session_id)
     reported_policy_blocked = (
         select(literal(True))
         .select_from(Incident)
@@ -709,62 +707,125 @@ async def catalog_failure_rows(session: AsyncSession, session_id: str) -> list[A
     technical_status = and_(
         status_failure,
         or_(
-            ~(Turn.content_policy_blocked | reported_policy_blocked),
             status.not_in((400, 422)),
             attempt["tool_ref"].as_string().is_not(None),
+            ~(Turn.content_policy_blocked | reported_policy_blocked),
         ),
     )
+    is_diagnostic = or_(
+        technical_status,
+        and_(
+            ~func.coalesce(status_failure, False),
+            stage.in_(
+                (
+                    TraceHttpFailureStage.RESPONSE_HEADERS.value,
+                    TraceHttpFailureStage.RESPONSE_BODY.value,
+                )
+            ),
+        ),
+    )
+    outcome = case(
+        (status >= 500, TraceFailureCategory.HTTP_5XX.value),
+        (status == 429, TraceFailureCategory.HTTP_429.value),
+        (status == 400, TraceFailureCategory.HTTP_400.value),
+        (status_failure, TraceFailureCategory.HTTP_OTHER_4XX.value),
+        (
+            stage == TraceHttpFailureStage.RESPONSE_BODY.value,
+            TraceFailureCategory.STREAM_INTERRUPTED.value,
+        ),
+        else_=TraceFailureCategory.TIMEOUT_OR_CONNECTION.value,
+    )
+    return attempt, is_diagnostic, outcome, case((technical_status, status))
+
+
+def _has_tool_error(*, postgres: bool):
+    call = _json_elements(Turn.tool_calls, postgres=postgres)
+    return (
+        select(literal(1))
+        .where(call["outcome"].as_string() == "error")
+        .correlate(Turn)
+        .exists()
+    )
+
+
+def _catalog_diagnostics(owners, events, *, postgres: bool):
+    blocked = TraceFailureCategory.CONTENT_POLICY_BLOCKED.value
+    terminal = select(
+        events.c.exchange_id,
+        events.c.turn_number,
+        case(
+            (events.c.failure_category == blocked, blocked),
+            else_=_display_outcome(events, events.c.outcome),
+        ).label("outcome"),
+        cast(literal(None), Integer).label("http_status"),
+        events.c.transport_failure_category,
+        events.c.policy_capture_id,
+    ).where(_is_failure(events))
+    captures = Turn.__table__.join(owners, owners.c.session_id == Turn.session_id)
+    attempt, is_http_diagnostic, outcome, status = _http_diagnostics(postgres=postgres)
     http = (
         select(
             Turn.exchange_id,
             Turn.turn_number,
-            case(
-                (status >= 500, TraceFailureCategory.HTTP_5XX.value),
-                (status == 429, TraceFailureCategory.HTTP_429.value),
-                (status == 400, TraceFailureCategory.HTTP_400.value),
-                (status_failure, TraceFailureCategory.HTTP_OTHER_4XX.value),
-                (
-                    stage == TraceHttpFailureStage.RESPONSE_BODY.value,
-                    TraceFailureCategory.STREAM_INTERRUPTED.value,
-                ),
-                else_=TraceFailureCategory.TIMEOUT_OR_CONNECTION.value,
-            ),
-            case((technical_status, status)),
+            outcome,
+            status,
+            literal(None),
+            literal(None),
         )
         .select_from(captures.join(attempt.table, literal(True)))
-        .where(
-            or_(
-                technical_status,
-                and_(
-                    ~func.coalesce(status_failure, False),
-                    stage.in_(
-                        (
-                            TraceHttpFailureStage.RESPONSE_HEADERS.value,
-                            TraceHttpFailureStage.RESPONSE_BODY.value,
-                        )
-                    ),
-                ),
-            ),
-        )
+        .where(is_http_diagnostic)
     )
-    call = _json_elements(Turn.tool_calls, postgres=postgres)
     tools = (
         select(
             Turn.exchange_id,
             Turn.turn_number,
             literal(TraceFailureCategory.TOOL_OR_CAPABILITY.value),
             cast(literal(None), Integer),
+            literal(None),
+            literal(None),
         )
         .select_from(captures)
-        .where(
-            select(literal(1))
-            .where(call["outcome"].as_string() == "error")
-            .correlate(Turn)
-            .exists()
-        )
+        .where(_has_tool_error(postgres=postgres))
     )
-    failures = union_all(terminal, http, tools).subquery()
-    return list(await session.execute(select(failures).distinct()))
+    return union_all(terminal, http, tools).subquery()
+
+
+async def catalog_failure_rows(session: AsyncSession, session_id: str) -> list[Any]:
+    owners = (
+        select(Owner.session_id)
+        .where(Owner.session_id == session_id, *_visible_owner())
+        .cte("trace_failure_owner")
+    )
+    postgres = session.get_bind().dialect.name == "postgresql"
+    diagnostics = _catalog_diagnostics(
+        owners, _catalog_events(owners), postgres=postgres
+    )
+    policy_event = (
+        diagnostics.c.outcome == TraceFailureCategory.CONTENT_POLICY_BLOCKED.value
+    )
+    policy_status = content_policy_http_status(
+        diagnostics.c.transport_failure_category,
+        Turn.http_attempts,
+        Turn.http_availability,
+        Turn.segment_receipts,
+        postgres=postgres,
+    )
+    query = (
+        select(
+            diagnostics.c.exchange_id,
+            diagnostics.c.turn_number,
+            diagnostics.c.outcome,
+            case((policy_event, policy_status), else_=diagnostics.c.http_status).label(
+                "http_status"
+            ),
+        )
+        .select_from(diagnostics)
+        .outerjoin(
+            Turn, and_(policy_event, Turn.capture_id == diagnostics.c.policy_capture_id)
+        )
+        .distinct()
+    )
+    return list(await session.execute(query))
 
 
 async def catalog_rows(
@@ -851,6 +912,9 @@ async def catalog_rows(
             aggregate.label("failure_outcomes"),
             policy_aggregate.label("content_policy_statuses"),
             func.count(distinct(events.c.exchange_id)).label("recorded_turn_count"),
+            func.max(case((_is_failure(events), events.c.diagnostic_at))).label(
+                "last_terminal_error_at"
+            ),
         )
         .outerjoin(
             policy_turn,
@@ -859,7 +923,26 @@ async def catalog_rows(
         .group_by(events.c.session_id)
         .subquery()
     )
-    failure_join = page.c.session_id == page_failures.c.session_id
+    terminal_time = page_failures.c.last_terminal_error_at
+    capture_time = func.coalesce(Turn.completed_at, Turn.started_at)
+    _, is_http_diagnostic, _, _ = _http_diagnostics(postgres=postgres)
+    has_http_error = (
+        select(literal(1)).where(is_http_diagnostic).correlate(Turn).exists()
+    )
+    # Inspect evidence only on turns from this row that could move its last-error date.
+    recent_capture_error = (
+        select(func.max(capture_time))
+        .where(
+            Turn.session_id == page.c.session_id,
+            or_(terminal_time.is_(None), capture_time > terminal_time),
+            or_(_has_tool_error(postgres=postgres), has_http_error),
+        )
+        .correlate(page, page_failures)
+        .scalar_subquery()
+    )
+    page_with_details = page.outerjoin(
+        page_failures, page.c.session_id == page_failures.c.session_id
+    )
     order = (page.c.sort_key, page.c.session_id)
     page_order = [column.asc() if asc else column.desc() for column in order]
     columns = [
@@ -867,6 +950,7 @@ async def catalog_rows(
         page_failures.c.failure_outcomes,
         page_failures.c.content_policy_statuses,
         page_failures.c.recorded_turn_count,
+        func.coalesce(recent_capture_error, terminal_time).label("last_error_at"),
     ]
     if filters.include_total:
         columns.append(
@@ -875,9 +959,7 @@ async def catalog_rows(
     if anchor is None:
         rows = list(
             await session.execute(
-                select(*columns)
-                .select_from(page.outerjoin(page_failures, failure_join))
-                .order_by(*page_order)
+                select(*columns).select_from(page_with_details).order_by(*page_order)
             )
         )
         return (
@@ -923,9 +1005,7 @@ async def catalog_rows(
     anchored_page = select(
         *columns,
         *(anchor.c[name].label(f"anchor_{name}") for name in revision_columns),
-    ).select_from(
-        anchor.outerjoin(page, literal(True)).outerjoin(page_failures, failure_join)
-    )
+    ).select_from(anchor.outerjoin(page_with_details, literal(True)))
     rows = list(await session.execute(anchored_page.order_by(*page_order)))
     if not rows:
         raise StaleTraceCursor()
