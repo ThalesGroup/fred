@@ -294,14 +294,12 @@ _MEMORY_RULES = (
     "corrected text, instead of forgetting it and remembering a new one. Use "
     f"{FORGET_TOOL} with a note's id only when the user asks you to forget "
     f"it. Only after {REMEMBER_TOOL} or {EDIT_TOOL} succeeded, tell the user "
-    "in plain words what you kept or changed in your memory, phrased as a "
-    "new decision to keep it (in French: « Je retiens que … »), never as "
-    "something you already knew (« Je me souviens que … »); never claim to "
-    "remember or to have changed something the tool did not store. "
-    "Note ids are for your tools only: never show them to the user. When an "
-    "answer relies on your memory, say it the way a person recalls something, "
-    'in the user\'s language (for example "as far as I remember"); never '
-    "mention notes, ids or how your memory is stored."
+    "in plain words what you kept or changed in your memory; never claim to "
+    "remember or to have changed something the tool did not store. When you "
+    "merely use what your memory already holds, answer the question and, if "
+    "useful, say it the way a person recalls something, in the user's "
+    "language; do not talk about keeping it, since nothing new was stored. "
+    "Never mention notes, note ids or how your memory is stored."
 )
 
 
