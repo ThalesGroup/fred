@@ -6439,10 +6439,11 @@ async def test_document_ceiling_is_shared_by_all_services_and_child_invoker(
 @pytest.mark.usefixtures("empty_runtime_context")
 @pytest.mark.parametrize("team_documents", [True, False])
 async def test_agent_selection_leaves_the_running_project_whole(
-    team_documents: bool,
+    team_documents: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A team agent run in a project: its own selection (or the absence of team
-    documents) narrows only the team, never the project corpus."""
+    documents), and the folders bound to its tabular tools, narrow only the team,
+    never the project corpus."""
     from uuid import UUID
 
     from fred_core.documents.selection import DocumentScope
@@ -6497,6 +6498,10 @@ async def test_agent_selection_leaves_the_running_project_whole(
         ),
     )
     project = UUID(SPACE_ID)
+    tables = "00000000-0000-0000-0000-000000000202"
+    monkeypatch.setattr(
+        agent_app_module, "resolve_bound_library_ids", lambda *_, **__: [tables]
+    )
     with active_turn(definition.agent_id, session="s") as authority:
         authority.binding = authority.binding.model_copy(
             update={"local_space_ids": (project,)}
@@ -6519,6 +6524,12 @@ async def test_agent_selection_leaves_the_running_project_whole(
     team_doc = UUID("00000000-0000-0000-0000-000000000301")
     assert scope.covers(team_doc, None, project)
     assert not scope.covers(team_doc, None, UUID(int=9))
+    assert isinstance(services.tool_provider, agent_app_module.FredMcpToolProvider)
+    tabular = services.tool_provider._agent._document_scope
+    assert tabular == scope.intersect(
+        DocumentScope.from_ids([tables]).exempting([project])
+    )
+    assert tabular.covers(team_doc, None, project)
 
 
 @pytest.mark.parametrize("kind", ["project", "personal"])

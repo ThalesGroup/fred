@@ -1164,6 +1164,8 @@ def _build_runtime_services(
     )
     mcp_document_scope = document_scope
     if capability_registry is not None:
+        # Like the agent's document selection, bound folders narrow only the
+        # agent's own space: a team agent run in a project keeps the project's.
         mcp_document_scope = mcp_document_scope.intersect(
             DocumentScope.from_ids(
                 resolve_bound_library_ids(
@@ -1177,7 +1179,7 @@ def _build_runtime_services(
                     if effective_tuning
                     else {},
                 )
-            )
+            ).exempting(current_turn().binding.local_space_ids)
         )
     tool_provider = FredMcpToolProvider(
         binding=binding,
