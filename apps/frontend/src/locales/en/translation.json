@@ -7854,7 +7854,7 @@
     },
     "businessContext": {
       "title": "Business context",
-      "intro": "What agents know about this space.",
+      "intro": "Context for new turns. A paused turn keeps its original context.",
       "unavailable": "The business context could not be loaded."
     }
   },

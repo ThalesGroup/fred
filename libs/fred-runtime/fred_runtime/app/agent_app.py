@@ -204,7 +204,11 @@ from fred_sdk.contracts.runtime import (
 )
 from fred_sdk.contracts.skills import SkillInvocation
 from fred_sdk.contracts.ui_part_union import current_ui_part_union
-from fred_sdk.contracts.weaver import ModelOfferKey, WeaverRuntimeBinding
+from fred_sdk.contracts.weaver import (
+    ModelOfferKey,
+    SpaceContextSection,
+    WeaverRuntimeBinding,
+)
 from fred_sdk.support.authored_toolsets import (
     AuthoredToolRuntimePorts,
     build_authored_tool_handlers,
@@ -2942,7 +2946,7 @@ async def _validate_session_checkpoint_access(
         if request.interruption_id != checkpoint_interruption_id(loaded.config):
             return ()  # GraphExecutor rejects a stale identity before any node runs.
         if authority is not None:
-            _restore_platform_prompt(authority, loaded.metadata)
+            _restore_prompt_context(authority, loaded.metadata)
         # GraphExecutor still checks that this exact head has interrupted tasks.
         return ()
 
@@ -2975,7 +2979,7 @@ async def _validate_session_checkpoint_access(
                 detail="batch answers must match every pending HITL occurrence",
             )
         if authority is not None:
-            _restore_platform_prompt(authority, loaded.metadata)
+            _restore_prompt_context(authority, loaded.metadata)
         return tuple(item.occurrence_id for item in batch)
     matching_occurrence_ids = {
         occurrence_id
@@ -2994,7 +2998,7 @@ async def _validate_session_checkpoint_access(
         )
 
     if authority is not None:
-        _restore_platform_prompt(authority, loaded.metadata)
+        _restore_prompt_context(authority, loaded.metadata)
     return tuple(
         occurrence_id
         for _, occurrence_id in pending_occurrences
@@ -3002,7 +3006,7 @@ async def _validate_session_checkpoint_access(
     )
 
 
-def _restore_platform_prompt(
+def _restore_prompt_context(
     authority: TurnAuthority, metadata: Mapping[str, Any]
 ) -> None:
     """Only called after the checkpoint's pending occurrence and owner are checked."""
@@ -3012,7 +3016,18 @@ def _restore_platform_prompt(
             status_code=409,
             detail="The interrupted turn's common prompt is unavailable.",
         )
-    authority.binding = authority.binding.model_copy(update={"platform_prompt": text})
+    try:
+        contexts = TypeAdapter(tuple[SpaceContextSection, ...]).validate_python(
+            metadata.get("space_contexts")
+        )
+    except ValidationError:
+        raise HTTPException(
+            status_code=409,
+            detail="The interrupted turn's business context is unavailable.",
+        ) from None
+    authority.binding = authority.binding.model_copy(
+        update={"platform_prompt": text, "space_contexts": contexts}
+    )
 
 
 @dataclass

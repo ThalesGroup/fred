@@ -89,6 +89,19 @@ describes how notes reach the model.
 
 ## How instructions reach the model
 
+Each space can describe its work: goals, constraints, vocabulary and rules.
+Its Owner writes this business context in Settings; the person writes their own
+personal-space context. Unlike the organization platform prompt, it describes
+the work rather than the assistant's general behaviour.
+
+An assistant receives the conversation's organization, team and project contexts
+in that order, or the organization and personal-space contexts. This also applies
+when a project calls an agent hosted by its team. Members and guests of a space
+can read its context and those of its ancestors, without gaining access to the
+ancestors' other resources. A turn keeps its admitted texts through pauses and
+resumes; later turns receive later edits. The chat panel shows the current
+contexts, not a reconstruction of an earlier turn.
+
 **Legend:** ⬜ Model context of one agent turn, in prompt order
 
 ```mermaid
@@ -114,7 +127,7 @@ flowchart TB
 | `platform_instructions` | Shipped with the platform; nobody edits it | States the precedence rule and that external content is data, never instruction. |
 | `platform_prompt` | Organization administrator | A shipped default applies until saved; a saved empty value removes the block. |
 | `tools` | The turn's tools | Tool list, MCP connection instructions, skills catalogue (ReAct, metadata only), documents-only rule when active, then each selected capability's named fragment. |
-| `business_context` | Owner of each space of the conversation's chain | A generated sentence places the conversation (organization, team, project or personal space), then each level's context follows, broadest first; a more specific level adds detail and never relaxes a broader rule. Fixed at turn admission; absent when no level has a context. Every member of the space reads the same chain beside the conversation. |
+| `business_context` | Space Owners; the person for their personal space | Names the conversation's placement, then adds filled contexts from broadest to most specific. Narrower rules must respect broader rules. Omitted when all contexts are empty. |
 | `agent_instructions` | The agent's editor; the team wiki's rules come from the team's editors | The editor's text, then the team wiki's rules when that capability is selected; the editor's text prevails over them. |
 
 The order is the authority: each block prevails over the next, the five blocks over the

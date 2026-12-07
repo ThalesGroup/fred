@@ -114,7 +114,7 @@ pub struct RuntimeBinding {
     pub platform_prompt: Option<String>,
     /// Business contexts fixed at admission, organization first. Follows the
     /// conversation's space and names every level once one has a context.
-    /// Absent when none has, so pods on an older SDK keep working until then.
+    /// Omitted when no level has a context.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub space_contexts: Vec<crate::space_context::SpaceContextSection>,
     pub mcp_bindings: Vec<crate::mcp_connections::McpBinding>,
@@ -598,7 +598,13 @@ async fn resolve_runtime_binding(
     let platform_prompt = crate::organization_prompt_settings::read(&mut *tx, space.organization)
         .await?
         .common_text;
-    let space_contexts = crate::space_context::read_chain(&mut *tx, &space).await?;
+    // The association above already checked the conversation's owner and scope.
+    // A project calling a team agent keeps the project's business context.
+    let context_space = match conversation_space_id {
+        Some(id) => crate::db::space(&mut *tx, id).await?.into(),
+        None => space.clone(),
+    };
+    let space_contexts = crate::space_context::read_chain(&mut *tx, &context_space).await?;
     let choice = match (&query.model_source_id, &query.model_upstream_id) {
         (None, None) => None,
         (Some(source_id), Some(upstream_model_id)) => Some(models::ModelOfferKey {

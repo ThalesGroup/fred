@@ -526,7 +526,22 @@ This section details [how instructions reach the model](06-resources.md#how-inst
 for one agent turn. Unlike the rest of this reference, it covers the agent runtimes
 as well as Control Plane's embedded agent.
 
-Texts authored for `platform_prompt` and `agent_instructions` are refused at save
+[`space_context`](../../apps/control-plane/src/space_context.rs) owns one optional
+context per space UUID: at most 3,000 Unicode code points, removed by clearing it
+or deleting its space. `Manage` writes it, except for a personal space's `Write`;
+`Read` on the conversation space exposes the ordered chain, including ancestor
+contexts without requiring ancestor membership. Names are display labels, never
+lookup keys. The runtime binding reads that chain in its admission transaction,
+using the checked conversation association for delegated calls.
+
+[`compose_system_prompt`](../../libs/fred-runtime/fred_runtime/react/react_prompting.py)
+places the chain between tool instructions and agent instructions for ReAct,
+Deep and Graph model calls. The SQL checkpointer saves both the effective
+platform prompt and `space_contexts`; resume restores them from the checked
+checkpoint, and refuses a missing or malformed snapshot. The chat's separate
+context-chain query reads current settings, not checkpoint history.
+
+Texts authored for `platform_prompt`, `business_context` and `agent_instructions` are refused at save
 when they contain a reserved block tag. Attached file names, selected document
 identifiers, the filesystem listing shown to ReAct agents, skill names, descriptions
 and requested identifiers, and capability fragments are escaped so that they cannot
@@ -569,7 +584,7 @@ and a loaded-skill notice after the blocks.
 
 | Engine | Model context |
 | --- | --- |
-| Python agent runtime, ReAct and Deep agents | The five blocks, then the turn context. In Deep agents, the skills catalogue comes from the native skills mechanism after the blocks rather than inside `tools`; Deep sub-agents use the same composition followed by a fixed sub-agent framing; the Deep library also appends its task-tool guidance. |
+| Python agent runtime, ReAct, Deep and Graph agents | The five blocks, then the turn context. In Deep agents, the skills catalogue comes from the native skills mechanism after the blocks rather than inside `tools`; Deep sub-agents use the same composition followed by a fixed sub-agent framing; the Deep library also appends its task-tool guidance. |
 | Control Plane embedded Rust agent | Blocks 1 to 3 only, with its single document-search tool: no business context, no agent instructions, no capabilities. |
 
 Each model call of the Python runtime records, in its completion log and on its trace,

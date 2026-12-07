@@ -267,7 +267,8 @@ function ManagedChatContent({
     space.kind === "personal" || space.roles.some((role) => role === "owner" || role === "organization_admin");
   const chat = useManagedChat({ teamId, spaceId: space.id, agentInstanceId });
   // The panel shows the levels that have a context; the chain also names empty ones.
-  const contextChain = useGetSpaceContextChainQuery({ spaceId: space.id }).currentData ?? NO_CONTEXTS;
+  const contextQuery = useGetSpaceContextChainQuery({ spaceId: space.id }, { refetchOnMountOrArgChange: true });
+  const contextChain = contextQuery.currentData ?? NO_CONTEXTS;
   const businessContexts = useMemo(() => contextChain.filter((level) => level.text), [contextChain]);
   const traceEntries = useMemo(() => groupTraceEntries(chat.messages), [chat.messages]);
   const traceDrawerApi = useMemo(
@@ -1068,10 +1069,12 @@ function ManagedChatContent({
             label: t("rework.businessContext.title"),
             icon: "domain" as const,
             selected: activePushDrawer?.kind === "business-context",
-            onOpen: () =>
+            onOpen: () => {
+              if (activePushDrawer?.kind !== "business-context") void contextQuery.refetch();
               setActivePushDrawer((v) =>
                 v?.kind === "business-context" ? null : { kind: "business-context" as const },
-              ),
+              );
+            },
           },
         ]
       : []),

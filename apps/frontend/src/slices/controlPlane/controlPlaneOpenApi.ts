@@ -6875,7 +6875,7 @@ export type RuntimeBinding = {
   space: RuntimeSpace;
   /** Business contexts fixed at admission, organization first. Follows the
     conversation's space and names every level once one has a context.
-    Absent when none has, so pods on an older SDK keep working until then. */
+    Omitted when no level has a context. */
   space_contexts?: SpaceContextSection[];
   subject_id: string;
   title?: TitleAdmission | null;

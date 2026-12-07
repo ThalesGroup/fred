@@ -8,6 +8,7 @@ import TextArea from "@shared/atoms/TextArea/TextArea";
 import PageHeader from "@shared/molecules/PageHeader/PageHeader";
 import ServiceNotice from "@shared/molecules/ServiceNotice/ServiceNotice";
 import { useSpaceAccess } from "@core/hooks/useSpaceAccess";
+import { countUnicodeCodePoints } from "@core/utils/chatInput";
 import {
   useGetSpaceContextQuery,
   useMySpacesQuery,
@@ -36,7 +37,8 @@ export default function SpaceContextSettings({ spaceId }: { spaceId: string }) {
   const [saved, setSaved] = useState(false);
   const stored = context.currentData?.text ?? "";
   const text = draft ?? stored;
-  const tooLong = [...text.trim()].length > SPACE_CONTEXT_MAX_LENGTH;
+  const characterCount = countUnicodeCodePoints(text.trim());
+  const tooLong = characterCount > SPACE_CONTEXT_MAX_LENGTH;
   const busy = saving.isLoading || context.isFetching;
 
   const handleSave = async () => {
@@ -67,9 +69,9 @@ export default function SpaceContextSettings({ spaceId }: { spaceId: string }) {
               <TextArea
                 label={t(`rework.spaceContext.label.${kind}`)}
                 placeholder={t("rework.spaceContext.placeholder")}
-                explanation={t(personal ? "rework.spaceContext.visibilityPersonal" : "rework.spaceContext.visibility")}
+                description={t(personal ? "rework.spaceContext.visibilityPersonal" : "rework.spaceContext.visibility")}
+                explanation={t("chatbot.characterCounter", { used: characterCount, limit: SPACE_CONTEXT_MAX_LENGTH })}
                 value={text}
-                maxLength={SPACE_CONTEXT_MAX_LENGTH}
                 disabled={busy || !access.allowed}
                 error={tooLong ? t("rework.spaceContext.tooLong", { max: SPACE_CONTEXT_MAX_LENGTH }) : undefined}
                 onChange={(event) => {

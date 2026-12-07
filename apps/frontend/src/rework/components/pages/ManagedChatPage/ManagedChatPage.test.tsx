@@ -221,7 +221,7 @@ const fetchPrompt = (args: { spaceId: string; promptId: string }, preferCache: b
 };
 vi.mock("@core/hooks/usePromptFavoriteToggle", () => ({ usePromptFavoriteToggle: () => vi.fn() }));
 vi.mock("../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
-  useGetSpaceContextChainQuery: () => ({ currentData: contextChain.current }),
+  useGetSpaceContextChainQuery: () => ({ currentData: contextChain.current, refetch: vi.fn() }),
   useListPromptCategoriesQuery: () => ({ currentData: { items: [], next_cursor: null }, isFetching: false }),
   useMySpacesQuery: () => ({
     currentData: spaces.map((s) => (s.kind === "team" ? { ...s, roles: spaceRoles.current } : s)),

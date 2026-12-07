@@ -7854,7 +7854,7 @@
     },
     "businessContext": {
       "title": "Contexte métier",
-      "intro": "Ce que les agents savent de cet espace.",
+      "intro": "Contexte des prochains échanges. Un échange en pause conserve son contexte initial.",
       "unavailable": "Le contexte métier n'a pas pu être chargé."
     }
   },

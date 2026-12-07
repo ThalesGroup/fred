@@ -14,7 +14,12 @@ const h = vi.hoisted(() => ({
   permission: "",
   save: vi.fn(),
 }));
-vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+vi.mock("react-i18next", () => ({
+  useTranslation: () => ({
+    t: (key: string, values?: { used?: number; limit?: number }) =>
+      key === "chatbot.characterCounter" ? `${values?.used} / ${values?.limit}` : key,
+  }),
+}));
 vi.mock("@core/hooks/useSpaceAccess", () => ({
   useSpaceAccess: (_space: string, permission: string) => {
     h.permission = permission;
@@ -94,6 +99,9 @@ it("counts Unicode characters against the limit", async () => {
   await render();
   await type("😀".repeat(SPACE_CONTEXT_MAX_LENGTH));
   expect(button().disabled).toBe(false);
+  expect(container.textContent).toContain("3000 / 3000");
+  // Native maxlength counts UTF-16 units and would truncate 3,000 emoji halfway.
+  expect(field().hasAttribute("maxlength")).toBe(false);
   await type("😀".repeat(SPACE_CONTEXT_MAX_LENGTH + 1));
   expect(button().disabled).toBe(true);
 });
