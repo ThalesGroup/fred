@@ -800,6 +800,7 @@ def test_a_human_resume_is_a_fresh_admission_with_the_current_token(
                     "parents": {},
                     "platform_prompt": "",
                     "space_contexts": [],
+                    "user_context": None,
                 },
                 {},
             )

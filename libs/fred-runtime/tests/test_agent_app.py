@@ -3434,6 +3434,7 @@ async def _write_react_v2_checkpoint(
             "parents": {},
             "platform_prompt": "",
             "space_contexts": [],
+            "user_context": None,
         },
         dict(checkpoint["channel_versions"]),
     )

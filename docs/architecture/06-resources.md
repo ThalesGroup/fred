@@ -102,6 +102,15 @@ ancestors' other resources. A turn keeps its admitted texts through pauses and
 resumes; later turns receive later edits. The chat panel shows the current
 contexts, not a reconstruction of an earlier turn.
 
+A person can also describe themselves in **My context**, in their profile:
+role, expertise and answer preferences, up to 1,500 characters. This belongs to
+their account across spaces and organizations; it is separate from the work
+context of their personal space and from an agent's memory. Only the person
+manages it, but agents and their models receive it when acting for them,
+including delegated calls. It guides answers below the five instruction blocks.
+A paused turn keeps the admitted profile text; editing or clearing it affects
+future admissions, not previous messages or checkpoints.
+
 **Legend:** ⬜ Model context of one agent turn, in prompt order
 
 ```mermaid

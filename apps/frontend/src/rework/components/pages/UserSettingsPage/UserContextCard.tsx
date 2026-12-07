@@ -1,6 +1,8 @@
 // Copyright Thales 2026
 // SPDX-License-Identifier: Apache-2.0
 
+import { useRefetchOnWindowFocus } from "@core/hooks/crossSessionRefresh";
+import { countUnicodeCodePoints } from "@core/utils/chatInput";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import Button from "@shared/atoms/Button/Button";
@@ -17,7 +19,8 @@ export const USER_CONTEXT_MAX_LENGTH = 1500;
 /** What the person tells every agent about themselves; private to them. */
 export default function UserContextCard() {
   const { t } = useTranslation();
-  const context = useGetMyContextQuery();
+  const context = useGetMyContextQuery(undefined, { refetchOnMountOrArgChange: true });
+  useRefetchOnWindowFocus(context.refetch, false);
   const [save, saving] = usePutMyContextMutation();
   // A background refresh updates a pristine field, never the person's draft.
   const [draft, setDraft] = useState<string>();
@@ -25,8 +28,9 @@ export default function UserContextCard() {
   const [saved, setSaved] = useState(false);
   const stored = context.currentData?.text ?? "";
   const text = draft ?? stored;
-  const tooLong = [...text.trim()].length > USER_CONTEXT_MAX_LENGTH;
-  const busy = saving.isLoading || context.isFetching;
+  const count = countUnicodeCodePoints(text.trim());
+  const tooLong = count > USER_CONTEXT_MAX_LENGTH;
+  const busy = saving.isLoading || context.isFetching || context.isError || !context.currentData;
 
   const handleSave = async () => {
     if (busy || tooLong) return;
@@ -55,10 +59,10 @@ export default function UserContextCard() {
           label={t("rework.userContext.label")}
           hideLabel
           placeholder={t("rework.userContext.placeholder")}
-          explanation={t("rework.userContext.visibility")}
+          description={t("rework.userContext.visibility")}
+          explanation={t("chatbot.characterCounter", { used: count, limit: USER_CONTEXT_MAX_LENGTH })}
           value={text}
           rows={6}
-          maxLength={USER_CONTEXT_MAX_LENGTH}
           disabled={busy}
           error={tooLong ? t("rework.spaceContext.tooLong", { max: USER_CONTEXT_MAX_LENGTH }) : undefined}
           onChange={(event) => {

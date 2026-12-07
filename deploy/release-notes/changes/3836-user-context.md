@@ -7,13 +7,12 @@ configuration_reason: "The user context is personal data edited in the applicati
 ---
 ## Applicability
 
-Weaver deployments upgrading Control Plane, agent runtimes and frontend. This is
-not a Swift database migration.
+Fresh Weaver installations with matching Control Plane, Python agent runtimes
+and frontend. Existing Weaver or Swift databases are not upgrade targets.
 
 ## Prerequisites
 
-Use the normal backup and schema-owner procedure. Apply after the space
-business contexts change (`0068_space_context.sql`).
+Initialize an empty database using the normal schema-owner identity.
 
 ## Configuration
 
@@ -21,18 +20,14 @@ No configuration changes are required.
 
 ## Upgrade
 
-Run `control-plane init-schema` with the normal schema-owner identity to apply
-SQLx migration `0069_user_context.sql`, then deploy matching Control Plane,
-agent runtime and frontend versions. Nobody has a context after the upgrade, so
-agent prompts are unchanged until a person writes one.
+Run `control-plane initialize-schema` to apply the SQLx migration chain,
+including `0069_user_context.sql`. Deploy matching components. Profiles start
+empty; prompts change only when a person saves **My context** in their profile.
 
-A person writes **My context** in their profile (at most 1,500 characters). It
-is private and global to the account: every agent turn the person starts
-receives it as turn context, after the system-prompt blocks, fixed at
-admission. New routes: `GET`/`PUT /control-plane/v1/users/me/context`. The
-runtime binding gains `user_context`, sent only when set; agent pods built on
-an older `fred-sdk` reject a binding that carries it, so upgrade every agent pod
-first.
+The account-wide text is limited to 1,500 Unicode code points. Only the person
+can manage it through `GET`/`PUT /control-plane/v1/users/me/context`. Python
+agents receive it after the five instruction blocks, including delegated calls
+for that person. The admitted text is preserved through checkpoint resume.
 
 ## Validation
 
@@ -42,12 +37,11 @@ agent answers with a table.
 
 ## Rollback
 
-Roll back Control Plane, agent runtimes and frontend together. An older Control
-Plane binary rejects the newer SQLx migration history; restore a matching
-pre-upgrade database backup with the prior binaries. Do not remove migration
-receipts manually.
+For a disposable fresh installation, recreate an empty database and deploy a
+matching prior component set. Do not remove migration receipts manually.
 
 ## Limitations
 
-Agents called by another agent do not receive the person's context yet. Account
+The embedded Rust agent does not consume profile context. Clearing a profile
+affects future admissions, not previous messages or checkpoints. Account
 erasure, when implemented, must purge `user_context` with `users_preferences`.

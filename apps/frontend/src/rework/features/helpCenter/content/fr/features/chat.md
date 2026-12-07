@@ -134,8 +134,8 @@ savent de l'espace. Voir
 
 Dans votre profil, **Mon contexte** permet de vous présenter à tous les agents :
 votre rôle, votre expertise, la forme de réponse que vous préférez (jusqu'à
-1 500 caractères). Il est privé : vous seul le voyez, et chaque agent avec qui
-vous échangez le reçoit avec vos messages, dans tous les espaces. Il oriente les
+1 500 caractères). Vous seul le gérez. Les agents et leurs modèles le reçoivent
+dans tous les espaces, y compris lorsqu'un agent en appelle un autre pour vous. Il oriente les
 réponses mais ne passe jamais avant les règles de l'espace ni les instructions
 de l'agent.
 

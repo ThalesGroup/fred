@@ -126,8 +126,8 @@ about the space. See
 
 In your profile, **My context** lets you tell every agent about yourself: your
 role, your expertise, how you like answers (up to 1,500 characters). It is
-private: only you see it, and every agent you talk to receives it with your
-messages, in every space. It guides the answers but never overrides the rules
+managed only by you. Agents and their models receive it in every space,
+including when an agent calls another for you. It guides the answers but never overrides the rules
 of the space or the agent's instructions.
 
 ## Collecting a produced document
