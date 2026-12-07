@@ -107,6 +107,7 @@ from fred_sdk.contracts.runtime import (
     MemoryNote,
     MemoryPort,
     MemoryPortError,
+    MemoryProposal,
     RememberedMemoryNote,
     SpanPort,
     TeamWikiPort,
@@ -3626,22 +3627,43 @@ class MemoryAdapter(MemoryPort):
         notes = (payload or {}).get("notes") or []
         return [self._note(note) for note in notes]
 
-    async def remember(self, content: str) -> RememberedMemoryNote:
-        # 201 for a new note; 200 when the same active note already exists.
+    @staticmethod
+    def _proposal(payload: Mapping[str, Any]) -> MemoryProposal:
+        note_id = payload.get("note_id")
+        content = payload.get("content")
+        return MemoryProposal(
+            proposal_id=str(payload["proposal_id"]),
+            kind=payload["kind"],
+            note_id=str(note_id) if note_id is not None else None,
+            content=str(content) if content is not None else None,
+        )
+
+    async def remember(self, content: str) -> RememberedMemoryNote | MemoryProposal:
+        # 201 for a new note; 200 when the same active note already exists;
+        # 202 when the person cannot edit the agent: the note is proposed.
         response = await self._send("POST", json={"content": content})
-        note = self._note(response.json() if response.content else {})
+        payload = response.json() if response.content else {}
+        if response.status_code == 202:
+            return self._proposal(payload)
+        note = self._note(payload)
         return RememberedMemoryNote(
             **note.model_dump(), created=response.status_code == 201
         )
 
-    async def forget(self, note_id: str) -> None:
-        await self._request("DELETE", f"/{quote(note_id, safe='')}")
+    async def forget(self, note_id: str) -> MemoryProposal | None:
+        response = await self._send("DELETE", f"/{quote(note_id, safe='')}")
+        if response.status_code == 202:
+            return self._proposal(response.json())
+        return None
 
-    async def edit(self, note_id: str, content: str) -> MemoryNote:
-        payload = await self._request(
+    async def edit(self, note_id: str, content: str) -> MemoryNote | MemoryProposal:
+        response = await self._send(
             "PATCH", f"/{quote(note_id, safe='')}", json={"content": content}
         )
-        return self._note(payload or {})
+        payload = response.json() if response.content else {}
+        if response.status_code == 202:
+            return self._proposal(payload)
+        return self._note(payload)
 
 
 def _wrap_memory_error(exc: Exception) -> MemoryPortError:

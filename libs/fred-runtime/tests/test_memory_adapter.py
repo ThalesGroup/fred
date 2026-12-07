@@ -34,6 +34,7 @@ from fred_sdk.contracts.context import (
 from fred_sdk.contracts.runtime import (
     MemoryNote,
     MemoryPortError,
+    MemoryProposal,
     RememberedMemoryNote,
 )
 
@@ -152,6 +153,35 @@ async def test_edit_patches_the_note_and_returns_its_replacement() -> None:
     assert seen[0].method == "PATCH"
     assert str(seen[0].url) == f"{_BASE}/n-1?session_id=s-1"
     assert json.loads(seen[0].content) == {"content": "Prefers short tables."}
+
+
+@pytest.mark.parametrize(
+    ("call", "kind", "note_id", "content"),
+    [
+        ("remember", "remember", None, "Prefers tables."),
+        ("edit", "edit", "n-1", "Prefers short tables."),
+        ("forget", "forget", "n-1", None),
+    ],
+)
+async def test_a_members_change_comes_back_as_a_proposal(
+    call: str, kind: str, note_id: str | None, content: str | None
+) -> None:
+    accepted = httpx.Response(
+        202,
+        json={
+            "proposal_id": "p-1",
+            "kind": kind,
+            "note_id": note_id,
+            "content": content,
+            "proposed_by": "u-1",
+            "decision": None,
+        },
+    )
+    result, _ = await _run(accepted, call=call)
+
+    assert result == MemoryProposal(
+        proposal_id="p-1", kind=kind, note_id=note_id, content=content
+    )
 
 
 async def test_editing_a_forgotten_note_keeps_the_problem_code() -> None:

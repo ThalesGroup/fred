@@ -81,3 +81,40 @@ create table agent_memory_note (
 -- Serves the active list in its displayed order, recent history and the cascade.
 create index agent_memory_note_instance
     on agent_memory_note (agent_instance_id, forgotten_at, origin_created_at, created_at);
+
+-- A member's change to the memory waits for an editor of the agent: the agent only
+-- sees notes, never pending proposals. An approved proposal applies its change with
+-- the proposer as author; the decision and its author stay on the proposal.
+create table agent_memory_proposal (
+    proposal_id uuid primary key,
+    space_id uuid not null,
+    agent_instance_id uuid not null,
+    kind text not null check (kind in ('remember', 'edit', 'forget')),
+    -- The note an edit or a forget targets.
+    note_id uuid,
+    content text check (char_length(btrim(content)) between 1 and 500),
+    proposed_by text not null,
+    proposed_session_id uuid,
+    proposed_at timestamptz not null default clock_timestamp(),
+    decision text check (decision in ('approved', 'rejected', 'withdrawn')),
+    decided_by text,
+    decided_at timestamptz,
+    -- The note an approved remember or edit resulted in.
+    result_note_id uuid,
+    foreign key (agent_instance_id, space_id)
+        references agent_instance (agent_instance_id, space_id) on delete cascade,
+    constraint agent_memory_proposal_target foreign key (note_id, agent_instance_id)
+        references agent_memory_note (note_id, agent_instance_id) on delete cascade,
+    constraint agent_memory_proposal_result foreign key (result_note_id, agent_instance_id)
+        references agent_memory_note (note_id, agent_instance_id) on delete cascade,
+    constraint agent_memory_proposal_shape check (
+        (kind = 'remember' and note_id is null and content is not null)
+        or (kind = 'edit' and note_id is not null and content is not null)
+        or (kind = 'forget' and note_id is not null and content is null)),
+    check ((decision is null) = (decided_by is null)
+        and (decision is null) = (decided_at is null)),
+    check (result_note_id is null or decision = 'approved')
+);
+-- Serves the pending list, recent decisions and the cascade.
+create index agent_memory_proposal_instance
+    on agent_memory_proposal (agent_instance_id, decided_at, proposed_at);

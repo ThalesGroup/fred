@@ -39,6 +39,7 @@ from fred_sdk.contracts.runtime import (
     MemoryNote,
     MemoryPort,
     MemoryPortError,
+    MemoryProposal,
     RememberedMemoryNote,
     RuntimeServices,
 )
@@ -60,9 +61,12 @@ class _FakePort(MemoryPort):
         notes: list[MemoryNote] | None = None,
         *,
         raises: Exception | None = None,
+        proposes: bool = False,
     ) -> None:
         self.notes = list(notes or [])
         self.raises = raises
+        # A person who cannot edit the agent: every change is proposed.
+        self.proposes = proposes
         self.list_calls = 0
         self.remembered: list[str] = []
         self.forgotten: list[str] = []
@@ -74,29 +78,37 @@ class _FakePort(MemoryPort):
             raise self.raises
         return list(self.notes)
 
-    async def remember(self, content: str) -> RememberedMemoryNote:
+    async def remember(self, content: str) -> RememberedMemoryNote | MemoryProposal:
         if self.raises is not None:
             raise self.raises
         existing = next((n for n in self.notes if n.content == content), None)
         if existing is not None:
             return RememberedMemoryNote(**existing.model_dump(), created=False)
+        if self.proposes:
+            return MemoryProposal(proposal_id="p-1", kind="remember", content=content)
         self.remembered.append(content)
         note = MemoryNote(note_id=f"n-{len(self.notes) + 1}", content=content)
         self.notes.append(note)
         return RememberedMemoryNote(**note.model_dump(), created=True)
 
-    async def forget(self, note_id: str) -> None:
+    async def forget(self, note_id: str) -> MemoryProposal | None:
         if self.raises is not None:
             raise self.raises
+        if self.proposes:
+            return MemoryProposal(proposal_id="p-1", kind="forget", note_id=note_id)
         self.forgotten.append(note_id)
         self.notes = [n for n in self.notes if n.note_id != note_id]
 
-    async def edit(self, note_id: str, content: str) -> MemoryNote:
+    async def edit(self, note_id: str, content: str) -> MemoryNote | MemoryProposal:
         if self.raises is not None:
             raise self.raises
         index = next(i for i, n in enumerate(self.notes) if n.note_id == note_id)
         if self.notes[index].content == content:
             return self.notes[index]
+        if self.proposes:
+            return MemoryProposal(
+                proposal_id="p-1", kind="edit", note_id=note_id, content=content
+            )
         self.edited.append((note_id, content))
         note = MemoryNote(note_id=f"{note_id}-r", content=content)
         self.notes[index] = note
@@ -137,6 +149,8 @@ def test_remember_stores_the_note_and_returns_its_card() -> None:
         "content": "Prefers short answers.",
         "action": "remembered",
         "previous_content": None,
+        "proposal_id": None,
+        "proposal_kind": None,
     }
     assert message.artifact.failure is None
 
@@ -172,6 +186,55 @@ def test_a_full_memory_tells_the_model_what_to_do() -> None:
     assert message.artifact.failure is not None
 
 
+def test_a_members_note_is_proposed_not_kept() -> None:
+    port = _FakePort(proposes=True)
+    message = _call(port, "memory_remember", {"text": "Prefers short answers."})
+
+    assert port.notes == []
+    assert "editor of this agent must approve" in message.content
+    assert "do not say you kept it" in message.content
+    assert message.artifact.failure is None
+    assert message.artifact.ui_parts[0].model_dump() == {
+        "type": "memory_note",
+        "note_id": None,
+        "content": "Prefers short answers.",
+        "action": "proposed",
+        "previous_content": None,
+        "proposal_id": "p-1",
+        "proposal_kind": "remember",
+    }
+
+
+def test_a_members_edit_and_forget_are_proposed_too() -> None:
+    port = _FakePort(
+        [MemoryNote(note_id="n-1", content="Uses metric units.")], proposes=True
+    )
+    edit = _call(port, "memory_edit", {"note_id": "n-1", "text": "Uses imperial."})
+    forget = _call(port, "memory_forget", {"note_id": "n-1"})
+
+    assert port.edited == [] and port.forgotten == []
+    assert [m.artifact.ui_parts[0].model_dump() for m in (edit, forget)] == [
+        {
+            "type": "memory_note",
+            "note_id": "n-1",
+            "content": "Uses imperial.",
+            "action": "proposed",
+            "previous_content": "Uses metric units.",
+            "proposal_id": "p-1",
+            "proposal_kind": "edit",
+        },
+        {
+            "type": "memory_note",
+            "note_id": "n-1",
+            "content": "Uses metric units.",
+            "action": "proposed",
+            "previous_content": None,
+            "proposal_id": "p-1",
+            "proposal_kind": "forget",
+        },
+    ]
+
+
 def test_forget_removes_the_note_and_returns_its_card() -> None:
     port = _FakePort([MemoryNote(note_id="n-1", content="Uses metric units.")])
     message = _call(port, "memory_forget", {"note_id": "n-1"})
@@ -183,6 +246,8 @@ def test_forget_removes_the_note_and_returns_its_card() -> None:
         "content": "Uses metric units.",
         "action": "forgotten",
         "previous_content": None,
+        "proposal_id": None,
+        "proposal_kind": None,
     }
 
 
@@ -209,6 +274,8 @@ def test_edit_replaces_the_note_and_carries_the_previous_text() -> None:
         "content": "Uses imperial units.",
         "action": "edited",
         "previous_content": "Uses metric units.",
+        "proposal_id": None,
+        "proposal_kind": None,
     }
 
 

@@ -1790,6 +1790,21 @@ class RememberedMemoryNote(MemoryNote):
     created: bool
 
 
+class MemoryProposal(FrozenModel):
+    """A change waiting for an editor of the agent instance.
+
+    Returned instead of a note when the person the turn serves cannot edit the
+    agent: the change applies only once an editor approves it, and until then
+    it is not part of the memory the agent sees. `note_id` is the note an edit
+    or a forget targets; `content` the proposed text of a remember or an edit.
+    """
+
+    proposal_id: str
+    kind: Literal["remember", "edit", "forget"]
+    note_id: str | None = None
+    content: str | None = None
+
+
 class MemoryPortError(Exception):
     """
     Typed transport failure raised by memory port adapters.
@@ -1830,25 +1845,29 @@ class MemoryPort(ABC):
         """The active notes, oldest first."""
 
     @abstractmethod
-    async def remember(self, content: str) -> RememberedMemoryNote:
+    async def remember(self, content: str) -> RememberedMemoryNote | MemoryProposal:
         """Add one note, or return the same active note with `created=False`
-        when it already exists. Raises `MemoryPortError` with `status_code=409` and
-        `code="memory_full"` when the memory is full, and `status_code=422`
-        for empty or oversized content."""
+        when it already exists. For a person who cannot edit the agent, the note
+        is proposed instead (the same pending proposal on a retry). Raises
+        `MemoryPortError` with `status_code=409` and `code="memory_full"` when
+        the memory is full, `code="memory_proposals_full"` when too many
+        proposals wait, and `status_code=422` for empty or oversized content."""
 
     @abstractmethod
-    async def forget(self, note_id: str) -> None:
-        """Forget one note. Forgetting an already forgotten note succeeds;
-        an unknown id raises `MemoryPortError` with `status_code=404`."""
+    async def forget(self, note_id: str) -> MemoryProposal | None:
+        """Forget one note, or propose it (see `remember`). Forgetting an
+        already forgotten note succeeds; an unknown id raises `MemoryPortError`
+        with `status_code=404`."""
 
     @abstractmethod
-    async def edit(self, note_id: str, content: str) -> MemoryNote:
-        """Replace one note's content; the result is the note that takes its
-        place (a new id, the original's position). Unchanged content returns
-        the existing note. An unknown id raises `MemoryPortError` with
-        `status_code=404`; a note already forgotten or replaced raises
-        `status_code=409` and `code="memory_note_forgotten"`; empty or
-        oversized content raises `status_code=422`."""
+    async def edit(self, note_id: str, content: str) -> MemoryNote | MemoryProposal:
+        """Replace one note's content, or propose it (see `remember`); the
+        result is the note that takes its place (a new id, the original's
+        position). Unchanged content returns the existing note. An unknown id
+        raises `MemoryPortError` with `status_code=404`; a note already
+        forgotten or replaced raises `status_code=409` and
+        `code="memory_note_forgotten"`; empty or oversized content raises
+        `status_code=422`."""
 
 
 @dataclass(frozen=True, slots=True)

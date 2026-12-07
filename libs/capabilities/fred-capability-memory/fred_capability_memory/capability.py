@@ -65,6 +65,7 @@ from fred_sdk.contracts.runtime import (
     MEMORY_NOTE_MAX_CHARS,
     MemoryNote,
     MemoryPort,
+    MemoryProposal,
     unwrap_run_stop_error,
 )
 from langchain.agents.middleware.types import (
@@ -121,19 +122,23 @@ _EXTERNAL_CONTENT_FORGET_QUESTION = (
 
 
 class MemoryNotePart(BaseModel):
-    """The `memory_note` chat part: one note remembered, edited or forgotten
-    this turn.
+    """The `memory_note` chat part: one note remembered, edited, forgotten or
+    proposed this turn.
 
     The chat renders it as a small card; for a remembered or edited note the
-    card offers to undo it with the person's own credentials. An edited note
-    carries the text it replaced (`previous_content`) for that undo.
+    card offers to undo it with the person's own credentials, and for a
+    proposal to withdraw it. An edit carries the text it replaces
+    (`previous_content`). A proposal (the person cannot edit the agent) names
+    its kind and id; `note_id` is then the targeted note, absent for a new one.
     """
 
     type: Literal["memory_note"] = "memory_note"
-    note_id: str
+    note_id: str | None = None
     content: str
-    action: Literal["remembered", "edited", "forgotten"]
+    action: Literal["remembered", "edited", "forgotten", "proposed"]
     previous_content: str | None = None
+    proposal_id: str | None = None
+    proposal_kind: Literal["remember", "edit", "forget"] | None = None
 
 
 class MemoryConfig(BaseModel):
@@ -168,6 +173,30 @@ def _content_refusal(
             f"{MEMORY_NOTE_MAX_CHARS}. Shorten it and call again."
         )
     return None
+
+
+_PROPOSED_ADVICE = (
+    "The person you are talking with cannot edit you, so an editor of this "
+    "agent must approve this change in your settings; until then it is not "
+    "part of your memory. Tell the user in plain words that you passed it on "
+    "for approval; do not say you kept it."
+)
+
+
+def _proposed(
+    proposal: MemoryProposal, content: str, previous_content: str | None = None
+) -> tuple[str, ToolInvocationResult]:
+    return _result(
+        f"Proposed for approval. {_PROPOSED_ADVICE}",
+        MemoryNotePart(
+            note_id=proposal.note_id,
+            content=content,
+            action="proposed",
+            previous_content=previous_content,
+            proposal_id=proposal.proposal_id,
+            proposal_kind=proposal.kind,
+        ),
+    )
 
 
 def _refusal(
@@ -505,6 +534,8 @@ class MemoryCapability(AgentCapability[MemoryConfig, MemoryConfig, EmptyModel]):
                     exc=exc,
                     elapsed_s=time.monotonic() - started,
                 )
+            if isinstance(note, MemoryProposal):
+                return _proposed(note, content)
             if not note.created:
                 return _result("This is already in your memory; nothing changed.")
             return _result(
@@ -536,13 +567,15 @@ class MemoryCapability(AgentCapability[MemoryConfig, MemoryConfig, EmptyModel]):
                         "from the notes in your instructions.",
                         ToolFailureCode.resource_unavailable,
                     )
-                await port.forget(note.note_id)
+                proposal = await port.forget(note.note_id)
             except Exception as exc:
                 return _memory_tool_failure(
                     action="forget this note",
                     exc=exc,
                     elapsed_s=time.monotonic() - started,
                 )
+            if proposal is not None:
+                return _proposed(proposal, note.content)
             return _result(
                 "Forgotten. Tell the user in plain words.",
                 MemoryNotePart(
@@ -584,6 +617,8 @@ class MemoryCapability(AgentCapability[MemoryConfig, MemoryConfig, EmptyModel]):
                     exc=exc,
                     elapsed_s=time.monotonic() - started,
                 )
+            if isinstance(note, MemoryProposal):
+                return _proposed(note, content, previous.content)
             if note.note_id == previous.note_id:
                 return _result("The note already says that: nothing changed.")
             return _result(

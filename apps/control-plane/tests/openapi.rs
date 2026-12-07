@@ -347,6 +347,7 @@ fn all_registered_routes_have_a_unique_operation_and_auth_contract() {
         "post /spaces/{space_id}/agent-instances/{agent_instance_id}/memory",
         "patch /spaces/{space_id}/agent-instances/{agent_instance_id}/memory/{note_id}",
         "delete /spaces/{space_id}/agent-instances/{agent_instance_id}/memory/{note_id}",
+        "post /spaces/{space_id}/agent-instances/{agent_instance_id}/memory/proposals/{proposal_id}",
         "post /spaces/{space_id}/sessions",
         "get /spaces/{space_id}/sessions",
         "get /spaces/{space_id}/sessions/{session_id}",
@@ -643,6 +644,20 @@ fn upload_and_empty_responses_match_the_http_contract() {
                         assert_eq!(
                             response["content"]["application/json"]["schema"]["$ref"],
                             "#/components/schemas/KnowledgeBaseRun"
+                        );
+                    } else if status == "202"
+                        && matches!(
+                            operation["operationId"].as_str(),
+                            Some(
+                                "remember_agent_memory_note"
+                                    | "edit_agent_memory_note"
+                                    | "forget_agent_memory_note"
+                            )
+                        )
+                    {
+                        assert_eq!(
+                            response["content"]["application/json"]["schema"]["$ref"],
+                            "#/components/schemas/AgentMemoryProposal"
                         );
                     } else if status == "202"
                         && operation["operationId"] == "upload_knowledge_base_document"
