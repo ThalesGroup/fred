@@ -227,7 +227,7 @@ class GeoRenderPointsToolArgs(BaseModel):
     )
     connect_as_zone: bool = Field(
         default=False,
-        description="Set true only when the user asks to connect the supplied points into a closed zone. Provide at least three distinct coordinates in boundary order; the tool closes the zone automatically and keeps the point markers.",
+        description="Set true only when the user asks for a closed zone. Provide at least three distinct, non-collinear coordinates in any order. The tool computes the contour through every distinct coordinate.",
     )
     popup_property: str | None = Field(
         default="name",
@@ -351,7 +351,8 @@ _BUILTIN_TOOL_SPECS: dict[str, BuiltinToolSpec] = {
             "with points=[{latitude: number, longitude: number, name?: string, "
             "properties?: {description?: string, ...}}, ...] and an optional title. "
             "By default, display only point markers. Set connect_as_zone=true only if the user asks for a zone; "
-            "supply at least three distinct points in boundary order. The tool closes the polygon and keeps the markers. "
+            "supply at least three distinct, non-collinear points in any order. "
+            "The tool computes the contour through every distinct point and keeps the markers. "
             "When a document search tool is available, use it to find coordinates in Fred documents. Never guess coordinates. "
             "Names appear beside points where space permits; scalar properties have a short hover preview and full details on click. "
             "Use numeric coordinates in degrees and keep the "
