@@ -29,8 +29,12 @@ It adds nullable fork metadata and preparation scheduling fields to the
 session table. Existing conversations keep their current data.
 
 If testing an earlier build of this draft, stop its API fork pollers before
-starting the Temporal worker. Both versions use the same schema. The new
-worker can dispatch pending draft rows once the previous pollers have stopped.
+starting the Temporal worker. The new worker can dispatch pending draft rows
+once the previous pollers have stopped.
+
+For local testing after the rebase, use a fresh database or a snapshot taken
+before applying the draft fork migrations. A database stamped by an earlier
+draft can skip the upstream content policy and stream index migrations.
 
 ## Validation
 

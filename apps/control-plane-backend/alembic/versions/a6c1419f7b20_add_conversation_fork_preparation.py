@@ -1,7 +1,7 @@
 """Persist conversation fork provenance and preparation.
 
 Revision ID: a6c1419f7b20
-Revises: 82c4f6b197de
+Revises: a81d6c5072e4
 """
 
 import sqlalchemy as sa
@@ -9,7 +9,7 @@ from alembic import op
 from sqlalchemy.dialects.postgresql import JSONB
 
 revision = "a6c1419f7b20"  # pragma: allowlist secret
-down_revision = "82c4f6b197de"  # pragma: allowlist secret
+down_revision = "a81d6c5072e4"  # pragma: allowlist secret
 branch_labels = None
 depends_on = None
 
