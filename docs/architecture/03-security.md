@@ -175,5 +175,6 @@ The person confirms sharing it with their own token and an editor accepts it.
 An editor's confirmation publishes immediately; a member's confirmation awaits
 an editor. It may remember, edit or forget notes only in its own memory, bound to
 Bob's live conversation with it. By default, note changes after the turn read
-external content wait for Bob's approval. The
+external content wait for Bob's approval. If Bob is not an editor, a note
+change only becomes a proposal that an editor approves or rejects. The
 [technical annex](A6-security.md#delegated-writes) lists the checks.

@@ -503,7 +503,7 @@ attached files and the skills the user requested. Each model call
 then adds the filesystem state (ReAct), the current date and, when the turn
 has a signed-in person, their name and email from the verified token.
 With the Memory capability (ReAct only), each model call also appends the
-instance's memory rules and active notes, each with its author and date, to the
+instance's memory rules and active notes (never pending proposals), each with its author and date, to the
 system prompt, marked as context that never overrides the blocks. Notes are
 read once per turn and again after a memory tool call; a failed read is stated
 to the model instead of stopping the turn.

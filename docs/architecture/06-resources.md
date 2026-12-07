@@ -71,7 +71,8 @@ The distinction is what should be retained, for whom, and how it should be used.
 Agent memory is unrelated to the Wiki. Its notes, of at most 500 characters and
 20 per instance, are shared by everyone using that instance; another agent in
 the same space has its own memory. The assistant writes them itself, the person
-can undo each one, and editors manage them in the agent's settings.
+can undo each one, and editors manage them in the agent's settings. A change
+asked by a member without edit rights waits as a proposal for an editor.
 [Agent administration](02.3-agent-administration.md#6-let-an-assistant-remember)
 explains the journey; the [runtime reference](A1-manager-runtime.md#model-context-assembly)
 describes how notes reach the model.

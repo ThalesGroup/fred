@@ -348,14 +348,17 @@ The person submits with their own token; `Read` allows submission and `Write`
 allows publication. The admitted turn only reads the outcome.
 Agent memory is the one delegated mutation of instance state: the delegated
 agent must be the addressed instance, and every call names a live conversation
-of the asserted person, in that space, with that instance. The person's space
-rights were checked at admission and are not re-evaluated per call. Outside a
-turn, notes are read with `Read` and changed with `Write` on the space; a member
-may edit or forget a note they wrote. A person's own call ignores `session_id`.
+of the asserted person, in that space, with that instance. The person's `Read`
+was checked at admission; each call checks their `Write` only to decide whether
+a change applies or is proposed. Outside a
+turn, notes are read with `Read` on the space. In a turn or not, a change by a person
+with `Write` applies directly; anyone else's change becomes a pending proposal,
+which the agent never reads. Only the person's own call with `Write` approves or
+rejects it, and only the proposer withdraws it. A person's own call ignores `session_id`.
 
 | Boundary | Implementation reference |
 | --- | --- |
-| Memory instance and conversation binding | [`agent_instances/memory.rs`](../../apps/control-plane/src/agent_instances/memory.rs), `open`, `open_writer` |
+| Memory instance and conversation binding, proposals and decisions | [`agent_instances/memory.rs`](../../apps/control-plane/src/agent_instances/memory.rs), `open`, `propose`, `decide_agent_memory_proposal` |
 | Wiki delegated Write refusal and draft binding | [`wiki/access.rs`](../../apps/control-plane/src/wiki/access.rs), `open`, `own_session` |
 | Person-only submission and arbitration | [`wiki/http.rs`](../../apps/control-plane/src/wiki/http.rs), `person`, `submit_wiki_proposal`, `accept_wiki_proposal` |
 | Publication and proposal visibility | [`wiki/store.rs`](../../apps/control-plane/src/wiki/store.rs), `visible`, `settle`, `accept` |
