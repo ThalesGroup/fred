@@ -5321,6 +5321,8 @@ mod usage;
 #[path = "support/agent_instances.rs"]
 mod agent_instances;
 
+#[path = "support/user_context.rs"]
+mod user_context;
 #[path = "support/user_preferences.rs"]
 mod user_preferences;
 

@@ -206,7 +206,6 @@ from fred_sdk.contracts.skills import SkillInvocation
 from fred_sdk.contracts.ui_part_union import current_ui_part_union
 from fred_sdk.contracts.weaver import (
     ModelOfferKey,
-    SpaceContextSection,
     WeaverRuntimeBinding,
 )
 from fred_sdk.support.authored_toolsets import (
@@ -3010,24 +3009,25 @@ def _restore_prompt_context(
     authority: TurnAuthority, metadata: Mapping[str, Any]
 ) -> None:
     """Only called after the checkpoint's pending occurrence and owner are checked."""
-    text = metadata.get("platform_prompt")
-    if not isinstance(text, str):
+    if not isinstance(metadata.get("platform_prompt"), str):
         raise HTTPException(
             status_code=409,
             detail="The interrupted turn's common prompt is unavailable.",
         )
     try:
-        contexts = TypeAdapter(tuple[SpaceContextSection, ...]).validate_python(
-            metadata.get("space_contexts")
+        authority.binding = WeaverRuntimeBinding.model_validate(
+            {
+                **authority.binding.model_dump(),
+                "platform_prompt": metadata["platform_prompt"],
+                "space_contexts": metadata["space_contexts"],
+                "user_context": metadata["user_context"],
+            }
         )
-    except ValidationError:
+    except (KeyError, ValidationError):
         raise HTTPException(
             status_code=409,
-            detail="The interrupted turn's business context is unavailable.",
+            detail="The interrupted turn's prompt context is unavailable.",
         ) from None
-    authority.binding = authority.binding.model_copy(
-        update={"platform_prompt": text, "space_contexts": contexts}
-    )
 
 
 @dataclass

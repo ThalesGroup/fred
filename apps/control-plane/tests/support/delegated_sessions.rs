@@ -506,6 +506,8 @@ async fn a_project_agent_calls_its_team_agents_never_downward_or_sideways() {
         sqlx::query("insert into space_context(space_id,text,updated_by,updated_at) values($1,$2,'alice',now())")
             .bind(id).bind(text).execute(&f.pool).await.unwrap();
     }
+    sqlx::query("insert into user_context(user_id,text,updated_at) values('alice','Alice profile',now()),('bob','Bob private profile',now())")
+        .execute(&f.pool).await.unwrap();
     let (status, body) = f
         .get(
             &format!(
@@ -523,6 +525,7 @@ async fn a_project_agent_calls_its_team_agents_never_downward_or_sideways() {
         ),
         (json!(team), json!(project.id))
     );
+    assert_eq!(body["user_context"], "Alice profile");
     let contexts = body["space_contexts"].as_array().unwrap();
     assert_eq!(
         contexts

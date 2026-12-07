@@ -89,6 +89,7 @@ vi.mock("../../../../slices/controlPlane/controlPlaneApiEnhancements.ts", () => 
     refetch: state.spacesRefetch,
   }),
 }));
+vi.mock("./UserContextCard", () => ({ default: () => null }));
 vi.mock("@shared/molecules/Select/Select.tsx", () => ({
   default: ({
     options,

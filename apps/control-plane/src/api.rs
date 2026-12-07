@@ -1276,6 +1276,7 @@ fn registrations() -> OpenApiRouter<AppState> {
         .merge(crate::prompts::http::routes())
         .merge(crate::organization_prompt_settings::routes())
         .merge(crate::space_context::routes())
+        .merge(crate::user_context::routes())
         .merge(crate::skills::http::routes())
         .merge(crate::marketplaces::routes())
         .merge(crate::wiki::http::routes())

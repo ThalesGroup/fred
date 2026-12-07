@@ -7856,6 +7856,13 @@
       "title": "Business context",
       "intro": "Context for new turns. A paused turn keeps its original context.",
       "unavailable": "The business context could not be loaded."
+    },
+    "userContext": {
+      "title": "My context",
+      "label": "My context",
+      "placeholder": "Tell the agents about yourself: your role, your expertise, how you like answers…",
+      "visibility": "Private. Given to every agent you talk to.",
+      "unavailable": "Your context could not be loaded."
     }
   },
   "runtime": {

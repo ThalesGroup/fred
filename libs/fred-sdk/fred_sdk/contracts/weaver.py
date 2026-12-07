@@ -456,6 +456,8 @@ class WeaverRuntimeResolution(ResolverFact):
     platform_prompt: str | None
     # Business contexts of the conversation's space chain, fixed at admission.
     space_contexts: tuple[SpaceContextSection, ...] = ()
+    # What the acting person wrote about themselves, fixed at admission.
+    user_context: str | None = Field(default=None, min_length=1, max_length=1500)
     mcp_bindings: tuple[McpBinding, ...] = ()
     skills: SkillCatalog | None = None
     skill_files: dict[str, str] | None = None

@@ -534,11 +534,23 @@ contexts without requiring ancestor membership. Names are display labels, never
 lookup keys. The runtime binding reads that chain in its admission transaction,
 using the checked conversation association for delegated calls.
 
+[`user_context`](../../apps/control-plane/src/user_context.rs) owns one optional
+profile text per verified person subject (`user_id`), the same account key as
+`users_preferences`, not a display name, space UUID or agent identity. The
+self-only `GET`/`PUT /users/me/context` routes accept no alternate subject;
+workload identities are refused. Reads follow the preferences' pre-consent
+policy; writes require an admitted person. Blank input removes the row. The
+admission transaction reads the checked person's profile, including when a
+workload acts for that person in a delegated call. No profile-management route
+is exposed to agents. Future account erasure must delete this row with the
+person's preferences.
+
 [`compose_system_prompt`](../../libs/fred-runtime/fred_runtime/react/react_prompting.py)
 places the chain between tool instructions and agent instructions for ReAct,
-Deep and Graph model calls. The SQL checkpointer saves both the effective
-platform prompt and `space_contexts`; resume restores them from the checked
-checkpoint, and refuses a missing or malformed snapshot. The chat's separate
+Deep and Graph model calls. The SQL checkpointer saves the effective
+`platform_prompt`, `space_contexts` and nullable `user_context`; resume restores
+these texts from the checked checkpoint while retaining freshly checked
+admission authority, and refuses a missing or malformed snapshot. The chat's separate
 context-chain query reads current settings, not checkpoint history.
 
 Texts authored for `platform_prompt`, `business_context` and `agent_instructions` are refused at save
@@ -557,7 +569,9 @@ Capabilities add their instructions, per model call, as named fragments at the e
 | HTML artifact, PowerPoint template | Their instructions |
 | Word template | Its instructions, which also carry template and document data |
 
-After the five blocks come, per turn: the documents the user selected, the
+After the five blocks come, per turn: the person's own context (written in
+their profile, private, fixed at admission, ranking with their request), the
+documents the user selected, the
 attached files and the skills the user requested. Each model call
 then adds the filesystem state (ReAct), the current date and, when the turn
 has a signed-in person, their name and email from the verified token.

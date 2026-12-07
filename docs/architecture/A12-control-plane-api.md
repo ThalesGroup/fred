@@ -462,6 +462,8 @@ Operations: [`/admin`](#admin-routes) · [`/agents`](#agents-routes) · [`/analy
 | GET | `/users/me/avatar` | `get_my_avatar` | Required |
 | PUT | `/users/me/avatar` | `put_my_avatar` | Required |
 | DELETE | `/users/me/avatar` | `delete_my_avatar` | Required |
+| GET | `/users/me/context` | `get_my_context` | Required |
+| PUT | `/users/me/context` | `put_my_context` | Required |
 | POST | `/users/me/onboarding` | `begin_onboarding` | Required |
 | POST | `/users/me/onboarding/complete` | `complete_onboarding` | Required |
 | GET | `/users/me/preferences` | `get_my_preferences` | Required |
