@@ -766,6 +766,8 @@ async fn a_team_agent_opened_in_a_project_runs_in_the_project() {
             .unwrap()
             .contains(&json!(project.id))
     );
+    // The team agent's document selection leaves the project's corpus whole.
+    assert_eq!(body["local_space_ids"], json!([project.id]));
     // A project-only member reads no team agent: the team's Read check refuses it.
     sqlx::query("insert into space_role_grant(space_id,subject,role) values($1,'bob','member')")
         .bind(project.id)

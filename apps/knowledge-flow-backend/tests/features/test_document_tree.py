@@ -186,6 +186,10 @@ async def tree(corpus, scope=DocumentScope(), folder=None, limit=1000, spaces=(A
         (DocumentScope.from_ids([str(FOLDER)]).intersect(DocumentScope.from_ids([str(CHILD)])), set()),
         (DocumentScope.from_ids([str(OTHER)]), set()),
         (DocumentScope.from_ids(document_ids=[str(ATTACHED), str(HIDDEN)]), set()),
+        # An ancestor's agent: its selection narrows its own space, the running one stays whole.
+        (DocumentScope.from_ids(document_ids=[str(INHERITED)]).exempting([SPACE]), {DOC, NESTED, ROOT, INHERITED}),
+        (DocumentScope.from_ids([], []).exempting([SPACE]), {DOC, NESTED, ROOT}),
+        (DocumentScope.from_ids([], []).exempting([SPACE]).intersect(DocumentScope.from_ids(document_ids=[str(DOC)])), {DOC}),
     ],
 )
 async def test_scope_semantics_and_visibility(corpus, scope, expected):

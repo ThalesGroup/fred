@@ -466,11 +466,16 @@ class WeaverRuntimeResolution(ResolverFact):
     authorized_space_ids: tuple[UUID, ...]
     # Workspace draft right fixed by Control Plane at admission.
     can_update_workspace: bool = False
+    # Readable spaces below the agent's own space, down to `space`: the agent's
+    # document selection, made in its own space, leaves their corpus whole.
+    local_space_ids: tuple[UUID, ...] = ()
 
     @model_validator(mode="after")
     def owning_organization(self) -> Self:
         if len(set(self.authorized_space_ids)) != len(self.authorized_space_ids):
             raise ValueError("Duplicate authorized spaces")
+        if not set(self.local_space_ids) <= set(self.authorized_space_ids):
+            raise ValueError("Local spaces must be authorized spaces")
         if self.title and not self.conversation_id:
             raise ValueError("Title requires a conversation")
         if self.attachments and not self.conversation_id:

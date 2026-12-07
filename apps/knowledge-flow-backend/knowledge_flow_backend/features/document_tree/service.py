@@ -15,7 +15,7 @@ from knowledge_flow_backend.application_context import ApplicationContext
 from knowledge_flow_backend.features.document_tree.structures import DocumentTreeResponse
 
 # Relational form of DocumentScope.covers: AND between clauses, OR within each
-# clause, exact folder IDs (never descendants). resolve_scope remains the sole
+# clause, exact folder IDs (never descendants); a clause leaves its exempt spaces whole. resolve_scope remains the sole
 # resolver of authority and live folder selections. Filter BEFORE applying limit.
 _CORPUS = """
 WITH selected_documents AS (
@@ -28,13 +28,15 @@ WITH selected_documents AS (
       AND NOT EXISTS (
           SELECT 1 FROM jsonb_array_elements(:selections) clause
           WHERE NOT (clause->'document_ids' ? d.document_id::text
-                     OR COALESCE(clause->'folder_ids' ? d.folder_id::text, false))
+                     OR COALESCE(clause->'folder_ids' ? d.folder_id::text, false)
+                     OR clause->'exempt_space_ids' ? d.space_id::text)
       )
 ), selected_folders AS (
     SELECT f.* FROM cp_read.folder_path f
     WHERE f.space_id = ANY(:space_ids) AND NOT EXISTS (
         SELECT 1 FROM jsonb_array_elements(:selections) clause
-        WHERE NOT (clause->'folder_ids' ? f.id::text)
+        WHERE NOT (clause->'folder_ids' ? f.id::text
+                   OR clause->'exempt_space_ids' ? f.space_id::text)
     )
 ), scoped_folders AS (
     SELECT f.* FROM cp_read.folder_path f

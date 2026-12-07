@@ -1386,9 +1386,12 @@ def _ensure_uid_in_turn_scope(
             "Attachment access is disabled for this turn", requested_uids=[document_uid]
         )
     for selection in context.document_scope.selections:
-        if not selection.folder_ids and document_uid not in {
-            str(id) for id in selection.document_ids
-        }:
+        # A selection with folders or exempt spaces needs placement: KF decides.
+        if (
+            not selection.folder_ids
+            and not selection.exempt_space_ids
+            and document_uid not in {str(id) for id in selection.document_ids}
+        ):
             raise DocumentScopeRefusedError(
                 "the requested document is outside the document selection",
                 requested_uids=[document_uid],

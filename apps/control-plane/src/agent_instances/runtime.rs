@@ -137,6 +137,11 @@ pub struct RuntimeBinding {
     pub authorized_space_ids: Vec<Uuid>,
     /// Workspace draft contribution right fixed at turn admission.
     pub can_update_workspace: bool,
+    /// Readable spaces below the agent's own space, down to `space`: the agent's
+    /// document selection, made in its own space, leaves their corpus whole. Empty
+    /// when the agent belongs to `space`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub local_space_ids: Vec<Uuid>,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -542,6 +547,12 @@ async fn resolve_runtime_binding(
         authorization::readable_path(&mut *tx, subject, &space.path, None).await?;
     let (agent_space, mut record) =
         super::usable_instance(&mut tx, subject, &space, instance_id).await?;
+    let depth = |id: &Uuid| space.path.iter().position(|level| level == id);
+    let local_space_ids: Vec<Uuid> = authorized_space_ids
+        .iter()
+        .filter(|id| depth(id) > depth(&agent_space.id))
+        .copied()
+        .collect();
     let attachments = if let Some(conversation) = &query.conversation {
         crate::sessions::require_association(&mut tx, subject, conversation, space_id, &record)
             .await?;
@@ -735,6 +746,7 @@ async fn resolve_runtime_binding(
         attachments,
         authorized_space_ids,
         can_update_workspace,
+        local_space_ids,
         subject_id: subject.to_owned(),
         run_id: query.run.clone(),
         conversation_id: query.conversation.clone(),

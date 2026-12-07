@@ -114,6 +114,12 @@ class SearchScope:
                     if id in self.folder_paths
                 ],
                 "document_uid": [str(id) for id in selection.document_ids],
+                # Exempt spaces stay whole: any of their documents matches.
+                **(
+                    {"space_id": [str(id) for id in selection.exempt_space_ids]}
+                    if selection.exempt_space_ids
+                    else {}
+                ),
             }
             for selection in self.document_scope.selections
         )
@@ -156,7 +162,7 @@ def is_visible_document(scope: SearchScope, row: Mapping[Any, Any]) -> bool:
     if row["session_id"] is None:
         return is_live_document(row, scope.space_ids) and (
             not scope.document_scope.selections
-            or scope.document_scope.covers(row["id"], row["folder_id"])
+            or scope.document_scope.covers(row["id"], row["folder_id"], row["space_id"])
         )
     return (
         scope.conversation_id is not None
