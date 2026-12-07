@@ -159,6 +159,7 @@ let skillCatalog:
       }[];
     }
   | undefined;
+const getMentions = vi.fn();
 const onRunSkill = vi.fn();
 const onSkillError = vi.fn();
 const onRunCommand = vi.fn();
@@ -195,6 +196,7 @@ function Host({
     sessionId,
     agentInstanceId,
     personalTeamId,
+    getMentions,
     onRunSkill,
     onSkillError,
     input,
@@ -242,6 +244,7 @@ beforeEach(() => {
   skillCatalog = undefined;
   listResult = { data: PROMPTS };
   personalResult = { data: [] };
+  getMentions.mockReturnValue(undefined);
   commandsFetching = false;
   commandsFailed = false;
   personalFetching = false;
@@ -3134,3 +3137,23 @@ describe("skills with the same name in directly readable spaces", () => {
     expect(onRunSkill).toHaveBeenLastCalledWith({ text: line, skills: references });
   });
 });
+
+it.each([false, true])(
+  "keeps mention snapshots on the normalized legacy skill draft, with prompt=%s",
+  async (withPrompt) => {
+    skillCatalog = { supported: true, skills: [{ name: "review", description: "Review" }] };
+    act(() => root.render(<Host skillsEnabled />));
+    const draft = `  /skill review   😀 @Legal${withPrompt ? " /summary" : ""} `;
+    getMentions.mockReturnValue([
+      { kind: "agent", id: "legal-team", occurrences: [{ name: "Legal", draft_offset: draft.indexOf("@") }] },
+    ]);
+    type(draft);
+    await act(async () => renders[renders.length - 1].submit());
+    const run = (withPrompt ? onRunCommand : onRunSkill).mock.calls[0][0];
+    const normalized = withPrompt ? run.command.draft_text : run.text;
+    expect(normalized).toBe(`/review 😀 @Legal${withPrompt ? " /summary" : ""}`);
+    expect(run.mentions).toEqual([
+      { kind: "agent", id: "legal-team", occurrences: [{ name: "Legal", draft_offset: normalized.indexOf("@") }] },
+    ]);
+  },
+);

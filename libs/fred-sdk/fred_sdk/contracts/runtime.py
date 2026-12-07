@@ -63,6 +63,7 @@ from fred_core.portable import MetricsProvider, Span, Tracer
 from fred_core.store import VectorSearchHit
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from .agent_delegation import AgentDelegationPort
 from .context import (
     AgentInvocationRequest,
     AgentInvocationResult,
@@ -1953,6 +1954,10 @@ class RuntimeServices:
     # Turn-free model access for save-time and background capability work.
     # Appended last to preserve positional compatibility.
     capability_model: CapabilityModelPort | None = None
+    # Another agent of its space or an ancestor space (a project's team), for
+    # the agent_delegation capability (#3799).
+    # Absent in a delegated run: a callee cannot delegate again.
+    agent_delegation: AgentDelegationPort | None = None
     # The serving agent instance's memory (#3698): powers the `memory`
     # capability. Appended last to preserve positional compatibility.
     memory: MemoryPort | None = None

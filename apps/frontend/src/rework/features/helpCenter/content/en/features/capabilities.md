@@ -320,6 +320,30 @@ lookup, more to a multi-step analysis.
 **An example** — comparing two offers across a dozen criteria and justifying a
 ranking.
 
+### Asking other agents
+
+**What it does** — the agent can hand a task to other agents of the space,
+which answer with their own instructions, documents and connectors. A project
+agent can also ask the agents of its team; a team agent never asks a project's
+agents. In the agent's form, open the list of agents it can ask, pick them and,
+for each one, choose how:
+**Autonomous** (the agent decides when to ask it) or **On request** (the agent
+can only ask it when the user mentions it with `@` in a message, see
+[Conversations](/help/en/features/chat#mentioning-an-agent)).
+
+A chosen agent that is no longer available (disabled, deleted or no longer
+reachable) is no longer asked: the list shows it as no longer available,
+uncheck it to remove it. What the other agent consumes is counted on the
+conversation's space: a project that asks an agent of its team pays for that
+consumption.
+
+**Its limits** — the other agent only receives the request the agent writes
+for it, never the conversation. It cannot ask you questions or run actions that
+need your approval.
+
+**An example** — a sales assistant that asks the legal agent to check a clause
+before drafting its answer.
+
 ## Outside the packs
 
 The **Simple** view presents packs: coherent sets, enabled with one

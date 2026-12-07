@@ -31,6 +31,7 @@ import SkillDetailPanel from "@shared/molecules/SkillDetailPanel/SkillDetailPane
 import CommandPromptPanel from "@shared/molecules/CommandPromptPanel/CommandPromptPanel";
 import { CommandMenu } from "@shared/molecules/CommandMenu/CommandMenu";
 import { FullReasoningPanel } from "@shared/molecules/FullReasoningPanel/FullReasoningPanel";
+import { DelegatedConversationPanel } from "./DelegatedConversationPanel/DelegatedConversationPanel";
 import { DebugRawDrawer } from "@shared/molecules/DebugRawDrawer/DebugRawDrawer";
 import { AttachmentChips } from "@shared/molecules/AttachmentChips/AttachmentChips";
 import { useConversationFiles } from "../../../features/conversationFiles";
@@ -38,7 +39,7 @@ import { SessionAttachmentsDrawer } from "@shared/molecules/SessionAttachmentsDr
 import { DocumentScopePanel } from "@shared/molecules/DocumentScopePanel/DocumentScopePanel";
 import { AgentTodoPanel } from "@shared/molecules/AgentTodoPanel/AgentTodoPanel";
 import { TraceDetailDrawer } from "@shared/molecules/ThoughtTrace/TraceDetailDrawer/TraceDetailDrawer";
-import { TraceDrawerProvider } from "@shared/molecules/ThoughtTrace/traceDrawerContext";
+import { TraceDrawerProvider, type OpenedDelegation } from "@shared/molecules/ThoughtTrace/traceDrawerContext";
 import {
   findTraceEntry,
   groupTraceEntries,
@@ -60,7 +61,7 @@ import { COMPOSER_CHIP_WIDGETS, ReasoningChip } from "../../../features/capabili
 import { ChatLauncherRail } from "../../../features/capabilities/ChatLauncherRail";
 import { selectSidePanelOpenRequest } from "../../../features/capabilities/sidePanelOpenRequestSlice";
 import PromptSelectionChatPanel from "@shared/molecules/PromptSelectionChatPanel/PromptSelectionChatPanel.tsx";
-import type { CommandDescriptor } from "../../../../slices/runtime/runtimeOpenApi";
+import type { CommandDescriptor, Mention } from "../../../../slices/runtime/runtimeOpenApi";
 import { conversationTokenTotals } from "./toThreadMessages";
 import { isAccessRefusal } from "./useConversationAvailability";
 import { useChatAutoScroll } from "../../../core/hooks/useChatAutoScroll";
@@ -70,6 +71,8 @@ import { ChatNavPanelToggle } from "./ChatNavPanelToggle";
 import { hitlHoldsComposer } from "./hitlHoldsComposer";
 import { useManagedChat } from "./useManagedChat";
 import { useComposerCommands } from "./useComposerCommands";
+import { useComposerMentions } from "./useComposerMentions";
+import { placeMentions } from "@rework/utils/agentMentions";
 import type { ThreadMessage } from "@rework/types/thread";
 import { useComposerRecall } from "./useComposerRecall";
 import { useInitialPrompt } from "./useInitialPrompt";
@@ -170,6 +173,8 @@ type ActivePushDrawer =
   | { kind: "debug" }
   | { kind: "full-reasoning" }
   | { kind: "memory" }
+  // The conversation another agent held for a `delegate` call (#3799).
+  | ({ kind: "delegation" } & OpenedDelegation)
   // Carries the turn's own stored text: the prompt is overwritten on edit
   // and gone once deleted, so it cannot be re-fetched by id.
   | { kind: "command-prompt"; text: string; command: string | null; promptName: string | null }
@@ -275,9 +280,20 @@ function ManagedChatContent({
           setSelectedTraceKey(traceEntryKey(entry));
         }
       },
+      openDelegation: (delegation: OpenedDelegation) => {
+        setSelectedTraceKey(null);
+        setActivePushDrawer((drawer) =>
+          drawer?.kind === "delegation" && drawer.childSessionId === delegation.childSessionId
+            ? null
+            : { kind: "delegation", ...delegation },
+        );
+      },
     }),
     [openSkill, traceEntries],
   );
+  // Kept after close, so the panel still shows its conversation while it slides out.
+  const lastDelegation = useRef<OpenedDelegation | null>(null);
+  if (activePushDrawer?.kind === "delegation") lastDelegation.current = activePushDrawer;
   const [transcribeAudio] = useTranscribeAgentAudioMutation();
   const dictationSession = useRef(chat.sessionId);
   dictationSession.current = chat.sessionId;
@@ -759,6 +775,8 @@ function ManagedChatContent({
     ready:
       !composerInputDisabled && !chat.waitResponse && !chat.attachmentsUploading && chat.agentInstance !== undefined,
   });
+  // The agents the line mentions, read when the message goes out.
+  const pickedMentionsRef = useRef<Mention[]>([]);
   // Slash commands and inline skills. Owns the menu and resolves the
   // first token on submit, so `Tab` then `Enter` and `Enter` from the open
   // menu reach the same send.
@@ -773,6 +791,7 @@ function ManagedChatContent({
     teamId,
     agentInstanceId,
     personalTeamId: personalSpaceId,
+    getMentions: () => pickedMentionsRef.current,
     onRunSkill: (run) => void chat.runSkill(run),
     onSkillError: (reason) =>
       showError({
@@ -782,7 +801,7 @@ function ManagedChatContent({
     input: chat.input,
     setInput: chat.setInput,
     onRunCommand: (run) => void chat.runCommand(run),
-    onSend: () => void chat.handleSend(),
+    onSend: () => void chat.handleSend(pickedMentionsRef.current),
     onResolveError: (reason, command) =>
       showError({
         summary: t("chatbot.commandMenu.runErrorSummary"),
@@ -794,6 +813,16 @@ function ManagedChatContent({
               }),
       }),
   });
+
+  // `@` mentions of the agents this one may ask, over the same field and menu.
+  const mentions = useComposerMentions({
+    agents: chat.callableAgents,
+    enabled: !chat.executionDisabled,
+    value: commands.composerValue,
+    onPick: commands.pickMention,
+    trigger: commands.trigger,
+  });
+  pickedMentionsRef.current = mentions.mentions;
 
   // A composer prompt token opens its own prompt; a second click closes it.
   const [fetchPromptPreview, promptPreview] = useLazyGetPromptQuery();
@@ -825,18 +854,26 @@ function ManagedChatContent({
   // line keeps the command menu shut until the person edits it.
   const { setInput: setChatInput } = chat;
   const { dismiss: dismissCommandQuery } = commands;
+  const { callableAgents } = chat;
   const recallLine = useCallback(
     (line: string, message?: ThreadMessage) => {
-      dismissCommandQuery(line, message);
+      // A recalled line mentions the agents its message mentioned.
+      const mentioned = placeMentions(line, message?.mentions, callableAgents).map(({ from, to, agent }) => ({
+        from,
+        to,
+        name: agent.name,
+        agentId: agent.id,
+      }));
+      dismissCommandQuery(line, message, mentioned);
       setChatInput(line);
       setFocusEndRequestId((n) => n + 1);
     },
-    [dismissCommandQuery, setChatInput],
+    [dismissCommandQuery, setChatInput, callableAgents],
   );
   const recallKeyDown = useComposerRecall({
     messages: chat.threadMessages,
     input: chat.input,
-    menuOpen: commands.trigger.open,
+    menuOpen: mentions.trigger.open,
     disabled: composerControlsDisabled,
     onRecall: recallLine,
   });
@@ -888,10 +925,12 @@ function ManagedChatContent({
         accessibleDescription={t(chat.isReadOnly ? "chatbot.deletedAgentTooltip" : "chatbot.composerPlaceholder", {
           agentsNicknameSingular,
         })}
-        commandTrigger={commands.trigger}
+        commandTrigger={mentions.trigger}
         onRecallKeyDown={recallKeyDown}
         aboveFieldSlot={
-          !chat.executionDisabled && commands.menu ? (
+          chat.executionDisabled ? undefined : mentions.menu ? (
+            <CommandMenu {...mentions.menu} ariaLabel={t("chatbot.mentions.ariaLabel")} />
+          ) : commands.menu ? (
             <CommandMenu {...commands.menu} teamName={team?.name} />
           ) : undefined
         }
@@ -915,6 +954,7 @@ function ManagedChatContent({
         inlineSkills={{
           promptTokens: commands.selectedPrompts.map((prompt) => ({ ...prompt, teamName: team?.name })),
           onOpenPrompt: openPromptPreview,
+          mentionTokens: mentions.tokens,
           tokens: commands.selectedSkills.map((token) => ({
             ...token,
             description: commands.skillSummaries.get(token.skillId)?.description,
@@ -1215,6 +1255,7 @@ function ManagedChatContent({
                         onOpenCommandPrompt={openCommandPrompt}
                         onOpenSkill={openSkill}
                         skillSummaries={commands.skillSummaries}
+                        mentionableAgents={chat.callableAgents}
                       />
                     )}
                   </div>
@@ -1310,6 +1351,18 @@ function ManagedChatContent({
             onClose={() => setActivePushDrawer((v) => (v?.kind === "full-reasoning" ? null : v))}
             messages={chat.messages}
           />
+
+          {/* Mounted from the first delegated conversation opened in this chat. */}
+          {lastDelegation.current && (
+            <DelegatedConversationPanel
+              open={activePushDrawer?.kind === "delegation"}
+              onClose={() => setActivePushDrawer((v) => (v?.kind === "delegation" ? null : v))}
+              spaceId={space.id}
+              childSessionId={lastDelegation.current.childSessionId}
+              agentName={lastDelegation.current.agentName}
+              callerName={chat.agentDisplayName}
+            />
+          )}
 
           {isAdmin && (
             <DebugRawDrawer

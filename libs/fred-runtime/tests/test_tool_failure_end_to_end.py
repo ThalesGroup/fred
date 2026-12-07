@@ -284,7 +284,7 @@ def test_a_reason_makes_the_refusal_precise_and_replaces_a_tool_message(
 
 
 def test_a_reason_refines_only_a_refused_call() -> None:
-    with pytest.raises(ValueError, match="refines a refused call"):
+    with pytest.raises(ValueError, match="refines the one code it belongs to"):
         ToolFailure(
             code=ToolFailureCode.resource_unavailable,
             reason=FailureReason.not_a_document_uid,

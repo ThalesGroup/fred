@@ -1306,6 +1306,21 @@ const injectedRtkApi = api.injectEndpoints({
         body: queryArg.createAgentInstanceRequest,
       }),
     }),
+    listCallableAgents: build.query<ListCallableAgentsApiResponse, ListCallableAgentsApiArg>({
+      query: (queryArg) => ({ url: `/control-plane/v1/spaces/${queryArg.spaceId}/agent-instances/callable` }),
+    }),
+    agentProfiles: build.mutation<AgentProfilesApiResponse, AgentProfilesApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/spaces/${queryArg.spaceId}/agent-instances/profiles`,
+        method: "POST",
+        body: queryArg.agentProfilesRequest,
+        params: {
+          person: queryArg.person,
+          run: queryArg.run,
+          agent: queryArg.agent,
+        },
+      }),
+    }),
     getAgentInstance: build.query<GetAgentInstanceApiResponse, GetAgentInstanceApiArg>({
       query: (queryArg) => ({
         url: `/control-plane/v1/spaces/${queryArg.spaceId}/agent-instances/${queryArg.agentInstanceId}`,
@@ -1741,6 +1756,18 @@ const injectedRtkApi = api.injectEndpoints({
     downloadAttachment: build.query<DownloadAttachmentApiResponse, DownloadAttachmentApiArg>({
       query: (queryArg) => ({
         url: `/control-plane/v1/spaces/${queryArg.spaceId}/sessions/${queryArg.sessionId}/attachments/${queryArg.documentId}/content`,
+      }),
+    }),
+    createChildSession: build.mutation<CreateChildSessionApiResponse, CreateChildSessionApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/spaces/${queryArg.spaceId}/sessions/${queryArg.sessionId}/children`,
+        method: "POST",
+        body: queryArg.createChildSessionRequest,
+        params: {
+          person: queryArg.person,
+          run: queryArg.run,
+          agent: queryArg.agent,
+        },
       }),
     }),
     recordUsage: build.mutation<RecordUsageApiResponse, RecordUsageApiArg>({
@@ -3174,6 +3201,18 @@ export type CreateAgentInstanceApiArg = {
   spaceId: string;
   createAgentInstanceRequest: CreateAgentInstanceRequest;
 };
+export type ListCallableAgentsApiResponse = /** status 200 undefined */ AgentProfile[];
+export type ListCallableAgentsApiArg = {
+  spaceId: string;
+};
+export type AgentProfilesApiResponse = /** status 200 undefined */ AgentProfile[];
+export type AgentProfilesApiArg = {
+  spaceId: string;
+  person: string;
+  run: string;
+  agent: string;
+  agentProfilesRequest: AgentProfilesRequest;
+};
 export type GetAgentInstanceApiResponse = /** status 200 undefined */ ManagedAgentInstanceSummary;
 export type GetAgentInstanceApiArg = {
   spaceId: string;
@@ -3565,10 +3604,24 @@ export type DownloadAttachmentApiArg = {
   sessionId: string;
   documentId: string;
 };
+export type CreateChildSessionApiResponse = /** status 200 undefined */
+  | SessionDetails
+  | /** status 201 undefined */ SessionDetails;
+export type CreateChildSessionApiArg = {
+  spaceId: string;
+  /** Caller conversation */
+  sessionId: string;
+  person: string;
+  run: string;
+  /** Caller agent instance UUID */
+  agent: string;
+  createChildSessionRequest: CreateChildSessionRequest;
+};
 export type RecordUsageApiResponse = unknown;
 export type RecordUsageApiArg = {
   /** Caller-chosen consumption report UUID; required and unique per run */
   "Idempotency-Key": string;
+  /** Space of the conversation, which pays for every turn in it, a delegated agent's included (#3799) */
   spaceId: string;
   sessionId: string;
   /** Turn identifier, without surrounding whitespace or control characters */
@@ -6486,6 +6539,25 @@ export type CreateAgentInstanceRequest = {
   usage_statement: string;
   word_template?: LibraryChange | null;
 };
+export type AgentProfile = {
+  agent_instance_id: string;
+  /** Catalog names of the connectors the agent reaches: asking it gives indirect use of them.
+    Always empty on the runtime profiles route, which only describes agents to a model. */
+  connector_names: string[];
+  description: string | null;
+  display_name: string;
+  /** What the agent does, set by its editor; the display name when unset. */
+  role: string;
+  runtime_id: string;
+  /** The agent's own space: the calling space or one of its ancestors. */
+  space_id: string;
+  space_kind: SpaceKind;
+  space_name: string;
+};
+export type AgentProfilesRequest = {
+  /** A configuration's callable agents (at most 20) and the calling agent itself. */
+  agent_instance_ids: string[];
+};
 export type UpdateAgentInstanceRequest = {
   /** Omitted keeps config for an unchanged selection; null resets selected config. */
   capability_config_values?:
@@ -6750,6 +6822,10 @@ export type RuntimeBinding = {
   /** Readable corpus fixed at admission; document publication/lifecycle stays live. */
   authorized_space_ids: string[];
   conversation_id: string | null;
+  /** Present only when the conversation lives in another space than `space`: a
+    delegated call to an agent of an ancestor space (#3799) keeps its conversation,
+    files and history in the caller's space while the agent works in `space`. */
+  conversation_space_id?: string | null;
   inference?: InferenceAdmission | null;
   mcp_bindings: McpBinding[];
   models: RuntimeModels;
@@ -7086,10 +7162,15 @@ export type SessionDetails = {
   /** Current name, or the registration snapshot after instance removal. */
   agent_display_name: string;
   agent_instance_id: string;
+  /** Space of the agent: this conversation's space, or an ancestor's for a delegated
+    call to an agent of the parent team (#3799). */
+  agent_space_id: string;
   created_at: string;
   /** Public history destination, independent of instance/template execution state.
     Null if this runtime has no enabled, platform-approved public route. */
   messages_url: string | null;
+  /** Caller conversation of a delegated call; null for a conversation the person started. */
+  parent_session_id: string | null;
   runtime_id: string;
   session_id: string;
   space_id: string;
@@ -7121,6 +7202,18 @@ export type Attachment = {
   /** Documentary eligibility at read time, independent of capability enablement or a running turn. */
   ready: boolean;
   size: number;
+};
+export type CreateChildSessionRequest = {
+  /** Callee agent instance of this space or of one of its ancestors (a project's
+    team); the child conversation stays in this space and records the callee's. */
+  agent_instance_id: string;
+  /** Caller exchange that made the call. */
+  parent_exchange_id: string;
+  /** Runtime-chosen identifier, derived from the parent exchange and tool call so a
+    retried call returns the same conversation. */
+  session_id: string;
+  /** Set at creation: a child conversation never claims a generated title. */
+  title: string;
 };
 export type ModelUsage = {
   cache_creation_tokens: number;
@@ -7763,6 +7856,9 @@ export const {
   useListAgentInstancesQuery,
   useLazyListAgentInstancesQuery,
   useCreateAgentInstanceMutation,
+  useListCallableAgentsQuery,
+  useLazyListCallableAgentsQuery,
+  useAgentProfilesMutation,
   useGetAgentInstanceQuery,
   useLazyGetAgentInstanceQuery,
   useDeleteAgentInstanceMutation,
@@ -7843,6 +7939,7 @@ export const {
   useDeleteAttachmentMutation,
   useDownloadAttachmentQuery,
   useLazyDownloadAttachmentQuery,
+  useCreateChildSessionMutation,
   useRecordUsageMutation,
   useListConversationFilesQuery,
   useLazyListConversationFilesQuery,

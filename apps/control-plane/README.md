@@ -2238,6 +2238,8 @@ identities are exact over the bounded aggregation, not approximate cardinalities
 Missing/erased attribution omits affected values; missing outcome omits failed turns.
 Empty valid history returns zero. Turns remain completion events, not unique messages;
 conversation counts here mean observed conversations, not SQL creation counts.
+A turn one agent asked of another (`dims.delegated="true"`) stays in completed turns,
+failures, users and agent rankings, but never forms or lengthens a conversation.
 `activity.retained_conversations` also supports collective scope, with the same
 retained-catalogue definition as below. None of these counts grants content access.
 
@@ -2302,7 +2304,7 @@ complete collection; `collection_completeness` remains unknown.
 | `activity.median_usage_days` | Observed `agent.turn_completed`, distinct `(user_id, UTC date)` in filtered period | Median active dates among users with at least one observed completion. Missing user attribution or empty population: absent. | History retention/erasure applies, independently of current membership or session deletion. |
 | `activity.median_days_per_week` | Same users and dates; `D` = retained UTC dates touched by window | Median days / `max(1,D/5)` when weekends excluded, otherwise / `max(1,D/7)`. Holiday-only filtering still uses seven-day weeks. | Same history rule. |
 | `activity.mean_daily_active`, `activity.daily_usage_share` | Same users/dates; `P` = distinct user/date pairs; `U` = observed users | `P/D` and `P/(D*U)` respectively. Zero users permits mean 0 if D>0; any zero denominator is absent. Missing user attribution: absent. | Same history rule. |
-| `activity.median_turns_per_conversation`, `activity.single_turn_rate` | Observed completions grouped by conversation within the filtered window | Median completions; conversations with exactly one completion / observed conversations. Missing conversation attribution or empty population: absent. Not lifetime length. | Same history rule. |
+| `activity.median_turns_per_conversation`, `activity.single_turn_rate` | Observed completions grouped by conversation within the filtered window, delegated callee turns excluded | Median completions; conversations with exactly one completion / observed conversations. Missing conversation attribution or empty population: absent. Not lifetime length. | Same history rule. |
 | `activity.failure_rate` | All observed completions; `finish_reason=error` | Error completions / all completions, including paused/resumed executions. Any missing outcome or empty denominator: absent. | Same history rule. |
 | `tools.attempts`, `.successes`, `.failures`, `.cancelled`, `.awaiting_human`, `.failure_rate` | One `agent.tool_latency_ms` observation per shared `ToolExecution` boundary, attributed from the admitted binding's space and instance | Attempts include local authorization failure; outcomes are `ok/error/cancelled/awaiting_human`. Failure rate = error/(ok+error). A pause and resume are two attempts; provider-internal retries are not separately observed. | History retention applies. Missing tool/agent attribution rejects the read; missing/unknown outcome preserves attempts but omits all outcome counters/rate for that group. |
 

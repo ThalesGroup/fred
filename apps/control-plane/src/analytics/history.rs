@@ -38,6 +38,9 @@ pub struct TurnCount {
     pub user_id: Option<String>,
     pub session_id: Option<String>,
     pub failed: Option<u64>,
+    /// Turns another agent asked of this one (#3799), always 0 without attribution.
+    /// They stay agent activity but never form or lengthen a conversation.
+    pub delegated: u64,
     pub space_id: uuid::Uuid,
     pub agent_instance_id: uuid::Uuid,
     pub display_name: Option<String>,
@@ -340,10 +343,13 @@ fn turn_result(
         } else {
             users_complete = false;
         }
-        if let Some(session) = &row.session_id {
-            *conversations.entry(session).or_default() += u128::from(row.count);
-        } else {
-            conversations_complete = false;
+        let conversation_turns = row.count.saturating_sub(row.delegated);
+        if conversation_turns > 0 {
+            if let Some(session) = &row.session_id {
+                *conversations.entry(session).or_default() += u128::from(conversation_turns);
+            } else {
+                conversations_complete = false;
+            }
         }
         failures = failures
             .zip(row.failed)
@@ -602,6 +608,7 @@ mod tests {
             user_id: Some(user.into()),
             session_id: Some(session.into()),
             failed: Some(failed),
+            delegated: 0,
             space_id: Uuid::from_u128(1),
             agent_instance_id: Uuid::from_u128(2),
             display_name: None,
@@ -688,6 +695,7 @@ mod tests {
                 user_id: None,
                 session_id: None,
                 failed: None,
+                delegated: 0,
                 space_id: left,
                 agent_instance_id: a,
                 display_name: Some("Same name".into()),
@@ -699,6 +707,7 @@ mod tests {
                 user_id: None,
                 session_id: None,
                 failed: None,
+                delegated: 0,
                 space_id: right,
                 agent_instance_id: a,
                 display_name: Some("Same name".into()),
@@ -710,6 +719,7 @@ mod tests {
                 user_id: None,
                 session_id: None,
                 failed: None,
+                delegated: 0,
                 space_id: right,
                 agent_instance_id: b,
                 display_name: Some("Same name".into()),
@@ -761,6 +771,57 @@ mod tests {
         assert!(turn_result(&q, &rows, &[]).unwrap().rows.is_empty());
     }
     #[test]
+    fn delegated_turns_stay_agent_activity_but_form_no_conversation() {
+        let caller = Uuid::from_u128(2);
+        let callee = Uuid::from_u128(3);
+        let mut q: AnalyticsQuery = serde_json::from_value(json!({
+            "name":"total", "scope":{"kind":"space","id":Uuid::from_u128(1)},
+            "time":{"since":"2026-01-01T00:00:00Z","until":"2026-01-02T00:00:00Z","timezone":"UTC"},
+            "measures":["activity.completed_turns","activity.agents_used","activity.observed_conversations",
+                "activity.single_turn_conversations","activity.median_turns_per_conversation","activity.single_turn_rate"]
+        })).unwrap();
+        // One parent conversation of two turns; its callee answered once in a child conversation.
+        let rows: Vec<_> = [
+            (caller, Some("parent"), 2, 0),
+            (callee, Some("child"), 1, 1),
+            (callee, None, 1, 1),
+        ]
+        .into_iter()
+        .map(|(agent, session, count, delegated)| TurnCount {
+            start: Some(q.time.since),
+            user_id: Some("alice".into()),
+            session_id: session.map(Into::into),
+            failed: Some(0),
+            delegated,
+            space_id: Uuid::from_u128(1),
+            agent_instance_id: agent,
+            display_name: None,
+            latest: q.time.since,
+            count,
+        })
+        .collect();
+        use ConsumptionMeasure::*;
+        let v = turn_result(&q, &rows, &[]).unwrap().rows[0].values.clone();
+        assert_eq!(v[&CompletedTurns], "4");
+        assert_eq!(v[&AgentsUsed], "2");
+        // A delegated row without a session leaves conversations complete.
+        assert_eq!(v[&ObservedConversations], "1");
+        assert_eq!(v[&SingleTurnConversations], "0");
+        assert_eq!(v[&MedianTurns], "2");
+        assert_eq!(v[&SingleTurnRate], "0");
+        q.measures = vec![CompletedTurns];
+        q.group_by = vec![AnalyticsGrouping::Agent];
+        let ranked = turn_result(&q, &rows, &[]).unwrap();
+        let callee_turns = ranked.rows.iter().find_map(|r| match r.dimensions {
+            AnalyticsDimensions::Agent {
+                agent_instance_id, ..
+            } if agent_instance_id == callee => Some(r.values[&CompletedTurns].clone()),
+            _ => None,
+        });
+        assert_eq!(callee_turns.as_deref(), Some("2"));
+    }
+
+    #[test]
     fn team_counts_preserve_population_zero_buckets_and_missing_attribution() {
         let q: AnalyticsQuery = serde_json::from_value(json!({
             "name":"total", "scope":{"kind":"space","id":Uuid::from_u128(1)},
@@ -774,6 +835,7 @@ mod tests {
                 user_id: Some(user.into()),
                 session_id: Some(session.into()),
                 failed: Some(failed),
+                delegated: 0,
                 space_id: Uuid::from_u128(1),
                 agent_instance_id: Uuid::from_u128(2),
                 display_name: None,

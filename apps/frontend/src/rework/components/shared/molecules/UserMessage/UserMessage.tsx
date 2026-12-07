@@ -27,7 +27,9 @@ import {
 import { MessageBubble } from "@shared/atoms/MessageBubble/MessageBubble";
 import { CommandTurn } from "@shared/molecules/CommandTurn/CommandTurn";
 import { SkillBadge } from "@shared/molecules/SkillBadge/SkillBadge";
-import type { CommandDescriptor, SkillInvocation } from "../../../../../slices/runtime/runtimeOpenApi";
+import { MentionBadge } from "@shared/molecules/MentionBadge/MentionBadge";
+import { AGENT_MENTION, placeMentions, type MentionableAgent } from "@rework/utils/agentMentions";
+import type { CommandDescriptor, Mention, SkillInvocation } from "../../../../../slices/runtime/runtimeOpenApi";
 import type { SkillSummary } from "../../../../../slices/controlPlane/controlPlaneOpenApi";
 import styles from "./UserMessage.module.css";
 
@@ -36,6 +38,9 @@ interface UserMessageProps {
   /** Present when the turn was launched by a prompt command. `text` is still
    *  the full assembled text — it just does not belong in the chat body. */
   command?: CommandDescriptor | null;
+  /** What the message mentions; each `@Name` of a known agent shows as a badge. */
+  mentions?: Mention[];
+  mentionableAgents?: readonly MentionableAgent[];
   skillName?: SkillInvocation["name"] | null;
   skillNames?: SkillInvocation["name"][];
   skillInvocations?: SkillInvocation[];
@@ -53,6 +58,8 @@ interface UserMessageProps {
 export function UserMessage({
   text,
   command,
+  mentions,
+  mentionableAgents,
   skillName,
   skillNames,
   skillInvocations,
@@ -93,9 +100,14 @@ export function UserMessage({
     : singleToken && command
       ? [{ ...singleToken, kind: "prompt" as const, shown: command, index: undefined }]
       : [];
+  const mentionTokens = placeMentions(displayedText, mentions, mentionableAgents ?? []).map((token) => ({
+    ...token,
+    kind: "mention" as const,
+  }));
   const tokens = [
     ...skillTokens.filter((token) => !promptTokens.some((prompt) => prompt.from === token.from)),
     ...promptTokens,
+    ...mentionTokens,
   ].sort((a, b) => a.from - b.from);
   return (
     <MessageBubble role="user">
@@ -117,7 +129,15 @@ export function UserMessage({
           {tokens.map((token, index) => (
             <Fragment key={token.from}>
               {displayedText.slice(index ? tokens[index - 1].to : 0, token.from)}
-              {token.kind === "prompt" ? (
+              {token.kind === "mention" ? (
+                <MentionBadge
+                  kind={AGENT_MENTION}
+                  icon={token.agent.icon}
+                  name={token.agent.name}
+                  description={token.agent.description}
+                  space={token.agent.space}
+                />
+              ) : token.kind === "prompt" ? (
                 <CommandTurn
                   command={token.shown}
                   inline

@@ -22,9 +22,19 @@ creation provenance does not grant a private right over collective content.
 and [security](03-security.md) explain their domain boundaries. Sharing an ownership
 concept does not mean all resources use the same storage or management API.
 
-People identify resources by their display name and, when useful, their logical
-name and owning space. Internal identifiers preserve references; they are not
-user-facing names. A connection's address locates a service, not its business identity.
+## Names and identity
+
+People choose resources by a readable name and their space or source. Technical
+references preserve the selected identity when a display name changes; a name
+alone neither identifies a resource across spaces nor grants permission.
+
+The reference follows the domain: agents and prompts have UUID identities and
+separate logical names, skills retain their package name and UUID, and a model
+offer is identified by its source and upstream model identifier. A prompt's
+logical name is its slash command; an agent's logical name is not the reference
+used for delegation. The [identity contracts](A2-manager-contracts.md#resource-identity-contracts)
+distinguish these uses and retained historical labels. A connection's address
+locates a service, not its business identity.
 
 ## Prompts and skills: two forms of instructions
 

@@ -51,8 +51,10 @@ pub(super) async fn read(
         ]));
     }
     // Group before returning: never expose creator identities, and refuse cardinality overflow.
+    // A delegated child conversation is part of its parent: it is not counted.
     macro_rules! suffix {
         () => { concat!(
+            " and s.parent_session_id is null",
             " and s.deletion_id is null and p.deletion_id is null and s.created_at >= $3 and s.created_at < $4 ",
             "and (s.created_at at time zone 'UTC')::date <> all($5::date[]) ",
             "group by case when $6 then s.user_id else '' end limit 10001"

@@ -28,6 +28,7 @@ import { spreadsheetCapability } from "./spreadsheet/plugin";
 import { wordTemplateCapability } from "./word_template/plugin";
 import { webResearchCapability } from "./web_research/plugin";
 import { memoryCapability } from "./memory/plugin";
+import { agentDelegationCapability } from "./agent_delegation/plugin";
 
 export const capabilityUiPlugins: readonly CapabilityUiPlugin[] = [
   writableDocumentCapability,
@@ -39,6 +40,7 @@ export const capabilityUiPlugins: readonly CapabilityUiPlugin[] = [
   wordTemplateCapability,
   webResearchCapability,
   memoryCapability,
+  agentDelegationCapability,
 ];
 
 export type { CapabilityUiPlugin, UiPartRenderer, UiPartRendererProps } from "./types";

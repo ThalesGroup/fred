@@ -124,6 +124,7 @@ _SHIPPED_CAPABILITY_IDS = frozenset(
     {
         "mcp-knowledge-flow-mcp-tabular",
         "memory",
+        "agent_delegation",
         "document_access",
         "document_summarize",
         "document_verbatim",
