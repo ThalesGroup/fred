@@ -4193,9 +4193,9 @@ _(none — all prior issues resolved below)_
 ### Images attached to a sent chat message (2026-12-07)
 
 Each image preview sits above the user bubble that sent it. For several images,
-up to three real thumbnails form a compact fan that peeks out from behind the
-bubble and spreads on hover or keyboard focus. The count covers the full set
-and moves with the front thumbnail.
+up to three real thumbnails form a compact fan tucked behind the bubble, inset
+from its right edge. The fan spreads on hover or keyboard focus. The count
+covers the full set and moves with the front thumbnail.
 Selecting the thumbnail or fan opens the standard dialog with the first image
 selected. Its height stays fixed as users change images and is capped by the
 viewport. A scrollable thumbnail row and previous and next chevrons let users

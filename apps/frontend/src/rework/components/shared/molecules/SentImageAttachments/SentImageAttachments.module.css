@@ -37,7 +37,8 @@
 }
 
 .trigger[data-fan]:has(.fanPhoto) {
-  margin-bottom: calc(-1 * var(--spacing-s));
+  margin-bottom: calc(-1 * var(--spacing-m));
+  margin-inline-end: var(--spacing-s);
   width: calc(6rem + var(--spacing-l));
   height: calc(4.25rem + var(--spacing-xs));
 }
