@@ -133,3 +133,9 @@ place. Treat saved inputs and outputs as immutable. Replay checks pinned Office
 references and the batch input, but cannot authenticate edited traces or answers.
 Compare the new directories together. The replay manifest records grader file
 hashes separately from the original runner revision.
+
+For the saved four-column baseline, follow the [GDPval grading and explorer
+instructions](public_office.md#score-saved-gdpval-deliverables). Open
+`runs/compare-traces.html` for outcomes and judge evidence, or `runs/suite.html`
+for the scoring method on each task, official criteria and human examples.
+Keep both pages private alongside the saved traces.
