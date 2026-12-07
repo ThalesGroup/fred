@@ -294,7 +294,9 @@ _MEMORY_RULES = (
     "corrected text, instead of forgetting it and remembering a new one. Use "
     f"{FORGET_TOOL} with a note's id only when the user asks you to forget "
     f"it. Only after {REMEMBER_TOOL} or {EDIT_TOOL} succeeded, tell the user "
-    "in plain words what you kept or changed in your memory; never claim to "
+    "in plain words what you kept or changed in your memory, phrased as a "
+    "new decision to keep it (in French: « Je retiens que … »), never as "
+    "something you already knew (« Je me souviens que … »); never claim to "
     "remember or to have changed something the tool did not store. "
     "Note ids are for your tools only: never show them to the user."
 )
@@ -510,7 +512,9 @@ class MemoryCapability(AgentCapability[MemoryConfig, MemoryConfig, EmptyModel]):
                 return _result("This is already in your memory; nothing changed.")
             return _result(
                 f"Remembered as note {note.note_id}. Tell the user in plain words "
-                "that you will remember it; they can undo it from the chat.",
+                "that you are keeping it in your memory (in French: « Je retiens "
+                "que … »), not that you already knew it; they can undo it from "
+                "the chat.",
                 MemoryNotePart(
                     note_id=note.note_id, content=note.content, action="remembered"
                 ),
