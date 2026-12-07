@@ -26,6 +26,7 @@ from fastapi import APIRouter, FastAPI
 from fastapi.testclient import TestClient
 from fred_core import KeycloakUser, get_current_user
 from fred_core.common import register_exception_handlers
+from fred_core.security.oidc import require_own_credential_or_service
 from langchain_community.embeddings import FakeEmbeddings
 from PIL import Image, ImageFilter
 
@@ -67,7 +68,12 @@ def client(app_context, monkeypatch):
     router = APIRouter(prefix=BASE)
     IngestionController(router)
     app.include_router(router)
-    app.dependency_overrides[get_current_user] = lambda: KeycloakUser(uid=users.current, username=users.current, email=None, roles=[])
+
+    def current_user() -> KeycloakUser:
+        return KeycloakUser(uid=users.current, username=users.current, email=None, roles=[])
+
+    app.dependency_overrides[get_current_user] = current_user
+    app.dependency_overrides[require_own_credential_or_service] = current_user
     with TestClient(app) as test_client:
         test_client.users = users  # type: ignore[attr-defined]
         yield test_client
@@ -121,7 +127,8 @@ def test_only_the_uploader_reads_it_from_its_conversation(client: TestClient) ->
 def test_fast_delete_removes_the_preview(client: TestClient, content_store) -> None:
     uid = _ingest(client)
 
-    assert client.delete(f"{BASE}/fast/delete/{uid}").status_code == 200
+    response = client.delete(f"{BASE}/fast/delete/{uid}")
+    assert response.status_code == 200, response.text
     with pytest.raises(FileNotFoundError):
         _stored(content_store, uid)
 
