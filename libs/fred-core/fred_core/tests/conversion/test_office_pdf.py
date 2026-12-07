@@ -214,7 +214,7 @@ def _gone(pid: int) -> bool:
     """Dead: no process, or a zombie only its new parent has left to reap."""
     try:
         state = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0]
-    except FileNotFoundError:
+    except (FileNotFoundError, ProcessLookupError):
         return True
     return state in ("Z", "X")
 
