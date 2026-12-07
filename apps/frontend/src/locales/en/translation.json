@@ -1167,9 +1167,9 @@
       "inputAria": "New conversation name"
     },
     "startConversationHint": "Send a message to start the conversation.",
-    "startConversationVariantAnalyze": "Anything to wrap up{{address}}?",
-    "startConversationVariantDraft": "Ready to get started?",
-    "startConversationVariantExplore": "What should we start with?",
+    "startConversationVariantAnalyze": "Anything you'd like to finish{{address}}?",
+    "startConversationVariantDraft": "What would you like to do?",
+    "startConversationVariantExplore": "Where would you like to start?",
     "startConversationVariantSearch": "Have a priority in mind{{address}}?",
     "welcome": {
       "question": "{{prompt}} {{moment}}{{address}}?",

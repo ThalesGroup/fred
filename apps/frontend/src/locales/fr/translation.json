@@ -1167,16 +1167,16 @@
       "inputAria": "Nouveau nom de la conversation"
     },
     "startConversationHint": "Envoyez un message pour démarrer la conversation.",
-    "startConversationVariantAnalyze": "Une tâche à boucler{{address}} ?",
-    "startConversationVariantDraft": "On s'y met ?",
-    "startConversationVariantExplore": "On commence par quoi ?",
+    "startConversationVariantAnalyze": "Une tâche à terminer{{address}} ?",
+    "startConversationVariantDraft": "Qu'aimeriez-vous faire ?",
+    "startConversationVariantExplore": "Par quoi souhaitez-vous commencer ?",
     "startConversationVariantSearch": "Une priorité en tête{{address}} ?",
     "welcome": {
       "question": "{{prompt}} {{moment}}{{address}} ?",
       "address": ", {{username}}",
       "prompts": {
-        "start": "Sur quoi on avance",
-        "explore": "On s'occupe de quoi",
+        "start": "Sur quoi pouvons-nous avancer",
+        "explore": "Un sujet à traiter",
         "prepare": "Une idée à concrétiser"
       },
       "moments": {

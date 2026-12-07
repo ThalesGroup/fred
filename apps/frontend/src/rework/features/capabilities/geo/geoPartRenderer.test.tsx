@@ -14,6 +14,7 @@
 
 // @vitest-environment happy-dom
 
+import { CRS } from "leaflet";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { beforeEach, expect, it, vi } from "vitest";
@@ -60,17 +61,21 @@ const leaflet = vi.hoisted(() => {
   };
 });
 
-vi.mock("leaflet", () => ({
-  map: leaflet.createMap,
-  tileLayer: leaflet.tileLayer,
-  imageOverlay: leaflet.imageOverlay,
-  geoJSON: leaflet.geoJSON,
-  circleMarker: leaflet.circleMarker,
-  marker: leaflet.marker,
-  divIcon: leaflet.divIcon,
-  canvas: leaflet.canvas,
-  CRS: { EPSG3857: { code: "EPSG:3857" }, EPSG4326: { code: "EPSG:4326" } },
-}));
+vi.mock("leaflet", async (importOriginal) => {
+  const { CRS, latLng } = await importOriginal<typeof import("leaflet")>();
+  return {
+    map: leaflet.createMap,
+    tileLayer: leaflet.tileLayer,
+    imageOverlay: leaflet.imageOverlay,
+    geoJSON: leaflet.geoJSON,
+    circleMarker: leaflet.circleMarker,
+    marker: leaflet.marker,
+    divIcon: leaflet.divIcon,
+    canvas: leaflet.canvas,
+    latLng,
+    CRS,
+  };
+});
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 
 beforeEach(() => {
@@ -172,7 +177,7 @@ it("mounts a geo part as a Leaflet map and removes it on unmount", async () => {
   expect(leaflet.createMap).toHaveBeenCalledWith(
     expect.any(HTMLElement),
     expect.objectContaining({
-      crs: { code: "EPSG:3857" },
+      crs: CRS.EPSG3857,
       preferCanvas: true,
       scrollWheelZoom: true,
       zoomAnimation: false,
@@ -319,10 +324,46 @@ it("uses an unclipped projection for polar locations", async () => {
 
   expect(leaflet.createMap).toHaveBeenCalledWith(
     expect.any(HTMLElement),
-    expect.objectContaining({ crs: { code: "EPSG:4326" } }),
+    expect.objectContaining({ crs: CRS.EPSG4326 }),
   );
   expect(leaflet.imageOverlay).not.toHaveBeenCalled();
   expect(host.querySelectorAll("ol > li")).toHaveLength(2);
+
+  await act(async () => root.unmount());
+});
+
+it("keeps a valid five-point zone from crossing in the map projection", async () => {
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const GeoRenderer = builtinPartRenderers.geo;
+  const geojson = {
+    type: "FeatureCollection",
+    features: [
+      {
+        type: "Feature",
+        geometry: {
+          type: "Polygon",
+          coordinates: [
+            [
+              [9, 13],
+              [16, 31],
+              [-6, 65],
+              [-16, 64],
+              [-30, 80],
+              [9, 13],
+            ],
+          ],
+        },
+      },
+    ],
+  };
+  await act(async () => root.render(<GeoRenderer part={{ type: "geo", geojson }} />));
+
+  expect(leaflet.createMap).toHaveBeenCalledWith(
+    expect.any(HTMLElement),
+    expect.objectContaining({ crs: CRS.EPSG4326 }),
+  );
+  expect(leaflet.geoJSON).toHaveBeenCalledWith(geojson, expect.any(Object));
 
   await act(async () => root.unmount());
 });
@@ -399,6 +440,10 @@ it("passes a requested zone to Leaflet while keeping point labels and locations"
 
   await act(async () => root.render(<GeoRenderer part={{ type: "geo", geojson }} />));
 
+  expect(leaflet.createMap).toHaveBeenCalledWith(
+    expect.any(HTMLElement),
+    expect.objectContaining({ crs: CRS.EPSG3857 }),
+  );
   const [, options] = leaflet.geoJSON.mock.calls[6] as unknown as [
     unknown,
     {
