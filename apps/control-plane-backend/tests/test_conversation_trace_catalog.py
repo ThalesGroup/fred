@@ -19,6 +19,7 @@ from io import BytesIO
 from pathlib import Path
 from re import fullmatch
 from types import SimpleNamespace
+from typing import Literal
 from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
 from zipfile import ZipFile
@@ -964,10 +965,11 @@ async def test_catalog_page_and_selection_share_scope_and_failure_details(
         ).last_error_at
         is None
     )
-    for direction, order in (
-        ("asc", ["blocked", "other", "retry", "healthy", "healthy-too"]),
-        ("desc", ["retry", "other", "blocked", "healthy-too", "healthy"]),
-    ):
+    expected_orders: dict[Literal["asc", "desc"], list[str]] = {
+        "asc": ["blocked", "other", "retry", "healthy", "healthy-too"],
+        "desc": ["retry", "other", "blocked", "healthy-too", "healthy"],
+    }
+    for direction, order in expected_orders.items():
         sorted_filters = TraceCatalogFilters(
             failed_only=False,
             sort=TraceCatalogSort.LAST_ERROR,
