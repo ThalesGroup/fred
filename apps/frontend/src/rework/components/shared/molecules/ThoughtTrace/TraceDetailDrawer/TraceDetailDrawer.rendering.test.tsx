@@ -27,7 +27,6 @@ import * as sqlFormatting from "./formatSqlForDisplay";
 import { toolResultContent } from "@rework/utils/traceUtils";
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: i18next.t.bind(i18next), i18n: i18next }) }));
-vi.mock("../../SourcesPanel/SourcesPanel", () => ({ SourcesPanel: () => null }));
 vi.mock("../../MarkdownRenderer/MarkdownRenderer", () => ({ MarkdownRenderer: () => null }));
 vi.mock("@rework/utils/clipboardUtils", () => ({ writeRichClipboard: vi.fn().mockResolvedValue(true) }));
 
@@ -48,10 +47,11 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function queryEntry(
-  rows: Record<string, unknown>[],
-  sql = "SELECT * FROM d_table",
-  callId = sql,
+function toolEntry(
+  name: string,
+  args: Record<string, unknown>,
+  result: Record<string, unknown>,
+  callId: string,
 ): Extract<TraceEntry, { kind: "combo" }> {
   const base: ChatMessage = {
     session_id: "session",
@@ -64,7 +64,7 @@ function queryEntry(
   };
   return {
     kind: "combo",
-    call: { ...base, parts: [{ type: "tool_call", name: "read_query", call_id: callId, args: { sql } }] },
+    call: { ...base, parts: [{ type: "tool_call", name, call_id: callId, args }] },
     result: {
       ...base,
       role: "tool",
@@ -75,13 +75,34 @@ function queryEntry(
           type: "tool_result",
           call_id: callId,
           ok: true,
-          content: JSON.stringify({ sql_query: sql, rows, error: null }),
+          content: JSON.stringify(result),
           latency_ms: 390,
         },
       ],
     },
   };
 }
+
+function queryEntry(rows: Record<string, unknown>[], sql = "SELECT * FROM d_table", callId = sql) {
+  return toolEntry("read_query", { sql }, { sql_query: sql, rows, error: null }, callId);
+}
+
+it("opens a document search hit by filename when its recorded title is numeric", () => {
+  const entry = toolEntry(
+    "search_documents",
+    { question: "annual figures" },
+    {
+      query: "annual figures",
+      hits: [{ document_uid: "doc-1", file_name: "annual.pdf", title: 2025, content: "Annual totals", score: 1 }],
+    },
+    "search",
+  );
+  act(() => root.render(<TraceDetailDrawer entry={entry} onClose={() => {}} />));
+  const card = container.querySelector<HTMLElement>('[role="button"][aria-label="Source 1: annual.pdf"]');
+  expect(card?.textContent).toContain("annual.pdf");
+  act(() => card!.click());
+  expect(document.querySelector('[role="dialog"] h2')?.textContent).toBe("annual.pdf");
+});
 
 it.each([20, 64])("shows every returned column across ten preview rows with %i columns", (columnCount) => {
   const rows = Array.from({ length: 200 }, (_, row) =>

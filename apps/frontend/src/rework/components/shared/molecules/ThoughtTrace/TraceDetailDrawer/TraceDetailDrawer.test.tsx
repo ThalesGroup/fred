@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 // Copyright Thales 2026
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
@@ -765,6 +766,29 @@ describe("TraceDetailDrawer tabular tools", () => {
     );
     expect(failed).toContain("Failed");
   });
+});
+
+it("names document search results with the filename in the trace and its accessible label", () => {
+  const stem = "Annual survey of regional water quality and seasonal changes across monitoring stations.revision-2";
+  const entry = tabularEntry("search_documents", {
+    query: "survey results",
+    hits: [
+      { document_uid: "doc-1", file_name: `${stem}.pdf`, title: "anonymous", content: "Survey excerpt", score: 1 },
+      { document_uid: "doc-2", file_name: `${stem}.xlsx`, content: "Workbook excerpt", score: 1 },
+      { document_uid: "doc-3", file_name: ".notes", content: "Another excerpt", score: 1 },
+    ],
+  });
+  const html = renderToStaticMarkup(<TraceDetailDrawer entry={entry} onClose={() => undefined} />);
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  for (const [index, extension] of [".pdf", ".xlsx"].entries()) {
+    const name = stem + extension;
+    const title = doc.querySelector(`[role="button"][aria-label="Source ${index + 1}: ${name}"] [title="${name}"]`);
+    expect(title?.textContent).toBe(name);
+    const parts = Array.from(title!.querySelectorAll("span"), (part) => part.textContent);
+    expect(parts).toEqual(expect.arrayContaining([stem, extension]));
+  }
+  expect(doc.querySelector('[title=".notes"]')?.innerHTML).toBe(".notes");
+  expect(html).not.toContain("anonymous");
 });
 
 function webEntry(name: string, args: Record<string, unknown>, content: unknown, ok = true) {

@@ -15,6 +15,7 @@
 import { useId } from "react";
 import { useTranslation } from "react-i18next";
 import { FaviconIcon } from "@shared/atoms/FaviconIcon/FaviconIcon.tsx";
+import { FilenameLabel } from "@shared/atoms/FilenameLabel/FilenameLabel";
 import { RestrictedBadge } from "@shared/atoms/RestrictedBadge/RestrictedBadge.tsx";
 import type { Source } from "@rework/types/conversation.ts";
 import styles from "./SourceCard.module.css";
@@ -36,7 +37,9 @@ export function SourceCard({ source, index, onClick }: SourceCardProps) {
         {index !== undefined && <span className={styles.index}>{index}</span>}
         {source.restricted && <RestrictedBadge />}
       </div>
-      <p className={styles.title}>{source.title}</p>
+      <p className={styles.title} title={source.title}>
+        {source.isFileName ? <FilenameLabel name={source.title} /> : source.title}
+      </p>
       {subtitle && (
         <p id={subtitleId} className={styles.subtitle} title={subtitle}>
           {subtitle}

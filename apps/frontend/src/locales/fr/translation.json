@@ -905,6 +905,7 @@
   },
   "chatbot": {
     "sourceDetails": {
+      "title": "Titre",
       "folder_one": "Dossier",
       "folder_other": "Dossiers",
       "source": "Source",
@@ -6901,7 +6902,7 @@
         },
         "sources": {
           "title": "Les sources",
-          "body": "Chaque carte correspond à un passage retrouvé et affiche un chemin de dossier quand il est disponible. Après le parcours, cliquez sur une carte pour lire le passage cité."
+          "body": "Chaque carte affiche le nom du fichier qui contient le passage cité. Le chemin du dossier figure en dessous lorsqu'il est disponible. Après le parcours, cliquez sur une carte pour lire le passage et consulter ses détails."
         },
         "trace": {
           "title": "La recherche de l'agent",

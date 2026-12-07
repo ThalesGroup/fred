@@ -15,7 +15,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
-import { getSourceProvenance } from "@rework/utils/conversationUtils";
+import { getSourceProvenance, hasSourceText, sourceName } from "@rework/utils/conversationUtils";
+import { FilenameLabel } from "@shared/atoms/FilenameLabel/FilenameLabel";
+import { embeddedTitle } from "@shared/molecules/DocumentNameCell/documentNaming";
 import type { VectorSearchHit } from "../../../../../../slices/runtime/runtimeOpenApi";
 import { MarkdownRenderer } from "../../MarkdownRenderer/MarkdownRenderer";
 import { Portal, uiPortalRoot } from "@shared/utils/Portal.tsx";
@@ -29,7 +31,7 @@ interface SourceDetailModalProps {
 }
 
 function MetaRow({ label, value }: { label: string; value: string | number | null | undefined }) {
-  if (!value && value !== 0) return null;
+  if (typeof value !== "number" && !hasSourceText(value)) return null;
   return (
     <div className={styles.metaRow}>
       <span className={styles.metaLabel}>{label}</span>
@@ -41,6 +43,7 @@ function MetaRow({ label, value }: { label: string; value: string | number | nul
 export function SourceDetailModal({ source, index, onClose }: SourceDetailModalProps) {
   const { t } = useTranslation();
   const score = typeof source.score === "number" ? Math.round(source.score * 100) : null;
+  const { title: name, isFileName } = sourceName(source);
   const { folderPaths, isAttachment, repository } = getSourceProvenance(source);
   const hasFolders = folderPaths.length > 0;
   const originRef = useRef<HTMLSpanElement>(null);
@@ -68,13 +71,15 @@ export function SourceDetailModal({ source, index, onClose }: SourceDetailModalP
             className={styles.modal}
             role="dialog"
             aria-modal="true"
-            aria-label={`Source ${index}: ${source.title}`}
+            aria-label={`Source ${index}: ${name}`}
             data-tour={TOUR_ANCHORS.chatSourceDetails}
           >
             <header className={styles.header}>
               <div className={styles.titleRow}>
                 <span className={styles.index}>[{index}]</span>
-                <h2 className={styles.title}>{source.title || source.file_name || "Untitled"}</h2>
+                <h2 className={styles.title} title={name}>
+                  {isFileName ? <FilenameLabel name={name} /> : name}
+                </h2>
                 {score !== null && <span className={styles.score}>{score}%</span>}
               </div>
               <button className={styles.closeBtn} onClick={onClose} aria-label="Close">
@@ -85,6 +90,7 @@ export function SourceDetailModal({ source, index, onClose }: SourceDetailModalP
             <div className={styles.body}>
               <div className={styles.meta}>
                 <MetaRow label="File" value={source.file_name} />
+                <MetaRow label={t("chatbot.sourceDetails.title")} value={embeddedTitle(name, source.title)} />
                 <MetaRow label="Page" value={source.page} />
                 <MetaRow label="Section" value={source.section} />
                 <MetaRow label="Type" value={source.mime_type} />
@@ -102,7 +108,7 @@ export function SourceDetailModal({ source, index, onClose }: SourceDetailModalP
                 {!hasFolders && !isAttachment && <MetaRow label="Repository" value={repository} />}
               </div>
 
-              {source.content && (
+              {hasSourceText(source.content) && (
                 <div className={styles.contentSection}>
                   <p className={styles.contentLabel}>Extract</p>
                   <div className={styles.content}>

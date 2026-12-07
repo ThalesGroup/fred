@@ -905,6 +905,7 @@
   },
   "chatbot": {
     "sourceDetails": {
+      "title": "Title",
       "folder_one": "Folder",
       "folder_other": "Folders",
       "source": "Source",
@@ -6901,7 +6902,7 @@
         },
         "sources": {
           "title": "The sources",
-          "body": "Each card represents a retrieved passage and shows one folder path when available. After the tour, click a card to read the quoted passage."
+          "body": "Each card names the file that contains the quoted passage. A folder path appears below the filename when available. After the tour, click a card to read the passage and inspect its details."
         },
         "trace": {
           "title": "The agent's search",

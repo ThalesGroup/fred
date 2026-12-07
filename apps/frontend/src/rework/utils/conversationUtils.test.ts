@@ -53,6 +53,20 @@ function hit(overrides: Partial<VectorSearchHit> = {}): VectorSearchHit {
 // ── hitToSource ───────────────────────────────────────────────────────────────
 
 describe("hitToSource", () => {
+  it.each(["table.csv", "workbook.xlsx"])("keeps the uploaded filename %s with its extension", (fileName) => {
+    const source = hitToSource(hit({ repository: "fred", file_name: fileName, title: "Data export" }), 0);
+    expect(source.title).toBe(fileName);
+  });
+
+  it("uses the stored title when a historical corpus hit has no filename", () => {
+    expect(hitToSource(hit({ repository: "fred", title: "Historical record" }), 0).title).toBe("Historical record");
+  });
+
+  it("keeps the title of a generated document segment with an internal preview filename", () => {
+    const segment = hit({ type: "document-segment", title: "Segment summary", file_name: "preview.md" });
+    expect(hitToSource(segment, 0).title).toBe("Segment summary");
+  });
+
   it("maps uid + index to a stable id", () => {
     const src = hitToSource(hit(), 0);
     expect(src.id).toBe("doc-1-0");

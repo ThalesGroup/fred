@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 // Copyright Thales 2026
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
@@ -101,10 +102,13 @@ const A_TRACE_MESSAGE: ChatMessage = {
 const PROBE_CARD: RawUiPart = { type: "probe_card", title: "Probe card", body: "HELLO" };
 const UNKNOWN: RawUiPart = { type: "part_kind_from_the_future", payload: "??" };
 
-it("shows one folder per chunk card and labels chat attachments", () => {
+it("labels each corpus passage with its filename and first folder and identifies chat attachments", () => {
+  const stem = "Annual survey of regional water quality and seasonal changes across monitoring stations.revision-2";
   const corpus = {
     uid: "doc-1",
-    title: "Discovery log",
+    file_name: `${stem}.pdf`,
+    title: "anonymous",
+    author: "Editorial team",
     repository: "fred",
     tag_full_paths: ["Aurora / Medicine", "Shared / Study notes"],
     score: 1,
@@ -116,13 +120,31 @@ it("shows one folder per chunk card and labels chat attachments", () => {
       sources={[
         { ...corpus, content: "First passage" },
         { ...corpus, content: "Second passage" },
-        { uid: "attachment-1", title: "Notes", file_path: "fast_ingest", content: "Attached passage", score: 1 },
+        { ...corpus, uid: "doc-2", file_name: `${stem}.xlsx`, content: "Workbook excerpt" },
+        { uid: "attachment-1", title: "Notes v1.2", file_path: "fast_ingest", content: "Attached passage", score: 1 },
       ]}
       uiParts={[]}
       isStreaming={false}
     />,
   );
-  expect(html.match(/>Aurora \/ Medicine<\/p>/g)).toHaveLength(2);
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  for (const [extension, count] of [
+    [".pdf", 2],
+    [".xlsx", 1],
+  ] as const) {
+    const name = stem + extension;
+    const titles = doc.querySelectorAll(`button[aria-label="${name}"] [title="${name}"]`);
+    expect(titles).toHaveLength(count);
+    for (const title of titles) {
+      expect(title.textContent).toBe(name);
+      const parts = Array.from(title.querySelectorAll("span"), (part) => part.textContent);
+      expect(parts).toEqual(expect.arrayContaining([stem, extension]));
+    }
+  }
+  expect(doc.querySelector('[title="Notes v1.2"]')?.innerHTML).toBe("Notes v1.2");
+  expect(html).not.toContain("anonymous");
+  expect(html).not.toContain("Editorial team");
+  expect(html.match(/>Aurora \/ Medicine<\/p>/g)).toHaveLength(3);
   expect(html).toContain(">chatbot.sourceDetails.attachment</p>");
   expect(html).not.toContain("Shared / Study notes");
   expect(html).not.toContain(">fred<");

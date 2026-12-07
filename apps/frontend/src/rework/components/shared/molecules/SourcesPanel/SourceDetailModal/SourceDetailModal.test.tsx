@@ -55,6 +55,45 @@ async function renderSource(source: Partial<VectorSearchHit>, lng = "fr") {
   return document.querySelector('[role="dialog"]')?.textContent;
 }
 
+it("heads a corpus reference with its filename and identifies the embedded metadata and retrieved passage", async () => {
+  const fileName = "Annual survey of regional water quality across all monitoring stations.revision-2.pdf";
+  const details = await renderSource(
+    {
+      repository: "fred",
+      file_name: fileName,
+      title: "Survey results",
+      author: "anonymous",
+      tag_full_paths: ["Archive / Surveys"],
+      page: 7,
+      section: "Methods",
+      content: "Responses were counted twice.",
+    },
+    "en",
+  );
+  const heading = document.querySelector('[role="dialog"] h2');
+  expect(heading?.textContent).toBe(fileName);
+  expect(heading?.getAttribute("title")).toBe(fileName);
+  expect(Array.from(heading!.querySelectorAll("span"), (part) => part.textContent)).toContain(".pdf");
+  expect(details).toContain(`File${fileName}`);
+  expect(details).toContain("TitleSurvey results");
+  expect(details).toContain("Authoranonymous");
+  expect(details).toContain("FolderArchive / Surveys");
+  expect(details).toContain("Page7");
+  expect(details).toContain("SectionMethods");
+  expect(details).toContain("ExtractResponses were counted twice.");
+});
+
+it.each(["table.csv", "table"])(
+  "omits the filename-derived title %s and unavailable author, folder and passage metadata",
+  async (title) => {
+    const details = await renderSource({ repository: "fred", file_name: "table.csv", title }, "en");
+    expect(document.querySelector('[role="dialog"] h2')?.textContent).toBe("table.csv");
+    for (const label of ["Title", "Author", "Folder", "Page", "Section", "Extract"]) {
+      expect(details).not.toContain(label);
+    }
+  },
+);
+
 it.each([
   { lng: "fr", label: "Dossier", paths: ["Aurora / Medicine"] },
   { lng: "en", label: "Folders", paths: ["Aurora / Medicine", "Shared / Study notes"] },
