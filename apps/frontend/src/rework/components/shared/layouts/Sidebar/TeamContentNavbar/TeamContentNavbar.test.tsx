@@ -720,6 +720,22 @@ describe("TeamContentNavbar collective usage", () => {
     expect(renderToStaticMarkup(<TeamContentNavbar />)).not.toContain('href="/team/team-1/usage"');
   });
 
+  it("lists usage then context in the personal space's own menu, never collective settings", () => {
+    h.memberships[0].kind = "personal";
+    h.memberships[0].roles = ["editor"];
+    h.canManage = false;
+    for (const pathname of ["/team/team-1/usage", "/team/team-1/settings/context"]) {
+      h.pathname = pathname;
+      const html = renderToStaticMarkup(<TeamContentNavbar />);
+      const usage = html.indexOf('href="/team/team-1/usage"');
+      expect(usage).toBeGreaterThan(-1);
+      expect(html.indexOf('href="/team/team-1/settings/context"')).toBeGreaterThan(usage);
+      expect(html).not.toContain('href="/team/team-1/settings/members"');
+      // The header gear opens usage; it is not offered again from inside the menu.
+      expect(html).not.toContain('aria-label="rework.teamUsage.title"');
+    }
+  });
+
   it("gives personal usage its own active menu entry", () => {
     h.memberships[0].kind = "personal";
     h.memberships[0].roles = ["owner"];

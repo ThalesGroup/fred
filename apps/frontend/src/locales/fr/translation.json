@@ -7706,7 +7706,8 @@
       "visibility": "Transmis à chaque agent ici. Lisible par tous les membres, sous-espaces et invités compris.",
       "tooLong": "{{max}} caractères maximum.",
       "saved": "Contexte enregistré.",
-      "saveError": "Le contexte n'a pas pu être enregistré."
+      "saveError": "Le contexte n'a pas pu être enregistré.",
+      "visibilityPersonal": "Privé. Transmis à chaque agent que vous utilisez dans cet espace."
     },
     "businessContext": {
       "title": "Contexte métier",

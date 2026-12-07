@@ -18,12 +18,16 @@ import styles from "./SpaceContextSettings.module.scss";
 /** Mirrors the Control Plane limit, counted in Unicode characters. */
 export const SPACE_CONTEXT_MAX_LENGTH = 3000;
 
-/** The business context of an organization, team or project, edited by its Owner and given to every agent. */
+/**
+ * The business context of a space, given to every agent there. An organization,
+ * team or project Owner edits it; a personal space's only person, an Editor, edits theirs.
+ */
 export default function SpaceContextSettings({ spaceId }: { spaceId: string }) {
   const { t } = useTranslation();
   const spaces = useMySpacesQuery();
   const kind = spaces.currentData?.find((item) => item.id === spaceId)?.kind;
-  const access = useSpaceAccess(spaceId, "manage");
+  const personal = kind === "personal";
+  const access = useSpaceAccess(spaceId, personal ? "write" : "manage");
   const context = useGetSpaceContextQuery({ spaceId }, { skip: !access.offered, refetchOnMountOrArgChange: true });
   const [save, saving] = usePutSpaceContextMutation();
   // Background refreshes update a pristine field, never the Owner's draft.
@@ -50,8 +54,7 @@ export default function SpaceContextSettings({ spaceId }: { spaceId: string }) {
 
   if (context.isError || access.error) return <ServiceNotice title={t("rework.manager.unavailable")} />;
   if (!access.settled && !access.offered) return <span role="status">{t("common.loading")}</span>;
-  if (!access.offered || kind === undefined || kind === "personal")
-    return <ServiceNotice title={t("rework.spaceMembers.forbidden")} />;
+  if (!access.offered || kind === undefined) return <ServiceNotice title={t("rework.spaceMembers.forbidden")} />;
   return (
     <div className={styles.page}>
       <PageHeader title={t("rework.spaceContext.title")} />
@@ -64,7 +67,7 @@ export default function SpaceContextSettings({ spaceId }: { spaceId: string }) {
               <TextArea
                 label={t(`rework.spaceContext.label.${kind}`)}
                 placeholder={t("rework.spaceContext.placeholder")}
-                explanation={t("rework.spaceContext.visibility")}
+                explanation={t(personal ? "rework.spaceContext.visibilityPersonal" : "rework.spaceContext.visibility")}
                 value={text}
                 maxLength={SPACE_CONTEXT_MAX_LENGTH}
                 disabled={busy || !access.allowed}

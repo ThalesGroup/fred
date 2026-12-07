@@ -123,7 +123,8 @@ context, then the team's, then the project's: each one adds detail to the
 broader ones, without relaxing their rules.
 
 Only the space's **Owner** writes its context, in **Settings > Context**, up to
-3,000 characters. Every member can read it in the conversation, through the
+3,000 characters. Your personal space has a context too: you write it under its
+gear, **Context**, and it stays private. Every member can read it in the conversation, through the
 **Business context** button, guests included, and so can the members of the
 spaces below it.
 

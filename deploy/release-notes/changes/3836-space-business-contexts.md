@@ -28,7 +28,8 @@ agent runtime and frontend versions. No space has a context after the upgrade,
 so agent prompts are unchanged until an Owner writes one.
 
 An organization, team or project Owner writes the space's context in its
-settings, under **Context** (at most 3,000 characters). Every agent turn in the
+settings, under **Context** (at most 3,000 characters); a person writes their
+personal space's context from its gear, next to Usage. Every agent turn in the
 space receives the chain organization → team → project in a `business_context`
 block, fixed at admission. Members read the same chain in the chat's **Business
 context** panel.
@@ -56,7 +57,6 @@ receipts manually.
 
 ## Limitations
 
-Personal spaces store a context through the API, but their settings do not
-offer it yet. Agents called by another agent do not receive the caller's
+Agents called by another agent do not receive the caller's
 conversation chain yet. The embedded Control Plane agent receives no business
 context.

@@ -11,10 +11,16 @@ const h = vi.hoisted(() => ({
   kind: "organization",
   stored: null as string | null,
   access: { offered: true, allowed: true, settled: true, error: false },
+  permission: "",
   save: vi.fn(),
 }));
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
-vi.mock("@core/hooks/useSpaceAccess", () => ({ useSpaceAccess: () => h.access }));
+vi.mock("@core/hooks/useSpaceAccess", () => ({
+  useSpaceAccess: (_space: string, permission: string) => {
+    h.permission = permission;
+    return h.access;
+  },
+}));
 vi.mock("../../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
   useMySpacesQuery: () => ({ currentData: [{ id: "space", kind: h.kind }] }),
   useGetSpaceContextQuery: () => ({ currentData: { text: h.stored }, isFetching: false, isError: false }),
@@ -92,12 +98,16 @@ it("counts Unicode characters against the limit", async () => {
   expect(button().disabled).toBe(true);
 });
 
-it("is refused to non-owners and on personal spaces", async () => {
+it("is refused without the access right", async () => {
   h.access = { offered: false, allowed: false, settled: true, error: false };
   await render();
   expect(container.querySelector("textarea")).toBeNull();
-  h.access = { offered: true, allowed: true, settled: true, error: false };
+});
+
+it("lets the person edit their personal space's context, stated as private", async () => {
   h.kind = "personal";
   await render();
-  expect(container.querySelector("textarea")).toBeNull();
+  expect(container.textContent).toContain("rework.spaceContext.label.personal");
+  expect(container.textContent).toContain("rework.spaceContext.visibilityPersonal");
+  expect(h.permission).toBe("write");
 });

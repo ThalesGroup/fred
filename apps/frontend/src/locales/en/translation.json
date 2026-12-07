@@ -7706,7 +7706,8 @@
       "visibility": "Given to every agent here. Readable by all members, sub-spaces and guests included.",
       "tooLong": "At most {{max}} characters.",
       "saved": "Context saved.",
-      "saveError": "The context could not be saved."
+      "saveError": "The context could not be saved.",
+      "visibilityPersonal": "Private. Given to every agent you use in this space."
     },
     "businessContext": {
       "title": "Business context",
