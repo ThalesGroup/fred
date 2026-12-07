@@ -109,6 +109,26 @@ vi.mock("../../../../../common/dynamicBaseQuery", () => ({
           latest_started_at: new Date(2026, 10, 19, 21, 8, 30).toISOString(),
           last_error_at: new Date(2026, 10, 18, 19, 7, 42).toISOString(),
         };
+        if (params?.query === "recovered") {
+          return {
+            data: {
+              conversations: [
+                {
+                  ...row,
+                  session_id: "recovered",
+                  outcome: "completed",
+                  failure_category: null,
+                  content_policy_http_statuses: undefined,
+                  last_error_at: null,
+                  has_diagnostics: true,
+                },
+              ],
+              next_cursor: null,
+              total: 1,
+              offset: 0,
+            },
+          };
+        }
         return {
           data: {
             conversations:
@@ -130,6 +150,9 @@ vi.mock("../../../../../common/dynamicBaseQuery", () => ({
       }
       if (url === catalogPath + "/settings") return { data: { enabled: false } };
       if (url === catalogPath + "/teams") return { data: [] };
+      if (url === catalogPath + "/recovered/failures") {
+        return { data: [{ exchange_id: "first", turn_number: 1, outcome: "http_429", http_status: 429 }] };
+      }
       if (url === catalogPath + "/session/failures") {
         return {
           data: [
@@ -303,6 +326,45 @@ it("shows deliberate Stop and unexpected disconnection as distinct trace results
     expect(host.querySelector('[data-outcome="stop_requested"]')?.textContent).toBe("outcome.stop_requested");
   } finally {
     act(() => root.unmount());
+    router.dispose();
+    store.dispatch(enhancedControlPlaneApi.util.resetApiState());
+    host.remove();
+  }
+});
+
+it("keeps a recovered incident in the popup for a completed turn with no last-error date", async () => {
+  const store = createStore();
+  const router = createMemoryRouter([{ path: TRACE_LIST_PATH, element: <ConversationTraceListPage /> }], {
+    initialEntries: [TRACE_LIST_PATH + "?q=recovered"],
+  });
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  const bounds = vi
+    .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+    .mockReturnValue(DOMRect.fromRect({ y: 120, width: 100, height: 40 }));
+  try {
+    await act(async () =>
+      root.render(
+        <Provider store={store}>
+          <RouterProvider router={router} />
+        </Provider>,
+      ),
+    );
+    await act(async () => {
+      await Promise.all(store.dispatch(enhancedControlPlaneApi.util.getRunningQueriesThunk()));
+    });
+    expect(host.querySelectorAll("time")).toHaveLength(1);
+    expect(host.textContent).toContain("noRecordedError");
+    const badge = host.querySelector<HTMLButtonElement>('[data-catalog-badge="completed"]');
+    expect(badge).toBeTruthy();
+    await act(async () => badge!.click());
+    await act(async () => {
+      await Promise.all(store.dispatch(enhancedControlPlaneApi.util.getRunningQueriesThunk()));
+    });
+    expect(document.querySelector('[role="region"][aria-labelledby]')?.textContent).toContain("HTTP 429");
+  } finally {
+    act(() => root.unmount());
+    bounds.mockRestore();
     router.dispose();
     store.dispatch(enhancedControlPlaneApi.util.resetApiState());
     host.remove();

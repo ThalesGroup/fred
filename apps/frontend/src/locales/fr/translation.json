@@ -6689,7 +6689,7 @@
         "summary": "Parcourir les résultats et les erreurs par tour dans la console technique.",
         "outcomes": {
           "title": "Filtrer les résultats et lire les erreurs",
-          "body": "Dans le filtre Résultat, cochez Erreurs ou Fonctionnement normal pour sélectionner un groupe. Survolez un badge d'erreur ou de blocage pour voir les événements par tour. Dernière erreur montre le début du dernier tour avec une erreur ou un blocage. Cliquez sur l'en-tête pour trier les conversations."
+          "body": "Dans le filtre Résultat, cochez Erreurs ou Fonctionnement normal pour sélectionner un groupe. Survolez un badge d'erreur ou de blocage pour voir les événements par tour. Dernière erreur montre le début du dernier tour en échec, interrompu ou bloqué. Cliquez sur l'en-tête pour trier les conversations."
         }
       },
       "wiki": {

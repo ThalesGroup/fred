@@ -70,7 +70,8 @@ export function TraceCatalogResult({ row, popup }: { row: ConversationTraceSumma
   const displayedOutcomes = row.outcomes?.length
     ? row.outcomes
     : [row.chat_stream_end ?? row.failure_category ?? row.outcome];
-  const recoveredErrors = Boolean(row.last_error_at) && !displayedOutcomes.some(opensDiagnostics);
+  const recoveredErrors =
+    (row.has_diagnostics ?? Boolean(row.last_error_at)) && !displayedOutcomes.some(opensDiagnostics);
 
   function renderBadge(outcome: OutcomeFilter, policyStatus?: 400 | 422 | null) {
     const key = policyStatus == null ? outcome : `${outcome}:${policyStatus}`;

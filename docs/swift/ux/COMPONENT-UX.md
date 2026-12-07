@@ -6426,13 +6426,14 @@ across pages. Conversation displays the selected count beside its heading. Drag
 column boundaries to resize them. When refresh detects fewer matches, the
 catalog clears the selection and tells the operator. The Turns column counts
 recorded exchanges. Last recording and Last error show the local time with
-seconds above the date. Last error shows the start of the latest turn with a
-technical error or content block. Select its heading to sort all matching
+seconds above the date. Last error shows the start of the latest failed,
+interrupted, or blocked turn. Select its heading to sort all matching
 conversations, with undated rows at the end in both directions.
 Hover or focus an error or block badge to see these diagnostics per turn. The
 panel opens above the badge and aligns with the start of the Result column.
-When a conversation only shows a normal result and has a recorded error,
-its result badge also opens the panel.
+The result badge also opens the panel for technical errors recovered within a
+completed turn. A conversation with only recovered errors displays None under
+Last error.
 
 An authorized title appears above the agent instance name on one line, with
 an ellipsis when needed and the full title on hover. When Control Plane

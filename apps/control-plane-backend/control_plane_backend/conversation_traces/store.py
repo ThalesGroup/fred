@@ -1854,6 +1854,7 @@ class ConversationTraceStore:
                     last_error_at=_utc(row.last_error_at)
                     if row.last_error_at is not None
                     else None,
+                    has_diagnostics=row.has_diagnostics,
                     recorded_turn_count=row.recorded_turn_count or 0,
                     outcome=TraceOutcome(row.outcome),
                     chat_stream_end=row.chat_stream_end,

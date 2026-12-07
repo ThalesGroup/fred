@@ -6689,7 +6689,7 @@
         "summary": "Browse outcomes and errors by turn in the technical console.",
         "outcomes": {
           "title": "Filter outcomes and read errors",
-          "body": "In the Result filter, check Errors or Normal operation to select a group. Hover over an error or block badge to see events by turn. Last error shows the start of the latest turn with an error or block. Select its heading to sort the conversations."
+          "body": "In the Result filter, check Errors or Normal operation to select a group. Hover over an error or block badge to see events by turn. Last error shows the start of the latest failed, interrupted, or blocked turn. Select its heading to sort the conversations."
         }
       },
       "wiki": {

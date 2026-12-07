@@ -540,12 +540,7 @@ def _catalog_entries(
     ).label("catalog_outcome")
     outcome = _display_outcome(ranked, catalog_outcome)
     if sort_by_last_error:
-        sort_key = _last_error_at(
-            ranked.c.session_id,
-            ranked.c.last_terminal_error_at,
-            ranked,
-            postgres=postgres,
-        )
+        sort_key = ranked.c.last_terminal_error_at
     else:
         sort_key = {
             TraceCatalogSort.TITLE: func.lower(func.coalesce(title, "")),
@@ -685,7 +680,7 @@ async def catalog_selection(
 
 
 def _http_diagnostics(*, postgres: bool):
-    """Share the attempt classification between catalog dates and popup details."""
+    """Share the attempt classification between the catalog and popup details."""
     attempt = _json_elements(Turn.http_attempts, postgres=postgres)
     status = attempt["status"].as_integer()
     stage = attempt["failure_stage"].as_string()
@@ -753,24 +748,21 @@ def _has_tool_error(*, postgres: bool):
     )
 
 
-def _last_error_at(session_id, terminal_time, *correlates, postgres: bool):
-    """Find the most recent turn start that would appear in the error popup."""
+def _has_captured_diagnostics(page, *, postgres: bool):
+    """Keep the popup available for recovered errors on otherwise normal rows."""
     _, is_http_diagnostic, _, _ = _http_diagnostics(postgres=postgres)
     has_http_error = (
         select(literal(1)).where(is_http_diagnostic).correlate(Turn).exists()
     )
-    # Older turns cannot move the date once a terminal error is known.
-    recent_capture_error = (
-        select(func.max(Turn.started_at))
+    return (
+        select(literal(1))
         .where(
-            Turn.session_id == session_id,
-            or_(terminal_time.is_(None), Turn.started_at > terminal_time),
+            Turn.session_id == page.c.session_id,
             or_(_has_tool_error(postgres=postgres), has_http_error),
         )
-        .correlate(*correlates)
-        .scalar_subquery()
+        .correlate(page)
+        .exists()
     )
-    return func.coalesce(recent_capture_error, terminal_time)
 
 
 def _catalog_diagnostics(owners, events, *, postgres: bool):
@@ -965,13 +957,7 @@ async def catalog_rows(
     last_error_at = (
         page.c.sort_key
         if sort_by_last_error
-        else _last_error_at(
-            page.c.session_id,
-            page_failures.c.last_terminal_error_at,
-            page,
-            page_failures,
-            postgres=postgres,
-        )
+        else page_failures.c.last_terminal_error_at
     )
     page_with_details = page.outerjoin(
         page_failures, page.c.session_id == page_failures.c.session_id
@@ -983,6 +969,10 @@ async def catalog_rows(
         page_failures.c.content_policy_statuses,
         page_failures.c.recorded_turn_count,
         last_error_at.label("last_error_at"),
+        case(
+            (last_error_at.is_not(None), True),
+            else_=_has_captured_diagnostics(page, postgres=postgres),
+        ).label("has_diagnostics"),
     ]
     if filters.include_total:
         columns.append(

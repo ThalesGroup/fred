@@ -881,6 +881,7 @@ async def test_catalog_page_and_selection_share_scope_and_failure_details(
             "other": "team",
             "healthy": "team",
             "healthy-too": "team",
+            "recovered-only": "team",
         }
         session.add_all(
             SessionMetadataRow(session_id=id_, team_id=team, user_id="owner")
@@ -913,7 +914,20 @@ async def test_catalog_page_and_selection_share_scope_and_failure_details(
             ("other", "first", 1, "failed", "http_5xx", False, [{"status": 503}], []),
             ("healthy", "first", 1, "completed", None, False, [], []),
             ("healthy-too", "first", 1, "completed", None, False, [], []),
+            (
+                "recovered-only",
+                "first",
+                1,
+                "completed",
+                None,
+                False,
+                [{"status": 429}],
+                [],
+            ),
         ):
+            start = started_at + timedelta(
+                minutes=number, seconds=20 if id_ == "retry" and number == 1 else 0
+            )
             session.add(
                 ConversationTraceTurnRow(
                     capture_id=str(uuid4()),
@@ -923,8 +937,8 @@ async def test_catalog_page_and_selection_share_scope_and_failure_details(
                     runtime_id="fred-agents",
                     agent_display_name="Assistant",
                     history_rank=number,
-                    started_at=started_at + timedelta(minutes=number),
-                    completed_at=started_at + timedelta(minutes=number, seconds=10),
+                    started_at=start,
+                    completed_at=start + timedelta(seconds=10),
                     outcome=outcome,
                     failure_category=category,
                     content_policy_blocked=blocked,
@@ -953,21 +967,44 @@ async def test_catalog_page_and_selection_share_scope_and_failure_details(
         row.session_id: row.last_error_at
         for row in [*page.conversations, *next_page.conversations]
     } == {
-        "retry": started_at + timedelta(minutes=2),
+        "retry": started_at + timedelta(minutes=1, seconds=20),
         "blocked": started_at + timedelta(minutes=1),
     }
     ordinary = await store.list_conversations(
         TraceCatalogFilters(failed_only=False, team_ids=["team"])
     )
-    assert (
-        next(
-            row for row in ordinary.conversations if row.session_id == "healthy"
-        ).last_error_at
-        is None
-    )
+    ordinary_rows = {row.session_id: row for row in ordinary.conversations}
+    assert ordinary_rows["healthy"].last_error_at is None
+    assert ordinary_rows["healthy"].has_diagnostics is False
+    assert ordinary_rows["recovered-only"].outcomes == ["completed"]
+    assert ordinary_rows["recovered-only"].last_error_at is None
+    assert ordinary_rows["recovered-only"].has_diagnostics is True
+    assert [
+        (item.outcome, item.http_status)
+        for item in await store.catalog_turn_failures("recovered-only")
+    ] == [("http_429", 429)]
+    last_errors = {
+        "retry": started_at + timedelta(minutes=1, seconds=20),
+        "blocked": started_at + timedelta(minutes=1),
+        "other": started_at + timedelta(minutes=1),
+    }
     expected_orders: dict[Literal["asc", "desc"], list[str]] = {
-        "asc": ["blocked", "other", "retry", "healthy", "healthy-too"],
-        "desc": ["retry", "other", "blocked", "healthy-too", "healthy"],
+        "asc": [
+            "blocked",
+            "other",
+            "retry",
+            "healthy",
+            "healthy-too",
+            "recovered-only",
+        ],
+        "desc": [
+            "retry",
+            "other",
+            "blocked",
+            "recovered-only",
+            "healthy-too",
+            "healthy",
+        ],
     }
     for direction, order in expected_orders.items():
         sorted_filters = TraceCatalogFilters(
@@ -984,12 +1021,7 @@ async def test_catalog_page_and_selection_share_scope_and_failure_details(
                 expected_session
             ]
             row = current.conversations[0]
-            assert row.last_error_at == (
-                None
-                if expected_session.startswith("healthy")
-                else started_at
-                + timedelta(minutes=2 if expected_session == "retry" else 1)
-            )
+            assert row.last_error_at == last_errors.get(expected_session)
             if offset == len(order) - 1:
                 assert current.next_cursor is None
                 break
