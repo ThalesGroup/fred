@@ -304,6 +304,14 @@ async def test_resume_earlier_reply_after_source_erasure(
             "title": "Summary",
             "rows": [{"sales": 3}],
         },
+        {
+            "type": "html_artifact",
+            "artifact_id": "html-one",
+            "title": "Saved view",
+            "html": "<h1>At the checkpoint</h1>",
+            "css": "h1 { color: blue }",
+            "version": "first",
+        },
         {"type": "link", "kind": "citation", "href": "https://example.test/guide"},
     ]
     source_cards = [
@@ -312,13 +320,13 @@ async def test_resume_earlier_reply_after_source_erasure(
         {"type": "spreadsheet_preview", "preview_id": "sheet-one"},
         {"type": "link", "kind": "download", "href": "/draft.docx"},
         {"type": "link", "href": "/legacy.docx"},
-        {"type": "html_artifact", "artifact_id": "html-one"},
+        retained_cards[1],
         {
             "type": "link",
             "kind": "external",
             "href": "/knowledge-flow/v1/fs/download/file",
         },
-        retained_cards[1],
+        retained_cards[2],
         {"type": "ppt_preview", "preview_id": "deck-one"},
     ]
     reply = make_assistant_final(
@@ -508,6 +516,9 @@ async def test_resume_earlier_reply_after_source_erasure(
             graph=False,
             **owner,
         )
+        assert (await history.get(again, "owner"))[
+            1
+        ].metadata.ui_parts == retained_cards
         assert await reader.adelete_thread(target) > 0
         next_branch = await graph.aget_state(_config(again))
         assert [(m.type, m.content) for m in next_branch.values["messages"]] == [
@@ -1032,6 +1043,36 @@ async def test_fork_restores_the_selected_editing_version(savers):
         **owner,
     )
     assert replay == receipt
+    descendant = f"fork-{uuid4().hex}"
+    await copy_managed_runtime_fork(
+        reader,
+        source=target,
+        target=descendant,
+        exchange_id="edit-1",
+        graph=False,
+        capability_registry=registry,
+        **owner,
+    )
+    await history.delete_session(target, "owner", cleanup_editing_state=erase)
+    async with reader.store.engine.connect() as conn:
+        assert (
+            await conn.scalar(
+                select(rows.c.version).where(rows.c.session_id == descendant)
+            )
+            == 1
+        )
+        assert (
+            await conn.scalar(
+                select(decks.c.plan_json).where(decks.c.session_id == descendant)
+            )
+            == "1"
+        )
+        assert (
+            await conn.scalar(
+                select(word.c.base_content).where(word.c.session_id == descendant)
+            )
+            == b"1"
+        )
 
 
 @pytest.mark.asyncio

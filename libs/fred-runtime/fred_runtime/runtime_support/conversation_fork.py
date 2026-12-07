@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import Iterator, Mapping, Sequence
 from datetime import datetime, timezone
 from itertools import batched
@@ -18,6 +19,7 @@ from fred_core.history.managed_session_erasure import (
     open_managed_session_write_fence,
 )
 from fred_core.sql.async_session import make_session_factory
+from langchain_core.messages import BaseMessage
 from pydantic import BaseModel, Field, JsonValue
 from sqlalchemy import (
     LargeBinary,
@@ -49,6 +51,8 @@ from fred_runtime.runtime_support.conversation_editing import (
 )
 from fred_runtime.runtime_support.sql_checkpointer import FredSqlCheckpointer
 
+logger = logging.getLogger(__name__)
+
 _MAX_CHECKPOINTS = 2_000
 _MAX_HISTORY_ROWS = 10_000
 _MAX_COPY_BYTES = 128 * 1024 * 1024
@@ -59,7 +63,6 @@ _ATTACHMENT_IDS_KEY = "_fork_attachment_ids"
 _BATCH = 100
 
 _FILE_CARD_TYPES = (
-    "html_artifact",
     "ppt_preview",
     "spreadsheet_preview",
     "writable_document",
@@ -318,6 +321,60 @@ def _channel_versions(
     return versions
 
 
+async def _fork_checkpoint_messages(
+    conn: AsyncConnection, cp: FredSqlCheckpointer, thread: str, checkpoint_id: str
+) -> Sequence[BaseMessage]:
+    checkpoint = cp.checkpoints_table.c
+    header = (
+        await conn.execute(
+            select(checkpoint.checkpoint_type, checkpoint.checkpoint_blob).where(
+                checkpoint.thread_id == thread,
+                checkpoint.checkpoint_ns == "",
+                checkpoint.checkpoint_id == checkpoint_id,
+                func.length(checkpoint.checkpoint_blob) <= _MAX_DECODE_BYTES,
+            )
+        )
+    ).one_or_none()
+    if header is None:
+        return ()
+    versions = await asyncio.to_thread(
+        _channel_versions,
+        cp,
+        [("", header.checkpoint_type, bytes(header.checkpoint_blob))],
+    )
+    version = next(
+        (version for _, channel, version in versions if channel == "messages"), None
+    )
+    if version is None:
+        return ()
+    blob = cp.blobs_table.c
+    row = (
+        await conn.execute(
+            select(blob.value_type, blob.value_blob).where(
+                blob.thread_id == thread,
+                blob.checkpoint_ns == "",
+                blob.channel == "messages",
+                blob.version == version,
+                func.length(blob.value_blob) <= _MAX_DECODE_BYTES,
+            )
+        )
+    ).one_or_none()
+    if row is None:
+        return ()
+    try:
+        messages = await asyncio.to_thread(
+            cp.serde.loads_typed, (row.value_type, bytes(row.value_blob))
+        )
+    except (ValueError, NotImplementedError):
+        logger.warning("Cannot decode checkpoint messages for legacy document recovery")
+        return ()
+    return (
+        [message for message in messages if isinstance(message, BaseMessage)]
+        if isinstance(messages, list)
+        else ()
+    )
+
+
 async def copy_managed_runtime_fork(
     checkpointer: FredSqlCheckpointer,
     *,
@@ -490,13 +547,11 @@ async def copy_managed_runtime_fork(
             if isinstance(selected_versions, list)
             else []
         )
-        if postgres and (
-            selected_versions
-            or (
-                capability_registry
-                and editing_tables(capability_registry, capability_registry.ids())
-            )
-        ):
+        active_editing = editing_tables(
+            capability_registry,
+            capability_registry.ids() if capability_registry else (),
+        )
+        if postgres and (selected_versions or active_editing):
             stored = h.fork_settings_json[EDITING_VERSIONS_KEY]
             refs = select(
                 func.jsonb_array_elements_text(
@@ -536,6 +591,38 @@ async def copy_managed_runtime_fork(
                 fork_settings_json=case((retained, h.fork_settings_json)),
             )
         )
+        if active_editing:
+            legacy_messages: Sequence[BaseMessage] | None = None
+
+            async def checkpoint_messages() -> Sequence[BaseMessage]:
+                nonlocal legacy_messages
+                if legacy_messages is None:
+                    legacy_messages = await _fork_checkpoint_messages(
+                        conn, checkpointer, source_thread, checkpoint_id
+                    )
+                return legacy_messages
+
+            restored_cards = []
+            for editing_state in active_editing.values():
+                restored_cards.extend(
+                    await editing_state.capability.restore_fork_documents(
+                        conn, target, user_id, checkpoint_messages
+                    )
+                )
+            if restored_cards:
+                anchor = (
+                    (h.session_id == target) & (h.user_id == user_id) & (h.rank == rank)
+                )
+                existing = await conn.scalar(select(h.metadata_json).where(anchor))
+                metadata = dict(existing or {})
+                parts = metadata.get("ui_parts")
+                metadata["ui_parts"] = [
+                    *(parts if isinstance(parts, list) else []),
+                    *restored_cards,
+                ]
+                await conn.execute(
+                    history.update().where(anchor).values(metadata_json=metadata)
+                )
         await checkpointer._upsert_owner(
             conn,
             thread_id=target_thread,

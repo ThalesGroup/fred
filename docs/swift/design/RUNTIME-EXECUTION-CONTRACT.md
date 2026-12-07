@@ -7887,8 +7887,9 @@ execution. The SQL checkpointer observes commits for the root of that invocation
 saves the link in the same fenced write as the final row. Paused, failed and
 incomplete executions leave the link empty. Earlier history is preserved with
 an empty link. A fork may select a linked reply with a retained checkpoint.
-Session-local files stay in the source conversation. See the
-[conversation fork proposal](../rfc/CONVERSATION-FORK-RFC.md).
+Collaborative Word documents are copied as independent editable documents at
+that checkpoint. See the [conversation fork proposal](../rfc/CONVERSATION-FORK-RFC.md)
+and the [file inheritance guide](../ops/migrations/conversation-fork-file-inheritance.md).
 
 The private fork endpoints accept the authenticated Control Plane workload
 identified by `security.conversation_fork_client_id`. The Control Plane supplies a reserved

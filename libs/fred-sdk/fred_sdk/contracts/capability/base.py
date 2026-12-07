@@ -55,7 +55,7 @@ Contract rules (RFC §3.2, §5.3):
 from __future__ import annotations
 
 from abc import ABC
-from collections.abc import Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, ClassVar, Generic, Literal, TypeVar, cast
 
 from langchain.agents.middleware import AgentMiddleware
@@ -67,6 +67,7 @@ from .manifest import CapabilityManifest, ChatControlSpec, UploadedFile
 from .preparation import PreparationContext, PreparationResult
 
 if TYPE_CHECKING:
+    from langchain_core.messages import BaseMessage
     from langchain_core.tools import BaseTool
     from sqlalchemy.ext.asyncio import AsyncConnection
 
@@ -126,6 +127,7 @@ class AgentCapability(ABC, Generic[ConfigT, StoredT, TurnOptionsT]):
     conversation_state_tables: ClassVar[tuple[str, ...]] = ()
     conversation_cleanup_tables: ClassVar[tuple[str, ...]] = ()
     conversation_export: ClassVar[tuple[str, str] | None] = None
+    require_ready_fork_routes: ClassVar[bool] = False
 
     async def conversation_state_keys(
         self, connection: AsyncConnection, session_id: str
@@ -136,6 +138,16 @@ class AgentCapability(ABC, Generic[ConfigT, StoredT, TurnOptionsT]):
         self, state: Mapping[str, Any]
     ) -> bytes | None:
         return None
+
+    async def restore_fork_documents(
+        self,
+        connection: AsyncConnection,
+        target_session_id: str,
+        user_id: str,
+        checkpoint_messages: Callable[[], Awaitable[Sequence[BaseMessage]]],
+    ) -> Sequence[dict[str, Any]]:
+        """Publish cards for restored documents, with lazy access to legacy state."""
+        return ()
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)

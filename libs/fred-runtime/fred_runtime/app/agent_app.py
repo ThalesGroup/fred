@@ -6550,6 +6550,16 @@ def _terminal_execute_payload(
 # ---------------------------------------------------------------------------
 
 
+async def _require_ready_capability_session(request: Request) -> None:
+    session_id = request.path_params.get("session_id")
+    if not isinstance(session_id, str) or not is_managed_fork_session_id(session_id):
+        return
+    if session_id in await hidden_managed_sessions(
+        get_pod_container(request), request.headers.get("Authorization"), [session_id]
+    ):
+        raise HTTPException(404, "Conversation is unavailable")
+
+
 def _mount_capability_routers(
     api_router: APIRouter,
     capability_registry: CapabilityRegistry | None,
@@ -6574,10 +6584,13 @@ def _mount_capability_routers(
     # Binds the caller's team authorizer read by `capability_team_authorizer`.
     auth_deps.append(Depends(team_authorizer_binder(security_enabled=security_enabled)))
     for cap_id, router in capability_registry.routers():
+        dependencies = auth_deps
+        if capability_registry.capability(cap_id).require_ready_fork_routes:
+            dependencies = [*auth_deps, Depends(_require_ready_capability_session)]
         api_router.include_router(
             router,
             prefix=f"/capabilities/{cap_id}",
-            dependencies=auth_deps,
+            dependencies=dependencies,
         )
         logger.info(
             "[CAPABILITY] mounted router for '%s' at /capabilities/%s",

@@ -3,6 +3,7 @@
 
 from hashlib import sha256
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 from fastapi import APIRouter, HTTPException
@@ -10,6 +11,7 @@ from fred_core import KeycloakUser
 from fred_core.filesystem.structures import FilesystemResourceInfo, FilesystemResourceInfoResult
 
 from knowledge_flow_backend.features.filesystem import mcp_fs_controller as controller
+from knowledge_flow_backend.features.filesystem.scoped_area_filesystem import ScopedAreaFilesystem
 
 
 class Workspace:
@@ -56,18 +58,53 @@ async def test_office_exports_copy_exact_bytes_into_the_branch_and_retry(monkeyp
     deck = b"published deck"
     version = sha256(deck).hexdigest()
     source = f"{root}/outputs/source/office-versions/{version}/deck"
+    sheet = f"{root}/spreadsheets/source/workbook-a0123456"
     target = "fork-17064879-8127-5719-8aa1-7f6ec3ad585a"
     output = f"{root}/outputs/{target}/office-versions/{version}/deck"
-    workspace.files.update({f"{source}.pptx": deck, f"{source}.pdf": b"pdf preview"})
-    hrefs = {f"{prefix}{source}.{ext}": f"{prefix}{source}.{ext}" for ext in ("pptx", "pdf")}
+    expected_bytes = {
+        f"{source}.pptx": deck,
+        f"{source}.pdf": b"pdf preview",
+        f"{sheet}.xlsx": b"published workbook",
+        f"{sheet}.preview.json": b'{"sheets": []}',
+    }
+    workspace.files.update(expected_bytes)
+    hrefs = {f"{prefix}{path}": f"{prefix}{path}" for path in expected_bytes}
     body = controller._OfficeCopyRequest(owner="owner", team="team", agent="agent", target=target, hrefs=hrefs)
     links = await filesystem._copy_office_files(body, prefix)
-    assert links == {f"{prefix}{source}.{ext}": f"{prefix}{output}.{ext}" for ext in ("pptx", "pdf")}
-    del workspace.files[f"{source}.pptx"], workspace.files[f"{source}.pdf"]
+    assert links[f"{prefix}{source}.pptx"] == f"{prefix}{output}.pptx"
+    assert links[f"{prefix}{source}.pdf"] == f"{prefix}{output}.pdf"
+    assert links[f"{prefix}{sheet}.xlsx"].removesuffix(".xlsx") == links[f"{prefix}{sheet}.preview.json"].removesuffix(".preview.json")
+    for path in expected_bytes:
+        del workspace.files[path]
     assert await filesystem._copy_office_files(body, prefix) == links
-    assert workspace.files[f"{output}.pptx"] == deck
-    assert workspace.files[f"{output}.pdf"] == b"pdf preview"
+
+    descendant = "fork-3f91974f-a125-5ed4-bee2-496924655e7f"
+    copied = await filesystem._copy_office_files(body.model_copy(update={"target": descendant, "hrefs": links}), prefix)
+    assert set(copied) == set(hrefs)
+    for href in links.values():
+        del workspace.files[href.removeprefix(prefix)]
+    for source_path, content in expected_bytes.items():
+        branch_path = copied[f"{prefix}{source_path}"].removeprefix(prefix)
+        assert f"/outputs/{descendant}/" in branch_path
+        assert workspace.files[branch_path] == content
 
     deep = f"{prefix}{root}/.deep/child/outputs/source/office-versions/{version}/deck.pptx"
     with pytest.raises(HTTPException, match="invalid_office_version"):
         await filesystem._copy_office_files(body.model_copy(update={"hrefs": {deep: deep}}), prefix)
+
+
+@pytest.mark.asyncio
+async def test_office_erasure_stays_in_the_branch_directories():
+    target = "fork-17064879-8127-5719-8aa1-7f6ec3ad585a"
+    storage = AsyncMock()
+    storage.delete.side_effect = [FileNotFoundError(), None]
+    scoped = ScopedAreaFilesystem(scoped_storage=storage, rebac=None)
+    owner = KeycloakUser(uid="owner", username="owner", roles=[])
+
+    await scoped.erase_fork_office_exports(owner, "team", "agent", target)
+
+    assert [call.args[1] for call in storage.delete.await_args_list] == [
+        f"agents/agent/users/owner/outputs/{target}/office-versions",
+        f"agents/agent/users/owner/spreadsheets/{target}",
+    ]
+    assert all(call.kwargs == {"owner_override": "team", "root_prefix": "teams"} for call in storage.delete.await_args_list)

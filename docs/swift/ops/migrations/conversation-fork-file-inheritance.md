@@ -45,6 +45,10 @@ Verify that an earlier sent attachment is readable after the source is
 deleted and that the last reference schedules cleanup. Verify that a file
 sent after the checkpoint is absent, that an identifiable Office export
 downloads, and that chat editing resumes from the selected version.
+Fork a branch containing a collaborative Word document. The new branch
+should offer its own editable document and Word download from that checkpoint.
+Check that HTML artifacts in the copied messages still offer their preview and
+downloads.
 
 ## Rollback
 
@@ -59,3 +63,8 @@ mutable export paths cannot establish an exact Office version. Older replies
 with an identifiable export can retain its download even if they precede the
 editing snapshot rollout. A fork can copy up to 250 Office files, with a
 64 MiB limit per file and a 128 MiB transfer limit per activity attempt.
+For collaborative Word, a checkpoint snapshot includes manual edits.
+The fork creates a separate editable document and offers a Word download.
+An older branch can recover the document version saved in the selected
+checkpoint's tool result when it is still retained and the checkpoint's message
+data fits within 8 MiB.

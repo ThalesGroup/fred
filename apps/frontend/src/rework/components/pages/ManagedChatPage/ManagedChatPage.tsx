@@ -223,6 +223,8 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
   );
   const forkStatus = chat.sessionData?.fork_status;
   const forkPending = forkStatus === "preparing" || forkStatus === "failed";
+  // File panels query the branch's contents after the worker finishes the copy.
+  const forkPanelsPending = forkPending || (chat.sessionId?.startsWith("fork-") && !chat.sessionData);
   const forkSourceId = chat.sessionData?.fork_source_session_id;
   const forkSourceStatus = chat.sessionData?.fork_source_status;
   // The chat hook needs the model read, so its verdict comes back through state.
@@ -1133,7 +1135,7 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
               {/* Capability side-panel slot — sibling of the left stack: its push
             drawer reflows the chat card, header included. */}
               <CapabilitySidePanelHost
-                capabilityIds={chat.capabilityIds}
+                capabilityIds={forkPanelsPending ? [] : chat.capabilityIds}
                 activeKey={activeCapabilityKey}
                 onActiveKeyChange={handleCapabilityPanelChange}
               />
@@ -1256,7 +1258,7 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
             {/* Launcher rail — page-root sibling of the body, outside the cards, at
             the far right. */}
             <ChatLauncherRail
-              capabilityIds={chat.capabilityIds}
+              capabilityIds={forkPanelsPending ? [] : chat.capabilityIds}
               activeKey={activeCapabilityKey}
               onActiveKeyChange={handleCapabilityPanelChange}
               launchers={railLaunchers}
