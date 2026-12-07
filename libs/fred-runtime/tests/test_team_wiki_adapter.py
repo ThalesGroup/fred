@@ -625,3 +625,41 @@ async def test_file_listing_keeps_the_published_copy_identity_and_hash() -> None
     assert by_id["file"].document_id == "published-copy"
     assert by_id["file"].sha256 == digest
     assert by_id["file"].parent_slug == "guide"
+
+
+async def test_a_team_agent_in_a_project_switches_to_its_team_wiki() -> None:
+    """The conversation's wiki by default; the agent's own space's on request,
+    for calls and citations alike, with nothing cached across the two."""
+
+    client = _RecordingClient(
+        {"page": {"slug": "p", "title": "P"}, "content_md": "x", "revision_id": "r"}
+    )
+    binding = _binding().model_copy(update={"agent_space_id": "team-9"})
+    adapter = TeamWikiAdapter(
+        binding=binding,
+        control_plane_url="https://control-plane.internal",
+        http_client=client,
+    )
+    assert adapter.wikis() == ("current", "agent")
+
+    page = await adapter.read_page("p")
+    assert client.last_call is not None
+    assert client.last_call["url"].startswith(
+        "https://control-plane.internal/spaces/space-1/wiki"
+    )
+    assert page.href == "/team/space-1/wiki/p"
+
+    adapter.use_wiki("agent")
+    page = await adapter.read_page("p")
+    assert client.call_count == 2
+    assert client.last_call["url"].startswith(
+        "https://control-plane.internal/spaces/team-9/wiki"
+    )
+    assert page.href == "/team/team-9/wiki/p"
+
+
+async def test_an_agent_of_the_conversation_space_has_one_wiki() -> None:
+    adapter = _adapter(_RecordingClient({}))
+    assert adapter.wikis() == ("current",)
+    with pytest.raises(TeamWikiPortError):
+        adapter.use_wiki("agent")

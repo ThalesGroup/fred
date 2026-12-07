@@ -31,6 +31,7 @@ import { useParams } from "react-router-dom";
 import { resolveAgentSpace } from "../../../components/pages/TeamAgentsPage/weaverAgents";
 import { useMySpacesQuery } from "../../../../slices/controlPlane/controlPlaneApiEnhancements";
 import {
+  useListInheritedAgentInstancesQuery,
   useSubmitWikiProposalMutation,
   useWikiProposalQuery,
   useWithdrawWikiProposalMutation,
@@ -71,21 +72,34 @@ function previewExcerpt(text: string, limit: number) {
 
 export function WikiProposalReview({ call, onDecide }: CapabilityHitlRendererProps) {
   const { t } = useTranslation();
-  const { teamId } = useParams<{ teamId: string }>();
+  const { teamId, agentInstanceId } = useParams<{ teamId: string; agentInstanceId: string }>();
   const memberships = useMySpacesQuery();
   const space = resolveAgentSpace(memberships.currentData, teamId);
-  const spaceId = space?.id;
+  const conversationSpaceId = space?.id;
   const [open, setOpen] = useState(false);
   const proposalId = proposalIdFrom(call.args_preview);
 
-  const {
-    currentData: proposal,
-    isFetching,
-    refetch,
-  } = useWikiProposalQuery(
-    { spaceId: spaceId ?? "", proposalId: proposalId ?? "" },
-    { skip: !spaceId || !proposalId, refetchOnMountOrArgChange: true },
+  const here = useWikiProposalQuery(
+    { spaceId: conversationSpaceId ?? "", proposalId: proposalId ?? "" },
+    { skip: !conversationSpaceId || !proposalId, refetchOnMountOrArgChange: true },
   );
+  // A team agent run in a project proposes to the project's wiki or, when the
+  // user asked for it, to its team's: a proposal missing here is looked up there.
+  const missingHere = (here.error as { status?: number } | undefined)?.status === 404;
+  const inherited = useListInheritedAgentInstancesQuery(
+    { spaceId: conversationSpaceId ?? "" },
+    { skip: !missingHere || !conversationSpaceId || !agentInstanceId },
+  );
+  const agentSpaceId = inherited.currentData?.items.find(
+    (item) => item.agent_instance_id === agentInstanceId,
+  )?.space_id;
+  const inAgentSpace = missingHere && !!agentSpaceId;
+  const there = useWikiProposalQuery(
+    { spaceId: agentSpaceId ?? "", proposalId: proposalId ?? "" },
+    { skip: !inAgentSpace || !proposalId, refetchOnMountOrArgChange: true },
+  );
+  const spaceId = inAgentSpace ? agentSpaceId : conversationSpaceId;
+  const { currentData: proposal, isFetching, refetch } = inAgentSpace ? there : here;
   const [submit] = useSubmitWikiProposalMutation();
   const [withdraw] = useWithdrawWikiProposalMutation();
   const [failure, setFailure] = useState<string | null>(null);

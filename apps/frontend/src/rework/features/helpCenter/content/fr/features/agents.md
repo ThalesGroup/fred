@@ -38,7 +38,11 @@ d'information indique d'où vient chaque agent : **Organisation**, **Équipe** o
 **Projet**. Les agents des espaces parents sont en lecture seule : vous ne
 pouvez pas les modifier depuis votre espace. **Discuter** ouvre la conversation
 dans votre espace : l'agent y travaille avec le contexte, les documents et les
-skills de votre espace, et garde sa propre mémoire.
+skills de votre espace, et garde sa propre mémoire. Les dossiers choisis dans
+l'agent ne limitent que les documents de son espace d'origine : tous les
+documents de votre espace restent consultables. Il lit le wiki de votre espace
+et celui de son espace d'origine, et propose ses modifications au wiki de votre
+espace, ou à celui de son espace d'origine si vous le lui demandez.
 
 Au-dessus de la liste, une rangée de filtres permet de n'afficher qu'une
 provenance. **Tous** (sélectionné par défaut) affiche l'ensemble, avec leur

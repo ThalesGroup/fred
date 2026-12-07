@@ -3188,8 +3188,26 @@ class TeamWikiAdapter(TeamWikiPort):
 
     def rebind(self, binding: BoundRuntimeContext) -> None:
         self._binding = binding
+        self._wiki = "current"
         self._page_cache: dict[str, dict[str, Any]] = {}
         self._page_cache_lock = asyncio.Lock()
+
+    def wikis(self) -> tuple[str, ...]:
+        return ("current", "agent") if self._binding.agent_space_id else ("current",)
+
+    def use_wiki(self, wiki: str) -> None:
+        super().use_wiki(wiki)
+        if wiki != self._wiki:
+            # Slugs name pages of one wiki: the other wiki starts uncached.
+            self._wiki = wiki
+            self._page_cache = {}
+
+    def _space_id(self) -> str | None:
+        # The conversation's space, or on request the agent's own space (a
+        # project's team): Control Plane accepts only these two for this session.
+        if self._wiki == "agent":
+            return self._binding.agent_space_id
+        return self._binding.runtime_context.space_id
 
     def _base(self) -> str:
         if not self._control_plane_url:
@@ -3197,7 +3215,7 @@ class TeamWikiAdapter(TeamWikiPort):
                 "The team wiki is unavailable: this pod has no control-plane URL "
                 "configured."
             )
-        space_id = self._binding.runtime_context.space_id
+        space_id = self._space_id()
         if not space_id:
             raise TeamWikiPortError(
                 "The team wiki is unavailable: this conversation has no bound space."
@@ -3364,7 +3382,7 @@ class TeamWikiAdapter(TeamWikiPort):
             title=cached["title"],
             # The UI's legacy `team` route also addresses project spaces.
             href=(
-                f"/team/{quote(self._binding.runtime_context.space_id or '', safe='')}"
+                f"/team/{quote(self._space_id() or '', safe='')}"
                 f"/wiki/{quote(cached['slug'], safe='')}"
             ),
             content_md=text,

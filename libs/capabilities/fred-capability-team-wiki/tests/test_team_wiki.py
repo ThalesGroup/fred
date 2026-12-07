@@ -2568,3 +2568,32 @@ def test_file_identity_counts_toward_listing_pagination(
     second, end = _format_page_batch(pages, offset=next_offset)
     assert "document_id=copy-1" in second
     assert end is None
+
+
+class _TwoWikiPort(_FakePort):
+    """A team agent run in a project: its team's wiki is reachable too."""
+
+    def __init__(self, **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self.used: list[str] = []
+
+    def wikis(self) -> tuple[str, ...]:
+        return ("current", "agent")
+
+    def use_wiki(self, wiki: str) -> None:
+        super().use_wiki(wiki)
+        self.used.append(wiki)
+
+
+def test_the_switch_tool_exists_only_with_a_second_wiki() -> None:
+    assert "wiki_switch" not in _tools(_FakePort())
+    assert "wiki_switch" in _tools(_TwoWikiPort())
+    assert "wiki_switch" in _tools(_TwoWikiPort(), mode="read_write")
+
+
+def test_switching_selects_the_wiki_and_returns_its_rules_and_index() -> None:
+    port = _TwoWikiPort(pages=(_page("a", "Team page"),), rules="Cite sources.")
+    text = _call(port, "wiki_switch", {"wiki": "agent"}).content
+    assert port.used == ["agent"]
+    assert "Cite sources." in text
+    assert "Team page" in text

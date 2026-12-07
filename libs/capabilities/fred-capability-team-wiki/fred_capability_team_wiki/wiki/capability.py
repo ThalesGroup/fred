@@ -948,6 +948,20 @@ class _TeamWikiPromptMiddleware(AgentMiddleware):
                 "from the Wiki screen. Never say a page has been updated, "
                 f"created or saved — it has not. {_RULES_LOCATION}"
             )
+        if "agent" in port.wikis():
+            parts.append(
+                "\nThis wiki is the one of the space this conversation belongs "
+                "to. You belong to another space, such as a team, which has its "
+                "own wiki: wiki_switch moves every wiki call to it and back. "
+                "Search or read it when the answer may be there. "
+                + (
+                    "Propose changes to this conversation's wiki by default, and "
+                    "to your own space's wiki only when the user explicitly asks "
+                    "for that wiki."
+                    if self._can_write
+                    else ""
+                )
+            )
         index = _format_index(pages)
         if index:
             parts.append(f"\n### Pages\n\n{index}")
@@ -1428,9 +1442,60 @@ class TeamWikiCapability(AgentCapability[TeamWikiConfig, TeamWikiConfig, EmptyMo
                 page=window,
             )
 
+        @tool("wiki_switch", response_format="content_and_artifact")
+        async def wiki_switch(
+            wiki: Literal["current", "agent"],
+        ) -> tuple[str, ToolInvocationResult]:
+            """Choose the wiki every following wiki call acts on.
+
+            "current" is the wiki of the space this conversation belongs to:
+            the one in your instructions, used by default. "agent" is the wiki
+            of the space you belong to, such as your team's. Reads and
+            proposals alike act on the wiki chosen last. Propose a change to
+            the "agent" wiki only when the user explicitly asks for that wiki;
+            otherwise switch back to "current" before proposing.
+            """
+
+            port = _require_port()
+            started = time.monotonic()
+            try:
+                port.use_wiki(wiki)
+                # Paths and read progress belong to one wiki.
+                async with read_state_lock:
+                    read_state.clear()
+                already_read.clear()
+                rules, pages = await asyncio.gather(
+                    port.read_rules(), _tree(refresh=True)
+                )
+            except Exception as exc:
+                return _wiki_tool_failure(
+                    action="switch to the other wiki",
+                    exc=exc,
+                    elapsed_s=time.monotonic() - started,
+                )
+            label = "conversation's space" if wiki == "current" else "your own space's"
+            parts = [f"Every wiki call now acts on the {label} wiki."]
+            if rules.strip():
+                parts.append(
+                    "Its rules, to follow while you work in it:\n\n"
+                    f"{rules.strip()[:WIKI_RULES_MAX_CHARS]}"
+                )
+            index = _format_index(pages)
+            parts.append(
+                f"Pages:\n\n{index}" if index else "This wiki has no pages yet."
+            )
+            return _ok("\n\n".join(parts))
+
+        # Only a team agent run in a project reaches a second wiki, its team's.
+        switch = (
+            (wiki_switch,)
+            if services.team_wiki is not None and "agent" in services.team_wiki.wikis()
+            else ()
+        )
+
         if ctx.config.mode != "read_write":
             return _validated_tools(
-                wiki_list_pages, wiki_search, wiki_read_page, wiki_read_file
+                wiki_list_pages, wiki_search, wiki_read_page, wiki_read_file, *switch
             )
 
         # --- the write half ------------------------------------------------
@@ -1806,6 +1871,7 @@ class TeamWikiCapability(AgentCapability[TeamWikiConfig, TeamWikiConfig, EmptyMo
             wiki_create_page,
             wiki_propose_file,
             wiki_submit_proposal,
+            *switch,
         )
 
     def middleware(

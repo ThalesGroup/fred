@@ -27,6 +27,9 @@ const h = vi.hoisted(() => ({
   proposal: undefined as
     | { kind: string; title: string; status: string; current_content_md: string; content_md: string }
     | undefined,
+  // The space where the proposal is not found, and every space it was asked in.
+  missingIn: undefined as string | undefined,
+  askedIn: [] as string[],
 }));
 
 vi.mock("react-i18next", () => ({
@@ -34,7 +37,7 @@ vi.mock("react-i18next", () => ({
 }));
 
 vi.mock("react-router-dom", () => ({
-  useParams: () => ({ teamId: "team-1" }),
+  useParams: () => ({ teamId: "team-1", agentInstanceId: "agent-1" }),
 }));
 
 vi.mock("../../../components/pages/TeamAgentsPage/weaverAgents", () => ({
@@ -44,7 +47,16 @@ vi.mock("../../../components/pages/TeamAgentsPage/weaverAgents", () => ({
 vi.mock("../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
   useMySpacesQuery: () => ({ currentData: [] }),
   useGetAgentInstanceQuery: () => ({ currentData: undefined }),
-  useWikiProposalQuery: () => ({ currentData: h.proposal, isFetching: false }),
+  useWikiProposalQuery: ({ spaceId }: { spaceId: string }, { skip }: { skip?: boolean } = {}) => {
+    if (skip) return { currentData: undefined, isFetching: false };
+    h.askedIn.push(spaceId);
+    return spaceId === h.missingIn
+      ? { currentData: undefined, error: { status: 404 }, isFetching: false }
+      : { currentData: h.proposal, isFetching: false };
+  },
+  useListInheritedAgentInstancesQuery: (_: unknown, { skip }: { skip?: boolean } = {}) => ({
+    currentData: skip ? undefined : { items: [{ agent_instance_id: "agent-1", space_id: "team-9" }] },
+  }),
   useSubmitWikiProposalMutation: () => [vi.fn()],
   useWithdrawWikiProposalMutation: () => [vi.fn()],
 }));
@@ -70,6 +82,8 @@ function render(before: string, after: string): HTMLDivElement {
 }
 
 afterEach(() => {
+  h.missingIn = undefined;
+  h.askedIn = [];
   act(() => root?.unmount());
   container?.remove();
   root = null;
@@ -111,4 +125,11 @@ it("shows a proposal as a draft until the server reports publication", () => {
   h.proposal = { ...h.proposal!, status: "published" };
   act(() => root!.render(card()));
   expect(container!.querySelector('[role="status"]')?.textContent).toBe("rework.wiki.proposal.published");
+});
+
+it("finds a team agent's proposal to its team's wiki when the project has none", () => {
+  h.missingIn = "space-1";
+  const card = render("Old notes", "Updated notes");
+  expect(h.askedIn).toContain("team-9");
+  expect(card.querySelector("pre")?.textContent).toContain("Updated notes");
 });

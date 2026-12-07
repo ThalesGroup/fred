@@ -34,7 +34,11 @@ When the list mixes several origins, a label next to the information icon
 shows where each agent comes from: **Organization**, **Team** or **Project**.
 Agents from parent spaces are read-only: you cannot edit them from your space.
 **Chat** opens the conversation in your space: the agent works there with your
-space's context, documents and skills, and keeps its own memory.
+space's context, documents and skills, and keeps its own memory. Folders
+chosen in the agent only narrow the documents of its home space: every document
+of your space stays searchable. It reads your space's wiki and its home space's
+wiki, and proposes changes to your space's wiki, or to its home space's wiki
+when you ask it to.
 
 Above the list, a row of filters shows one origin at a time. **All** (selected
 by default) shows everything, with the count.

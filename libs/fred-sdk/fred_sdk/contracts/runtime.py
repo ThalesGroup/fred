@@ -1646,7 +1646,21 @@ class TeamWikiPort(ABC):
     (`proposal_status`). There is no delete, rename or move method here, and
     adding one would be the wrong move: the invariant is an absence, not a
     check that could be bypassed.
+
+    A team agent run in a project reaches two wikis: the conversation's space's
+    (`"current"`, the default) and its own space's (`"agent"`). Every call acts on
+    the wiki last chosen with `use_wiki`.
     """
+
+    def wikis(self) -> tuple[str, ...]:
+        """The wikis this turn can use: `"current"`, and `"agent"` when the agent
+        belongs to an ancestor of the conversation's space."""
+        return ("current",)
+
+    def use_wiki(self, wiki: str) -> None:
+        """Make `wiki`, one of `wikis()`, the target of the following calls."""
+        if wiki not in self.wikis():
+            raise TeamWikiPortError(f"No {wiki!r} wiki in this conversation.")
 
     @abstractmethod
     async def search(
