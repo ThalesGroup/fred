@@ -49,6 +49,17 @@
   gap: var(--spacing-xs);
 }
 
+.review {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xs);
+}
+
+.reviewTitle {
+  color: var(--on-surface);
+  font: var(--font-title-small);
+}
+
 .noteActions {
   display: flex;
 }

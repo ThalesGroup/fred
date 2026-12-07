@@ -229,6 +229,11 @@ def _memory_tool_failure(
             "this note was already forgotten or replaced. Use an id from the "
             "notes in your instructions, which are read again after this call"
         )
+    elif code == "memory_proposals_full":
+        cause = (
+            "too many changes already wait for an editor of this agent. Tell "
+            "the user an editor must review them in the agent's settings first"
+        )
     elif code == "memory_full" or status_code == 409:
         cause = (
             f"the memory is full ({MEMORY_MAX_ACTIVE_NOTES} notes). Ask the user "

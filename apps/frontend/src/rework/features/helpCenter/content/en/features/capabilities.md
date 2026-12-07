@@ -98,17 +98,23 @@ card lets you undo the change.
 
 **A shared memory** — the memory belongs to the agent, not to one
 conversation: every member of the space who chats with this agent benefits from
-it, and anyone can have it keep a note. So do not entrust it with anything you
-would not share with the space.
+it. So do not entrust it with anything you would not share with the space.
+
+**Approved by the agent's editors** — if you can edit the agent, what it keeps
+for you applies right away. Otherwise, the agent proposes the note, the edit or
+the removal: the card says **waiting for approval**, and the agent uses it only
+once someone who can edit the agent approves it. Click **Undo** on the card to
+withdraw your proposal.
 
 **Where to manage it** — people who can edit the agent find its notes in the
 **Memory** tab of its settings, once the agent is saved with Memory turned on:
-they can add notes, edit them, remove them, and look at the **History** of
-removed or replaced notes (who changed them, and when).
+they approve or reject the members' proposals under **To review**, can add
+notes, edit them, remove them, and look at the **History** of removed or
+replaced notes (who changed them, and when).
 
 **See it during a conversation** — the **Memory** button, above **Full reasoning**
 on the side of the conversation, opens a panel showing the notes the agent has
-kept.
+kept, then the **Pending** proposals.
 
 **A confirmation in one specific case** — if the agent wants to keep or change a
 note right after consulting a document or another source, it asks for your
@@ -116,8 +122,8 @@ approval first. Accept only if the note repeats what you yourself said or
 confirmed: this keeps text the agent read from slipping into its memory without
 you knowing. This confirmation can be turned off in the capability's settings.
 
-**Its limits** — a note is at most 500 characters, and an agent keeps at most
-20 notes. The memory adds to the agent's system prompt; it does not replace it.
+**Its limits** — a note is at most 500 characters, an agent keeps at most
+20 notes, and at most 20 proposals wait for approval. The memory adds to the agent's system prompt; it does not replace it.
 If the agent says it keeps something but no **Remembered** card appears,
 nothing was kept: turn on reasoning or choose a more capable model.
 

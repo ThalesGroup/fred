@@ -1349,6 +1349,13 @@ const injectedRtkApi = api.injectEndpoints({
         },
       }),
     }),
+    decideAgentMemoryProposal: build.mutation<DecideAgentMemoryProposalApiResponse, DecideAgentMemoryProposalApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/spaces/${queryArg.spaceId}/agent-instances/${queryArg.agentInstanceId}/memory/proposals/${queryArg.proposalId}`,
+        method: "POST",
+        body: queryArg.decideAgentMemoryProposalRequest,
+      }),
+    }),
     forgetAgentMemoryNote: build.mutation<ForgetAgentMemoryNoteApiResponse, ForgetAgentMemoryNoteApiArg>({
       query: (queryArg) => ({
         url: `/control-plane/v1/spaces/${queryArg.spaceId}/agent-instances/${queryArg.agentInstanceId}/memory/${queryArg.noteId}`,
@@ -3196,7 +3203,8 @@ export type AgentMemoryApiArg = {
 };
 export type RememberAgentMemoryNoteApiResponse = /** status 200 The same active note already exists */
   | AgentMemoryNote
-  | /** status 201 undefined */ AgentMemoryNote;
+  | /** status 201 An editor's note, active now */ AgentMemoryNote
+  | /** status 202 Anyone else's note, waiting for an editor of the agent */ AgentMemoryProposal;
 export type RememberAgentMemoryNoteApiArg = {
   spaceId: string;
   agentInstanceId: string;
@@ -3206,7 +3214,16 @@ export type RememberAgentMemoryNoteApiArg = {
   sessionId?: string;
   rememberAgentMemoryNoteRequest: RememberAgentMemoryNoteRequest;
 };
-export type ForgetAgentMemoryNoteApiResponse = unknown;
+export type DecideAgentMemoryProposalApiResponse =
+  /** status 200 Decided, or already decided the same way */ AgentMemoryProposal;
+export type DecideAgentMemoryProposalApiArg = {
+  spaceId: string;
+  agentInstanceId: string;
+  proposalId: string;
+  decideAgentMemoryProposalRequest: DecideAgentMemoryProposalRequest;
+};
+export type ForgetAgentMemoryNoteApiResponse =
+  /** status 202 Anyone else's removal, waiting for an editor of the agent */ AgentMemoryProposal;
 export type ForgetAgentMemoryNoteApiArg = {
   spaceId: string;
   agentInstanceId: string;
@@ -3217,7 +3234,9 @@ export type ForgetAgentMemoryNoteApiArg = {
   sessionId?: string;
 };
 export type EditAgentMemoryNoteApiResponse =
-  /** status 200 The replacing note, or the same note when its content is unchanged */ AgentMemoryNote;
+  /** status 200 The replacing note, or the same note when its content is unchanged */
+    | AgentMemoryNote
+    | /** status 202 Anyone else's edit, waiting for an editor of the agent */ AgentMemoryProposal;
 export type EditAgentMemoryNoteApiArg = {
   spaceId: string;
   agentInstanceId: string;
@@ -6512,8 +6531,8 @@ export type UpdateAgentInstanceRequest = {
 export type AgentMemoryNote = {
   content: string;
   created_at: string;
+  /** Who said it: for an approved proposal, its proposer. */
   created_by: string;
-  /** Directory name, for a person's own call only. */
   created_by_name: string | null;
   /** Null when the note was added from the agent settings. */
   created_session_id: string | null;
@@ -6527,13 +6546,38 @@ export type AgentMemoryNote = {
   /** The note this one replaced; null for a note created from scratch. */
   revises_note_id: string | null;
 };
+export type AgentMemoryProposalDecision = "approved" | "rejected" | "withdrawn";
+export type AgentMemoryProposalKind = "remember" | "edit" | "forget";
+export type AgentMemoryProposal = {
+  /** The proposed text of a remember or an edit. */
+  content: string | null;
+  decided_at: string | null;
+  decided_by: string | null;
+  decided_by_name: string | null;
+  decision: AgentMemoryProposalDecision | null;
+  kind: AgentMemoryProposalKind;
+  /** The note an edit or a forget targets. */
+  note_id: string | null;
+  proposal_id: string;
+  proposed_at: string;
+  proposed_by: string;
+  proposed_by_name: string | null;
+  proposed_session_id: string | null;
+  /** The note an approved remember or edit resulted in. */
+  result_note_id: string | null;
+};
 export type AgentMemory = {
   /** Active notes oldest first by original creation, then (on request) the most recently forgotten first. */
   notes: AgentMemoryNote[];
+  /** Pending proposals oldest first, then (on request) the most recently decided first. */
+  proposals: AgentMemoryProposal[];
 };
 export type RememberAgentMemoryNoteRequest = {
   /** Trimmed before storage. */
   content: string;
+};
+export type DecideAgentMemoryProposalRequest = {
+  decision: AgentMemoryProposalDecision;
 };
 export type ChatControlDescriptor = {
   capability_id: string;
@@ -7726,6 +7770,7 @@ export const {
   useAgentMemoryQuery,
   useLazyAgentMemoryQuery,
   useRememberAgentMemoryNoteMutation,
+  useDecideAgentMemoryProposalMutation,
   useForgetAgentMemoryNoteMutation,
   useEditAgentMemoryNoteMutation,
   usePrepareExecutionMutation,

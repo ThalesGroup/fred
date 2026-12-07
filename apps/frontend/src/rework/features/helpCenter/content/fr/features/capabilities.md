@@ -105,18 +105,25 @@ d'annuler la modification.
 
 **Une mémoire partagée** — la mémoire appartient à l'agent, pas à une
 conversation : tous les membres de l'espace qui discutent avec cet agent en
-profitent, et chacun peut lui faire retenir une note. Ne lui confiez donc rien
-que vous ne partageriez pas avec l'espace.
+profitent. Ne lui confiez donc rien que vous ne partageriez pas avec l'espace.
+
+**Validée par les éditeurs de l'agent** — si vous pouvez modifier l'agent, ce
+qu'il retient pour vous s'applique tout de suite. Sinon, l'agent propose la
+note, la modification ou le retrait : la carte indique **en attente de
+validation**, et l'agent ne s'en sert qu'une fois validée par une personne qui
+peut modifier l'agent. Cliquez sur **Annuler** sur la carte pour retirer votre
+proposition.
 
 **Où la gérer** — les personnes qui peuvent modifier l'agent retrouvent ses
 notes dans l'onglet **Mémoire** de ses réglages, une fois l'agent enregistré
-avec la Mémoire activée : elles peuvent en ajouter, les modifier, en retirer, et
-consulter l'**Historique** des notes retirées ou remplacées (qui les a changées,
-et quand).
+avec la Mémoire activée : elles valident ou refusent les propositions des
+membres dans **À valider**, peuvent ajouter des notes, les modifier, en retirer,
+et consulter l'**Historique** des notes retirées ou remplacées (qui les a
+changées, et quand).
 
 **La consulter pendant une conversation** — le bouton **Mémoire**, au-dessus de
 **Raisonnement complet** sur le côté de la conversation, ouvre un panneau qui affiche les
-notes que l'agent a retenues.
+notes que l'agent a retenues, puis les propositions **En attente**.
 
 **Une confirmation dans un cas précis** — si l'agent veut retenir ou modifier une
 note juste après avoir consulté un document ou une autre source, il vous
@@ -125,8 +132,8 @@ avez vous-même dit ou confirmé : cela évite qu'un texte lu par l'agent
 s'inscrive dans sa mémoire à votre insu. Cette confirmation peut être désactivée
 dans les réglages de la capacité.
 
-**Ses limites** — une note fait au plus 500 caractères, et un agent garde au
-plus 20 notes. La mémoire complète les instructions de l'agent ; elle ne les
+**Ses limites** — une note fait au plus 500 caractères, un agent garde au
+plus 20 notes, et au plus 20 propositions attendent d'être validées. La mémoire complète les instructions de l'agent ; elle ne les
 remplace pas. Si l'agent dit qu'il retient quelque chose mais que la carte
 **Mémorisé** n'apparaît pas, rien n'a été retenu : activez le raisonnement ou
 choisissez un modèle plus puissant.

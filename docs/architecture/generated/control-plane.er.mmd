@@ -147,6 +147,9 @@ erDiagram
 "control_plane.kb_service" }o--|| "control_plane.space" : "organization_id"
 "control_plane.agent_memory_note" }o--|| "control_plane.agent_instance" : "agent_instance_id, space_id"
 "control_plane.agent_memory_note" }o--|| "control_plane.agent_memory_note" : "revises_note_id, agent_instance_id"
+"control_plane.agent_memory_proposal" }o--|| "control_plane.agent_instance" : "agent_instance_id, space_id"
+"control_plane.agent_memory_proposal" }o--|| "control_plane.agent_memory_note" : "result_note_id, agent_instance_id"
+"control_plane.agent_memory_proposal" }o--|| "control_plane.agent_memory_note" : "note_id, agent_instance_id"
 
 "control_plane.deletion" {
   uuid id
@@ -1157,4 +1160,19 @@ erDiagram
   text forgotten_by
   uuid forgotten_session_id
   timestamp_with_time_zone forgotten_at
+}
+"control_plane.agent_memory_proposal" {
+  uuid proposal_id
+  uuid space_id FK
+  uuid agent_instance_id FK
+  text kind
+  uuid note_id FK
+  text content
+  text proposed_by
+  uuid proposed_session_id
+  timestamp_with_time_zone proposed_at
+  text decision
+  text decided_by
+  timestamp_with_time_zone decided_at
+  uuid result_note_id FK
 }

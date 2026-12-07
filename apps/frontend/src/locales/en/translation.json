@@ -921,7 +921,18 @@
         "edited": "Memory updated: “{{content}}”",
         "editUndone": "Change undone",
         "editUndoFailed": "Could not undo this change.",
-        "editedSince": "Note edited since"
+        "editedSince": "Note edited since",
+        "proposal": {
+          "pending": {
+            "remember": "Proposed for memory: “{{content}}” · waiting for approval",
+            "edit": "Edit proposed: “{{content}}” · waiting for approval",
+            "forget": "Removal proposed: “{{content}}” · waiting for approval"
+          },
+          "approved": "Approved by {{user}}: “{{content}}”",
+          "rejected": "Rejected by {{user}}: “{{content}}”",
+          "withdrawn": "Proposal withdrawn",
+          "withdrawFailed": "Could not withdraw this proposal."
+        }
       },
       "approval": {
         "note": "Note to keep: “{{content}}”",
@@ -956,6 +967,21 @@
         "save": "Save",
         "editFailed": "Could not edit the note.",
         "loading": "Loading the memory…"
+      },
+      "proposal": {
+        "title": "To review",
+        "pendingAria": "Proposals waiting for review",
+        "pending": "Pending",
+        "approve": "Approve",
+        "reject": "Reject",
+        "previous": "Before: “{{content}}”",
+        "stale": "This note changed since the proposal. Reject it, then edit the note if needed.",
+        "decideFailed": "Could not save the decision.",
+        "by": {
+          "remember": "New note proposed by {{user}}",
+          "edit": "Edit proposed by {{user}}",
+          "forget": "Removal proposed by {{user}}"
+        }
       }
     }
   },

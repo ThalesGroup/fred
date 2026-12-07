@@ -15,9 +15,11 @@
 import { useTranslation } from "react-i18next";
 import Button from "@shared/atoms/Button/Button";
 import { Spinner } from "@shared/atoms/Spinner/Spinner";
+import StatusBadge from "@shared/atoms/StatusBadge/StatusBadge";
 import ChatSidePanel from "@shared/molecules/ChatSidePanel/ChatSidePanel";
 import { useAgentMemoryQuery } from "../../../../slices/controlPlane/controlPlaneApiEnhancements";
 import { MemoryNoteTile } from "./MemoryNoteTile";
+import { MemoryProposalTile } from "./MemoryProposalTile";
 import styles from "./MemoryPanel.module.css";
 
 interface MemoryPanelProps {
@@ -27,7 +29,9 @@ interface MemoryPanelProps {
   agentInstanceId: string;
 }
 
-/** The chat agent's memory, read-only: its editors manage it in the agent settings. */
+/** The chat agent's memory, read-only: its editors manage it, and approve the
+ * changes members propose, in the agent settings. Pending proposals show
+ * below the notes; the agent does not use them yet. */
 export function MemoryPanel({ open, onClose, spaceId, agentInstanceId }: MemoryPanelProps) {
   const { t } = useTranslation();
   // Fetched once opened. Same cache entry as the chat cards, which refetch it
@@ -37,6 +41,8 @@ export function MemoryPanel({ open, onClose, spaceId, agentInstanceId }: MemoryP
     { skip: !open, refetchOnMountOrArgChange: true },
   );
   const notes = currentData?.notes.filter((note) => !note.forgotten_at) ?? [];
+  const pending = currentData?.proposals.filter((proposal) => !proposal.decision) ?? [];
+  const noteText = (noteId: string | null) => currentData?.notes.find((note) => note.note_id === noteId)?.content;
 
   return (
     <ChatSidePanel open={open} onClose={onClose} title={t("capability.memory.name")} persistKey="memory-panel">
@@ -51,14 +57,27 @@ export function MemoryPanel({ open, onClose, spaceId, agentInstanceId }: MemoryP
             </Button>
           </div>
         </>
-      ) : notes.length === 0 ? (
-        <span className={styles.empty}>{t("capability.memory.manage.empty")}</span>
       ) : (
-        <ul className={styles.list} aria-label={t("capability.memory.manage.listAria")}>
-          {notes.map((note) => (
-            <MemoryNoteTile key={note.note_id} note={note} />
-          ))}
-        </ul>
+        <>
+          {notes.length === 0 ? (
+            <span className={styles.empty}>{t("capability.memory.manage.empty")}</span>
+          ) : (
+            <ul className={styles.list} aria-label={t("capability.memory.manage.listAria")}>
+              {notes.map((note) => (
+                <MemoryNoteTile key={note.note_id} note={note} />
+              ))}
+            </ul>
+          )}
+          {pending.length > 0 && (
+            <ul className={styles.list} aria-label={t("capability.memory.proposal.pendingAria")}>
+              {pending.map((proposal) => (
+                <MemoryProposalTile key={proposal.proposal_id} proposal={proposal} target={noteText(proposal.note_id)}>
+                  <StatusBadge label={t("capability.memory.proposal.pending")} tone="warning" />
+                </MemoryProposalTile>
+              ))}
+            </ul>
+          )}
+        </>
       )}
     </ChatSidePanel>
   );

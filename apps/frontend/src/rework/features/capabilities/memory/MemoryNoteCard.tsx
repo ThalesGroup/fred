@@ -25,15 +25,26 @@ import {
 import type { UiPartRendererProps } from "../types";
 import type { MemoryNotePartData } from "./types";
 import { useChatAgentScope } from "./useChatAgentScope";
+import { MemoryProposalCard } from "./MemoryProposalCard";
 import styles from "./MemoryNoteCard.module.css";
 
-/** One note the agent remembered, edited or forgot during the turn. A
- * remembered note can be undone here with the person's own credentials; an
- * edited note can be put back to the text it replaced. */
+/** One change the agent made to its memory during the turn, or proposed for
+ * an editor's approval when the person cannot edit the agent. */
 export function MemoryNoteCard({ part }: UiPartRendererProps) {
+  const note = part as unknown as MemoryNotePartData;
+  return note.action === "proposed" && note.proposal_id ? (
+    <MemoryProposalCard part={note} proposalId={note.proposal_id} />
+  ) : (
+    <MemoryChangeCard part={note} noteId={note.note_id ?? ""} />
+  );
+}
+
+/** A note remembered, edited or forgotten. A remembered note can be undone
+ * here with the person's own credentials; an edited note can be put back to
+ * the text it replaced. */
+function MemoryChangeCard({ part: note, noteId }: { part: MemoryNotePartData; noteId: string }) {
   const { t } = useTranslation();
   const { showError } = useToast();
-  const note = part as unknown as MemoryNotePartData;
   const { spaceId, agentInstanceId } = useChatAgentScope();
   const remembered = note.action === "remembered";
   const edited = note.action === "edited";
@@ -50,8 +61,8 @@ export function MemoryNoteCard({ part }: UiPartRendererProps) {
     { spaceId: spaceId ?? "", agentInstanceId: agentInstanceId ?? "", includeForgotten: true },
     { skip: !scope, refetchOnMountOrArgChange: true },
   );
-  const stored = currentData?.notes.find((entry) => entry.note_id === note.note_id);
-  const replaced = Boolean(currentData?.notes.some((entry) => entry.revises_note_id === note.note_id));
+  const stored = currentData?.notes.find((entry) => entry.note_id === noteId);
+  const replaced = Boolean(currentData?.notes.some((entry) => entry.revises_note_id === noteId));
   const [forget, { isLoading: forgetting }] = useForgetAgentMemoryNoteMutation();
   const [editNote, { isLoading: editing }] = useEditAgentMemoryNoteMutation();
   const [undone, setUndone] = useState(false);
@@ -69,11 +80,11 @@ export function MemoryNoteCard({ part }: UiPartRendererProps) {
       if (previousContent) {
         await editNote({
           ...scope,
-          noteId: note.note_id,
+          noteId,
           rememberAgentMemoryNoteRequest: { content: previousContent },
         }).unwrap();
       } else {
-        await forget({ ...scope, noteId: note.note_id }).unwrap();
+        await forget({ ...scope, noteId }).unwrap();
       }
       setUndone(true);
     } catch {

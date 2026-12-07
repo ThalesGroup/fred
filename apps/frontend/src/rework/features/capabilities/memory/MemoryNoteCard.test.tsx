@@ -13,8 +13,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// The chat card undoes a remembered note with the person's own call, and says
-// when a note is already gone.
+// The chat card undoes a remembered note with the person's own call, says
+// when a note is already gone, and follows a proposal until an editor decides.
 
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -23,6 +23,8 @@ import type { MemoryNotePartData } from "./types";
 
 const state = vi.hoisted(() => ({
   notes: [] as { note_id: string; forgotten_at: string | null }[],
+  proposals: [] as { proposal_id: string; decision: string | null; decided_by_name?: string }[],
+  decide: vi.fn(),
   forget: vi.fn(),
   edit: vi.fn(),
   showError: vi.fn(),
@@ -34,7 +36,8 @@ vi.mock("react-i18next", () => ({
 vi.mock("@shared/molecules/Toast/ToastProvider", () => ({ useToast: () => ({ showError: state.showError }) }));
 vi.mock("./useChatAgentScope", () => ({ useChatAgentScope: () => ({ spaceId: "space", agentInstanceId: "agent" }) }));
 vi.mock("../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
-  useAgentMemoryQuery: () => ({ currentData: { notes: state.notes } }),
+  useAgentMemoryQuery: () => ({ currentData: { notes: state.notes, proposals: state.proposals } }),
+  useDecideAgentMemoryProposalMutation: () => [state.decide, { isLoading: false }],
   useForgetAgentMemoryNoteMutation: () => [state.forget, { isLoading: false }],
   useEditAgentMemoryNoteMutation: () => [state.edit, { isLoading: false }],
 }));
@@ -60,6 +63,8 @@ beforeEach(() => {
   container = document.createElement("div");
   root = createRoot(container);
   state.notes = [];
+  state.proposals = [];
+  state.decide.mockReset();
   state.forget.mockReset();
   state.edit.mockReset();
   state.showError.mockReset();
@@ -129,5 +134,35 @@ it("offers no undo for an edited note that is no longer active", () => {
   state.notes = [{ note_id: "n-1", forgotten_at: "2026-11-26T10:00:00Z" }];
   render(part("edited", "long format"));
   expect(container.textContent).toContain("capability.memory.card.editedshort format");
+  expect(container.querySelector("button")).toBeNull();
+});
+
+it("shows a proposal as waiting, withdraws it, then follows an editor's decision", async () => {
+  const proposed: MemoryNotePartData = {
+    type: "memory_note",
+    note_id: null,
+    content: "short format",
+    action: "proposed",
+    proposal_id: "p-1",
+    proposal_kind: "remember",
+  };
+  state.decide.mockReturnValue({ unwrap: () => Promise.resolve() });
+  render(proposed);
+  expect(container.textContent).toContain("capability.memory.card.proposal.pending.remembershort format");
+  await act(async () => container.querySelector("button")!.click());
+  expect(state.decide).toHaveBeenCalledWith({
+    spaceId: "space",
+    agentInstanceId: "agent",
+    proposalId: "p-1",
+    decideAgentMemoryProposalRequest: { decision: "withdrawn" },
+  });
+  expect(container.textContent).toContain("capability.memory.card.proposal.withdrawn");
+  expect(container.querySelector("button")).toBeNull();
+
+  act(() => root.unmount());
+  root = createRoot(container);
+  state.proposals = [{ proposal_id: "p-1", decision: "approved", decided_by_name: "Bob" }];
+  render(proposed);
+  expect(container.textContent).toContain("capability.memory.card.proposal.approvedshort format");
   expect(container.querySelector("button")).toBeNull();
 });

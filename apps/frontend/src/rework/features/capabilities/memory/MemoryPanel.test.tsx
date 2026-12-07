@@ -20,7 +20,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-const state = vi.hoisted(() => ({ notes: [] as unknown[], args: [] as unknown[] }));
+const state = vi.hoisted(() => ({ notes: [] as unknown[], proposals: [] as unknown[], args: [] as unknown[] }));
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string, options?: { user?: string }) => `${key}${options?.user ?? ""}` }),
@@ -31,7 +31,12 @@ vi.mock("@shared/molecules/ChatSidePanel/ChatSidePanel", () => ({
 vi.mock("../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
   useAgentMemoryQuery: (...args: unknown[]) => {
     state.args = args;
-    return { currentData: { notes: state.notes }, isLoading: false, isError: false, refetch: vi.fn() };
+    return {
+      currentData: { notes: state.notes, proposals: state.proposals },
+      isLoading: false,
+      isError: false,
+      refetch: vi.fn(),
+    };
   },
 }));
 
@@ -78,4 +83,28 @@ it("says the memory is empty", () => {
 it("does not fetch the memory while closed", () => {
   render(false);
   expect(state.args[1]).toMatchObject({ skip: true });
+});
+
+it("shows pending proposals after the notes, marked as pending", () => {
+  state.notes = [note("n1", "Short reports")];
+  state.proposals = [
+    {
+      proposal_id: "p1",
+      kind: "remember",
+      note_id: null,
+      content: "Weekly report on Monday",
+      proposed_by: "u-3",
+      proposed_by_name: "Carol",
+      proposed_at: "2026-12-07T10:00:00Z",
+      decision: null,
+    },
+    { proposal_id: "p0", kind: "remember", content: "Decided already", decision: "rejected" },
+  ];
+  render();
+  const pending = container.querySelector('[aria-label="capability.memory.proposal.pendingAria"]')!;
+  expect(pending.querySelectorAll("li")).toHaveLength(1);
+  expect(pending.textContent).toContain("Weekly report on Monday");
+  expect(pending.textContent).toContain("capability.memory.proposal.pending");
+  expect(container.textContent).not.toContain("Decided already");
+  state.proposals = [];
 });

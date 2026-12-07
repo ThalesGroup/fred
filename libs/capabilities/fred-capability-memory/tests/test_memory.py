@@ -235,6 +235,17 @@ def test_a_members_edit_and_forget_are_proposed_too() -> None:
     ]
 
 
+def test_too_many_pending_proposals_tell_the_model_what_to_do() -> None:
+    port = _FakePort(
+        raises=MemoryPortError("busy", status_code=409, code="memory_proposals_full")
+    )
+    message = _call(port, "memory_remember", {"text": "A choice."})
+
+    assert "wait for an editor" in message.content
+    assert "memory is full" not in message.content
+    assert message.artifact.failure is not None
+
+
 def test_forget_removes_the_note_and_returns_its_card() -> None:
     port = _FakePort([MemoryNote(note_id="n-1", content="Uses metric units.")])
     message = _call(port, "memory_forget", {"note_id": "n-1"})

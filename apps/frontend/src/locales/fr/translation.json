@@ -921,7 +921,18 @@
         "edited": "Mémoire modifiée : « {{content}} »",
         "editUndone": "Modification annulée",
         "editUndoFailed": "Impossible d'annuler cette modification.",
-        "editedSince": "Note modifiée depuis"
+        "editedSince": "Note modifiée depuis",
+        "proposal": {
+          "pending": {
+            "remember": "Proposé pour la mémoire : « {{content}} » · en attente de validation",
+            "edit": "Modification proposée : « {{content}} » · en attente de validation",
+            "forget": "Retrait proposé : « {{content}} » · en attente de validation"
+          },
+          "approved": "Validé par {{user}} : « {{content}} »",
+          "rejected": "Refusé par {{user}} : « {{content}} »",
+          "withdrawn": "Proposition annulée",
+          "withdrawFailed": "Impossible d'annuler cette proposition."
+        }
       },
       "approval": {
         "note": "Note à retenir : « {{content}} »",
@@ -956,6 +967,21 @@
         "save": "Enregistrer",
         "editFailed": "Impossible de modifier la note.",
         "loading": "Chargement de la mémoire…"
+      },
+      "proposal": {
+        "title": "À valider",
+        "pendingAria": "Propositions en attente de validation",
+        "pending": "En attente",
+        "approve": "Valider",
+        "reject": "Refuser",
+        "previous": "Avant : « {{content}} »",
+        "stale": "Cette note a changé depuis la proposition. Refusez-la, puis modifiez la note si besoin.",
+        "decideFailed": "Impossible d'enregistrer la décision.",
+        "by": {
+          "remember": "Nouvelle note proposée par {{user}}",
+          "edit": "Modification proposée par {{user}}",
+          "forget": "Retrait proposé par {{user}}"
+        }
       }
     }
   },

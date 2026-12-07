@@ -13,7 +13,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Editors see the active notes and their history, remove, add and edit notes live.
+// Editors see the active notes and their history, remove, add and edit notes
+// live, and approve or reject the changes members proposed.
 
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -38,8 +39,26 @@ const note = (
   forgotten_at: forgottenAt,
 });
 
+const proposal = (id: string, kind: "remember" | "edit" | "forget", noteId: string | null, content: string | null) => ({
+  proposal_id: id,
+  kind,
+  note_id: noteId,
+  content,
+  proposed_by: "u-3",
+  proposed_by_name: "Carol",
+  proposed_session_id: "s-1",
+  proposed_at: "2026-11-22T10:00:00Z",
+  decision: null,
+  decided_by: null,
+  decided_by_name: null,
+  decided_at: null,
+  result_note_id: null,
+});
+
 const state = vi.hoisted(() => ({
   notes: [] as unknown[],
+  proposals: [] as unknown[],
+  decide: vi.fn(),
   remember: vi.fn(),
   forget: vi.fn(),
   edit: vi.fn(),
@@ -51,7 +70,12 @@ vi.mock("react-i18next", () => ({
 }));
 vi.mock("@shared/molecules/Toast/ToastProvider", () => ({ useToast: () => ({ showError: state.showError }) }));
 vi.mock("../../../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
-  useAgentMemoryQuery: () => ({ currentData: { notes: state.notes }, isLoading: false, isError: false }),
+  useAgentMemoryQuery: () => ({
+    currentData: { notes: state.notes, proposals: state.proposals },
+    isLoading: false,
+    isError: false,
+  }),
+  useDecideAgentMemoryProposalMutation: () => [state.decide],
   useRememberAgentMemoryNoteMutation: () => [state.remember, { isLoading: false }],
   useForgetAgentMemoryNoteMutation: () => [state.forget, { isLoading: false }],
   useEditAgentMemoryNoteMutation: () => [state.edit, { isLoading: false }],
@@ -79,9 +103,46 @@ beforeEach(() => {
   container = document.createElement("div");
   root = createRoot(container);
   state.notes = [];
-  for (const mock of [state.remember, state.forget, state.edit, state.showError]) mock.mockReset();
+  state.proposals = [];
+  for (const mock of [state.remember, state.forget, state.edit, state.decide, state.showError]) mock.mockReset();
 });
 afterEach(() => act(() => root.unmount()));
+
+it("lists the proposals to review and approves or rejects them", async () => {
+  state.notes = [note("n-1", "short format")];
+  state.proposals = [
+    proposal("p-1", "remember", null, "weekly report on Monday"),
+    proposal("p-2", "edit", "n-1", "long format"),
+    proposal("p-3", "forget", "n-1", null),
+  ];
+  state.decide.mockReturnValue({ unwrap: () => Promise.resolve() });
+  render();
+  const review = container.querySelector('[aria-label="capability.memory.proposal.pendingAria"]')!;
+  expect(review.textContent).toContain("weekly report on Monday");
+  expect(review.textContent).toContain("capability.memory.proposal.by.rememberCarol");
+  // An edit shows the text it replaces; a removal names the note it removes.
+  expect(review.textContent).toContain("long format");
+  expect(review.textContent).toContain("capability.memory.proposal.previous");
+  expect(review.textContent).toContain("capability.memory.proposal.by.forgetCarol");
+
+  await act(async () => buttonNamed("capability.memory.proposal.approve").click());
+  expect(state.decide).toHaveBeenCalledWith({
+    spaceId: "space",
+    agentInstanceId: "agent",
+    proposalId: "p-1",
+    decideAgentMemoryProposalRequest: { decision: "approved" },
+  });
+  await act(async () => buttonNamed("capability.memory.proposal.reject").click());
+  expect(state.decide).toHaveBeenLastCalledWith(
+    expect.objectContaining({ proposalId: "p-1", decideAgentMemoryProposalRequest: { decision: "rejected" } }),
+  );
+
+  state.decide.mockReturnValue({
+    unwrap: () => Promise.reject({ status: 409, data: { code: "memory_note_forgotten" } }),
+  });
+  await act(async () => buttonNamed("capability.memory.proposal.approve").click());
+  expect(state.showError).toHaveBeenCalledWith({ summary: "capability.memory.proposal.stale" });
+});
 
 it("says the memory is empty in plain words", () => {
   render();
