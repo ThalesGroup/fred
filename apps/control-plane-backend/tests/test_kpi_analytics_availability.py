@@ -12,7 +12,10 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""The frontend can read KPI analytics only through the OpenSearch KPI store."""
+"""The frontend can read KPI analytics only through a KPI event store
+(OpenSearch or PostgreSQL), never through the log or Prometheus sinks."""
+
+from types import SimpleNamespace
 
 import pytest
 from control_plane_backend.app.context import ApplicationContext
@@ -21,11 +24,35 @@ from fred_core.common.structures import (
     KpiLogSinkConfig,
     KpiObservabilityConfig,
     KpiOpenSearchSinkConfig,
+    KpiPostgresSinkConfig,
     KpiPrometheusSinkConfig,
     OpenSearchStoreConfig,
 )
 from fred_core.kpi.kpi_factory import build_kpi_writer
 from fred_core.kpi.opensearch_kpi_store import OpenSearchKPIStore
+from fred_core.kpi.postgres_kpi_store import PostgresKPIStore
+
+OPENSEARCH = OpenSearchStoreConfig(
+    host="http://localhost:9200",
+    username="test",
+    password="test",  # pragma: allowlist secret
+)
+
+
+def _context(
+    kpi_config: KpiObservabilityConfig, opensearch: OpenSearchStoreConfig | None
+) -> ApplicationContext:
+    context = object.__new__(ApplicationContext)
+    context.configuration = SimpleNamespace(  # type: ignore[assignment]
+        observability=SimpleNamespace(kpi=kpi_config),
+        storage=SimpleNamespace(opensearch=opensearch),
+    )
+    context._kpi_writer = build_kpi_writer(
+        kpi_config=kpi_config,
+        opensearch_config=opensearch,
+        service_name="control-plane",
+    )
+    return context
 
 
 @pytest.mark.parametrize(
@@ -63,36 +90,42 @@ def test_kpi_analytics_requires_opensearch_store(
         "__init__",
         lambda self, wrapped: setattr(self, "_wrapped", wrapped),
     )
-    writer = build_kpi_writer(
-        kpi_config=KpiObservabilityConfig(
+    context = _context(
+        KpiObservabilityConfig(
             log=KpiLogSinkConfig(enabled=log_enabled),
             prometheus=KpiPrometheusSinkConfig(enabled=prometheus_enabled),
             opensearch=KpiOpenSearchSinkConfig(enabled=opensearch_enabled),
         ),
-        opensearch_config=OpenSearchStoreConfig(
-            host="http://localhost:9200",
-            username="test",
-            password="test",  # pragma: allowlist secret
-        ),
-        service_name="control-plane",
+        OPENSEARCH,
     )
-    context = object.__new__(ApplicationContext)
-    context._kpi_writer = writer
 
     assert (context.get_kpi_store() is not None) is opensearch_enabled
 
 
 def test_kpi_analytics_requires_configured_opensearch_storage() -> None:
-    writer = build_kpi_writer(
-        kpi_config=KpiObservabilityConfig(
+    context = _context(
+        KpiObservabilityConfig(
             log=KpiLogSinkConfig(enabled=False),
             prometheus=KpiPrometheusSinkConfig(enabled=False),
             opensearch=KpiOpenSearchSinkConfig(enabled=True),
         ),
-        opensearch_config=None,
-        service_name="control-plane",
+        None,
     )
-    context = object.__new__(ApplicationContext)
-    context._kpi_writer = writer
 
     assert context.get_kpi_store() is None
+
+
+@pytest.mark.parametrize("prometheus_enabled", [False, True])
+def test_kpi_analytics_reads_the_postgres_store(prometheus_enabled: bool) -> None:
+    context = _context(
+        KpiObservabilityConfig(
+            prometheus=KpiPrometheusSinkConfig(enabled=prometheus_enabled),
+            opensearch=KpiOpenSearchSinkConfig(enabled=False),
+            postgres=KpiPostgresSinkConfig(
+                enabled=True, host="db", database="fred", username="fred"
+            ),
+        ),
+        None,
+    )
+
+    assert isinstance(context.get_kpi_store(), PostgresKPIStore)

@@ -301,7 +301,7 @@ async def _run(args: argparse.Namespace) -> int:
 
     container = build_application_container(load_configuration())
     store = container.get_kpi_store()
-    if store is None:
+    if not isinstance(store, OpenSearchKPIStore):
         logger.error("[KPI][BACKFILL] no OpenSearch KPI store configured")
         return 2
     verb = "would update" if args.dry_run else "updated"

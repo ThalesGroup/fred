@@ -99,3 +99,8 @@ class BaseKPIStore(Protocol):
         """
         ...
 
+    def anonymise_for_session(self, session_id: str) -> int:
+        """Remove the session's personal identifiers from its events and return
+        how many were changed; idempotent. A store keeping no events returns 0.
+        A store that cannot fails here, so erasure never reports a false success."""
+        raise RuntimeError(f"{type(self).__name__} cannot anonymise KPI events")

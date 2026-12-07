@@ -64,6 +64,7 @@ def test_owned_set_covers_cp_tables_and_nothing_foreign() -> None:
     assert SHARED_CORE_TABLES == {
         "users",
         "session",
+        "kpi_events",
         "teammetadata",
         "platform_access_settings",
         "platform_access_users",

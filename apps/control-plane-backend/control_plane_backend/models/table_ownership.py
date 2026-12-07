@@ -28,6 +28,7 @@ from importlib import import_module
 
 # Register admission tables on CoreBase before Alembic inspects ownership.
 # codeql[py/unused-import]
+import fred_core.kpi.kpi_event_models  # noqa: F401 — registers kpi_events with CoreBase
 import fred_core.security.platform_access.models  # noqa: F401
 import fred_core.session.stores.session_models  # noqa: F401 — registers session with CoreBase
 import fred_core.teams.team_metatada_models  # noqa: F401 — registers teammetadata with CoreBase
@@ -82,6 +83,7 @@ SHARED_CORE_TABLES: frozenset[str] = frozenset(
     {
         "users",
         "session",
+        "kpi_events",
         "teammetadata",
         "platform_access_settings",
         "platform_access_users",

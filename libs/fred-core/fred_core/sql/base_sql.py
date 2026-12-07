@@ -98,7 +98,8 @@ def create_engine_from_config(config: PostgresStoreConfig) -> Engine:
 
     try:
         engine = create_engine(
-            config.dsn(),
+            # psycopg 3, the driver fred-core ships; `dsn()` stays a libpq URL.
+            config.dsn().replace("postgresql://", "postgresql+psycopg://", 1),
             echo=config.echo,
             pool_size=effective_pool_size,
             max_overflow=effective_max_overflow,

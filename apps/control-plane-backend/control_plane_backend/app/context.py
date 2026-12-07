@@ -17,6 +17,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from pathlib import Path
+from typing import cast
 
 import httpx
 from fred_core import (
@@ -27,6 +28,7 @@ from fred_core import (
     RebacEngine,
     rebac_factory,
 )
+from fred_core.kpi.base_kpi_store import BaseKPIStore
 from fred_core.kpi.base_kpi_writer import BaseKPIWriter
 from fred_core.kpi.kpi_factory import build_kpi_writer
 from fred_core.kpi.kpi_process import emit_process_kpis, emit_sql_pool_kpis
@@ -224,24 +226,27 @@ class ApplicationContext:
             )
         return self._kpi_writer
 
-    def get_kpi_store(self):  # -> OpenSearchKPIStore | None
+    def get_kpi_store(self) -> BaseKPIStore | None:
+        """The store the KPI dashboards read, or None when no event store is
+        configured (log or Prometheus only)."""
         from fred_core.common.resilient_sink import ResilientSinkStore
         from fred_core.kpi.kpi_writer import KPIWriter
-        from fred_core.kpi.opensearch_kpi_store import OpenSearchKPIStore
         from fred_core.kpi.prometheus_kpi_store import PrometheusKPIStore
 
+        kpi = self.configuration.observability.kpi
+        opensearch = kpi.opensearch.enabled and self.configuration.storage.opensearch
         writer = self.get_kpi_writer()
-        if not isinstance(writer, KPIWriter):
+        if not (kpi.postgres.enabled or opensearch) or not isinstance(
+            writer, KPIWriter
+        ):
             return None
+        # Unwrapped until the last presets stop reading the OpenSearch client.
         store = writer.store
         if isinstance(store, PrometheusKPIStore):
             store = store._delegate
-        # ResilientSinkStore (#2009) wraps the real store for fail-open writes —
-        # unwrap it too, or every read-side KPI-preset query 503s even though
-        # the write path underneath is a perfectly healthy OpenSearchKPIStore.
         if isinstance(store, ResilientSinkStore):
-            store = store.wrapped
-        return store if isinstance(store, OpenSearchKPIStore) else None
+            store = cast(BaseKPIStore, store.wrapped)
+        return store
 
     def start_metrics_exporter(self) -> None:
         """Start the Prometheus scrape endpoint when configured."""

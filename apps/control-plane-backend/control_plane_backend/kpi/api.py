@@ -15,7 +15,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
-from typing import Any
+from typing import Any, cast
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fred_core import (
@@ -51,7 +51,8 @@ def get_kpi_store(request: Request) -> OpenSearchKPIStore:
     store = container.get_kpi_store()
     if store is None:
         raise HTTPException(status_code=503, detail="KPI store not available")
-    return store
+    # Transitional: presets not yet on `store.query` still read the client.
+    return cast(OpenSearchKPIStore, store)
 
 
 def build_kpi_router() -> APIRouter:

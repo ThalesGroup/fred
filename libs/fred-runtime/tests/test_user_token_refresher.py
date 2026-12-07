@@ -627,6 +627,9 @@ class _CapturingKpiStore:
     def query(self, q: KPIQuery) -> KPIQueryResult:
         raise NotImplementedError("these tests only assert on emitted events")
 
+    def anonymise_for_session(self, session_id: str) -> int:
+        raise NotImplementedError("these tests only assert on emitted events")
+
 
 class _KpiCapture:
     """Records emissions through the REAL KPIWriter.
