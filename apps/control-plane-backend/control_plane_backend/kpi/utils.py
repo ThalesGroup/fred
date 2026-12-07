@@ -22,7 +22,7 @@ from fred_core.kpi.kpi_reader_structures import TimeUnit
 
 
 def resolve_interval(since: datetime, until: datetime) -> tuple[str, str]:
-    """Return (opensearch_fixed_interval, strftime_format) for the given range.
+    """Return (fixed_interval, strftime_format) for the given range.
 
     Thresholds mirror the frontend getPrecisionForRange() in timeAxis.ts.
     """

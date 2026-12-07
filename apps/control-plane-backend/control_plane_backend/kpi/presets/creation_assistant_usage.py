@@ -19,26 +19,28 @@ provider errors carry no tokens and are left to the latency/status analytics."""
 
 from __future__ import annotations
 
-import asyncio
 from collections.abc import Sequence
 from datetime import datetime
-from typing import Any
 
 from fastapi import Request
 from fred_core import KeycloakUser
-from fred_core.kpi.opensearch_kpi_store import OpenSearchKPIStore
+from fred_core.kpi.base_kpi_store import BaseKPIStore
+from fred_core.kpi.kpi_reader_structures import KPIQuery, all_of, between
 
 from control_plane_backend.kpi.counted_days import ALL_DAYS, CountedDays
+from control_plane_backend.kpi.presets.analytics_common import total
 from control_plane_backend.kpi.presets.base import PresetDef
 from control_plane_backend.kpi.presets.common import (
-    CREATION_ASSISTANT_ANSWERED_FILTER,
+    CREATION_ASSISTANT_ANSWERED,
+    TOKEN_SUMS,
     CreationAssistantUsageResponse,
-    user_filter,
+    read,
+    scope_where,
 )
 
 
 async def query_creation_assistant_usage(
-    store: OpenSearchKPIStore,
+    store: BaseKPIStore,
     *,
     user: KeycloakUser,
     since: datetime,
@@ -50,37 +52,21 @@ async def query_creation_assistant_usage(
     # Authorization already resolved by the router (kpi/api.py, KpiScope).
     del user, request
 
-    body: dict[str, Any] = {
-        "size": 0,
-        "track_total_hits": True,
-        "query": {
-            "bool": {
-                "filter": [
-                    {
-                        "range": {
-                            "@timestamp": {
-                                "gte": since.isoformat(),
-                                "lt": until.isoformat(),
-                            }
-                        }
-                    },
-                    CREATION_ASSISTANT_ANSWERED_FILTER,
-                    *user_filter(user_ids),
-                    *days.query_filter(since, until),
-                ]
-            }
-        },
-        "aggs": {
-            "sum_input": {"sum": {"field": "quantities.input_tokens"}},
-            "sum_output": {"sum": {"field": "quantities.output_tokens"}},
-        },
-    }
-
-    resp = await asyncio.to_thread(store.client.search, index=store.index, body=body)
-    aggs = resp.get("aggregations", {})
-    input_tokens = int(aggs.get("sum_input", {}).get("value") or 0)
-    output_tokens = int(aggs.get("sum_output", {}).get("value") or 0)
-    drafts = int(resp.get("hits", {}).get("total", {}).get("value", 0))
+    result = await read(
+        store,
+        KPIQuery(
+            where=all_of(
+                between(since, lt=until),
+                CREATION_ASSISTANT_ANSWERED,
+                *scope_where((), user_ids),
+                *days.where(since, until),
+            ),
+            select=TOKEN_SUMS,
+        ),
+    )
+    row = total(result.rows)
+    input_tokens, output_tokens = int(row.number("input")), int(row.number("output"))
+    drafts = row.count
 
     return CreationAssistantUsageResponse(
         total_tokens=input_tokens + output_tokens,

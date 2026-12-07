@@ -41,7 +41,6 @@ SINCE = datetime(2026, 10, 1, tzinfo=timezone.utc)
 UNTIL = datetime(2026, 10, 8, tzinfo=timezone.utc)
 PREVIOUS_SINCE = datetime(2026, 9, 24, tzinfo=timezone.utc)
 USER = KeycloakUser(uid="alice", username="alice", roles=[], email=None)
-TEAM_TERMS = {"terms": {"dims.team_id": ["a", "b"]}}
 TEAMS = eq("dims.team_id", "a", "b")
 Shape = dict[tuple[str, ...], list[KPIRow]]
 
@@ -88,57 +87,12 @@ def by_period(current: Shape, previous: Shape | None = None) -> FakeKpiStore:
 
 
 class FakeKpiStore(QueryStore):
-    """Answers neutral queries like `QueryStore`, and records every OpenSearch
-    body, answered by its top-level agg name (right when a preset runs its
-    searches concurrently); else `{}`."""
-
-    index = "kpi"
+    """A `QueryStore` answering nothing unless told otherwise."""
 
     def __init__(
-        self,
-        answer: Callable[[KPIQuery], list[KPIRow]] | list[KPIRow] | None = None,
-        **responses: dict[str, Any],
+        self, answer: Callable[[KPIQuery], list[KPIRow]] | list[KPIRow] | None = None
     ) -> None:
         super().__init__(answer if answer is not None else [])
-        self.bodies: list[dict[str, Any]] = []
-        self._responses = responses
-        self.client = self
-
-    def search(self, *, index: str, body: dict[str, Any]) -> dict[str, Any]:
-        del index
-        self.bodies.append(body)
-        return self._responses.get(next(iter(body.get("aggs", {})), ""), {})
-
-    def body(self, agg: str = "periods") -> dict[str, Any]:
-        return next(b for b in self.bodies if agg in b.get("aggs", {}))
-
-    def filters(self, agg: str = "periods") -> list[dict[str, Any]]:
-        return self.body(agg)["query"]["bool"]["filter"]
-
-
-def periods(current: dict[str, Any], previous: dict[str, Any]) -> dict[str, Any]:
-    """A response of a two-period body."""
-    return {
-        "aggregations": {
-            "periods": {"buckets": {"current": current, "previous": previous}}
-        }
-    }
-
-
-def value(v: float) -> dict[str, Any]:
-    return {"value": v}
-
-
-def model(
-    name: str, input_tokens: float, output_tokens: float, **extra: Any
-) -> dict[str, Any]:
-    return {
-        "key": name,
-        "input": value(input_tokens),
-        "output": value(output_tokens),
-        "cached": value(0),
-        **extra,
-    }
 
 
 def stub_side_reads(monkeypatch: Any) -> None:

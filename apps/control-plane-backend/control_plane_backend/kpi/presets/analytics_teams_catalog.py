@@ -27,7 +27,7 @@ from datetime import datetime
 from fastapi import Request
 from fred_core import KeycloakUser
 from fred_core.common import TeamId, is_personal_team_id
-from fred_core.kpi.opensearch_kpi_store import OpenSearchKPIStore
+from fred_core.kpi.base_kpi_store import BaseKPIStore
 from pydantic import BaseModel
 
 from control_plane_backend.app.dependencies import get_application_container
@@ -79,7 +79,7 @@ async def team_catalog(
 
 
 async def query_analytics_teams_catalog(
-    store: OpenSearchKPIStore,
+    store: BaseKPIStore,
     *,
     user: KeycloakUser,
     since: datetime,

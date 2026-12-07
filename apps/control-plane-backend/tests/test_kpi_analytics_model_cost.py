@@ -17,8 +17,9 @@
 from __future__ import annotations
 
 import pytest
-from control_plane_backend.kpi.presets.analytics_common import model_totals
+from control_plane_backend.kpi.presets.analytics_common import rows_totals
 from fred_core.kpi import usd_to_eur
+from fred_core.kpi.kpi_reader_structures import KPIRow
 from fred_core.kpi.model_impact_factors import ModelImpactFactors
 
 
@@ -36,14 +37,12 @@ def test_cache_reads_are_billed_at_the_reduced_rate(
             "default": ModelImpactFactors(),
         },
     )
-    totals = model_totals(
-        {
-            "key": "gpt-5.1",
-            "input": {"value": 1000.0},
-            "output": {"value": 200.0},
-            "cached": {"value": 800.0},
-        }
+    row = KPIRow(
+        key={"dims.model_name": "gpt-5.1"},
+        count=1,
+        values={"input": 1000.0, "output": 200.0, "cached": 800.0},
     )
+    totals = rows_totals([row])
     # 200 fresh input tokens + 800 cached at the cache rate + 200 output tokens.
     usd = 200 / 1000 * 0.002 + 800 / 1000 * 0.0002 + 200 / 1000 * 0.008
     assert totals.cost_eur == pytest.approx(usd_to_eur(usd))

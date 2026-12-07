@@ -33,7 +33,7 @@ from fred_core import (
     get_current_user,
 )
 from fred_core.common import TeamId
-from fred_core.kpi.opensearch_kpi_store import OpenSearchKPIStore
+from fred_core.kpi.base_kpi_store import BaseKPIStore
 
 from control_plane_backend.app.dependencies import get_application_container
 from control_plane_backend.kpi.counted_days import (
@@ -78,9 +78,7 @@ from control_plane_backend.kpi.user_filter import UserFilterParam, parse_user_fi
 from control_plane_backend.kpi.utils import Bucket
 
 
-def add_export_route(
-    router: APIRouter, get_store: Callable[..., OpenSearchKPIStore]
-) -> None:
+def add_export_route(router: APIRouter, get_store: Callable[..., BaseKPIStore]) -> None:
     async def export_analytics(
         request: Request,
         since: datetime | None = Query(
@@ -125,7 +123,7 @@ def add_export_route(
             description="Configured plural name for agents in the workbook.",
         ),
         user: KeycloakUser = Depends(get_current_user),
-        store: OpenSearchKPIStore = Depends(get_store),
+        store: BaseKPIStore = Depends(get_store),
     ) -> Response:
         check_time_zone(tz)
         scope = await resolve_kpi_scope(

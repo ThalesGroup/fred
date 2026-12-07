@@ -98,34 +98,8 @@ def test_holiday_next_to_a_weekend_merges_and_ranges_are_clipped() -> None:
     assert holidays_only.excluded_ranges(_paris(2026, 5, 2), _paris(2026, 5, 7)) == []
 
 
-def test_counted_days_and_query_filter() -> None:
-    assert CountedDays().query_filter(SINCE, UNTIL) == []
+def test_counted_days_and_their_query_condition() -> None:
     assert not CountedDays().active
-    clause = WORKDAYS.query_filter(_paris(2026, 7, 13), _paris(2026, 7, 20))
-    assert clause == [
-        {
-            "bool": {
-                "must_not": [
-                    {
-                        "range": {
-                            "@timestamp": {
-                                "gte": _paris(2026, 7, 14).isoformat(),
-                                "lt": _paris(2026, 7, 15).isoformat(),
-                            }
-                        }
-                    },
-                    {
-                        "range": {
-                            "@timestamp": {
-                                "gte": _paris(2026, 7, 18).isoformat(),
-                                "lt": _paris(2026, 7, 20).isoformat(),
-                            }
-                        }
-                    },
-                ]
-            }
-        }
-    ]
     assert CountedDays().where(SINCE, UNTIL) == []
     assert WORKDAYS.where(_paris(2026, 7, 13), _paris(2026, 7, 20)) == [
         none_of(
@@ -138,12 +112,6 @@ def test_counted_days_and_query_filter() -> None:
 
 
 # --- every day-filterable preset filters every search ----------------------------
-
-
-def _day_clauses(body: dict[str, Any]) -> list[dict[str, Any]]:
-    return [
-        c for c in body["query"]["bool"]["filter"] if "must_not" in c.get("bool", {})
-    ]
 
 
 def _excluded(q: KPIQuery) -> list[tuple[datetime | None, datetime | None]]:
@@ -171,26 +139,11 @@ async def test_every_day_filterable_preset_filters_every_search(
     if preset.bucketable or preset.zoned:
         kwargs["tz"] = "Europe/Paris"
     await preset.handler(store, **kwargs)
-    assert store.bodies or store.queries, f"{preset.name} ran no search"
+    assert store.queries, f"{preset.name} ran no query"
     # Every query leaves days out; Sat 3 - Sun 4 Oct in Paris, in the current period.
     assert all(_excluded(q) for q in store.queries), preset.name
-    if store.queries:
-        weekend = (_paris(2026, 10, 3), _paris(2026, 10, 5))
-        assert weekend in [r for q in store.queries for r in _excluded(q)]
-    excluded: list[dict[str, Any]] = []
-    for body in store.bodies:
-        clauses = _day_clauses(body)
-        assert clauses, preset.name
-        excluded.extend(clauses[0]["bool"]["must_not"])
-    # Sat 3 - Sun 4 Oct 2026 in Paris time, in the search of the current period.
-    assert {
-        "range": {
-            "@timestamp": {
-                "gte": _paris(2026, 10, 3).isoformat(),
-                "lt": _paris(2026, 10, 5).isoformat(),
-            }
-        }
-    } in excluded or not store.bodies, preset.name
+    weekend = (_paris(2026, 10, 3), _paris(2026, 10, 5))
+    assert weekend in [r for q in store.queries for r in _excluded(q)], preset.name
 
 
 def test_every_time_based_analytics_preset_is_day_filterable() -> None:

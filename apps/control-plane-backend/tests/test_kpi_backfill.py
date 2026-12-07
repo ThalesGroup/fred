@@ -17,6 +17,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
@@ -262,3 +263,37 @@ def test_failed_update_task_is_an_error_not_a_success() -> None:
         backfill.run_update_by_query(
             cast(OpenSearchKPIStore, store), {"query": {}}, poll_seconds=0
         )
+
+
+def test_the_command_rewrites_the_configured_opensearch_index_only(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The real constructor connects to the cluster.
+    monkeypatch.setattr(backfill, "OpenSearchKPIStore", SimpleNamespace)
+    storage = SimpleNamespace(
+        host="http://os:9200",
+        username="admin",
+        password="secret",  # pragma: allowlist secret
+        secure=False,
+        verify_certs=False,
+    )
+
+    def config(enabled: bool, opensearch: Any) -> Any:
+        return SimpleNamespace(
+            observability=SimpleNamespace(
+                kpi=SimpleNamespace(
+                    opensearch=SimpleNamespace(enabled=enabled, index="kpi-x")
+                )
+            ),
+            storage=SimpleNamespace(opensearch=opensearch),
+        )
+
+    store: Any = backfill.opensearch_kpi_store(config(True, storage))
+    assert (store.host, store.username, store.index) == (
+        "http://os:9200",
+        "admin",
+        "kpi-x",
+    )
+    # A PostgreSQL KPI store has no OpenSearch index to complete.
+    assert backfill.opensearch_kpi_store(config(False, storage)) is None
+    assert backfill.opensearch_kpi_store(config(True, None)) is None

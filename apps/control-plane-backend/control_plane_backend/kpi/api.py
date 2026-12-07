@@ -15,7 +15,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
-from typing import Any, cast
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fred_core import (
@@ -25,7 +25,7 @@ from fred_core import (
     get_current_user,
 )
 from fred_core.common import TeamId
-from fred_core.kpi.opensearch_kpi_store import OpenSearchKPIStore
+from fred_core.kpi.base_kpi_store import BaseKPIStore
 
 from control_plane_backend.app.dependencies import get_application_container
 from control_plane_backend.kpi.counted_days import (
@@ -46,13 +46,11 @@ from control_plane_backend.kpi.user_filter import (
 from control_plane_backend.kpi.utils import Bucket
 
 
-def get_kpi_store(request: Request) -> OpenSearchKPIStore:
-    container = get_application_container(request)
-    store = container.get_kpi_store()
+def get_kpi_store(request: Request) -> BaseKPIStore:
+    store = get_application_container(request).get_kpi_store()
     if store is None:
         raise HTTPException(status_code=503, detail="KPI store not available")
-    # Transitional: presets not yet on `store.query` still read the client.
-    return cast(OpenSearchKPIStore, store)
+    return store
 
 
 def build_kpi_router() -> APIRouter:
@@ -92,7 +90,7 @@ def build_kpi_router() -> APIRouter:
                 exclude_weekends: bool = EXCLUDE_WEEKENDS_QUERY,
                 exclude_holidays: bool = EXCLUDE_HOLIDAYS_QUERY,
                 user: KeycloakUser = Depends(get_current_user),
-                store: OpenSearchKPIStore = Depends(get_kpi_store),
+                store: BaseKPIStore = Depends(get_kpi_store),
             ):
                 if team_ids and not p.team_scopable:
                     raise HTTPException(

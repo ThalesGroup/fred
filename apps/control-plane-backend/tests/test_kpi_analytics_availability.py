@@ -29,6 +29,7 @@ from fred_core.common.structures import (
     OpenSearchStoreConfig,
 )
 from fred_core.kpi.kpi_factory import build_kpi_writer
+from fred_core.kpi.kpi_reader_structures import KPIQuery, KPIQueryResult, KPIRow
 from fred_core.kpi.opensearch_kpi_store import OpenSearchKPIStore
 from fred_core.kpi.postgres_kpi_store import PostgresKPIStore
 
@@ -78,7 +79,7 @@ def _context(
         "all",
     ],
 )
-def test_kpi_analytics_requires_opensearch_store(
+def test_kpi_analytics_requires_an_event_store(
     monkeypatch: pytest.MonkeyPatch,
     log_enabled: bool,
     prometheus_enabled: bool,
@@ -116,7 +117,12 @@ def test_kpi_analytics_requires_configured_opensearch_storage() -> None:
 
 
 @pytest.mark.parametrize("prometheus_enabled", [False, True])
-def test_kpi_analytics_reads_the_postgres_store(prometheus_enabled: bool) -> None:
+def test_kpi_analytics_reads_the_postgres_store(
+    monkeypatch: pytest.MonkeyPatch, prometheus_enabled: bool
+) -> None:
+    answer = KPIQueryResult(rows=[KPIRow(count=7)])
+    monkeypatch.setattr(PostgresKPIStore, "query", lambda self, q: answer)
+    monkeypatch.setattr(PostgresKPIStore, "anonymise_for_session", lambda self, s: 4)
     context = _context(
         KpiObservabilityConfig(
             prometheus=KpiPrometheusSinkConfig(enabled=prometheus_enabled),
@@ -128,4 +134,7 @@ def test_kpi_analytics_reads_the_postgres_store(prometheus_enabled: bool) -> Non
         None,
     )
 
-    assert isinstance(context.get_kpi_store(), PostgresKPIStore)
+    store = context.get_kpi_store()
+    # The writer's wrappers pass reads and session erasure through to PostgreSQL.
+    assert store is not None and store.query(KPIQuery()) is answer
+    assert store.anonymise_for_session("s1") == 4

@@ -18,7 +18,6 @@ import asyncio
 from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any
 
 from fred_core.kpi.base_kpi_store import BaseKPIStore
 from fred_core.kpi.kpi_reader_structures import (
@@ -41,68 +40,16 @@ from pydantic import AwareDatetime, BaseModel
 # turn, conversation and latency presets read `agent.turn_completed` only.
 TURN_COMPLETED_METRIC = "agent.turn_completed"
 CREATION_ASSISTANT_METRIC = "agent.creation_assistant_completed"
-# Creation assistant events are emitted for every outcome; only those the
-# provider answered carry tokens, so the others never open an empty bucket.
-CREATION_ASSISTANT_ANSWERED_FILTER: dict[str, Any] = {
-    "bool": {
-        "filter": [
-            {"term": {"metric.name": CREATION_ASSISTANT_METRIC}},
-            {"exists": {"field": "quantities.input_tokens"}},
-        ]
-    }
-}
-TOKEN_USAGE_FILTER: dict[str, Any] = {
-    "bool": {
-        "should": [
-            {"term": {"metric.name": TURN_COMPLETED_METRIC}},
-            CREATION_ASSISTANT_ANSWERED_FILTER,
-        ],
-        "minimum_should_match": 1,
-    }
-}
 # By-agent bucket of creation assistant calls, which have no agent; translated in the UI.
 CREATION_ASSISTANT_LABEL = "__creation_assistant__"
-BY_AGENT_SCOPE_FILTER: dict[str, Any] = {
-    "bool": {
-        "should": [
-            {"exists": {"field": "dims.agent_instance_name"}},
-            {"term": {"metric.name": CREATION_ASSISTANT_METRIC}},
-        ],
-        "minimum_should_match": 1,
-    }
-}
-
-
-def team_filter(team_ids: Sequence[str]) -> list[dict[str, Any]]:
-    """The `bool.filter` clause for a team scope; empty for the whole platform."""
-    if not team_ids:
-        return []
-    return [{"terms": {"dims.team_id": [str(t) for t in team_ids]}}]
-
-
-def user_filter(user_ids: Sequence[str] | None) -> list[dict[str, Any]]:
-    """The `bool.filter` clause of a user filter; None = no filter, empty = nobody."""
-    if user_ids is None:
-        return []
-    return [{"terms": {"dims.user_id": list(user_ids)}}]
-
-
-def scope_filter(
-    team_ids: Sequence[str], user_ids: Sequence[str] | None = None
-) -> list[dict[str, Any]]:
-    """Team and user clauses of a KPI query, in one call so neither is forgotten."""
-    return [*team_filter(team_ids), *user_filter(user_ids)]
-
-
 TURNS = eq("metric.name", TURN_COMPLETED_METRIC)
-# Turns and the creation assistant calls the provider answered: the events
-# carrying tokens.
-TOKEN_USAGE = any_of(
-    TURNS,
-    all_of(
-        eq("metric.name", CREATION_ASSISTANT_METRIC), exists("quantities.input_tokens")
-    ),
+# Creation assistant events are emitted for every outcome; only those the
+# provider answered carry tokens, so the others never open an empty bucket.
+CREATION_ASSISTANT_ANSWERED = all_of(
+    eq("metric.name", CREATION_ASSISTANT_METRIC), exists("quantities.input_tokens")
 )
+# The events carrying tokens.
+TOKEN_USAGE = any_of(TURNS, CREATION_ASSISTANT_ANSWERED)
 # Events attributable to an agent; the creation assistant counts as one.
 BY_AGENT_SCOPE = any_of(
     exists("dims.agent_instance_name"), eq("metric.name", CREATION_ASSISTANT_METRIC)

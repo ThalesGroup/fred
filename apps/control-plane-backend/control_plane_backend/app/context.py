@@ -17,7 +17,6 @@ from __future__ import annotations
 import asyncio
 import logging
 from pathlib import Path
-from typing import cast
 
 import httpx
 from fred_core import (
@@ -228,10 +227,8 @@ class ApplicationContext:
 
     def get_kpi_store(self) -> BaseKPIStore | None:
         """The store the KPI dashboards read, or None when no event store is
-        configured (log or Prometheus only)."""
-        from fred_core.common.resilient_sink import ResilientSinkStore
+        configured (log or Prometheus only). Its wrappers pass reads through."""
         from fred_core.kpi.kpi_writer import KPIWriter
-        from fred_core.kpi.prometheus_kpi_store import PrometheusKPIStore
 
         kpi = self.configuration.observability.kpi
         opensearch = kpi.opensearch.enabled and self.configuration.storage.opensearch
@@ -240,13 +237,7 @@ class ApplicationContext:
             writer, KPIWriter
         ):
             return None
-        # Unwrapped until the last presets stop reading the OpenSearch client.
-        store = writer.store
-        if isinstance(store, PrometheusKPIStore):
-            store = store._delegate
-        if isinstance(store, ResilientSinkStore):
-            store = cast(BaseKPIStore, store.wrapped)
-        return store
+        return writer.store
 
     def start_metrics_exporter(self) -> None:
         """Start the Prometheus scrape endpoint when configured."""

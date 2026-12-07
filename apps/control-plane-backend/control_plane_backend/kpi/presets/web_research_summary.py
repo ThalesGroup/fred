@@ -23,20 +23,33 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Sequence
 from datetime import datetime
-from typing import Any
 
 from fastapi import Request
 from fred_core import KeycloakUser, RebacDisabledResult
 from fred_core.common import TeamId
 from fred_core.kpi import usd_to_eur
-from fred_core.kpi.opensearch_kpi_store import OpenSearchKPIStore
+from fred_core.kpi.base_kpi_store import BaseKPIStore
+from fred_core.kpi.kpi_reader_structures import (
+    GroupKey,
+    KPIAgg,
+    KPIQuery,
+    all_of,
+    between,
+    eq,
+    exists,
+)
 from fred_core.security.rebac.capability_authz import CapabilityEnablementFacts
 from pydantic import AwareDatetime, BaseModel
 
 from control_plane_backend.app.dependencies import get_application_container
 from control_plane_backend.kpi.counted_days import ALL_DAYS, CountedDays
+from control_plane_backend.kpi.presets.analytics_common import total
 from control_plane_backend.kpi.presets.base import PresetDef
-from control_plane_backend.kpi.presets.common import LabelValuePoint, scope_filter
+from control_plane_backend.kpi.presets.common import (
+    LabelValuePoint,
+    read,
+    scope_where,
+)
 
 # Policy refusals: Fred decided not to read the destination.
 BLOCKED_CODES = frozenset(
@@ -88,7 +101,7 @@ class WebResearchSummaryResponse(BaseModel):
 
 
 async def query_web_research_summary(
-    store: OpenSearchKPIStore,
+    store: BaseKPIStore,
     *,
     user: KeycloakUser,
     since: datetime,
@@ -118,55 +131,60 @@ async def query_web_research_summary(
             until=until,
         )
 
-    filters: list[dict[str, Any]] = [
-        {"range": {"@timestamp": {"gte": since.isoformat(), "lt": until.isoformat()}}},
-        {"term": {"metric.name": "web_research.request"}},
-    ]
-    filters.extend(scope_filter(team_ids, user_ids))
-    filters.extend(days.query_filter(since, until))
-
-    body: dict[str, Any] = {
-        "size": 0,
-        "track_total_hits": True,
-        "query": {"bool": {"filter": filters}},
-        "aggs": {
-            "unique_users": {"cardinality": {"field": "dims.user_id"}},
-            "p95": {"percentiles": {"field": "metric.value", "percents": [95]}},
-            "billable": {
-                "filter": {"exists": {"field": "cost.usd"}},
-                "aggs": {"usd": {"sum": {"field": "cost.usd"}}},
-            },
-            "errors": {"filter": {"term": {"dims.status": "error"}}},
-            "by_reason": {"terms": {"field": "dims.error_code", "size": 20}},
-            "by_tool": {"terms": {"field": "dims.tool_name", "size": 5}},
-        },
-    }
-    resp = await asyncio.to_thread(store.client.search, index=store.index, body=body)
-    aggs = resp.get("aggregations", {})
+    where = all_of(
+        between(since, lt=until),
+        eq("metric.name", "web_research.request"),
+        *scope_where(team_ids, user_ids),
+        *days.where(since, until),
+    )
+    billable = exists("cost.usd")
+    summary, reasons_result, tools_result = await asyncio.gather(
+        read(
+            store,
+            KPIQuery(
+                where=where,
+                select=[
+                    KPIAgg(alias="users", op="distinct", field="dims.user_id"),
+                    KPIAgg(alias="p95", op="p95", field="metric.value"),
+                    KPIAgg(alias="billable", op="count", where=billable),
+                    KPIAgg(alias="usd", op="sum", field="cost.usd", where=billable),
+                    KPIAgg(
+                        alias="errors", op="count", where=eq("dims.status", "error")
+                    ),
+                ],
+            ),
+        ),
+        read(
+            store,
+            KPIQuery(
+                where=where, group_by=[GroupKey(field="dims.error_code")], limit=20
+            ),
+        ),
+        read(
+            store,
+            KPIQuery(where=where, group_by=[GroupKey(field="dims.tool_name")], limit=5),
+        ),
+    )
+    row = total(summary.rows)
     reasons = [
-        LabelValuePoint(label=b["key"], value=b["doc_count"])
-        for b in aggs.get("by_reason", {}).get("buckets", [])
+        LabelValuePoint(label=r.text("dims.error_code") or "", value=r.count)
+        for r in reasons_result.rows
     ]
     blocked = sum(r.value for r in reasons if r.label in BLOCKED_CODES)
     saturated = sum(r.value for r in reasons if r.label == "busy")
-    p95 = aggs.get("p95", {}).get("values", {}).get("95.0")
-    billable = aggs.get("billable", {})
-    by_tool = {
-        b["key"]: b["doc_count"] for b in aggs.get("by_tool", {}).get("buckets", [])
-    }
+    p95 = row.values.get("p95")
+    by_tool = {r.text("dims.tool_name"): r.count for r in tools_result.rows}
     return WebResearchSummaryResponse(
-        tool_calls=resp.get("hits", {}).get("total", {}).get("value", 0),
+        tool_calls=row.count,
         searches=by_tool.get("web_search", 0),
         fetches=by_tool.get("fetch_url", 0),
-        billable_searches=billable.get("doc_count", 0),
-        estimated_cost_eur=round(
-            usd_to_eur(billable.get("usd", {}).get("value") or 0.0), 4
-        ),
+        billable_searches=int(row.number("billable")),
+        estimated_cost_eur=round(usd_to_eur(row.number("usd")), 4),
         blocked=blocked,
         saturated=saturated,
-        failed=aggs.get("errors", {}).get("doc_count", 0) - blocked - saturated,
-        unique_users=aggs.get("unique_users", {}).get("value", 0),
-        p95_ms=round(p95) if p95 is not None else None,
+        failed=int(row.number("errors")) - blocked - saturated,
+        unique_users=int(row.number("users")),
+        p95_ms=round(p95) if isinstance(p95, float | int) else None,
         by_reason=reasons,
         since=since,
         until=until,

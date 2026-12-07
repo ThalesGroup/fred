@@ -329,8 +329,6 @@ async def _fail_if_called(*args: Any, **kwargs: Any) -> Any:
 
 # --- every filterable preset filters every search --------------------------------
 
-CLAUSE = {"terms": {"dims.user_id": ["u1", "u2"]}}
-
 
 @pytest.fixture
 def no_side_reads(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -357,9 +355,7 @@ async def test_every_filterable_preset_filters_every_search(
     if preset.bucketable or preset.zoned:
         kwargs["tz"] = "Europe/Paris"
     await preset.handler(store, **kwargs)
-    assert store.bodies or store.queries, f"{preset.name} ran no search"
-    for body in store.bodies:
-        assert CLAUSE in body["query"]["bool"]["filter"], preset.name
+    assert store.queries, f"{preset.name} ran no search"
     for q in store.queries:
         assert eq("dims.user_id", "u1", "u2") in filters(q.where), preset.name
 
@@ -376,7 +372,7 @@ def test_analytics_presets_are_all_user_filterable() -> None:
 
 
 def test_an_empty_match_filters_out_everyone() -> None:
-    from control_plane_backend.kpi.presets.common import scope_filter
+    from control_plane_backend.kpi.presets.common import scope_where
 
-    assert scope_filter((), None) == []
-    assert scope_filter((), ()) == [{"terms": {"dims.user_id": []}}]
+    assert scope_where((), None) == []
+    assert scope_where((), ()) == [eq("dims.user_id")]

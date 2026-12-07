@@ -19,10 +19,10 @@ Reads `TeamMetadata` directly — `current_resources_storage_size` and
 `max_resources_storage_size` already exist and are already maintained
 elsewhere (upload flow, migration import/export); this preset adds no new
 state, it only exposes the existing fields through the same KPI preset
-surface every other dashboard widget uses. Not an OpenSearch query — the
+surface every other dashboard widget uses. Not a KPI event query — the
 `store` parameter every preset handler receives is unused here (current-state
 gauge, not an event aggregation), consistent with how `analytics_agents` and
-`agents_total` already mix Postgres and OpenSearch sources behind the same
+`agents_total` already mix Postgres and KPI event sources behind the same
 preset contract.
 """
 
@@ -34,7 +34,7 @@ from datetime import datetime
 from fastapi import Request
 from fred_core import KeycloakUser
 from fred_core.common import TeamId
-from fred_core.kpi.opensearch_kpi_store import OpenSearchKPIStore
+from fred_core.kpi.base_kpi_store import BaseKPIStore
 from fred_core.teams.metadata_store import TeamMetadata
 
 from control_plane_backend.app.dependencies import get_application_container
@@ -57,7 +57,7 @@ def _row(team: TeamMetadata, default_quota: int | None) -> TeamStorageRow:
 
 
 async def query_storage_by_team(
-    store: OpenSearchKPIStore,
+    store: BaseKPIStore,
     *,
     user: KeycloakUser,
     since: datetime,

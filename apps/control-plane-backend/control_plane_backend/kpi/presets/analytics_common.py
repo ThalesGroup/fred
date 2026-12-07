@@ -16,7 +16,6 @@
 
 Each section answers for the selected period and the previous one of the same
 length: `read_periods` runs one neutral KPI query per period, concurrently.
-The OpenSearch bodies (`two_period_body`…) serve the presets not migrated yet.
 """
 
 from __future__ import annotations
@@ -25,7 +24,7 @@ import asyncio
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Literal
+from typing import Literal
 
 from fred_core.kpi import estimate_green_cost, usd_to_eur
 from fred_core.kpi.base_kpi_store import BaseKPIStore
@@ -41,18 +40,14 @@ from fred_core.kpi.kpi_reader_structures import (
     none_of,
     prefix,
 )
-from fred_core.kpi.opensearch_kpi_store import OpenSearchKPIStore
 from pydantic import BaseModel
 
 from control_plane_backend.kpi.counted_days import ALL_DAYS, CountedDays
 from control_plane_backend.kpi.presets.common import (
     BY_MODEL,
     TOKEN_SUMS,
-    TOKEN_USAGE_FILTER,
-    TURN_COMPLETED_METRIC,
     UNMODELED,
     read,
-    scope_filter,
 )
 
 TURN_ERROR_METRIC = "agent.turn_error_total"
@@ -62,18 +57,6 @@ AGENT_CREATED_METRIC = "agent.created_total"
 DOCUMENT_CREATED_METRIC = "document.created_total"
 RAG_SEARCH_METRIC = "rag.search_latency_ms"
 
-PERIODS_AGG = "periods"
-# Precision up to which OpenSearch counts distinct values exactly.
-CARDINALITY_PRECISION = 40000
-
-
-def metric(name: str) -> dict[str, Any]:
-    return {"term": {"metric.name": name}}
-
-
-TURNS = metric(TURN_COMPLETED_METRIC)
-TURN_ERRORS = metric(TURN_ERROR_METRIC)
-SESSIONS = metric(SESSION_CREATED_METRIC)
 SESSION_EVENTS = eq("metric.name", SESSION_CREATED_METRIC)
 VISIT_EVENTS = all_of(
     eq("metric.name", API_REQUEST_METRIC), eq("dims.actor_type", "human")
@@ -85,16 +68,6 @@ TEAM_SPACE_EVENTS = all_of(
 )
 Period = Literal["current", "previous"]
 PERIODS: tuple[Period, Period] = ("current", "previous")
-
-TEAM_SPACE: dict[str, Any] = {
-    "bool": {
-        "filter": [{"exists": {"field": "dims.team_id"}}],
-        "must_not": [
-            {"prefix": {"dims.team_id": "personal-"}},
-            {"term": {"dims.team_id": ""}},
-        ],
-    }
-}
 
 
 class PeriodValue(BaseModel):
@@ -172,73 +145,6 @@ def both(
     return PeriodValue(current=value(rows[0]), previous=value(rows[1]))
 
 
-def distinct(field: str) -> dict[str, Any]:
-    return {
-        "cardinality": {"field": field, "precision_threshold": CARDINALITY_PRECISION}
-    }
-
-
-def time_range(
-    gte: datetime, lte: datetime, *, inclusive_end: bool = False
-) -> dict[str, Any]:
-    end = "lte" if inclusive_end else "lt"
-    return {"range": {"@timestamp": {"gte": gte.isoformat(), end: lte.isoformat()}}}
-
-
-def two_period_body(
-    windows: Windows,
-    team_ids: Sequence[str],
-    metrics: Sequence[dict[str, Any]],
-    aggs: dict[str, Any],
-    *,
-    user_ids: Sequence[str] | None = None,
-) -> dict[str, Any]:
-    """Documents of `metrics` over both periods, with `aggs` computed per period."""
-    periods = {
-        "current": time_range(windows.since, windows.until),
-        "previous": time_range(
-            windows.previous_since, windows.since, inclusive_end=False
-        ),
-    }
-    return {
-        "size": 0,
-        "query": {
-            "bool": {
-                "filter": [
-                    time_range(windows.previous_since, windows.until),
-                    {"bool": {"should": list(metrics), "minimum_should_match": 1}},
-                    *scope_filter(team_ids, user_ids),
-                    *windows.days.query_filter(windows.previous_since, windows.until),
-                ]
-            }
-        },
-        "aggs": {PERIODS_AGG: {"filters": {"filters": periods}, "aggs": aggs}},
-    }
-
-
-def period_buckets(response: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
-    buckets = response.get("aggregations", {}).get(PERIODS_AGG, {}).get("buckets", {})
-    return buckets.get("current", {}), buckets.get("previous", {})
-
-
-def per_period(
-    response: dict[str, Any], read: Callable[[dict[str, Any]], float | None]
-) -> PeriodValue:
-    current, previous = period_buckets(response)
-    return PeriodValue(
-        current=read(current) if current else None,
-        previous=read(previous) if previous else None,
-    )
-
-
-def doc_count(path: str) -> Callable[[dict[str, Any]], float | None]:
-    return lambda bucket: float(bucket.get(path, {}).get("doc_count", 0))
-
-
-def sub_value(path: str, name: str) -> Callable[[dict[str, Any]], float | None]:
-    return lambda bucket: float(bucket.get(path, {}).get(name, {}).get("value") or 0)
-
-
 def ratio(numerator: PeriodValue, denominator: PeriodValue) -> PeriodValue:
     def one(n: float | None, d: float | None) -> float | None:
         return n / d if n is not None and d else None
@@ -249,35 +155,7 @@ def ratio(numerator: PeriodValue, denominator: PeriodValue) -> PeriodValue:
     )
 
 
-async def search(store: OpenSearchKPIStore, body: dict[str, Any]) -> dict[str, Any]:
-    """The KPI client is synchronous: keep it off the event loop."""
-    return await asyncio.to_thread(store.client.search, index=store.index, body=body)
-
-
 # --- Token cost --------------------------------------------------------------
-
-MODEL_TERMS_SIZE = 200
-
-
-def token_aggs() -> dict[str, Any]:
-    """Token sums per model, under the token usage filter (turns and assistant drafts)."""
-    return {
-        "filter": TOKEN_USAGE_FILTER,
-        "aggs": {
-            "by_model": {
-                "terms": {
-                    "field": "dims.model_name",
-                    "size": MODEL_TERMS_SIZE,
-                    "missing": "",
-                },
-                "aggs": {
-                    "input": {"sum": {"field": "quantities.input_tokens"}},
-                    "output": {"sum": {"field": "quantities.output_tokens"}},
-                    "cached": {"sum": {"field": "quantities.cache_read_tokens"}},
-                },
-            }
-        },
-    }
 
 
 @dataclass
@@ -298,15 +176,6 @@ class TokenTotals:
         self.kwh += other.kwh
 
 
-def model_totals(model_bucket: dict[str, Any]) -> TokenTotals:
-    return _priced(
-        str(model_bucket.get("key") or "") or None,
-        float(model_bucket.get("input", {}).get("value") or 0),
-        float(model_bucket.get("output", {}).get("value") or 0),
-        float(model_bucket.get("cached", {}).get("value") or 0),
-    )
-
-
 def _priced(
     model: str | None, input_tokens: float, output_tokens: float, cached: float
 ) -> TokenTotals:
@@ -324,14 +193,6 @@ def _priced(
         co2e_grams=estimate.co2e_grams,
         kwh=estimate.kwh,
     )
-
-
-def token_totals(tokens_bucket: dict[str, Any]) -> TokenTotals:
-    """Sum of every model bucket under a `token_aggs()` result."""
-    total = TokenTotals()
-    for bucket in tokens_bucket.get("by_model", {}).get("buckets", []):
-        total.add(model_totals(bucket))
-    return total
 
 
 # Token sums per model: group a `TOKEN_USAGE` query by `BY_MODEL`.

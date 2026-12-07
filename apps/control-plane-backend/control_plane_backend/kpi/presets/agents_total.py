@@ -18,23 +18,32 @@ import asyncio
 import logging
 from collections.abc import Sequence
 from datetime import datetime, timezone
-from typing import Any
 
 from fastapi import Request
 from fred_core import KeycloakUser
 from fred_core.common import TeamId
-from fred_core.kpi.opensearch_kpi_store import OpenSearchKPIStore
+from fred_core.kpi.base_kpi_store import BaseKPIStore
+from fred_core.kpi.kpi_reader_structures import (
+    KPIAgg,
+    KPIFilter,
+    KPIQuery,
+    all_of,
+    between,
+    eq,
+)
 
 from control_plane_backend.app.dependencies import get_application_container
+from control_plane_backend.kpi.presets.analytics_common import total
 from control_plane_backend.kpi.presets.base import PresetDef
 from control_plane_backend.kpi.presets.common import (
     ScalarWithDeltaResponse,
-    team_filter,
+    read,
+    scope_where,
 )
 
 logger = logging.getLogger(__name__)
 
-_AGENT_METRICS = ["agent.created_total", "agent.deleted_total"]
+CREATED, DELETED = "agent.created_total", "agent.deleted_total"
 
 
 async def _count_all_agents(request: Request, team_ids: Sequence[TeamId]) -> int:
@@ -46,58 +55,28 @@ async def _count_all_agents(request: Request, team_ids: Sequence[TeamId]) -> int
     return sum(len(agents) for agents in per_team)
 
 
-def _count_events(
-    store: OpenSearchKPIStore,
-    metric_name: str,
-    since: datetime,
-    until: datetime,
-    team_ids: Sequence[TeamId],
-) -> int:
-    filters: list[dict[str, Any]] = [
-        {
-            "range": {
-                "@timestamp": {
-                    "gte": since.isoformat(),
-                    "lte": until.isoformat(),
-                }
-            }
-        },
-        {"term": {"metric.name": metric_name}},
-    ]
-    filters.extend(team_filter(team_ids))
-    body: dict[str, Any] = {
-        "size": 0,
-        "query": {"bool": {"filter": filters}},
-        "aggs": {"total": {"value_count": {"field": "metric.name"}}},
-    }
-    resp = store.client.search(index=store.index, body=body)
-    return int(resp.get("aggregations", {}).get("total", {}).get("value", 0))
-
-
-def _has_any_agent_events_before(
-    store: OpenSearchKPIStore, cutoff: datetime, team_ids: Sequence[TeamId]
-) -> bool:
-    """Return True if any agent lifecycle KPI event was recorded before `cutoff`.
-
-    When False, instrumentation had not yet been deployed at that point in time
-    (platform-wide), or this team simply has no agent yet (team-scoped) — either
-    way historical reconstruction is impossible and the caller must say so.
-    """
-    filters: list[dict[str, Any]] = [
-        {"range": {"@timestamp": {"lt": cutoff.isoformat()}}},
-        {"terms": {"metric.name": _AGENT_METRICS}},
-    ]
-    filters.extend(team_filter(team_ids))
-    body: dict[str, Any] = {
-        "size": 0,
-        "query": {"bool": {"filter": filters}},
-    }
-    resp = store.client.search(index=store.index, body=body)
-    return int(resp.get("hits", {}).get("total", {}).get("value", 0)) > 0
+async def _count_events(
+    store: BaseKPIStore, when: KPIFilter, team_ids: Sequence[TeamId]
+) -> tuple[int, int]:
+    """Agents created and deleted among the events matching `when`."""
+    result = await read(
+        store,
+        KPIQuery(
+            where=all_of(
+                when, eq("metric.name", CREATED, DELETED), *scope_where(team_ids)
+            ),
+            select=[
+                KPIAgg(alias="created", op="count", where=eq("metric.name", CREATED)),
+                KPIAgg(alias="deleted", op="count", where=eq("metric.name", DELETED)),
+            ],
+        ),
+    )
+    row = total(result.rows)
+    return int(row.number("created")), int(row.number("deleted"))
 
 
 async def query_agents_total(
-    store: OpenSearchKPIStore,
+    store: BaseKPIStore,
     *,
     user: KeycloakUser,
     since: datetime,
@@ -110,21 +89,19 @@ async def query_agents_total(
 
     now = datetime.now(tz=timezone.utc)
 
-    # If no agent lifecycle events exist before `until`, instrumentation was not
-    # deployed yet for this period — we cannot reconstruct the historical count.
-    if not _has_any_agent_events_before(store, until, team_ids):
+    # No agent lifecycle event before `until`: instrumentation was not deployed
+    # yet for this period (or the team has no agent), the count cannot be rebuilt.
+    before, in_range, after = await asyncio.gather(
+        _count_events(store, between(lt=until), team_ids),
+        _count_events(store, between(since, lte=until), team_ids),
+        _count_events(store, between(until, lte=now), team_ids),
+    )
+    if not any(before):
         return ScalarWithDeltaResponse(unavailable=True, since=since, until=until)
 
     current_count = await _count_all_agents(request, team_ids)
-    created_in_range = _count_events(
-        store, "agent.created_total", since, until, team_ids
-    )
-    deleted_in_range = _count_events(
-        store, "agent.deleted_total", since, until, team_ids
-    )
-    created_after = _count_events(store, "agent.created_total", until, now, team_ids)
-    deleted_after = _count_events(store, "agent.deleted_total", until, now, team_ids)
-
+    created_in_range, deleted_in_range = in_range
+    created_after, deleted_after = after
     count_at_until = current_count - created_after + deleted_after
 
     return ScalarWithDeltaResponse(
