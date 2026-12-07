@@ -35,7 +35,12 @@ import { chatAttachmentHandlersForCapabilities } from "../../../features/capabil
 import type { ChatAttachmentContext, ChatAttachmentForget } from "../../../features/capabilities/types";
 import type { ChatMessage } from "../../../../slices/runtime/runtimeOpenApi";
 import { taskEventReceived, taskRegistered } from "../../../features/tasks/taskSlice";
-import type { AttachmentSource, ChatAttachment, SessionAttachment } from "@rework/types/attachments";
+import {
+  isImageAttachment,
+  type AttachmentSource,
+  type ChatAttachment,
+  type SessionAttachment,
+} from "@rework/types/attachments";
 
 // Reserve excerpts for older images before growing full descriptions.
 const IMAGE_DESCRIPTIONS_BUDGET_CHARS = 30_000;
@@ -99,12 +104,6 @@ function toSessionAttachment(payload: SessionAttachmentApiPayload): SessionAttac
 // (`- Legend [id]: ...`) must never read as an attachment line to the runtime.
 const DESCRIPTION_LINE_BREAK = /\r\n|[\n\r\v\f\x1c\x1d\x1e\x85\u2028\u2029]/;
 const NAME_LINE_BREAKS = new RegExp(DESCRIPTION_LINE_BREAK.source, "g");
-// Some browsers and stores send no or a generic mime: the extension still says image.
-const IMAGE_FILE_NAME = /\.(png|jpe?g|gif|bmp|svg|webp|ico)$/i;
-
-const isImageAttachment = (attachment: SessionAttachment) =>
-  (attachment.mime?.startsWith("image/") ?? false) || IMAGE_FILE_NAME.test(attachment.name);
-
 export function lastReadImageUid(
   messages: readonly ChatMessage[],
   sentAttachments: readonly SessionAttachment[],

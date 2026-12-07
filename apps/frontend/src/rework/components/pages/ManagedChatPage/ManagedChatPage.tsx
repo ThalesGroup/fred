@@ -984,6 +984,7 @@ export default function ManagedChatPage() {
                         onRetryHitlAvailability={chat.retryHitlAvailability}
                         onRetryPendingMessage={chat.retryPendingMessage}
                         messages={chat.threadMessages}
+                        sessionId={chat.sessionId}
                         sessionAttachments={chat.persistedAttachments}
                         pendingHitl={chat.pendingHitl}
                         pendingHitlTabs={chat.pendingHitlTabs}

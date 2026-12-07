@@ -41,3 +41,7 @@ export interface SessionAttachment {
   createdAt?: string;
   updatedAt?: string;
 }
+
+/** Some browsers and stores supply a generic MIME type for a supported image. */
+export const isImageAttachment = ({ mime, name }: Pick<SessionAttachment, "mime" | "name">) =>
+  (mime?.startsWith("image/") ?? false) || /\.(png|jpe?g|gif|bmp|svg|webp|ico)$/i.test(name);

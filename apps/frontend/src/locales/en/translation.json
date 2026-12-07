@@ -1152,6 +1152,17 @@
     "skipHitlQuestion": "Skip",
     "approveForConversation": "Approve for this conversation",
     "sendMessage": "Send message",
+    "sentImageAttachments": {
+      "label": "Attached images",
+      "openGallery": "View all {{count}} attached images",
+      "open": "Preview {{name}}",
+      "previewTitle": "Image preview",
+      "previous": "Previous image",
+      "next": "Next image",
+      "select": "Select {{name}}",
+      "loading": "Loading image preview...",
+      "unavailable": "Image preview unavailable."
+    },
     "sessionAttachments": {
       "uploadedSection": "Attachments",
       "deleteAria": "Delete {{name}}",
@@ -6433,6 +6444,10 @@
         "attachments": {
           "title": "Files and library",
           "body": "When the Attachments capability is enabled for this agent, use + to attach files to the conversation, or drag and drop or paste them into the page. The agent can read those files to answer you. You can ask follow-up questions about an attached image in the same conversation. A model that supports images can look at it again. The library inserts an existing prompt from your team."
+        },
+        "sentImages": {
+          "title": "View attached images",
+          "body": "After the tutorial, click the image or stack above a sent message to open the preview. If there are several images, select a thumbnail or use the arrows below the preview."
         },
         "tools": {
           "title": "Tool settings",

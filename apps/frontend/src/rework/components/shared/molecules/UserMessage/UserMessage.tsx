@@ -21,8 +21,10 @@ import { findSkillInvocations, skillInvocationsText, usablePromptList } from "@r
 import { MessageBubble } from "@shared/atoms/MessageBubble/MessageBubble";
 import { CommandTurn } from "@shared/molecules/CommandTurn/CommandTurn";
 import { SkillBadge } from "@shared/molecules/SkillBadge/SkillBadge";
+import type { AttachmentImagePreviewRequest } from "@core/utils/fetchAttachmentImagePreview";
 import type { CommandDescriptor, SkillInvocation, TurnAttachment } from "../../../../../slices/runtime/runtimeOpenApi";
 import type { SkillSummary } from "../../../../../slices/controlPlane/controlPlaneOpenApi";
+import { SentImageAttachments } from "../SentImageAttachments/SentImageAttachments";
 import styles from "./UserMessage.module.css";
 
 interface UserMessageProps {
@@ -39,8 +41,9 @@ interface UserMessageProps {
   /** `promptIndex` is the entry of the turn's prompt list that was activated;
    *  absent for a turn that has no usable list. */
   onOpenCommand?: (promptIndex?: number) => void;
-  /** Files sent with the turn, shown read-only above the text. */
+  /** Files sent with this turn and the previews from the current conversation inventory. */
   attachments?: TurnAttachment[];
+  imagePreviews?: ReadonlyMap<string, AttachmentImagePreviewRequest>;
 }
 
 export function UserMessage({
@@ -54,6 +57,7 @@ export function UserMessage({
   onOpenSkill,
   onOpenCommand,
   attachments,
+  imagePreviews,
 }: UserMessageProps) {
   const { t } = useTranslation();
   const names = skillNames ?? (skillName ? [skillName] : []);
@@ -85,11 +89,19 @@ export function UserMessage({
     ...skillTokens.filter((token) => !promptTokens.some((prompt) => prompt.from === token.from)),
     ...promptTokens,
   ].sort((a, b) => a.from - b.from);
-  return (
-    <MessageBubble role="user">
-      {attachments && attachments.length > 0 && (
+  const images = attachments?.flatMap(({ attachment_id: id, name }) => {
+    const preview = imagePreviews?.get(id);
+    return preview ? [{ id, name, preview }] : [];
+  });
+  const hasImages = Boolean(images?.length);
+  const files = hasImages
+    ? attachments?.filter(({ attachment_id }) => !imagePreviews?.has(attachment_id))
+    : attachments;
+  const bubble = (
+    <MessageBubble role="user" className={hasImages ? styles.messageWithImages : undefined}>
+      {files && files.length > 0 && (
         <ul className={styles.attachments} aria-label={t("chatbot.attachmentChip.ariaLabel")}>
-          {attachments.map((attachment) => (
+          {files.map((attachment) => (
             <li key={attachment.attachment_id}>
               <Chip
                 appearance="tonal"
@@ -129,5 +141,14 @@ export function UserMessage({
         <p className={styles.text}>{displayedText}</p>
       )}
     </MessageBubble>
+  );
+
+  return images?.length ? (
+    <div className={styles.imageMessageStack}>
+      <SentImageAttachments key={images[0].preview.sessionId} images={images} />
+      {bubble}
+    </div>
+  ) : (
+    bubble
   );
 }

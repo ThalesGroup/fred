@@ -15,13 +15,14 @@
 // Page-local composition of organisms for ManagedChatPage.
 // Lives under pages/ so it may import from shared/organisms freely.
 
-import { Fragment, memo, type ReactNode, type RefObject } from "react";
+import { Fragment, memo, useMemo, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import type { RuntimeAwaitingHumanEvent } from "@hooks/useChatSse";
 import { useAssistantCopyInterception } from "@hooks/useAssistantCopyInterception";
 import type { CommandDescriptor } from "../../../../../slices/runtime/runtimeOpenApi";
 import type { ThreadMessage } from "@rework/types/thread";
-import type { SessionAttachment } from "@rework/types/attachments";
+import { isImageAttachment, type SessionAttachment } from "@rework/types/attachments";
+import type { AttachmentImagePreviewRequest } from "@core/utils/fetchAttachmentImagePreview";
 import { isInlineHttpFailure } from "@rework/utils/traceUtils";
 import { HitlPrompt, type HitlQuestionState } from "@shared/molecules/HitlPrompt/HitlPrompt.tsx";
 import { HitlAnswerSummary } from "@shared/molecules/HitlAnswerSummary/HitlAnswerSummary";
@@ -39,6 +40,7 @@ interface ConversationThreadProps {
   onRetryHitlAvailability?: () => void;
   onRetryPendingMessage?: (messageId: string) => void;
   messages: ThreadMessage[];
+  sessionId?: string | null;
   sessionAttachments?: readonly SessionAttachment[];
   pendingHitl: RuntimeAwaitingHumanEvent | null;
   pendingHitlTabs?: RuntimeAwaitingHumanEvent[];
@@ -80,6 +82,7 @@ export const ConversationThread = memo(function ConversationThread({
   onRetryHitlAvailability,
   onRetryPendingMessage,
   messages,
+  sessionId,
   sessionAttachments,
   pendingHitl,
   pendingHitlTabs = [],
@@ -105,6 +108,16 @@ export const ConversationThread = memo(function ConversationThread({
 }: ConversationThreadProps) {
   const { t } = useTranslation();
   useAssistantCopyInterception(scrollContainerRef);
+  const imagePreviews = useMemo(() => {
+    if (!sessionId || !sessionAttachments?.length) return undefined;
+    const previews = new Map<string, AttachmentImagePreviewRequest>();
+    for (const attachment of sessionAttachments) {
+      if (attachment.documentUid && isImageAttachment(attachment)) {
+        previews.set(attachment.attachmentId, { documentUid: attachment.documentUid, sessionId });
+      }
+    }
+    return previews;
+  }, [sessionId, sessionAttachments]);
   // The pending tool call(s) this HITL prompt gates, if the runtime reported
   // any (see build_tool_approval_request's HumanInputRequest.pending_calls —
   // #2177: one prompt can batch several calls at once) — lets the trace row
@@ -153,6 +166,7 @@ export const ConversationThread = memo(function ConversationThread({
               onOpenSkill={onOpenSkill}
               onOpenCommand={onOpenCommandPrompt}
               attachments={msg.attachments}
+              imagePreviews={msg.attachments?.length ? imagePreviews : undefined}
             />
           );
         }
