@@ -54,9 +54,9 @@ _BASE_PATH = "/spaces/space-1/agent-instances/inst-1/memory"
 
 
 class _ControlPlane:
-    """The notes of one agent instance, with the server's 50-note cap."""
+    """The notes of one agent instance, with the server's 20-note cap."""
 
-    def __init__(self, *, capacity: int = 50) -> None:
+    def __init__(self, *, capacity: int = 20) -> None:
         self.notes: list[dict[str, Any]] = []
         self.capacity = capacity
         self.requests: list[httpx.Request] = []

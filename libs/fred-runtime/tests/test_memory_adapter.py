@@ -171,14 +171,14 @@ async def test_editing_a_forgotten_note_keeps_the_problem_code() -> None:
 async def test_a_full_memory_keeps_the_problem_code_and_detail() -> None:
     problem = httpx.Response(
         409,
-        json={"code": "memory_full", "detail": "This memory already holds 50 notes."},
+        json={"code": "memory_full", "detail": "This memory already holds 20 notes."},
     )
     with pytest.raises(MemoryPortError) as raised:
         await _run(problem, call="remember")
 
     assert raised.value.status_code == 409
     assert raised.value.code == "memory_full"
-    assert str(raised.value) == "This memory already holds 50 notes."
+    assert str(raised.value) == "This memory already holds 20 notes."
 
 
 async def test_an_unbound_instance_never_calls_the_control_plane() -> None:

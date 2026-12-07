@@ -430,7 +430,7 @@ def test_the_gates_carry_a_plain_language_question() -> None:
         assert spec.question and "mémoire" in spec.question
 
 
-def test_the_model_call_gets_the_rules_and_a_trailing_reminder() -> None:
+def test_the_model_call_gets_the_rules_in_the_system_prompt_only() -> None:
     from langchain_core.messages import HumanMessage, SystemMessage
 
     class _ModelRequest:
@@ -462,7 +462,5 @@ def test_the_model_call_gets_the_rules_and_a_trailing_reminder() -> None:
     sent = seen[0]
     assert sent.system_message.text().startswith("Base.")
     assert "# Memory" in sent.system_message.text()
-    assert sent.messages[0] is user  # the user's own message is not rewritten
-    reminder = sent.messages[-1]
-    assert isinstance(reminder, SystemMessage)
-    assert "memory_remember" in reminder.text() and "memory_edit" in reminder.text()
+    # One leading system message only: some providers reject a later one.
+    assert sent.messages == [user]
