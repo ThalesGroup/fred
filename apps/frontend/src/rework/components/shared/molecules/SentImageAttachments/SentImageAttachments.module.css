@@ -156,13 +156,6 @@
   white-space: nowrap;
 }
 
-.status {
-  margin: 0;
-  padding: var(--spacing-l);
-  color: var(--on-surface-muted);
-  font: var(--font-body-medium);
-}
-
 .filmstrip {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;

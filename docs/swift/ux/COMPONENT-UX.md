@@ -4196,17 +4196,18 @@ Each image preview sits above the user bubble that sent it. For several images,
 up to three real thumbnails form a compact fan tucked behind the bubble, inset
 from its right edge. The fan spreads on hover or keyboard focus. The count
 covers the full set and moves with the front thumbnail.
-Selecting the thumbnail or fan opens the standard dialog with the first image
-selected. Its height stays fixed as users change images and is capped by the
-viewport. A scrollable thumbnail row and previous and next chevrons let users
-select other images. Clicking outside the dialog or pressing Escape closes it and
-returns focus to the trigger. The Advanced chat tutorial describes the controls
-when a fan or thumbnail is present.
+Selecting the thumbnail or fan opens the standard dialog and selects the first
+image with a preview reference when available. Its height stays fixed as users
+change images and is capped by the viewport. A scrollable thumbnail row and
+previous and next chevrons let users select other images. Clicking outside the
+dialog or pressing Escape closes it and returns focus to the trigger. The
+Advanced chat tutorial describes the controls when a fan or thumbnail is present.
 
 The thread matches the turn's attachment IDs to the current session inventory.
 Thumbnails fetch the existing authorized preview only when visible or open in
 the dialog. They release the image bytes when they leave view or the session
-changes. Files without a preview reference use the regular attachment chip.
+changes. Images without a preview reference stay in the image viewer with an
+unavailable state. The bubble shows attachment chips for other file types.
 
 ### `SessionAttachmentsDrawer`
 
@@ -4219,9 +4220,11 @@ for agent behavior and conversion limits.
 **Status:** `Functional`
 
 Right-side inline drawer for persisted conversation files. Shows one attachment per row
-with filename, mime/size/timestamp metadata, delete action, and a markdown preview pane
-backed by persisted `summary_md`. The drawer and its badge include ingested files waiting
-in the composer, including after reload; files still ingesting or failed are excluded.
+with filename, mime/size/timestamp metadata and a delete action. Opening an attachment
+shows its persisted `summary_md`. For images, the same authorized preview used in the
+chat appears above the description. If the image preview is unavailable, the description
+remains readable. The drawer and its badge include ingested files waiting in the composer,
+including after reload; files still ingesting or failed are excluded.
 
 #### Open UX issues
 

@@ -148,7 +148,7 @@ export const ConversationThread = memo(function ConversationThread({
           // anyone navigates back to.
           return (
             <UserTurn
-              key={msg.id}
+              key={`${sessionId ?? ""}/${msg.id}`}
               turnId={msg.role === "user" ? msg.id : undefined}
               text={key ? t(key) : msg.text}
               steeringState={msg.steeringState}

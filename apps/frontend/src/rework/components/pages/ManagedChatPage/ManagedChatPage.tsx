@@ -1126,6 +1126,8 @@ export default function ManagedChatPage() {
           />
 
           <SessionAttachmentsDrawer
+            key={chat.sessionId}
+            sessionId={chat.sessionId}
             open={attachmentsDrawerOpen}
             onClose={() => setActivePushDrawer((v) => (v?.kind === "attachments" ? null : v))}
             readOnly={chat.executionDisabled}

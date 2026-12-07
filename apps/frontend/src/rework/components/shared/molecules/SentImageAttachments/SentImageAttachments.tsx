@@ -15,28 +15,18 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import IconButton from "@shared/atoms/IconButton/IconButton";
-import {
-  fetchAttachmentImagePreview,
-  type AttachmentImagePreviewRequest,
-} from "@core/utils/fetchAttachmentImagePreview";
+import type { AttachmentImagePreviewRequest } from "@core/utils/fetchAttachmentImagePreview";
 import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
+import { AttachmentImagePreview } from "../AttachmentImagePreview/AttachmentImagePreview";
+import { useAttachmentPreviewUrl, type PreviewReads } from "../AttachmentImagePreview/useAttachmentPreviewUrl";
 import { Dialog } from "../Dialog/Dialog";
 import styles from "./SentImageAttachments.module.css";
 
-interface SentImage {
+export interface SentImage {
   id: string;
   name: string;
-  preview: AttachmentImagePreviewRequest;
+  preview?: AttachmentImagePreviewRequest;
 }
-
-interface PreviewRead {
-  controller: AbortController;
-  result: Promise<string>;
-  readers: number;
-  objectUrl?: string;
-}
-
-type PreviewReads = Map<string, PreviewRead>;
 
 function useInView(elementRef: RefObject<HTMLElement | null>) {
   const [visible, setVisible] = useState(typeof IntersectionObserver === "undefined");
@@ -47,61 +37,6 @@ function useInView(elementRef: RefObject<HTMLElement | null>) {
     return () => observer.disconnect();
   }, [elementRef]);
   return visible;
-}
-
-/** Share one private preview between the fan, thumbnail strip and selected image. */
-function usePreviewUrl(
-  { documentUid, sessionId }: AttachmentImagePreviewRequest,
-  reads: PreviewReads,
-  enabled: boolean,
-) {
-  const [url, setUrl] = useState<string | null>();
-  useEffect(() => {
-    setUrl(undefined);
-    if (!enabled) return;
-
-    const key = `${sessionId}/${documentUid}`;
-    let read = reads.get(key);
-    if (!read) {
-      const controller = new AbortController();
-      const current: PreviewRead = {
-        controller,
-        readers: 0,
-        result: fetchAttachmentImagePreview({ documentUid, sessionId }, controller.signal)
-          .then((blob) => {
-            controller.signal.throwIfAborted();
-            current.objectUrl = URL.createObjectURL(blob);
-            return current.objectUrl;
-          })
-          .catch((error: unknown) => {
-            if (reads.get(key) === current) reads.delete(key);
-            throw error;
-          }),
-      };
-      reads.set(key, current);
-      read = current;
-    }
-
-    let active = true;
-    read.readers += 1;
-    void read.result.then(
-      (result) => {
-        if (active) setUrl(result);
-      },
-      () => {
-        if (active) setUrl(null);
-      },
-    );
-    return () => {
-      active = false;
-      read.readers -= 1;
-      if (read.readers > 0) return;
-      if (reads.get(key) === read) reads.delete(key);
-      read.controller.abort();
-      if (read.objectUrl) URL.revokeObjectURL(read.objectUrl);
-    };
-  }, [documentUid, sessionId, reads, enabled]);
-  return enabled ? url : undefined;
 }
 
 function FanPhoto({
@@ -117,7 +52,7 @@ function FanPhoto({
   position: number;
   count?: number;
 }) {
-  const url = usePreviewUrl(image.preview, reads, visible);
+  const url = useAttachmentPreviewUrl(image.preview, reads, visible);
   const [broken, setBroken] = useState<string>();
   return url && url !== broken ? (
     <span className={styles.fanPhoto} data-position={position} aria-hidden="true">
@@ -125,27 +60,6 @@ function FanPhoto({
       {count !== undefined && <span className={styles.count}>{count}</span>}
     </span>
   ) : null;
-}
-
-function SelectedImage({ image, reads }: { image: SentImage; reads: PreviewReads }) {
-  const { t } = useTranslation();
-  const url = usePreviewUrl(image.preview, reads, true);
-  const [broken, setBroken] = useState(false);
-  return (
-    <div className={styles.stage}>
-      {url && !broken ? (
-        <img className={styles.fullImage} src={url} alt={image.name} onError={() => setBroken(true)} />
-      ) : (
-        <p className={styles.status} role="status">
-          {t(
-            url === null || broken
-              ? "chatbot.sentImageAttachments.unavailable"
-              : "chatbot.sentImageAttachments.loading",
-          )}
-        </p>
-      )}
-    </div>
-  );
 }
 
 function StripThumbnail({
@@ -162,7 +76,7 @@ function StripThumbnail({
   const { t } = useTranslation();
   const button = useRef<HTMLButtonElement>(null);
   const visible = useInView(button);
-  const url = usePreviewUrl(image.preview, reads, visible || selected);
+  const url = useAttachmentPreviewUrl(image.preview, reads, visible || selected);
   const [broken, setBroken] = useState<string>();
   useEffect(() => {
     if (selected) button.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
@@ -213,7 +127,7 @@ function Filmstrip({ images, reads, selectedIndex, onSelect }: FilmstripProps) {
       />
       <ul className={styles.thumbnails} aria-label={t("chatbot.sentImageAttachments.label")}>
         {images.map((image, index) => (
-          <li key={`${image.id}/${image.preview.documentUid}`}>
+          <li key={image.id}>
             <StripThumbnail
               image={image}
               reads={reads}
@@ -246,6 +160,7 @@ export function SentImageAttachments({ images }: { images: readonly SentImage[] 
   const [selectedId, setSelectedId] = useState<string>();
   const first = images[0];
   if (!first) return null;
+  const covers = images.filter((image) => image.preview).slice(0, 3);
   const multiple = images.length > 1;
   const selectedIndex = images.findIndex((image) => image.id === selectedId);
   const selected = images[selectedIndex];
@@ -266,12 +181,12 @@ export function SentImageAttachments({ images }: { images: readonly SentImage[] 
         title={multiple ? label : first.name}
         onClick={(event) => {
           event.currentTarget.focus({ preventScroll: true });
-          setSelectedId(first.id);
+          setSelectedId((covers[0] ?? first).id);
         }}
       >
-        {images.slice(0, 3).map((image, position) => (
+        {covers.map((image, position) => (
           <FanPhoto
-            key={`${image.id}/${image.preview.documentUid}`}
+            key={`${image.id}/${image.preview?.documentUid ?? ""}`}
             image={image}
             reads={reads.current}
             visible={fanVisible}
@@ -319,11 +234,15 @@ export function SentImageAttachments({ images }: { images: readonly SentImage[] 
             ) : undefined
           }
         >
-          <SelectedImage
-            key={`${selected.id}/${selected.preview.documentUid}`}
-            image={selected}
-            reads={reads.current}
-          />
+          <div className={styles.stage}>
+            <AttachmentImagePreview
+              key={`${selected.id}/${selected.preview?.documentUid ?? ""}`}
+              name={selected.name}
+              preview={selected.preview}
+              reads={reads.current}
+              className={styles.fullImage}
+            />
+          </div>
         </Dialog>
       )}
     </div>

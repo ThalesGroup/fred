@@ -6447,7 +6447,7 @@
         },
         "sentImages": {
           "title": "Voir les images jointes",
-          "body": "Après le tutoriel, cliquez sur l'image ou l'éventail au-dessus d'un message envoyé pour ouvrir l'aperçu. S'il y a plusieurs images, sélectionnez une miniature ou utilisez les flèches sous l'aperçu."
+          "body": "Après le tutoriel, cliquez sur l'image ou l'éventail au-dessus d'un message envoyé pour ouvrir l'aperçu. S'il y a plusieurs images, sélectionnez une miniature ou utilisez les flèches sous l'aperçu. Dans le panneau Documents de la conversation à droite, ouvrez un fichier image pour le voir avec sa description."
         },
         "tools": {
           "title": "Réglages des outils",

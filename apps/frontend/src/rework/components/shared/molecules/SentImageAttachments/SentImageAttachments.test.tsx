@@ -142,6 +142,33 @@ it("cancels a preview when its conversation changes and ignores late bytes", asy
   expect(createObjectURL).not.toHaveBeenCalled();
 });
 
+it("keeps images without a preview out of the bubble and shows them in the image viewer", async () => {
+  previews.mockResolvedValue(new Blob());
+  const mixed = [{ attachment_id: "old", name: "archived.JPG", mime: null }, ...attachments];
+  await act(async () => root.render(<UserMessage text="Review this" attachments={mixed} imagePreviews={source} />));
+  const fan = button("openGallery:5");
+  const bubble = fan.parentElement?.nextElementSibling;
+  expect(bubble?.textContent).toContain("notes.pdf");
+  expect(bubble?.textContent).not.toContain("archived.JPG");
+  await act(async () => observers.get(fan)?.(true));
+  expect(fan.querySelectorAll("img")).toHaveLength(3);
+
+  await act(async () => fan.click());
+  const dialog = document.querySelector('[role="dialog"][aria-modal="true"]');
+  expect(dialog?.querySelector('img[alt="chart.png"]')).toBeTruthy();
+  const archived = button("select:archived.JPG");
+  await act(async () => {
+    archived.focus();
+    archived.click();
+  });
+  expect(dialog?.querySelector('[role="status"]')?.textContent).toBe("chatbot.sentImageAttachments.unavailable");
+
+  const hydrated = new Map(source).set("old", { documentUid: "doc-old", sessionId: "session" });
+  await act(async () => root.render(<UserMessage text="Review this" attachments={mixed} imagePreviews={hydrated} />));
+  expect(dialog?.querySelector('img[alt="archived.JPG"]')).toBeTruthy();
+  expect(document.activeElement).toBe(archived);
+});
+
 it("retries a failed thumbnail when the user opens the viewer", async () => {
   previews.mockRejectedValueOnce(new Error("Preview unavailable")).mockResolvedValue(new Blob());
   await act(async () =>

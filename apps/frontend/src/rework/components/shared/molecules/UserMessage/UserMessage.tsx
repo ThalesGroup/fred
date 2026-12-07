@@ -22,9 +22,10 @@ import { MessageBubble } from "@shared/atoms/MessageBubble/MessageBubble";
 import { CommandTurn } from "@shared/molecules/CommandTurn/CommandTurn";
 import { SkillBadge } from "@shared/molecules/SkillBadge/SkillBadge";
 import type { AttachmentImagePreviewRequest } from "@core/utils/fetchAttachmentImagePreview";
+import { isImageAttachment } from "@rework/types/attachments";
 import type { CommandDescriptor, SkillInvocation, TurnAttachment } from "../../../../../slices/runtime/runtimeOpenApi";
 import type { SkillSummary } from "../../../../../slices/controlPlane/controlPlaneOpenApi";
-import { SentImageAttachments } from "../SentImageAttachments/SentImageAttachments";
+import { SentImageAttachments, type SentImage } from "../SentImageAttachments/SentImageAttachments";
 import styles from "./UserMessage.module.css";
 
 interface UserMessageProps {
@@ -89,17 +90,20 @@ export function UserMessage({
     ...skillTokens.filter((token) => !promptTokens.some((prompt) => prompt.from === token.from)),
     ...promptTokens,
   ].sort((a, b) => a.from - b.from);
-  const images = attachments?.flatMap(({ attachment_id: id, name }) => {
-    const preview = imagePreviews?.get(id);
-    return preview ? [{ id, name, preview }] : [];
-  });
-  const hasImages = Boolean(images?.length);
-  const files = hasImages
-    ? attachments?.filter(({ attachment_id }) => !imagePreviews?.has(attachment_id))
-    : attachments;
+  const images: SentImage[] = [];
+  const files: TurnAttachment[] = [];
+  for (const attachment of attachments ?? []) {
+    const preview = imagePreviews?.get(attachment.attachment_id);
+    if (preview || isImageAttachment(attachment)) {
+      images.push({ id: attachment.attachment_id, name: attachment.name, preview });
+    } else {
+      files.push(attachment);
+    }
+  }
+  const hasImages = images.length > 0;
   const bubble = (
     <MessageBubble role="user" className={hasImages ? styles.messageWithImages : undefined}>
-      {files && files.length > 0 && (
+      {files.length > 0 && (
         <ul className={styles.attachments} aria-label={t("chatbot.attachmentChip.ariaLabel")}>
           {files.map((attachment) => (
             <li key={attachment.attachment_id}>
@@ -143,9 +147,9 @@ export function UserMessage({
     </MessageBubble>
   );
 
-  return images?.length ? (
+  return hasImages ? (
     <div className={styles.imageMessageStack}>
-      <SentImageAttachments key={images[0].preview.sessionId} images={images} />
+      <SentImageAttachments images={images} />
       {bubble}
     </div>
   ) : (
