@@ -1808,6 +1808,8 @@
         "personalSpace": "Personal space",
         "personalSpaces": "Personal spaces",
         "lastRecorded": "Last recording",
+        "lastError": "Last error",
+        "noRecordedError": "None",
         "turns": "Turns",
         "recordedTurns": "Number of recorded turns",
         "perPage": "Per page",
@@ -1819,11 +1821,11 @@
         "selectionError": "Could not select the conversations. Try again.",
         "selectionTooLarge": "Too many conversations to select. Narrow the filters and try again.",
         "failures": {
-          "title": "Errors by turn",
-          "close": "Close errors by turn",
+          "title": "Errors and blocks by turn",
+          "close": "Close errors and blocks by turn",
           "unknownTurn": "Unnumbered turn",
-          "empty": "No error details recorded.",
-          "error": "Could not load errors by turn."
+          "empty": "No errors or blocks recorded.",
+          "error": "Could not load errors and blocks by turn."
         },
         "filtersLabel": "Trace filters",
         "searchLabel": "Search traces",
@@ -1868,12 +1870,7 @@
         "deleteDiagnostics": "Delete diagnostics",
         "exportConversation": "Export conversation",
         "exportSelected": "Export selected",
-        "exportAll": "Export all",
-        "exportAllTitle": "Export all matching conversations",
-        "exportAllHelp": "Download trace evidence for every conversation matching the current time range and filters, across all pages.",
-        "exportAllFinding": "Finding matching conversations...",
         "exportAllProgress": "{{done, number}} of {{total, number}} conversations prepared...",
-        "exportAllEmpty": "No conversations currently match these filters. Refresh the list and try again.",
         "exportAllTooLarge": "The export exceeds {{limit, number}} MiB. Choose a shorter time range or add filters and try again.",
         "exportAllSingleTooLarge": "Conversation {{sessionId}} exceeds the export limit. Narrow the filters to export the other conversations.",
         "exportAllSingleTimeout": "Exporting conversation {{sessionId}} timed out. Try again or narrow the filters to export the other conversations.",
@@ -6692,7 +6689,7 @@
         "summary": "Browse outcomes and errors by turn in the technical console.",
         "outcomes": {
           "title": "Filter outcomes and read errors",
-          "body": "In the Result filter, check Errors or Normal operation to select a group. Hover over an error badge to see the errors by turn. Content blocked 400 and Content blocked 422 show the confirmed provider response status."
+          "body": "In the Result filter, check Errors or Normal operation to select a group. Hover over an error or block badge to see events by turn. Last error shows the date of the most recent recorded error or block."
         }
       },
       "wiki": {

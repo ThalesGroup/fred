@@ -6424,10 +6424,13 @@ The table supports 20, 50, 100 or 200 conversations per page and shows the
 visible range and total below the rows. The header checkbox selects all matches
 across pages. Conversation displays the selected count beside its heading. Drag
 column boundaries to resize them. When refresh detects fewer matches, the
-catalog clears the selection and tells the operator. The Turns column counts recorded exchanges,
-and Last recording shows the local time with seconds above the date. Hover or
-focus an error badge to see the recorded errors per turn. The panel opens above
-the badge and aligns with the start of the Result column.
+catalog clears the selection and tells the operator. The Turns column counts
+recorded exchanges. Last recording and Last error show the local time with
+seconds above the date. Last error covers technical errors and content blocks.
+Hover or focus an error or block badge to see these diagnostics per turn. The
+panel opens above the badge and aligns with the start of the Result column.
+When a conversation only shows a normal result and has a recorded error,
+its result badge also opens the panel.
 
 An authorized title appears above the agent instance name on one line, with
 an ellipsis when needed and the full title on hover. When Control Plane
@@ -6490,15 +6493,14 @@ saved messages and tool evidence when the reader opens a shared turn.
 The tree groups turns under shaded local date headings showing the weekday,
 day, and month, with the full year outside the current year. Numeric trace
 dates use dd/mm and add a two-digit year outside the current year. Times use
-a 24-hour clock in the browser's local timezone. The catalog shows hours and
-minutes. History-only turns offer saved history.
+a 24-hour clock in the browser's local timezone. History-only turns offer saved
+history.
 The catalog refreshes every five minutes by default. The interval
-selector follows Refresh now, with both controls grouped separately from
+selector sits to the left of Refresh now, with both controls grouped separately from
 export and delete.
-**Export all** in the page header downloads trace evidence for every
-conversation matching the current time range, search, team, outcome, and
-consent filters across all pages. The dialog offers the same **Masked
-export** and **Full export** choices as a selection export. Full export
+Use the table header checkbox and **Export selection** to download trace
+evidence for all conversations matching the current filters across pages. The
+dialog offers **Masked export** and **Full export**. Full export
 includes full evidence where consent covers it and masked evidence elsewhere.
 Control Plane checks consent before delivering each batch to the browser.
 Use **Failed** and **Masked export** to collect diagnostic evidence for failure
@@ -6507,9 +6509,8 @@ sharing status. The dialog reports progress and can cancel preparation. When
 multiple batches are needed, the download contains one ordinary trace ZIP per
 batch. If the combined batches exceed 128 MiB, use a shorter time range or
 more specific filters.
-The export reads the live catalog. Concurrent changes to its entries can
-affect the matches while the export finds them. If a catalog cursor becomes
-stale, refresh the list and retry.
+Export uses the selected conversation IDs. If the evidence or access changes
+during download preparation, refresh the list and retry.
 
 The call tree shows individual HTTP attempts under each turn. The evidence
 header shows the selected attempt's status and duration. The summary includes

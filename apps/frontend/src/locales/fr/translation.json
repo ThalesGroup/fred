@@ -1808,6 +1808,8 @@
         "personalSpace": "Espace personnel",
         "personalSpaces": "Espaces personnels",
         "lastRecorded": "Dernier enregistrement",
+        "lastError": "Dernière erreur",
+        "noRecordedError": "Aucune",
         "turns": "Tours",
         "recordedTurns": "Nombre de tours enregistrés",
         "perPage": "Par page",
@@ -1819,11 +1821,11 @@
         "selectionError": "Impossible de sélectionner les conversations. Réessayez.",
         "selectionTooLarge": "Trop de conversations à sélectionner. Affinez les filtres et réessayez.",
         "failures": {
-          "title": "Erreurs par tour",
-          "close": "Fermer les erreurs par tour",
+          "title": "Erreurs et blocages par tour",
+          "close": "Fermer les erreurs et blocages par tour",
           "unknownTurn": "Tour non numéroté",
-          "empty": "Aucun détail d'erreur enregistré.",
-          "error": "Impossible de charger les erreurs par tour."
+          "empty": "Aucune erreur ni aucun blocage enregistré.",
+          "error": "Impossible de charger les erreurs et blocages par tour."
         },
         "filtersLabel": "Filtres des traces",
         "searchLabel": "Rechercher des traces",
@@ -1868,12 +1870,7 @@
         "deleteDiagnostics": "Supprimer les diagnostics",
         "exportConversation": "Exporter la conversation",
         "exportSelected": "Exporter la sélection",
-        "exportAll": "Tout exporter",
-        "exportAllTitle": "Exporter toutes les conversations correspondantes",
-        "exportAllHelp": "Téléchargez les traces de toutes les conversations correspondant à la période et aux filtres actuels, sur toutes les pages.",
-        "exportAllFinding": "Recherche des conversations correspondantes...",
         "exportAllProgress": "{{done, number}} conversations préparées sur {{total, number}}...",
-        "exportAllEmpty": "Aucune conversation ne correspond actuellement à ces filtres. Actualisez la liste et réessayez.",
         "exportAllTooLarge": "L'export dépasse {{limit, number}} Mio. Réduisez la période ou ajoutez des filtres, puis réessayez.",
         "exportAllSingleTooLarge": "La conversation {{sessionId}} dépasse la limite d'export. Affinez les filtres pour exporter les autres conversations.",
         "exportAllSingleTimeout": "L'export de la conversation {{sessionId}} a expiré. Réessayez ou affinez les filtres pour exporter les autres conversations.",
@@ -6692,7 +6689,7 @@
         "summary": "Parcourir les résultats et les erreurs par tour dans la console technique.",
         "outcomes": {
           "title": "Filtrer les résultats et lire les erreurs",
-          "body": "Dans le filtre Résultat, cochez Erreurs ou Fonctionnement normal pour sélectionner un groupe. Survolez un badge d'erreur pour voir les erreurs par tour. Contenu bloqué 400 et Contenu bloqué 422 indiquent le code confirmé de la réponse du fournisseur."
+          "body": "Dans le filtre Résultat, cochez Erreurs ou Fonctionnement normal pour sélectionner un groupe. Survolez un badge d'erreur ou de blocage pour voir les événements par tour. Dernière erreur indique la date de la dernière erreur ou du dernier blocage enregistré."
         }
       },
       "wiki": {

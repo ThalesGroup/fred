@@ -107,6 +107,7 @@ vi.mock("../../../../../common/dynamicBaseQuery", () => ({
           access: "local",
           has_active_consent: !params?.cursor,
           latest_started_at: new Date(2026, 10, 19, 21, 8, 30).toISOString(),
+          last_error_at: new Date(2026, 10, 18, 19, 7, 42).toISOString(),
         };
         return {
           data: {
@@ -129,6 +130,15 @@ vi.mock("../../../../../common/dynamicBaseQuery", () => ({
       }
       if (url === catalogPath + "/settings") return { data: { enabled: false } };
       if (url === catalogPath + "/teams") return { data: [] };
+      if (url === catalogPath + "/session/failures") {
+        return {
+          data: [
+            { exchange_id: "first", turn_number: 1, outcome: "content_policy_blocked", http_status: 422 },
+            { exchange_id: "first", turn_number: 1, outcome: "http_429", http_status: 429 },
+            { exchange_id: "second", turn_number: 2, outcome: "content_policy_blocked", http_status: 400 },
+          ],
+        };
+      }
       const focusTrace = url.startsWith(catalogPath + "/focus-refresh");
       if (focusTrace && url.endsWith("/history/exchange")) {
         await focusFixture.pending;
@@ -326,8 +336,7 @@ it("refreshes a current calendar preset after five minutes and lets operators tu
     const exportActions = interval?.parentElement?.previousElementSibling;
     expect(exportActions?.textContent).toContain("exportSelected");
     const exportAll = [...host.querySelectorAll("button")].find((button) => button.textContent?.includes("exportAll"));
-    expect(exportAll).toBeDefined();
-    expect(exportActions?.contains(exportAll!)).toBe(false);
+    expect(exportAll).toBeUndefined();
     await act(async () => vi.advanceTimersByTimeAsync(300_000));
     expect(catalogRequest).toHaveBeenCalledTimes(2);
     expect(catalogRequest).toHaveBeenLastCalledWith(first);
@@ -669,6 +678,9 @@ it("restores catalog filters, sort, search and page through either return path",
     expect(catalogRequest).toHaveBeenLastCalledWith(expect.objectContaining({ sort: "latest", direction: "desc" }));
     expect(host.querySelector("time > span")?.textContent).toBe("21:08:30");
     expect(host.querySelector("time > small")?.textContent).toBe("19 Nov 2026");
+    const lastError = host.querySelectorAll("time")[1];
+    expect(lastError.querySelector("span")?.textContent).toBe("19:07:42");
+    expect(lastError.querySelector("small")?.textContent).toBe("18 Nov 2026");
     expect(button("quickStatus.all")?.getAttribute("aria-pressed")).toBe("true");
     expect(button("consentOptions.shared")?.getAttribute("aria-pressed")).toBe("true");
     expect(
@@ -678,6 +690,22 @@ it("restores catalog filters, sort, search and page through either return path",
       "outcome.content_policy_blocked_http:422",
       "outcome.content_policy_blocked",
     ]);
+    const bounds = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockReturnValue(DOMRect.fromRect({ y: 120, width: 100, height: 40 }));
+    try {
+      await click(host.querySelector<HTMLButtonElement>('[data-catalog-badge="content_policy_blocked:422"]'));
+      const popup = document.querySelector('[role="region"][aria-labelledby]');
+      expect(popup?.textContent).toContain("failures.title");
+      expect([...popup!.querySelectorAll("[data-outcome]")].map((badge) => badge.textContent)).toEqual([
+        "outcome.content_policy_blocked_http:422",
+        "HTTP 429",
+        "outcome.content_policy_blocked_http:400",
+      ]);
+      await click(popup!.querySelector<HTMLButtonElement>('[aria-label="failures.close"]'));
+    } finally {
+      bounds.mockRestore();
+    }
     expect(catalogRequest).toHaveBeenCalledWith(expect.objectContaining({ failed_only: false, include_total: true }));
     await click(button("quickStatus.all"));
     await click(button("consentOptions.all"));

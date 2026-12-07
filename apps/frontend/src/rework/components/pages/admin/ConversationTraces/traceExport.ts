@@ -6,7 +6,6 @@ import { KeyCloakService } from "../../../../../security/KeycloakService";
 import type {
   ExportConversationTracesApiResponse,
   ExportConversationTracesRequest,
-  ListConversationTracesApiResponse,
   TraceExportMode,
 } from "../../../../../slices/controlPlane/controlPlaneOpenApi";
 import { downloadManyAsZip, filenameFromDisposition, type DownloadableFile } from "../../../../../utils/downloadUtils";
@@ -28,7 +27,6 @@ type ExportErrorKey =
   | "exportBusy"
   | "exportTimeout"
   | "exportError"
-  | "exportAllEmpty"
   | "exportAllTooLarge"
   | "exportAllSingleTooLarge"
   | "exportAllSingleTimeout";
@@ -85,33 +83,6 @@ export async function requestTraceArchive(request: ExportConversationTracesReque
     blob,
     filename: filenameFromDisposition(response.headers.get("Content-Disposition")) ?? fallbackFilename,
   };
-}
-
-/** Collect all matching IDs, then download only after every batch is ready. */
-export async function downloadFilteredTraceArchive(
-  readPage: (cursor: string | undefined, limit: number) => Promise<ListConversationTracesApiResponse>,
-  mode: TraceContentExportMode,
-  reportProgress: (done: number, total: number) => void,
-  signal: AbortSignal,
-) {
-  const sessionIds = new Set<string>();
-  const seenCursors = new Set<string>();
-  let cursor: string | undefined;
-  do {
-    signal.throwIfAborted();
-    const page = await readPage(cursor, batchSize);
-    for (const { session_id: id } of page.conversations) {
-      if (sessionIds.has(id)) throw new TraceExportError("exportChanged");
-      sessionIds.add(id);
-    }
-    cursor = page.next_cursor ?? undefined;
-    if (cursor) {
-      if (seenCursors.has(cursor)) throw new TraceExportError("exportChanged");
-      seenCursors.add(cursor);
-    }
-  } while (cursor);
-  if (!sessionIds.size) throw new TraceExportError("exportAllEmpty");
-  await downloadTraceArchives([...sessionIds], mode, reportProgress, signal);
 }
 
 export async function downloadTraceArchives(

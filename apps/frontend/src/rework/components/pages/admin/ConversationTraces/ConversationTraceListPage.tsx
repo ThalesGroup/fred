@@ -76,7 +76,6 @@ import ConversationTraceSettings from "./ConversationTraceSettings";
 import { MaskedConversationTitle } from "./MaskedConversationTitle";
 import { TraceDeleteButton } from "./TraceDeleteButton";
 import { TraceExportButton } from "./TraceExportButton";
-import { FilteredTraceExportButton } from "./FilteredTraceExportButton";
 import { TraceCatalogFailurePopup, TraceCatalogResult, useTraceCatalogFailures } from "./TraceCatalogResult";
 
 type CatalogHistory = {
@@ -347,6 +346,16 @@ export default function ConversationTraceListPage() {
     clearSelection();
   }
 
+  function renderTimestamp(value: string) {
+    const { clock, day } = timestampFormatter(value);
+    return (
+      <time className={styles.catalogTimestamp} dateTime={value}>
+        <span>{clock}</span>
+        <small>{day}</small>
+      </time>
+    );
+  }
+
   const columns: DataTableColumn<ConversationTraceSummary>[] = [
     {
       label: sortLabels.title,
@@ -410,15 +419,12 @@ export default function ConversationTraceListPage() {
       label: sortLabels.latest,
       size: "minmax(10rem, 0.9fr)",
       sortable: true,
-      cellRenderer: (row) => {
-        const { clock, day } = timestampFormatter(row.latest_started_at);
-        return (
-          <time className={styles.catalogTimestamp} dateTime={row.latest_started_at}>
-            <span>{clock}</span>
-            <small>{day}</small>
-          </time>
-        );
-      },
+      cellRenderer: (row) => renderTimestamp(row.latest_started_at),
+    },
+    {
+      label: t("lastError"),
+      size: "minmax(9rem, 0.9fr)",
+      cellRenderer: (row) => (row.last_error_at ? renderTimestamp(row.last_error_at) : t("noRecordedError")),
     },
   ];
 
@@ -448,10 +454,6 @@ export default function ConversationTraceListPage() {
                 {t("settings")}
               </Button>
             </div>
-            <FilteredTraceExportButton
-              filters={catalogFilters}
-              disabled={catalog.isFetching || catalog.isError || queryUpdating || rows.length === 0}
-            />
           </>
         }
       />
@@ -598,7 +600,7 @@ export default function ConversationTraceListPage() {
             <div className={styles.chips}>
               <div title={t("autoRefresh")}>
                 <Select
-                  size="small"
+                  size="xs"
                   compact
                   ariaLabel={t("autoRefresh")}
                   value={refreshInterval}

@@ -151,10 +151,11 @@ export function TraceOutcomeBadge({
   const { t } = useTranslation(undefined, { keyPrefix: TRACE_TRANSLATION_PREFIX });
   const result = streamEnd ?? outcome;
   const displayedOutcome = result === "disconnected" ? "stream_interrupted" : result;
+  const policyStatus = contentPolicyHttpStatus ?? (httpStatus === 400 || httpStatus === 422 ? httpStatus : null);
   return (
     <span className={styles.outcome} data-outcome={displayedOutcome}>
-      {displayedOutcome === "content_policy_blocked" && contentPolicyHttpStatus
-        ? t("outcome.content_policy_blocked_http", { status: contentPolicyHttpStatus })
+      {displayedOutcome === "content_policy_blocked" && policyStatus
+        ? t("outcome.content_policy_blocked_http", { status: policyStatus })
         : httpStatus
           ? `HTTP ${httpStatus}`
           : t(`outcome.${displayedOutcome}`)}

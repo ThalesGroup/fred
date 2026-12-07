@@ -558,7 +558,9 @@
   border-radius: var(--radius-xs);
   background: transparent;
   padding: 0;
+  max-width: 100%;
   color: inherit;
+  text-align: start;
 }
 
 .failureTrigger:focus-visible {

@@ -10,7 +10,7 @@ import {
   type TraceCatalogTurnFailure,
   useListConversationTraceFailuresQuery,
 } from "../../../../../slices/controlPlane/controlPlaneOpenApi";
-import { errorOutcomes } from "./traceCatalogFilters";
+import { errorOutcomes, type OutcomeFilter } from "./traceCatalogFilters";
 import { TRACE_TRANSLATION_PREFIX, TraceOutcomeBadge } from "./traceControls";
 import styles from "./ConversationTraces.module.css";
 
@@ -60,51 +60,54 @@ export function useTraceCatalogFailures() {
 
 type FailurePopup = ReturnType<typeof useTraceCatalogFailures>;
 
+function opensDiagnostics(outcome: OutcomeFilter) {
+  return outcome === "content_policy_blocked" || outcome === "disconnected" || errorOutcomes.includes(outcome);
+}
+
 export function TraceCatalogResult({ row, popup }: { row: ConversationTraceSummary; popup: FailurePopup }) {
   const { t } = useTranslation(undefined, { keyPrefix: TRACE_TRANSLATION_PREFIX });
   const cell = useRef<HTMLDivElement>(null);
   const displayedOutcomes = row.outcomes?.length
     ? row.outcomes
     : [row.chat_stream_end ?? row.failure_category ?? row.outcome];
+  const recoveredErrors = Boolean(row.last_error_at) && !displayedOutcomes.some(opensDiagnostics);
+
+  function renderBadge(outcome: OutcomeFilter, policyStatus?: 400 | 422 | null) {
+    const key = policyStatus == null ? outcome : `${outcome}:${policyStatus}`;
+    if (!recoveredErrors && !opensDiagnostics(outcome)) {
+      return <TraceOutcomeBadge key={key} outcome={outcome} />;
+    }
+    const expanded = popup.anchor?.sessionId === row.session_id && popup.anchor.badge.dataset.catalogBadge === key;
+    return (
+      <button
+        key={key}
+        className={styles.failureTrigger}
+        type="button"
+        data-catalog-badge={key}
+        aria-expanded={expanded}
+        aria-controls={expanded ? popup.id : undefined}
+        onMouseEnter={(event) => cell.current && popup.open(row.session_id, event.currentTarget, cell.current, "hover")}
+        onMouseLeave={popup.scheduleHide}
+        onFocus={(event) => cell.current && popup.open(row.session_id, event.currentTarget, cell.current, "focus")}
+        onBlur={popup.scheduleHide}
+        onClick={(event) =>
+          cell.current &&
+          popup.open(row.session_id, event.currentTarget, cell.current, event.detail === 0 ? "keyboard" : "click")
+        }
+      >
+        <TraceOutcomeBadge outcome={outcome} contentPolicyHttpStatus={policyStatus} />
+      </button>
+    );
+  }
 
   return (
     <div className={styles.catalogMetadata} ref={cell}>
       <div className={styles.chips}>
-        {displayedOutcomes.map((outcome) => {
-          if (outcome === "content_policy_blocked" && row.content_policy_http_statuses?.length) {
-            return row.content_policy_http_statuses.map((status) => (
-              <TraceOutcomeBadge key={status ?? outcome} outcome={outcome} contentPolicyHttpStatus={status} />
-            ));
-          }
-          if (!errorOutcomes.includes(outcome) && outcome !== "disconnected") {
-            return <TraceOutcomeBadge key={outcome} outcome={outcome} />;
-          }
-          const expanded = popup.anchor?.sessionId === row.session_id && popup.anchor.badge.dataset.outcome === outcome;
-          return (
-            <button
-              key={outcome}
-              className={styles.failureTrigger}
-              type="button"
-              data-outcome={outcome}
-              aria-expanded={expanded}
-              aria-controls={expanded ? popup.id : undefined}
-              onMouseEnter={(event) =>
-                cell.current && popup.open(row.session_id, event.currentTarget, cell.current, "hover")
-              }
-              onMouseLeave={popup.scheduleHide}
-              onFocus={(event) =>
-                cell.current && popup.open(row.session_id, event.currentTarget, cell.current, "focus")
-              }
-              onBlur={popup.scheduleHide}
-              onClick={(event) =>
-                cell.current &&
-                popup.open(row.session_id, event.currentTarget, cell.current, event.detail === 0 ? "keyboard" : "click")
-              }
-            >
-              <TraceOutcomeBadge outcome={outcome} />
-            </button>
-          );
-        })}
+        {displayedOutcomes.map((outcome) =>
+          outcome === "content_policy_blocked" && row.content_policy_http_statuses?.length
+            ? row.content_policy_http_statuses.map((status) => renderBadge(outcome, status))
+            : renderBadge(outcome),
+        )}
       </div>
       {row.availability !== "captured" && <small>{t(`evidence.${row.availability}`)}</small>}
     </div>
