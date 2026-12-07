@@ -3,11 +3,25 @@
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any, cast
+from typing import cast
 
 from fred_core.history.history_models import SessionEditingVersionRow
 from fred_sdk.contracts.capability import AgentCapability
-from sqlalchemy import Table, Text, func, insert, literal, select, text
+from sqlalchemy import (
+    Table,
+    Text,
+    any_,
+    column,
+    delete,
+    func,
+    insert,
+    literal,
+    select,
+    true,
+    union_all,
+)
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, aggregate_order_by
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession
 from sqlalchemy.sql import ColumnElement, Select
 
@@ -56,24 +70,20 @@ async def erase_editing_state(
     session: AsyncSession, session_id: str, registry: CapabilityRegistry
 ) -> None:
     conn = await session.connection()
-    quote = conn.dialect.identifier_preparer.quote
-    tables = set()
+    tables: dict[str, Table] = {}
     for cap_id in registry.ids():
         capability = registry.capability(cap_id)
         tables.update(
-            table.__table__.name
-            for table in capability.manifest.tables
-            if table.__table__.name
+            (model.__table__.name, model.__table__)
+            for model in capability.manifest.tables
+            if model.__table__.name
             in (
                 *capability.conversation_state_tables,
                 *capability.conversation_cleanup_tables,
             )
         )
-    for name in sorted(tables):
-        await conn.execute(
-            text(f"DELETE FROM {quote(name)} WHERE session_id = :session"),
-            {"session": session_id},
-        )
+    for _, table in sorted(tables.items()):
+        await conn.execute(delete(table).where(table.c.session_id == session_id))
 
 
 async def capture_editing_versions(
@@ -86,7 +96,7 @@ async def capture_editing_versions(
     conn = await session.connection()
     if conn.dialect.name != "postgresql":
         return []
-    quote = conn.dialect.identifier_preparer.quote
+    version_table = cast(Table, SessionEditingVersionRow.__table__)
     versions: list[str] = []
     for cap_id, state in tables.items():
         can_capture = True
@@ -104,61 +114,78 @@ async def capture_editing_versions(
         if not can_capture:
             continue
         allowed_keys = await state.capability.conversation_state_keys(conn, session_id)
-        projections = []
-        params: dict[str, Any] = {
-            "session": session_id,
-            "agent": instance_id,
-            "owner": user_id,
-            "capability": cap_id,
-            "max_size": _MAX_VERSION_BYTES,
-        }
+        projections: list[Select] = []
         estimated_bytes = 0
-        for index, table in enumerate(state.tables):
-            agent = (
-                " AND agent_instance_id = :agent"
-                if "agent_instance_id" in table.c
-                else ""
-            )
-            owner = " AND user_id = :owner" if "user_id" in table.c else ""
-            allowed = ""
+        for table in state.tables:
+            criteria = [table.c.session_id == session_id]
+            if "agent_instance_id" in table.c:
+                criteria.append(table.c.agent_instance_id == instance_id)
+            if "user_id" in table.c:
+                criteria.append(table.c.user_id == user_id)
             for (table_name, key), keys in allowed_keys.items():
                 if table_name == table.name and key in table.c:
-                    param = f"key_{index}_{len(params)}"
-                    params[param] = list(keys)
-                    allowed += f" AND {quote(key)} = ANY(CAST(:{param} AS text[]))"
-            rows = f"SELECT * FROM {quote(table.name)} WHERE session_id = :session{agent}{owner}{allowed} LIMIT {_MAX_TABLE_ROWS + 1}"
-            size = (
+                    criteria.append(
+                        table.c[key] == any_(literal(list(keys), ARRAY(Text)))
+                    )
+            rows = select(table).where(*criteria).limit(_MAX_TABLE_ROWS + 1).subquery()
+            row_count, row_bytes = (
                 await conn.execute(
-                    text(
-                        f"SELECT count(*), coalesce(sum(pg_column_size(rows)), 0) FROM ({rows}) AS rows"
-                    ),
-                    params,
+                    select(
+                        func.count(),
+                        func.coalesce(
+                            func.sum(func.pg_column_size(rows.table_valued())), 0
+                        ),
+                    ).select_from(rows)
                 )
             ).one()
-            estimated_bytes += size[1]
-            if size[0] > _MAX_TABLE_ROWS or estimated_bytes > _MAX_VERSION_BYTES:
+            estimated_bytes += row_bytes
+            if row_count > _MAX_TABLE_ROWS or estimated_bytes > _MAX_VERSION_BYTES:
                 raise ValueError("editing_version_limit")
-            projections.append(f"""
-                SELECT CAST(:table_{index} AS text) AS name, jsonb_agg(to_jsonb(rows) - 'session_id' ORDER BY to_jsonb(rows)) AS data
-                FROM ({rows}) AS rows
-            """)
-            params[f"table_{index}"] = table.name
-        union = " UNION ALL ".join(projections)
+            json_row = func.to_jsonb(rows.table_valued(), type_=JSONB)
+            projections.append(
+                select(
+                    literal(table.name, Text()).label("name"),
+                    func.jsonb_agg(
+                        aggregate_order_by(
+                            json_row.op("-")(literal("session_id", Text())), json_row
+                        ),
+                        type_=JSONB,
+                    ).label("data"),
+                ).select_from(rows)
+            )
+        parts = union_all(*projections).subquery()
+        snapshot = select(
+            func.jsonb_object_agg(parts.c.name, parts.c.data, type_=JSONB)
+            .filter(parts.c.data.is_not(None))
+            .label("value")
+        ).cte("snapshot")
+        digest = func.encode(
+            func.sha256(func.convert_to(snapshot.c.value.cast(Text), "UTF8")), "hex"
+        )
+        candidate = (
+            select(snapshot.c.value, digest.label("id"))
+            .where(snapshot.c.value.is_not(None))
+            .cte("candidate")
+        )
+        size = func.octet_length(candidate.c.value.cast(Text))
+        saved = (
+            pg_insert(version_table)
+            .from_select(
+                ["session_id", "version_id", "user_id", "capability_id", "state"],
+                select(
+                    literal(session_id),
+                    candidate.c.id,
+                    literal(user_id),
+                    literal(cap_id),
+                    candidate.c.value,
+                ).where(size <= _MAX_VERSION_BYTES),
+            )
+            .on_conflict_do_nothing()
+            .cte("saved")
+        )
         version = (
             await conn.execute(
-                text(f"""
-            WITH state AS (
-                SELECT jsonb_object_agg(name, data) FILTER (WHERE data IS NOT NULL) AS value FROM ({union}) parts
-            ), candidate AS (
-                SELECT value, encode(sha256(convert_to(CAST(value AS text), 'UTF8')), 'hex') AS id
-                FROM state WHERE value IS NOT NULL
-            ), saved AS (
-                INSERT INTO session_editing_versions (session_id, version_id, user_id, capability_id, state)
-                SELECT :session, id, :owner, :capability, value FROM candidate
-                WHERE octet_length(CAST(value AS text)) <= :max_size ON CONFLICT DO NOTHING
-            ) SELECT id, octet_length(CAST(value AS text)) AS size FROM candidate
-        """),
-                params,
+                select(candidate.c.id, size.label("size")).add_cte(saved)
             )
         ).one_or_none()
         if version:
@@ -217,24 +244,38 @@ async def copy_editing_versions(
     if len(active) != len(selected):
         raise ValueError("editing_version_unavailable")
     tables = editing_tables(registry, [row.capability_id for row in active])
-    quote = conn.dialect.identifier_preparer.quote
     for version_id, capability in active:
         if capability not in tables:
             raise ValueError("editing_version_unavailable")
         for destination in tables[capability].tables:
-            name = quote(destination.name)
+            records = (
+                func.jsonb_to_recordset(table.c.state[destination.name])
+                .table_valued(
+                    *(
+                        column(c.name, c.type)
+                        for c in destination.c
+                        if c.name != "session_id"
+                    )
+                )
+                .render_derived(with_types=True)
+                .lateral()
+            )
             await conn.execute(
-                text(f"""
-                INSERT INTO {name}
-                SELECT (jsonb_populate_record(CAST(NULL AS {name}), item || jsonb_build_object('session_id', CAST(:target AS text)))).*
-                FROM session_editing_versions
-                CROSS JOIN LATERAL jsonb_array_elements(state -> CAST(:table AS text)) item
-                WHERE session_id = :target AND version_id = :version AND user_id = :owner
-            """),
-                {
-                    "target": target,
-                    "table": destination.name,
-                    "version": version_id,
-                    "owner": user_id,
-                },
+                insert(destination).from_select(
+                    list(destination.c.keys()),
+                    select(
+                        *(
+                            literal(target)
+                            if c.name == "session_id"
+                            else records.c[c.name]
+                            for c in destination.c
+                        )
+                    )
+                    .select_from(table.join(records, true()))
+                    .where(
+                        table.c.session_id == target,
+                        table.c.version_id == version_id,
+                        table.c.user_id == user_id,
+                    ),
+                )
             )
