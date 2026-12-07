@@ -17,6 +17,7 @@
 from __future__ import annotations
 
 import json
+from typing import Literal
 
 import httpx
 import pytest
@@ -164,7 +165,10 @@ async def test_edit_patches_the_note_and_returns_its_replacement() -> None:
     ],
 )
 async def test_a_members_change_comes_back_as_a_proposal(
-    call: str, kind: str, note_id: str | None, content: str | None
+    call: str,
+    kind: Literal["remember", "edit", "forget"],
+    note_id: str | None,
+    content: str | None,
 ) -> None:
     accepted = httpx.Response(
         202,
@@ -229,7 +233,7 @@ async def test_a_delegated_call_carries_its_grant_and_ends_the_run_when_refused(
         M2MAuthConfig(
             keycloak_realm_url="https://iam.invalid/realms/test",
             client_id="test-workload",
-            secret_env="FRED_TEST_MEMORY_WORKLOAD_SECRET",
+            secret_env="FRED_TEST_MEMORY_WORKLOAD_SECRET",  # pragma: allowlist secret - env var name only
         ),
         transport=httpx.MockTransport(
             lambda _request: httpx.Response(
