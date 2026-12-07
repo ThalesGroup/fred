@@ -46,6 +46,8 @@ _FOREIGN_TABLES = frozenset(
         "users",
         "session",
         "session_metadata",
+        "session_attachments",
+        "session_attachment_ingestions",
         "teammetadata",
         "session_history",
         "cp_task_run",
@@ -65,14 +67,15 @@ def test_owned_set_covers_kfb_tables_and_nothing_foreign() -> None:
 
 
 def test_required_set_adds_the_foreign_tables_kfb_reads() -> None:
-    """The startup guard checks what the component NEEDS, not what it
-    migrates: `users` and `teammetadata` are control-plane-owned but queried
-    by ingestion/metadata code — missing them at boot must fail fast, not
-    surface as UndefinedTableError mid-request."""
+    """The startup guard also checks the Control Plane tables queried at runtime."""
     assert OWNED_TABLES <= REQUIRED_TABLES
-    assert {"users", "teammetadata"} <= REQUIRED_TABLES
-    # Needed-but-foreign is not owned: the Alembic filter must stay strict.
-    assert REQUIRED_TABLES - OWNED_TABLES == {"users", "teammetadata"}
+    assert REQUIRED_TABLES - OWNED_TABLES == {
+        "users",
+        "teammetadata",
+        "session_metadata",
+        "session_attachments",
+        "session_attachment_ingestions",
+    }
 
 
 def test_autogenerate_on_migrated_database_proposes_nothing() -> None:
