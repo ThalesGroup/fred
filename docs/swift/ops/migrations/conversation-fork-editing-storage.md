@@ -23,6 +23,10 @@ Use the existing Runtime PostgreSQL configuration.
 Apply the Runtime Alembic revision `af7b400b6b16`. It adds an empty table for
 editing snapshots and requires no backfill of earlier conversation history.
 
+For local testing after the rebase, use a fresh database or a snapshot taken
+before applying the draft fork migrations. A database stamped by an earlier
+draft can skip the upstream Runtime content policy migration.
+
 ## Validation
 
 Check that the Runtime migration reports the new revision and that the
