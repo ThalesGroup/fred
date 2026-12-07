@@ -23,7 +23,6 @@ import { useToast } from "@shared/molecules/Toast/ToastProvider";
 import { relativeTime } from "@rework/features/tasks/taskLabels";
 import {
   useAgentMemoryQuery,
-  useDecideAgentMemoryProposalMutation,
   useEditAgentMemoryNoteMutation,
   useForgetAgentMemoryNoteMutation,
   useRememberAgentMemoryNoteMutation,
@@ -31,6 +30,10 @@ import {
 import type { AgentMemoryNote, AgentMemoryProposal } from "../../../../../../slices/controlPlane/controlPlaneOpenApi";
 import { MemoryNoteTile } from "@rework/features/capabilities/memory/MemoryNoteTile";
 import { MemoryProposalTile } from "@rework/features/capabilities/memory/MemoryProposalTile";
+import {
+  MemoryProposalDecisionButtons,
+  useMemoryProposalDecision,
+} from "@rework/features/capabilities/memory/MemoryProposalDecision";
 import styles from "./MemorySection.module.css";
 
 /** Mirrors the Control Plane limits on one agent's memory. */
@@ -61,8 +64,7 @@ export function MemorySection({ spaceId, agentInstanceId }: MemorySectionProps) 
   const [remember, { isLoading: adding }] = useRememberAgentMemoryNoteMutation();
   const [forget] = useForgetAgentMemoryNoteMutation();
   const [editNote] = useEditAgentMemoryNoteMutation();
-  const [decideProposal] = useDecideAgentMemoryProposalMutation();
-  const [deciding, setDeciding] = useState<string | null>(null);
+  const { decide: decideProposal, deciding } = useMemoryProposalDecision(scope);
   const [draft, setDraft] = useState("");
   const [removing, setRemoving] = useState<string | null>(null);
   const [editing, setEditing] = useState<{ noteId: string; draft: string } | null>(null);
@@ -132,31 +134,12 @@ export function MemorySection({ spaceId, agentInstanceId }: MemorySectionProps) 
   };
 
   /** Approving applies the change with its proposer as author; either way the
-   * proposal leaves the list. */
+   * proposal leaves the list and focus moves to the next one. */
   const decide = async (proposal: AgentMemoryProposal, decision: "approved" | "rejected") => {
-    setDeciding(proposal.proposal_id);
-    try {
-      await decideProposal({
-        ...scope,
-        proposalId: proposal.proposal_id,
-        decideAgentMemoryProposalRequest: { decision },
-      }).unwrap();
-      const index = pending.findIndex((entry) => entry.proposal_id === proposal.proposal_id);
-      const neighbour = pending[index + 1] ?? pending[index - 1];
+    const index = pending.findIndex((entry) => entry.proposal_id === proposal.proposal_id);
+    const neighbour = pending[index + 1] ?? pending[index - 1];
+    if (await decideProposal(proposal, decision)) {
       pendingFocus.current = { noteId: neighbour?.proposal_id ?? null, action: "approve" };
-    } catch (error) {
-      const code = (error as { data?: { code?: string } } | undefined)?.data?.code;
-      showError({
-        summary: t(
-          code === "memory_full"
-            ? "capability.memory.manage.full"
-            : code === "memory_note_forgotten"
-              ? "capability.memory.proposal.stale"
-              : "capability.memory.proposal.decideFailed",
-        ),
-      });
-    } finally {
-      setDeciding(null);
     }
   };
 
@@ -207,107 +190,92 @@ export function MemorySection({ spaceId, agentInstanceId }: MemorySectionProps) 
   return (
     <div ref={sectionRef} className={styles.section}>
       {pending.length > 0 && (
-        <div className={styles.review}>
-          <span className={styles.reviewTitle}>{t("capability.memory.proposal.title")}</span>
+        <div className={styles.group}>
+          <span className={styles.groupTitle}>{t("capability.memory.proposal.title")}</span>
           <ul className={styles.list} aria-label={t("capability.memory.proposal.pendingAria")}>
             {pending.map((proposal) => (
               <MemoryProposalTile key={proposal.proposal_id} proposal={proposal} target={noteText(proposal.note_id)}>
-                <span className={styles.noteActions}>
-                  <IconButton
-                    variant="icon"
-                    size="medium"
-                    color="on-surface-retreat"
-                    icon={{ category: "outlined", type: "check" }}
-                    title={t("capability.memory.proposal.approve")}
-                    data-note-id={proposal.proposal_id}
-                    data-note-action="approve"
-                    disabled={deciding !== null && deciding !== proposal.proposal_id}
-                    loading={deciding === proposal.proposal_id}
-                    onClick={() => void decide(proposal, "approved")}
-                  />
-                  <IconButton
-                    variant="icon"
-                    size="medium"
-                    color="on-surface-retreat"
-                    icon={{ category: "outlined", type: "close" }}
-                    title={t("capability.memory.proposal.reject")}
-                    disabled={deciding !== null}
-                    onClick={() => void decide(proposal, "rejected")}
-                  />
-                </span>
+                <MemoryProposalDecisionButtons
+                  proposal={proposal}
+                  deciding={deciding}
+                  onDecide={(entry, decision) => void decide(entry, decision)}
+                />
               </MemoryProposalTile>
             ))}
           </ul>
         </div>
       )}
-      {active.length === 0 ? (
-        <span className={styles.empty}>{t("capability.memory.manage.empty")}</span>
-      ) : (
-        <ul className={styles.list} aria-label={t("capability.memory.manage.listAria")}>
-          {active.map((note) =>
-            editing?.noteId === note.note_id ? (
-              <li key={note.note_id} className={styles.noteEditing}>
-                <TextArea
-                  label={t("capability.memory.manage.noteLabel")}
-                  value={editing.draft}
-                  onChange={(event) => setEditing({ noteId: note.note_id, draft: event.target.value })}
-                  rows={2}
-                  maxLength={MAX_NOTE_LENGTH}
-                  disabled={saving}
-                  autoFocus
-                />
-                <div className={styles.editActions}>
-                  <Button
-                    color="primary"
-                    variant="text"
-                    size="small"
+      <div className={styles.group}>
+        <span className={styles.groupTitle}>{t("capability.memory.manage.title")}</span>
+        {active.length === 0 ? (
+          <span className={styles.empty}>{t("capability.memory.manage.empty")}</span>
+        ) : (
+          <ul className={styles.list} aria-label={t("capability.memory.manage.listAria")}>
+            {active.map((note) =>
+              editing?.noteId === note.note_id ? (
+                <li key={note.note_id} className={styles.noteEditing}>
+                  <TextArea
+                    label={t("capability.memory.manage.noteLabel")}
+                    value={editing.draft}
+                    onChange={(event) => setEditing({ noteId: note.note_id, draft: event.target.value })}
+                    rows={2}
+                    maxLength={MAX_NOTE_LENGTH}
                     disabled={saving}
-                    onClick={() => cancelEdit(note)}
-                  >
-                    {t("capability.memory.manage.cancel")}
-                  </Button>
-                  <Button
-                    color="primary"
-                    variant="tonal"
-                    size="small"
-                    disabled={saving || !editing.draft.trim()}
-                    onClick={() => void saveEdit(note)}
-                  >
-                    {t("capability.memory.manage.save")}
-                  </Button>
-                </div>
-              </li>
-            ) : (
-              <MemoryNoteTile key={note.note_id} note={note}>
-                <span className={styles.noteActions}>
-                  <IconButton
-                    variant="icon"
-                    size="medium"
-                    color="on-surface-retreat"
-                    icon={{ category: "outlined", type: "edit" }}
-                    title={t("capability.memory.manage.edit")}
-                    data-note-id={note.note_id}
-                    data-note-action="edit"
-                    disabled={removing === note.note_id || editing !== null}
-                    onClick={() => setEditing({ noteId: note.note_id, draft: note.content })}
+                    autoFocus
                   />
-                  <IconButton
-                    variant="icon"
-                    size="medium"
-                    color="on-surface-retreat"
-                    icon={{ category: "outlined", type: "delete" }}
-                    title={t("capability.memory.manage.remove")}
-                    data-note-id={note.note_id}
-                    data-note-action="remove"
-                    loading={removing === note.note_id}
-                    onClick={() => void remove(note)}
-                  />
-                </span>
-              </MemoryNoteTile>
-            ),
-          )}
-        </ul>
-      )}
+                  <div className={styles.editActions}>
+                    <Button
+                      color="primary"
+                      variant="text"
+                      size="small"
+                      disabled={saving}
+                      onClick={() => cancelEdit(note)}
+                    >
+                      {t("capability.memory.manage.cancel")}
+                    </Button>
+                    <Button
+                      color="primary"
+                      variant="tonal"
+                      size="small"
+                      disabled={saving || !editing.draft.trim()}
+                      onClick={() => void saveEdit(note)}
+                    >
+                      {t("capability.memory.manage.save")}
+                    </Button>
+                  </div>
+                </li>
+              ) : (
+                <MemoryNoteTile key={note.note_id} note={note}>
+                  <span className={styles.noteActions}>
+                    <IconButton
+                      variant="icon"
+                      size="medium"
+                      color="on-surface-retreat"
+                      icon={{ category: "outlined", type: "edit" }}
+                      title={t("capability.memory.manage.edit")}
+                      data-note-id={note.note_id}
+                      data-note-action="edit"
+                      disabled={removing === note.note_id || editing !== null}
+                      onClick={() => setEditing({ noteId: note.note_id, draft: note.content })}
+                    />
+                    <IconButton
+                      variant="icon"
+                      size="medium"
+                      color="on-surface-retreat"
+                      icon={{ category: "outlined", type: "delete" }}
+                      title={t("capability.memory.manage.remove")}
+                      data-note-id={note.note_id}
+                      data-note-action="remove"
+                      loading={removing === note.note_id}
+                      onClick={() => void remove(note)}
+                    />
+                  </span>
+                </MemoryNoteTile>
+              ),
+            )}
+          </ul>
+        )}
+      </div>
 
       <div className={styles.add}>
         <TextArea

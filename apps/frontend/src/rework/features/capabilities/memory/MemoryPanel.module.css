@@ -26,3 +26,20 @@
   padding: 0;
   list-style: none;
 }
+
+.sections {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-m);
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xs);
+}
+
+.groupTitle {
+  color: var(--on-surface);
+  font: var(--font-title-small);
+}

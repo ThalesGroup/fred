@@ -966,7 +966,8 @@
         "cancel": "Cancel",
         "save": "Save",
         "editFailed": "Could not edit the note.",
-        "loading": "Loading the memory…"
+        "loading": "Loading the memory…",
+        "title": "Notes in memory"
       },
       "proposal": {
         "title": "To review",
@@ -981,7 +982,10 @@
           "remember": "New note proposed by {{user}}",
           "edit": "Edit proposed by {{user}}",
           "forget": "Removal proposed by {{user}}"
-        }
+        },
+        "panelTitle": "Notes waiting for approval",
+        "tabBadge_one": "{{count}} proposal to review",
+        "tabBadge_other": "{{count}} proposals to review"
       }
     }
   },

@@ -113,8 +113,9 @@ notes, edit them, remove them, and look at the **History** of removed or
 replaced notes (who changed them, and when).
 
 **See it during a conversation** — the **Memory** button, above **Full reasoning**
-on the side of the conversation, opens a panel showing the notes the agent has
-kept, then the **Pending** proposals.
+on the side of the conversation, opens a panel showing the notes waiting for
+approval, then the notes the agent has kept. If you can
+edit the agent, you approve or reject proposals right there.
 
 **A confirmation in one specific case** — if the agent wants to keep or change a
 note right after consulting a document or another source, it asks for your

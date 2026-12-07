@@ -20,7 +20,13 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-const state = vi.hoisted(() => ({ notes: [] as unknown[], proposals: [] as unknown[], args: [] as unknown[] }));
+const state = vi.hoisted(() => ({
+  notes: [] as unknown[],
+  proposals: [] as unknown[],
+  args: [] as unknown[],
+  editor: false,
+  decide: vi.fn(),
+}));
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string, options?: { user?: string }) => `${key}${options?.user ?? ""}` }),
@@ -28,7 +34,10 @@ vi.mock("react-i18next", () => ({
 vi.mock("@shared/molecules/ChatSidePanel/ChatSidePanel", () => ({
   default: ({ open, children }: PropsWithChildren<{ open: boolean }>) => (open ? <div>{children}</div> : null),
 }));
+vi.mock("@core/hooks/useSpaceAccess", () => ({ useSpaceAccess: () => ({ offered: state.editor }) }));
+vi.mock("@shared/molecules/Toast/ToastProvider", () => ({ useToast: () => ({ showError: vi.fn() }) }));
 vi.mock("../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
+  useDecideAgentMemoryProposalMutation: () => [state.decide],
   useAgentMemoryQuery: (...args: unknown[]) => {
     state.args = args;
     return {
@@ -77,7 +86,7 @@ it("lists the active notes only, with their author and no actions", () => {
 it("says the memory is empty", () => {
   state.notes = [];
   render();
-  expect(container.textContent).toBe("capability.memory.manage.empty");
+  expect(container.textContent).toBe("capability.memory.manage.titlecapability.memory.manage.empty");
 });
 
 it("does not fetch the memory while closed", () => {
@@ -85,26 +94,49 @@ it("does not fetch the memory while closed", () => {
   expect(state.args[1]).toMatchObject({ skip: true });
 });
 
-it("shows pending proposals after the notes, marked as pending", () => {
+const pendingProposal = {
+  proposal_id: "p1",
+  kind: "remember",
+  note_id: null,
+  content: "Weekly report on Monday",
+  proposed_by: "u-3",
+  proposed_by_name: "Carol",
+  proposed_at: "2026-12-07T10:00:00Z",
+  decision: null,
+};
+
+it("shows pending proposals first, under their own title, marked as pending", () => {
   state.notes = [note("n1", "Short reports")];
   state.proposals = [
-    {
-      proposal_id: "p1",
-      kind: "remember",
-      note_id: null,
-      content: "Weekly report on Monday",
-      proposed_by: "u-3",
-      proposed_by_name: "Carol",
-      proposed_at: "2026-12-07T10:00:00Z",
-      decision: null,
-    },
+    pendingProposal,
     { proposal_id: "p0", kind: "remember", content: "Decided already", decision: "rejected" },
   ];
   render();
-  const pending = container.querySelector('[aria-label="capability.memory.proposal.pendingAria"]')!;
-  expect(pending.querySelectorAll("li")).toHaveLength(1);
-  expect(pending.textContent).toContain("Weekly report on Monday");
-  expect(pending.textContent).toContain("capability.memory.proposal.pending");
+  const lists = [...container.querySelectorAll("ul")];
+  expect(lists[0].getAttribute("aria-label")).toBe("capability.memory.proposal.pendingAria");
+  expect(lists[0].querySelectorAll("li")).toHaveLength(1);
+  expect(lists[0].textContent).toContain("Weekly report on Monday");
+  expect(lists[0].textContent).toContain("capability.memory.proposal.pending");
+  expect(container.textContent).toContain("capability.memory.proposal.panelTitle");
   expect(container.textContent).not.toContain("Decided already");
+  // A member only sees the proposal waiting.
+  expect(container.querySelector("button")).toBeNull();
+  state.proposals = [];
+});
+
+it("lets an editor approve or reject a proposal from the panel", async () => {
+  state.editor = true;
+  state.proposals = [pendingProposal];
+  state.decide.mockReturnValue({ unwrap: () => Promise.resolve() });
+  render();
+  const approve = container.querySelector<HTMLButtonElement>('[data-note-action="approve"]')!;
+  await act(async () => approve.click());
+  expect(state.decide).toHaveBeenCalledWith({
+    spaceId: "space",
+    agentInstanceId: "agent",
+    proposalId: "p1",
+    decideAgentMemoryProposalRequest: { decision: "approved" },
+  });
+  state.editor = false;
   state.proposals = [];
 });

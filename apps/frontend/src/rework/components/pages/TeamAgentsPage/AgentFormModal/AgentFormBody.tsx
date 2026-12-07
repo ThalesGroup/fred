@@ -14,6 +14,7 @@
 
 import { RecommendedModelField } from "./RecommendedModelField/RecommendedModelField";
 import type { ModelOfferKey } from "../../../../../slices/controlPlane/controlPlaneOpenApi";
+import { useAgentMemoryQuery } from "../../../../../slices/controlPlane/controlPlaneApiEnhancements";
 import TextArea from "@shared/atoms/TextArea/TextArea.tsx";
 import TextInput from "@shared/atoms/TextInput/TextInput.tsx";
 import ButtonGroup from "@shared/atoms/ButtonGroup/ButtonGroup.tsx";
@@ -265,6 +266,16 @@ export function AgentFormBody({
     selectedCapabilityIds.includes(CAP_MEMORY)
       ? { spaceId: teamId, agentInstanceId: editInstance.agent_instance_id }
       : undefined;
+  // The Memory tab shows how many members' proposals wait (same cache entry as the section).
+  const { currentData: memory } = useAgentMemoryQuery(
+    {
+      spaceId: memoryScope?.spaceId ?? "",
+      agentInstanceId: memoryScope?.agentInstanceId ?? "",
+      includeForgotten: true,
+    },
+    { skip: !memoryScope },
+  );
+  const pendingProposals = memory?.proposals.filter((proposal) => !proposal.decision).length ?? 0;
 
   const visibleSections = SECTION_ORDER.filter((s) => {
     // Notes belong to a saved agent; they are managed live, outside Save.
@@ -473,6 +484,13 @@ export function AgentFormBody({
                   label: t(SECTION_LABEL_KEYS[s]),
                   icon: SECTION_ICONS[s],
                   hasError: errorSections.has(s),
+                  badge:
+                    s === "memory"
+                      ? {
+                          count: pendingProposals,
+                          label: t("capability.memory.proposal.tabBadge", { count: pendingProposals }),
+                        }
+                      : undefined,
                   "data-tour": SECTION_TAB_ANCHORS[s],
                   onClick: () => onSectionChange(s),
                 }))}

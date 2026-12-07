@@ -41,3 +41,9 @@
   color: var(--on-surface-retreat);
   font: var(--font-body-small);
 }
+
+.actions {
+  display: flex;
+  flex-shrink: 0;
+  gap: var(--spacing-2xs);
+}

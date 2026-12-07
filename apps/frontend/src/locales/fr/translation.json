@@ -966,7 +966,8 @@
         "cancel": "Annuler",
         "save": "Enregistrer",
         "editFailed": "Impossible de modifier la note.",
-        "loading": "Chargement de la mémoire…"
+        "loading": "Chargement de la mémoire…",
+        "title": "Notes en mémoire"
       },
       "proposal": {
         "title": "À valider",
@@ -981,7 +982,10 @@
           "remember": "Nouvelle note proposée par {{user}}",
           "edit": "Modification proposée par {{user}}",
           "forget": "Retrait proposé par {{user}}"
-        }
+        },
+        "panelTitle": "Notes en attente de validation",
+        "tabBadge_one": "{{count}} proposition à valider",
+        "tabBadge_other": "{{count}} propositions à valider"
       }
     }
   },

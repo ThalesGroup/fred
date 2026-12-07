@@ -49,13 +49,13 @@
   gap: var(--spacing-xs);
 }
 
-.review {
+.group {
   display: flex;
   flex-direction: column;
   gap: var(--spacing-xs);
 }
 
-.reviewTitle {
+.groupTitle {
   color: var(--on-surface);
   font: var(--font-title-small);
 }

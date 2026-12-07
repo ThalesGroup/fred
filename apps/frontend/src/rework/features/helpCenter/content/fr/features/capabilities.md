@@ -123,7 +123,8 @@ changées, et quand).
 
 **La consulter pendant une conversation** — le bouton **Mémoire**, au-dessus de
 **Raisonnement complet** sur le côté de la conversation, ouvre un panneau qui affiche les
-notes que l'agent a retenues, puis les propositions **En attente**.
+notes en attente de validation, puis les notes que l'agent a retenues. Si vous
+pouvez modifier l'agent, vous y validez ou refusez directement les propositions.
 
 **Une confirmation dans un cas précis** — si l'agent veut retenir ou modifier une
 note juste après avoir consulté un document ou une autre source, il vous
