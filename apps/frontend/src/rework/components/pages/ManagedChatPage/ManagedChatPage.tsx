@@ -13,7 +13,6 @@
 // limitations under the License.
 
 import { DragEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useParams } from "react-router-dom";
 import { useSelector } from "react-redux";
 import { useTranslation } from "react-i18next";
 import { ConversationThread } from "./ConversationThread/ConversationThread";
@@ -83,6 +82,7 @@ import {
 } from "../../../../slices/controlPlane/controlPlaneOpenApi";
 import { useTeamCapabilities } from "@hooks/useTeamCapabilities.ts";
 import { useToast } from "@shared/molecules/Toast/ToastProvider";
+import PageEmptyState from "@shared/molecules/PageEmptyState/PageEmptyState";
 import Chip from "@shared/atoms/Chip/Chip";
 import Icon from "@shared/atoms/Icon/Icon";
 import IconButton from "@shared/atoms/IconButton/IconButton";
@@ -112,15 +112,10 @@ type ActivePushDrawer =
 // A focus refetch of the composer's model list waits this long after the last read.
 const MODEL_READ_MIN_AGE_MS = 30_000;
 
-export default function ManagedChatPage() {
+export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: string; agentInstanceId: string }) {
   const { t, i18n } = useTranslation();
   const { agentsNicknameSingular, agentIconName } = useFrontendProperties();
-  const { teamId, agentInstanceId } = useParams<{ teamId: string; agentInstanceId: string }>();
   const { showError } = useToast();
-
-  if (!teamId || !agentInstanceId) {
-    return <div className={styles.error}>{t("chatbot.errors.missingContext")}</div>;
-  }
 
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const chatColumnRef = useRef<HTMLDivElement>(null);
@@ -325,10 +320,14 @@ export default function ManagedChatPage() {
     !chat.executionDisabled &&
     !chat.historyUnavailable;
 
+  const showThread = !chat.sessionNotFound && !isInitialState;
   const attachmentsCount = chat.persistedAttachments.length;
 
   const conversationTokens = useMemo(() => conversationTokenTotals(chat.threadMessages), [chat.threadMessages]);
-  const todoSnapshot = useMemo(() => latestAgentTodoSnapshot(chat.messages), [chat.messages]);
+  const todoSnapshot = useMemo(
+    () => (chat.sessionNotFound ? null : latestAgentTodoSnapshot(chat.messages)),
+    [chat.sessionNotFound, chat.messages],
+  );
   const todoSnapshotSettled = useMemo(
     () => (todoSnapshot ? isAgentTodoSnapshotSettled(chat.messages, todoSnapshot.callId) : false),
     [chat.messages, todoSnapshot],
@@ -525,6 +524,15 @@ export default function ManagedChatPage() {
   const [pendingAttachments, setPendingAttachments] = useState<{ files: File[]; source: AttachmentSource } | null>(
     null,
   );
+
+  useEffect(() => {
+    if (chat.sessionNotFound) {
+      setActivePushDrawer(null);
+      setSelectedTraceKey(null);
+      setPendingAttachments(null);
+      setDragActive(false);
+    }
+  }, [chat.sessionNotFound]);
 
   const addAttachments = (files: File[], source: AttachmentSource) => {
     if (requiresAcknowledgement) {
@@ -887,7 +895,7 @@ export default function ManagedChatPage() {
             <div className={styles.topBar}>
               <div className={styles.topBarInner}>
                 <ChatNavPanelToggle />
-                {!(isInitialState && chat.sessionId == null) && (
+                {!chat.sessionNotFound && !(isInitialState && chat.sessionId == null) && (
                   <>
                     <div className={styles.topBarTitle}>
                       {chat.isReadOnly ? (
@@ -963,13 +971,25 @@ export default function ManagedChatPage() {
                   data-tour-chat-busy={chat.waitResponse || chat.pendingHitl != null ? "" : undefined}
                 >
                   <div
-                    className={`${styles.chatArea} ${isInitialState ? styles.chatAreaInitial : ""}`}
+                    className={`${styles.chatArea} ${showThread ? "" : styles.chatAreaInitial}`}
                     ref={scrollContainerRef}
                     tabIndex={-1}
                     role="region"
                     aria-label={t("chatbot.conversationAriaLabel")}
                   >
-                    {isInitialState ? (
+                    {chat.sessionNotFound ? (
+                      <div className={styles.initialStage} role="status">
+                        <PageEmptyState
+                          icon="chat_bubble"
+                          message={t("chatbot.sessionNotFound")}
+                          action={
+                            chat.canStartNewConversation
+                              ? { label: t("chatbot.startNewConversation"), onClick: chat.startNewConversation }
+                              : undefined
+                          }
+                        />
+                      </div>
+                    ) : isInitialState ? (
                       <div className={styles.initialStage}>
                         <ManagedChatWelcome agent={chat.agentInstance} />
                         <div className={styles.initialComposer} data-tour={selectedPromptAnchor}>
@@ -1010,7 +1030,7 @@ export default function ManagedChatPage() {
                       />
                     )}
                   </div>
-                  {!isInitialState && (
+                  {showThread && (
                     <ConversationOutlineRail
                       turnIds={outlineTurnIds}
                       activeId={activeTurnId}
@@ -1031,7 +1051,7 @@ export default function ManagedChatPage() {
                   </div>
                 )}
 
-                {!isInitialState && (
+                {showThread && (
                   <div className={styles.inputOverlay} data-tour={selectedPromptAnchor}>
                     {(chat.historyUnavailable || chat.sessionUnavailable) && (
                       <p className={styles.conversationNotice} role="status">
@@ -1046,149 +1066,157 @@ export default function ManagedChatPage() {
             </div>
           </div>
 
-          {/* Capability side-panel slot — sibling of the left stack: its push
+          {!chat.sessionNotFound && (
+            <>
+              {/* Capability side-panel slot — sibling of the left stack: its push
             drawer reflows the chat card, header included. */}
-          <CapabilitySidePanelHost
-            capabilityIds={chat.capabilityIds}
-            activeKey={activeCapabilityKey}
-            onActiveKeyChange={handleCapabilityPanelChange}
-          />
+              <CapabilitySidePanelHost
+                capabilityIds={chat.capabilityIds}
+                activeKey={activeCapabilityKey}
+                onActiveKeyChange={handleCapabilityPanelChange}
+              />
 
-          <SkillDetailPanel
-            open={!!previewSkillName || activePushDrawer?.kind === "skill-file"}
-            file={activePushDrawer?.kind === "skill-file" ? previewFile : undefined}
-            name={previewSkillName ?? ""}
-            onClose={() =>
-              setActivePushDrawer((drawer) =>
-                drawer?.kind === "skill" || drawer?.kind === "skill-file" ? null : drawer,
-              )
-            }
-            detail={skillPreview.currentData}
-            loading={skillPreview.isFetching}
-            error={!!skillPreview.error}
-            onRetry={() => void skillPreview.refetch()}
-          />
+              <SkillDetailPanel
+                open={!!previewSkillName || activePushDrawer?.kind === "skill-file"}
+                file={activePushDrawer?.kind === "skill-file" ? previewFile : undefined}
+                name={previewSkillName ?? ""}
+                onClose={() =>
+                  setActivePushDrawer((drawer) =>
+                    drawer?.kind === "skill" || drawer?.kind === "skill-file" ? null : drawer,
+                  )
+                }
+                detail={skillPreview.currentData}
+                loading={skillPreview.isFetching}
+                error={!!skillPreview.error}
+                onRetry={() => void skillPreview.refetch()}
+              />
 
-          <CommandPromptPanel
-            open={activePushDrawer?.kind === "command-prompt" || promptPreviewDrawer !== null}
-            onClose={() =>
-              setActivePushDrawer((v) => (v?.kind === "command-prompt" || v?.kind === "prompt-preview" ? null : v))
-            }
-            text={
-              activePushDrawer?.kind === "command-prompt"
-                ? activePushDrawer.text
-                : (promptPreview.currentData?.text ?? "")
-            }
-            command={
-              activePushDrawer?.kind === "command-prompt"
-                ? activePushDrawer.command
-                : (promptPreviewDrawer?.command ?? null)
-            }
-            promptName={
-              activePushDrawer?.kind === "command-prompt"
-                ? activePushDrawer.promptName
-                : (promptPreviewDrawer?.promptName ?? null)
-            }
-            status={promptPreviewStatus}
-          />
+              <CommandPromptPanel
+                open={activePushDrawer?.kind === "command-prompt" || promptPreviewDrawer !== null}
+                onClose={() =>
+                  setActivePushDrawer((v) => (v?.kind === "command-prompt" || v?.kind === "prompt-preview" ? null : v))
+                }
+                text={
+                  activePushDrawer?.kind === "command-prompt"
+                    ? activePushDrawer.text
+                    : (promptPreview.currentData?.text ?? "")
+                }
+                command={
+                  activePushDrawer?.kind === "command-prompt"
+                    ? activePushDrawer.command
+                    : (promptPreviewDrawer?.command ?? null)
+                }
+                promptName={
+                  activePushDrawer?.kind === "command-prompt"
+                    ? activePushDrawer.promptName
+                    : (promptPreviewDrawer?.promptName ?? null)
+                }
+                status={promptPreviewStatus}
+              />
 
-          <FullReasoningPanel
-            open={activePushDrawer?.kind === "full-reasoning"}
-            onClose={() => setActivePushDrawer((v) => (v?.kind === "full-reasoning" ? null : v))}
-            messages={chat.messages}
-          />
+              <FullReasoningPanel
+                open={activePushDrawer?.kind === "full-reasoning"}
+                onClose={() => setActivePushDrawer((v) => (v?.kind === "full-reasoning" ? null : v))}
+                messages={chat.messages}
+              />
 
-          {(isAdmin || chat.sessionId) && (
-            <DebugRawDrawer
-              open={activePushDrawer?.kind === "debug"}
-              onClose={() => setActivePushDrawer((v) => (v?.kind === "debug" ? null : v))}
-              messages={chat.messages}
-              showRaw={isAdmin}
-              sharing={
-                chat.sessionId ? (
-                  <TraceConsentControls
-                    key={chat.sessionId}
-                    teamId={teamId}
-                    sessionId={chat.sessionId}
-                    turnPending={chat.waitResponse}
-                  />
-                ) : undefined
-              }
-            />
-          )}
+              {(isAdmin || chat.sessionId) && (
+                <DebugRawDrawer
+                  open={activePushDrawer?.kind === "debug"}
+                  onClose={() => setActivePushDrawer((v) => (v?.kind === "debug" ? null : v))}
+                  messages={chat.messages}
+                  showRaw={isAdmin}
+                  sharing={
+                    chat.sessionId ? (
+                      <TraceConsentControls
+                        key={chat.sessionId}
+                        teamId={teamId}
+                        sessionId={chat.sessionId}
+                        turnPending={chat.waitResponse}
+                      />
+                    ) : undefined
+                  }
+                />
+              )}
 
-          <PromptSelectionChatPanel
-            open={!chat.executionDisabled && activePushDrawer?.kind === "prompt-library"}
-            onClose={() => setActivePushDrawer((v) => (v?.kind === "prompt-library" ? null : v))}
-            teamId={teamId}
-            personalTeamId={activeTeam?.id}
-            isPersonalChat={isPersonalTeam}
-            onInsert={insertContextPrompt}
-          />
+              <PromptSelectionChatPanel
+                open={!chat.executionDisabled && activePushDrawer?.kind === "prompt-library"}
+                onClose={() => setActivePushDrawer((v) => (v?.kind === "prompt-library" ? null : v))}
+                teamId={teamId}
+                personalTeamId={activeTeam?.id}
+                isPersonalChat={isPersonalTeam}
+                onInsert={insertContextPrompt}
+              />
 
-          <SessionAttachmentsDrawer
-            key={chat.sessionId}
-            sessionId={chat.sessionId}
-            open={attachmentsDrawerOpen}
-            onClose={() => setActivePushDrawer((v) => (v?.kind === "attachments" ? null : v))}
-            readOnly={chat.executionDisabled}
-            attachments={chat.persistedAttachments}
-            isLoading={chat.isHydratingAttachments}
-            onDelete={(attachmentId) => {
-              void chat.deletePersistedAttachment(attachmentId);
-            }}
-          />
+              <SessionAttachmentsDrawer
+                key={chat.sessionId}
+                sessionId={chat.sessionId}
+                open={attachmentsDrawerOpen}
+                onClose={() => setActivePushDrawer((v) => (v?.kind === "attachments" ? null : v))}
+                readOnly={chat.executionDisabled}
+                attachments={chat.persistedAttachments}
+                isLoading={chat.isHydratingAttachments}
+                onDelete={(attachmentId) => {
+                  void chat.deletePersistedAttachment(attachmentId);
+                }}
+              />
 
-          {/* Document-scope side panel (#2259) — opened from the tune menu's
+              {/* Document-scope side panel (#2259) — opened from the tune menu's
             document_scope row, sharing the single push-drawer slot above so it
             never stacks with the attachments / capability panels. Only mounted
             when the agent exposes the control. */}
-          {!chat.executionDisabled && documentScopeParams && (
-            <DocumentScopePanel
-              open={activePushDrawer?.kind === "document-scope"}
-              onClose={() => setActivePushDrawer((v) => (v?.kind === "document-scope" ? null : v))}
-              teamId={teamId}
-              showLibraries={documentScopeParams.libraries === true}
-              showDocuments={documentScopeParams.documents === true}
-              boundLibraryIds={documentScopeBoundLibraryIds}
-              selectedLibraryIds={chat.selectedLibraryIds}
-              onSelectedLibraryIdsChange={chat.setSelectedLibraryIds}
-              selectedDocumentUids={chat.selectedDocumentUids}
-              onSelectedDocumentUidsChange={chat.setSelectedDocumentUids}
-              canReset={hasPonctualDocumentScope}
-              onReset={() => {
-                chat.setSelectedLibraryIds([]);
-                chat.setSelectedDocumentUids([]);
-              }}
-            />
+              {!chat.executionDisabled && documentScopeParams && (
+                <DocumentScopePanel
+                  open={activePushDrawer?.kind === "document-scope"}
+                  onClose={() => setActivePushDrawer((v) => (v?.kind === "document-scope" ? null : v))}
+                  teamId={teamId}
+                  showLibraries={documentScopeParams.libraries === true}
+                  showDocuments={documentScopeParams.documents === true}
+                  boundLibraryIds={documentScopeBoundLibraryIds}
+                  selectedLibraryIds={chat.selectedLibraryIds}
+                  onSelectedLibraryIdsChange={chat.setSelectedLibraryIds}
+                  selectedDocumentUids={chat.selectedDocumentUids}
+                  onSelectedDocumentUidsChange={chat.setSelectedDocumentUids}
+                  canReset={hasPonctualDocumentScope}
+                  onReset={() => {
+                    chat.setSelectedLibraryIds([]);
+                    chat.setSelectedDocumentUids([]);
+                  }}
+                />
+              )}
+            </>
           )}
         </div>
         {/* /pageBody */}
 
-        {/* Launcher rail — page-root sibling of the body, outside the cards, at
+        {!chat.sessionNotFound && (
+          <>
+            {/* Launcher rail — page-root sibling of the body, outside the cards, at
             the far right. */}
-        <ChatLauncherRail
-          capabilityIds={chat.capabilityIds}
-          activeKey={activeCapabilityKey}
-          onActiveKeyChange={handleCapabilityPanelChange}
-          launchers={railLaunchers}
-          footerLaunchers={footerLaunchers}
-        />
+            <ChatLauncherRail
+              capabilityIds={chat.capabilityIds}
+              activeKey={activeCapabilityKey}
+              onActiveKeyChange={handleCapabilityPanelChange}
+              launchers={railLaunchers}
+              footerLaunchers={footerLaunchers}
+            />
 
-        <TraceDetailDrawer
-          entry={selectedTraceEntry}
-          messages={chat.messages}
-          onClose={() => setSelectedTraceKey(null)}
-        />
-        <UploadWarningAckDialog
-          open={!chat.executionDisabled && pendingAttachments !== null}
-          onConfirm={() => {
-            acknowledge();
-            if (pendingAttachments) chat.handleAddAttachments(pendingAttachments.files, pendingAttachments.source);
-            setPendingAttachments(null);
-          }}
-          onCancel={() => setPendingAttachments(null)}
-        />
+            <TraceDetailDrawer
+              entry={selectedTraceEntry}
+              messages={chat.messages}
+              onClose={() => setSelectedTraceKey(null)}
+            />
+            <UploadWarningAckDialog
+              open={!chat.executionDisabled && pendingAttachments !== null}
+              onConfirm={() => {
+                acknowledge();
+                if (pendingAttachments) chat.handleAddAttachments(pendingAttachments.files, pendingAttachments.source);
+                setPendingAttachments(null);
+              }}
+              onCancel={() => setPendingAttachments(null)}
+            />
+          </>
+        )}
       </div>
     </TraceDrawerProvider>
   );

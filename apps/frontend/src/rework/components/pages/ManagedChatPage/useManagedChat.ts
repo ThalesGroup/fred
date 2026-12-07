@@ -31,7 +31,7 @@ import {
 import type { EffectiveChatModel } from "../../../../slices/controlPlane/controlPlaneOpenApi";
 import { useConversationAvailability } from "./useConversationAvailability";
 import { useSessionHistory } from "./useSessionHistory";
-import { setCachedSessionHistory } from "./sessionHistoryCache";
+import { forgetCachedSessionHistory, setCachedSessionHistory } from "./sessionHistoryCache";
 import {
   buildAttachmentsMarkdown,
   lastReadImageUid,
@@ -107,13 +107,13 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel }: 
   const { t } = useTranslation();
   const { agentsNicknameSingular } = useFrontendProperties();
 
-  const sessionId = searchParams.get("session");
+  const sessionId = searchParams.get("session") || null;
   const [input, setInput] = useState("");
   const pendingStartRef = useRef<string | null>(null);
   const executionDisabledRef = useRef(false);
   const locallyCreatedSessionIdRef = useRef<string | null>(null);
   const sessionCreateFailedIdRef = useRef<Set<string>>(new Set());
-  const confirmedSessionIdsRef = useRef<Set<string>>(new Set());
+  const confirmedSessionTeamsRef = useRef(new Map<string, string>());
   const failedContextWriteIdsRef = useRef<Set<string>>(new Set());
   // `text`/`command`/`attachments` are what went on the wire, so a Restart re-sends the same turn.
   const submittedDraftRef = useRef<{
@@ -268,16 +268,12 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel }: 
     [],
   );
 
-  const { data: agentInstances } = useGetTeamAgentInstancesControlPlaneV1TeamsTeamIdAgentInstancesGetQuery(
-    { teamId },
-    { skip: !teamId },
-  );
+  const { currentData: agentInstances, error: agentListError } =
+    useGetTeamAgentInstancesControlPlaneV1TeamsTeamIdAgentInstancesGetQuery({ teamId }, { skip: !teamId });
   const agentInstance = agentInstances?.find((i) => i.agent_instance_id === agentInstanceId);
   // Capabilities active in this session — drives the capability side-panel slot
   // (#1979, RFC §9 item 3). The host resolves each id against the plugin index.
   const capabilityIds = agentInstance?.selected_capability_ids ?? [];
-
-  const attachments = useChatAttachments({ teamId, sessionId, capabilityIds });
 
   useEffect(() => {
     const attempt = sendAttemptRef.current;
@@ -288,8 +284,21 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel }: 
   const locallyCreatingSession =
     sessionId !== null &&
     (locallyCreatedSessionIdRef.current === sessionId || sessionCreateFailedIdRef.current.has(sessionId));
-  const { sessionData, isReadOnly, executionDisabled, sessionUnavailable, refetchSession } =
-    useConversationAvailability(teamId, agentInstanceId, sessionId, locallyCreatingSession);
+  const {
+    sessionData,
+    hasCachedSessionDetails,
+    isReadOnly,
+    executionDisabled,
+    sessionNotFound,
+    sessionUnavailable,
+    refetchSession,
+  } = useConversationAvailability(teamId, agentInstanceId, sessionId, locallyCreatingSession);
+  const attachments = useChatAttachments({ teamId, sessionId: sessionNotFound ? null : sessionId, capabilityIds });
+  const canStartNewConversation =
+    !executionDisabled ||
+    (sessionNotFound && !agentListError && agentInstance?.status === "enabled" && !agentInstance.suspension_reason);
+  const canStartNewConversationRef = useRef(canStartNewConversation);
+  canStartNewConversationRef.current = canStartNewConversation;
   const agentDisplayName =
     (isReadOnly ? sessionData?.agent_display_name : (agentInstance?.display_name ?? sessionData?.agent_display_name)) ??
     t("rework.sidebar.chatList.unknownAgent", { agentsNicknameSingular });
@@ -297,10 +306,16 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel }: 
   if (sessionData) {
     locallyCreatedSessionIdRef.current = null;
     if (sessionId) {
-      confirmedSessionIdsRef.current.add(sessionId);
+      confirmedSessionTeamsRef.current.set(sessionId, teamId);
       sessionCreateFailedIdRef.current.delete(sessionId);
     }
   }
+  useEffect(() => {
+    if (!sessionId || !sessionNotFound) return;
+    forgetCachedSessionHistory(sessionId, {
+      preventFutureWrites: hasCachedSessionDetails || confirmedSessionTeamsRef.current.get(sessionId) === teamId,
+    });
+  }, [sessionId, teamId, sessionNotFound, hasCachedSessionDetails]);
   const refetchSessionRef = useRef(refetchSession);
   refetchSessionRef.current = refetchSession;
 
@@ -389,7 +404,7 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel }: 
       // A confirmed row recovers a lost creation response, not failed context writes.
       ok =
         !failedContextWriteIdsRef.current.has(sid) &&
-        (result.ok || Boolean(result.sessionCreation && confirmedSessionIdsRef.current.has(sid)));
+        (result.ok || Boolean(result.sessionCreation && confirmedSessionTeamsRef.current.has(sid)));
     }
   }, []);
 
@@ -528,12 +543,12 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel }: 
   // the initial history load is still in flight: caching a half-loaded thread
   // would make the next visit render it as if it were complete.
   useEffect(() => {
-    if (!sessionId) return;
+    if (!sessionId || sessionNotFound) return;
     return () => {
       if (isLoadingHistoryRef.current) return;
       setCachedSessionHistory(sessionId, displayedMessagesRef.current);
     };
-  }, [sessionId]);
+  }, [sessionId, sessionNotFound]);
 
   const handleModelChoiceDropped = useCallback(
     (model: string) => showWarn({ summary: t("chatbot.composerSettings.modelChoiceLost", { model }) }),
@@ -646,7 +661,7 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel }: 
     isUnavailable: historyUnavailable,
     reload: retryHitlAvailability,
   } = useSessionHistory({
-    sessionId: locallyCreatingSession && !sessionData ? null : sessionId,
+    sessionId: sessionNotFound || (locallyCreatingSession && !sessionData) ? null : sessionId,
     messagesUrl: sessionData ? (sessionData.messages_url ?? null) : sessionUnavailable ? null : undefined,
     onLoaded: handleHistoryLoaded,
     isTurnActive,
@@ -710,7 +725,7 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel }: 
             createSessionRequest: { session_id: sid, agent_instance_id: agentInstanceId, title },
           }).unwrap(),
         (error) => {
-          if (!confirmedSessionIdsRef.current.has(sid)) sessionCreateFailedIdRef.current.add(sid);
+          if (!confirmedSessionTeamsRef.current.has(sid)) sessionCreateFailedIdRef.current.add(sid);
           notifySessionSaveFailed(error);
         },
         true,
@@ -729,9 +744,7 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel }: 
     if (!sid) {
       sid = uuidv4();
       skipResetOnSessionBindRef.current = true;
-      // Before bindSessionId: the composer settings the user picked while this
-      // conversation had no id are only in memory until they are written under
-      // one (#2369).
+      // Save the draft's composer settings under the ID used for registration.
       composer.bindSession(sid);
       bindSessionId(sid);
     }
@@ -920,7 +933,6 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel }: 
         const needsCreate = !sid || sessionCreateFailedIdRef.current.has(sid);
         if (!sid) {
           sid = attempt.sessionId;
-          console.debug(`[useManagedChat] sendTurn() — no session, creating new sid=${sid}, calling bindSessionId`);
           skipResetOnSessionBindRef.current = true;
           // See ensureSessionForAttachments: makes this turn's composer settings
           // durable under the id they were picked for.
@@ -931,7 +943,7 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel }: 
           // Tracked so the barrier below (flushSessionWrites) waits for the
           // session row before prepare-execution runs, and surfaces a toast +
           // aborts the send if the row was never actually created. Re-fires on a
-          // retry against the same (already URL-bound) sid whose prior creation
+          // retry against the same sid whose prior creation
           // failed — see `sessionCreateFailedIdRef`.
           // A command turn titles itself from what was RUN, not from the
           // composer (which may hold only the partial query `Enter` matched)
@@ -1404,12 +1416,12 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel }: 
   }, [agentInstanceId, executionDisabled, handleHitlAnswer, pendingHitl, waitResponse]);
 
   const startNewConversation = useCallback(() => {
-    if (executionDisabledRef.current) return;
+    if (!canStartNewConversationRef.current) return;
     const attempt = sendAttemptRef.current;
     if (attempt) attempt.cancelled = true;
     locallyCreatedSessionIdRef.current = null;
     activeSessionIdRef.current = null;
-    if (attempt && !sessionId) {
+    if (sessionNotFound || (attempt && !sessionId)) {
       reset();
       setInput("");
       skipResetOnSessionBindRef.current = false;
@@ -1430,7 +1442,7 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel }: 
       },
       { replace: true },
     );
-  }, [setSearchParams, replacePendingHitls, replaceStagedHitlAnswers, reset, sessionId]);
+  }, [setSearchParams, replacePendingHitls, replaceStagedHitlAnswers, reset, sessionId, sessionNotFound]);
 
   const commitTitle = useCallback(
     (title: string) => {
@@ -1552,6 +1564,7 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel }: 
     agentDisplayName,
     isReadOnly,
     executionDisabled,
+    sessionNotFound,
     sessionUnavailable,
     historyUnavailable,
     retryHitlAvailability,
@@ -1615,6 +1628,7 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel }: 
       abort();
     },
     startNewConversation,
+    canStartNewConversation,
     commitTitle,
   };
 }

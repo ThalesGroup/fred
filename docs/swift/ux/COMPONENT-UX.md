@@ -4175,6 +4175,15 @@ and "cette nuit" in French. General invitations to start or finish a task work a
 The prompt stays fixed while the welcome is on screen. Tab storage lets the next draw prefer
 a different prompt and skip the previous text when another line is available.
 
+When a conversation link's session lookup returns 404, the page shows
+"This conversation isn't available." and stops polling that session or checking
+it on window focus. While the lookup is cached, reopening the link during an
+outage keeps the same notice. A successful lookup restores the conversation.
+When the team agent list confirms the agent is available,
+**Start a new conversation** opens an empty chat with the
+same agent. Temporary lookup failures on other conversations retain their usual
+retry behavior.
+
 #### Open UX issues
 
 _(none — all prior issues resolved below)_
