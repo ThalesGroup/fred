@@ -14,6 +14,7 @@
 
 import {
   asFailedSqlQueryResult,
+  isCancelledByUser,
   toolArgs,
   toolName,
   toolResultContent,
@@ -88,7 +89,7 @@ export function toolFailureDetail(entry: Extract<TraceEntry, { kind: "combo" }>)
       : null;
   const sqlFailure = query ? asFailedSqlQueryResult(entry) : null;
   // A refusal by the person is a decision, not an incident to report.
-  const declined = failure.code === "not_approved";
+  const declined = isCancelledByUser(entry);
   return {
     arguments: displayed,
     message: failure.message ?? null,

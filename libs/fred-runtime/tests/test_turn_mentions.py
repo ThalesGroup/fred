@@ -44,5 +44,26 @@ def test_a_kind_this_runtime_does_not_know_is_kept_for_readers_to_ignore() -> No
 def test_the_mentions_are_stored_with_the_user_message() -> None:
     turn = make_user_text("s-1", "e-1", 1, "@Legal clause 4?", mentions=[AGENT])
     stored = turn.model_dump(mode="json")["metadata"]
-    assert stored["mentions"] == [{"kind": "agent", "id": LEGAL}]
+    assert stored["mentions"] == [AGENT.model_dump(mode="json")]
     assert make_user_text("s-1", "e-1", 1, "hi").metadata.mentions is None
+
+
+def test_occurrences_survive_context_and_history_without_counting_as_identities() -> (
+    None
+):
+    snapshot = {
+        "kind": "agent",
+        "id": LEGAL,
+        "occurrences": [
+            {"name": "Old label" if i % 2 else "New label", "draft_offset": i * 12}
+            for i in range(21)
+        ],
+    }
+    context = RuntimeContext(mentions=[Mention.model_validate(snapshot)])
+    mentions = _turn_mentions(context.model_dump(mode="json"))
+    assert mentions is not None
+    stored = make_user_text("s-1", "e-1", 1, "😀 @Old label", mentions=mentions)
+    assert stored.model_dump(mode="json")["metadata"]["mentions"] == [snapshot]
+    # Positions are opaque UTF-16 indices, never measured against Python text.
+    assert mentions[0].occurrences is not None
+    assert mentions[0].occurrences[0].draft_offset == 0

@@ -288,7 +288,9 @@ def _instruction(
     )
     text = f"{callable_text} {text}" if text else callable_text
     asked = [
-        profile.name for profile in profiles if profile.agent_instance_id in mentioned
+        f"{profile.name} (agent: {profile.agent_instance_id})"
+        for profile in profiles
+        if profile.agent_instance_id in mentioned
     ]
     if asked:
         text += (

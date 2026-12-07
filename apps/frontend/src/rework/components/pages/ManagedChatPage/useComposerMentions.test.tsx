@@ -21,7 +21,8 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { CommandMenu } from "@shared/molecules/CommandMenu/CommandMenu";
 import { RichInputField } from "@shared/molecules/RichInputField/RichInputField";
-import type { MentionableAgent } from "@rework/utils/agentMentions";
+import { placeMentions, type MentionableAgent } from "@rework/utils/agentMentions";
+import { undo, redo } from "@codemirror/commands";
 import { EditorView } from "@codemirror/view";
 import { useComposerCommands } from "./useComposerCommands";
 import { useComposerMentions } from "./useComposerMentions";
@@ -50,6 +51,8 @@ const AGENTS: MentionableAgent[] = [
   { id: "legal", name: "Legal", description: "Checks clauses." },
   { id: "finance", name: "Finance team", description: null },
 ];
+
+let recall: (line: string, mentions: ReturnType<typeof useComposerMentions>["mentions"]) => void;
 
 let tokens: ReturnType<typeof useComposerMentions>["tokens"] = [];
 let mentioned: ReturnType<typeof useComposerMentions>["mentions"] = [];
@@ -80,6 +83,19 @@ function Host({
     onPick: commands.pickMention,
     trigger: commands.trigger,
   });
+  recall = (line, saved) => {
+    commands.dismiss(
+      line,
+      undefined,
+      placeMentions(line, saved, agents).map(({ from, to, agent }) => ({
+        from,
+        to,
+        agentId: agent.id,
+        name: agent.name,
+      })),
+    );
+    setInput(line);
+  };
   tokens = mentions.tokens;
   mentioned = mentions.mentions;
   return (
@@ -194,7 +210,7 @@ describe("the mention menu", () => {
     expect(textarea().value).toBe("Ask @Legal what");
     expect(container.querySelector('[role="listbox"]')).toBeNull();
     expect(tokens).toEqual([{ kind: "agent", from: 4, to: 10, name: "Legal", description: "Checks clauses." }]);
-    expect(mentioned).toEqual([{ kind: "agent", id: "legal" }]);
+    expect(mentioned).toEqual([{ kind: "agent", id: "legal", occurrences: [{ name: "Legal", draft_offset: 4 }] }]);
   });
 
   it("closes on Escape and leaves the line as typed", () => {
@@ -227,13 +243,13 @@ describe("what the line mentions", () => {
     press("ArrowDown");
     press("Enter");
     expect(textarea().value).toBe("@Legal ");
-    expect(mentioned).toEqual([{ kind: "agent", id: "legal-team" }]);
+    expect(mentioned).toEqual([{ kind: "agent", id: "legal-team", occurrences: [{ name: "Legal", draft_offset: 0 }] }]);
     type("@Legal and @", 12);
     press("Enter");
     expect(textarea().value).toBe("@Legal and @Legal ");
     expect(mentioned).toEqual([
-      { kind: "agent", id: "legal-team" },
-      { kind: "agent", id: "legal-project" },
+      { kind: "agent", id: "legal-team", occurrences: [{ name: "Legal", draft_offset: 0 }] },
+      { kind: "agent", id: "legal-project", occurrences: [{ name: "Legal", draft_offset: 11 }] },
     ]);
     expect(tokens.map((token) => [token.from, token.icon])).toEqual([
       [0, "description"],
@@ -255,7 +271,7 @@ describe("what the line mentions", () => {
     type("Please @Legal ", 7);
     type("Please @Legal what");
     expect(tokens.map((token) => [token.from, token.to])).toEqual([[7, 13]]);
-    expect(mentioned).toEqual([{ kind: "agent", id: "legal" }]);
+    expect(mentioned).toEqual([{ kind: "agent", id: "legal", occurrences: [{ name: "Legal", draft_offset: 7 }] }]);
     type("Please @Lgal what", 9);
     type("Please @Legal what", 10);
     expect(tokens).toEqual([]);
@@ -289,5 +305,60 @@ describe("the mention token in the editor", () => {
     });
     expect(view.state.doc.toString()).toBe("hi");
     expect(container.querySelector('[data-kind="agent"]')).toBeNull();
+  });
+});
+
+describe("mention identity through history and edits", () => {
+  it("recalls a serialized mixed command draft after a rename, then picks the same agent under its new name", () => {
+    const line = "/summary 😀 @Legal ";
+    const saved = [{ kind: "agent", id: "legal", occurrences: [{ name: "Legal", draft_offset: 12 }] }];
+    render([
+      { id: "legal", name: "Renamed" },
+      { id: "other", name: "Legal" },
+    ]);
+    act(() => recall(line, JSON.parse(JSON.stringify(saved))));
+    expect(mentioned).toEqual(saved);
+    expect(tokens.map((token) => token.name)).toEqual(["Legal"]);
+    type(line + "@");
+    press("Enter");
+    expect(mentioned).toEqual([
+      { ...saved[0], occurrences: [...saved[0].occurrences, { name: "Renamed", draft_offset: line.length }] },
+    ]);
+    render([{ id: "other", name: "Legal" }]);
+    expect(mentioned).toEqual([]);
+  });
+
+  it("keeps more than twenty repeated picks as one mentioned identity", () => {
+    render();
+    for (let i = 0; i < 21; i++) {
+      type(textarea().value + "@le");
+      press("Enter");
+    }
+    expect(mentioned).toHaveLength(1);
+    expect(mentioned[0].occurrences).toHaveLength(21);
+    expect(placeMentions(textarea().value, mentioned, AGENTS)).toHaveLength(21);
+  });
+
+  it("keeps a historical mention through native undo and redo", () => {
+    render([{ id: "legal", name: "Renamed" }]);
+    const saved = [{ kind: "agent", id: "legal", occurrences: [{ name: "Legal", draft_offset: 0 }] }];
+    act(() => recall("@Legal hi", saved));
+    act(() => root.render(<Host agents={[{ id: "legal", name: "Renamed" }]} inline />));
+    const view = EditorView.findFromDOM(container.querySelector(".cm-editor") as HTMLElement)!;
+    act(() => view.dispatch({ selection: { anchor: 6 } }));
+    act(() =>
+      view.contentDOM.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Backspace", bubbles: true, cancelable: true }),
+      ),
+    );
+    expect(mentioned).toEqual([]);
+    act(() => {
+      undo(view);
+    });
+    expect(mentioned).toEqual(saved);
+    act(() => {
+      redo(view);
+    });
+    expect(mentioned).toEqual([]);
   });
 });

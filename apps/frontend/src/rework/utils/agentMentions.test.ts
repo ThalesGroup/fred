@@ -181,3 +181,39 @@ describe("mentionQueryOf", () => {
     expect(mentionQueryOf("@Legal ")).toBeNull();
   });
 });
+
+describe("stored mention occurrences", () => {
+  it("keeps renamed, repeated and same-name identities at the picked positions", () => {
+    const text = "@Legal typed; @Legal then @Legal and @Renamed";
+    const mentions = [
+      {
+        kind: "agent",
+        id: "team",
+        occurrences: [
+          { name: "Legal", draft_offset: 14 },
+          { name: "Renamed", draft_offset: 37 },
+        ],
+      },
+      { kind: "agent", id: "project", occurrences: [{ name: "Legal", draft_offset: 26 }] },
+    ];
+    expect(
+      placeMentions(text, mentions, [
+        { id: "team", name: "Renamed" },
+        { id: "project", name: "Legal" },
+      ]).map(({ from, agent }) => [from, agent.id, agent.name]),
+    ).toEqual([
+      [14, "team", "Legal"],
+      [26, "project", "Legal"],
+      [37, "team", "Renamed"],
+    ]);
+  });
+
+  it("renders the historical label without a current catalog and ignores invalid snapshots", () => {
+    const mentions = [{ kind: "agent", id: "gone", occurrences: [{ name: "Legal", draft_offset: 3 }] }];
+    expect(placeMentions("😀 @Legal", mentions, []).map(({ from, agent }) => [from, agent.id, agent.name])).toEqual([
+      [3, "gone", "Legal"],
+    ]);
+    expect(placeMentions("😀 @Legal", [{ ...mentions[0], kind: "wiki_page" }], [])).toEqual([]);
+    expect(placeMentions("@Other @Legal", mentions, [{ id: "gone", name: "Legal" }])).toEqual([]);
+  });
+});

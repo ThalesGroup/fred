@@ -52,7 +52,7 @@ import { markSessionRead, setSessionAwaitingInput } from "@core/hooks/background
 import { hasToolApprovalGrants, rememberToolApprovalGrants } from "@core/utils/toolApprovalGrants";
 import { KeyCloakService } from "../../../../security/KeycloakService";
 import type { AttachmentSource } from "@rework/types/attachments";
-import { mentionableAgents } from "@rework/utils/agentMentions";
+import { mentionableAgents, shiftMentions } from "@rework/utils/agentMentions";
 import type { HitlQuestionState } from "@shared/molecules/HitlPrompt/HitlPrompt";
 
 type StagedHitlAnswer = {
@@ -1077,7 +1077,8 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
         }
         return;
       }
-      await sendTurn(text, undefined, undefined, undefined, undefined, mentions);
+      const leading = input.length - input.trimStart().length;
+      await sendTurn(text, undefined, undefined, undefined, undefined, shiftMentions(mentions, -leading));
     },
     [
       sendTurn,

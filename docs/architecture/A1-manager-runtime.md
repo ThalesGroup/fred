@@ -247,6 +247,29 @@ and attachment provenance without refreshing admission rights; see
 
 ## Agent delegation
 
+The [assistant configuration journey](02.3-agent-administration.md#let-an-assistant-consult-another-agent)
+introduces the beta's use and boundaries. The capability's
+[`AgentDelegationConfig`](../../libs/capabilities/fred-capability-agent-delegation/fred_capability_agent_delegation/capability.py)
+owns the editor's selection and invocation modes;
+[`_run_delegated_callee`](../../libs/fred-runtime/fred_runtime/app/agent_app.py)
+reuses the pod's admission and execution path. The
+[`agent_delegation`](../../libs/fred-runtime/fred_runtime/app/agent_delegation.py)
+adapter owns brief delivery and result reduction, while
+[`create_child_session`](../../apps/control-plane/src/sessions/children.rs)
+enforces conversation ownership and depth.
+
+A selected `@` mention carries the agent instance UUID. The model receives the
+validated UUID alongside the current name in the explicit-consultation instruction,
+so equal names across spaces do not collapse into one target. The
+[`Mention`](../../libs/fred-core/fred_core/history/history_schema.py) history entry
+keeps optional occurrence snapshots (name and UTF-16 draft offset), grouped by
+identity; the 20-mention limit counts identities, not repeated occurrences.
+[`agentMentions`](../../apps/frontend/src/rework/utils/agentMentions.ts) displays
+these saved labels after rename or deletion. Recall reuses an ID only while it is
+currently callable; a matching name never substitutes another agent. Older
+messages without snapshots retain the current-name fallback; renamed mentions
+cannot reliably be reconstructed. These presentation snapshots grant no permission.
+
 A delegated call (#3799) opens one child of the caller's conversation, in the
 caller's space. The callee is an enabled agent of that space or of a readable
 ancestor (a project's team), never of a child or sibling space: Control Plane

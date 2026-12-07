@@ -883,7 +883,15 @@ async def test_the_turn_port_reads_the_mentions_of_its_own_message() -> None:
             "runtime_context": binding.runtime_context.model_copy(
                 update={
                     "mentions": [
-                        Mention(kind="agent", id=CALLER),
+                        Mention.model_validate(
+                            {
+                                "kind": "agent",
+                                "id": CALLER,
+                                "occurrences": [
+                                    {"name": "Misleading label", "draft_offset": 99}
+                                ],
+                            }
+                        ),
                         Mention(kind="wiki_page", id="page"),
                         Mention(kind="agent", id="other"),
                     ]

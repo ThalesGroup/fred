@@ -1019,9 +1019,14 @@ export type TurnCommand = {
   prompt_name?: string | null;
   prompts?: TurnCommandPrompt[] | null;
 };
+export type MentionOccurrence = {
+  draft_offset: number;
+  name: string;
+};
 export type Mention = {
   id: string;
   kind: string;
+  occurrences?: MentionOccurrence[] | null;
 };
 export type SkillInvocation = {
   draft_offset?: number | null;

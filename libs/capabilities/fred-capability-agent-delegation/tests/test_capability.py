@@ -338,7 +338,7 @@ async def test_an_on_request_agent_joins_the_turn_only_when_mentioned():
     assert request.system_prompt is not None
     assert "can ask with the delegate tool: Legal, Later." in request.system_prompt
     assert (
-        "the user explicitly asked to consult Later: call that agent"
+        f"the user explicitly asked to consult Later (agent: {LATER}): call that agent"
         in request.system_prompt
     )
 
@@ -350,6 +350,33 @@ async def test_a_mentioned_on_request_agent_can_be_called_that_turn():
     message = await tool.ainvoke(call(LATER))
     assert json.loads(message.content)["status"] == "done"
     assert port.calls[0][0] == LATER
+
+
+@pytest.mark.asyncio
+async def test_same_name_agents_keep_the_selected_identity_in_model_guidance(
+    monkeypatch,
+):
+    monkeypatch.setitem(
+        PROFILES, LATER, PROFILES[LATER].model_copy(update={"name": "Legal"})
+    )
+    both = AgentDelegationConfig.model_validate(
+        {
+            "callable_agents": [
+                {"agent_instance_id": LEGAL},
+                {"agent_instance_id": LATER},
+            ]
+        }
+    )
+    first = await described_request(Port(mentioned=[LEGAL]), both)
+    second = await described_request(Port(mentioned=[LATER]), both)
+    assert enum_of(first) == enum_of(second) == [LEGAL, LATER]
+    assert first.system_prompt != second.system_prompt
+    assert f"explicitly asked to consult Legal (agent: {LEGAL})" in (
+        first.system_prompt or ""
+    )
+    assert f"explicitly asked to consult Legal (agent: {LATER})" in (
+        second.system_prompt or ""
+    )
 
 
 @pytest.mark.asyncio

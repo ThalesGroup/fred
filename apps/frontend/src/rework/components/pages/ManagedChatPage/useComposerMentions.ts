@@ -74,7 +74,7 @@ export function useComposerMentions(params: {
             .flatMap((choice) => {
               if (choice.kind !== "mention" || !isChoiceTokenAt(value, choice)) return [];
               const agent = agents.find((candidate) => candidate.id === choice.agentId);
-              return agent?.name === choice.name ? [{ from: choice.from, to: choice.to, agent }] : [];
+              return agent ? [{ from: choice.from, to: choice.to, agent: { ...agent, name: choice.name } }] : [];
             })
             .sort((a, b) => a.from - b.from)
         : [],
@@ -94,7 +94,14 @@ export function useComposerMentions(params: {
     [picks],
   );
   const mentions = useMemo(
-    () => [...new Set(picks.map((pick) => pick.agent.id))].map((id) => ({ kind: AGENT_MENTION, id })),
+    () =>
+      [...new Set(picks.map((pick) => pick.agent.id))].map((id) => ({
+        kind: AGENT_MENTION,
+        id,
+        occurrences: picks
+          .filter((pick) => pick.agent.id === id)
+          .map(({ from, agent }) => ({ name: agent.name, draft_offset: from })),
+      })),
     [picks],
   );
 

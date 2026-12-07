@@ -127,22 +127,57 @@ function findMentions(text: string, agents: readonly MentionableAgent[]): Mentio
   return tokens;
 }
 
-/** Where a sent message's mentioned agents stand in its text. Each stored
- *  mention takes, in order, the next `@Name` of its name; an `@Name` left
- *  over (typed, never picked) stays plain text. Picks are not stored with
- *  their offsets, so a typed `@Name` placed before a picked one of the same
- *  name takes its badge. */
+/** Restore exact picks from their historical labels and draft positions.
+ * Older messages without snapshots can only be placed by their current names. */
 export function placeMentions(
   text: string,
   mentions: readonly Mention[] | undefined,
   agents: readonly MentionableAgent[],
 ): MentionToken[] {
-  const mentioned = mentionedAgentIdsOf(mentions).flatMap((id) => agents.find((agent) => agent.id === id) ?? []);
-  const unplaced = [...mentioned];
-  return findMentions(text, mentioned).flatMap((token) => {
-    const index = unplaced.findIndex((agent) => agent.name === token.agent.name);
-    return index >= 0 ? [{ ...token, agent: unplaced.splice(index, 1)[0] }] : [];
+  const selected = (mentions ?? []).filter((mention) => mention.kind === AGENT_MENTION);
+  const tokens = selected.flatMap((mention) => {
+    if (!Array.isArray(mention.occurrences)) return [];
+    return mention.occurrences.flatMap((occurrence) => {
+      if (
+        typeof occurrence?.name !== "string" ||
+        !Number.isInteger(occurrence.draft_offset) ||
+        occurrence.draft_offset < 0 ||
+        !isMentionTokenAt(text, occurrence.draft_offset, occurrence.name)
+      )
+        return [];
+      return [
+        {
+          from: occurrence.draft_offset,
+          to: occurrence.draft_offset + 1 + occurrence.name.length,
+          agent: { ...agents.find((agent) => agent.id === mention.id), id: mention.id, name: occurrence.name },
+        },
+      ];
+    });
   });
+  const unplaced = selected
+    .filter((mention) => mention.occurrences == null)
+    .flatMap((mention) => agents.find((agent) => agent.id === mention.id) ?? []);
+  for (const token of findMentions(text, unplaced)) {
+    if (tokens.some((placed) => placed.from < token.to && token.from < placed.to)) continue;
+    const index = unplaced.findIndex((agent) => agent.name === token.agent.name);
+    if (index >= 0) tokens.push({ ...token, agent: unplaced.splice(index, 1)[0] });
+  }
+  // Malformed overlapping snapshots must not duplicate text in the transcript.
+  return tokens
+    .sort((a, b) => a.from - b.from)
+    .filter((token, index, sorted) => index === 0 || token.from >= sorted[index - 1].to);
+}
+
+/** Move presentation offsets with a normalized draft; identities stay unchanged. */
+export function shiftMentions(mentions: Mention[] | undefined, offset: number): Mention[] | undefined {
+  if (!offset) return mentions;
+  return mentions?.map((mention) => ({
+    ...mention,
+    occurrences: mention.occurrences?.map((occurrence) => ({
+      ...occurrence,
+      draft_offset: occurrence.draft_offset + offset,
+    })),
+  }));
 }
 
 /** The mentions stored with a message, dropping malformed entries. */
@@ -152,9 +187,4 @@ export function storedMentions(raw: unknown): Mention[] | undefined {
     (item): item is Mention =>
       typeof item?.kind === "string" && typeof item?.id === "string" && item.kind !== "" && item.id !== "",
   );
-}
-
-/** The agent ids among a message's mentions. */
-function mentionedAgentIdsOf(mentions: readonly Mention[] | undefined): string[] {
-  return (mentions ?? []).filter((mention) => mention.kind === AGENT_MENTION).map((mention) => mention.id);
 }

@@ -579,6 +579,15 @@ class CommandPromptDescriptor(BaseModel):
 MENTION_AGENT = "agent"
 
 
+class MentionOccurrence(BaseModel):
+    """Presentation at selection time; offsets use the draft's UTF-16 indices."""
+
+    model_config = ConfigDict(frozen=True)
+
+    name: str = Field(min_length=1)
+    draft_offset: int = Field(ge=0)
+
+
 class Mention(BaseModel):
     """Something the user picked with `@` in a message (#3799).
 
@@ -591,6 +600,9 @@ class Mention(BaseModel):
 
     kind: str = Field(min_length=1, max_length=40)
     id: str = Field(min_length=1, max_length=200)
+    # One identity may be picked repeatedly, including before and after a rename.
+    # These client-supplied labels/positions never authorize or resolve an agent.
+    occurrences: Optional[List[MentionOccurrence]] = None
 
 
 class CommandDescriptor(BaseModel):

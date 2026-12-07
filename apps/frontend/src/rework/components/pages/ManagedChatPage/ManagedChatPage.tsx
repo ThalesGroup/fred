@@ -788,7 +788,8 @@ function ManagedChatContent({
     teamId,
     agentInstanceId,
     personalTeamId: personalSpaceId,
-    onRunSkill: (run) => void chat.runSkill({ ...run, mentions: pickedMentionsRef.current }),
+    getMentions: () => pickedMentionsRef.current,
+    onRunSkill: (run) => void chat.runSkill(run),
     onSkillError: (reason) =>
       showError({
         summary: t("chatbot.skills.errorTitle"),
@@ -796,7 +797,7 @@ function ManagedChatContent({
       }),
     input: chat.input,
     setInput: chat.setInput,
-    onRunCommand: (run) => void chat.runCommand({ ...run, mentions: pickedMentionsRef.current }),
+    onRunCommand: (run) => void chat.runCommand(run),
     onSend: () => void chat.handleSend(pickedMentionsRef.current),
     onResolveError: (reason, command) =>
       showError({

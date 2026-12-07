@@ -894,12 +894,12 @@ export function statusForEntry(entry: TraceEntry, pendingToolCallIds?: readonly 
 }
 
 /**
- * True when the person declined this tool call. `not_approved` is the one sign,
- * whether the runtime refused the call or the browser recorded a cancelled
- * HITL prompt before the server answered.
+ * True for a runtime refusal or optimistic browser cancellation by the person.
+ * Unavailable approval in a delegated call is not a decision by the person.
  */
 export function isCancelledByUser(entry: TraceEntry): boolean {
-  return entry.kind === "combo" && !!entry.result && toolResultFailure(entry.result)?.code === "not_approved";
+  const failure = entry.kind === "combo" && entry.result ? toolResultFailure(entry.result) : null;
+  return failure?.code === "not_approved" && failure.reason !== "approval_unavailable";
 }
 
 // A "tool_use" thought is a synthetic bookkeeping block the runtime opens/closes

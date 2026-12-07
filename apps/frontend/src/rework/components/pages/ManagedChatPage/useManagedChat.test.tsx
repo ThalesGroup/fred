@@ -850,6 +850,21 @@ describe("useManagedChat — session write reliability", () => {
     expect(sendMock.mock.calls[0][2]).toMatchObject({ mentions: [{ kind: "agent", id: "legal-team" }] });
   });
 
+  it("keeps mention positions on the trimmed sent text, including UTF-16 characters", async () => {
+    mount();
+    act(() => {
+      latest.setInput("  😀 @Legal question  ");
+    });
+    rerender();
+    await act(async () => {
+      await latest.handleSend([{ kind: "agent", id: "legal-team", occurrences: [{ name: "Legal", draft_offset: 5 }] }]);
+    });
+    expect(sendMock.mock.calls[0][0]).toBe("😀 @Legal question");
+    expect(sendMock.mock.calls[0][2]).toMatchObject({
+      mentions: [{ kind: "agent", id: "legal-team", occurrences: [{ name: "Legal", draft_offset: 3 }] }],
+    });
+  });
+
   it.each([true, false])("does not send unadvertised ask_user control on the Weaver path (%s)", async (askUser) => {
     composerValue.askUser = askUser;
     mount();

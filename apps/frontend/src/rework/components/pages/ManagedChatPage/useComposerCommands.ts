@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { shiftMentions } from "@rework/utils/agentMentions";
 import type { ThreadMessage } from "@rework/types/thread";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { CommandMenuEmptyReason, CommandMenuEntry } from "@shared/molecules/CommandMenu/CommandMenu";
@@ -44,7 +45,7 @@ import type {
   Prompt,
   PromptSummary,
 } from "../../../../slices/controlPlane/controlPlaneOpenApi";
-import type { SkillInvocation, TurnCommand } from "../../../../slices/runtime/runtimeOpenApi";
+import type { Mention, SkillInvocation, TurnCommand } from "../../../../slices/runtime/runtimeOpenApi";
 
 /**
  * The composer's command trigger: the menu `/` opens, and the resolution of a
@@ -197,12 +198,13 @@ export function useComposerCommands(params: {
   agentInstanceId?: string;
   /** The caller's personal space, whose prompt commands join the team's. */
   personalTeamId?: string;
-  onRunSkill?: (run: { text: string; skills: SkillInvocation[] }) => void;
+  getMentions?: () => Mention[];
+  onRunSkill?: (run: { text: string; skills: SkillInvocation[]; mentions?: Mention[] }) => void;
   onSkillError?: (reason: "usage" | "unavailable" | "ambiguous") => void;
   input: string;
   setInput: (value: string) => void;
   /** Sends the assembled prompt text with the descriptor on the turn's context. */
-  onRunCommand: (run: { text: string; command: TurnCommand; skills?: SkillInvocation[] }) => void;
+  onRunCommand: (run: { text: string; command: TurnCommand; skills?: SkillInvocation[]; mentions?: Mention[] }) => void;
   /** Ordinary submit — no command, or a token no prompt holds. */
   onSend: () => void;
   /** The message is held back because of `command`: `stale` when its prompt is
@@ -662,6 +664,7 @@ export function useComposerCommands(params: {
       targets: { entry: PromptEntry; from: number; to: number }[],
       selections: SkillInvocation[],
       sourceDraft: string,
+      mentions: Mention[] | undefined,
     ) => {
       if (resolvingRef.current) return;
       resolvingRef.current = true;
@@ -711,6 +714,7 @@ export function useComposerCommands(params: {
           })),
         ),
         ...(selections.length ? { skills: selections } : {}),
+        ...(mentions?.length ? { mentions } : {}),
       });
     },
     [fetchPrompt],
@@ -836,8 +840,9 @@ export function useComposerCommands(params: {
         chosen.push({ skill_id: skill.skill_id, space_id: skill.space_id, name: skill.name, draft_offset: token.from });
       }
       const selections = chosen;
+      const mentions = shiftMentions(paramsRef.current.getMentions?.(), choiceOffset);
       if (targets.length) {
-        void run(input, targets, selections, draft);
+        void run(input, targets, selections, draft, mentions);
         return;
       }
       if (skillRanges.length) {
@@ -848,6 +853,7 @@ export function useComposerCommands(params: {
         paramsRef.current.onRunSkill({
           text: input,
           skills: selections,
+          ...(mentions?.length ? { mentions } : {}),
         });
         return;
       }

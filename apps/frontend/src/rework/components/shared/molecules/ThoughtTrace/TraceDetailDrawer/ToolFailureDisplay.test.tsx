@@ -134,6 +134,26 @@ describe("tool failure message", () => {
   it.each([
     ["en", en],
     ["fr", fr],
+  ] as const)("shows unavailable approval as a failure in the row and drawer in %s", async (_lang, catalogue) => {
+    locale.catalogue = catalogue;
+    const value = failed({ code: "not_approved", reason: "approval_unavailable", message: RUNTIME_SENTENCE });
+    await openDrawer(value);
+    expect(host.querySelector('[data-status="failure"]')?.textContent).toBe(
+      catalogue.rework.chatTrace.toolStatus.failure,
+    );
+    expect(host.textContent).toContain(RUNTIME_SENTENCE);
+    expect(host.textContent).toContain("exchange-7f3a");
+    expect(host.textContent).not.toContain(catalogue.rework.chatTrace.failure.declined);
+    expect(host.textContent).not.toContain(catalogue.rework.chatTrace.cancelledByUser);
+
+    await act(async () => root.render(<TraceEntryRow entry={value} />));
+    expect(host.textContent).toContain(RUNTIME_SENTENCE);
+    expect(host.textContent).not.toContain(catalogue.rework.chatTrace.cancelledByUser);
+  });
+
+  it.each([
+    ["en", en],
+    ["fr", fr],
   ] as const)("presents a declined call as a decision without retry or support in %s", async (_lang, catalogue) => {
     locale.catalogue = catalogue;
     await openDrawer(entry("wiki_submit_proposal", "", { code: "not_approved" }));
