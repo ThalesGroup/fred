@@ -13,6 +13,7 @@
 // limitations under the License.
 
 import styles from "./UserSettingsPage.module.scss";
+import UserContextCard from "./UserContextCard";
 import Button from "@shared/atoms/Button/Button.tsx";
 import StatusBadge from "@shared/atoms/StatusBadge/StatusBadge.tsx";
 import { useTranslation } from "react-i18next";
@@ -181,6 +182,7 @@ export default function UserSettingsPage() {
             deleting={isDeletingPicture}
           />
         </section>
+        <UserContextCard />
         <section className={styles.userSettingsCard}>
           <h2 className={styles.userSettingsCardTitle}>{t("rework.userSettings.app.interfaceTitle")}</h2>
           <div className={styles.userSettingsCardRow}>

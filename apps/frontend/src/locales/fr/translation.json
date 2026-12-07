@@ -7712,6 +7712,13 @@
       "title": "Contexte métier",
       "intro": "Ce que les agents savent de cet espace.",
       "unavailable": "Le contexte métier n'a pas pu être chargé."
+    },
+    "userContext": {
+      "title": "Mon contexte",
+      "label": "Mon contexte",
+      "placeholder": "Présentez-vous aux agents : votre rôle, votre expertise, la forme de réponse que vous préférez…",
+      "visibility": "Privé. Transmis à chaque agent avec qui vous échangez.",
+      "unavailable": "Votre contexte n'a pas pu être chargé."
     }
   },
   "runtime": {

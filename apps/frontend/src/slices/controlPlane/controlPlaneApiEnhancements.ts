@@ -197,6 +197,7 @@ export const enhancedControlPlaneApi = controlPlaneApi.enhanceEndpoints({
   addTagTypes: [
     "SpaceContext",
     "SpaceContextChain",
+    "UserContext",
     "PlatformUiSettings",
     "ConversationTraceConsent",
     "ConversationTraceCatalog",
@@ -846,6 +847,11 @@ export const enhancedControlPlaneApi = controlPlaneApi.enhanceEndpoints({
       invalidatesTags: (_result, error, { spaceId }) =>
         error ? [] : [{ type: "SpaceContext", id: spaceId }, "SpaceContextChain"],
     },
+    getMyContext: { providesTags: ["UserContext"] },
+    putMyContext: {
+      extraOptions: { retryUnauthorized: false },
+      invalidatesTags: (_result, error) => (error ? [] : ["UserContext"]),
+    },
     getCommonPromptSettings: {
       providesTags: (_result, _error, { organizationId }) => [{ type: "OrganizationPrompts", id: organizationId }],
     },
@@ -1157,6 +1163,8 @@ export const {
   useGetSpaceContextQuery,
   useGetSpaceContextChainQuery,
   usePutSpaceContextMutation,
+  useGetMyContextQuery,
+  usePutMyContextMutation,
   useOrganizationModelsQuery,
   useModelAccessMatrixQuery,
   useSetModelAccessMutation,

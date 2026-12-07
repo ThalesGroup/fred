@@ -91,6 +91,14 @@ context** button opens it beside the conversation: it is what the agents know
 about the space. See
 [Teams and permissions](/help/en/features/teams-and-permissions).
 
+## Introducing yourself to the agents
+
+In your profile, **My context** lets you tell every agent about yourself: your
+role, your expertise, how you like answers (up to 1,500 characters). It is
+private: only you see it, and every agent you talk to receives it with your
+messages, in every space. It guides the answers but never overrides the rules
+of the space or the agent's instructions.
+
 ## Collecting a produced document
 
 Some agents produce a file — a written document, a deck, a web page. It appears

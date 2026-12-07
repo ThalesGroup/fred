@@ -2133,6 +2133,16 @@ const injectedRtkApi = api.injectEndpoints({
     deleteMyAvatar: build.mutation<DeleteMyAvatarApiResponse, DeleteMyAvatarApiArg>({
       query: () => ({ url: `/control-plane/v1/users/me/avatar`, method: "DELETE" }),
     }),
+    getMyContext: build.query<GetMyContextApiResponse, GetMyContextApiArg>({
+      query: () => ({ url: `/control-plane/v1/users/me/context` }),
+    }),
+    putMyContext: build.mutation<PutMyContextApiResponse, PutMyContextApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/users/me/context`,
+        method: "PUT",
+        body: queryArg.setUserContext,
+      }),
+    }),
     beginOnboarding: build.mutation<BeginOnboardingApiResponse, BeginOnboardingApiArg>({
       query: (queryArg) => ({
         url: `/control-plane/v1/users/me/onboarding`,
@@ -3871,6 +3881,12 @@ export type PutMyAvatarApiArg = {
 };
 export type DeleteMyAvatarApiResponse = unknown;
 export type DeleteMyAvatarApiArg = void;
+export type GetMyContextApiResponse = /** status 200 undefined */ UserContext;
+export type GetMyContextApiArg = void;
+export type PutMyContextApiResponse = unknown;
+export type PutMyContextApiArg = {
+  setUserContext: SetUserContext;
+};
 export type BeginOnboardingApiResponse = /** status 200 undefined */ OnboardingResponse;
 export type BeginOnboardingApiArg = {
   onboardingRequest: OnboardingRequest;
@@ -6785,6 +6801,8 @@ export type RuntimeBinding = {
   space_contexts?: SpaceContextSection[];
   subject_id: string;
   title?: TitleAdmission | null;
+  /** The acting person's own context, fixed at admission; absent when unset. */
+  user_context?: string | null;
 };
 export type RequestedReasoningEffort = "none" | "low" | "medium" | "high";
 export type DictationTranscript = {
@@ -7365,6 +7383,15 @@ export type TeamJoinPreview = {
   team_id: string;
   team_name: string;
 };
+export type UserContext = {
+  /** Null until the person writes a context. */
+  text: string | null;
+  updated_at: string | null;
+};
+export type SetUserContext = {
+  /** Trimmed on save; blank text removes the context. */
+  text: string;
+};
 export type OnboardingOffer = "none" | "starter" | "discover" | "tutorial-menu";
 export type OnboardingResponse = {
   offer: OnboardingOffer;
@@ -7848,6 +7875,9 @@ export const {
   useLazyGetMyAvatarQuery,
   usePutMyAvatarMutation,
   useDeleteMyAvatarMutation,
+  useGetMyContextQuery,
+  useLazyGetMyContextQuery,
+  usePutMyContextMutation,
   useBeginOnboardingMutation,
   useCompleteOnboardingMutation,
   useGetMyPreferencesQuery,

@@ -499,7 +499,9 @@ Capabilities add their instructions, per model call, as named fragments at the e
 | HTML artifact, PowerPoint template | Their instructions |
 | Word template | Its instructions, which also carry template and document data |
 
-After the five blocks come, per turn: the documents the user selected, the
+After the five blocks come, per turn: the person's own context (written in
+their profile, private, fixed at admission, ranking with their request), the
+documents the user selected, the
 attached files and the skills the user requested. Each model call
 then adds the filesystem state (ReAct), the current date and, when the turn
 has a signed-in person, their name and email from the verified token.

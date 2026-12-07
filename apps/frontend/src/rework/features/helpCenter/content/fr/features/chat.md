@@ -96,6 +96,15 @@ Quand l'organisation, l'équipe ou le projet a un contexte, le bouton
 savent de l'espace. Voir
 [Équipes et droits](/help/fr/features/teams-and-permissions).
 
+## Vous présenter aux agents
+
+Dans votre profil, **Mon contexte** permet de vous présenter à tous les agents :
+votre rôle, votre expertise, la forme de réponse que vous préférez (jusqu'à
+1 500 caractères). Il est privé : vous seul le voyez, et chaque agent avec qui
+vous échangez le reçoit avec vos messages, dans tous les espaces. Il oriente les
+réponses mais ne passe jamais avant les règles de l'espace ni les instructions
+de l'agent.
+
 ## Récupérer un document produit
 
 Certains agents produisent un fichier — un document rédigé, une présentation,
