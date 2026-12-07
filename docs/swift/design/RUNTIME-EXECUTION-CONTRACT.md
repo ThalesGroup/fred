@@ -7900,6 +7900,8 @@ never creates the copy. One timeout includes cold SQL initialization.
 
 The private `POST /agents/internal/conversation-fork-anchors` returns the
 eligible exchange IDs on a scoped source without exposing checkpoint IDs.
+Managed streams include the server exchange ID in the final event so the
+chat can match the live reply to its eligible checkpoint before reloading.
 Managed fork targets use a server-assigned UUIDv5 prefixed with `fork-`.
 Native and OpenAI-compatible direct template execution share a resolver
 that refuses those targets. Managed execution looks up readiness and

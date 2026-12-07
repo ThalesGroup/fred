@@ -639,7 +639,7 @@ export function useChatSse(
                   }
                 : null,
               context_tokens: event.context_tokens ?? null,
-              extras: {},
+              extras: event.exchange_id ? { fork_exchange_id: event.exchange_id } : {},
             },
           });
           break;

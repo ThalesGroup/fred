@@ -3898,6 +3898,8 @@ async def _rank_runtime_event(
         payload["rank"] = positions.row
     elif payload.get("kind") == "final":
         payload["rank"] = ranker.next_rank
+    if payload.get("kind") == "final":
+        payload["exchange_id"] = exchange_id
     if positions.hitl_request is not None:
         payload["rank"] = positions.hitl_request
     if positions.pause_metadata is not None:

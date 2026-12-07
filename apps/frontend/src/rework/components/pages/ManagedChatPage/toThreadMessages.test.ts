@@ -40,6 +40,20 @@ const GEO = { type: "geo", geojson: { type: "FeatureCollection", features: [] } 
 const DEMO_CARD = { type: "demo_card", title: "Demo echo", body: "HELLO" };
 const UNKNOWN = { type: "part_kind_from_the_future", payload: { x: 1 } };
 
+it("uses the server exchange ID for a freshly streamed fork candidate", () => {
+  const rows = toThreadMessages(
+    [
+      msg({ role: "user", exchange_id: "optimistic", rank: 0 }),
+      msg({ exchange_id: "optimistic", rank: 1, metadata: { extras: { fork_exchange_id: "server" } } }),
+    ],
+    false,
+  );
+  expect(rows.find((row) => row.role === "assistant")).toMatchObject({
+    id: "optimistic:assistant",
+    forkExchangeId: "server",
+  });
+});
+
 it("marks only copied replies and carries local document IDs across the copied prefix", () => {
   const rows = toThreadMessages(
     [

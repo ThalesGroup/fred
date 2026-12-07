@@ -539,10 +539,12 @@ export function toThreadMessages(
       }
       // Raw retention (#1977): every ui_part — link, geo, capability kinds,
       // and kinds this build does not know — survives into the view model.
+      const lastFinal = finalMessages[finalMessages.length - 1];
+      const forkExchangeId = lastFinal?.metadata?.extras?.fork_exchange_id;
       result.push({
         id: `${eid}:assistant`,
         role: "assistant",
-        forkExchangeId: finalMessages[finalMessages.length - 1]?.exchange_id,
+        forkExchangeId: typeof forkExchangeId === "string" ? forkExchangeId : lastFinal?.exchange_id,
         ...(forkFinalRank != null && msgs.every((message) => message.rank <= forkFinalRank)
           ? { inheritedLocalDocuments }
           : {}),
