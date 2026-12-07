@@ -70,12 +70,14 @@ _Message = TypeVar("_Message", bound=BaseMessage)
 
 @runtime_checkable
 class SessionImageSource(Protocol):
-    async def turn_session_images(self, limit: int) -> list[SessionImage]: ...
+    async def turn_session_images(self, limit: int) -> list[SessionImage]:
+        raise NotImplementedError
 
 
 @runtime_checkable
 class ReadableSessionImageSource(SessionImageSource, Protocol):
-    async def session_image(self, document_uid: str) -> SessionImage | None: ...
+    async def session_image(self, document_uid: str) -> SessionImage | None:
+        raise NotImplementedError
 
 
 @dataclass(frozen=True)
