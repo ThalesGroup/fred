@@ -109,16 +109,21 @@ function FanPhoto({
   reads,
   visible,
   position,
+  count,
 }: {
   image: SentImage;
   reads: PreviewReads;
   visible: boolean;
   position: number;
+  count?: number;
 }) {
   const url = usePreviewUrl(image.preview, reads, visible);
   const [broken, setBroken] = useState<string>();
   return url && url !== broken ? (
-    <img className={styles.fanPhoto} data-position={position} src={url} alt="" onError={() => setBroken(url)} />
+    <span className={styles.fanPhoto} data-position={position} aria-hidden="true">
+      <img src={url} alt="" onError={() => setBroken(url)} />
+      {count !== undefined && <span className={styles.count}>{count}</span>}
+    </span>
   ) : null;
 }
 
@@ -271,16 +276,12 @@ export function SentImageAttachments({ images }: { images: readonly SentImage[] 
             reads={reads.current}
             visible={fanVisible}
             position={position}
+            count={multiple ? images.length : undefined}
           />
         ))}
         <span className={styles.fallback} aria-hidden="true">
           {multiple ? label : first.name}
         </span>
-        {multiple && (
-          <span className={styles.count} aria-hidden="true">
-            {images.length}
-          </span>
-        )}
       </button>
       {selected && (
         <Dialog
@@ -310,6 +311,8 @@ export function SentImageAttachments({ images }: { images: readonly SentImage[] 
           hideCancel={multiple}
           dense
           maxWidth={1040}
+          className={styles.previewDialog}
+          scrollMode="children"
           footerStart={
             multiple ? (
               <Filmstrip images={images} reads={reads.current} selectedIndex={selectedIndex} onSelect={setSelectedId} />

@@ -58,8 +58,15 @@
   background: var(--surface-container);
   width: 6rem;
   height: 4.25rem;
-  object-fit: cover;
+  overflow: hidden;
   color: var(--on-surface);
+}
+
+.fanPhoto > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 
 .fanPhoto[data-position="1"] {
@@ -104,15 +111,14 @@
 }
 
 .trigger:has(.fanPhoto) .fallback,
-.trigger:not(:has(.fanPhoto)) .count {
+.fanPhoto:not(:first-child) .count {
   display: none;
 }
 
 .count {
   position: absolute;
-  top: var(--spacing-s);
-  left: var(--spacing-2xs);
-  z-index: 4;
+  top: var(--spacing-3xs);
+  left: var(--spacing-3xs);
   border-radius: var(--radius-full);
   background: var(--surface-floating);
   padding: 1px var(--spacing-2xs);
@@ -120,15 +126,22 @@
   font: var(--font-label-small);
 }
 
+.previewDialog {
+  height: 42rem;
+}
+
 .stage {
   display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  flex: 1;
   place-items: center;
+  min-height: 0;
 }
 
 .fullImage {
   display: block;
   max-width: 100%;
-  max-height: min(60dvh, 48rem);
+  max-height: 100%;
   object-fit: contain;
 }
 

@@ -4194,12 +4194,14 @@ _(none — all prior issues resolved below)_
 
 Each image preview sits above the user bubble that sent it. For several images,
 up to three real thumbnails form a compact fan that peeks out from behind the
-bubble and spreads on hover or keyboard focus. The count covers the full set.
+bubble and spreads on hover or keyboard focus. The count covers the full set
+and moves with the front thumbnail.
 Selecting the thumbnail or fan opens the standard dialog with the first image
-selected. A scrollable thumbnail row and previous and next chevrons let users
-select other images. Clicking outside the dialog or pressing Escape closes it
-and returns focus to the trigger. The Advanced chat tutorial describes the
-controls when a fan or thumbnail is present.
+selected. Its height stays fixed as users change images and is capped by the
+viewport. A scrollable thumbnail row and previous and next chevrons let users
+select other images. Clicking outside the dialog or pressing Escape closes it and
+returns focus to the trigger. The Advanced chat tutorial describes the controls
+when a fan or thumbnail is present.
 
 The thread matches the turn's attachment IDs to the current session inventory.
 Thumbnails fetch the existing authorized preview only when visible or open in
