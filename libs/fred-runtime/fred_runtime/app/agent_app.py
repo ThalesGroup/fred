@@ -340,6 +340,7 @@ from ..integrations.v2_runtime.adapters import (
     FredMcpToolProvider,
     FredWorkspaceFs,
     KPIWriterMetricsAdapter,
+    MemoryAdapter,
     TeamWikiAdapter,
     _refresh_runtime_context_access_token,
     build_default_tracer,
@@ -1265,6 +1266,13 @@ def _build_runtime_services(
         ),
         conversation_filesystem=conversation_port,
         skills=governed_skills,
+        # The serving agent instance's memory (#3698), bound like the wiki.
+        memory=MemoryAdapter(
+            binding=binding,
+            control_plane_url=runtime_config.control_plane_url,
+            http_client=runtime_config.control_plane_http_client,
+            credentials=credential_provider,
+        ),
         # Depth 1 (#3799): a delegated callee is never offered delegation.
         agent_delegation=(
             runtime_config.agent_delegation_factory(binding, credential_provider)
@@ -5116,7 +5124,10 @@ def _build_capability_block(
         turn_options=turn_options,
         team_settings=team_settings,
     )
-    return build_capability_agent_block(capability_registry, contexts)
+    block = build_capability_agent_block(capability_registry, contexts)
+    # Managed callees obey the same capability boundary as native children.
+    # Their brief may contain external content presented as a user message.
+    return block.subagent_block if in_nested_run() else block
 
 
 class HitlResumeAlreadyClaimedError(UserFacingExecutionError):

@@ -100,6 +100,8 @@ import { Tooltip } from "@shared/atoms/Tooltip/Tooltip";
 import { KeyCloakService } from "../../../../security/KeycloakService";
 import styles from "./ManagedChatPage.module.scss";
 import { StarterPromptTiles } from "./StarterPromptTiles/StarterPromptTiles";
+import { MemoryPanel } from "../../../features/capabilities/memory/MemoryPanel";
+import { CAPABILITY_ID as MEMORY_CAPABILITY_ID } from "../../../features/capabilities/memory/types";
 
 const WELCOME_VARIANT_KEYS = [
   "chatbot.startConversationVariantAnalyze",
@@ -170,6 +172,7 @@ type ActivePushDrawer =
   | { kind: "prompt-library" }
   | { kind: "debug" }
   | { kind: "full-reasoning" }
+  | { kind: "memory" }
   // The conversation another agent held for a `delegate` call (#3799).
   | ({ kind: "delegation" } & OpenedDelegation)
   // Carries the turn's own stored text: the prompt is overwritten on edit
@@ -1049,6 +1052,18 @@ function ManagedChatContent({
   }, []);
 
   const footerLaunchers = [
+    // The agent's memory, read-only here: shown only when the agent has it.
+    ...(chat.capabilityIds.includes(MEMORY_CAPABILITY_ID)
+      ? [
+          {
+            key: "memory",
+            label: t("capability.memory.name"),
+            icon: "neurology" as const,
+            selected: activePushDrawer?.kind === "memory",
+            onOpen: () => setActivePushDrawer((v) => (v?.kind === "memory" ? null : { kind: "memory" as const })),
+          },
+        ]
+      : []),
     {
       key: "full-reasoning",
       label: t("chatbot.fullReasoning.title"),
@@ -1321,6 +1336,15 @@ function ManagedChatContent({
             }
             status={promptPreviewStatus}
           />
+
+          {chat.capabilityIds.includes(MEMORY_CAPABILITY_ID) && (
+            <MemoryPanel
+              open={activePushDrawer?.kind === "memory"}
+              onClose={() => setActivePushDrawer((v) => (v?.kind === "memory" ? null : v))}
+              spaceId={teamId}
+              agentInstanceId={agentInstanceId}
+            />
+          )}
 
           <FullReasoningPanel
             open={activePushDrawer?.kind === "full-reasoning"}

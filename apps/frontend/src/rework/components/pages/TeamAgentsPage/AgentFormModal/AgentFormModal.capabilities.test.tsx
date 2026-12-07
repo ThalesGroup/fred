@@ -21,6 +21,11 @@ vi.mock("./StarterPromptsField/starterPromptsSuggestion", async (importActual) =
 }));
 vi.mock("@shared/molecules/Toast/ToastProvider", () => ({ useToast: () => ({ showWarn: vi.fn() }) }));
 vi.mock("react-redux", () => ({ useDispatch: () => () => {} }));
+// The Memory tab's pending count reads the memory; no agent here has it.
+vi.mock("../../../../../slices/controlPlane/controlPlaneApiEnhancements", async (importActual) => ({
+  ...(await importActual<object>()),
+  useAgentMemoryQuery: () => ({}),
+}));
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
     t: (key: string, options?: { user?: string }) => (options?.user ? `${key}: ${options.user}` : key),

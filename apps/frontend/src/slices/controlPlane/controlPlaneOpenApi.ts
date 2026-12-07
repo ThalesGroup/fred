@@ -1339,9 +1339,23 @@ const injectedRtkApi = api.injectEndpoints({
         body: queryArg.updateAgentInstanceRequest,
       }),
     }),
-    agentNotes: build.query<AgentNotesApiResponse, AgentNotesApiArg>({
+    agentMemory: build.query<AgentMemoryApiResponse, AgentMemoryApiArg>({
       query: (queryArg) => ({
-        url: `/control-plane/v1/spaces/${queryArg.spaceId}/agent-instances/${queryArg.agentInstanceId}/notes`,
+        url: `/control-plane/v1/spaces/${queryArg.spaceId}/agent-instances/${queryArg.agentInstanceId}/memory`,
+        params: {
+          include_forgotten: queryArg.includeForgotten,
+          person: queryArg.person,
+          run: queryArg.run,
+          agent: queryArg.agent,
+          session_id: queryArg.sessionId,
+        },
+      }),
+    }),
+    rememberAgentMemoryNote: build.mutation<RememberAgentMemoryNoteApiResponse, RememberAgentMemoryNoteApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/spaces/${queryArg.spaceId}/agent-instances/${queryArg.agentInstanceId}/memory`,
+        method: "POST",
+        body: queryArg.rememberAgentMemoryNoteRequest,
         params: {
           person: queryArg.person,
           run: queryArg.run,
@@ -1350,11 +1364,30 @@ const injectedRtkApi = api.injectEndpoints({
         },
       }),
     }),
-    proposeAgentNotes: build.mutation<ProposeAgentNotesApiResponse, ProposeAgentNotesApiArg>({
+    decideAgentMemoryProposal: build.mutation<DecideAgentMemoryProposalApiResponse, DecideAgentMemoryProposalApiArg>({
       query: (queryArg) => ({
-        url: `/control-plane/v1/spaces/${queryArg.spaceId}/agent-instances/${queryArg.agentInstanceId}/notes`,
+        url: `/control-plane/v1/spaces/${queryArg.spaceId}/agent-instances/${queryArg.agentInstanceId}/memory/proposals/${queryArg.proposalId}`,
         method: "POST",
-        body: queryArg.updateWikiContentRequest,
+        body: queryArg.decideAgentMemoryProposalRequest,
+      }),
+    }),
+    forgetAgentMemoryNote: build.mutation<ForgetAgentMemoryNoteApiResponse, ForgetAgentMemoryNoteApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/spaces/${queryArg.spaceId}/agent-instances/${queryArg.agentInstanceId}/memory/${queryArg.noteId}`,
+        method: "DELETE",
+        params: {
+          person: queryArg.person,
+          run: queryArg.run,
+          agent: queryArg.agent,
+          session_id: queryArg.sessionId,
+        },
+      }),
+    }),
+    editAgentMemoryNote: build.mutation<EditAgentMemoryNoteApiResponse, EditAgentMemoryNoteApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/spaces/${queryArg.spaceId}/agent-instances/${queryArg.agentInstanceId}/memory/${queryArg.noteId}`,
+        method: "PATCH",
+        body: queryArg.rememberAgentMemoryNoteRequest,
         params: {
           person: queryArg.person,
           run: queryArg.run,
@@ -1976,7 +2009,6 @@ const injectedRtkApi = api.injectEndpoints({
         url: `/control-plane/v1/spaces/${queryArg.spaceId}/wiki/proposals`,
         params: {
           cursor: queryArg.cursor,
-          owner_agent_instance_id: queryArg.ownerAgentInstanceId,
         },
       }),
     }),
@@ -3197,24 +3229,62 @@ export type UpdateAgentInstanceApiArg = {
   agentInstanceId: string;
   updateAgentInstanceRequest: UpdateAgentInstanceRequest;
 };
-export type AgentNotesApiResponse = /** status 200 undefined */ WikiPageDetail;
-export type AgentNotesApiArg = {
+export type AgentMemoryApiResponse = /** status 200 undefined */ AgentMemory;
+export type AgentMemoryApiArg = {
   spaceId: string;
   agentInstanceId: string;
+  /** Also return recent history */
+  includeForgotten?: boolean;
   person?: string;
   run?: string;
   agent?: string;
   sessionId?: string;
 };
-export type ProposeAgentNotesApiResponse = /** status 201 undefined */ WikiProposal;
-export type ProposeAgentNotesApiArg = {
+export type RememberAgentMemoryNoteApiResponse = /** status 200 The same active note already exists */
+  | AgentMemoryNote
+  | /** status 201 An editor's note, active now */ AgentMemoryNote
+  | /** status 202 Anyone else's note, waiting for an editor of the agent */ AgentMemoryProposal;
+export type RememberAgentMemoryNoteApiArg = {
   spaceId: string;
   agentInstanceId: string;
   person?: string;
   run?: string;
   agent?: string;
   sessionId?: string;
-  updateWikiContentRequest: UpdateWikiContentRequest;
+  rememberAgentMemoryNoteRequest: RememberAgentMemoryNoteRequest;
+};
+export type DecideAgentMemoryProposalApiResponse =
+  /** status 200 Decided, or already decided the same way */ AgentMemoryProposal;
+export type DecideAgentMemoryProposalApiArg = {
+  spaceId: string;
+  agentInstanceId: string;
+  proposalId: string;
+  decideAgentMemoryProposalRequest: DecideAgentMemoryProposalRequest;
+};
+export type ForgetAgentMemoryNoteApiResponse =
+  /** status 202 Anyone else's removal, waiting for an editor of the agent */ AgentMemoryProposal;
+export type ForgetAgentMemoryNoteApiArg = {
+  spaceId: string;
+  agentInstanceId: string;
+  noteId: string;
+  person?: string;
+  run?: string;
+  agent?: string;
+  sessionId?: string;
+};
+export type EditAgentMemoryNoteApiResponse =
+  /** status 200 The replacing note, or the same note when its content is unchanged */
+    | AgentMemoryNote
+    | /** status 202 Anyone else's edit, waiting for an editor of the agent */ AgentMemoryProposal;
+export type EditAgentMemoryNoteApiArg = {
+  spaceId: string;
+  agentInstanceId: string;
+  noteId: string;
+  person?: string;
+  run?: string;
+  agent?: string;
+  sessionId?: string;
+  rememberAgentMemoryNoteRequest: RememberAgentMemoryNoteRequest;
 };
 export type PrepareExecutionApiResponse = /** status 200 undefined */ ExecutionPreparation;
 export type PrepareExecutionApiArg = {
@@ -3761,8 +3831,6 @@ export type WikiProposalsApiResponse =
 export type WikiProposalsApiArg = {
   spaceId: string;
   cursor?: string;
-  /** Only this agent's notes proposals; omitted selects the common Wiki */
-  ownerAgentInstanceId?: string;
 };
 export type ProposeWikiEditApiResponse =
   /** status 201 Draft for a delegated call; pending, or accepted for an editor */ WikiProposal;
@@ -6532,106 +6600,56 @@ export type UpdateAgentInstanceRequest = {
   usage_statement?: string | null;
   word_template?: LibraryChange | null;
 };
-export type WikiFreshness = "unspecified" | "fresh" | "stale" | "malformed";
-export type WikiSource = {
-  author?: string | null;
-  id?: string | null;
-  last_modified?: string | null;
-  resource: string;
-  title?: string | null;
-};
-export type WikiTrust = "unverified";
-export type WikiVerification = {
-  at: string;
-  by: string;
-};
-export type WikiFormat = {
-  aliases: string[];
-  body_md: string;
-  description?: string | null;
-  freshness: WikiFreshness;
-  /** Exact source prefix, including delimiters and line endings. Never rebuild YAML from fields. */
-  frontmatter_prefix: string;
-  page_type: string;
-  read_when?: string | null;
-  sources: WikiSource[];
-  stale_after?: string | null;
-  tags: string[];
-  trust: WikiTrust;
-  /** Publication is not content confirmation. Empty until confirmations exist. */
-  verified: WikiVerification[];
-};
-export type WikiPageSummary = {
-  agent_instance_id?: string | null;
-  /** The current revision's agent name, as seen in the source conversation. */
-  agent_name?: string | null;
-  /** Display name of author_user_id, resolved after releasing the transaction. */
-  author_name?: string | null;
-  /** Author of the current revision, distinct from its publisher or last metadata editor. */
-  author_user_id?: string | null;
-  kind: string;
-  /** A file entry's media type and size; null for pages. */
-  mime?: string | null;
-  /** Owning agent for its dedicated notes, separate from revision provenance. */
-  owner_agent_instance_id?: string | null;
-  page_id: string;
-  parent_page_id?: string | null;
-  position: number;
-  size?: number | null;
-  slug: string;
-  title: string;
-  updated_at?: string | null;
-  updated_by: string;
-  updated_by_name?: string | null;
-};
-export type WikiPageDetail = {
-  content_md: string;
-  format?: WikiFormat | null;
-  /** Why stored ordinary text has no format view (`path: message`); `content_md`
-    stays the readable source and the next write must conform. */
-  format_error?: string | null;
-  /** A file entry's bytes are read through `/wiki/revisions/{revision_id}/content`,
-    its PDF preview, when one was copied with it, through `/preview`. */
-  has_preview: boolean;
-  page: WikiPageSummary;
-  revision_id?: string | null;
-};
-export type WikiProposal = {
-  agent_instance_id?: string | null;
-  agent_name?: string | null;
-  author_user_id: string;
-  base_revision_id?: string | null;
-  content_md: string;
+export type AgentMemoryNote = {
+  content: string;
   created_at: string;
-  /** Immutable base text shown in the proposal diff, including after publication. */
-  current_content_md: string;
-  has_preview: boolean;
-  /** `page` (new page), `edit` (page text), `agent_notes` or `file`
-    (a new file, or a new version of the file named by `slug`). */
-  kind: string;
-  /** The frozen copy of a file proposal; null for pages. */
-  mime?: string | null;
-  /** The entry changed, or a sibling took the name, since the proposal: not acceptable. */
-  outdated: boolean;
-  owner_agent_instance_id?: string | null;
-  parent_slug?: string | null;
+  /** Who said it: for an approved proposal, its proposer. */
+  created_by: string;
+  created_by_name: string | null;
+  /** Null when the note was added from the agent settings. */
+  created_session_id: string | null;
+  /** Null while the note is active. */
+  forgotten_at: string | null;
+  forgotten_by: string | null;
+  forgotten_by_name: string | null;
+  note_id: string;
+  /** Creation date of the first version: the active list keeps edited notes in place. */
+  origin_created_at: string;
+  /** The note this one replaced; null for a note created from scratch. */
+  revises_note_id: string | null;
+};
+export type AgentMemoryProposalDecision = "approved" | "rejected" | "withdrawn";
+export type AgentMemoryProposalKind = "remember" | "edit" | "forget";
+export type AgentMemoryProposal = {
+  /** The proposed text of a remember or an edit. */
+  content: string | null;
+  decided_at: string | null;
+  decided_by: string | null;
+  decided_by_name: string | null;
+  decision: AgentMemoryProposalDecision | null;
+  kind: AgentMemoryProposalKind;
+  /** The note an edit or a forget targets. */
+  note_id: string | null;
   proposal_id: string;
-  size?: number | null;
-  slug?: string | null;
-  /** `draft` (awaits its author in the conversation), `pending` (awaits an editor)
-    or `published`. A refused or withdrawn proposal no longer exists. */
-  status: string;
-  title: string;
+  proposed_at: string;
+  proposed_by: string;
+  proposed_by_name: string | null;
+  proposed_session_id: string | null;
+  /** The note an approved remember or edit resulted in. */
+  result_note_id: string | null;
 };
-export type WikiConflict = {
-  current_content_md: string;
-  current_format?: WikiFormat | null;
-  current_revision_id?: string | null;
-  detail: string;
+export type AgentMemory = {
+  /** Active notes oldest first by original creation, then (on request) the most recently forgotten first. */
+  notes: AgentMemoryNote[];
+  /** Pending proposals oldest first, then (on request) the most recently decided first. */
+  proposals: AgentMemoryProposal[];
 };
-export type UpdateWikiContentRequest = {
-  base_revision_id?: string | null;
-  content_md: string;
+export type RememberAgentMemoryNoteRequest = {
+  /** Trimmed before storage. */
+  content: string;
+};
+export type DecideAgentMemoryProposalRequest = {
+  decision: AgentMemoryProposalDecision;
 };
 export type ChatControlDescriptor = {
   capability_id: string;
@@ -7291,6 +7309,35 @@ export type WikiAvailability = {
   can_publish: boolean;
   enabled: boolean;
 };
+export type WikiFreshness = "unspecified" | "fresh" | "stale" | "malformed";
+export type WikiSource = {
+  author?: string | null;
+  id?: string | null;
+  last_modified?: string | null;
+  resource: string;
+  title?: string | null;
+};
+export type WikiTrust = "unverified";
+export type WikiVerification = {
+  at: string;
+  by: string;
+};
+export type WikiFormat = {
+  aliases: string[];
+  body_md: string;
+  description?: string | null;
+  freshness: WikiFreshness;
+  /** Exact source prefix, including delimiters and line endings. Never rebuild YAML from fields. */
+  frontmatter_prefix: string;
+  page_type: string;
+  read_when?: string | null;
+  sources: WikiSource[];
+  stale_after?: string | null;
+  tags: string[];
+  trust: WikiTrust;
+  /** Publication is not content confirmation. Empty until confirmations exist. */
+  verified: WikiVerification[];
+};
 export type WikiPropertiesPatch = {
   description?: string | null;
   page_type?: string | null;
@@ -7300,8 +7347,41 @@ export type PrepareWikiDocumentRequest = {
   content_md: string;
   properties?: WikiPropertiesPatch | null;
 };
+export type WikiPageSummary = {
+  agent_instance_id?: string | null;
+  /** The current revision's agent name, as seen in the source conversation. */
+  agent_name?: string | null;
+  /** Display name of author_user_id, resolved after releasing the transaction. */
+  author_name?: string | null;
+  /** Author of the current revision, distinct from its publisher or last metadata editor. */
+  author_user_id?: string | null;
+  kind: string;
+  /** A file entry's media type and size; null for pages. */
+  mime?: string | null;
+  page_id: string;
+  parent_page_id?: string | null;
+  position: number;
+  size?: number | null;
+  slug: string;
+  title: string;
+  updated_at?: string | null;
+  updated_by: string;
+  updated_by_name?: string | null;
+};
 export type WikiPageTree = {
   pages: WikiPageSummary[];
+};
+export type WikiPageDetail = {
+  content_md: string;
+  format?: WikiFormat | null;
+  /** Why stored ordinary text has no format view (`path: message`); `content_md`
+    stays the readable source and the next write must conform. */
+  format_error?: string | null;
+  /** A file entry's bytes are read through `/wiki/revisions/{revision_id}/content`,
+    its PDF preview, when one was copied with it, through `/preview`. */
+  has_preview: boolean;
+  page: WikiPageSummary;
+  revision_id?: string | null;
 };
 export type CreateWikiPageRequest = {
   content_md?: string;
@@ -7314,6 +7394,16 @@ export type UpdateWikiMetadataRequest = {
   parent_page_id?: string | null;
   position?: number | null;
   title?: string | null;
+};
+export type WikiConflict = {
+  current_content_md: string;
+  current_format?: WikiFormat | null;
+  current_revision_id?: string | null;
+  detail: string;
+};
+export type UpdateWikiContentRequest = {
+  base_revision_id?: string | null;
+  content_md: string;
 };
 export type WikiRevisionSummary = {
   agent_instance_id?: string | null;
@@ -7334,6 +7424,32 @@ export type WikiRevisionList = {
   };
   next_cursor?: string | null;
   revisions: WikiRevisionSummary[];
+};
+export type WikiProposal = {
+  agent_instance_id?: string | null;
+  agent_name?: string | null;
+  author_user_id: string;
+  base_revision_id?: string | null;
+  content_md: string;
+  created_at: string;
+  /** Immutable base text shown in the proposal diff, including after publication. */
+  current_content_md: string;
+  has_preview: boolean;
+  /** `page` (new page), `edit` (page text) or `file` (a new file, or a new version
+    of the file named by `slug`). */
+  kind: string;
+  /** The frozen copy of a file proposal; null for pages. */
+  mime?: string | null;
+  /** The entry changed, or a sibling took the name, since the proposal: not acceptable. */
+  outdated: boolean;
+  parent_slug?: string | null;
+  proposal_id: string;
+  size?: number | null;
+  slug?: string | null;
+  /** `draft` (awaits its author in the conversation), `pending` (awaits an editor)
+    or `published`. A refused or withdrawn proposal no longer exists. */
+  status: string;
+  title: string;
 };
 export type WikiProposalList = {
   authors: {
@@ -7747,9 +7863,12 @@ export const {
   useLazyGetAgentInstanceQuery,
   useDeleteAgentInstanceMutation,
   useUpdateAgentInstanceMutation,
-  useAgentNotesQuery,
-  useLazyAgentNotesQuery,
-  useProposeAgentNotesMutation,
+  useAgentMemoryQuery,
+  useLazyAgentMemoryQuery,
+  useRememberAgentMemoryNoteMutation,
+  useDecideAgentMemoryProposalMutation,
+  useForgetAgentMemoryNoteMutation,
+  useEditAgentMemoryNoteMutation,
   usePrepareExecutionMutation,
   useResolveRuntimeQuery,
   useLazyResolveRuntimeQuery,

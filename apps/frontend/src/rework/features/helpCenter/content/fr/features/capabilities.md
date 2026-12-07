@@ -93,26 +93,57 @@ de notes rédigées par l'équipe, pas un substitut au corpus documentaire.
 l'agent chargé de rédiger des comptes rendus les applique sans qu'on les lui
 rappelle à chaque fois.
 
-### Notes de l’agent
+### Mémoire
 
-Chaque agent possède un seul document Markdown de notes, limité à 4 000
-caractères. Il appartient à l’agent et est partagé avec les membres de son
-espace. Il reste séparé des pages et de la recherche Wiki.
+**Ce qu'elle fait** — l'agent retient de courtes notes d'une conversation à
+l'autre : un choix que vous avez fait, une préférence, un fait que vous lui
+avez confirmé. Quand il retient quelque chose, il vous le dit, et une petite
+carte **Mémorisé** apparaît dans la conversation. Cliquez sur **Annuler** sur
+cette carte pour retirer la note aussitôt. Si vous corrigez ce qu'il a
+retenu, il met la note à jour, et la carte **Mémoire modifiée** vous permet
+d'annuler la modification.
 
-Activez **Notes de l’agent** dans les outils de l’agent pour appliquer ce
-document automatiquement à ses prochains échanges. Il complète ses
-instructions ; les autres agents ne reçoivent pas ces notes.
+**Une mémoire partagée** — la mémoire appartient à l'agent, pas à une
+conversation : tous les membres de l'espace qui discutent avec cet agent en
+profitent. Elle sert au travail de l'équipe : l'agent refuse de retenir des
+informations personnelles sur une personne (famille, santé, vie privée…). Ne lui
+confiez donc rien que vous ne partageriez pas avec l'espace.
 
-Ouvrez **Notes** sur la carte de l’agent ou dans ses réglages pour lire et
-modifier ce document, consulter les propositions et son historique. Un membre
-peut proposer une modification ; un éditeur la publie. Une ancienne version
-peut être restaurée depuis l’historique.
+**Validée par les éditeurs de l'agent** — si vous pouvez modifier l'agent, ce
+qu'il retient pour vous s'applique tout de suite. Sinon, l'agent propose la
+note, la modification ou le retrait : la carte indique **en attente de
+validation**, et l'agent ne s'en sert qu'une fois validée par une personne qui
+peut modifier l'agent. Cliquez sur **Annuler** sur la carte pour retirer votre
+proposition.
 
-Dans la conversation, l’agent propose le document modifié. La carte **Modifier
-les notes de l’agent** montre un aperçu et le diff complet avant votre
-confirmation. Si vous êtes membre, cette confirmation soumet la proposition
-à un éditeur ; si vous êtes éditeur, elle la publie. Un refus ne revient pas
-sur une publication déjà effectuée.
+**Où la gérer** — les personnes qui peuvent modifier l'agent retrouvent ses
+notes dans l'onglet **Mémoire** de ses réglages, une fois l'agent enregistré
+avec la Mémoire activée : elles valident ou refusent les propositions des
+membres dans **À valider**, peuvent ajouter des notes, les modifier, en retirer,
+et consulter l'**Historique** des notes retirées ou remplacées (qui les a
+changées, et quand).
+
+**La consulter pendant une conversation** — le bouton **Mémoire**, au-dessus de
+**Raisonnement complet** sur le côté de la conversation, ouvre un panneau qui affiche les
+notes en attente de validation, puis les notes que l'agent a retenues. Si vous
+pouvez modifier l'agent, vous y validez ou refusez directement les propositions.
+
+**Une confirmation dans un cas précis** — si l'agent veut retenir ou modifier une
+note juste après avoir consulté un document ou une autre source, il vous
+demande d'abord votre accord. Acceptez seulement si la note reprend ce que vous
+avez vous-même dit ou confirmé : cela évite qu'un texte lu par l'agent
+s'inscrive dans sa mémoire à votre insu. Cette confirmation peut être désactivée
+dans les réglages de la capacité.
+
+**Ses limites** — une note fait au plus 500 caractères, un agent garde au
+plus 20 notes, et au plus 20 propositions attendent d'être validées. La mémoire complète les instructions de l'agent ; elle ne les
+remplace pas. Si l'agent dit qu'il retient quelque chose mais que la carte
+**Mémorisé** n'apparaît pas, rien n'a été retenu : activez le raisonnement ou
+choisissez un modèle plus puissant.
+
+**Un exemple** — « Pour nos comptes rendus, utilise toujours le format court. »
+L'agent le retient, et l'applique dans les conversations suivantes, y compris
+celles de vos collègues.
 
 ## Production de documents
 

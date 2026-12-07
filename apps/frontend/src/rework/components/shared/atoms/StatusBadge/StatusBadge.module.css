@@ -37,6 +37,9 @@
 .toneInfo {
   color: var(--info);
 }
+.toneTertiary {
+  color: var(--tertiary);
+}
 .toneNeutral {
   color: var(--on-surface-retreat);
 }

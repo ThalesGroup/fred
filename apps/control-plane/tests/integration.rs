@@ -29,8 +29,6 @@ use uuid::Uuid;
 
 #[path = "support/agent_catalog_resilience.rs"]
 mod agent_catalog_resilience;
-#[path = "support/agent_notes_http.rs"]
-mod agent_notes_http;
 #[path = "support/content_bucket.rs"]
 mod content_bucket;
 #[path = "support/creation_assistant.rs"]

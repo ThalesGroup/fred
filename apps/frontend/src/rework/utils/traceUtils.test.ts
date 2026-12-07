@@ -459,7 +459,7 @@ describe("categorized tool labels", () => {
       frLabels.capabilities.documents,
       frLabels.capabilities.writableDocument,
       frLabels.capabilities.teamWiki,
-      frLabels.capabilities.agentNotes,
+      frLabels.capabilities.memory,
       frLabels.capabilities.htmlArtifact,
       frLabels.capabilities.geo,
       frLabels.capabilities.chart,
