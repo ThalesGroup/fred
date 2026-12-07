@@ -141,7 +141,7 @@ export const AssistantTurn = memo(function AssistantTurn({
         ? [
             {
               id: "fork",
-              icon: "fork_right" as const,
+              icon: "call_split" as const,
               label: t("chatbot.fork.action"),
               onClick: () => onFork(forkExchangeId),
               disabled: forkBusy,

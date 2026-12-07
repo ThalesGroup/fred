@@ -93,7 +93,7 @@ export function ChatListItem({
       </div>
       {forkStatus && (
         <span className={styles.turnStatus}>
-          <Icon category="outlined" type="fork_right" />
+          <Icon category="outlined" type="call_split" />
           <span className={styles.accessibleStatus}>{t("chatbot.fork.branch")}</span>
         </span>
       )}
