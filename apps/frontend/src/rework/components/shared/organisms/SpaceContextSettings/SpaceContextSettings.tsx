@@ -60,33 +60,49 @@ export default function SpaceContextSettings({ spaceId }: { spaceId: string }) {
           {!context.currentData ? (
             <span role="status">{t("common.loading")}</span>
           ) : (
-            <TextArea
-              label={t(`rework.spaceContext.label.${kind}`)}
-              placeholder={t("rework.spaceContext.placeholder")}
-              explanation={t("rework.spaceContext.visibility")}
-              value={text}
-              rows={18}
-              maxLength={SPACE_CONTEXT_MAX_LENGTH}
-              disabled={busy || !access.allowed}
-              error={tooLong ? t("rework.spaceContext.tooLong", { max: SPACE_CONTEXT_MAX_LENGTH }) : undefined}
-              onChange={(event) => {
-                setDraft(event.target.value);
-                setSaved(false);
-                setError(false);
-              }}
-            />
+            <div className={styles.field}>
+              <TextArea
+                label={t(`rework.spaceContext.label.${kind}`)}
+                placeholder={t("rework.spaceContext.placeholder")}
+                explanation={t("rework.spaceContext.visibility")}
+                value={text}
+                maxLength={SPACE_CONTEXT_MAX_LENGTH}
+                disabled={busy || !access.allowed}
+                error={tooLong ? t("rework.spaceContext.tooLong", { max: SPACE_CONTEXT_MAX_LENGTH }) : undefined}
+                onChange={(event) => {
+                  setDraft(event.target.value);
+                  setSaved(false);
+                  setError(false);
+                }}
+              />
+            </div>
           )}
           {error && <span role="alert">{t("rework.spaceContext.saveError")}</span>}
           {saved && <span role="status">{t("rework.spaceContext.saved")}</span>}
-          <Button
-            color="primary"
-            variant="filled"
-            size="small"
-            disabled={busy || !access.allowed || tooLong || draft === undefined || text.trim() === stored}
-            onClick={() => void handleSave()}
-          >
-            {t("common.save")}
-          </Button>
+          <div className={styles.actions}>
+            {/* Back to the saved text, whatever was typed since. */}
+            <Button
+              color="primary"
+              variant="text"
+              size="small"
+              disabled={busy || draft === undefined}
+              onClick={() => {
+                setDraft(undefined);
+                setError(false);
+              }}
+            >
+              {t("common.cancel")}
+            </Button>
+            <Button
+              color="primary"
+              variant="filled"
+              size="small"
+              disabled={busy || !access.allowed || tooLong || draft === undefined || text.trim() === stored}
+              onClick={() => void handleSave()}
+            >
+              {t("common.save")}
+            </Button>
+          </div>
         </section>
       </div>
     </div>

@@ -1,31 +1,56 @@
 /* Copyright Thales 2026 */
 /* SPDX-License-Identifier: Apache-2.0 */
 
+/* The page never scrolls: it claims the layout's remaining height (`flex: 1`,
+ * `min-height: 0`, as the platform prompt page does) and the field takes what
+ * the card leaves, so the actions stay in view on a short screen. */
 .page {
   display: flex;
+  flex: 1;
   flex-direction: column;
   gap: var(--spacing-l);
   width: 100%;
+  min-height: 0;
 }
 
 /* The title stays aligned with the other settings pages; only the form is centered. */
 .body {
   display: flex;
+  flex: 1;
   flex-direction: column;
   margin-inline: auto;
   width: 100%;
   max-width: 720px;
+  min-height: 0;
 }
 
 .section {
   display: flex;
+  flex: 1;
   flex-direction: column;
   gap: var(--spacing-s);
   border-radius: var(--spacing-s);
   background: var(--surface-container);
   padding: var(--spacing-m);
+  min-height: 0;
+}
 
-  > button {
-    align-self: flex-end;
+/* Holds the TextArea atom, whose root and field are `height: 100%`: this flex
+ * item gives that percentage a resolved height. */
+.field {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 8rem;
+
+  > * {
+    flex: 1;
+    min-width: 0;
   }
+}
+
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--spacing-s);
 }

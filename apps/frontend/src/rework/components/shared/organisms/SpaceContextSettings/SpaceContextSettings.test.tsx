@@ -71,6 +71,19 @@ it("clears a saved context with an empty text", async () => {
   expect(h.save).toHaveBeenCalledWith({ spaceId: "space", setSpaceContext: { text: "" } });
 });
 
+it("cancels back to the saved text", async () => {
+  h.stored = "Saved context.";
+  await render();
+  const cancel = () => Array.from(container.querySelectorAll("button")).find((b) => b.textContent === "common.cancel")!;
+  expect(cancel().disabled).toBe(true);
+  await type("");
+  expect(cancel().disabled).toBe(false);
+  await act(async () => cancel().click());
+  expect(field().value).toBe("Saved context.");
+  expect(cancel().disabled).toBe(true);
+  expect(h.save).not.toHaveBeenCalled();
+});
+
 it("counts Unicode characters against the limit", async () => {
   await render();
   await type("😀".repeat(SPACE_CONTEXT_MAX_LENGTH));
