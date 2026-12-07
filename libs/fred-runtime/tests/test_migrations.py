@@ -47,10 +47,9 @@ def test_runtime_migration_tree_is_packaged_and_linear() -> None:
         "b34a0d59ef71_add_session_trace_incidents.py",  # pragma: allowlist secret
         "2ca6e751bfd3_trace_content_policy_receipts.py",  # pragma: allowlist secret
         "d37ac41af81b_managed_session_write_fence.py",  # pragma: allowlist secret
-        "0a84df19c652_conversation_fork_checkpoint.py",  # pragma: allowlist secret
         "d4e5c6b7a8f9_drop_demo_echo_tables.py",  # pragma: allowlist secret
         "55f2646c3d14_web_research_settings.py",  # pragma: allowlist secret
-        "af7b400b6b16_add_session_editing_versions.py",  # pragma: allowlist secret
+        "af7b400b6b16_add_conversation_fork_storage.py",  # pragma: allowlist secret
     }
 
     config = Config()
@@ -58,8 +57,7 @@ def test_runtime_migration_tree_is_packaged_and_linear() -> None:
     revisions = list(ScriptDirectory.from_config(config).walk_revisions(base="base"))
 
     assert [(revision.revision, revision.down_revision) for revision in revisions] == [
-        ("af7b400b6b16", "0a84df19c652"),  # pragma: allowlist secret
-        ("0a84df19c652", "2ca6e751bfd3"),  # pragma: allowlist secret
+        ("af7b400b6b16", "2ca6e751bfd3"),  # pragma: allowlist secret
         ("2ca6e751bfd3", "55f2646c3d14"),  # pragma: allowlist secret
         ("55f2646c3d14", "d37ac41af81b"),  # pragma: allowlist secret
         ("d37ac41af81b", "b34a0d59ef71"),  # pragma: allowlist secret

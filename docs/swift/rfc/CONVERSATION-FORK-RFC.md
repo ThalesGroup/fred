@@ -1,6 +1,6 @@
 # Conversation Fork RFC
 
-**Status:** Context-only path implemented. File inheritance scope agreed, implementation pending.
+**Status:** Implemented, including attachment and generated-file inheritance.
 **Tracking:** [#3769](https://github.com/ThalesGroup/fred/issues/3769), part of [#2833](https://github.com/ThalesGroup/fred/issues/2833)
 **Date:** 2026-12-02
 
@@ -17,7 +17,8 @@ copied history that are still available in the source when the user forks.
 Each inherited attachment offers the same access the source had, including
 search or tabular queries when supported. Deep workspace files and scratchpad
 stay with the source. Copied messages show file cards and actions for
-available versions and retain their original text and excerpts.
+available versions and retain their original text and excerpts. Inline HTML
+artifacts keep their preview and downloads.
 
 Team resources and prompt-library items remain live under current access
 rules. Keep applicable settings and use the recommended model with a notice

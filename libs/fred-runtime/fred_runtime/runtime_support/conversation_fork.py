@@ -576,21 +576,7 @@ async def copy_managed_runtime_fork(
         roots = await _copy_checkpoints(
             conn, checkpointer, source_thread, target_thread, checkpoint_id
         )
-        retained = h.fork_checkpoint_id.in_(roots)
-        await conn.execute(
-            _copy_rows(
-                history,
-                "session_id",
-                target,
-                prefix,
-                metadata_json=_fork_history_metadata(
-                    history, sqlite=sqlite, attachment_ids=result.attachment_ids
-                ),
-                fork_copy_source_session_id=case((h.rank == rank, literal(source))),
-                fork_checkpoint_id=case((retained, h.fork_checkpoint_id)),
-                fork_settings_json=case((retained, h.fork_settings_json)),
-            )
-        )
+        restored_cards = []
         if active_editing:
             legacy_messages: Sequence[BaseMessage] | None = None
 
@@ -602,27 +588,45 @@ async def copy_managed_runtime_fork(
                     )
                 return legacy_messages
 
-            restored_cards = []
             for editing_state in active_editing.values():
                 restored_cards.extend(
                     await editing_state.capability.restore_fork_documents(
                         conn, target, user_id, checkpoint_messages
                     )
                 )
-            if restored_cards:
-                anchor = (
-                    (h.session_id == target) & (h.user_id == user_id) & (h.rank == rank)
-                )
-                existing = await conn.scalar(select(h.metadata_json).where(anchor))
-                metadata = dict(existing or {})
-                parts = metadata.get("ui_parts")
-                metadata["ui_parts"] = [
-                    *(parts if isinstance(parts, list) else []),
-                    *restored_cards,
-                ]
-                await conn.execute(
-                    history.update().where(anchor).values(metadata_json=metadata)
-                )
+        retained = h.fork_checkpoint_id.in_(roots)
+        # Seal the selected reply together with its restored cards so the stale-link trigger keeps the anchor.
+        copied_link = retained & (h.rank != rank) if restored_cards else retained
+        await conn.execute(
+            _copy_rows(
+                history,
+                "session_id",
+                target,
+                prefix,
+                metadata_json=_fork_history_metadata(
+                    history, sqlite=sqlite, attachment_ids=result.attachment_ids
+                ),
+                fork_copy_source_session_id=case((h.rank == rank, literal(source))),
+                fork_checkpoint_id=case((copied_link, h.fork_checkpoint_id)),
+                fork_settings_json=case((retained, h.fork_settings_json)),
+            )
+        )
+        if restored_cards:
+            anchor = (
+                (h.session_id == target) & (h.user_id == user_id) & (h.rank == rank)
+            )
+            existing = await conn.scalar(select(h.metadata_json).where(anchor))
+            metadata = dict(existing or {})
+            parts = metadata.get("ui_parts")
+            metadata["ui_parts"] = [
+                *(parts if isinstance(parts, list) else []),
+                *restored_cards,
+            ]
+            await conn.execute(
+                history.update()
+                .where(anchor)
+                .values(metadata_json=metadata, fork_checkpoint_id=checkpoint_id)
+            )
         await checkpointer._upsert_owner(
             conn,
             thread_id=target_thread,

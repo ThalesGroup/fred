@@ -1,13 +1,17 @@
 # Copyright Thales 2026
 # SPDX-License-Identifier: Apache-2.0
 
-"""Associate completed managed replies with their committed checkpoint."""
+"""Store fork checkpoints, copy receipts and editing versions.
+
+Revision ID: af7b400b6b16
+Revises: 2ca6e751bfd3
+"""
 
 import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects.postgresql import JSONB
 
-revision = "0a84df19c652"  # pragma: allowlist secret
+revision = "af7b400b6b16"  # pragma: allowlist secret
 down_revision = "2ca6e751bfd3"  # pragma: allowlist secret
 branch_labels = None
 depends_on = None
@@ -24,6 +28,20 @@ def upgrade() -> None:
     op.add_column(
         "session_history", sa.Column("fork_copy_source_session_id", sa.String())
     )
+    _install_checkpoint_trigger()
+    op.create_table(
+        "session_editing_versions",
+        sa.Column("session_id", sa.String(), primary_key=True),
+        sa.Column("version_id", sa.String(), primary_key=True),
+        sa.Column("user_id", sa.String(), nullable=False),
+        sa.Column("capability_id", sa.String(), nullable=False),
+        sa.Column(
+            "state", sa.JSON().with_variant(JSONB(), "postgresql"), nullable=False
+        ),
+    )
+
+
+def _install_checkpoint_trigger() -> None:
     # Older runtime replicas can overwrite a history row without updating its link.
     if op.get_context().dialect.name == "postgresql":
         op.execute("""
@@ -69,6 +87,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    op.drop_table("session_editing_versions")
     if op.get_context().dialect.name == "postgresql":
         op.execute("DROP TRIGGER clear_stale_fork_checkpoint ON session_history")
         op.execute("DROP FUNCTION clear_stale_fork_checkpoint()")

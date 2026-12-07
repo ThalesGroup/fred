@@ -13,6 +13,8 @@ from zipfile import ZipFile
 
 import pytest
 import pytest_asyncio
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
 from fastapi import APIRouter, FastAPI
 from fred_capability_writable_document import router
 from fred_capability_writable_document.capability import WritableDocumentCapability
@@ -30,6 +32,9 @@ from fred_core.history.postgres_history_store import (
 from fred_core.sql.async_session import make_session_factory
 from fred_runtime.app.agent_app import _mount_capability_routers
 from fred_runtime.capabilities.registry import CapabilityRegistry
+from fred_runtime.migrations.versions.af7b400b6b16_add_conversation_fork_storage import (
+    _install_checkpoint_trigger,
+)
 from fred_runtime.runtime_support.conversation_editing import (
     EDITING_VERSIONS_KEY,
     capture_editing_versions,
@@ -40,9 +45,14 @@ from fred_runtime.runtime_support.sql_checkpointer import FredSqlCheckpointer
 from httpx import ASGITransport, AsyncClient
 from langchain_core.messages import ToolMessage
 from langgraph.checkpoint.base import empty_checkpoint
-from sqlalchemy import select
+from sqlalchemy import Connection, select
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from sqlalchemy.schema import CreateSchema, DropSchema
+
+
+def _install_history_trigger(connection: Connection) -> None:
+    with Operations.context(MigrationContext.configure(connection)):
+        _install_checkpoint_trigger()
 
 
 @pytest_asyncio.fixture(params=["sqlite", "postgres"])
@@ -69,6 +79,7 @@ async def checkpointer(
     try:
         await create_history_schema(engine)
         async with engine.begin() as connection:
+            await connection.run_sync(_install_history_trigger)
             await connection.run_sync(WritableDocumentDoc.__table__.create)
         yield FredSqlCheckpointer(engine)
     finally:
