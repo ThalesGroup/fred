@@ -19,6 +19,9 @@ drop function protect_wiki_notes();
 -- Revisions follow their page (on delete cascade).
 delete from wiki_revision where entry_kind='agent_notes' and page_id is null;
 delete from wiki_page where kind='agent_notes';
+-- The deletes queue the deferred wiki_current_revision check; run it now, or
+-- PostgreSQL refuses to alter wiki_revision in this transaction.
+set constraints wiki_current_revision immediate;
 
 alter table wiki_revision drop constraint wiki_notes_revision;
 alter table wiki_revision drop constraint wiki_revision_shape;

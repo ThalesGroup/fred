@@ -69,7 +69,7 @@ pub struct AgentMemoryNote {
     pub note_id: Uuid,
     pub content: String,
     pub created_by: String,
-    /// Directory name, for a person's own call only.
+    /// Directory name, on a list and on a person's own write.
     #[sqlx(skip)]
     #[schema(required = true)]
     pub created_by_name: Option<String>,
@@ -304,9 +304,8 @@ async fn agent_memory(
     }
     access.tx.commit().await?;
     // The directory can be remote: call it only after releasing the transaction.
-    if access.session.is_none() {
-        name_notes(&s, &mut notes).await;
-    }
+    // Named for the agent too, so it can say who told it something.
+    name_notes(&s, &mut notes).await;
     Ok(Json(AgentMemory { notes }))
 }
 

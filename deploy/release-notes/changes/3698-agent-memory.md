@@ -19,7 +19,7 @@ No configuration changes are required.
 
 ## Upgrade
 
-Run `control-plane init-schema` with the normal schema-owner identity to apply
+Run `control-plane initialize-schema` with the normal schema-owner identity to apply
 SQLx migration `0066_agent_memory.sql`, then deploy matching Control Plane,
 fred-agents and frontend versions.
 
