@@ -156,9 +156,9 @@ export function setCachedSessionHistory(sessionId: string, messages: ChatMessage
   storagePersist(sessionId, messages);
 }
 
-// A deleted conversation must not stay readable in the tab's storage.
-export function forgetCachedSessionHistory(sessionId: string): void {
-  forgotten.add(sessionId);
+// Block late writes for an erased session. A link opened in the wrong team can still be valid elsewhere.
+export function forgetCachedSessionHistory(sessionId: string, { preventFutureWrites = true } = {}): void {
+  if (preventFutureWrites) forgotten.add(sessionId);
   cache.delete(sessionId);
   storageDeleteEntry(sessionId);
   storageWriteIndex(storageReadIndex().filter((id) => id !== sessionId));

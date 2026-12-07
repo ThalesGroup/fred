@@ -1216,6 +1216,8 @@
     "deletedAgentTooltip": "{{agentsNicknameSingular}} supprimé - conversation en lecture seule",
     "deletedAgentSuffix": "(supprimé)",
     "historyUnavailable": "L'historique de la conversation est indisponible. Réessayez plus tard.",
+    "sessionNotFound": "Cette conversation n'est pas disponible.",
+    "startNewConversation": "Démarrer une nouvelle conversation",
     "skipAllHitlQuestions": "Tout passer",
     "hitlOtherAnswerHint": "écrire votre réponse…",
     "hitlQuestionState": {

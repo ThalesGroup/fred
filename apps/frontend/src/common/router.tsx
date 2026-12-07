@@ -35,6 +35,7 @@ import GcuPage from "@components/pages/GcuPage/GcuPage.tsx";
 import GdprPage from "@components/pages/GdprPage/GdprPage.tsx";
 import HomePage from "@components/pages/HomePage/HomePage.tsx";
 import ManagedChatPage from "@components/pages/ManagedChatPage/ManagedChatPage.tsx";
+import chatStyles from "@components/pages/ManagedChatPage/ManagedChatPage.module.scss";
 import MarketplaceTeams from "@components/pages/marketplace/MarketplaceTeams/MarketplaceTeams.tsx";
 import MarketplacePrompts from "@components/pages/marketplace/MarketplacePrompts/MarketplacePrompts.tsx";
 import MarketplaceAgents from "@components/pages/marketplace/MarketplaceAgents/MarketplaceAgents.tsx";
@@ -67,8 +68,10 @@ const basename = getConfig().frontend_basename;
 
 // Remounts cleanly on every agent change — prevents stale hook state leaking across agents.
 const ManagedChatPageRoute = () => {
-  const { agentInstanceId } = useParams<{ agentInstanceId: string }>();
-  return <ManagedChatPage key={agentInstanceId} />;
+  const { t } = useTranslation();
+  const { teamId, agentInstanceId } = useParams<{ teamId: string; agentInstanceId: string }>();
+  if (!teamId || !agentInstanceId) return <div className={chatStyles.error}>{t("chatbot.errors.missingContext")}</div>;
+  return <ManagedChatPage key={agentInstanceId} teamId={teamId} agentInstanceId={agentInstanceId} />;
 };
 
 const AdminIndexRoute = () => {
