@@ -19,32 +19,33 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Sequence
 from datetime import datetime
-from typing import Any
 
 from fastapi import Request
 from fred_core import KeycloakUser
 from fred_core.common import TeamId
-from fred_core.kpi.opensearch_kpi_store import OpenSearchKPIStore
+from fred_core.kpi.base_kpi_store import BaseKPIStore
+from fred_core.kpi.kpi_reader_structures import KPIQuery, all_of, any_of
 from pydantic import AwareDatetime, BaseModel
 
 from control_plane_backend.kpi.counted_days import ALL_DAYS, CountedDays
 from control_plane_backend.kpi.presets.analytics_common import (
-    TURNS,
-    VISITS,
+    VISIT_EVENTS,
     PeriodValue,
     Windows,
-    distinct,
-    per_period,
+    both,
     ratio,
-    search,
-    sub_value,
-    two_period_body,
+    read_periods,
+    total,
 )
+from control_plane_backend.kpi.presets.analytics_overview import VOLUMES
 from control_plane_backend.kpi.presets.analytics_platform_counts import (
     people_with_access,
 )
 from control_plane_backend.kpi.presets.base import PresetDef
+from control_plane_backend.kpi.presets.common import TURNS, scope_where
 from control_plane_backend.kpi.presets.user_lifecycle import user_lifecycle
+
+FUNNEL = [v for v in VOLUMES if v.alias in ("visitors", "active_users")]
 
 
 class AnalyticsCohortRow(BaseModel):
@@ -76,23 +77,8 @@ class AnalyticsAdoptionResponse(BaseModel):
     previous_since: AwareDatetime
 
 
-def funnel_body(
-    windows: Windows, team_ids: Sequence[str], user_ids: Sequence[str] | None = None
-) -> dict[str, Any]:
-    return two_period_body(
-        windows,
-        team_ids,
-        [TURNS, VISITS],
-        {
-            "turns": {"filter": TURNS, "aggs": {"users": distinct("dims.user_id")}},
-            "visits": {"filter": VISITS, "aggs": {"users": distinct("dims.user_id")}},
-        },
-        user_ids=user_ids,
-    )
-
-
 async def query_analytics_adoption(
-    store: OpenSearchKPIStore,
+    store: BaseKPIStore,
     *,
     user: KeycloakUser,
     since: datetime,
@@ -106,13 +92,17 @@ async def query_analytics_adoption(
     # Authorization already resolved by the router (kpi/api.py, KpiScope).
     del user
     windows = Windows.of(since, until, days)
-    response, people, lifecycle = await asyncio.gather(
-        search(store, funnel_body(windows, team_ids, user_ids)),
+    funnel = KPIQuery(
+        where=all_of(any_of(TURNS, VISIT_EVENTS), *scope_where(team_ids, user_ids)),
+        select=FUNNEL,
+    )
+    rows, people, lifecycle = await asyncio.gather(
+        read_periods(store, windows, funnel),
         people_with_access(request, team_ids, user_ids),
         user_lifecycle(store, windows, team_ids, tz, user_ids),
     )
-    visitors = per_period(response, sub_value("visits", "users"))
-    active_users = per_period(response, sub_value("turns", "users"))
+    visitors = both(rows, lambda r: total(r).number("visitors"))
+    active_users = both(rows, lambda r: total(r).number("active_users"))
     access = PeriodValue(
         current=float(people) if people is not None else None,
         previous=float(people) if people is not None else None,

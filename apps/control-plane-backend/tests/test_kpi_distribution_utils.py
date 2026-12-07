@@ -21,7 +21,6 @@ from control_plane_backend.kpi.presets.distribution_utils import (
     CONVERSATION_BUCKETS,
     bucket_counts,
     median_of,
-    terms_counts,
     top_decile_share,
 )
 
@@ -68,13 +67,3 @@ def test_top_decile_share() -> None:
     # 20 users: the top 2 carry 60 of 96 conversations.
     assert top_decile_share([30, 30] + [2] * 18) == pytest.approx(60 / 96)
     assert top_decile_share([5]) == 1.0
-
-
-def test_terms_counts_reads_doc_counts_and_tolerates_absence() -> None:
-    bucket = {
-        "by_user": {
-            "buckets": [{"key": "a", "doc_count": 3}, {"key": "b", "doc_count": 1}]
-        }
-    }
-    assert terms_counts(bucket, "by_user") == [3, 1]
-    assert terms_counts({}, "by_user") == []

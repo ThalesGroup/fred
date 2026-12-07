@@ -114,12 +114,11 @@ ScalarResponse(
 The frontend `KpiStatCard` molecule consumes this shape directly.
 
 **Analytics section presets** (`analytics_*.py`) answer one tab section each,
-for the period and the previous one of the same length: build the body with
-`analytics_common.two_period_body(windows, team_ids, metrics, aggs)` (one search,
-a `filters` agg splits the periods) and read it with `per_period` /
-`PeriodValue`. Bodies with several 10 000-term aggs use `search_by_period`
-instead (one search per period, below `search.max_buckets`). Over-time presets
-set `bucketable=True` and use `utils.calendar_histogram` (calendar buckets in
-`tz`, ISO bucket starts); counts and medians of per-entity counts live in
-`distribution_utils.py`. Costs go through `analytics_common.token_aggs` /
-`token_totals` (euros).
+for the period and the previous one of the same length: describe the events
+with a neutral `KPIQuery` and run it with `analytics_common.read_periods`
+(one query per period, concurrently), then read each side with `both` /
+`PeriodValue`. Over-time presets set `bucketable=True`, group by a
+`TimeBucket` in `tz` and fill the empty buckets with `utils.bucket_starts`;
+counts and medians of per-entity counts live in `distribution_utils.py`. Costs
+group a `TOKEN_USAGE` query by `BY_MODEL` with `ANALYTICS_TOKEN_SUMS` and price
+it with `rows_totals` (euros).

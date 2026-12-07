@@ -14,17 +14,20 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from typing import Any, cast
 
 import pytest
 from _kpi_test_doubles import (
     SINCE,
-    TEAM_TERMS,
+    TEAMS,
     UNTIL,
     USER,
     FakeKpiStore,
-    periods,
-    value,
+    Shape,
+    by_period,
+    filters,
+    period,
 )
 from control_plane_backend.kpi.counted_days import CountedDays
 from control_plane_backend.kpi.presets.analytics_usage import (
@@ -32,29 +35,38 @@ from control_plane_backend.kpi.presets.analytics_usage import (
     query_analytics_usage,
 )
 from fred_core.common import TeamId
+from fred_core.kpi.kpi_reader_structures import AggValue, KPIRow, TimeBucket
 
 
-def _terms(*counts: int) -> dict[str, Any]:
-    return {"buckets": [{"key": f"k{i}", "doc_count": c} for i, c in enumerate(counts)]}
+def _counts(field: str, *counts: int) -> list[KPIRow]:
+    return [KPIRow(key={field: f"k{i}"}, count=c) for i, c in enumerate(counts)]
 
 
-def _period(days: list[tuple[str, float]], *, scale: int = 1) -> dict[str, Any]:
+# Local days of October each user sent a message on: Saturday 3 Oct included.
+ACTIVE_DAYS = {"u1": (1, 2), "u2": (1, 3, 5, 6)}
+
+
+def _period(active: dict[str, tuple[int, ...]], *, scale: int = 1) -> Shape:
+    volumes: dict[str, AggValue] = {
+        "conversations": 6 * scale,
+        "messages": 10 * scale,
+        "active_users": 4,
+    }
     return {
-        "sessions": {"doc_count": 6 * scale, "by_user": _terms(1, 2, 3)},
-        "turns": {
-            "doc_count": 10 * scale,
-            "users": value(4),
-            "by_session": _terms(1, 1, 3, 5),
-            "by_day": {
-                "buckets": [{"key_as_string": d, "users": value(u)} for d, u in days]
-            },
-            "by_user": {
-                "buckets": [
-                    {"key": "u1", "days": value(2)},
-                    {"key": "u2", "days": value(4)},
-                ]
-            },
-        },
+        (): [KPIRow(count=0, values=volumes)],
+        ("dims.user_id",): _counts("dims.user_id", 1, 2, 3),
+        ("dims.session_id",): _counts("dims.session_id", 1, 1, 3, 5),
+        ("dims.user_id", "@timestamp"): [
+            KPIRow(
+                key={
+                    "dims.user_id": user,
+                    "@timestamp": datetime(2026, 10, day, tzinfo=timezone.utc),
+                },
+                count=1,
+            )
+            for user, days in active.items()
+            for day in days
+        ],
     }
 
 
@@ -75,8 +87,7 @@ def test_counted_days_skip_weekends_in_the_zone() -> None:
 
 @pytest.mark.asyncio
 async def test_usage_reads_both_periods() -> None:
-    current = _period([("2026-10-01", 3), ("2026-10-03", 9), ("2026-10-05", 2)])
-    store = FakeKpiStore(periods=periods(current, _period([], scale=2)))
+    store = by_period(_period(ACTIVE_DAYS), _period({}, scale=2))
     result = await query_analytics_usage(
         cast(Any, store),
         user=USER,
@@ -87,15 +98,15 @@ async def test_usage_reads_both_periods() -> None:
         tz="UTC",
         days=WEEKDAYS,
     )
-    assert TEAM_TERMS in store.filters()
-    assert sorted(
-        k for b in store.bodies for k in b["aggs"]["periods"]["filters"]["filters"]
-    ) == ["current", "previous"]
-    by_day = store.body()["aggs"]["periods"]["aggs"]["turns"]["aggs"]["by_day"]
-    assert by_day["date_histogram"]["time_zone"] == "UTC"
+    assert all(TEAMS in filters(q.where) for q in store.queries)
+    assert (
+        sorted(period(q) for q in store.queries) == ["current"] * 4 + ["previous"] * 4
+    )
+    day = TimeBucket(unit="day", tz="UTC")
+    assert any(g.bucket == day for q in store.queries for g in q.group_by)
     assert result.messages.current == 10 and result.messages.previous == 20
     assert result.conversations.current == 6
-    # Saturday 3 Oct is skipped: (3 + 2) users over 5 working days.
+    # Saturday 3 Oct is skipped: (2 + 1 + 1 + 1) active users over 5 working days.
     assert result.active_users_per_workday.current == pytest.approx(1)
     assert result.daily_usage_share.current == pytest.approx(0.25)
     assert result.active_users_per_workday.previous == 0
@@ -117,8 +128,7 @@ async def test_usage_reads_both_periods() -> None:
 
 @pytest.mark.asyncio
 async def test_per_day_denominators_follow_the_counted_days() -> None:
-    current = _period([("2026-10-01", 3), ("2026-10-03", 9), ("2026-10-05", 2)])
-    store = FakeKpiStore(periods=periods(current, _period([])))
+    store = by_period(_period(ACTIVE_DAYS), _period({}))
 
     async def read(days: CountedDays) -> Any:
         return await query_analytics_usage(
@@ -132,8 +142,8 @@ async def test_per_day_denominators_follow_the_counted_days() -> None:
         )
 
     every_day = await read(CountedDays())
-    # Saturday counts: (3 + 9 + 2) users over 7 days, one 7-day week.
-    assert every_day.active_users_per_workday.current == pytest.approx(2)
+    # Saturday counts: 6 active user-days over 7 days, one 7-day week.
+    assert every_day.active_users_per_workday.current == pytest.approx(6 / 7)
     assert every_day.days_per_week_median.current == 3
     weekdays = await read(WEEKDAYS)
     assert weekdays.active_users_per_workday.current == pytest.approx(1)
@@ -143,7 +153,7 @@ async def test_per_day_denominators_follow_the_counted_days() -> None:
 
 @pytest.mark.asyncio
 async def test_usage_without_data_has_no_medians() -> None:
-    store = FakeKpiStore(periods=periods({"doc_count": 0}, {"doc_count": 0}))
+    store = FakeKpiStore()
     result = await query_analytics_usage(
         cast(Any, store),
         user=USER,

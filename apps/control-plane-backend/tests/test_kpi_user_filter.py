@@ -23,7 +23,14 @@ from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
-from _kpi_test_doubles import SINCE, UNTIL, USER, FakeKpiStore, stub_side_reads
+from _kpi_test_doubles import (
+    SINCE,
+    UNTIL,
+    USER,
+    FakeKpiStore,
+    filters,
+    stub_side_reads,
+)
 from control_plane_backend.kpi import api
 from control_plane_backend.kpi import scope as kpi_scope
 from control_plane_backend.kpi import user_filter as uf
@@ -35,6 +42,7 @@ from fastapi import HTTPException, Request
 from fastapi.routing import APIRoute
 from fred_core import ORGANIZATION_ID, OrganizationPermission, TeamPermission
 from fred_core.common import TeamId
+from fred_core.kpi.kpi_reader_structures import eq
 from fred_core.security.models import AuthorizationError, Resource
 from fred_core.security.platform_access.rules import path_key
 from fred_pod.security.platform_access import PlatformAccessPolicy
@@ -349,9 +357,11 @@ async def test_every_filterable_preset_filters_every_search(
     if preset.bucketable or preset.zoned:
         kwargs["tz"] = "Europe/Paris"
     await preset.handler(store, **kwargs)
-    assert store.bodies, f"{preset.name} ran no search"
+    assert store.bodies or store.queries, f"{preset.name} ran no search"
     for body in store.bodies:
         assert CLAUSE in body["query"]["bool"]["filter"], preset.name
+    for q in store.queries:
+        assert eq("dims.user_id", "u1", "u2") in filters(q.where), preset.name
 
 
 def test_analytics_presets_are_all_user_filterable() -> None:

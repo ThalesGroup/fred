@@ -3,29 +3,39 @@
 
 from __future__ import annotations
 
-import asyncio
 from collections.abc import Sequence
 from datetime import datetime
-from typing import Any
 
 from fastapi import Request
 from fred_core import KeycloakUser
 from fred_core.common import TeamId
-from fred_core.kpi.opensearch_kpi_store import OpenSearchKPIStore
+from fred_core.kpi.base_kpi_store import BaseKPIStore
+from fred_core.kpi.kpi_reader_structures import (
+    GroupKey,
+    KPIAgg,
+    KPIFilter,
+    KPIOrder,
+    KPIQuery,
+    all_of,
+    between,
+    eq,
+)
 
 from control_plane_backend.kpi.counted_days import ALL_DAYS, CountedDays
 from control_plane_backend.kpi.presets.base import PresetDef
 from control_plane_backend.kpi.presets.common import (
     SkillUsageResponse,
     SkillUsageRow,
-    scope_filter,
+    read,
+    scope_where,
 )
 
 TOP_SKILLS = 100
+ORIGIN = "dims.skill_origin"
 
 
 async def query_skill_usage(
-    store: OpenSearchKPIStore,
+    store: BaseKPIStore,
     *,
     user: KeycloakUser,
     since: datetime,
@@ -41,15 +51,12 @@ async def query_skill_usage(
         store,
         since=since,
         until=until,
-        scope_filters=[
-            *scope_filter(team_ids, user_ids),
-            *days.query_filter(since, until),
-        ],
+        scope=[*scope_where(team_ids, user_ids), *days.where(since, until)],
     )
 
 
 async def query_user_skill_usage(
-    store: OpenSearchKPIStore,
+    store: BaseKPIStore,
     *,
     user: KeycloakUser,
     since: datetime,
@@ -61,58 +68,42 @@ async def query_user_skill_usage(
         store,
         since=since,
         until=until,
-        scope_filters=[{"term": {"dims.user_id": user.uid}}],
+        scope=[eq("dims.user_id", user.uid)],
     )
 
 
 async def _query_skill_usage(
-    store: OpenSearchKPIStore,
+    store: BaseKPIStore,
     *,
     since: datetime,
     until: datetime,
-    scope_filters: list[dict[str, Any]],
+    scope: list[KPIFilter],
 ) -> SkillUsageResponse:
-    filters: list[dict[str, Any]] = [
-        {"term": {"metric.name": "agent.skill_loaded_total"}},
-        {"terms": {"dims.skill_origin": ["user", "agent"]}},
-        {"range": {"@timestamp": {"gte": since.isoformat(), "lt": until.isoformat()}}},
-        *scope_filters,
-    ]
-    body = {
-        "size": 0,
-        "query": {"bool": {"filter": filters}},
-        "aggs": {
-            "skills": {
-                "terms": {
-                    "field": "dims.skill_name",
-                    "size": TOP_SKILLS,
-                    "order": [{"_count": "desc"}, {"_key": "asc"}],
-                },
-                "aggs": {
-                    "origins": {
-                        "filters": {
-                            "filters": {
-                                "user": {"term": {"dims.skill_origin": "user"}},
-                                "agent": {"term": {"dims.skill_origin": "agent"}},
-                            }
-                        }
-                    }
-                },
-            }
-        },
-    }
-    response = await asyncio.to_thread(
-        store.client.search, index=store.index, body=body
+    # One row past the top tells whether the list was cut.
+    result = await read(
+        store,
+        KPIQuery(
+            where=all_of(
+                eq("metric.name", "agent.skill_loaded_total"),
+                eq(ORIGIN, "user", "agent"),
+                between(since, lt=until),
+                *scope,
+            ),
+            group_by=[GroupKey(field="dims.skill_name")],
+            select=[
+                KPIAgg(alias="user", op="count", where=eq(ORIGIN, "user")),
+                KPIAgg(alias="agent", op="count", where=eq(ORIGIN, "agent")),
+            ],
+            order_by=[KPIOrder(by="count"), KPIOrder(by="key", desc=False)],
+            limit=TOP_SKILLS + 1,
+        ),
     )
-    skills = response.get("aggregations", {}).get("skills", {})
     rows = []
-    for bucket in skills.get("buckets", []):
-        origins = bucket.get("origins", {}).get("buckets", {})
-        user_count = int(origins.get("user", {}).get("doc_count", 0))
-        model_count = int(origins.get("agent", {}).get("doc_count", 0))
+    for row in result.rows[:TOP_SKILLS]:
+        user_count, model_count = int(row.number("user")), int(row.number("agent"))
         rows.append(
             SkillUsageRow(
-                skill_name=bucket["key"],
+                skill_name=row.text("dims.skill_name") or "",
                 user_count=user_count,
                 model_count=model_count,
                 total=user_count + model_count,
@@ -122,7 +113,7 @@ async def _query_skill_usage(
         rows=rows,
         since=since,
         until=until,
-        truncated=skills.get("sum_other_doc_count", 0) > 0,
+        truncated=len(result.rows) > TOP_SKILLS,
     )
 
 

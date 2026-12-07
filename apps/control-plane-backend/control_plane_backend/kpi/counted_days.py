@@ -13,8 +13,8 @@
 # limitations under the License.
 
 """Which local days the analytics count: weekends and French public holidays can
-be left out. Excluded days become `must_not` time ranges, so every search drops
-them without a script and without an extra round trip."""
+be left out. Excluded days become time ranges no event may fall in, so every
+query drops them without a script and without an extra round trip."""
 
 from __future__ import annotations
 
@@ -25,6 +25,7 @@ from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import HTTPException, Query
+from fred_core.kpi.kpi_reader_structures import KPIFilter, between, none_of
 
 DEFAULT_TZ = "Europe/Paris"
 # Keeps the `must_not` list well under OpenSearch's bool clause limit (1024).
@@ -111,6 +112,13 @@ class CountedDays:
             else:
                 ranges.append((low, high))
         return [(max(low, start), min(high, end)) for low, high in ranges]
+
+    def where(self, start: datetime, end: datetime) -> list[KPIFilter]:
+        """A KPI query condition leaving the excluded days out; empty when none."""
+        ranges = self.excluded_ranges(start, end)
+        if not ranges:
+            return []
+        return [none_of(*(between(low, lt=high) for low, high in ranges))]
 
     def query_filter(self, start: datetime, end: datetime) -> list[dict[str, Any]]:
         """A `bool.filter` clause leaving the excluded days out; empty when none."""

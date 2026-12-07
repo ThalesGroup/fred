@@ -15,7 +15,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime, time, timedelta, timezone
-from typing import Any, Literal
+from typing import Literal
 from zoneinfo import ZoneInfo
 
 from fred_core.kpi.kpi_reader_structures import TimeUnit
@@ -95,15 +95,7 @@ def bucket_starts(
 Bucket = Literal["auto", "hour", "day", "week", "month"]
 CalendarBucket = Literal["hour", "day", "week", "month"]
 
-_CALENDAR_INTERVALS: dict[CalendarBucket, str] = {
-    "hour": "1h",
-    "day": "1d",
-    "week": "1w",
-    "month": "1M",
-}
-
-
-# Upper bound on buckets per read, well below OpenSearch's `search.max_buckets`.
+# Upper bound on buckets per read.
 MAX_CALENDAR_BUCKETS = 1000
 _BUCKET_DAYS: dict[CalendarBucket, float] = {
     "hour": 1 / 24,
@@ -130,25 +122,3 @@ def resolve_bucket(bucket: Bucket, since: datetime, until: datetime) -> Calendar
     if days <= 180:
         return "week"
     return "month"
-
-
-def calendar_histogram(
-    since: datetime, until: datetime, bucket: CalendarBucket, tz: str
-) -> dict[str, Any]:
-    """A `date_histogram` on calendar buckets in `tz`, keyed by ISO bucket start.
-
-    Bounds are epoch millis: the agg `format` would otherwise parse them.
-    """
-    return {
-        "date_histogram": {
-            "field": "@timestamp",
-            "calendar_interval": _CALENDAR_INTERVALS[bucket],
-            "time_zone": tz,
-            "format": "yyyy-MM-dd'T'HH:mm" if bucket == "hour" else "yyyy-MM-dd",
-            "min_doc_count": 0,
-            "extended_bounds": {
-                "min": int(since.timestamp() * 1000),
-                "max": int(until.timestamp() * 1000),
-            },
-        }
-    }

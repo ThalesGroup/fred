@@ -16,35 +16,51 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Sequence
 from datetime import datetime
 
 from fastapi import Request
 from fred_core import KeycloakUser
 from fred_core.common import TeamId
-from fred_core.kpi.opensearch_kpi_store import OpenSearchKPIStore
+from fred_core.kpi.base_kpi_store import BaseKPIStore
+from fred_core.kpi.kpi_reader_structures import KPIAgg, KPIQuery, all_of, any_of
 from pydantic import AwareDatetime, BaseModel
 
 from control_plane_backend.kpi.counted_days import ALL_DAYS, CountedDays
 from control_plane_backend.kpi.presets.analytics_common import (
-    SESSIONS,
-    TEAM_SPACE,
-    TURNS,
-    VISITS,
+    ANALYTICS_TOKEN_SUMS,
+    SESSION_EVENTS,
+    TEAM_SPACE_EVENTS,
+    VISIT_EVENTS,
     PeriodValue,
     Windows,
-    distinct,
-    doc_count,
-    per_period,
+    both,
     ratio,
-    search,
-    sub_value,
-    token_aggs,
-    token_totals,
-    two_period_body,
+    read_periods,
+    rows_totals,
+    total,
 )
 from control_plane_backend.kpi.presets.base import PresetDef
-from control_plane_backend.kpi.presets.common import TOKEN_USAGE_FILTER
+from control_plane_backend.kpi.presets.common import (
+    BY_MODEL,
+    TOKEN_USAGE,
+    TURNS,
+    scope_where,
+)
+
+VOLUMES = [
+    KPIAgg(alias="visitors", op="distinct", field="dims.user_id", where=VISIT_EVENTS),
+    KPIAgg(alias="active_users", op="distinct", field="dims.user_id", where=TURNS),
+    KPIAgg(
+        alias="active_teams",
+        op="distinct",
+        field="dims.team_id",
+        where=all_of(TURNS, TEAM_SPACE_EVENTS),
+    ),
+    KPIAgg(alias="conversations", op="count", where=SESSION_EVENTS),
+    KPIAgg(alias="messages", op="count", where=TURNS),
+]
 
 
 class AnalyticsOverviewResponse(BaseModel):
@@ -60,34 +76,8 @@ class AnalyticsOverviewResponse(BaseModel):
     previous_since: AwareDatetime
 
 
-def overview_body(
-    windows: Windows, team_ids: Sequence[str], user_ids: Sequence[str] | None = None
-) -> dict:
-    return two_period_body(
-        windows,
-        team_ids,
-        [TURNS, VISITS, SESSIONS, TOKEN_USAGE_FILTER],
-        {
-            "turns": {
-                "filter": TURNS,
-                "aggs": {
-                    "users": distinct("dims.user_id"),
-                    "team_space": {
-                        "filter": TEAM_SPACE,
-                        "aggs": {"teams": distinct("dims.team_id")},
-                    },
-                },
-            },
-            "visits": {"filter": VISITS, "aggs": {"users": distinct("dims.user_id")}},
-            "sessions": {"filter": SESSIONS},
-            "tokens": token_aggs(),
-        },
-        user_ids=user_ids,
-    )
-
-
 async def query_analytics_overview(
-    store: OpenSearchKPIStore,
+    store: BaseKPIStore,
     *,
     user: KeycloakUser,
     since: datetime,
@@ -100,22 +90,38 @@ async def query_analytics_overview(
     # Authorization already resolved by the router (kpi/api.py, KpiScope).
     del user, request
     windows = Windows.of(since, until, days)
-    response = await search(store, overview_body(windows, team_ids, user_ids))
-
-    active_users = per_period(response, sub_value("turns", "users"))
-    cost = per_period(response, lambda b: token_totals(b.get("tokens", {})).cost_eur)
-    return AnalyticsOverviewResponse(
-        visitors=per_period(response, sub_value("visits", "users")),
-        active_users=active_users,
-        active_teams=per_period(
-            response,
-            lambda b: float(
-                b.get("turns", {}).get("team_space", {}).get("teams", {}).get("value")
-                or 0
+    scope = scope_where(team_ids, user_ids)
+    volumes, tokens = await asyncio.gather(
+        read_periods(
+            store,
+            windows,
+            KPIQuery(
+                where=all_of(any_of(TURNS, VISIT_EVENTS, SESSION_EVENTS), *scope),
+                select=VOLUMES,
             ),
         ),
-        conversations=per_period(response, doc_count("sessions")),
-        messages=per_period(response, doc_count("turns")),
+        read_periods(
+            store,
+            windows,
+            KPIQuery(
+                where=all_of(TOKEN_USAGE, *scope),
+                group_by=[BY_MODEL],
+                select=ANALYTICS_TOKEN_SUMS,
+            ),
+        ),
+    )
+
+    def volume(alias: str) -> PeriodValue:
+        return both(volumes, lambda rows: total(rows).number(alias))
+
+    active_users = volume("active_users")
+    cost = both(tokens, lambda rows: rows_totals(rows).cost_eur)
+    return AnalyticsOverviewResponse(
+        visitors=volume("visitors"),
+        active_users=active_users,
+        active_teams=volume("active_teams"),
+        conversations=volume("conversations"),
+        messages=volume("messages"),
         cost_eur=cost,
         cost_eur_per_active_user=ratio(cost, active_users),
         since=since,

@@ -14,17 +14,20 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
 from typing import Any, cast
 
 import pytest
 from _kpi_test_doubles import (
     SINCE,
-    TEAM_TERMS,
+    TEAMS,
     UNTIL,
     USER,
     FakeKpiStore,
-    periods,
-    value,
+    Shape,
+    by_period,
+    filters,
+    groups,
 )
 from control_plane_backend.kpi.presets import analytics_adoption
 from control_plane_backend.kpi.presets.analytics_adoption import (
@@ -32,10 +35,12 @@ from control_plane_backend.kpi.presets.analytics_adoption import (
     query_analytics_adoption,
 )
 from fred_core.common import TeamId
+from fred_core.kpi.kpi_reader_structures import AggValue, KPIQuery, KPIRow
 
 
-def _funnel(visitors: float, active: float) -> dict[str, Any]:
-    return {"visits": {"users": value(visitors)}, "turns": {"users": value(active)}}
+def _funnel(visitors: float, active: float) -> Shape:
+    values: dict[str, AggValue] = {"visitors": visitors, "active_users": active}
+    return {(): [KPIRow(count=0, values=values)]}
 
 
 @pytest.fixture
@@ -64,7 +69,7 @@ async def _run(store: FakeKpiStore, **kwargs: Any):
 
 @pytest.mark.asyncio
 async def test_funnel_steps_and_rates(access: dict[str, Any]) -> None:
-    store = FakeKpiStore(periods=periods(_funnel(100, 60), _funnel(80, 40)))
+    store = by_period(_funnel(100, 60), _funnel(80, 40))
     result = await _run(store)
 
     assert result.people_with_access == 200
@@ -75,16 +80,17 @@ async def test_funnel_steps_and_rates(access: dict[str, Any]) -> None:
         "previous": 0.5,
     }
     assert result.adoption_rate.model_dump() == {"current": 0.3, "previous": 0.2}
-    aggs = store.body()["aggs"]["periods"]["aggs"]
-    assert set(aggs) == {"turns", "visits"}
+    funnel = [q for q in store.queries if not q.group_by and len(q.select) == 2]
+    assert {a.alias for q in funnel for a in q.select} == {"visitors", "active_users"}
 
 
 @pytest.mark.asyncio
 async def test_team_scope_filters_events_and_access(access: dict[str, Any]) -> None:
-    store = FakeKpiStore(periods=periods(_funnel(10, 5), _funnel(0, 0)))
+    store = by_period(_funnel(10, 5), _funnel(0, 0))
     result = await _run(store, team_ids=(TeamId("a"), TeamId("b")))
 
-    assert TEAM_TERMS in store.filters()
+    funnel = [q for q in store.queries if len(q.select) == 2]
+    assert funnel and all(TEAMS in filters(q.where) for q in funnel)
     assert access["scopes"] == [("a", "b")]
     # No visitor in the previous period: its step rate has no value.
     assert result.visitor_to_active_rate.previous is None
@@ -93,7 +99,7 @@ async def test_team_scope_filters_events_and_access(access: dict[str, Any]) -> N
 @pytest.mark.asyncio
 async def test_unknown_access_leaves_rates_empty(access: dict[str, Any]) -> None:
     access["people"] = None
-    store = FakeKpiStore(periods=periods(_funnel(10, 5), _funnel(8, 4)))
+    store = by_period(_funnel(10, 5), _funnel(8, 4))
     result = await _run(store)
 
     assert result.people_with_access is None
@@ -104,7 +110,7 @@ async def test_unknown_access_leaves_rates_empty(access: dict[str, Any]) -> None
 @pytest.mark.asyncio
 async def test_no_data(access: dict[str, Any]) -> None:
     result = await _run(FakeKpiStore())
-    assert result.visitors.current is None and result.adoption_rate.current is None
+    assert result.visitors.current == 0 and result.new_users.current == 0
 
 
 def test_adoption_is_team_scopable() -> None:
@@ -115,17 +121,20 @@ def test_adoption_is_team_scopable() -> None:
 async def test_new_users_and_cohorts_come_from_the_lifecycle_scan(
     access: dict[str, Any],
 ) -> None:
-    first = SINCE.timestamp() * 1000 + 3_600_000
-    bucket = {
-        "key": {"user": "u1"},
-        "first_seen": value(first),
-        "first_turn": {"at": value(first + 86_400_000)},
-        "scoped": {"periods": {"buckets": {"current": {"doc_count": 2}}}},
-    }
-    store = FakeKpiStore(
-        periods=periods(_funnel(1, 1), _funnel(0, 0)),
-        users={"aggregations": {"users": {"buckets": [bucket]}}},
+    first = SINCE + timedelta(hours=1)
+    user = KPIRow(
+        key={"dims.user_id": "u1"},
+        count=2,
+        values={"first_seen": first, "first_turn": first + timedelta(days=1)},
     )
+    user.values.update(current=2, previous=0)
+
+    def answer(q: KPIQuery) -> list[KPIRow]:
+        if groups(q) == ("dims.user_id",):
+            return [user]
+        return []
+
+    store = FakeKpiStore(answer)
     result = await _run(store, tz="Europe/Paris")
 
     assert result.new_users.model_dump() == {"current": 1, "previous": 0}
