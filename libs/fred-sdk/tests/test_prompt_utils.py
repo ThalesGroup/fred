@@ -88,11 +88,12 @@ def test_validator_surface_is_gone() -> None:
 find_reserved_prompt_tag = prompt_utils.find_reserved_prompt_tag
 
 
-def test_reserved_tags_are_the_four_prompt_blocks_in_prompt_order() -> None:
+def test_reserved_tags_are_the_five_prompt_blocks_in_prompt_order() -> None:
     assert prompt_utils.RESERVED_PROMPT_TAGS == (
         "platform_instructions",
         "platform_prompt",
         "tools",
+        "business_context",
         "agent_instructions",
     )
 

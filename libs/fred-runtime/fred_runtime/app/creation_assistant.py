@@ -110,8 +110,8 @@ change;
 specific version of one (for example "never answer a pricing question without \
 a source document");
 - contain no XML or HTML tags at all; in particular never write \
-platform_instructions, platform_prompt, tools or agent_instructions as a tag, \
-because those tags are reserved and the prompt would be rejected;
+platform_instructions, platform_prompt, tools, business_context or \
+agent_instructions as a tag, because those tags are reserved and the prompt would be rejected;
 - never name the software platform, product or vendor the agent runs on, and \
 never invent a product name for it. Name the organization only if the \
 description does.

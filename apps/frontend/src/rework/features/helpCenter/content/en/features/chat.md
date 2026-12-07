@@ -84,6 +84,13 @@ conversation; press it again to go further back, and the down arrow to come
 forward. Edit the text, then send it. A message run through a command comes
 back as its `/command` line.
 
+## Reading the business context
+
+When the organization, the team or the project has a context, the **Business
+context** button opens it beside the conversation: it is what the agents know
+about the space. See
+[Teams and permissions](/help/en/features/teams-and-permissions).
+
 ## Collecting a produced document
 
 Some agents produce a file — a written document, a deck, a web page. It appears

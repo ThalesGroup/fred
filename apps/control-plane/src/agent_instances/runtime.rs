@@ -107,6 +107,11 @@ pub struct RuntimeBinding {
     /// Organization common text fixed at admission. Null uses the runtime default.
     #[schema(required = true)]
     pub platform_prompt: Option<String>,
+    /// Business contexts fixed at admission, organization first. Follows the
+    /// conversation's space and names every level once one has a context.
+    /// Absent when none has, so pods on an older SDK keep working until then.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub space_contexts: Vec<crate::space_context::SpaceContextSection>,
     pub mcp_bindings: Vec<crate::mcp_connections::McpBinding>,
     pub skills: Option<crate::skills::SkillCatalog>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -412,6 +417,7 @@ async fn resolve_runtime_binding(
     let platform_prompt = crate::organization_prompt_settings::read(&mut *tx, space.organization)
         .await?
         .common_text;
+    let space_contexts = crate::space_context::read_chain(&mut *tx, &space).await?;
     let choice = match (&query.model_source_id, &query.model_upstream_id) {
         (None, None) => None,
         (Some(source_id), Some(upstream_model_id)) => Some(models::ModelOfferKey {
@@ -510,6 +516,7 @@ async fn resolve_runtime_binding(
     };
     Ok(RuntimeBinding {
         platform_prompt,
+        space_contexts,
         mcp_bindings,
         skills,
         skill_files,

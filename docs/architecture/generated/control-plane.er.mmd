@@ -146,6 +146,7 @@ erDiagram
 "control_plane.organization_vector_reindex" }o--|| "control_plane.space" : "organization_id"
 "control_plane.application_service" }o--|| "control_plane.space" : "organization_id"
 "control_plane.kb_service" }o--|| "control_plane.space" : "organization_id"
+"control_plane.space_context" |o--|| "control_plane.space" : "space_id"
 
 "control_plane.deletion" {
   uuid id
@@ -1141,6 +1142,12 @@ erDiagram
   text default_theme
   text__ hidden_themes
   boolean onboarding_tour_enabled
+  text updated_by
+  timestamp_with_time_zone updated_at
+}
+"control_plane.space_context" {
+  uuid space_id FK
+  text text
   text updated_by
   timestamp_with_time_zone updated_at
 }

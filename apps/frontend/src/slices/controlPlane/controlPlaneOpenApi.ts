@@ -1443,6 +1443,19 @@ const injectedRtkApi = api.injectEndpoints({
         body: queryArg.replaceSpaceCapabilityPolicy,
       }),
     }),
+    getSpaceContext: build.query<GetSpaceContextApiResponse, GetSpaceContextApiArg>({
+      query: (queryArg) => ({ url: `/control-plane/v1/spaces/${queryArg.spaceId}/context` }),
+    }),
+    putSpaceContext: build.mutation<PutSpaceContextApiResponse, PutSpaceContextApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/spaces/${queryArg.spaceId}/context`,
+        method: "PUT",
+        body: queryArg.setSpaceContext,
+      }),
+    }),
+    getSpaceContextChain: build.query<GetSpaceContextChainApiResponse, GetSpaceContextChainApiArg>({
+      query: (queryArg) => ({ url: `/control-plane/v1/spaces/${queryArg.spaceId}/context-chain` }),
+    }),
     availableKnowledgeBaseDefinitions: build.query<
       AvailableKnowledgeBaseDefinitionsApiResponse,
       AvailableKnowledgeBaseDefinitionsApiArg
@@ -3269,6 +3282,19 @@ export type ReplaceSpaceCapabilityPolicyApiArg = {
   spaceId: string;
   sourceId: string;
   replaceSpaceCapabilityPolicy: ReplaceSpaceCapabilityPolicy;
+};
+export type GetSpaceContextApiResponse = /** status 200 undefined */ SpaceContext;
+export type GetSpaceContextApiArg = {
+  spaceId: string;
+};
+export type PutSpaceContextApiResponse = unknown;
+export type PutSpaceContextApiArg = {
+  spaceId: string;
+  setSpaceContext: SetSpaceContext;
+};
+export type GetSpaceContextChainApiResponse = /** status 200 undefined */ SpaceContextSection[];
+export type GetSpaceContextChainApiArg = {
+  spaceId: string;
 };
 export type AvailableKnowledgeBaseDefinitionsApiResponse =
   /** status 200 undefined */ AvailableKnowledgeBaseDefinition[];
@@ -6722,6 +6748,12 @@ export type RuntimeSpace = {
   project_id: string | null;
   team_id: string | null;
 };
+export type SpaceContextSection = {
+  kind: SpaceKind;
+  name: string;
+  space_id: string;
+  text: string | null;
+};
 export type TitleAdmission = {
   attempt_id: string;
   inference: InferenceAdmission;
@@ -6747,6 +6779,10 @@ export type RuntimeBinding = {
       };
   skills?: SkillCatalog | null;
   space: RuntimeSpace;
+  /** Business contexts fixed at admission, organization first. Follows the
+    conversation's space and names every level once one has a context.
+    Absent when none has, so pods on an older SDK keep working until then. */
+  space_contexts?: SpaceContextSection[];
   subject_id: string;
   title?: TitleAdmission | null;
 };
@@ -6872,6 +6908,16 @@ export type ReplaceSpaceCapabilityPolicy = {
   expected_revision: number;
   permitted_ids: string[];
   restricted: boolean;
+};
+export type SpaceContext = {
+  /** Null until the space Owner writes a context. */
+  text: string | null;
+  updated_at: string | null;
+  updated_by: string | null;
+};
+export type SetSpaceContext = {
+  /** Trimmed on save; blank text removes the context. */
+  text: string;
 };
 export type AvailableKnowledgeBaseDefinition = {
   credential_bindings: string[];
@@ -7669,6 +7715,11 @@ export const {
   useSpaceCapabilityPoliciesQuery,
   useLazySpaceCapabilityPoliciesQuery,
   useReplaceSpaceCapabilityPolicyMutation,
+  useGetSpaceContextQuery,
+  useLazyGetSpaceContextQuery,
+  usePutSpaceContextMutation,
+  useGetSpaceContextChainQuery,
+  useLazyGetSpaceContextChainQuery,
   useAvailableKnowledgeBaseDefinitionsQuery,
   useLazyAvailableKnowledgeBaseDefinitionsQuery,
   useSpaceKnowledgeBasesQuery,

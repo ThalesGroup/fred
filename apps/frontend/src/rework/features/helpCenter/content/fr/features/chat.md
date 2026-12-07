@@ -89,6 +89,13 @@ conversation ; appuyez encore pour remonter, la flèche du bas pour revenir.
 Modifiez le texte puis envoyez-le. Un message lancé par une commande revient
 sous sa forme `/commande`.
 
+## Lire le contexte métier
+
+Quand l'organisation, l'équipe ou le projet a un contexte, le bouton
+**Contexte métier** l'ouvre à côté de la conversation : c'est ce que les agents
+savent de l'espace. Voir
+[Équipes et droits](/help/fr/features/teams-and-permissions).
+
 ## Récupérer un document produit
 
 Certains agents produisent un fichier — un document rédigé, une présentation,

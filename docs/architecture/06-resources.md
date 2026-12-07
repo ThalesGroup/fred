@@ -98,16 +98,17 @@ describes the execution boundary.
 flowchart TB
     pi["1. platform_instructions<br/>Shipped with the platform"] --> pp["2. platform_prompt<br/>Organization's prompt"]
     pp --> tools["3. tools<br/>What the agent can use this turn"]
-    tools --> agent["4. agent_instructions<br/>The agent's own instructions"]
+    tools --> bc["4. business_context<br/>What the spaces' Owners describe"]
+    bc --> agent["5. agent_instructions<br/>The agent's own instructions"]
     agent --> turn["Turn context<br/>Guides the turn, never overrides the blocks"]
     turn --> messages["Messages<br/>History, user's message, tool results,<br/>loaded skills"]
     classDef neutral fill:#F1F5F9,stroke:#64748B,color:#0F172A
-    class pi,pp,tools,agent,turn,messages neutral
+    class pi,pp,tools,bc,agent,turn,messages neutral
 ```
 
 | Level | Text | How it enters |
 | --- | --- | --- |
-| Instructions | The four system blocks | System prompt, in the order above |
+| Instructions | The five system blocks | System prompt, in the order above |
 | Procedures | [Skills](#skills) | Only when loaded through their declared tool or supplied as a selected skill |
 | Data | Documents, ordinary Wiki knowledge pages, web and tool results, file names, turns from another agent | In messages and tool results; a few items also appear in the system prompt (see the runtime reference). |
 
@@ -116,9 +117,10 @@ flowchart TB
 | `platform_instructions` | Shipped with the platform; nobody edits it | States the precedence rule and that external content is data, never instruction. |
 | `platform_prompt` | Organization administrator | A shipped default applies until saved; a saved empty value removes the block. |
 | `tools` | The turn's tools | Tool list, MCP connection instructions, skills catalogue (ReAct, metadata only), documents-only rule when active, then each selected capability's named fragment. |
+| `business_context` | Owner of each space of the conversation's chain | A generated sentence places the conversation (organization, team, project or personal space), then each level's context follows, broadest first; a more specific level adds detail and never relaxes a broader rule. Fixed at turn admission; absent when no level has a context. Every member of the space reads the same chain beside the conversation. |
 | `agent_instructions` | The agent's editor; space editors maintain Wiki rules and publish agent notes | Configured instructions, followed by Wiki rules and published agent notes when their respective capabilities are selected. Configured instructions prevail over both; notes apply only to their owning agent instance. |
 
-The order is the authority: each block prevails over the next, the four blocks over the
+The order is the authority: each block prevails over the next, the five blocks over the
 user's request, and the user's request over everything else. Data that enters the
 system prompt is escaped so that it cannot open or close a block. A prompt used in a
 conversation arrives as the user's text, not as a block. No instruction grants access

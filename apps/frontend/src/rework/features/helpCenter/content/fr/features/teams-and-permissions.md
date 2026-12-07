@@ -119,6 +119,23 @@ n'a été rédigée. Ses Responsables voient un rappel sur la page d'accueil de 
 et dans ses réglages ; le rappel disparaît dès que la description est
 enregistrée.
 
+## Le contexte métier
+
+Une organisation, une équipe et un projet peuvent chacun avoir un
+**contexte** : un texte qui présente l'espace aux agents — ses enjeux, ses
+objectifs, ses contraintes, son vocabulaire et les règles à suivre. Chaque
+agent utilisé dans l'espace le reçoit à chaque message, sans que personne ait
+à le répéter.
+
+Les contextes s'additionnent. Un agent utilisé dans un projet reçoit le
+contexte de l'organisation, puis celui de l'équipe, puis celui du projet :
+chacun précise les plus larges, sans assouplir leurs règles.
+
+Seul le **Responsable** de l'espace écrit son contexte, dans **Réglages >
+Contexte**, jusqu'à 3 000 caractères. Chaque membre peut le lire dans la
+conversation avec le bouton **Contexte métier**, invités compris, tout comme
+les membres des espaces en dessous.
+
 ## Les réglages de l'équipe
 
 La page **Réglages** rassemble ce qui gouverne l'équipe. L'accès à chaque
@@ -129,6 +146,8 @@ section dépend de votre rôle.
 - **Paramètres** — la description de l'équipe, sa visibilité sur la marketplace,
   son mode d'adhésion, et le délai de **rétention** après lequel les
   conversations supprimées sont définitivement effacées (**Responsable**).
+- **Contexte** — ce que les agents de l'équipe doivent savoir d'elle
+  (**Responsable**).
 - **Modèles** — parmi les modèles de langage que la plateforme ouvre à
   l'équipe : ceux que les membres peuvent utiliser, celui par défaut, et si le
   raisonnement démarre activé pour chacun (**Responsable** ; les Éditeurs et

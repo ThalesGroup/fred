@@ -245,6 +245,17 @@ export default function TeamContentNavbar() {
           },
         ] satisfies NavigationMenuItemProps[])
       : []),
+    // The business context agents receive; organizations included, personal spaces later.
+    ...(!isPersonalTeam && manage.offered
+      ? ([
+          {
+            type: "link",
+            label: t("rework.spaceContext.title"),
+            icon: { category: "outlined", type: "description" },
+            linkProps: { to: `${settingsBase}/context` },
+          },
+        ] satisfies NavigationMenuItemProps[])
+      : []),
     {
       type: "link",
       label: t("rework.teamSettings.navigation.members"),

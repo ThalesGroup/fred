@@ -50,6 +50,9 @@ const attachmentDrawer = vi.hoisted(() => ({
 // The personal team's id: a chat in it counts as administered by its owner.
 const bootstrap = vi.hoisted(() => ({ activeTeamId: "team-1" }));
 const spaceRoles = vi.hoisted(() => ({ current: [] as string[] }));
+const contextChain = vi.hoisted(() => ({
+  current: [] as { space_id: string; kind: string; name: string; text: string | null }[],
+}));
 // The composer's recall handler, captured so a test can press an arrow on it.
 const composerKeys = vi.hoisted(() => ({
   recall: undefined as undefined | ((event: unknown) => boolean),
@@ -218,6 +221,7 @@ const fetchPrompt = (args: { spaceId: string; promptId: string }, preferCache: b
 };
 vi.mock("@core/hooks/usePromptFavoriteToggle", () => ({ usePromptFavoriteToggle: () => vi.fn() }));
 vi.mock("../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
+  useGetSpaceContextChainQuery: () => ({ currentData: contextChain.current }),
   useListPromptCategoriesQuery: () => ({ currentData: { items: [], next_cursor: null }, isFetching: false }),
   useMySpacesQuery: () => ({
     currentData: spaces.map((s) => (s.kind === "team" ? { ...s, roles: spaceRoles.current } : s)),
@@ -311,6 +315,10 @@ vi.mock("@shared/molecules/DebugRawDrawer/DebugRawDrawer", () => ({
   ),
 }));
 vi.mock("@shared/molecules/FullReasoningPanel/FullReasoningPanel", () => ({ FullReasoningPanel: () => null }));
+vi.mock("@shared/molecules/BusinessContextPanel/BusinessContextPanel", () => ({
+  BusinessContextPanel: ({ open, sections }: { open: boolean; sections: { name: string }[] }) =>
+    open ? <div data-testid="business-context">{sections.map((s) => s.name).join(",")}</div> : null,
+}));
 vi.mock("@shared/molecules/AttachmentChips/AttachmentChips", () => ({ AttachmentChips: () => null }));
 vi.mock("@shared/molecules/SessionAttachmentsDrawer/SessionAttachmentsDrawer", () => ({
   SessionAttachmentsDrawer: ({
@@ -1031,6 +1039,24 @@ describe("ManagedChatPage restores a panel behind the conversation", () => {
       }
     },
   );
+
+  it("offers the business context first, only when a level has one, and shows the filled levels", () => {
+    contextChain.current = [
+      { space_id: "org", kind: "organization", name: "Acme", text: null },
+      { space_id: "team-1", kind: "team", name: "Bids", text: "Tender rules." },
+    ];
+    try {
+      mount();
+      expect(rail.footerLaunchers[0]).toMatchObject({ key: "business-context", icon: "domain" });
+      act(() => rail.footerLaunchers[0].onOpen());
+      expect(container.querySelector('[data-testid="business-context"]')?.textContent).toBe("Bids");
+      contextChain.current = [{ space_id: "org", kind: "organization", name: "Acme", text: null }];
+      rerender();
+      expect(rail.footerLaunchers.map((l) => l.key)).not.toContain("business-context");
+    } finally {
+      contextChain.current = [];
+    }
+  });
 
   it("drops a held request when the user leaves for another conversation", () => {
     mount();

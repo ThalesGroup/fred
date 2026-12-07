@@ -1,0 +1,31 @@
+/* Copyright Thales 2026 */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-l);
+  width: 100%;
+}
+
+/* The title stays aligned with the other settings pages; only the form is centered. */
+.body {
+  display: flex;
+  flex-direction: column;
+  margin-inline: auto;
+  width: 100%;
+  max-width: 720px;
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-s);
+  border-radius: var(--spacing-s);
+  background: var(--surface-container);
+  padding: var(--spacing-m);
+
+  > button {
+    align-self: flex-end;
+  }
+}

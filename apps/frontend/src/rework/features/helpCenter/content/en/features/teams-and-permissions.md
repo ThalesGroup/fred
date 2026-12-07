@@ -111,6 +111,22 @@ completed by the team owner." until one is written. Its Owners see a
 reminder on the team's home page and in its settings; the reminder disappears
 as soon as the description is saved.
 
+## The business context
+
+An organization, a team and a project can each have a **context**: a text that
+describes the space to the agents — its stakes, goals, constraints, vocabulary
+and the rules to follow. Every agent used in the space receives it with each
+message, without anyone having to repeat it.
+
+Contexts add up. An agent used in a project receives the organization's
+context, then the team's, then the project's: each one adds detail to the
+broader ones, without relaxing their rules.
+
+Only the space's **Owner** writes its context, in **Settings > Context**, up to
+3,000 characters. Every member can read it in the conversation, through the
+**Business context** button, guests included, and so can the members of the
+spaces below it.
+
 ## Team settings
 
 The **Settings** page gathers what governs the team. Access to each section
@@ -120,6 +136,7 @@ depends on your role.
 - **Settings** — the team's description, its marketplace visibility, how it is
   joined, and the **retention** period after which deleted conversations are
   permanently erased (**Owner**).
+- **Context** — what the team's agents should know about it (**Owner**).
 - **Models** — among the language models the platform opens to the team: which
   ones members can use, the default one, and whether reasoning starts on for
   each (**Owner**; Editors and Analysts can view it). The default model cannot

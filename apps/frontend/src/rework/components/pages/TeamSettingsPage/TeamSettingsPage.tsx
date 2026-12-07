@@ -31,6 +31,7 @@ import { memberLabel, SPACE_ROLES } from "./SpaceMemberPicker";
 import styles from "./TeamSettingsPage.module.scss";
 import TeamInviteLinkDialog from "@shared/organisms/TeamSettingsPanel/TeamSettingsMembers/TeamInviteLinkDialog/TeamInviteLinkDialog";
 import TeamSettingsParameters from "@shared/organisms/TeamSettingsPanel/TeamSettingsParameters/TeamSettingsParameters";
+import SpaceContextSettings from "@shared/organisms/SpaceContextSettings/SpaceContextSettings";
 import TeamActivity from "./TeamActivity";
 import { SpaceOffers } from "./SpaceOffers";
 import { SpaceModels } from "./SpaceModels";
@@ -44,6 +45,7 @@ export default function TeamSettingsPage() {
   const { teamId, section } = useParams();
   if (!teamId) return null;
   if (section === "parameters") return <TeamSettingsParameters key={teamId} spaceId={teamId} />;
+  if (section === "context") return <SpaceContextSettings key={teamId} spaceId={teamId} />;
   if (section === "models") return <SpaceModels key={teamId} spaceId={teamId} />;
 
   if (section === "activity") return <TeamActivity key={teamId} spaceId={teamId} />;

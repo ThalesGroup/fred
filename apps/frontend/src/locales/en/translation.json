@@ -7693,6 +7693,25 @@
         "confirm": "Confirm notes",
         "decline": "Decline notes"
       }
+    },
+    "spaceContext": {
+      "title": "Context",
+      "label": {
+        "organization": "Organization context",
+        "team": "Team context",
+        "project": "Project context",
+        "personal": "Personal space context"
+      },
+      "placeholder": "Describe this space for the agents: stakes, goals, constraints, vocabulary, rules to follow…",
+      "visibility": "Given to every agent here. Readable by all members, sub-spaces and guests included.",
+      "tooLong": "At most {{max}} characters.",
+      "saved": "Context saved.",
+      "saveError": "The context could not be saved."
+    },
+    "businessContext": {
+      "title": "Business context",
+      "intro": "What agents know about this space.",
+      "unavailable": "The business context could not be loaded."
     }
   },
   "runtime": {

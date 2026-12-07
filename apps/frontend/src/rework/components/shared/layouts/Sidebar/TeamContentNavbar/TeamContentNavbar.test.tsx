@@ -590,12 +590,18 @@ describe("TeamContentNavbar — project parameters", () => {
     const parameters = settings.indexOf('href="/team/team-1/settings/parameters"');
     expect(parameters).toBeGreaterThan(-1);
     expect(parameters).toBeLessThan(settings.indexOf('href="/team/team-1/settings/members"'));
+    // The business context sits between the parameters and the members.
+    const context = settings.indexOf('href="/team/team-1/settings/context"');
+    expect(context).toBeGreaterThan(parameters);
+    expect(context).toBeLessThan(settings.indexOf('href="/team/team-1/settings/members"'));
   });
 
-  it("hides parameters from a project reader without Manage", () => {
+  it("hides parameters and context from a project reader without Manage", () => {
     h.canManage = false;
     h.pathname = "/team/team-1/settings/members";
-    expect(renderToStaticMarkup(<TeamContentNavbar />)).not.toContain("/settings/parameters");
+    const html = renderToStaticMarkup(<TeamContentNavbar />);
+    expect(html).not.toContain("/settings/parameters");
+    expect(html).not.toContain("/settings/context");
   });
 });
 
