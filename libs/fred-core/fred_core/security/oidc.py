@@ -933,6 +933,16 @@ async def require_own_credential_or_service(
     return await require_own_credential(user)
 
 
+def is_conversation_fork_workload(
+    caller: KeycloakUser, trusted_client_id: str | None
+) -> bool:
+    return (
+        trusted_client_id is not None
+        and caller.client_id == trusted_client_id
+        and (caller.service_account or is_service_agent(caller))
+    )
+
+
 async def get_own_user_for_platform_access(
     request: Request, token: str = Security(oauth2_scheme)
 ) -> KeycloakUser:

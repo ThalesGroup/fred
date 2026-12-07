@@ -7890,8 +7890,8 @@ an empty link. A fork may select a linked reply with a retained checkpoint.
 Session-local files stay in the source conversation. See the
 [conversation fork proposal](../rfc/CONVERSATION-FORK-RFC.md).
 
-The private `POST /agents/internal/conversation-forks` accepts a workload
-holding platform management permission. The Control Plane supplies a reserved
+The private fork endpoints accept the authenticated Control Plane workload
+identified by `security.conversation_fork_client_id`. The Control Plane supplies a reserved
 target and the verified source owner, team, agent and selected exchange.
 The Runtime returns the copied terminal rank and composer choices. A private
 target receipt committed with the transcript and checkpoint supports retry

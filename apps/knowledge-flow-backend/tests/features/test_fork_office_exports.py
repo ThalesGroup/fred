@@ -2,9 +2,11 @@
 # SPDX-License-Identifier: Apache-2.0
 
 from hashlib import sha256
+from types import SimpleNamespace
 
 import pytest
 from fastapi import APIRouter, HTTPException
+from fred_core import KeycloakUser
 from fred_core.filesystem.structures import FilesystemResourceInfo, FilesystemResourceInfoResult
 
 from knowledge_flow_backend.features.filesystem import mcp_fs_controller as controller
@@ -24,6 +26,24 @@ class Workspace:
 
     async def write_bytes(self, user, path, data):
         self.files[path] = data
+
+
+@pytest.mark.asyncio
+async def test_office_fork_is_limited_to_the_configured_workload(monkeypatch):
+    settings = SimpleNamespace(conversation_fork_client_id="local-cp")
+    monkeypatch.setattr(controller, "get_configuration", lambda: SimpleNamespace(security=settings))
+    caller = KeycloakUser(uid="cp", username="cp", client_id="local-cp", roles=[])
+    with pytest.raises(HTTPException) as same_client:
+        await controller._office_workload(caller)
+    assert same_client.value.status_code == 403
+    with pytest.raises(HTTPException) as other_workload:
+        await controller._office_workload(caller.model_copy(update={"client_id": "other", "service_account": True}))
+    assert other_workload.value.status_code == 403
+    await controller._office_workload(caller.model_copy(update={"service_account": True}))
+    settings.conversation_fork_client_id = None
+    with pytest.raises(HTTPException) as disabled:
+        await controller._office_workload(caller.model_copy(update={"service_account": True}))
+    assert disabled.value.status_code == 403
 
 
 @pytest.mark.asyncio

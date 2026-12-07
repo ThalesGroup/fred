@@ -59,7 +59,7 @@ from fred_core.kpi.kpi_writer import to_kpi_actor
 from fred_core.logs.context import bind_operation_context, operation_log_scope
 from fred_core.scheduler import SchedulerBackend
 from fred_core.security.delegation import holds_caller_role
-from fred_core.security.oidc import require_own_credential_or_service
+from fred_core.security.oidc import is_conversation_fork_workload, require_own_credential_or_service
 from fred_core.security.structure import is_service_agent
 from langchain_core.documents import Document
 from pydantic import BaseModel, Field
@@ -130,7 +130,15 @@ _SVG_FAST_EXECUTOR = ThreadPoolExecutor(max_workers=2, thread_name_prefix="svg-f
 _SVG_FAST_ADMISSION_TIMEOUT_S = 30
 
 
-async def _authorize_fast_ingest_delete(rebac: RebacEngine, user: KeycloakUser, document_uid: str, vector_store: BaseVectorStore, *, owner_id: str | None = None) -> bool:
+async def _authorize_fast_ingest_delete(
+    rebac: RebacEngine,
+    user: KeycloakUser,
+    document_uid: str,
+    vector_store: BaseVectorStore,
+    *,
+    owner_id: str | None = None,
+    allow_platform_bypass: bool = True,
+) -> bool:
     """Authorize a fast-ingest artifact delete. Returns whether the caller was
     authorized via the platform-admin bypass rather than by owning the
     document — the caller must thread this into every subsequent per-document
@@ -150,7 +158,7 @@ async def _authorize_fast_ingest_delete(rebac: RebacEngine, user: KeycloakUser, 
     itself verify that association) is refused regardless of caller. Full
     rationale: DESIGN.md, "Session-Scoped Attachment Datasets".
     """
-    is_platform_admin = await rebac.has_user_permission(user, OrganizationPermission.CAN_MANAGE_PLATFORM, ORGANIZATION_ID)
+    is_platform_admin = allow_platform_bypass and await rebac.has_user_permission(user, OrganizationPermission.CAN_MANAGE_PLATFORM, ORGANIZATION_ID)
 
     def deny() -> AuthorizationError:
         return AuthorizationError(user.uid, DocumentPermission.DELETE.value, Resource.DOCUMENTS)
@@ -1914,9 +1922,11 @@ class IngestionController:
         ):
             try:
                 rebac = get_rebac_engine()
-                is_platform_bypass = await rebac.has_user_permission(user, OrganizationPermission.CAN_MANAGE_PLATFORM, ORGANIZATION_ID)
-                if is_service_agent(user) and not is_platform_bypass:
+                cleanup_workload = is_conversation_fork_workload(user, ApplicationContext.get_instance().get_config().security.conversation_fork_client_id)
+                is_platform_bypass = not cleanup_workload and await rebac.has_user_permission(user, OrganizationPermission.CAN_MANAGE_PLATFORM, ORGANIZATION_ID)
+                if is_service_agent(user) and not (cleanup_workload or is_platform_bypass):
                     raise AuthorizationError(user.uid, DocumentPermission.DELETE.value, Resource.DOCUMENTS)
+                artifact_owner = user
                 async with attachment_sessions()() as session, session.begin():
                     await lock_attachment_documents(session, [document_uid])
                     live = await session.scalar(
@@ -1942,12 +1952,14 @@ class IngestionController:
                     """),
                         {"uid": document_uid},
                     )
-                    if (owner_id and ingestion_owner and owner_id != ingestion_owner) or (ingestion_owner and not is_platform_bypass and ingestion_owner != user.uid):
-                        raise HTTPException(status_code=403, detail="attachment_owner_mismatch")
-                    if is_service_agent(user) and session_id and not owner_id:
+                    if (cleanup_workload or (is_service_agent(user) and session_id)) and not owner_id:
                         raise HTTPException(status_code=403, detail="attachment_release_missing")
+                    if cleanup_workload and owner_id:
+                        artifact_owner = KeycloakUser(uid=owner_id, username="", roles=[])
+                    if (owner_id and ingestion_owner and owner_id != ingestion_owner) or (ingestion_owner and not is_platform_bypass and ingestion_owner != artifact_owner.uid):
+                        raise HTTPException(status_code=403, detail="attachment_owner_mismatch")
                     if ingestion_owner is None:
-                        is_platform_bypass = await _authorize_fast_ingest_delete(rebac, user, document_uid, self.vector_store, owner_id=owner_id)
+                        is_platform_bypass = await _authorize_fast_ingest_delete(rebac, artifact_owner, document_uid, self.vector_store, owner_id=owner_id, allow_platform_bypass=not cleanup_workload)
                         if owner_id:
                             await session.execute(
                                 text("""
@@ -1962,7 +1974,7 @@ class IngestionController:
                             {"uid": document_uid},
                         )
                 await self._delete_fast_ingest_artifacts(
-                    user=user,
+                    user=artifact_owner,
                     document_uid=document_uid,
                     storage_key=storage_key,
                     is_platform_bypass=is_platform_bypass,

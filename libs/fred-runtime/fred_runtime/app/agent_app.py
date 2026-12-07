@@ -6600,6 +6600,8 @@ def _build_agent_router(
     security_enabled: bool,
     max_chat_input_chars: int,
     base_url: str = "",
+    *,
+    conversation_fork_client_id: str | None = None,
 ) -> APIRouter:
     """
     Build the FastAPI router for agent execution.
@@ -6613,6 +6615,7 @@ def _build_agent_router(
     """
     from fred_core.security.oidc import (
         get_current_user,
+        is_conversation_fork_workload,
         require_own_credential_or_service,
     )
 
@@ -6631,8 +6634,35 @@ def _build_agent_router(
     _execution_subject = _make_execution_dependency(get_current_user, security_enabled)
 
     async def _authorize_erasure(
+        session_id: str,
+        request: Request,
+        container: PodApplicationContext = Depends(get_pod_container),
         caller: KeycloakUser | None = Depends(_erase_credential),
     ) -> tuple[KeycloakUser | None, bool]:
+        if (
+            caller is not None
+            and is_managed_fork_session_id(session_id)
+            and is_conversation_fork_workload(caller, conversation_fork_client_id)
+        ):
+            base_url = container.configuration.platform.control_plane_url
+            if not base_url:
+                raise HTTPException(503, "fork_erasure_unavailable")
+            try:
+                response = await container.get_control_plane_http_client().get(
+                    f"{base_url.rstrip('/')}/internal/sessions/{session_id}/fork-erasure",
+                    params={"runtime_id": container.configuration.app.runtime_id},
+                    headers={"Authorization": request.headers.get("Authorization", "")},
+                    follow_redirects=False,
+                    timeout=3.0,
+                )
+            except httpx.HTTPError as exc:
+                raise HTTPException(503, "fork_erasure_unavailable") from exc
+            if response.status_code != 204:
+                raise HTTPException(
+                    503 if response.status_code >= 500 else 403,
+                    "fork_erasure_unavailable",
+                )
+            return caller, True
         platform = await _caller_can_manage_platform(caller)
         if caller is not None and is_service_agent(caller) and not platform:
             raise HTTPException(
@@ -7975,8 +8005,7 @@ def _build_agent_router(
     async def _authorize_conversation_fork(
         caller: KeycloakUser = Depends(require_own_credential_or_service),
     ) -> None:
-        workload = caller.service_account or is_service_agent(caller)
-        if not (workload and await _caller_can_manage_platform(caller)):
+        if not is_conversation_fork_workload(caller, conversation_fork_client_id):
             raise HTTPException(status_code=403, detail="fork_service_required")
 
     def _fork_definition(
@@ -8029,7 +8058,8 @@ def _build_agent_router(
     ) -> RuntimeForkReceipt:
         """Prepare a target reserved for this owner by the Control Plane."""
         definition = _fork_definition(request)
-        _refuse_reserved_session_id(request.target_session_id)
+        if not is_managed_fork_session_id(request.target_session_id):
+            raise HTTPException(422, "invalid_fork_target")
         try:
             receipt = await copy_managed_runtime_fork(
                 _fork_checkpointer(),
@@ -9447,6 +9477,7 @@ def create_agent_app(
             security_enabled=security_enabled,
             max_chat_input_chars=config.app.max_chat_input_chars,
             base_url=base_url,
+            conversation_fork_client_id=config.security.conversation_fork_client_id,
         )
     )
     api_router.include_router(conversation_trace_history_router)

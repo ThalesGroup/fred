@@ -54,7 +54,11 @@ from fred_core.history.history_schema import (
     SESSION_BINDING_HEADER,
 )
 from fred_core.kpi import runtime_stage_timer
-from fred_core.security.oidc import decode_jwt
+from fred_core.security.oidc import (
+    decode_jwt,
+    is_conversation_fork_workload,
+    require_own_credential_or_service,
+)
 from fred_core.security.structure import LOCAL_DEV_CLIENT_ID, PrincipalContext
 from fred_sdk.contracts.agent_draft import (
     AgentDraftRequest,
@@ -2052,6 +2056,32 @@ async def get_owner_hidden_sessions(
             runtime_id, user.uid, session_ids, erasing_only=True
         )
     return await store.owner_hidden_sessions(None, user.uid, session_ids)
+
+
+@router.get(
+    "/internal/sessions/{session_id}/fork-erasure",
+    include_in_schema=False,
+    status_code=204,
+)
+async def authorize_fork_erasure(
+    session_id: Annotated[str, Path(min_length=1, max_length=255)],
+    runtime_id: Annotated[str, Query(min_length=1, max_length=255)],
+    deps: ProductDependencies,
+    caller: KeycloakUser = Depends(require_own_credential_or_service),
+) -> Response:
+    if not is_conversation_fork_workload(
+        caller, deps.configuration.security.m2m.client_id
+    ):
+        raise HTTPException(403, "fork_service_required")
+    session = await deps.get_session_metadata_store().get(session_id)
+    if (
+        session is None
+        or session.fork is None
+        or not session.trace_erasing
+        or session.source_runtime_id != runtime_id
+    ):
+        raise HTTPException(404, "fork_erasure_unavailable")
+    return Response(status_code=204)
 
 
 @router.post(

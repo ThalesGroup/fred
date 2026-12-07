@@ -24,6 +24,7 @@ from control_plane_backend.models.session_metadata_models import (
     SessionContextPromptRow,
     SessionMetadataRow,
 )
+from control_plane_backend.product.api import authorize_fork_erasure
 from control_plane_backend.product import service as product_service
 from control_plane_backend.product.dependencies import ProductServiceDependencies
 from control_plane_backend.product.schemas import CreateConversationForkRequest
@@ -57,6 +58,7 @@ from control_plane_backend.sessions.store import (
     SessionMetadataStore,
 )
 from fastapi import HTTPException
+from fred_core import KeycloakUser
 from fred_core.common import TeamId
 from fred_core.history.managed_session_erasure import SESSION_ERASURE_HEADER
 from fred_core.scheduler import SchedulerBackend
@@ -75,6 +77,48 @@ SOURCE = "original-conversation"
 RUNTIME = RuntimeCatalogSourceConfig(
     runtime_id="runtime", base_url="http://runtime/pod/v1", ingress_prefix="/fred/v1"
 )
+
+
+@pytest.mark.asyncio
+async def test_fork_erasure_confirms_only_a_pending_fork_on_the_bound_runtime():
+    caller = KeycloakUser(
+        uid="cp", username="cp", client_id="local-cp", roles=["service_agent"]
+    )
+    session = SimpleNamespace(
+        fork=None, trace_erasing=False, source_runtime_id="runtime"
+    )
+    store = SimpleNamespace(get=AsyncMock(return_value=session))
+    deps = cast(
+        ProductServiceDependencies,
+        SimpleNamespace(
+            configuration=SimpleNamespace(
+                security=SimpleNamespace(m2m=SimpleNamespace(client_id="local-cp"))
+            ),
+            get_session_metadata_store=lambda: store,
+        ),
+    )
+    target = "fork-132b07c7-62c2-56bd-85ca-4897a560c003"
+    with pytest.raises(HTTPException) as unrelated_caller:
+        await authorize_fork_erasure(
+            target,
+            "runtime",
+            deps,
+            caller.model_copy(update={"client_id": "unrelated"}),
+        )
+    assert unrelated_caller.value.status_code == 403
+    store.get.assert_not_awaited()
+    for fork, erasing, runtime_id in (
+        (None, True, "runtime"),
+        (object(), False, "runtime"),
+        (object(), True, "other-runtime"),
+    ):
+        session.fork, session.trace_erasing = fork, erasing
+        with pytest.raises(HTTPException) as unavailable:
+            await authorize_fork_erasure(target, runtime_id, deps, caller)
+        assert unavailable.value.status_code == 404
+    assert (
+        await authorize_fork_erasure(target, "runtime", deps, caller)
+    ).status_code == 204
 
 
 @pytest_asyncio.fixture(

@@ -50,6 +50,7 @@ def _png(size: tuple[int, int] = (3000, 1500)) -> bytes:
 
 class _Users:
     current = "alice"
+    workload: str | None = None
 
 
 @pytest.fixture
@@ -89,7 +90,7 @@ def client(app_context, monkeypatch, tmp_path):
     app.include_router(router)
 
     def current_user() -> KeycloakUser:
-        return KeycloakUser(uid=users.current, username=users.current, email=None, roles=[])
+        return KeycloakUser(uid=users.current, username=users.current, email=None, roles=["service_agent"] if users.workload else [], client_id=users.workload)
 
     app.dependency_overrides[get_current_user] = current_user
     app.dependency_overrides[require_own_credential_or_service] = current_user
@@ -173,6 +174,24 @@ def test_fast_delete_removes_the_preview(client: TestClient, content_store) -> N
 
     response = client.delete(f"{BASE}/fast/delete/{uid}")
     assert response.status_code == 200, response.text
+    with pytest.raises(FileNotFoundError):
+        _stored(content_store, uid)
+
+
+def test_workload_can_only_clean_up_a_released_attachment_without_live_references(client: TestClient, content_store) -> None:
+    uid = _ingest(client)
+    client.users.current = "cp"  # type: ignore[attr-defined]
+    client.users.workload = "control-plane"  # type: ignore[attr-defined]
+    path = f"{BASE}/fast/delete/{uid}"
+    assert client.delete(path, params={"session_id": "s-1"}).status_code == 403
+    with sqlite3.connect(client.attachment_db) as connection:  # type: ignore[attr-defined]
+        connection.execute("INSERT INTO session_metadata (session_id, user_id) VALUES (?, ?)", ("s-1", "alice"))
+        connection.execute("INSERT INTO session_attachments (session_id, document_uid) VALUES (?, ?)", ("s-1", uid))
+    assert client.delete(path, params={"session_id": "s-1"}).status_code == 409
+    with sqlite3.connect(client.attachment_db) as connection:  # type: ignore[attr-defined]
+        connection.execute("UPDATE session_attachments SET released_at = CURRENT_TIMESTAMP WHERE session_id = 's-1'")
+    assert client.delete(path, params={"session_id": "another-session"}).status_code == 403
+    assert client.delete(path, params={"session_id": "s-1"}).status_code == 200
     with pytest.raises(FileNotFoundError):
         _stored(content_store, uid)
 

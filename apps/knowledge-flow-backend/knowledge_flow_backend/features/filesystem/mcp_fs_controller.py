@@ -20,14 +20,13 @@ from typing import Annotated, NoReturn
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, File, HTTPException, Path, Query, Request, Response, UploadFile
-from fred_core import ORGANIZATION_ID, AuthorizationError, KeycloakUser, OrganizationPermission, get_current_user
+from fred_core import AuthorizationError, KeycloakUser, get_current_user
 from fred_core.filesystem.office_files import OFFICE_DOWNLOAD_ROUTE, office_workspace_path
-from fred_core.security.oidc import require_own_credential_or_service
-from fred_core.security.structure import is_service_agent
+from fred_core.security.oidc import is_conversation_fork_workload, require_own_credential_or_service
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 
-from knowledge_flow_backend.application_context import get_rebac_engine
+from knowledge_flow_backend.application_context import get_configuration
 from knowledge_flow_backend.features.filesystem.mcp_fs_service import McpFilesystemService
 from knowledge_flow_backend.features.filesystem.virtual_fs_contract import (
     FileReadPage,
@@ -50,7 +49,7 @@ class _OfficeCopyRequest(BaseModel):
 
 
 async def _office_workload(caller: KeycloakUser = Depends(require_own_credential_or_service)) -> None:
-    if not ((caller.service_account or is_service_agent(caller)) and await get_rebac_engine().has_user_permission(caller, OrganizationPermission.CAN_MANAGE_PLATFORM, ORGANIZATION_ID)):
+    if not is_conversation_fork_workload(caller, get_configuration().security.conversation_fork_client_id):
         raise HTTPException(403)
 
 

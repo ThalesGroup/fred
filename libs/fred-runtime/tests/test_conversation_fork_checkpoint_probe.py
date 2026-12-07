@@ -13,7 +13,8 @@ from collections.abc import AsyncGenerator, AsyncIterator, Mapping
 from pathlib import Path
 from types import SimpleNamespace
 from typing import TypedDict, cast
-from uuid import uuid4
+from unittest.mock import AsyncMock
+from uuid import NAMESPACE_URL, uuid4, uuid5
 
 import httpx
 import pytest
@@ -607,7 +608,8 @@ async def test_internal_fork_copy_requires_an_authorized_service(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     writer, reader = savers
-    source, target = f"source-{uuid4().hex}", f"branch-{uuid4().hex}"
+    source = f"source-{uuid4().hex}"
+    target = f"fork-{uuid5(NAMESPACE_URL, source)}"
     thread_id = graph_thread_id(source, "instance")
     assert await _run_graph(writer, source, "keep this state") == "keep this state"
     checkpoint = await writer.aget_tuple(_config(thread_id))
@@ -624,16 +626,17 @@ async def test_internal_fork_copy_requires_an_authorized_service(
     )
     app = FastAPI()
     app.include_router(
-        agent_app._build_agent_router({"template": _ForkGraphAgent()}, True, 100)
+        agent_app._build_agent_router(
+            {"template": _ForkGraphAgent()},
+            True,
+            100,
+            conversation_fork_client_id="local-cp",
+        )
     )
-    caller = KeycloakUser(uid="operator", username="operator", roles=[])
-    operator_permission = True
-
-    async def has_permission(_caller: KeycloakUser) -> bool:
-        return operator_permission
-
+    caller = KeycloakUser(
+        uid="operator", username="operator", roles=[], client_id="local-cp"
+    )
     app.dependency_overrides[require_own_credential_or_service] = lambda: caller
-    monkeypatch.setattr(agent_app, "_caller_can_manage_platform", has_permission)
     monkeypatch.setattr(
         agent_app,
         "get_runtime_context",
@@ -654,10 +657,16 @@ async def test_internal_fork_copy_requires_an_authorized_service(
         transport=httpx.ASGITransport(app=app), base_url="http://test"
     ) as client:
         assert (await client.post(path, json=body)).status_code == 403
-        caller = caller.model_copy(update={"service_account": True})
-        operator_permission = False
+        caller = caller.model_copy(
+            update={"service_account": True, "client_id": "other-workload"}
+        )
         assert (await client.post(path, json=body)).status_code == 403
-        operator_permission = True
+        caller = caller.model_copy(update={"client_id": "local-cp"})
+        assert (
+            await client.post(
+                path, json=body | {"target_session_id": "ordinary-conversation"}
+            )
+        ).status_code == 422
         anchors = "/agents/internal/conversation-fork-anchors"
         assert (await client.post(anchors, json=body)).json() == ["completed"]
         assert (
@@ -687,6 +696,67 @@ async def test_internal_fork_copy_requires_an_authorized_service(
             assert response.json() == receipt
     assert [row.rank for row in await history.get(target, "owner")] == [0]
     assert await _run_graph(reader, target, "read") == "keep this state"
+
+
+@pytest.mark.asyncio
+async def test_fork_erasure_workload_requires_control_plane_confirmation(monkeypatch):
+    session_id = "fork-132b07c7-62c2-56bd-85ca-4897a560c003"
+    confirmed = False
+    store = SimpleNamespace(delete_session=AsyncMock(return_value=1))
+    caller = KeycloakUser(
+        uid="cp", username="cp", roles=["service_agent"], client_id="local-cp"
+    )
+
+    def control_plane(request: httpx.Request) -> httpx.Response:
+        assert (
+            request.url.path
+            == f"/control-plane/v1/internal/sessions/{session_id}/fork-erasure"
+        )
+        assert request.url.params["runtime_id"] == "runtime"
+        return httpx.Response(204 if confirmed else 404)
+
+    app = FastAPI()
+    app.include_router(
+        agent_app._build_agent_router(
+            {}, True, 100, conversation_fork_client_id="local-cp"
+        )
+    )
+    app.dependency_overrides[require_own_credential_or_service] = lambda: caller
+    monkeypatch.setattr(
+        agent_app, "_caller_can_manage_platform", AsyncMock(return_value=False)
+    )
+    monkeypatch.setattr(
+        agent_app,
+        "get_runtime_context",
+        lambda: SimpleNamespace(config=SimpleNamespace(history_store=store)),
+    )
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(control_plane)
+    ) as cp_client:
+        app.dependency_overrides[agent_app.get_pod_container] = lambda: SimpleNamespace(
+            configuration=SimpleNamespace(
+                app=SimpleNamespace(runtime_id="runtime"),
+                platform=SimpleNamespace(
+                    control_plane_url="http://control-plane/control-plane/v1"
+                ),
+            ),
+            get_control_plane_http_client=lambda: cp_client,
+        )
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://runtime"
+        ) as client:
+            assert (
+                await client.delete("/agents/sessions/ordinary-conversation")
+            ).status_code == 403
+            assert (
+                await client.delete(f"/agents/sessions/{session_id}")
+            ).status_code == 403
+            store.delete_session.assert_not_awaited()
+            confirmed = True
+            assert (await client.delete(f"/agents/sessions/{session_id}")).json() == {
+                "deleted": 1
+            }
+    store.delete_session.assert_awaited_once_with(session_id=session_id, user_id=None)
 
 
 @pytest.mark.asyncio

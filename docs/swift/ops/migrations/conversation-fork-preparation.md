@@ -14,13 +14,34 @@ checkpoint migration.
 
 Upgrade the Runtime and its database first. Enable the existing
 `control-plane-worker` deployment and the Temporal scheduler backend. The API
-and worker need Control Plane workload credentials with platform management
-authorization. Mirror the API's Runtime catalog in the worker when
+and worker use the authenticated Control Plane workload credentials. Mirror
+the API's Runtime catalog in the worker when
 overriding the chart defaults.
 
 ## Configuration
 
-No new configuration keys are required.
+The Runtime and Knowledge Flow trust `control-plane` as the fork workload
+client ID. Set `security.conversation_fork_client_id` on both services if
+the Control Plane uses a different client ID. Use `null` to disable these
+private fork operations on a receiver.
+
+## Authorization
+
+- The user presents their own credential, owns the source conversation
+  and needs `can_read_conversations` and `can_use_team_agents` on its team.
+  Retrying a branch requires the same team permissions and branch ownership.
+- The Control Plane API and worker use the configured workload identity for
+  checkpoint lookup and fork preparation. The Runtime validates the source
+  scope and only copies to a reserved fork identifier.
+- Knowledge Flow checks the reserved branch before copying Office files. For
+  cleanup by the workload it requires a released attachment reference in
+  the requested session and refuses deletion while any reference is live.
+- Before erasing a fork, the Runtime asks the Control Plane to confirm the
+  stored branch is being erased and belongs to that Runtime.
+
+The configured workload needs its normal authentication identity and any
+`service_agent` marker required by the identity provider. These operations
+require no OpenFGA platform administrator grant.
 
 ## Upgrade
 
