@@ -128,9 +128,6 @@ class WordTemplateCapability(
     async def render_conversation_version(
         self, state: Mapping[str, Any]
     ) -> bytes | None:
-        import asyncio
-        import json
-
         from fred_capability_word_template.operations import replay
 
         bases = state.get("cap_word_template_sessions", [])

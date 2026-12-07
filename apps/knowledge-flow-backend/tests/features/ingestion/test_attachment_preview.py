@@ -183,15 +183,19 @@ def test_workload_can_only_clean_up_a_released_attachment_without_live_reference
     client.users.current = "cp"  # type: ignore[attr-defined]
     client.users.workload = "control-plane"  # type: ignore[attr-defined]
     path = f"{BASE}/fast/delete/{uid}"
-    assert client.delete(path, params={"session_id": "s-1"}).status_code == 403
+    response = client.delete(path, params={"session_id": "s-1"})
+    assert response.status_code == 403
     with sqlite3.connect(client.attachment_db) as connection:  # type: ignore[attr-defined]
         connection.execute("INSERT INTO session_metadata (session_id, user_id) VALUES (?, ?)", ("s-1", "alice"))
         connection.execute("INSERT INTO session_attachments (session_id, document_uid) VALUES (?, ?)", ("s-1", uid))
-    assert client.delete(path, params={"session_id": "s-1"}).status_code == 409
+    response = client.delete(path, params={"session_id": "s-1"})
+    assert response.status_code == 409
     with sqlite3.connect(client.attachment_db) as connection:  # type: ignore[attr-defined]
         connection.execute("UPDATE session_attachments SET released_at = CURRENT_TIMESTAMP WHERE session_id = 's-1'")
-    assert client.delete(path, params={"session_id": "another-session"}).status_code == 403
-    assert client.delete(path, params={"session_id": "s-1"}).status_code == 200
+    response = client.delete(path, params={"session_id": "another-session"})
+    assert response.status_code == 403
+    response = client.delete(path, params={"session_id": "s-1"})
+    assert response.status_code == 200
     with pytest.raises(FileNotFoundError):
         _stored(content_store, uid)
 

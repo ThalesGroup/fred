@@ -756,17 +756,14 @@ async def test_fork_erasure_workload_requires_control_plane_confirmation(monkeyp
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app), base_url="http://runtime"
         ) as client:
-            assert (
-                await client.delete("/agents/sessions/ordinary-conversation")
-            ).status_code == 403
-            assert (
-                await client.delete(f"/agents/sessions/{session_id}")
-            ).status_code == 403
+            response = await client.delete("/agents/sessions/ordinary-conversation")
+            assert response.status_code == 403
+            response = await client.delete(f"/agents/sessions/{session_id}")
+            assert response.status_code == 403
             store.delete_session.assert_not_awaited()
             confirmed = True
-            assert (await client.delete(f"/agents/sessions/{session_id}")).json() == {
-                "deleted": 1
-            }
+            response = await client.delete(f"/agents/sessions/{session_id}")
+            assert response.json() == {"deleted": 1}
     store.delete_session.assert_awaited_once_with(session_id=session_id, user_id=None)
 
 
