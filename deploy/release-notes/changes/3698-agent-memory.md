@@ -30,7 +30,7 @@ table. Agent memory has no link with the Wiki.
 
 The new `memory` capability (UI name "Memory") is opt-in: an organization
 administrator offers it like any other capability, then an agent editor turns
-it on for a ReAct agent. Each agent instance then keeps up to 50 short notes
+it on for a ReAct agent. Each agent instance then keeps up to 20 short notes
 (500 characters each), shared by every member of its space. The agent writes
 notes itself and the chat shows each one with an Undo action; a note written
 right after the agent read external content asks the person for approval first,

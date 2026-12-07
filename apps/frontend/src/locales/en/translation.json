@@ -936,7 +936,7 @@
         "remove": "Remove from memory",
         "newNote": "New note",
         "add": "Add",
-        "full": "The memory is full (50 notes). Remove a note to add another.",
+        "full": "The memory is full (20 notes). Remove a note to add another.",
         "addFailed": "Could not add the note.",
         "removeFailed": "Could not remove the note.",
         "loadFailed": "Could not load the memory.",

@@ -69,7 +69,7 @@ The distinction is what should be retained, for whom, and how it should be used.
 | Agent memory | Short notes of one configured agent instance | Shown each turn as context when that agent's Memory capability is selected |
 
 Agent memory is unrelated to the Wiki. Its notes, of at most 500 characters and
-50 per instance, are shared by everyone using that instance; another agent in
+20 per instance, are shared by everyone using that instance; another agent in
 the same space has its own memory. The assistant writes them itself, the person
 can undo each one, and editors manage them in the agent's settings.
 [Agent administration](02.3-agent-administration.md#6-let-an-assistant-remember)

@@ -936,7 +936,7 @@
         "remove": "Retirer de la mémoire",
         "newNote": "Nouvelle note",
         "add": "Ajouter",
-        "full": "La mémoire est pleine (50 notes). Retirez une note pour en ajouter une.",
+        "full": "La mémoire est pleine (20 notes). Retirez une note pour en ajouter une.",
         "addFailed": "Impossible d'ajouter la note.",
         "removeFailed": "Impossible de retirer la note.",
         "loadFailed": "Impossible de charger la mémoire.",

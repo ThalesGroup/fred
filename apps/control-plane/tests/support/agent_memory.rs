@@ -226,7 +226,7 @@ async fn agent_memory_cap_and_instance_cascade() {
     let base = memory(space, agent);
     sqlx::query(
         "insert into agent_memory_note(note_id,space_id,agent_instance_id,content,created_by)
-        select gen_random_uuid(),$1,$2,'note '||n,'writer' from generate_series(1,50) n",
+        select gen_random_uuid(),$1,$2,'note '||n,'writer' from generate_series(1,20) n",
     )
     .bind(space)
     .bind(agent)

@@ -33,7 +33,7 @@ import styles from "./MemorySection.module.css";
 
 /** Mirrors the Control Plane limits on one agent's memory. */
 const MAX_NOTE_LENGTH = 500;
-const MAX_ACTIVE_NOTES = 50;
+const MAX_ACTIVE_NOTES = 20;
 
 /** Where focus goes once the list re-renders: one note's action button, or
  * the new-note field when the note is gone. `waitWhile` keeps the request

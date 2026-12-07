@@ -35,7 +35,7 @@ use crate::{
 
 use super::require_instance_space;
 
-const MAX_ACTIVE_NOTES: i64 = 50;
+const MAX_ACTIVE_NOTES: i64 = 20;
 const MAX_NOTE_CHARS: usize = 500;
 /// Most recently forgotten notes returned as history; older history stays stored.
 const HISTORY_SIZE: i64 = 200;
@@ -320,7 +320,7 @@ async fn agent_memory(
         (status = 200, body = AgentMemoryNote, description = "The same active note already exists"),
         (status = 401, body = crate::error::ErrorBody),
         (status = 403, body = crate::error::ErrorBody), (status = 404, body = crate::error::ErrorBody),
-        (status = 409, body = crate::error::ErrorBody, description = "memory_full: 50 active notes"),
+        (status = 409, body = crate::error::ErrorBody, description = "memory_full: 20 active notes"),
         (status = 422, body = crate::error::ErrorBody)))]
 async fn remember_agent_memory_note(
     State(s): State<AppState>,
@@ -359,7 +359,7 @@ async fn remember_agent_memory_note(
         return Err(AppError::problem(
             StatusCode::CONFLICT,
             "memory_full",
-            "The agent memory already holds 50 notes; forget one first.",
+            "The agent memory already holds 20 notes; forget one first.",
         ));
     }
     let mut note: AgentMemoryNote = sqlx::query_as(concat!(

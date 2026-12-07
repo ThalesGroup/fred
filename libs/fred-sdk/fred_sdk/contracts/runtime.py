@@ -1771,7 +1771,7 @@ class TeamWikiPort(ABC):
 # Mirrored here so a capability can refuse an oversized note before a round
 # trip; the server remains the authority.
 MEMORY_NOTE_MAX_CHARS = 500
-MEMORY_MAX_ACTIVE_NOTES = 50
+MEMORY_MAX_ACTIVE_NOTES = 20
 
 
 class MemoryNote(FrozenModel):

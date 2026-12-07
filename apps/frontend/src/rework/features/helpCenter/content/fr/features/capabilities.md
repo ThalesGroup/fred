@@ -125,7 +125,7 @@ s'inscrive dans sa mémoire à votre insu. Cette confirmation peut être désact
 dans les réglages de la capacité.
 
 **Ses limites** — une note fait au plus 500 caractères, et un agent garde au
-plus 50 notes. La mémoire complète les instructions de l'agent ; elle ne les
+plus 20 notes. La mémoire complète les instructions de l'agent ; elle ne les
 remplace pas. Si l'agent dit qu'il retient quelque chose mais que la carte
 **Mémorisé** n'apparaît pas, rien n'a été retenu : activez le raisonnement ou
 choisissez un modèle plus puissant.
