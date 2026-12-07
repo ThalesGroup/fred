@@ -98,7 +98,9 @@ card lets you undo the change.
 
 **A shared memory** — the memory belongs to the agent, not to one
 conversation: every member of the space who chats with this agent benefits from
-it. So do not entrust it with anything you would not share with the space.
+it. It is for the team's work: the agent declines to keep personal information
+about a person (family, health, private life…). So do not entrust it with
+anything you would not share with the space.
 
 **Approved by the agent's editors** — if you can edit the agent, what it keeps
 for you applies right away. Otherwise, the agent proposes the note, the edit or

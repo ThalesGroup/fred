@@ -105,7 +105,9 @@ d'annuler la modification.
 
 **Une mémoire partagée** — la mémoire appartient à l'agent, pas à une
 conversation : tous les membres de l'espace qui discutent avec cet agent en
-profitent. Ne lui confiez donc rien que vous ne partageriez pas avec l'espace.
+profitent. Elle sert au travail de l'équipe : l'agent refuse de retenir des
+informations personnelles sur une personne (famille, santé, vie privée…). Ne lui
+confiez donc rien que vous ne partageriez pas avec l'espace.
 
 **Validée par les éditeurs de l'agent** — si vous pouvez modifier l'agent, ce
 qu'il retient pour vous s'applique tout de suite. Sinon, l'agent propose la
