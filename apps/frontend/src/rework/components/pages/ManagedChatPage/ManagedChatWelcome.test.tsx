@@ -80,8 +80,8 @@ describe("ManagedChatWelcome", () => {
 
   it.each([
     [0.3, "Une priorité en tête ?"],
-    [0.31, "Sur quoi on avance ce midi ?"],
-    [0.4, "On s'occupe de quoi ce midi ?"],
+    [0.31, "Sur quoi pouvons-nous avancer ce midi ?"],
+    [0.4, "Un sujet à traiter ce midi ?"],
     [0.47, "Une idée à concrétiser ce midi ?"],
   ])("prioritizes lunchtime invitations while keeping a general draw of %f", (draw, expected) => {
     vi.setSystemTime(new Date(2026, 11, 2, 12));
@@ -94,7 +94,7 @@ describe("ManagedChatWelcome", () => {
     vi.setSystemTime(new Date(2026, 11, day, 10));
     vi.spyOn(Math, "random").mockReturnValue(0.31);
 
-    expect(showWelcome()).toBe("Sur quoi on avance ce matin ?");
+    expect(showWelcome()).toBe("Sur quoi pouvons-nous avancer ce matin ?");
   });
 
   it("uses the given name in a contextual greeting when it is available", () => {
@@ -102,7 +102,7 @@ describe("ManagedChatWelcome", () => {
     vi.setSystemTime(new Date(2026, 11, 2, 9));
     vi.spyOn(Math, "random").mockReturnValue(0.31);
 
-    expect(showWelcome()).toBe("Sur quoi on avance ce matin, Simon ?");
+    expect(showWelcome()).toBe("Sur quoi pouvons-nous avancer ce matin, Simon ?");
   });
 
   it("reserves the name for chat only after it appears in the invitation", async () => {
@@ -116,11 +116,11 @@ describe("ManagedChatWelcome", () => {
     vi.spyOn(Math, "random").mockReturnValue(0.31);
     try {
       i18n.addResource("fr", "translation", address, ", mon ami");
-      expect(showWelcome(FreshWelcome)).toBe("Sur quoi on avance ce matin, mon ami ?");
+      expect(showWelcome(FreshWelcome)).toBe("Sur quoi pouvons-nous avancer ce matin, mon ami ?");
       expect(canUseWelcomeName("home")).toBe(true);
 
       i18n.addResource("fr", "translation", address, shipped);
-      expect(showWelcome(FreshWelcome)).toBe("Sur quoi on avance ce matin, Simon ?");
+      expect(showWelcome(FreshWelcome)).toBe("Sur quoi pouvons-nous avancer ce matin, Simon ?");
       expect(canUseWelcomeName("home")).toBe(false);
     } finally {
       i18n.addResource("fr", "translation", address, shipped);
@@ -145,8 +145,8 @@ describe("ManagedChatWelcome", () => {
   });
 
   it.each([
-    [null, "Une tâche à boucler ?"],
-    ["Simon", "Une tâche à boucler, Simon ?"],
+    [null, "Une tâche à terminer ?"],
+    ["Simon", "Une tâche à terminer, Simon ?"],
   ])("composes the general greeting for a profile with given name %s", (name, expected) => {
     firstName = name;
     vi.setSystemTime(new Date(2026, 11, 2, 23));
@@ -160,7 +160,7 @@ describe("ManagedChatWelcome", () => {
     vi.spyOn(Math, "random").mockReturnValue(0.99);
 
     expect(showWelcome()).toBe("Une idée à concrétiser ce matin ?");
-    expect(reloadWelcome()).toBe("On s'occupe de quoi ce matin ?");
+    expect(reloadWelcome()).toBe("Un sujet à traiter ce matin ?");
   });
 
   it("uses the legacy name fallback in theme copy and skips duplicate themed greetings on reload", () => {
@@ -176,7 +176,7 @@ describe("ManagedChatWelcome", () => {
 
       expect(showWelcome()).toBe("Bonjour ! Une idée à explorer ?");
       draw.mockReturnValue(0.19);
-      expect(reloadWelcome()).toBe("Sur quoi on avance ce matin ?");
+      expect(reloadWelcome()).toBe("Sur quoi pouvons-nous avancer ce matin ?");
     } finally {
       i18n.addResource("fr", "translation", analyze, defaultAnalyze);
       i18n.addResource("fr", "translation", search, defaultSearch);
@@ -186,15 +186,15 @@ describe("ManagedChatWelcome", () => {
   it("avoids a repeated greeting after the local time period changes", () => {
     const draft = "chatbot.startConversationVariantDraft";
     const defaultDraft = i18n.getResource("fr", "translation", draft);
-    i18n.addResource("fr", "translation", draft, "Sur quoi on avance ce soir ?");
+    i18n.addResource("fr", "translation", draft, "Sur quoi pouvons-nous avancer ce soir ?");
     try {
       vi.setSystemTime(new Date(2026, 11, 7, 21, 59));
       const draw = vi.spyOn(Math, "random").mockReturnValue(0.31);
-      expect(showWelcome()).toBe("Sur quoi on avance ce soir ?");
+      expect(showWelcome()).toBe("Sur quoi pouvons-nous avancer ce soir ?");
 
       vi.setSystemTime(new Date(2026, 11, 7, 22));
       draw.mockReturnValue(0);
-      expect(reloadWelcome()).toBe("On commence par quoi ?");
+      expect(reloadWelcome()).toBe("Par quoi souhaitez-vous commencer ?");
     } finally {
       i18n.addResource("fr", "translation", draft, defaultDraft);
     }
@@ -207,6 +207,6 @@ describe("ManagedChatWelcome", () => {
 
     vi.setSystemTime(new Date(2026, 11, 2, 12));
     expect(showWelcome()).toBe("Une idée à concrétiser ce matin ?");
-    expect(reloadWelcome()).toBe("On s'occupe de quoi ce midi ?");
+    expect(reloadWelcome()).toBe("Un sujet à traiter ce midi ?");
   });
 });

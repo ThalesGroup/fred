@@ -46,7 +46,7 @@ def user_identity_instruction(runtime_context: RuntimeContext | None) -> str | N
     # model read "the signed-in user's identity" as a generic account and
     # "do not mention it" as a secret, and answered "I don't know your name".
     return escape_reserved_prompt_tags(
-        f"The person you are talking with is: {who}, as given by their login. "
+        f"The person you are talking with {who}, as given by their login. "
         f"{facts} whenever they help, for example when the person asks who "
         f'they are, says "me" or "my", or needs {"them" if name and email else "it"} '
         "in a document. You do not need to greet them by name in every answer."
