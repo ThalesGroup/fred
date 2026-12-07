@@ -132,7 +132,8 @@ contexte de l'organisation, puis celui de l'équipe, puis celui du projet :
 chacun précise les plus larges, sans assouplir leurs règles.
 
 Seul le **Responsable** de l'espace écrit son contexte, dans **Réglages >
-Contexte**, jusqu'à 3 000 caractères. Chaque membre peut le lire dans la
+Contexte**, jusqu'à 3 000 caractères. Votre espace personnel a aussi un
+contexte : vous l'écrivez depuis sa roue dentée, **Contexte**, et il reste privé. Chaque membre peut le lire dans la
 conversation avec le bouton **Contexte métier**, invités compris, tout comme
 les membres des espaces en dessous.
 
