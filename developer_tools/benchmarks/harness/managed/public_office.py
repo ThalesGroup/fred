@@ -19,6 +19,7 @@ from managed.download import digest, download
 SELECTION = Path(__file__).with_suffix(".yaml")
 SHEET = "https://huggingface.co/datasets/KAKA22/SpreadsheetBench/resolve/ab0b742b0fc95b946f212d80ac7771b5531272e4"
 GDP = "https://huggingface.co/datasets/openai/gdpval/resolve/11e7900cdcac61bc4daf59e65feb238acda98fbf"
+GDP_INDEX_SHA256 = "f8422fab9b21d90c0ee5f0659842ab666d418cb8940842918f9f4b0df7ae0202"
 ARCHIVE = "spreadsheetbench_verified_400"
 PARTS = {
     ".docx": "word/document.xml",
@@ -37,7 +38,7 @@ def indexes(root):
     parquet = download(
         f"{GDP}/data/train-00000-of-00001.parquet",
         cache / "gdp.parquet",
-        "f8422fab9b21d90c0ee5f0659842ab666d418cb8940842918f9f4b0df7ae0202",
+        GDP_INDEX_SHA256,
     )
     with tarfile.open(archive) as source:
         sheets = json.load(source.extractfile(f"{ARCHIVE}/dataset.json"))

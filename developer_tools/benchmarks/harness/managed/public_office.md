@@ -42,3 +42,57 @@ case's prompt and `inputs` to the agent.
   keep pending cases separate from passes. For one workbook ID the highest
   version recorded in `outputs/artifacts.json` wins. Multiple distinct files need
   review. We do not send reference solutions or rubrics to the agent.
+
+## Score saved GDPval deliverables
+
+Run from the harness directory in the Fred Agents environment with the OpenAI
+SDK, LibreOffice and Poppler (pdftotext and pdftoppm) installed. Use the same
+plan, private data cache and saved runs. Keep all generated files in ignored
+runs/. Only process trusted benchmark files in an isolated environment.
+Office conversion opens documents locally. The judge sends rendered pages,
+extracted content, the request, source evidence and private evaluation material
+to the configured OpenAI API. Set OPENAI_API_KEY for that provider only.
+
+```sh
+test -f runs/plan.json || python -m managed plan > runs/plan.json
+python -m managed.judge replay-standard-small replay-verified-sol
+python -m managed.judge_cost
+python -m managed.explorer
+```
+
+Preserve the original plan if already saved. The two named directories are
+the default baseline. Other saved run names can be passed to the judge.
+Use --model to change the default gpt-6.2-astra judge. Use one judge per
+comparison. This local CLI runs up to three tasks concurrently. Run one
+writer per output tree. It does not start a service or change agent sessions.
+
+The primary score sums applicable signed weights and divides by all positive
+weights. Each criterion is binary. A negative criterion applies when the
+defect is present. The judge sees one anonymous submission, the task, source
+evidence and the official criteria. The human example gets its own score.
+The work study source is summarized by activity hours. Other inputs and
+submissions use rendered text and page images. Excel evidence includes
+formulas, formats and stored results. Rendering and stale formula caches can
+affect judgments. Inspect the evidence before drawing conclusions.
+
+For the secondary score, two fresh comparisons see both anonymous submissions
+in opposite orders. Both must agree after mapping back to the agent. Report
+disagreement separately and exclude it from the win-or-tie denominator.
+Disagreement can also reflect sampling variability. These are automated
+estimates. [GDPval](https://evals.openai.com/gdpval/grading) uses human experts
+for its reference preference metric. Validate agreement with human reviewers
+before using the scores for consequential decisions.
+
+The original execution ledger stays immutable. The explorer overlays reports
+from runs/quality, including any scorable file from a failed turn. Such a score
+describes the file only. Ambiguous or absent files remain unscored. Gold files
+and rubrics stay outside agent inputs. Add a verified gold_sha256 pin when
+extending the selection. New source workbook layouts need an evidence adapter.
+
+Resume by repeating the command. Completed judgments are cached by request
+content including images, instructions, model and settings. API retries are
+disabled. A timeout without returned usage may require checking the provider
+invoice. The cost command totals the entire local usage ledger, including
+calibration, using December 2026 standard short-context Astra list prices.
+It counts cached reads, writes by retention, ordinary input and output
+(including reasoning) separately. Account discounts and taxes are excluded.
