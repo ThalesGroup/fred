@@ -580,6 +580,9 @@ class NodeContext:
                     tool_name=name,
                     tool_args=arguments,
                     question=question,
+                    metadata=self.tool_approval.metadata(
+                        name, {"name": name, "args": arguments, "id": call_id}
+                    ),
                 )
             ],
         ).model_copy(update={"occurrence_id": call_id})

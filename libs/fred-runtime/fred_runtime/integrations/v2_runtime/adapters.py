@@ -125,6 +125,7 @@ from fred_sdk.contracts.runtime import (
     WikiProposalRef,
     WikiProposalStatus,
     WikiSearchResult,
+    WikiSpace,
     WorkspaceFsPort,
     unwrap_run_stop_error,
 )
@@ -172,6 +173,7 @@ from fred_runtime.runtime_support import (
     refresh_user_access_token_from_keycloak,
 )
 from fred_runtime.runtime_support.authority import AuthorityLostError
+from fred_runtime.runtime_support.run_scope import RunScope
 
 logger = logging.getLogger(__name__)
 
@@ -3202,6 +3204,20 @@ class TeamWikiAdapter(TeamWikiPort):
         if self._binding.agent_space_id:
             return (WIKI_CONVERSATION, WIKI_AGENT)
         return (WIKI_CONVERSATION,)
+
+    def wiki_space(self, wiki: WikiName = WIKI_CONVERSATION) -> WikiSpace | None:
+        # Names come from the space chain admitted with the turn, which holds
+        # the conversation's space and every ancestor, the agent's own included.
+        if wiki not in self.wikis():
+            return None
+        space_id = self._space_id(wiki)
+        scope = RunScope.current()
+        if not space_id or scope is None or scope.turn_authority is None:
+            return None
+        for level in scope.turn_authority.binding.space_contexts:
+            if str(level.space_id) == space_id:
+                return WikiSpace(space_id=space_id, kind=level.kind, name=level.name)
+        return None
 
     def _space_id(self, wiki: WikiName) -> str | None:
         # The conversation's space, or on request the agent's own space (a

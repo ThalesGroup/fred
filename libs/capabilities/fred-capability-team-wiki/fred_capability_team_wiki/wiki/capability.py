@@ -65,7 +65,7 @@ from fred_sdk.contracts.capability import (
     CapabilityManifest,
     EmptyModel,
 )
-from fred_sdk.contracts.capability.hitl import HitlSpec
+from fred_sdk.contracts.capability.hitl import HitlGateRequest, HitlSpec
 from fred_sdk.contracts.context import (
     LinkKind,
     LinkPart,
@@ -86,6 +86,7 @@ from fred_sdk.contracts.runtime import (
     WikiName,
     WikiPageContent,
     WikiPageRef,
+    WikiSearchResult,
     unwrap_run_stop_error,
 )
 from langchain.agents.middleware.types import (
@@ -197,10 +198,16 @@ def _proposal_result(
     text: str,
     *,
     submit_tool: str | None = None,
+    wiki: WikiName | None = None,
     tool_ref: str = TEAM_WIKI_TOOL_REF,
 ) -> tuple[str, ToolInvocationResult]:
-    """Keep the authoritative state in both model content and runtime artifacts."""
+    """Keep the authoritative state in both model content and runtime artifacts.
+
+    `wiki` names the wiki holding a draft when the turn has two: the approval
+    gate reads it back from this result (`_approval_metadata`)."""
     state: dict[str, object] = {"proposal_id": proposal_id, "status": status}
+    if wiki is not None:
+        state["wiki"] = wiki
     if submit_tool is not None:
         state["next_tool_call"] = {
             "name": submit_tool,
@@ -254,6 +261,23 @@ _WIKI_WRITE_ARG = (
 )
 _ReadWiki = Annotated[WikiName, _WIKI_ARG]
 _WriteWiki = Annotated[WikiName, _WIKI_WRITE_ARG]
+# Finding something must not depend on guessing which wiki holds it: a model
+# told the policy was "published in the team's wiki" searched the default
+# wiki five times. Unnamed, a search covers both and labels each hit.
+_FindWiki = Annotated[
+    WikiName | None,
+    f"Omit it to cover both wikis; each result names its wiki. {_WIKI_ARG}",
+]
+
+
+def _wiki_label(port: TeamWikiPort, wiki: WikiName) -> str:
+    """`wiki="agent" (team "Legal")`: the argument to pass, and the space it
+    names, so a result can be followed up on the right wiki."""
+
+    space = port.wiki_space(wiki)
+    if space is None:
+        return f'wiki="{wiki}"'
+    return f'wiki="{wiki}" ({space.kind} "{" ".join(space.name.split())}")'
 
 
 def _without_wiki(candidate: BaseTool) -> BaseTool:
@@ -847,6 +871,60 @@ _RULES_LOCATION = (
 )
 
 
+# The tools that store a draft, whose result names the wiki holding it.
+_PROPOSING_TOOLS = frozenset(
+    {"wiki_edit_page", "wiki_create_page", "wiki_propose_file"}
+)
+
+
+def _proposal_wiki(proposal_id: str, messages: Sequence[Any]) -> WikiName | None:
+    """The wiki a draft of this conversation was stored in, read back from the
+    result that prepared it (`_proposal_result`), most recent first."""
+
+    for message in reversed(messages):
+        content = getattr(message, "content", None)
+        if getattr(message, "name", None) not in _PROPOSING_TOOLS or not isinstance(
+            content, str
+        ):
+            continue
+        try:
+            state = json.loads(content.split("\n", 1)[0])
+        except ValueError:
+            continue
+        if isinstance(state, dict) and state.get("proposal_id") == proposal_id:
+            wiki = state.get("wiki")
+            return wiki if wiki in (WIKI_CONVERSATION, WIKI_AGENT) else None
+    return None
+
+
+def _approval_metadata(request: HitlGateRequest) -> dict[str, str]:
+    """Which wiki receives the proposal, for the approval card: a person
+    confirming a change from a project must see when it goes to the team's
+    wiki. Empty when unknown; the card then finds the proposal by itself."""
+
+    port = request.context.services.team_wiki
+    args = request.tool_call.get("args")
+    proposal_id = args.get("proposal_id") if isinstance(args, dict) else None
+    if port is None or not isinstance(proposal_id, str):
+        return {}
+    wiki = (
+        _proposal_wiki(proposal_id, request.messages)
+        if WIKI_AGENT in port.wikis()
+        else WIKI_CONVERSATION
+    )
+    if wiki is None:
+        return {}
+    space = port.wiki_space(wiki)
+    if space is None:
+        return {"wiki": wiki}
+    return {
+        "wiki": wiki,
+        "wiki_space_id": space.space_id,
+        "wiki_space_kind": space.kind,
+        "wiki_space_name": space.name,
+    }
+
+
 class _TeamWikiPromptMiddleware(AgentMiddleware):
     """Puts the team's rules and its page index in front of the model.
 
@@ -996,11 +1074,13 @@ class _TeamWikiPromptMiddleware(AgentMiddleware):
             )
         if two_wikis:
             parts.append(
-                "\nThis wiki is the one of the space this conversation belongs "
-                "to. You belong to another space, such as a team, which has its "
-                'own wiki: pass wiki="agent" to a wiki tool to search, list or '
-                "read it when the answer may be there; the index below is this "
-                "conversation's wiki only."
+                f"\nThis wiki, {_wiki_label(port, WIKI_CONVERSATION)}, is the "
+                "one of the space this conversation belongs to. You belong to "
+                "another space, which has its own wiki, "
+                f"{_wiki_label(port, WIKI_AGENT)}. wiki_search without a wiki "
+                "searches both and names the wiki of each result; pass that "
+                'wiki to read a result, and wiki="agent" to list or read your '
+                "own space's wiki. The index below is this conversation's wiki only."
                 + (
                     " Propose changes to this conversation's wiki (the default), "
                     'and with wiki="agent" only when the user explicitly asks '
@@ -1114,7 +1194,13 @@ class TeamWikiCapability(AgentCapability[TeamWikiConfig, TeamWikiConfig, EmptyMo
         or deletes it with the person's own token.
         """
 
-        return [HitlSpec(tool="wiki_submit_proposal", require=True)]
+        return [
+            HitlSpec(
+                tool="wiki_submit_proposal",
+                require=True,
+                metadata=_approval_metadata,
+            )
+        ]
 
     def tools(
         self, ctx: CapabilityContext[TeamWikiConfig, EmptyModel]
@@ -1230,7 +1316,7 @@ class TeamWikiCapability(AgentCapability[TeamWikiConfig, TeamWikiConfig, EmptyMo
 
         @tool("wiki_list_pages", response_format="content_and_artifact")
         async def wiki_list_pages(
-            offset: int = 0, wiki: _ReadWiki = WIKI_CONVERSATION
+            offset: int = 0, wiki: _FindWiki = None
         ) -> tuple[str, ToolInvocationResult]:
             """List every page in the team's wiki, exhaustively and page by page.
 
@@ -1252,7 +1338,11 @@ class TeamWikiCapability(AgentCapability[TeamWikiConfig, TeamWikiConfig, EmptyMo
 
             # Before the try: a missing port is a wiring fault and must stay
             # loud, not degrade into "the wiki could not be reached".
-            _require_port()
+            port = _require_port()
+            # Unnamed, the listing is the conversation's wiki, the one offsets
+            # paginate; the other wiki is pointed to rather than interleaved.
+            other = WIKI_AGENT if wiki is None and WIKI_AGENT in port.wikis() else None
+            wiki = wiki or WIKI_CONVERSATION
             effective_offset = max(offset, 0)
             started = time.monotonic()
             try:
@@ -1268,12 +1358,19 @@ class TeamWikiCapability(AgentCapability[TeamWikiConfig, TeamWikiConfig, EmptyMo
                     exc=exc,
                     elapsed_s=time.monotonic() - started,
                 )
+            pointer = (
+                f"\nThis lists {_wiki_label(port, wiki)}. Your own space's wiki, "
+                f"{_wiki_label(port, other)}, has entries of its own: call "
+                f'wiki_list_pages with wiki="{other}" to list them.'
+                if other is not None
+                else ""
+            )
             if not pages:
-                return _ok("This wiki has no pages yet.")
+                return _ok("This wiki has no pages yet." + pointer)
             if effective_offset >= len(pages):
                 return _ok(
                     f"total={len(pages)}. There are no more pages after the "
-                    "ones you already listed."
+                    "ones you already listed." + pointer
                 )
             body, next_offset = _format_page_batch(pages, offset=effective_offset)
             lines = [f"total={len(pages)} offset={effective_offset}", body]
@@ -1282,47 +1379,30 @@ class TeamWikiCapability(AgentCapability[TeamWikiConfig, TeamWikiConfig, EmptyMo
                     f"... {len(pages) - next_offset} more — call again with "
                     f"offset={next_offset} to continue."
                 )
-            return _ok("\n".join(lines))
+            return _ok("\n".join(lines) + pointer)
 
-        @tool("wiki_search", response_format="content_and_artifact")
-        async def wiki_search(
+        async def _search_one(
+            wiki: WikiName,
             query: str,
-            type: str = "",
-            tag: str = "",
-            offset: int = 0,
-            wiki: _ReadWiki = WIKI_CONVERSATION,
-        ) -> tuple[str, ToolInvocationResult]:
-            """Search published ordinary wiki pages before reading them.
+            page_type: str,
+            tag: str,
+            offset: int,
+            label: str | None,
+        ) -> tuple[list[str], int, WikiSearchResult]:
+            """One wiki's hits as result lines, each prefixed with `label`
+            when the search covers more than one wiki."""
 
-            Returns up to ten paths, types, descriptions and plain-text excerpts.
-            Optional `type` and `tag` filter results; empty values mean no filter.
-            Excerpts are short fragments of a page; read it with wiki_read_page
-            before relying on it.
-            Files and rules are excluded; use wiki_list_pages to browse entries.
-            Continue only with the returned next_offset, keeping query and filters.
-            If truncated is true, refine the query: the candidate ceiling was reached.
-            """
-
-            port = _require_port()
-            started = time.monotonic()
-            try:
-                result = await port.search(
-                    query,
-                    page_type=type or None,
-                    tag=tag or None,
-                    offset=offset,
-                    wiki=wiki,
-                )
-                pages = await _tree(wiki, refresh=True)
-            except Exception as exc:
-                return _wiki_tool_failure(
-                    action="search the wiki",
-                    exc=exc,
-                    elapsed_s=time.monotonic() - started,
-                )
+            result = await _require_port().search(
+                query,
+                page_type=page_type or None,
+                tag=tag or None,
+                offset=offset,
+                wiki=wiki,
+            )
+            pages = await _tree(wiki, refresh=True)
             by_id = {page.page_id: page for page in pages}
             by_slug = {page.slug: page for page in pages}
-            lines = []
+            lines: list[str] = []
             omitted = 0
             for hit in result.hits:
                 page = by_id.get(hit.page_id)
@@ -1340,37 +1420,108 @@ class TeamWikiCapability(AgentCapability[TeamWikiConfig, TeamWikiConfig, EmptyMo
                     continue
                 # Flatten line breaks only; identifiers inside authored text stay.
                 fields = [path, f"type={hit.page_type}"]
+                if label is not None:
+                    fields.insert(0, label)
                 if hit.description:
                     fields.append(hit.description)
                 fields.append(hit.excerpt)
                 lines.append(
                     "- " + " | ".join(" ".join(f.splitlines()) for f in fields)
                 )
-            if not result.hits:
+            return lines, omitted, result
+
+        @tool("wiki_search", response_format="content_and_artifact")
+        async def wiki_search(
+            query: str,
+            type: str = "",
+            tag: str = "",
+            offset: int = 0,
+            wiki: _FindWiki = None,
+        ) -> tuple[str, ToolInvocationResult]:
+            """Search published ordinary wiki pages before reading them.
+
+            Returns up to ten paths per wiki, with types, descriptions and
+            plain-text excerpts.
+            Optional `type` and `tag` filter results; empty values mean no filter.
+            Excerpts are short fragments of a page; read it with wiki_read_page
+            before relying on it.
+            Files and rules are excluded; use wiki_list_pages to browse entries.
+            Continue only with the returned next_offset, keeping query and filters.
+            If truncated is true, refine the query: the candidate ceiling was reached.
+            """
+
+            port = _require_port()
+            wikis: tuple[WikiName, ...] = (wiki,) if wiki else port.wikis()
+            several = len(wikis) > 1
+            started = time.monotonic()
+            outcomes = await asyncio.gather(
+                *(
+                    _search_one(
+                        name,
+                        query,
+                        type,
+                        tag,
+                        offset,
+                        _wiki_label(port, name) if several else None,
+                    )
+                    for name in wikis
+                ),
+                return_exceptions=True,
+            )
+            failures: list[tuple[str, ToolInvocationResult]] = []
+            found: list[tuple[WikiName, list[str], int, WikiSearchResult]] = []
+            for name, outcome in zip(wikis, outcomes, strict=True):
+                if isinstance(outcome, BaseException):
+                    if not isinstance(outcome, Exception):
+                        raise outcome
+                    # Raises a run stop; otherwise the actionable message.
+                    failures.append(
+                        _wiki_tool_failure(
+                            action="search "
+                            + (_wiki_label(port, name) if several else "the wiki"),
+                            exc=outcome,
+                            elapsed_s=time.monotonic() - started,
+                        )
+                    )
+                    continue
+                found.append((name, *outcome))
+            if not found:
+                return failures[0]
+            lines = [line for _, hits, _, _ in found for line in hits]
+            omitted = sum(count for _, _, count, _ in found)
+            if not any(result.hits for _, _, _, result in found):
                 lines.append("No results in this search batch.")
             elif len(lines) > 0:
                 # A small model answered "my projects" from one excerpt and
                 # missed the page's other section: say so where it is read.
                 lines.append(
                     "These are short excerpts, not whole pages: read a page with "
-                    "wiki_read_page before answering about its content or "
-                    "editing it."
+                    "wiki_read_page"
+                    + (", passing the wiki its result names," if several else "")
+                    + " before answering about its content or editing it."
                 )
             if omitted:
                 lines.append(
                     f"{omitted} search hit(s) omitted: their full paths could not "
                     "be resolved after refreshing the wiki tree."
                 )
-            lines.append(
-                f"next_offset={result.next_offset} truncated={str(result.truncated).lower()}"
-            )
-            if result.next_offset is not None:
+            # One wiki failing leaves the other's results usable.
+            lines.extend(message for message, _ in failures)
+            for name, _, _, result in found:
+                prefix = f"{_wiki_label(port, name)}: " if several else ""
                 lines.append(
-                    f"Call wiki_search with offset={result.next_offset} and the "
-                    "same query and filters to continue."
+                    f"{prefix}next_offset={result.next_offset} "
+                    f"truncated={str(result.truncated).lower()}"
                 )
-            if result.truncated:
-                lines.append("The candidate ceiling was reached; refine the query.")
+                if result.next_offset is not None:
+                    lines.append(
+                        "Call wiki_search with "
+                        + (f'wiki="{name}", ' if several else "")
+                        + f"offset={result.next_offset} and the same query and "
+                        "filters to continue."
+                    )
+                if result.truncated:
+                    lines.append("The candidate ceiling was reached; refine the query.")
             return _ok("\n".join(lines))
 
         @tool("wiki_read_page", response_format="content_and_artifact")
@@ -1533,12 +1684,17 @@ class TeamWikiCapability(AgentCapability[TeamWikiConfig, TeamWikiConfig, EmptyMo
         # near-synonyms for changing a page ("propose page text" and "propose
         # page") left models and people unsure which did what.
 
-        def _prepared(proposal_id: str, what: str) -> tuple[str, ToolInvocationResult]:
+        def _prepared(
+            proposal_id: str, what: str, wiki: WikiName
+        ) -> tuple[str, ToolInvocationResult]:
+            port = services.team_wiki
+            two_wikis = port is not None and WIKI_AGENT in port.wikis()
             return _proposal_result(
                 proposal_id,
                 "draft",
                 f"Proposal ready: {what}.",
                 submit_tool="wiki_submit_proposal",
+                wiki=wiki if two_wikis else None,
             )
 
         async def _read_whole(
@@ -1742,7 +1898,7 @@ class TeamWikiCapability(AgentCapability[TeamWikiConfig, TeamWikiConfig, EmptyMo
             what += (
                 f". Page type: {whole.page_type or 'untyped'} (preserved or defaulted)"
             )
-            return _prepared(proposal.proposal_id, what)
+            return _prepared(proposal.proposal_id, what, wiki)
 
         @tool("wiki_create_page", response_format="content_and_artifact")
         async def wiki_create_page(
@@ -1795,7 +1951,7 @@ class TeamWikiCapability(AgentCapability[TeamWikiConfig, TeamWikiConfig, EmptyMo
                     exc=exc,
                     elapsed_s=time.monotonic() - started,
                 )
-            return _prepared(proposal.proposal_id, f"new page '{title}'")
+            return _prepared(proposal.proposal_id, f"new page '{title}'", wiki)
 
         @tool("wiki_propose_file", response_format="content_and_artifact")
         async def wiki_propose_file(
@@ -1845,7 +2001,7 @@ class TeamWikiCapability(AgentCapability[TeamWikiConfig, TeamWikiConfig, EmptyMo
                 return _wiki_tool_failure(
                     action=action, exc=exc, elapsed_s=time.monotonic() - started
                 )
-            return _prepared(proposal.proposal_id, proposal.summary)
+            return _prepared(proposal.proposal_id, proposal.summary, wiki)
 
         @tool("wiki_submit_proposal", response_format="content_and_artifact")
         async def wiki_submit_proposal(

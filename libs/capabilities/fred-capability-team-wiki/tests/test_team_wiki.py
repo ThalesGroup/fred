@@ -53,6 +53,7 @@ from fred_sdk.contracts.capability import (
     CapabilityContext,
     CapabilityIdentity,
     EmptyModel,
+    HitlGateRequest,
 )
 from fred_sdk.contracts.context import (
     BoundRuntimeContext,
@@ -75,6 +76,7 @@ from fred_sdk.contracts.runtime import (
     WikiProposalStatus,
     WikiSearchHit,
     WikiSearchResult,
+    WikiSpace,
 )
 from langchain.agents.middleware.types import ModelRequest, ModelResponse
 from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
@@ -2667,3 +2669,173 @@ async def test_one_wiki_reads_only_its_own_rules() -> None:
         ("list_pages", "conversation"),
         ("read_rules", "conversation"),
     ]
+
+
+class _NamedTwoWikiPort(_TwoWikiPort):
+    """Two wikis with their own pages, hits and spaces: a project's and its
+    team's."""
+
+    def __init__(self, **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self.pages_by_wiki: dict[str, tuple[WikiPageRef, ...]] = {
+            "conversation": (_page("roadmap", "Roadmap"),),
+            "agent": (_page("policy", "Policy"), _page("stacks", "Stacks", "policy")),
+        }
+        self.hits_by_wiki: dict[str, WikiSearchResult] = {
+            "conversation": _hits("roadmap", "Roadmap", next_offset=None),
+            "agent": _hits("stacks", "Stacks", next_offset=10),
+        }
+        self.failing_wiki: str | None = None
+
+    def wiki_space(self, wiki: Any = "conversation") -> WikiSpace | None:
+        if wiki == "agent":
+            return WikiSpace(space_id="team-9", kind="team", name="Tech  Board")
+        return WikiSpace(space_id="space-1", kind="project", name="Portal")
+
+    async def search(
+        self,
+        query: str,
+        *,
+        page_type: str | None = None,
+        tag: str | None = None,
+        offset: int = 0,
+        wiki: str = "conversation",
+    ) -> WikiSearchResult:
+        self.wiki_calls.append(("search", wiki))
+        if wiki == self.failing_wiki:
+            raise TeamWikiPortError("down", status_code=503)
+        return self.hits_by_wiki[wiki]
+
+    async def list_pages(
+        self, *, wiki: str = "conversation"
+    ) -> tuple[WikiPageRef, ...]:
+        self.wiki_calls.append(("list_pages", wiki))
+        return self.pages_by_wiki[wiki]
+
+
+def _hits(slug: str, title: str, *, next_offset: int | None) -> WikiSearchResult:
+    return WikiSearchResult(
+        hits=(
+            WikiSearchHit(
+                page_id=slug,
+                slug=slug,
+                title=title,
+                page_type="topic",
+                description="",
+                excerpt=f"{title} excerpt",
+            ),
+        ),
+        next_offset=next_offset,
+        truncated=False,
+    )
+
+
+def test_an_unnamed_search_covers_both_wikis_and_labels_each_hit() -> None:
+    port = _NamedTwoWikiPort()
+    text = _call(port, "wiki_search", {"query": "stack"}).content
+    assert sorted(c for c in port.wiki_calls if c[0] == "search") == [
+        ("search", "agent"),
+        ("search", "conversation"),
+    ]
+    assert '- wiki="conversation" (project "Portal") | Roadmap | type=topic' in text
+    # The team's page is found, with what a read of it has to name.
+    assert '- wiki="agent" (team "Tech Board") | Policy / Stacks | type=topic' in text
+    assert "passing the wiki its result names" in text
+    assert 'Call wiki_search with wiki="agent", offset=10' in text
+
+
+def test_a_named_search_keeps_the_one_wiki_output() -> None:
+    port = _NamedTwoWikiPort()
+    text = _call(port, "wiki_search", {"query": "stack", "wiki": "agent"}).content
+    assert [c for c in port.wiki_calls if c[0] == "search"] == [("search", "agent")]
+    assert "- Policy / Stacks | type=topic | Stacks excerpt" in text
+    assert "wiki=" not in text
+    assert "Call wiki_search with offset=10" in text
+
+
+def test_one_unreachable_wiki_leaves_the_other_results_usable() -> None:
+    port = _NamedTwoWikiPort()
+    port.failing_wiki = "conversation"
+    text = _call(port, "wiki_search", {"query": "stack"}).content
+    assert "Policy / Stacks" in text
+    assert 'Could not search wiki="conversation" (project "Portal")' in text
+
+
+def test_an_unnamed_listing_points_to_the_other_wiki() -> None:
+    port = _NamedTwoWikiPort()
+    text = _call(port, "wiki_list_pages", {}).content
+    assert "- Roadmap" in text and "Policy" not in text
+    assert 'wiki="agent" (team "Tech Board"), has entries of its own' in text
+    named = _call(port, "wiki_list_pages", {"wiki": "agent"}).content
+    assert "- Policy / Stacks" in named
+    assert "entries of its own" not in named
+
+
+def test_a_one_wiki_listing_has_no_pointer() -> None:
+    port = _FakePort(pages=(_page("a", "Page"),))
+    assert "entries of its own" not in _call(port, "wiki_list_pages", {}).content
+
+
+@pytest.mark.asyncio
+async def test_the_two_wiki_prompt_names_both_spaces() -> None:
+    port = _NamedTwoWikiPort()
+    block, _ = await _TeamWikiPromptMiddleware(port, can_write=True)._compose()
+    assert 'wiki="conversation" (project "Portal")' in block
+    assert 'wiki="agent" (team "Tech Board")' in block
+    assert "wiki_search without a wiki searches both" in block
+
+
+def _gate(port: TeamWikiPort, proposal_id: str, messages: list[Any]) -> dict[str, Any]:
+    spec = TeamWikiCapability().hitl_specs()[0]
+    assert spec.metadata is not None
+    return dict(
+        spec.metadata(
+            HitlGateRequest(
+                tool_call={
+                    "name": "wiki_submit_proposal",
+                    "args": {"proposal_id": proposal_id},
+                    "id": "c2",
+                },
+                tool=None,
+                context=_ctx(port, "read_write"),
+                messages=messages,
+            )
+        )
+    )
+
+
+def test_the_approval_names_the_team_wiki_receiving_a_proposal() -> None:
+    port = _NamedTwoWikiPort()
+    drafted = _call(
+        port,
+        "wiki_create_page",
+        {"title": "Exception", "content_md": _NEW_PAGE, "wiki": "agent"},
+    )
+    assert json.loads(drafted.content.split("\n", 1)[0])["wiki"] == "agent"
+    assert _gate(port, "prop-1", [drafted]) == {
+        "wiki": "agent",
+        "wiki_space_id": "team-9",
+        "wiki_space_kind": "team",
+        "wiki_space_name": "Tech  Board",
+    }
+    # A draft the gate cannot place leaves the card to find it by itself.
+    assert _gate(port, "other", [drafted]) == {}
+
+
+def test_the_approval_names_the_project_wiki_by_default() -> None:
+    port = _NamedTwoWikiPort()
+    drafted = _call(
+        port, "wiki_create_page", {"title": "Exception", "content_md": _NEW_PAGE}
+    )
+    assert _gate(port, "prop-1", [drafted])["wiki_space_id"] == "space-1"
+
+
+def test_a_one_wiki_approval_needs_no_history() -> None:
+    port = _FakePort()
+    drafted = _call(
+        port, "wiki_create_page", {"title": "Exception", "content_md": _NEW_PAGE}
+    )
+    # The single wiki is not named to the model.
+    assert "wiki" not in json.loads(drafted.content.split("\n", 1)[0])
+    # The base port knows no space: the wiki alone is named.
+    assert _gate(port, "prop-1", []) == {"wiki": "conversation"}

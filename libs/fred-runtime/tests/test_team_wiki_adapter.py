@@ -22,7 +22,7 @@ between recomputing it from "whatever is current now".
 from __future__ import annotations
 
 import json
-from typing import Any
+from typing import Any, cast
 
 import httpx
 import pytest
@@ -688,3 +688,40 @@ async def test_an_agent_of_the_conversation_space_has_one_wiki() -> None:
     assert adapter.wikis() == ("conversation",)
     with pytest.raises(TeamWikiPortError):
         await adapter.read_page("p", wiki="agent")
+
+
+async def test_each_wiki_is_named_after_its_space_in_the_admitted_chain() -> None:
+    """Names come from the space chain fixed at admission, not from a call."""
+
+    from types import SimpleNamespace
+
+    from fred_runtime.runtime_support.run_scope import RunScope
+    from fred_sdk.contracts.runtime import WikiSpace
+
+    client = _RecordingClient({})
+    adapter = _two_wiki_adapter(client)
+    # Outside a managed turn nothing is known; nothing is fetched either.
+    assert adapter.wiki_space("agent") is None
+    chain = tuple(
+        SimpleNamespace(space_id=space_id, kind=kind, name=name)
+        for space_id, kind, name in (
+            ("org-1", "organization", "Numeria"),
+            ("team-9", "team", "Tech Board"),
+            ("space-1", "project", "Portal"),
+        )
+    )
+    with RunScope.open() as run:
+        run.turn_authority = cast(
+            Any,
+            SimpleNamespace(
+                binding=SimpleNamespace(space_contexts=chain), close=lambda: None
+            ),
+        )
+        assert adapter.wiki_space() == WikiSpace(
+            space_id="space-1", kind="project", name="Portal"
+        )
+        assert adapter.wiki_space("agent") == WikiSpace(
+            space_id="team-9", kind="team", name="Tech Board"
+        )
+        assert _adapter(client).wiki_space("agent") is None
+    assert client.call_count == 0

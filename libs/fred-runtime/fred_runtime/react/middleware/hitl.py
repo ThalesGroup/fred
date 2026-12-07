@@ -138,6 +138,7 @@ class FredHitlMiddleware(AgentMiddleware):
                         tool_name=name,
                         tool_args=args,
                         question=question,
+                        metadata=self._approval.metadata(name, tc, messages=messages),
                     )
                 )
 

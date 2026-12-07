@@ -76,6 +76,10 @@ class HitlSpec(BaseModel):
       as "interrupt" (fail-closed)
     - `question` overrides the default approval question verbatim (the
       capability owns its i18n); title/choices/wire shape stay frozen
+    - `metadata(request)` returns facts the approval card shows for this call
+      (e.g. which wiki receives a proposal), carried in
+      `HumanInputRequest.metadata` when it is the only gated call. Pure and
+      fast like `when`; a raising hook only leaves the metadata empty
     - `allowed_decisions` is forward-compat: the gate renders proceed/cancel
       today; richer decisions are a later, deliberate contract amendment
     """
@@ -86,6 +90,10 @@ class HitlSpec(BaseModel):
     require: bool = False
     when: Callable[[HitlGateRequest], bool] | None = None
     question: str | None = None
+    metadata: (
+        Callable[[HitlGateRequest], Mapping[str, str | int | float | bool | None]]
+        | None
+    ) = None
     allowed_decisions: tuple[str, ...] = ("proceed", "cancel")
 
     @field_validator("allowed_decisions")

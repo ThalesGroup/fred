@@ -1624,6 +1624,15 @@ WIKI_AGENT: Final = "agent"
 WikiName = Literal["conversation", "agent"]
 
 
+class WikiSpace(FrozenModel):
+    """The space whose wiki a wiki name designates this turn, to tell the
+    model and the person which wiki a result or a proposal belongs to."""
+
+    space_id: str
+    kind: Literal["personal", "team", "project", "organization"]
+    name: str
+
+
 class WikiProposalStatus(FrozenModel):
     """What became of a proposal, as the Control Plane reports it now.
 
@@ -1666,6 +1675,11 @@ class TeamWikiPort(ABC):
         """The wikis this turn can use: the conversation's, and the agent's own
         when the agent belongs to an ancestor of the conversation's space."""
         return (WIKI_CONVERSATION,)
+
+    def wiki_space(self, wiki: WikiName = WIKI_CONVERSATION) -> WikiSpace | None:
+        """The space holding `wiki`, from the turn's admitted context; None
+        when the adapter does not know it. Never a network call."""
+        return None
 
     @abstractmethod
     async def search(
