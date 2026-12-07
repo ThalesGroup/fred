@@ -55,6 +55,9 @@ async def report_run_usage(
                     "event=run_usage outcome=lost reason=missing_destination"
                 )
                 return
+            # The conversation's space pays, also for a delegated agent of an
+            # ancestor space (#3799).
+            space_id = binding.conversation_space_id or binding.space.id
             body = {
                 "occurred_at": occurred_at.isoformat(),
                 "models": [
@@ -67,7 +70,7 @@ async def report_run_usage(
                 ],
             }
             url = (
-                f"{config.control_plane_url.rstrip('/')}/spaces/{binding.space.id}"
+                f"{config.control_plane_url.rstrip('/')}/spaces/{space_id}"
                 f"/sessions/{quote(binding.conversation_id, safe='')}"
                 f"/exchanges/{quote(exchange_id, safe='')}/usage"
             )

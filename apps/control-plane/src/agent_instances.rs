@@ -25,6 +25,7 @@ use crate::{
 mod chat_controls;
 mod dictation;
 pub mod http;
+pub mod memory;
 pub(crate) mod preparation;
 mod runtime;
 pub(crate) use runtime::{
@@ -329,6 +330,40 @@ pub async fn get_for_space<'e>(
     .bind(agent_instance_id)
     .fetch_optional(ex)
     .await
+}
+
+/// The callee of a delegated call (#3799): an agent of the caller's space or of one
+/// of its ancestors, never of a child or sibling space, in a space the person reads
+/// and with a template the organization allows. The agent row stays share-locked
+/// until commit: agent deletion is a concurrent content mutation.
+pub(crate) async fn callable_instance(
+    conn: &mut sqlx::PgConnection,
+    subject: &str,
+    caller: &Space,
+    agent_instance_id: Uuid,
+) -> AppResult<(Space, AgentInstance)> {
+    let callee_space: Uuid = sqlx::query_scalar(
+        "select space_id from agent_instance
+         where agent_instance_id = $1 and space_id = any($2) for share",
+    )
+    .bind(agent_instance_id)
+    .bind(&caller.path)
+    .fetch_optional(&mut *conn)
+    .await?
+    .ok_or(AppError::NotFound)?;
+    let space = if callee_space == caller.id {
+        caller.clone()
+    } else {
+        authorization::authorize(&mut *conn, subject, callee_space, Permission::Read).await?
+    };
+    require_instance_space(space.kind)?;
+    let instance = get_for_space(&mut *conn, space.id, agent_instance_id)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    if !authorization::can_use_agent(&mut *conn, instance.template_id, &space).await? {
+        return Err(AppError::NotFound);
+    }
+    Ok((space, instance))
 }
 
 /// Policy filtering happens before pagination: neither a row nor a cursor can

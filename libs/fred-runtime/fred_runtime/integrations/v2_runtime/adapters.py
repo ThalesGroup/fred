@@ -83,7 +83,6 @@ from fred_sdk.contracts.context import (
     ToolInvocationResult,
 )
 from fred_sdk.contracts.runtime import (
-    AGENT_NOTES_MAX_CHARS,
     AgentAssetPort,
     ChatModelFactoryPort,
     ConversationFileContent,
@@ -105,6 +104,11 @@ from fred_sdk.contracts.runtime import (
     DocumentTreePort,
     DocumentTreeResult,
     FolderDocumentEntry,
+    MemoryNote,
+    MemoryPort,
+    MemoryPortError,
+    MemoryProposal,
+    RememberedMemoryNote,
     SpanPort,
     TeamWikiPort,
     TeamWikiPortError,
@@ -2175,10 +2179,13 @@ class FredWorkspaceFs(WorkspaceFsPort):
 
     def _base(self) -> str:
         context = self._binding.runtime_context
-        if not context.session_id or not context.space_id:
+        # Files belong to the conversation's space, which a delegated call to an
+        # ancestor space's agent keeps apart from the agent's own (#3799).
+        space_id = self._binding.conversation_space_id or context.space_id
+        if not context.session_id or not space_id:
             raise RuntimeError("Publishing requires a bound conversation")
         return (
-            f"/spaces/{quote(context.space_id, safe='')}"
+            f"/spaces/{quote(space_id, safe='')}"
             f"/sessions/{quote(context.session_id, safe='')}/files"
         )
 
@@ -3040,6 +3047,44 @@ def _wiki_route(name: str, **ids: str) -> str:
     )
 
 
+async def _session_bound_request_kwargs(
+    binding: BoundRuntimeContext,
+    credentials: OutboundCredentialProvider | None,
+    *,
+    missing_session: Exception,
+) -> tuple[dict[str, Any], bool]:
+    """Request options for a Control Plane call bound to this conversation.
+
+    Shared by the conversation-bound Control Plane ports (wiki, memory): the
+    person's token, or the delegated grant in the query beside `session_id`,
+    which the Control Plane checks against the person, the space and the
+    agent instance. Returns the options and whether the call is delegated.
+    """
+
+    provider = resolve_credential_provider(
+        explicit=credentials,
+        person_token_getter=partial(_workspace_access_token, binding.runtime_context),
+    )
+    outbound = await provider.credentials()
+    session_id = binding.runtime_context.session_id
+    if not session_id:
+        raise missing_session
+    request_kwargs: dict[str, Any] = attach_grant(
+        {"params": {"session_id": session_id}},
+        outbound.parameters,
+    )
+    headers = (
+        {"Authorization": outbound.authorization} if outbound.authorization else {}
+    )
+    if outbound.delegated:
+        headers.update(outbound_context_headers())
+        request_kwargs["follow_redirects"] = False
+    auth = httpx.USE_CLIENT_DEFAULT
+    if isinstance(provider, DelegatedCredentialProvider):
+        auth = M2MBearerAuth(provider)
+    return {"headers": headers, "auth": auth, **request_kwargs}, outbound.delegated
+
+
 def _raise_for_control_plane_status(response: httpx.Response, delegated: bool) -> None:
     if delegated and (
         response.status_code in (401, 403)
@@ -3099,11 +3144,10 @@ class TeamWikiAdapter(TeamWikiPort):
 
     def rebind(self, binding: BoundRuntimeContext) -> None:
         self._binding = binding
-        self._notes_cache: WikiPageContent | None = None
         self._page_cache: dict[str, dict[str, Any]] = {}
         self._page_cache_lock = asyncio.Lock()
 
-    def _base(self, *, notes: bool = False) -> str:
+    def _base(self) -> str:
         if not self._control_plane_url:
             raise TeamWikiPortError(
                 "The team wiki is unavailable: this pod has no control-plane URL "
@@ -3114,53 +3158,26 @@ class TeamWikiAdapter(TeamWikiPort):
             raise TeamWikiPortError(
                 "The team wiki is unavailable: this conversation has no bound space."
             )
-        base = (
-            f"{self._control_plane_url.rstrip('/')}/spaces/{quote(space_id, safe='')}"
+        return (
+            f"{self._control_plane_url.rstrip('/')}/spaces/"
+            f"{quote(space_id, safe='')}/wiki"
         )
-        if notes:
-            instance_id = self._binding.runtime_context.agent_instance_id
-            if not instance_id:
-                raise TeamWikiPortError("Agent notes require a bound agent instance.")
-            return f"{base}/agent-instances/{quote(instance_id, safe='')}/notes"
-        return f"{base}/wiki"
 
-    async def _prepare(
-        self, path: str, *, notes: bool = False
-    ) -> tuple[Any, str, dict[str, Any], bool]:
-        url = f"{self._base(notes=notes)}{path}"
+    async def _prepare(self, path: str) -> tuple[Any, str, dict[str, Any], bool]:
+        url = f"{self._base()}{path}"
         client = self._http_client
         if client is None:
             raise TeamWikiPortError(
                 "The team wiki is unavailable: this pod has no control-plane client."
             )
-        provider = resolve_credential_provider(
-            explicit=self._credentials,
-            person_token_getter=partial(
-                _workspace_access_token, self._binding.runtime_context
+        request_kwargs, delegated = await _session_bound_request_kwargs(
+            self._binding,
+            self._credentials,
+            missing_session=TeamWikiPortError(
+                "The Wiki requires a bound conversation."
             ),
         )
-        outbound = await provider.credentials()
-        session_id = self._binding.runtime_context.session_id
-        if not session_id:
-            raise TeamWikiPortError("The Wiki requires a bound conversation.")
-        request_kwargs: dict[str, Any] = attach_grant(
-            {"params": {"session_id": session_id}}, outbound.parameters
-        )
-        headers = (
-            {"Authorization": outbound.authorization} if outbound.authorization else {}
-        )
-        if outbound.delegated:
-            headers.update(outbound_context_headers())
-            request_kwargs["follow_redirects"] = False
-        auth = httpx.USE_CLIENT_DEFAULT
-        if isinstance(provider, DelegatedCredentialProvider):
-            auth = M2MBearerAuth(provider)
-        return (
-            client,
-            url,
-            {"headers": headers, "auth": auth, **request_kwargs},
-            outbound.delegated,
-        )
+        return client, url, request_kwargs, delegated
 
     async def _request(
         self,
@@ -3170,9 +3187,8 @@ class TeamWikiAdapter(TeamWikiPort):
         *,
         idempotency_key: str | None = None,
         params: Mapping[str, str] | None = None,
-        notes: bool = False,
     ) -> Any:
-        client, url, request_kwargs, delegated = await self._prepare(path, notes=notes)
+        client, url, request_kwargs, delegated = await self._prepare(path)
         if params:
             request_kwargs["params"] = {**params, **request_kwargs["params"]}
         if json is not None:
@@ -3439,53 +3455,6 @@ class TeamWikiAdapter(TeamWikiPort):
             idempotency_key=str(uuid4()),
         )
 
-    async def read_agent_notes(self) -> WikiPageContent:
-        async with self._page_cache_lock:
-            if self._notes_cache is None:
-                payload = await self._request("GET", "", notes=True)
-                page = payload.get("page") or {}
-                content = payload["content_md"]
-                if len(content) > AGENT_NOTES_MAX_CHARS:
-                    raise TeamWikiPortError(
-                        "Published agent notes exceed the size limit."
-                    )
-                context = self._binding.runtime_context
-                self._notes_cache = WikiPageContent(
-                    slug=page.get("slug") or "",
-                    title=page.get("title") or "Agent notes",
-                    href=(
-                        f"/team/{quote(context.space_id or '', safe='')}/agents"
-                        f"?resource={quote(context.agent_instance_id or '', safe='')}"
-                        "&section=notes"
-                    ),
-                    content_md=content,
-                    revision_id=payload["revision_id"],
-                    total_chars=len(content),
-                )
-            return self._notes_cache
-
-    async def propose_agent_notes(
-        self, *, content_md: str, base_revision_id: str | None
-    ) -> WikiProposalRef:
-        try:
-            payload = await self._request(
-                "POST",
-                "",
-                {"content_md": content_md, "base_revision_id": base_revision_id},
-                notes=True,
-            )
-        except TeamWikiPortError as exc:
-            if exc.status_code == 409:
-                async with self._page_cache_lock:
-                    self._notes_cache = None
-            raise
-        return WikiProposalRef(
-            proposal_id=payload["proposal_id"],
-            title=payload.get("title") or "Agent notes",
-            slug=payload.get("slug"),
-            summary="replace this agent's notes",
-        )
-
     async def proposal_status(self, proposal_id: str) -> WikiProposalStatus:
         try:
             payload = await self._get(_wiki_route("proposal", proposal_id=proposal_id))
@@ -3499,8 +3468,6 @@ class TeamWikiAdapter(TeamWikiPort):
             # Accepted: a same-turn re-read must see it, not a cached snapshot.
             async with self._page_cache_lock:
                 self._page_cache.pop(slug or "", None)
-                if payload.get("kind") == "agent_notes":
-                    self._notes_cache = None
         return WikiProposalStatus(
             proposal_id=proposal_id, status=payload.get("status"), slug=slug
         )
@@ -3565,3 +3532,164 @@ def _wrap_team_wiki_error(exc: Exception) -> TeamWikiPortError:
             detail = ""
     detail = detail or _redact_urls(str(exc).strip()) or type(exc).__name__
     return TeamWikiPortError(detail, timed_out=timed_out, status_code=status_code)
+
+
+class MemoryAdapter(MemoryPort):
+    """
+    Runtime adapter behind `RuntimeServices.memory` (#3698).
+
+    Same private-binding doctrine as `TeamWikiAdapter`: the space, the agent
+    instance, the conversation and the credentials come from this turn's
+    binding and never cross into `CapabilityContext`. A delegated call carries
+    its grant and `session_id` in the query; the Control Plane checks that the
+    conversation belongs to the person, the space and this agent instance.
+    """
+
+    def __init__(
+        self,
+        *,
+        binding: BoundRuntimeContext,
+        control_plane_url: str | None,
+        http_client: Any | None,
+        credentials: OutboundCredentialProvider | None = None,
+    ) -> None:
+        self._control_plane_url = control_plane_url
+        self._http_client = http_client
+        self._credentials = credentials
+        self.rebind(binding)
+
+    def rebind(self, binding: BoundRuntimeContext) -> None:
+        self._binding = binding
+
+    def _base(self) -> str:
+        if not self._control_plane_url:
+            raise MemoryPortError(
+                "The memory is unavailable: this pod has no control-plane URL "
+                "configured."
+            )
+        context = self._binding.runtime_context
+        if not context.space_id or not context.agent_instance_id:
+            raise MemoryPortError(
+                "The memory is unavailable: this conversation has no bound agent "
+                "instance."
+            )
+        space_id = quote(context.space_id, safe="")
+        instance_id = quote(context.agent_instance_id, safe="")
+        return (
+            f"{self._control_plane_url.rstrip('/')}/spaces/{space_id}"
+            f"/agent-instances/{instance_id}/memory"
+        )
+
+    async def _request(self, method: str, path: str = "", json: Any = None) -> Any:
+        response = await self._send(method, path, json)
+        return response.json() if response.content else None
+
+    async def _send(
+        self, method: str, path: str = "", json: Any = None
+    ) -> httpx.Response:
+        url = f"{self._base()}{path}"
+        client = self._http_client
+        if client is None:
+            raise MemoryPortError(
+                "The memory is unavailable: this pod has no control-plane client."
+            )
+        try:
+            request_kwargs, delegated = await _session_bound_request_kwargs(
+                self._binding,
+                self._credentials,
+                missing_session=MemoryPortError(
+                    "The memory requires a bound conversation."
+                ),
+            )
+            if json is not None:
+                request_kwargs["json"] = json
+            response = await client.request(method, url, **request_kwargs)
+            _raise_for_control_plane_status(response, delegated)
+        except MemoryPortError:
+            raise
+        except Exception as exc:
+            if unwrap_run_stop_error(exc) is not None:
+                raise
+            raise _wrap_memory_error(exc) from exc
+        return response
+
+    @staticmethod
+    def _note(payload: Mapping[str, Any]) -> MemoryNote:
+        created_at = payload.get("created_at")
+        return MemoryNote(
+            note_id=str(payload["note_id"]),
+            content=str(payload.get("content") or ""),
+            created_at=str(created_at) if created_at is not None else None,
+            created_by_name=str(payload["created_by_name"])
+            if payload.get("created_by_name")
+            else None,
+        )
+
+    async def list_notes(self) -> list[MemoryNote]:
+        payload = await self._request("GET")
+        notes = (payload or {}).get("notes") or []
+        return [self._note(note) for note in notes]
+
+    @staticmethod
+    def _proposal(payload: Mapping[str, Any]) -> MemoryProposal:
+        note_id = payload.get("note_id")
+        content = payload.get("content")
+        return MemoryProposal(
+            proposal_id=str(payload["proposal_id"]),
+            kind=payload["kind"],
+            note_id=str(note_id) if note_id is not None else None,
+            content=str(content) if content is not None else None,
+        )
+
+    async def remember(self, content: str) -> RememberedMemoryNote | MemoryProposal:
+        # 201 for a new note; 200 when the same active note already exists;
+        # 202 when the person cannot edit the agent: the note is proposed.
+        response = await self._send("POST", json={"content": content})
+        payload = response.json() if response.content else {}
+        if response.status_code == 202:
+            return self._proposal(payload)
+        note = self._note(payload)
+        return RememberedMemoryNote(
+            **note.model_dump(), created=response.status_code == 201
+        )
+
+    async def forget(self, note_id: str) -> MemoryProposal | None:
+        response = await self._send("DELETE", f"/{quote(note_id, safe='')}")
+        if response.status_code == 202:
+            return self._proposal(response.json())
+        return None
+
+    async def edit(self, note_id: str, content: str) -> MemoryNote | MemoryProposal:
+        response = await self._send(
+            "PATCH", f"/{quote(note_id, safe='')}", json={"content": content}
+        )
+        payload = response.json() if response.content else {}
+        if response.status_code == 202:
+            return self._proposal(payload)
+        return self._note(payload)
+
+
+def _wrap_memory_error(exc: Exception) -> MemoryPortError:
+    """
+    Map an httpx failure onto the SDK-typed `MemoryPortError`, keeping the
+    server's `detail` and problem `code` and redacting internal URLs, as
+    `_wrap_team_wiki_error` does. The caller lets a run stop through
+    unchanged: it ends the run, never just the tool call.
+    """
+
+    timed_out = isinstance(exc, httpx.TimeoutException)
+    status_code = None
+    detail = ""
+    code: str | None = None
+    if isinstance(exc, httpx.HTTPStatusError):
+        status_code = exc.response.status_code
+        try:
+            body = exc.response.json()
+            detail = str(body.get("detail") or "").strip()
+            code = str(body.get("code") or "").strip() or None
+        except Exception:
+            detail = ""
+    detail = detail or _redact_urls(str(exc).strip()) or type(exc).__name__
+    return MemoryPortError(
+        detail, timed_out=timed_out, status_code=status_code, code=code
+    )

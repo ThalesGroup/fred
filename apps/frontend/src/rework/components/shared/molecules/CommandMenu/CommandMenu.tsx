@@ -17,11 +17,12 @@ import { memo, useEffect, useId, useRef, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import Icon from "@shared/atoms/Icon/Icon";
 import { skillTooltip } from "@rework/utils/skillPresentation";
+import type { MaterialIconType } from "@shared/utils/Type";
 import styles from "./CommandMenu.module.css";
 import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
 import { isTourDemoPrompt } from "@rework/features/onboarding/runTour";
 
-/** A library prompt command or a platform skill suggestion. */
+/** A library prompt command, a platform skill, or an agent to mention. */
 export type CommandMenuEntry = {
   /** Where the entry comes from, which is also the section it is listed under. */
   source: CommandMenuSource;
@@ -30,9 +31,17 @@ export type CommandMenuEntry = {
   name: string;
   description?: string | null;
   emoji?: string | null;
-} & ({ kind: "skill"; skillId: string; spaceId: string } | { kind: "prompt"; promptTeamId: string });
+  /** The entry's own icon (an agent's), instead of its kind's. */
+  icon?: MaterialIconType;
+  /** A finer section within the source, with its own heading (an agent's space). */
+  section?: { key: string; title: string };
+} & (
+  | { kind: "skill"; skillId: string; spaceId: string }
+  | { kind: "prompt"; promptTeamId: string }
+  | { kind: "agent"; agentInstanceId: string }
+);
 
-type CommandMenuSource = "team" | "personal" | "platform";
+type CommandMenuSource = "team" | "personal" | "platform" | "agents";
 
 /** Why the menu has no row: still loading, a catalog that could not be read,
  *  nothing exists, or nothing matches. */
@@ -40,7 +49,7 @@ export type CommandMenuEmptyReason = "loading" | "error" | "none" | "noMatch";
 
 // Display order of the sections. `entries` arrives in this same order, so each
 // section is a contiguous slice and the flat index stays the visual order.
-const SECTION_ORDER: readonly CommandMenuSource[] = ["team", "personal", "platform"];
+const SECTION_ORDER: readonly CommandMenuSource[] = ["team", "personal", "platform", "agents"];
 
 interface CommandMenuProps {
   /** Id the composer points at with `aria-controls`. */
@@ -52,6 +61,8 @@ interface CommandMenuProps {
   empty: CommandMenuEmptyReason;
   /** Name of the conversation's team, shown in its section heading. */
   teamName?: string;
+  /** The listbox's accessible name; the commands' one by default. */
+  ariaLabel?: string;
   /** Builds the id the composer's active-descendant names. */
   optionId: (index: number) => string;
   /** Pointer activation, which behaves as `Tab` and `Enter`: completes, never sends. */
@@ -66,6 +77,7 @@ export const CommandMenu = memo(function CommandMenu({
   activeIndex,
   empty,
   teamName,
+  ariaLabel,
   optionId,
   onActivate,
   onFocusEntry,
@@ -113,13 +125,25 @@ export const CommandMenu = memo(function CommandMenu({
       : t("chatbot.commandMenu.sections.teamFallback"),
     personal: t("chatbot.commandMenu.sections.personal"),
     platform: t("chatbot.commandMenu.sections.platform"),
+    agents: t("chatbot.mentions.section"),
   };
   // Rows keep their index in `entries`: option ids and the focus are global.
   const indexed = entries.map((entry, index) => ({ entry, index }));
-  const sections = SECTION_ORDER.map((source) => ({
-    source,
-    rows: indexed.filter(({ entry }) => entry.source === source),
-  })).filter((section) => section.rows.length > 0);
+  // Within a source, entries with a finer section split into one group per
+  // section, in order of appearance (the caller keeps each one contiguous).
+  const sections = SECTION_ORDER.flatMap((source) => {
+    const groups: { key: string; source: CommandMenuSource; title: string; rows: typeof indexed }[] = [];
+    for (const row of indexed.filter(({ entry }) => entry.source === source)) {
+      const key = row.entry.section ? `${source}:${row.entry.section.key}` : source;
+      let group = groups.find((candidate) => candidate.key === key);
+      if (!group) {
+        group = { key, source, title: row.entry.section?.title ?? headings[source], rows: [] };
+        groups.push(group);
+      }
+      group.rows.push(row);
+    }
+    return groups;
+  });
 
   return (
     <div
@@ -127,21 +151,21 @@ export const CommandMenu = memo(function CommandMenu({
       ref={listRef}
       className={styles.menu}
       role="listbox"
-      aria-label={t("chatbot.commandMenu.ariaLabel")}
+      aria-label={ariaLabel ?? t("chatbot.commandMenu.ariaLabel")}
       data-tour={TOUR_ANCHORS.chatCommandMenu}
     >
-      {sections.map(({ source, rows }) => (
+      {sections.map(({ key, source, title, rows }, position) => (
         <div
-          key={source}
+          key={key}
           className={styles.group}
           role="group"
-          aria-labelledby={`${headingIdPrefix}-${source}`}
+          aria-labelledby={`${headingIdPrefix}-${position}`}
           data-source={source}
           data-tour={source === "platform" ? TOUR_ANCHORS.chatSkills : undefined}
         >
-          <Tooltip content={headings[source]} asChild>
-            <div tabIndex={0} id={`${headingIdPrefix}-${source}`} className={styles.groupTitle}>
-              {headings[source]}
+          <Tooltip content={title} asChild>
+            <div tabIndex={0} id={`${headingIdPrefix}-${position}`} className={styles.groupTitle}>
+              {title}
             </div>
           </Tooltip>
           {rows.map(({ entry, index }) => (
@@ -152,7 +176,7 @@ export const CommandMenu = memo(function CommandMenu({
                   : entry.description?.trim() || entry.name
               }
               asChild
-              key={`${entry.kind === "prompt" ? entry.promptTeamId : "platform"}:${entry.promptId}`}
+              key={`${entry.kind === "prompt" ? entry.promptTeamId : entry.kind === "agent" ? "agent" : "platform"}:${entry.promptId}`}
             >
               <div
                 id={optionId(index)}
@@ -167,6 +191,8 @@ export const CommandMenu = memo(function CommandMenu({
                 <span className={styles.rowIcon} aria-hidden>
                   {entry.kind === "skill" ? (
                     <Icon category="outlined" type="customPlatformSkill" />
+                  ) : entry.kind === "agent" ? (
+                    <Icon category="outlined" type={entry.icon ?? "support_agent"} />
                   ) : (
                     <Icon category="outlined" type="chat" />
                   )}
@@ -177,7 +203,9 @@ export const CommandMenu = memo(function CommandMenu({
                       ? entry.name !== entry.command
                         ? `${entry.name} (${entry.command})`
                         : entry.command
-                      : `/${entry.command}`}
+                      : entry.kind === "agent"
+                        ? `@${entry.name}`
+                        : `/${entry.command}`}
                   </span>
                   <em className={styles.rowDescription}>{entry.description?.trim() || entry.name}</em>
                 </span>

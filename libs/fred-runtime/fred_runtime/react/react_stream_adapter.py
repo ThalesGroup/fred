@@ -400,8 +400,14 @@ def merge_sources(
     }
     for source in new_sources:
         key = (source.uid, source.rank, source.content, source.title)
-        if key in seen:
+        # A citation without content (a delegated agent's source) only names a
+        # document: one per uid, and none once a passage of it is cited.
+        if key in seen or (
+            not source.content and any(item.uid == source.uid for item in merged)
+        ):
             continue
+        if source.content:
+            merged = [item for item in merged if item.content or item.uid != source.uid]
         seen.add(key)
         merged.append(source)
     return tuple(merged)

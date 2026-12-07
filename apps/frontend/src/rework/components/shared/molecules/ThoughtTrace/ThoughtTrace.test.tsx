@@ -231,6 +231,14 @@ describe("ThoughtTrace", () => {
       expect(html).not.toContain("rework.chatTrace.failure.not_approved");
       expect(html).toBe(render([call, browserCancel], false));
     });
+
+    it("keeps unavailable approval visible after the turn finishes", () => {
+      const message = "This action needs approval that the delegated agent cannot get.";
+      const html = render([call, result({ code: "not_approved", reason: "approval_unavailable", message })], true);
+      expect(html).toContain("summarize_document");
+      expect(html).toContain(message);
+      expect(html).not.toContain("rework.chatTrace.cancelledByUser");
+    });
   });
 
   describe("an execution error", () => {

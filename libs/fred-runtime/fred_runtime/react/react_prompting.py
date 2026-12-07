@@ -200,7 +200,7 @@ def build_business_context() -> str:
     A generated sentence places the conversation in its chain (organization,
     team, project or personal space), then each level the people responsible
     for it described follows, broadest first. A section's own headings are
-    demoted below its title so it cannot pose as another level. Empty outside
+    demoted below its title to keep the hierarchy readable. Empty outside
     a managed turn or when no level has a context.
     """
     from fred_runtime.runtime_support.run_scope import RunScope

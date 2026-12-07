@@ -14,6 +14,7 @@
 
 import { RecommendedModelField } from "./RecommendedModelField/RecommendedModelField";
 import type { ModelOfferKey } from "../../../../../slices/controlPlane/controlPlaneOpenApi";
+import { useAgentMemoryQuery } from "../../../../../slices/controlPlane/controlPlaneApiEnhancements";
 import TextArea from "@shared/atoms/TextArea/TextArea.tsx";
 import TextInput from "@shared/atoms/TextInput/TextInput.tsx";
 import ButtonGroup from "@shared/atoms/ButtonGroup/ButtonGroup.tsx";
@@ -43,28 +44,30 @@ import type { CapabilitySelectionState } from "./toolPackLogic.ts";
 import {
   BETA_CAPABILITY_IDS,
   CAP_DOCUMENT_ACCESS,
+  CAP_MEMORY,
   CAP_PPT_BUILDER,
   CAP_PPT_FILLER,
   CAP_TEAM_WIKI,
   CAP_TABULAR,
   CAP_WORD_TEMPLATE,
+  CAP_AGENT_DELEGATION,
   DOC_ACCESS_TEAM_DOCUMENTS,
   type ToolPack,
 } from "./toolPacks.ts";
 import { PptFillerPackOptions } from "../../../../features/capabilities/ppt_filler/PptFillerPackOptions.tsx";
 import { PptBuilderConfigForm } from "../../../../features/capabilities/ppt_builder/PptBuilderConfigForm.tsx";
 import { DocumentAccessPackOptions } from "./DocumentAccessPackOptions/DocumentAccessPackOptions.tsx";
+import { MemorySection } from "./MemorySection/MemorySection.tsx";
 
 import { helpPagePath } from "@rework/features/helpCenter/content";
 import { isHelpLang } from "@rework/features/helpCenter/manifest";
 import styles from "./AgentFormBody.module.css";
 import { relativeTime } from "@rework/features/tasks/taskLabels";
 import type { StagedAssetFile } from "../../../../features/capabilities/types.ts";
-import { AgentNotes } from "./AgentNotes";
 import { BetaBadge } from "@shared/atoms/BetaBadge/BetaBadge";
 import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
 
-export type SectionKey = "general" | "prompts" | "tools" | "notes" | "commitments";
+export type SectionKey = "general" | "prompts" | "tools" | "memory" | "commitments";
 
 // Guided-tour anchors on the content of the sections a tour waits for the user to open.
 const SECTION_CONTENT_ANCHORS: Partial<Record<SectionKey, string>> = {
@@ -80,22 +83,22 @@ const SECTION_TAB_ANCHORS: Partial<Record<SectionKey, string>> = {
   commitments: TOUR_ANCHORS.agentCommitmentsTab,
 };
 
-const SECTION_ORDER: SectionKey[] = ["general", "prompts", "tools", "notes", "commitments"];
+const SECTION_ORDER: SectionKey[] = ["general", "prompts", "tools", "memory", "commitments"];
 
 const SECTION_LABEL_KEYS: Record<SectionKey, string> = {
   general: "rework.teams.formAgent.sections.general",
   prompts: "rework.teams.formAgent.sections.prompts",
   tools: "rework.teams.formAgent.sections.tools",
+  memory: "rework.teams.formAgent.sections.memory",
   commitments: "rework.teams.formAgent.sections.commitments",
-  notes: "rework.agentNotes.title",
 };
 
 const SECTION_ICONS: Record<SectionKey, { category: "outlined"; type: IconType }> = {
   general: { category: "outlined", type: "tune" },
   prompts: { category: "outlined", type: "chat" },
   tools: { category: "outlined", type: "build" },
+  memory: { category: "outlined", type: "neurology" },
   commitments: { category: "outlined", type: "shield" },
-  notes: { category: "outlined", type: "edit" },
 };
 
 /**
@@ -256,8 +259,28 @@ export function AgentFormBody({
           .join(" — ")
       : "";
 
+  const memoryScope =
+    // Saved and still selected: notes are written live, so not before the agent has Memory.
+    mode === "edit" &&
+    teamId &&
+    editInstance?.selected_capability_ids?.includes(CAP_MEMORY) &&
+    selectedCapabilityIds.includes(CAP_MEMORY)
+      ? { spaceId: teamId, agentInstanceId: editInstance.agent_instance_id }
+      : undefined;
+  // The Memory tab shows how many members' proposals wait (same cache entry as the section).
+  const { currentData: memory } = useAgentMemoryQuery(
+    {
+      spaceId: memoryScope?.spaceId ?? "",
+      agentInstanceId: memoryScope?.agentInstanceId ?? "",
+      includeForgotten: true,
+    },
+    { skip: !memoryScope },
+  );
+  const pendingProposals = memory?.proposals.filter((proposal) => !proposal.decision).length ?? 0;
+
   const visibleSections = SECTION_ORDER.filter((s) => {
-    if (s === "notes") return mode === "edit" && !!teamId && !!editInstance;
+    // Notes belong to a saved agent; they are managed live, outside Save.
+    if (s === "memory") return memoryScope !== undefined;
     return true; // general, tools and commitments always have content
   });
 
@@ -360,7 +383,7 @@ export function AgentFormBody({
       );
     }
     // Packs backed by one capability whose own settings fit under the switch.
-    if (pack.id === CAP_TABULAR) {
+    if (pack.id === CAP_TABULAR || pack.id === CAP_MEMORY) {
       const capability = capabilities.find((entry) => entry.id === pack.id);
       return capability ? renderConfigForm(capability) : undefined;
     }
@@ -398,6 +421,11 @@ export function AgentFormBody({
     // Reuse the Advanced card's form to manage the template library in Simple view.
     if (pack.enablesCapabilityIds.includes(CAP_WORD_TEMPLATE) && availableCapabilityIds.has(CAP_WORD_TEMPLATE)) {
       const capability = capabilities.find((entry) => entry.id === CAP_WORD_TEMPLATE);
+      return capability ? renderConfigForm(capability) || undefined : undefined;
+    }
+    // Agent delegation: the callable agents picker of the Advanced card.
+    if (pack.enablesCapabilityIds.includes(CAP_AGENT_DELEGATION) && availableCapabilityIds.has(CAP_AGENT_DELEGATION)) {
+      const capability = capabilities.find((entry) => entry.id === CAP_AGENT_DELEGATION);
       return capability ? renderConfigForm(capability) || undefined : undefined;
     }
     // Presentation builder uses the same widget as the Advanced card.
@@ -462,6 +490,13 @@ export function AgentFormBody({
                   label: t(SECTION_LABEL_KEYS[s]),
                   icon: SECTION_ICONS[s],
                   hasError: errorSections.has(s),
+                  badge:
+                    s === "memory"
+                      ? {
+                          count: pendingProposals,
+                          label: t("capability.memory.proposal.tabBadge", { count: pendingProposals }),
+                        }
+                      : undefined,
                   "data-tour": SECTION_TAB_ANCHORS[s],
                   onClick: () => onSectionChange(s),
                 }))}
@@ -470,9 +505,6 @@ export function AgentFormBody({
           </div>
 
           <div className={styles.sectionContent} data-tour={SECTION_CONTENT_ANCHORS[effectiveSection]}>
-            {effectiveSection === "notes" && teamId && editInstance && (
-              <AgentNotes key={editInstance.agent_instance_id} spaceId={teamId} instance={editInstance} />
-            )}
             {effectiveSection === "general" && (
               <>
                 {authorship && <span className={styles.authorship}>{authorship}</span>}
@@ -660,6 +692,7 @@ export function AgentFormBody({
                 )}
               </>
             )}
+            {effectiveSection === "memory" && memoryScope && <MemorySection {...memoryScope} />}
             {effectiveSection === "commitments" && (
               <>
                 <p className={styles.commitmentsIntro}>{t("rework.teams.formAgent.fields.usageStatement.intro")}</p>

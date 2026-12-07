@@ -245,6 +245,50 @@ relays it to Knowledge Flow, which checks actual publication, lifecycle, generat
 and attachment provenance without refreshing admission rights; see
 [document access within a turn](A6-security.md#document-search-within-a-turn).
 
+## Agent delegation
+
+The [assistant configuration journey](02.3-agent-administration.md#let-an-assistant-consult-another-agent)
+introduces the beta's use and boundaries. The capability's
+[`AgentDelegationConfig`](../../libs/capabilities/fred-capability-agent-delegation/fred_capability_agent_delegation/capability.py)
+owns the editor's selection and invocation modes;
+[`_run_delegated_callee`](../../libs/fred-runtime/fred_runtime/app/agent_app.py)
+reuses the pod's admission and execution path. The
+[`agent_delegation`](../../libs/fred-runtime/fred_runtime/app/agent_delegation.py)
+adapter owns brief delivery and result reduction, while
+[`create_child_session`](../../apps/control-plane/src/sessions/children.rs)
+enforces conversation ownership and depth.
+
+A selected `@` mention carries the agent instance UUID. The model receives the
+validated UUID alongside the current name in the explicit-consultation instruction,
+so equal names across spaces do not collapse into one target. The
+[`Mention`](../../libs/fred-core/fred_core/history/history_schema.py) history entry
+keeps optional occurrence snapshots (name and UTF-16 draft offset), grouped by
+identity; the 20-mention limit counts identities, not repeated occurrences.
+[`agentMentions`](../../apps/frontend/src/rework/utils/agentMentions.ts) displays
+these saved labels after rename or deletion. Recall reuses an ID only while it is
+currently callable; a matching name never substitutes another agent. Older
+messages without snapshots retain the current-name fallback; renamed mentions
+cannot reliably be reconstructed. These presentation snapshots grant no permission.
+
+A delegated call (#3799) opens one child of the caller's conversation, in the
+caller's space. The callee is an enabled agent of that space or of a readable
+ancestor (a project's team), never of a child or sibling space: Control Plane
+resolves it from `Space.path`, like the search scope. The child records the
+callee's space as `agent_space_id`, where the callee is admitted with that space's
+corpus, models and policy. Each admission checks Read on both spaces, and a child
+never delegates again.
+
+The conversation, its files and its token consumption belong to the caller's
+space, which the binding names as `conversation_space_id` when it differs: a
+project pays for the team agents it calls, and a team's consumption already
+includes its projects'. The `space_id` of the callee's history rows and of its KPI
+dimensions is the agent's space. The callee's turns, marked `delegated` in
+`agent.turn_completed`, count as its activity, not as a conversation.
+
+Children are hidden from conversation lists and retired with their parent.
+Control Plane allows at most three delegated calls per user message (parent
+exchange); identical retries of an opened call do not count again.
+
 ## Memberships
 
 `GET /me/spaces` lists active spaces where the caller holds a direct role, with
@@ -482,7 +526,22 @@ This section details [how instructions reach the model](06-resources.md#how-inst
 for one agent turn. Unlike the rest of this reference, it covers the agent runtimes
 as well as Control Plane's embedded agent.
 
-Texts authored for `platform_prompt` and `agent_instructions` are refused at save
+[`space_context`](../../apps/control-plane/src/space_context.rs) owns one optional
+context per space UUID: at most 3,000 Unicode code points, removed by clearing it
+or deleting its space. `Manage` writes it, except for a personal space's `Write`;
+`Read` on the conversation space exposes the ordered chain, including ancestor
+contexts without requiring ancestor membership. Names are display labels, never
+lookup keys. The runtime binding reads that chain in its admission transaction,
+using the checked conversation association for delegated calls.
+
+[`compose_system_prompt`](../../libs/fred-runtime/fred_runtime/react/react_prompting.py)
+places the chain between tool instructions and agent instructions for ReAct,
+Deep and Graph model calls. The SQL checkpointer saves both the effective
+platform prompt and `space_contexts`; resume restores them from the checked
+checkpoint, and refuses a missing or malformed snapshot. The chat's separate
+context-chain query reads current settings, not checkpoint history.
+
+Texts authored for `platform_prompt`, `business_context` and `agent_instructions` are refused at save
 when they contain a reserved block tag. Attached file names, selected document
 identifiers, the filesystem listing shown to ReAct agents, skill names, descriptions
 and requested identifiers, and capability fragments are escaped so that they cannot
@@ -494,7 +553,6 @@ Capabilities add their instructions, per model call, as named fragments at the e
 | Capability | Fragment |
 | --- | --- |
 | Team wiki | Its instructions and the page index; its rules go in `agent_instructions` |
-| Agent notes | The selected capability loads only the bound instance's published Markdown directly; its notes go in `agent_instructions`, below configured instructions. No Wiki tree or search is needed. A failed read stops the turn. |
 | Writable document | Its instructions and the list of open documents |
 | HTML artifact, PowerPoint template | Their instructions |
 | Word template | Its instructions, which also carry template and document data |
@@ -505,6 +563,15 @@ documents the user selected, the
 attached files and the skills the user requested. Each model call
 then adds the filesystem state (ReAct), the current date and, when the turn
 has a signed-in person, their name and email from the verified token.
+With the Memory capability (ReAct only), each model call also appends the
+instance's memory rules and active notes (never pending proposals), each with its author and date, to the
+system prompt, marked as context that never overrides the blocks. Notes are
+read once per turn and again after a memory tool call; a failed read is stated
+to the model instead of stopping the turn. Memory is excluded from native
+sub-agents and managed delegated calls through the capability's
+`available_to_subagents` manifest flag; those runs receive neither its tools
+nor its prompt overlay. See the [package](../../libs/capabilities/fred-capability-memory/README.md)
+and the assembly boundary in [`agent_app.py`](../../libs/fred-runtime/fred_runtime/app/agent_app.py).
 In Deep agents, the native skills mechanism adds the skills catalogue (after the date)
 and a loaded-skill notice after the blocks.
 
@@ -519,7 +586,7 @@ and a loaded-skill notice after the blocks.
 
 | Engine | Model context |
 | --- | --- |
-| Python agent runtime, ReAct and Deep agents | The five blocks, then the turn context. In Deep agents, the skills catalogue comes from the native skills mechanism after the blocks rather than inside `tools`; Deep sub-agents use the same composition followed by a fixed sub-agent framing; the Deep library also appends its task-tool guidance. |
+| Python agent runtime, ReAct, Deep and Graph agents | The five blocks, then the turn context. In Deep agents, the skills catalogue comes from the native skills mechanism after the blocks rather than inside `tools`; Deep sub-agents use the same composition followed by a fixed sub-agent framing; the Deep library also appends its task-tool guidance. |
 | Control Plane embedded Rust agent | Blocks 1 to 3 only, with its single document-search tool: no business context, no agent instructions, no capabilities. |
 
 Each model call of the Python runtime records, in its completion log and on its trace,

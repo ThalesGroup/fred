@@ -252,7 +252,7 @@ export default function TeamContentNavbar() {
           },
         ] satisfies NavigationMenuItemProps[])
       : []),
-    // The business context agents receive; organizations included, personal spaces later.
+    // Personal spaces use their own menu below.
     ...(!isPersonalTeam && manage.offered
       ? ([
           {

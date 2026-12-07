@@ -309,3 +309,24 @@ it("keeps full-width items direct children and exposes their hints during arrow 
   expect(document.querySelector('[role="tooltip"]')?.textContent).toBe("Second period");
   expect(container.querySelector("[title]")).toBeNull();
 });
+
+describe("ButtonGroup item badge", () => {
+  it("shows a count for sight and its label for screen readers, nothing at zero", () => {
+    render(
+      <ButtonGroup
+        items={[
+          { label: "Notes", badge: { count: 3, label: "3 proposals to review" } },
+          { label: "Other", badge: { count: 0, label: "0 proposals to review" } },
+        ]}
+        size="small"
+        color="secondary"
+        variant="tabs"
+        aria-label="test"
+      />,
+    );
+    const [notes, other] = [...container.querySelectorAll("button")];
+    expect(notes.querySelector('[aria-hidden="true"]')?.textContent).toBe("3");
+    expect(notes.textContent).toContain("3 proposals to review");
+    expect(other.textContent).toBe("Other");
+  });
+});

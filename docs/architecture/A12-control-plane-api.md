@@ -338,11 +338,16 @@ Operations: [`/admin`](#admin-routes) · [`/agents`](#agents-routes) · [`/analy
 | DELETE | `/spaces/{organization_id}/prompt-settings/creation-assistant` | `reset_creation_assistant_prompt` | Required |
 | GET | `/spaces/{space_id}/agent-instances` | `list_agent_instances` | Required |
 | POST | `/spaces/{space_id}/agent-instances` | `create_agent_instance` | Required |
+| GET | `/spaces/{space_id}/agent-instances/callable` | `list_callable_agents` | Required |
+| POST | `/spaces/{space_id}/agent-instances/profiles` | `agent_profiles` | Required |
 | GET | `/spaces/{space_id}/agent-instances/{agent_instance_id}` | `get_agent_instance` | Required |
 | PATCH | `/spaces/{space_id}/agent-instances/{agent_instance_id}` | `update_agent_instance` | Required |
 | DELETE | `/spaces/{space_id}/agent-instances/{agent_instance_id}` | `delete_agent_instance` | Required |
-| GET | `/spaces/{space_id}/agent-instances/{agent_instance_id}/notes` | `agent_notes` | Required |
-| POST | `/spaces/{space_id}/agent-instances/{agent_instance_id}/notes` | `propose_agent_notes` | Required |
+| GET | `/spaces/{space_id}/agent-instances/{agent_instance_id}/memory` | `agent_memory` | Required |
+| POST | `/spaces/{space_id}/agent-instances/{agent_instance_id}/memory` | `remember_agent_memory_note` | Required |
+| POST | `/spaces/{space_id}/agent-instances/{agent_instance_id}/memory/proposals/{proposal_id}` | `decide_agent_memory_proposal` | Required |
+| PATCH | `/spaces/{space_id}/agent-instances/{agent_instance_id}/memory/{note_id}` | `edit_agent_memory_note` | Required |
+| DELETE | `/spaces/{space_id}/agent-instances/{agent_instance_id}/memory/{note_id}` | `forget_agent_memory_note` | Required |
 | POST | `/spaces/{space_id}/agent-instances/{agent_instance_id}/prepare-execution` | `prepare_execution` | Required |
 | GET | `/spaces/{space_id}/agent-instances/{agent_instance_id}/runtime` | `resolve_runtime` | Required |
 | POST | `/spaces/{space_id}/agent-instances/{agent_instance_id}/runtime` | `admit_runtime` | Required |
@@ -396,6 +401,7 @@ Operations: [`/admin`](#admin-routes) · [`/agents`](#agents-routes) · [`/analy
 | POST | `/spaces/{space_id}/sessions/{session_id}/attachments` | `upload_attachment` | Required |
 | DELETE | `/spaces/{space_id}/sessions/{session_id}/attachments/{document_id}` | `delete_attachment` | Required |
 | GET | `/spaces/{space_id}/sessions/{session_id}/attachments/{document_id}/content` | `download_attachment` | Required |
+| POST | `/spaces/{space_id}/sessions/{session_id}/children` | `create_child_session` | Required |
 | POST | `/spaces/{space_id}/sessions/{session_id}/exchanges/{exchange_id}/usage` | `record_usage` | Required |
 | GET | `/spaces/{space_id}/sessions/{session_id}/files` | `list_conversation_files` | Required |
 | POST | `/spaces/{space_id}/sessions/{session_id}/files` | `write_conversation_file` | Required |

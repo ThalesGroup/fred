@@ -7,12 +7,12 @@ configuration_reason: "The platform instructions file shipped in the agent image
 ---
 ## Applicability
 
-Weaver deployments upgrading Control Plane, agent runtimes and frontend. This is
-not a Swift database migration.
+Fresh Weaver installations with matching Control Plane, agent runtimes and
+frontend. Upgrades from Swift or earlier Weaver installations are not supported.
 
 ## Prerequisites
 
-Use the normal backup and schema-owner procedure.
+Use the normal schema-owner procedure.
 
 ## Configuration
 
@@ -22,23 +22,22 @@ list five system-prompt blocks, `business_context` ranking between `tools` and
 
 ## Upgrade
 
-Run `control-plane init-schema` with the normal schema-owner identity to apply
-SQLx migration `0068_space_context.sql`, then deploy matching Control Plane,
-agent runtime and frontend versions. No space has a context after the upgrade,
-so agent prompts are unchanged until an Owner writes one.
+Run `control-plane initialize-schema` with the schema-owner identity to apply
+the immutable migration chain through `0068_space_context.sql`. Deploy matching
+Control Plane, agent runtime and frontend versions. Contexts are initially empty.
 
 An organization, team or project Owner writes the space's context in its
 settings, under **Context** (at most 3,000 characters); a person writes their
 personal space's context from its gear, next to Usage. Every agent turn in the
 space receives the chain organization → team → project in a `business_context`
-block, fixed at admission. Members read the same chain in the chat's **Business
-context** panel.
+block, fixed at admission and retained when an interrupted turn resumes. A
+delegated call uses the conversation's space, even when the agent belongs to
+its team. Members read the current chain in the chat's **Business context** panel.
 
 New routes: `GET`/`PUT /control-plane/v1/spaces/{space_id}/context` and
 `GET /control-plane/v1/spaces/{space_id}/context-chain`. The runtime binding
-gains `space_contexts`, sent only when a level has a context. Agent pods built
-on an older `fred-sdk` reject a binding that carries it, so upgrade every agent
-pod before writing the first context. `business_context` becomes a reserved
+gains `space_contexts`, sent only when a level has a context. Agent pods must
+use the matching SDK and runtime. `business_context` becomes a reserved
 prompt tag: an agent, prompt or setting text that writes it as a tag is refused.
 
 ## Validation
@@ -50,13 +49,11 @@ organization: the answer uses the context.
 
 ## Rollback
 
-Roll back Control Plane, agent runtimes and frontend together. An older Control
-Plane binary rejects the newer SQLx migration history; restore a matching
-pre-upgrade database backup with the prior binaries. Do not remove migration
-receipts manually.
+Deploy matching binaries and schema together. An older Control Plane binary
+rejects the newer SQLx migration history. Do not remove migration receipts or
+change migration checksums.
 
 ## Limitations
 
-Agents called by another agent do not receive the caller's
-conversation chain yet. The embedded Control Plane agent receives no business
-context.
+The embedded Control Plane agent receives no business context. The chat panel
+shows current settings; it does not reconstruct the context of earlier turns.
