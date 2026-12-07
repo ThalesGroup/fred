@@ -239,12 +239,11 @@ async fn prepare_execution(
 ) -> AppResult<impl IntoResponse> {
     let space = authorization::authorize(&s.pool, &user.uid, space_id, Permission::Read).await?;
     super::require_instance_space(space.kind)?;
-    let initial = super::get_for_space(&s.pool, space_id, instance_id)
-        .await?
-        .ok_or(AppError::NotFound)?;
-    if !authorization::can_use_agent(&s.pool, initial.template_id, &space).await? {
-        return Err(AppError::NotFound);
-    }
+    // An agent of this space or of a readable ancestor, run here (see `callable_instance`).
+    let (_, initial) = {
+        let mut conn = s.pool.acquire().await?;
+        super::usable_instance(&mut conn, &user.uid, &space, instance_id).await?
+    };
     let embedded =
         crate::embedded_agent::serves(&initial.source_runtime_id, &initial.source_agent_id);
     // The embedded executor uses this router's configured mount, never a browser
@@ -289,11 +288,9 @@ async fn prepare_execution(
     sqlx::query("set transaction isolation level repeatable read, read only")
         .execute(&mut *tx)
         .await?;
-    let current = super::get_for_space(&mut *tx, space_id, instance_id)
-        .await?
-        .ok_or(AppError::NotFound)?;
+    let (_, current) = super::usable_instance(&mut tx, &user.uid, &space, instance_id).await?;
     if let Some(session_id) = &query.session_id {
-        sessions::require_association(&mut tx, &user.uid, session_id, &current).await?;
+        sessions::require_association(&mut tx, &user.uid, session_id, space_id, &current).await?;
     }
     super::require_executable(&s, &space, &current)?;
     let selected = require_available_capabilities(&current.tuning.0, &template)?;

@@ -99,8 +99,8 @@ pub struct SessionDetails {
     /// Caller conversation of a delegated call; null for a conversation the person started.
     #[schema(required = true)]
     pub parent_session_id: Option<Uuid>,
-    /// Space of the agent: this conversation's space, or an ancestor's for a delegated
-    /// call to an agent of the parent team (#3799).
+    /// Space owning the agent: this conversation's space or an ancestor's (a project's
+    /// team). The agent always runs in the conversation's space.
     pub agent_space_id: Uuid,
 }
 
@@ -177,34 +177,21 @@ pub(crate) async fn lock_owner(
 
 /// Called inside the existing resolver request, before runtime can pin or load
 /// its local checkpoint association. No per-LLM-call or cross-store lookup.
-/// Returns the conversation's space: the agent's own, or for a delegated call to an
-/// ancestor space's agent (#3799), the caller's space, which the person must still read.
+/// The conversation belongs to `space`, where the agent runs; its agent is `instance`,
+/// owned by that space or by an ancestor the caller already checked (`callable_instance`).
 pub(crate) async fn require_association(
     conn: &mut sqlx::PgConnection,
     subject: &str,
     session_id: &str,
+    space_id: Uuid,
     instance: &AgentInstance,
-) -> AppResult<Uuid> {
+) -> AppResult<()> {
     let session_id = Uuid::parse_str(session_id)
         .map_err(|_| AppError::Unprocessable("Invalid session identifier.".into()))?;
-    let (space_id, delegated): (Uuid, bool) = sqlx::query_as(
-        "select space_id, parent_session_id is not null from session_metadata
-         where session_id = $1 and user_id = $2 and agent_space_id = $3 and deletion_id is null",
-    )
-    .bind(session_id)
-    .bind(subject)
-    .bind(instance.space_id)
-    .fetch_optional(&mut *conn)
-    .await?
-    .ok_or(AppError::NotFound)?;
-    if space_id != instance.space_id {
-        let space =
-            authorization::authorize(&mut *conn, subject, space_id, Permission::Read).await?;
-        if !delegated || !space.path.contains(&instance.space_id) {
-            return Err(association_conflict());
-        }
-    }
     let record = owned(&mut *conn, space_id, subject, session_id).await?;
+    if record.agent_space_id != instance.space_id {
+        return Err(association_conflict());
+    }
     if record.agent_instance_id != instance.agent_instance_id
         || record.template_id != instance.template_id
         || record.runtime_id != instance.source_runtime_id
@@ -215,7 +202,7 @@ pub(crate) async fn require_association(
         record.agent_configuration_revision,
         instance.configuration_revision,
     )?;
-    Ok(space_id)
+    Ok(())
 }
 
 fn association_conflict() -> AppError {
@@ -304,15 +291,12 @@ async fn create_session(
         if retired {
             return Err(AppError::NotFound);
         }
-        // Agent deletion is a concurrent content mutation: keep the checked source until commit.
-        sqlx::query("select agent_instance_id from agent_instance where space_id=$1 and agent_instance_id=$2 for share")
-            .bind(space_id).bind(body.agent_instance_id).fetch_one(&mut *tx).await?;
-        let instance = agent_instances::get_for_space(&mut *tx, space_id, body.agent_instance_id)
-            .await?
-            .ok_or(AppError::NotFound)?;
-        if !authorization::can_use_agent(&mut *tx, instance.template_id, &space).await? {
-            return Err(AppError::NotFound);
-        }
+        // An agent of this space or of a readable ancestor (a project's team): the
+        // conversation stays here and the agent runs here. The share lock keeps the
+        // checked source through commit against a concurrent agent deletion.
+        let (_, instance) =
+            agent_instances::callable_instance(&mut tx, &user.uid, &space, body.agent_instance_id)
+                .await?;
         agent_instances::require_revision(
             body.agent_configuration_revision,
             instance.configuration_revision,

@@ -332,25 +332,50 @@ pub async fn get_for_space<'e>(
     .await
 }
 
-/// The callee of a delegated call (#3799): an agent of the caller's space or of one
-/// of its ancestors, never of a child or sibling space, in a space the person reads
-/// and with a template the organization allows. The agent row stays share-locked
-/// until commit: agent deletion is a concurrent content mutation.
+/// An agent that runs in `caller`, a conversation's space: of that space or of one of
+/// its ancestors (a project's team, #3799), never of a child or sibling space, in a
+/// space the person reads and with a template the organization allows. Returns the
+/// agent's own space. The agent row stays share-locked until commit: agent deletion
+/// is a concurrent content mutation for the conversation being opened.
 pub(crate) async fn callable_instance(
     conn: &mut sqlx::PgConnection,
     subject: &str,
     caller: &Space,
     agent_instance_id: Uuid,
 ) -> AppResult<(Space, AgentInstance)> {
-    let callee_space: Uuid = sqlx::query_scalar(
+    find_callable(conn, subject, caller, agent_instance_id, true).await
+}
+
+/// The same check for a read-only admission snapshot, which cannot take row locks.
+pub(crate) async fn usable_instance(
+    conn: &mut sqlx::PgConnection,
+    subject: &str,
+    caller: &Space,
+    agent_instance_id: Uuid,
+) -> AppResult<(Space, AgentInstance)> {
+    find_callable(conn, subject, caller, agent_instance_id, false).await
+}
+
+async fn find_callable(
+    conn: &mut sqlx::PgConnection,
+    subject: &str,
+    caller: &Space,
+    agent_instance_id: Uuid,
+    lock: bool,
+) -> AppResult<(Space, AgentInstance)> {
+    let query = if lock {
         "select space_id from agent_instance
-         where agent_instance_id = $1 and space_id = any($2) for share",
-    )
-    .bind(agent_instance_id)
-    .bind(&caller.path)
-    .fetch_optional(&mut *conn)
-    .await?
-    .ok_or(AppError::NotFound)?;
+         where agent_instance_id = $1 and space_id = any($2) for share"
+    } else {
+        "select space_id from agent_instance
+         where agent_instance_id = $1 and space_id = any($2)"
+    };
+    let callee_space: Uuid = sqlx::query_scalar(query)
+        .bind(agent_instance_id)
+        .bind(&caller.path)
+        .fetch_optional(&mut *conn)
+        .await?
+        .ok_or(AppError::NotFound)?;
     let space = if callee_space == caller.id {
         caller.clone()
     } else {

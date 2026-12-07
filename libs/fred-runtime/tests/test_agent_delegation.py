@@ -791,7 +791,8 @@ async def test_the_runner_maps_admission_refusals_and_reads_the_callee_stream(
     )
     assert payloads == [{"kind": "final", "content": "ok"}]
 
-    # A callee of an ancestor space is admitted there, on the caller's conversation.
+    # A callee of an ancestor space runs in the caller's space, which holds its
+    # conversation: it is admitted there, not in its own team.
     admitted: dict[str, Any] = {}
 
     async def resolve_in(**kwargs: Any) -> Any:
@@ -806,7 +807,10 @@ async def test_the_runner_maps_admission_refusals_and_reads_the_callee_stream(
         registry={},
         capability_registry=None,
     )
-    assert (admitted["space_id"], admitted["session_id"]) == (team, "child")
+    assert (admitted["space_id"], admitted["session_id"]) == (
+        request.space_id,
+        "child",
+    )
 
 
 @pytest.mark.asyncio

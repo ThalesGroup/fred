@@ -676,10 +676,10 @@ describe("Agents inherited from readable ancestor spaces", () => {
     expect(host.textContent).toContain("Saved Agent");
     expect(host.textContent?.match(/rework\.teams\.agents\.originKind\.team/g)).toHaveLength(2); // card + filter
     expect(host.textContent?.match(/rework\.teams\.agents\.originKind\.project/g)).toHaveLength(2); // card + filter
-    // Only the own agent carries management actions; the inherited one opens its own space.
+    // Only the own agent carries management actions; the inherited one runs in the project.
     expect(document.querySelectorAll('[aria-label="rework.agentCard.moreMenu"]')).toHaveLength(1);
     expect(
-      document.querySelector(`a[href="/team/${SPACE_A}/managed-chat/${INSTANCE.agent_instance_id}"]`),
+      document.querySelector(`a[href="/team/${PROJECT}/managed-chat/${INSTANCE.agent_instance_id}"]`),
     ).not.toBeNull();
     expect(button("rework.teams.agents.originFilter.all").getAttribute("aria-pressed")).toBe("true");
     await click("rework.teams.agents.originKind.team");

@@ -113,12 +113,13 @@ async def test_closed_run_reports_canonical_offer_without_delegation(reporting, 
 
 
 @pytest.mark.asyncio
-async def test_a_delegated_agent_reports_to_the_conversation_space(reporting):
-    # A team agent called from a project conversation: the project pays (#3799).
-    project = "00000000-0000-0000-0000-0000000000a1"
+async def test_a_team_agent_reports_to_the_space_it_runs_in(reporting):
+    # A team agent run in a project conversation: the project, its space, pays.
+    team = "00000000-0000-0000-0000-0000000000a1"
     binding = turn_binding("template", session=SESSION).model_copy(
-        update={"conversation_space_id": UUID(project)}
+        update={"agent_space_id": UUID(team)}
     )
+    project = str(binding.space.id)
     authority = TurnAuthority(binding, None)
     authority.record_usage(COUNTERS)
     authority.close()

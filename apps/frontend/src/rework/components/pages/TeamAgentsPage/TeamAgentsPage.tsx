@@ -449,7 +449,7 @@ function SpaceAgents({ space, parents }: { space: MySpace; parents: MySpace[] })
         <div className={styles.agentListScroll}>
           <div className={styles.agentList} data-tour={TOUR_ANCHORS.agentList}>
             {searched.map((instance) => {
-              // An inherited agent is read-only here; Chat opens it in its own space.
+              // An inherited agent is read-only here; Chat runs it in this space.
               const own = instance.space_id === spaceId;
               return (
                 <AgentCard
@@ -460,7 +460,7 @@ function SpaceAgents({ space, parents }: { space: MySpace; parents: MySpace[] })
                     instance.source_agent_id
                   }
                   runtimeId={instance.source_runtime_id}
-                  teamId={instance.space_id}
+                  teamId={spaceId}
                   origin={originKind(instance)}
                   chatAvailable
                   canManageAgents={own && offersManagement}

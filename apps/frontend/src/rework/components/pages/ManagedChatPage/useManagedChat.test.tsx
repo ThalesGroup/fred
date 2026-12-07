@@ -296,6 +296,7 @@ vi.mock("../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
     currentData: agentInstanceItems && { items: agentInstanceItems, next_cursor: null },
   }),
   useListCallableAgentsQuery: () => ({ currentData: callableProfiles }),
+  useListInheritedAgentInstancesQuery: () => ({ currentData: { items: [] } }),
   useGetSessionQuery: () => ({
     data: sessionData,
     currentData:

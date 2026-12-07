@@ -1463,7 +1463,7 @@ async fn session_creation_rechecks_agent_after_concurrent_deletion() {
             loop {
                 let waiting: bool = sqlx::query_scalar(
                     "select exists(select 1 from pg_stat_activity where datname=current_database()
-                     and $1=any(pg_blocking_pids(pid)) and query like 'select agent_instance_id%for share')")
+                     and $1=any(pg_blocking_pids(pid)) and query like 'select space_id from agent_instance%for share')")
                     .bind(pid).fetch_one(&e.pool).await.unwrap();
                 if waiting { break; }
                 tokio::time::sleep(std::time::Duration::from_millis(10)).await;

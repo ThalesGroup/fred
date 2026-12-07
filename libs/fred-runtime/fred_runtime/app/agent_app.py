@@ -1924,14 +1924,9 @@ async def _resolve_agent_instance(
             status_code=422,
             detail="Legacy model profile requires explicit offer re-selection",
         )
-    # The conversation's own space: the admitted one, or the caller's for a
-    # delegated call to an agent of an ancestor space (#3799). Control Plane
-    # decides it; a client-supplied value never survives this point.
-    conversation_space = (
-        str(resolution.conversation_space_id)
-        if resolution.conversation_space_id is not None
-        else space_id
-    )
+    # The agent runs in the conversation's space, also when it belongs to an
+    # ancestor (a project's team). Control Plane decides its own space; a
+    # client-supplied value never survives this point.
     # Check conversation provenance before any history/checkpoint content is loaded.
     if conversation:
         checkpointer, history = runtime.checkpointer, runtime.history_store
@@ -1941,7 +1936,7 @@ async def _resolve_agent_instance(
             )
         association = {
             "subject_id": resolution.subject_id,
-            "space_id": conversation_space,
+            "space_id": space_id,
             "instance_id": instance_id,
             "runtime_id": resolution.agent.runtime_id,
             "template_id": str(resolution.agent.template_id),
@@ -1965,9 +1960,9 @@ async def _resolve_agent_instance(
     request.context = {
         **ctx,
         "space_id": space_id,
-        "conversation_space_id": None
-        if conversation_space == space_id
-        else conversation_space,
+        "agent_space_id": str(resolution.agent_space_id)
+        if resolution.agent_space_id is not None
+        else None,
         "agent_instance_id": instance_id,
         "template_agent_id": resolution.agent.template_key,
         "team_id": str(resolution.space.team_id) if resolution.space.team_id else None,
@@ -4753,12 +4748,12 @@ async def _run_delegated_callee(
         agent_id=None,
         agent_instance_id=request.agent_instance_id,
         message=request.message,
-        # The callee is admitted in its own space; Control Plane names the
-        # caller's space as the conversation's when they differ.
+        # The callee runs in the caller's space, which holds its conversation,
+        # even when it belongs to an ancestor (a project's team).
         context={
             "user_id": request.user_id,
             "session_id": request.session_id,
-            "space_id": request.agent_space_id or request.space_id,
+            "space_id": request.space_id,
             "language": request.language,
         },
     )
@@ -4781,7 +4776,7 @@ async def _run_delegated_callee(
             internal_req,
             request.session_id,
             request.user_id,
-            request.agent_space_id or request.space_id,
+            request.space_id,
             exchange_id,
         )
     except BaseException as exc:
@@ -5744,7 +5739,7 @@ async def _iterate_runtime_event_payloads_inner(
         portable_context=portable_context,
         platform_prompt=platform_prompt,
         is_resuming=request.resume_payload is not None,
-        conversation_space_id=ctx.get("conversation_space_id"),
+        agent_space_id=ctx.get("agent_space_id"),
     )
 
     current_turn().check_context(runtime_context, definition.agent_id)

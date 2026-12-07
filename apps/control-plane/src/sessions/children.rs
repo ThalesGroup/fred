@@ -176,7 +176,7 @@ async fn create_child_session(
                     "This message already made the maximum number of delegated calls.",
                 ));
             }
-            // The callee works in its own space: this one or an ancestor (#3799).
+            // The callee belongs to this space or an ancestor (#3799) and runs here.
             let (agent_space, instance) = agent_instances::callable_instance(
                 &mut tx,
                 &person,

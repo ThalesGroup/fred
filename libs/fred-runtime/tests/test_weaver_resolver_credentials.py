@@ -452,24 +452,24 @@ async def test_resolver_explicit_effort_replaces_boolean(admission, effort, reas
         assert "reasoning" not in params
 
 
-async def test_the_conversation_space_is_bound_from_control_plane_only(admission):
-    """A delegated call to an ancestor space's agent keeps its conversation in the
-    caller's space (#3799); a client can never set that space itself."""
+async def test_the_agent_space_is_bound_from_control_plane_only(admission):
+    """A team agent runs in the project's space, which holds its conversation; only
+    Control Plane names the team as the agent's own space, never a client."""
     data = admission.binding.model_dump(mode="json")
     initial = dict(admission.request.context)
-    admission.request.context["conversation_space_id"] = "forged"
+    admission.request.context["agent_space_id"] = "forged"
     async with httpx.AsyncClient(
         transport=httpx.MockTransport(lambda _: httpx.Response(200, json=data))
     ) as client:
         await admission.resolve(client)
-    assert admission.request.context["conversation_space_id"] is None
+    assert admission.request.context["agent_space_id"] is None
 
-    project = "00000000-0000-0000-0000-0000000000f2"
-    data["conversation_space_id"] = project
+    team = "00000000-0000-0000-0000-0000000000f2"
+    data["agent_space_id"] = team
     admission.request.context = dict(initial)
     async with httpx.AsyncClient(
         transport=httpx.MockTransport(lambda _: httpx.Response(200, json=data))
     ) as client:
         await admission.resolve(client)
-    assert admission.request.context["conversation_space_id"] == project
+    assert admission.request.context["agent_space_id"] == team
     assert admission.request.context["space_id"] == str(admission.binding.space.id)

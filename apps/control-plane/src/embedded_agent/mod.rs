@@ -128,9 +128,8 @@ async fn execute_stream(
                     "Document search provisioning is unavailable.",
                 )
             })?;
-        // A delegated call (#3799) runs a team agent in a project conversation: its
-        // consumption and title belong to the conversation's space.
-        let conversation_space = binding.conversation_space_id.unwrap_or(binding.space.id);
+        // The agent runs in the conversation's space, even when it belongs to an ancestor.
+        let conversation_space = binding.space.id;
         let title = binding.title.map(|attempt| {
             title::generate(
                 &state,

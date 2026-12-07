@@ -2221,9 +2221,8 @@ class FredWorkspaceFs(WorkspaceFsPort):
 
     def _base(self) -> str:
         context = self._binding.runtime_context
-        # Files belong to the conversation's space, which a delegated call to an
-        # ancestor space's agent keeps apart from the agent's own (#3799).
-        space_id = self._binding.conversation_space_id or context.space_id
+        # Files belong to the conversation's space, where the agent runs.
+        space_id = context.space_id
         if not context.session_id or not space_id:
             raise RuntimeError("Publishing requires a bound conversation")
         return (
@@ -3617,7 +3616,10 @@ class MemoryAdapter(MemoryPort):
                 "The memory is unavailable: this conversation has no bound agent "
                 "instance."
             )
-        space_id = quote(context.space_id, safe="")
+        # The memory belongs to the agent: an agent of a project's team keeps
+        # the team's memory when it runs in the project.
+        owner = self._binding.agent_space_id or context.space_id
+        space_id = quote(owner, safe="")
         instance_id = quote(context.agent_instance_id, safe="")
         return (
             f"{self._control_plane_url.rstrip('/')}/spaces/{space_id}"

@@ -31,6 +31,7 @@ import type { HitlBatchAnswer, InterruptedRunChoice, RuntimeAwaitingHumanEvent }
 import { hitlHoldsComposer } from "./hitlHoldsComposer";
 import {
   useListAgentInstancesQuery,
+  useListInheritedAgentInstancesQuery,
   useListCallableAgentsQuery,
   useUpdateSessionMutation,
   useCreateSessionMutation,
@@ -258,7 +259,14 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
     { spaceId },
     { skip: !spaceId, refetchOnMountOrArgChange: true },
   );
-  const agentInstance = agentInstances?.items.find((i) => i.agent_instance_id === agentInstanceId);
+  const ownInstance = agentInstances?.items.find((i) => i.agent_instance_id === agentInstanceId);
+  // An agent of a parent space (a project's team) runs here too: look it up there
+  // only when it is not one of this space's own agents.
+  const { currentData: inheritedInstances } = useListInheritedAgentInstancesQuery(
+    { spaceId },
+    { skip: !spaceId || !agentInstances || !!ownInstance, refetchOnMountOrArgChange: true },
+  );
+  const agentInstance = ownInstance ?? inheritedInstances?.items.find((i) => i.agent_instance_id === agentInstanceId);
   // Capabilities active in this session — drives the capability side-panel slot
   // (#1979, RFC §9 item 3). The host resolves each id against the plugin index.
   const capabilityIds = agentInstance?.selected_capability_ids ?? [];

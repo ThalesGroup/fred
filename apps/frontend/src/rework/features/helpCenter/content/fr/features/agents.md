@@ -36,8 +36,9 @@ l'organisation. Vous ne voyez que les agents activés des espaces dont vous
 Quand la liste mélange plusieurs provenances, une étiquette à côté de l'icône
 d'information indique d'où vient chaque agent : **Organisation**, **Équipe** ou
 **Projet**. Les agents des espaces parents sont en lecture seule : vous ne
-pouvez pas les modifier depuis votre espace. **Chat** ouvre la conversation
-dans l'espace d'origine de l'agent.
+pouvez pas les modifier depuis votre espace. **Discuter** ouvre la conversation
+dans votre espace : l'agent y travaille avec le contexte, les documents et les
+skills de votre espace, et garde sa propre mémoire.
 
 Au-dessus de la liste, une rangée de filtres permet de n'afficher qu'une
 provenance. **Tous** (sélectionné par défaut) affiche l'ensemble, avec leur

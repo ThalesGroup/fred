@@ -1,8 +1,8 @@
 # Copyright Thales 2026
 # SPDX-License-Identifier: Apache-2.0
 """In-process delegation to another agent instance (#3799): of the same space or,
-from a project, of its team. The callee works in its own space; its conversation
-stays in the caller's.
+from a project, of its team. The callee runs in the caller's space, which holds
+its conversation and gives its context and corpus.
 
 One call opens a child conversation through Control Plane, admits the callee
 with its own configuration and runs it as a separate, non-joinable run of the
@@ -75,13 +75,13 @@ class CalleeRequest:
     agent_instance_id: str
     session_id: str
     user_id: str
-    # The caller's space, which holds the child conversation.
+    # The caller's space, where the callee runs and its conversation lives.
     space_id: str
     message: str
     language: str | None
     credentials: OutboundCredentialProvider
     agent_name: str | None = None
-    # The callee's own space, where it is admitted: the caller's or an ancestor.
+    # The callee's own space: the caller's or an ancestor (only worded to it).
     agent_space_id: str | None = None
 
 

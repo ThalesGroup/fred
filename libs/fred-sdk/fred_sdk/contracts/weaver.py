@@ -445,10 +445,10 @@ class WeaverRuntimeResolution(ResolverFact):
     subject_id: str
     run_id: str | None
     conversation_id: str | None
-    # Set only when the conversation lives in another space than `space`: a
-    # delegated call to an agent of an ancestor space keeps its conversation in
-    # the caller's space while the agent works in its own (#3799).
-    conversation_space_id: UUID | None = None
+    # Set only when the agent belongs to an ancestor of `space` (a project's
+    # team). The agent runs in `space`, the conversation's; only its own
+    # resources, such as its memory, are reached through this space.
+    agent_space_id: UUID | None = None
     space: RuntimeSpace
     agent: RuntimeAgent
     models: RuntimeModels

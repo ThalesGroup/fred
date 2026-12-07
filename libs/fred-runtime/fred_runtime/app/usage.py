@@ -55,9 +55,8 @@ async def report_run_usage(
                     "event=run_usage outcome=lost reason=missing_destination"
                 )
                 return
-            # The conversation's space pays, also for a delegated agent of an
-            # ancestor space (#3799).
-            space_id = binding.conversation_space_id or binding.space.id
+            # The space the agent ran in, the conversation's, pays.
+            space_id = binding.space.id
             body = {
                 "occurred_at": occurred_at.isoformat(),
                 "models": [

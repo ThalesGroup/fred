@@ -270,20 +270,22 @@ currently callable; a matching name never substitutes another agent. Older
 messages without snapshots retain the current-name fallback; renamed mentions
 cannot reliably be reconstructed. These presentation snapshots grant no permission.
 
-A delegated call (#3799) opens one child of the caller's conversation, in the
-caller's space. The callee is an enabled agent of that space or of a readable
-ancestor (a project's team), never of a child or sibling space: Control Plane
-resolves it from `Space.path`, like the search scope. The child records the
-callee's space as `agent_space_id`, where the callee is admitted with that space's
-corpus, models and policy. Each admission checks Read on both spaces, and a child
-never delegates again.
+An agent always runs in its conversation's space. That agent is an enabled agent
+of the space or of a readable ancestor (a project's team), never of a child or
+sibling space: Control Plane resolves it from `Space.path`, like the search scope,
+and checks Read on both spaces at each admission. A person opens such a
+conversation directly, or an agent opens it as a delegated call. The session
+records the agent's owner as `agent_space_id`; the binding names it only when it
+differs, for the agent's own resources such as its memory. Everything else is
+the running space's: business context chain, corpus, attachments, skills,
+capability policy, models, files, history, KPI dimensions and token consumption.
+A project pays for the team agents it runs, and a team's consumption already
+includes its projects'.
 
-The conversation, its files and its token consumption belong to the caller's
-space, which the binding names as `conversation_space_id` when it differs: a
-project pays for the team agents it calls, and a team's consumption already
-includes its projects'. The `space_id` of the callee's history rows and of its KPI
-dimensions is the agent's space. The callee's turns, marked `delegated` in
-`agent.turn_completed`, count as its activity, not as a conversation.
+A delegated call (#3799) opens one child of the caller's conversation, in the
+caller's space, where the callee runs. A child never delegates again. The
+callee's turns, marked `delegated` in `agent.turn_completed`, count as its
+activity, not as a conversation.
 
 Children are hidden from conversation lists and retired with their parent.
 Control Plane allows at most three delegated calls per user message (parent
