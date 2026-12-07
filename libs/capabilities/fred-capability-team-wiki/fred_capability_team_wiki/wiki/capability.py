@@ -87,6 +87,7 @@ from fred_sdk.contracts.runtime import (
     WikiPageContent,
     WikiPageRef,
     WikiSearchResult,
+    WikiSpace,
     unwrap_run_stop_error,
 )
 from langchain.agents.middleware.types import (
@@ -268,6 +269,18 @@ _FindWiki = Annotated[
     WikiName | None,
     f"Omit it to cover both wikis; each result names its wiki. {_WIKI_ARG}",
 ]
+
+
+def _wiki_name(space: WikiSpace | None) -> str:
+    """How the prompt names a wiki: by its space's kind and name. A project's
+    wiki presented as "the team's knowledge base" sent every "add it to the
+    team's KB" request to the project (field evidence, 2026-12-08)."""
+
+    if space is None:
+        return "the wiki of this space"
+    if space.kind == "personal":
+        return "the wiki of the user's personal space"
+    return f"the {space.kind} wiki ({' '.join(space.name.split())})"
 
 
 def _wiki_label(port: TeamWikiPort, wiki: WikiName) -> str:
@@ -864,8 +877,8 @@ def apply_page_edits(content: str, edits: Sequence[WikiPageEdit]) -> str:
 # Field evidence (#3767): asked to change the rules, a small model said no
 # rules page existed and offered to create one.
 _RULES_LOCATION = (
-    'The team\'s rules are the "Team wiki rules" section of your instructions '
-    "(absent when the team wrote none). They live on a rules page that is not "
+    'The wiki\'s rules are the "Wiki rules" section of your instructions '
+    "(absent when its editors wrote none). They live on a rules page that is not "
     "in the page list and that no agent can change: an editor changes them "
     "from the Wiki screen."
 )
@@ -980,14 +993,17 @@ class _TeamWikiPromptMiddleware(AgentMiddleware):
                 raise run_stop from None
             logger.warning("Team wiki prompt block unavailable: %s", exc)
             return (
-                "The team wiki could not be read this turn. "
+                "The wiki could not be read this turn. "
                 "Do not state or imply what it contains.",
                 "",
             )
 
+        here = port.wiki_space(WIKI_CONVERSATION)
+        here_name = _wiki_name(here)
         parts = [
-            "The team's own knowledge base. Prefer it over your own assumptions "
-            "for anything about how this team works, and cite the page you used "
+            f"This is {here_name}: the knowledge base of the space this "
+            "conversation belongs to. Prefer it over your own assumptions "
+            "for anything about how this space works, and cite the page you used "
             "with the exact canonical citation URL returned by the read tool. "
             "Search before you read: use wiki_search to find published ordinary "
             "pages by their content, optionally filtered by type or tag, then "
@@ -1073,18 +1089,32 @@ class _TeamWikiPromptMiddleware(AgentMiddleware):
                 f"created or saved — it has not. {_RULES_LOCATION}"
             )
         if two_wikis:
+            mine = port.wiki_space(WIKI_AGENT)
+            mine_name = _wiki_name(mine)
+            # "The team's KB" must reach the team's wiki, not the project's.
+            asked_for = (
+                f"the {mine.kind}'s wiki or knowledge base, or name "
+                f'"{" ".join(mine.name.split())}"'
+                if mine is not None and mine.kind != "personal"
+                else "your own space's wiki"
+            )
             parts.append(
-                f"\nThis wiki, {_wiki_label(port, WIKI_CONVERSATION)}, is the "
-                "one of the space this conversation belongs to. You belong to "
-                "another space, which has its own wiki, "
-                f"{_wiki_label(port, WIKI_AGENT)}. wiki_search without a wiki "
+                f"\nThe tools reach two wikis. {here_name[0].upper()}"
+                f"{here_name[1:]}, {_wiki_label(port, WIKI_CONVERSATION)} and the "
+                "default, belongs to this conversation's space. You belong to "
+                f"another space, whose wiki is {mine_name}, "
+                f"{_wiki_label(port, WIKI_AGENT)}. "
+                f'When users speak of {asked_for}, they mean wiki="agent", '
+                "not this conversation's wiki. wiki_search without a wiki "
                 "searches both and names the wiki of each result; pass that "
                 'wiki to read a result, and wiki="agent" to list or read your '
-                "own space's wiki. The index below is this conversation's wiki only."
+                "own space's wiki. The index below is this conversation's wiki "
+                "only. When you tell the user where a page is or was proposed, "
+                "name its wiki as above."
                 + (
                     " Propose changes to this conversation's wiki (the default), "
                     'and with wiki="agent" only when the user explicitly asks '
-                    "for your own space's wiki."
+                    f"for {mine_name}."
                     if self._can_write
                     else ""
                 )
@@ -1118,11 +1148,9 @@ class _TeamWikiPromptMiddleware(AgentMiddleware):
         handler: Callable[[ModelRequest], Awaitable[ModelResponse]],
     ) -> ModelResponse:
         wiki, rules = await self._wiki_block()
+        request = add_prompt_fragment(request, block="tools", title="Wiki", text=wiki)
         request = add_prompt_fragment(
-            request, block="tools", title="Team wiki", text=wiki
-        )
-        request = add_prompt_fragment(
-            request, block="agent_instructions", title="Team wiki rules", text=rules
+            request, block="agent_instructions", title="Wiki rules", text=rules
         )
         return await handler(request)
 

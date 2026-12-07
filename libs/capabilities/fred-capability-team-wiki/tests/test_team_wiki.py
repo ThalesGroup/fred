@@ -26,7 +26,7 @@ import asyncio
 import json
 import re
 from collections.abc import Awaitable, Callable
-from typing import Any
+from typing import Any, cast
 
 import httpx
 import pytest
@@ -831,8 +831,8 @@ def test_the_rules_follow_the_agent_text_and_the_index_stays_in_tools() -> None:
         sent.index("<agent_instructions>") : sent.index("</agent_instructions>")
     ]
     assert "- Onboarding" in tools
-    assert "## Team wiki rules" not in tools
-    assert agent.index("AGENT-TEXT") < agent.index("## Team wiki rules")
+    assert "## Wiki rules" not in tools
+    assert agent.index("AGENT-TEXT") < agent.index("## Wiki rules")
     assert agent.endswith("\n\nR\n")
 
 
@@ -1370,7 +1370,7 @@ def test_the_write_mode_prompt_describes_the_two_steps() -> None:
     # Field evidence (#3767): asked to change the rules, a small model said
     # no rules page existed and offered to create one.
     assert "no agent can change" in block
-    assert '"Team wiki rules" section' in block
+    assert '"Wiki rules" section' in block
     assert "replace_page_content is the last resort" in block
     # The read-only wording must NOT survive into write mode: it would tell an
     # agent that can write that it cannot.
@@ -2839,3 +2839,79 @@ def test_a_one_wiki_approval_needs_no_history() -> None:
     assert "wiki" not in json.loads(drafted.content.split("\n", 1)[0])
     # The base port knows no space: the wiki alone is named.
     assert _gate(port, "prop-1", []) == {"wiki": "conversation"}
+
+
+class _SpacePort(_FakePort):
+    """One wiki, in a space of a given kind."""
+
+    def __init__(self, kind: str, name: str) -> None:
+        super().__init__()
+        self._space = WikiSpace(space_id="s", kind=cast(Any, kind), name=name)
+
+    def wiki_space(self, wiki: Any = "conversation") -> WikiSpace | None:
+        return self._space
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("kind", "name", "expected"),
+    [
+        ("team", "Service Desk", "the team wiki (Service Desk)"),
+        ("project", "Client Run", "the project wiki (Client Run)"),
+        ("personal", "Me", "the wiki of the user's personal space"),
+    ],
+)
+async def test_one_wiki_is_named_after_its_own_space(
+    kind: str, name: str, expected: str
+) -> None:
+    block, _ = await _TeamWikiPromptMiddleware(
+        _SpacePort(kind, name), can_write=True
+    )._compose()
+    assert block.startswith(f"This is {expected}:")
+    assert "The team's own knowledge base" not in block
+    assert 'wiki="agent"' not in block
+
+
+@pytest.mark.asyncio
+async def test_in_a_project_the_teams_knowledge_base_means_the_agent_wiki() -> None:
+    """Field evidence: 0 of 6 "add it to the team's knowledge base" requests
+    reached the team's wiki while the project's was called the team's."""
+
+    block, _ = await _TeamWikiPromptMiddleware(
+        _NamedTwoWikiPort(), can_write=True
+    )._compose()
+    assert block.startswith("This is the project wiki (Portal):")
+    assert (
+        "When users speak of the team's wiki or knowledge base, or name "
+        '"Tech Board", they mean wiki="agent"'
+    ) in block
+    assert "only when the user explicitly asks for the team wiki (Tech Board)" in block
+
+
+def test_the_prompt_fragments_do_not_call_every_wiki_a_team_wiki() -> None:
+    from langchain_core.messages import AIMessage, SystemMessage
+
+    port = _SpacePort("project", "Run")
+    port._rules = "R"
+    request = ModelRequest(
+        model=FakeMessagesListChatModel(responses=[]),
+        messages=[],
+        system_message=SystemMessage(
+            content="<tools>\nT\n</tools>\n\n<agent_instructions>\nA\n</agent_instructions>"
+        ),
+    )
+    seen: list[str] = []
+
+    async def _model(sent: ModelRequest) -> ModelResponse:
+        seen.append(sent.system_prompt or "")
+        return ModelResponse(result=[AIMessage(content="ok")])
+
+    asyncio.run(
+        _TeamWikiPromptMiddleware(port, can_write=False).awrap_model_call(
+            request, _model
+        )
+    )
+    (sent,) = seen
+    assert "## Wiki\n" in sent and "## Wiki rules" in sent
+    assert "Team wiki" not in sent
+    assert "the project wiki (Run)" in sent
