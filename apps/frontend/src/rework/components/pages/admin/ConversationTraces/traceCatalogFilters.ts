@@ -49,7 +49,14 @@ export function readTracePageSize(params: URLSearchParams) {
 
 const defaultPeriod = "last30d";
 const consents: TraceConsentFilter[] = ["shared", "all", "masked"];
-const sortFields = ["latest", "title", "user", "team", "outcome"] as const satisfies readonly TraceCatalogSort[];
+const sortFields = [
+  "latest",
+  "last_error",
+  "title",
+  "user",
+  "team",
+  "outcome",
+] as const satisfies readonly TraceCatalogSort[];
 export type CatalogSortField = (typeof sortFields)[number];
 export const defaultSort = { field: "latest", direction: "desc" } as const;
 

@@ -7384,7 +7384,7 @@ export type ConversationTraceCatalog = {
   selection?: TraceCatalogSelectionEntry[] | null;
 };
 export type TraceConsentFilter = "all" | "shared" | "masked";
-export type TraceCatalogSort = "latest" | "title" | "user" | "team" | "outcome" | "consent";
+export type TraceCatalogSort = "latest" | "last_error" | "title" | "user" | "team" | "outcome" | "consent";
 export type TraceCatalogTurnFailure = {
   exchange_id: string;
   turn_number: number | null;

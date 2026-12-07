@@ -121,6 +121,7 @@ class TraceConsentFilter(StrEnum):
 
 class TraceCatalogSort(StrEnum):
     LATEST = "latest"
+    LAST_ERROR = "last_error"
     TITLE = "title"
     USER = "user"
     TEAM = "team"

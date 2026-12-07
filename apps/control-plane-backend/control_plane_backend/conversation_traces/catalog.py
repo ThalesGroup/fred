@@ -142,7 +142,6 @@ def _catalog_events(owners, name: str = "trace_events"):
             Turn.capture_id.label("policy_capture_id"),
             Turn.exchange_id,
             Turn.turn_number,
-            func.coalesce(Turn.completed_at, Turn.started_at).label("diagnostic_at"),
         )
         .select_from(Turn)
         .join(owners, owners.c.session_id == Turn.session_id)
@@ -218,15 +217,6 @@ def _catalog_events(owners, name: str = "trace_events"):
             ),
             Incident.exchange_id,
             Incident.turn_number,
-            func.coalesce(
-                case(
-                    (
-                        Turn.support_error_ref == Incident.support_error_ref,
-                        Turn.completed_at,
-                    )
-                ),
-                Incident.started_at,
-            ),
         )
         .select_from(Incident)
         .join(owners, owners.c.session_id == Incident.session_id)
@@ -261,7 +251,6 @@ def _catalog_events(owners, name: str = "trace_events"):
             literal(None),
             Grant.exchange_id,
             Grant.turn_number,
-            literal(None),
         )
         .select_from(Grant)
         .join(owners, owners.c.session_id == Grant.session_id)
@@ -426,6 +415,9 @@ def _catalog_entries(
         owners_query = owners_query.where(team_scope)
     owners = owners_query.cte("trace_owners")
     events = _catalog_events(owners)
+    sort_by_last_error = (
+        filters.sort == TraceCatalogSort.LAST_ERROR and not filters.selection_only
+    )
     search = filters.query.strip().lower()
     query_outcomes = [
         TraceFailureCategory.STREAM_INTERRUPTED.value
@@ -474,6 +466,12 @@ def _catalog_entries(
         .over(partition_by=events.c.session_id)
         .label("matches_failure"),
     )
+    if sort_by_last_error:
+        ranked_query = ranked_query.add_columns(
+            func.max(case((_is_failure(events), events.c.started_at)))
+            .over(partition_by=events.c.session_id)
+            .label("last_terminal_error_at")
+        )
     if filters.technical_failures_only:
         ranked_query = ranked_query.add_columns(
             func.max(case((_is_technical_failure(events), 1), else_=0))
@@ -541,14 +539,21 @@ def _catalog_entries(
         else_=ranked.c.outcome,
     ).label("catalog_outcome")
     outcome = _display_outcome(ranked, catalog_outcome)
-    sort_key = {
-        TraceCatalogSort.LATEST: ranked.c.latest_started_at,
-        TraceCatalogSort.TITLE: func.lower(func.coalesce(title, "")),
-        TraceCatalogSort.USER: func.lower(func.coalesce(user_name, "")),
-        TraceCatalogSort.TEAM: func.lower(team_name),
-        TraceCatalogSort.OUTCOME: outcome,
-        TraceCatalogSort.CONSENT: case((is_shared, 1), else_=0),
-    }[filters.sort]
+    if sort_by_last_error:
+        sort_key = _last_error_at(
+            ranked.c.session_id,
+            ranked.c.last_terminal_error_at,
+            ranked,
+            postgres=postgres,
+        )
+    else:
+        sort_key = {
+            TraceCatalogSort.TITLE: func.lower(func.coalesce(title, "")),
+            TraceCatalogSort.USER: func.lower(func.coalesce(user_name, "")),
+            TraceCatalogSort.TEAM: func.lower(team_name),
+            TraceCatalogSort.OUTCOME: outcome,
+            TraceCatalogSort.CONSENT: case((is_shared, 1), else_=0),
+        }.get(filters.sort, ranked.c.latest_started_at)
     filtered = (
         select(
             ranked,
@@ -748,6 +753,26 @@ def _has_tool_error(*, postgres: bool):
     )
 
 
+def _last_error_at(session_id, terminal_time, *correlates, postgres: bool):
+    """Find the most recent turn start that would appear in the error popup."""
+    _, is_http_diagnostic, _, _ = _http_diagnostics(postgres=postgres)
+    has_http_error = (
+        select(literal(1)).where(is_http_diagnostic).correlate(Turn).exists()
+    )
+    # Older turns cannot move the date once a terminal error is known.
+    recent_capture_error = (
+        select(func.max(Turn.started_at))
+        .where(
+            Turn.session_id == session_id,
+            or_(terminal_time.is_(None), Turn.started_at > terminal_time),
+            or_(_has_tool_error(postgres=postgres), has_http_error),
+        )
+        .correlate(*correlates)
+        .scalar_subquery()
+    )
+    return func.coalesce(recent_capture_error, terminal_time)
+
+
 def _catalog_diagnostics(owners, events, *, postgres: bool):
     blocked = TraceFailureCategory.CONTENT_POLICY_BLOCKED.value
     terminal = select(
@@ -828,6 +853,15 @@ async def catalog_failure_rows(session: AsyncSession, session_id: str) -> list[A
     return list(await session.execute(query))
 
 
+def _catalog_order(rows, *, asc: bool):
+    key, tie = rows.c.sort_key, rows.c.session_id
+    return (
+        (key.asc().nulls_last(), tie.asc())
+        if asc
+        else (key.desc().nulls_last(), tie.desc())
+    )
+
+
 async def catalog_rows(
     session: AsyncSession,
     filters: TraceCatalogFilters,
@@ -843,8 +877,10 @@ async def catalog_rows(
         filters, postgres=postgres, local_content_access=local_content_access
     )
     asc = filters.direction == "asc"
+    sort_by_last_error = filters.sort == TraceCatalogSort.LAST_ERROR
     result = select(entries)
     anchor = None
+    after_anchor = None
     if cursor is not None:
         anchor = (
             select(entries).where(entries.c.session_id == cursor).cte("trace_anchor")
@@ -857,9 +893,15 @@ async def catalog_rows(
         id_after = (
             entries.c.session_id > cursor if asc else entries.c.session_id < cursor
         )
-        result = result.join(anchor, literal(True)).where(
-            or_(key_after, and_(entries.c.sort_key == anchor.c.sort_key, id_after))
-        )
+        same_key = entries.c.sort_key == anchor.c.sort_key
+        if sort_by_last_error:
+            key_after = or_(
+                func.coalesce(key_after, False),
+                and_(entries.c.sort_key.is_(None), anchor.c.sort_key.is_not(None)),
+            )
+            same_key = entries.c.sort_key.is_not_distinct_from(anchor.c.sort_key)
+        after_anchor = or_(key_after, and_(same_key, id_after))
+        result = result.join(anchor, literal(True)).where(after_anchor)
     elif before is not None:
         date, entry_id = before
         result = result.where(
@@ -870,14 +912,7 @@ async def catalog_rows(
                 ),
             )
         )
-    key = entries.c.sort_key
-    tie = entries.c.session_id
-    result = (
-        result.order_by(key.asc(), tie.asc())
-        if asc
-        else result.order_by(key.desc(), tie.desc())
-    )
-    result = result.limit(limit + 1)
+    result = result.order_by(*_catalog_order(entries, asc=asc)).limit(limit + 1)
     page = result.cte("trace_page")
     events = _catalog_events(page, "trace_page_events")
     failure = distinct(
@@ -906,16 +941,20 @@ async def catalog_rows(
         if postgres
         else func.group_concat(policy_outcome)
     )
-    page_failures = (
-        select(
-            events.c.session_id,
-            aggregate.label("failure_outcomes"),
-            policy_aggregate.label("content_policy_statuses"),
-            func.count(distinct(events.c.exchange_id)).label("recorded_turn_count"),
-            func.max(case((_is_failure(events), events.c.diagnostic_at))).label(
+    failure_fields = [
+        events.c.session_id,
+        aggregate.label("failure_outcomes"),
+        policy_aggregate.label("content_policy_statuses"),
+        func.count(distinct(events.c.exchange_id)).label("recorded_turn_count"),
+    ]
+    if not sort_by_last_error:
+        failure_fields.append(
+            func.max(case((_is_failure(events), events.c.started_at))).label(
                 "last_terminal_error_at"
-            ),
+            )
         )
+    page_failures = (
+        select(*failure_fields)
         .outerjoin(
             policy_turn,
             and_(policy_block, policy_turn.c.capture_id == events.c.policy_capture_id),
@@ -923,34 +962,27 @@ async def catalog_rows(
         .group_by(events.c.session_id)
         .subquery()
     )
-    terminal_time = page_failures.c.last_terminal_error_at
-    capture_time = func.coalesce(Turn.completed_at, Turn.started_at)
-    _, is_http_diagnostic, _, _ = _http_diagnostics(postgres=postgres)
-    has_http_error = (
-        select(literal(1)).where(is_http_diagnostic).correlate(Turn).exists()
-    )
-    # Inspect evidence only on turns from this row that could move its last-error date.
-    recent_capture_error = (
-        select(func.max(capture_time))
-        .where(
-            Turn.session_id == page.c.session_id,
-            or_(terminal_time.is_(None), capture_time > terminal_time),
-            or_(_has_tool_error(postgres=postgres), has_http_error),
+    last_error_at = (
+        page.c.sort_key
+        if sort_by_last_error
+        else _last_error_at(
+            page.c.session_id,
+            page_failures.c.last_terminal_error_at,
+            page,
+            page_failures,
+            postgres=postgres,
         )
-        .correlate(page, page_failures)
-        .scalar_subquery()
     )
     page_with_details = page.outerjoin(
         page_failures, page.c.session_id == page_failures.c.session_id
     )
-    order = (page.c.sort_key, page.c.session_id)
-    page_order = [column.asc() if asc else column.desc() for column in order]
+    page_order = _catalog_order(page, asc=asc)
     columns = [
         page,
         page_failures.c.failure_outcomes,
         page_failures.c.content_policy_statuses,
         page_failures.c.recorded_turn_count,
-        func.coalesce(recent_capture_error, terminal_time).label("last_error_at"),
+        last_error_at.label("last_error_at"),
     ]
     if filters.include_total:
         columns.append(
@@ -980,24 +1012,11 @@ async def catalog_rows(
         "access",
         "sort_key",
     )
-    if filters.include_total:
-        before_anchor = (
-            entries.c.sort_key < anchor.c.sort_key
-            if asc
-            else entries.c.sort_key > anchor.c.sort_key
-        )
-        id_before = (
-            entries.c.session_id <= cursor if asc else entries.c.session_id >= cursor
-        )
+    if filters.include_total and after_anchor is not None:
         columns.append(
             select(func.count())
             .select_from(entries)
-            .where(
-                or_(
-                    before_anchor,
-                    and_(entries.c.sort_key == anchor.c.sort_key, id_before),
-                )
-            )
+            .where(~after_anchor)
             .correlate(anchor)
             .scalar_subquery()
             .label("offset")

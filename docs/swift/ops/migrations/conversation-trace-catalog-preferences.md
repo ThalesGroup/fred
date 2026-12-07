@@ -20,8 +20,10 @@ error details are available to operators.
 Filter to personal spaces and the last 24 hours. Change the page size, select
 all matching conversations and verify the selection on the next page. Choose
 **Export selection** to export the chosen rows. Hover an error or content
-block badge and check the recorded turns, badge colors, and **Last error**
-column. Reload the catalog and verify the saved filter and page size.
+block badge and check the recorded turns and badge colors. Verify that
+**Last error** shows the start of the latest turn with a diagnostic and that
+sorting this column orders matches across pages. Reload the catalog and verify
+the saved filter and page size.
 
 ## Rollback
 

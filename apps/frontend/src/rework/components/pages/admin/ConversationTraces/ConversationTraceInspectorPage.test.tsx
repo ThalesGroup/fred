@@ -706,6 +706,10 @@ it("restores catalog filters, sort, search and page through either return path",
     } finally {
       bounds.mockRestore();
     }
+    await click(button("lastError"));
+    expect(catalogRequest).toHaveBeenLastCalledWith(expect.objectContaining({ sort: "last_error", direction: "asc" }));
+    await click(button("lastError"));
+    expect(catalogRequest).toHaveBeenLastCalledWith(expect.objectContaining({ sort: "last_error", direction: "desc" }));
     expect(catalogRequest).toHaveBeenCalledWith(expect.objectContaining({ failed_only: false, include_total: true }));
     await click(button("quickStatus.all"));
     await click(button("consentOptions.all"));

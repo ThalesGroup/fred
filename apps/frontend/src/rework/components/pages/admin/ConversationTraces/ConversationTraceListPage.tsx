@@ -285,6 +285,7 @@ export default function ConversationTraceListPage() {
     team: t("team"),
     outcome: t("outcomeLabel"),
     latest: t("lastRecorded"),
+    last_error: t("lastError"),
   };
 
   function clearSelection() {
@@ -422,8 +423,9 @@ export default function ConversationTraceListPage() {
       cellRenderer: (row) => renderTimestamp(row.latest_started_at),
     },
     {
-      label: t("lastError"),
+      label: sortLabels.last_error,
       size: "minmax(9rem, 0.9fr)",
+      sortable: true,
       cellRenderer: (row) => (row.last_error_at ? renderTimestamp(row.last_error_at) : t("noRecordedError")),
     },
   ];

@@ -879,6 +879,7 @@ async def test_catalog_page_and_selection_share_scope_and_failure_details(
             "blocked": "personal-user",
             "other": "team",
             "healthy": "team",
+            "healthy-too": "team",
         }
         session.add_all(
             SessionMetadataRow(session_id=id_, team_id=team, user_id="owner")
@@ -910,6 +911,7 @@ async def test_catalog_page_and_selection_share_scope_and_failure_details(
             ("retry", "healthy-followup", 3, "completed", None, False, [], []),
             ("other", "first", 1, "failed", "http_5xx", False, [{"status": 503}], []),
             ("healthy", "first", 1, "completed", None, False, [], []),
+            ("healthy-too", "first", 1, "completed", None, False, [], []),
         ):
             session.add(
                 ConversationTraceTurnRow(
@@ -950,8 +952,8 @@ async def test_catalog_page_and_selection_share_scope_and_failure_details(
         row.session_id: row.last_error_at
         for row in [*page.conversations, *next_page.conversations]
     } == {
-        "retry": started_at + timedelta(minutes=2, seconds=10),
-        "blocked": started_at + timedelta(minutes=1, seconds=10),
+        "retry": started_at + timedelta(minutes=2),
+        "blocked": started_at + timedelta(minutes=1),
     }
     ordinary = await store.list_conversations(
         TraceCatalogFilters(failed_only=False, team_ids=["team"])
@@ -962,6 +964,38 @@ async def test_catalog_page_and_selection_share_scope_and_failure_details(
         ).last_error_at
         is None
     )
+    for direction, order in (
+        ("asc", ["blocked", "other", "retry", "healthy", "healthy-too"]),
+        ("desc", ["retry", "other", "blocked", "healthy-too", "healthy"]),
+    ):
+        sorted_filters = TraceCatalogFilters(
+            failed_only=False,
+            sort=TraceCatalogSort.LAST_ERROR,
+            direction=direction,
+            include_total=True,
+            limit=1,
+        )
+        current = await store.list_conversations(sorted_filters)
+        for offset, expected_session in enumerate(order):
+            assert (current.total, current.offset) == (len(order), offset)
+            assert [row.session_id for row in current.conversations] == [
+                expected_session
+            ]
+            row = current.conversations[0]
+            assert row.last_error_at == (
+                None
+                if expected_session.startswith("healthy")
+                else started_at
+                + timedelta(minutes=2 if expected_session == "retry" else 1)
+            )
+            if offset == len(order) - 1:
+                assert current.next_cursor is None
+                break
+            assert current.next_cursor is not None
+            _, revision, cursor_id = current.next_cursor.split("|", 2)
+            current = await store.list_conversations(
+                sorted_filters, cursor=cursor_id, expected_revision=revision
+            )
     selection = await store.list_conversations(
         filters.model_copy(update={"selection_only": True})
     )

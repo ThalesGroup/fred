@@ -5492,11 +5492,11 @@ the same filters and returns conversation IDs and effective access for up to
 The operator-only failures endpoint projects recorded error categories, content
 blocks, turn numbers and confirmed HTTP statuses for one conversation. It
 includes technical HTTP and tool errors from captured evidence and omits
-message and tool payloads. The catalog's optional `last_error_at` is the latest
-timestamp among these diagnostics. It uses capture completion when available
-and falls back to the recorded turn start. Reports without a matching capture
-use the original turn start. A conversation without a recorded diagnostic
-returns null.
+message and tool payloads. The catalog's optional `last_error_at` is the
+recorded start of the most recent turn with one of these diagnostics. Reports
+without a capture use the start recorded in the report. The `last_error` sort
+orders the filtered catalog by this field before pagination. Conversations
+without a recorded diagnostic return null and come last in both directions.
 
 The trace detail response includes the conversation's team name and signed
 uploaded image URL, agent instance ID, source template key, role and
