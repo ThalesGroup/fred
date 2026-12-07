@@ -352,6 +352,7 @@ export function HitlPrompt({
           <Renderer
             key={key}
             call={call}
+            metadata={pendingCalls.length === 1 ? payload.metadata : undefined}
             onDecide={
               readonly
                 ? undefined

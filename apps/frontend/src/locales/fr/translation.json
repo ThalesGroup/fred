@@ -5920,6 +5920,8 @@
         "alreadyPublished": "Cette proposition a déjà été publiée. Reprenez avec Confirmer ; un refus ne peut pas annuler une publication.",
         "closed": "Cette proposition a été retirée ou n’est plus disponible. La reprise clôt cet appel sans publier de contenu.",
         "audience": "Destination : Wiki · {{space}} (membres de l’espace)",
+        "audienceTeam": "Destination : Wiki de l’équipe · {{space}} (membres de l’équipe)",
+        "audienceProject": "Destination : Wiki du projet · {{space}} (membres du projet)",
         "draft": "En attente de votre confirmation",
         "metadataChanged": "Métadonnées de la page également modifiées — voir les modifications",
         "approval": {

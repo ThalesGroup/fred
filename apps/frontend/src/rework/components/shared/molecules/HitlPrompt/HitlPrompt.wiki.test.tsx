@@ -45,6 +45,7 @@ vi.mock("../../../../../slices/controlPlane/controlPlaneApiEnhancements", () => 
   useSubmitWikiProposalMutation: () => [(args: unknown) => ({ unwrap: () => decision.submit(args) })],
   useWithdrawWikiProposalMutation: () => [(args: unknown) => ({ unwrap: () => decision.withdraw(args) })],
   useMySpacesQuery: () => ({ currentData: [{ id: "space", kind: "team", name: "Research" }] }),
+  useListInheritedAgentInstancesQuery: () => ({ currentData: undefined }),
   useWikiProposalQuery: (args: unknown) => {
     proposalState.read(args);
     return {

@@ -145,3 +145,52 @@ it("names the conversation's wiki for a proposal found there", () => {
   expect(h.askedIn).not.toContain("team-9");
   expect(card.textContent).toContain("rework.wiki.proposal.audience:Tender project");
 });
+
+it("goes straight to the wiki the approval names and says it is the team's", () => {
+  // Without the target, the conversation's wiki would answer 404 first.
+  h.missingIn = "space-1";
+  h.proposal = { kind: "edit", title: "Policy", status: "draft", current_content_md: "Old", content_md: "New" };
+  container = document.createElement("div");
+  document.body.appendChild(container);
+  root = createRoot(container);
+  act(() => {
+    root!.render(
+      <WikiProposalReview
+        call={{ tool_name: "wiki_submit_proposal", tool_call_id: "c1", args_preview: '{"proposal_id": "p1"}' }}
+        metadata={{
+          wiki: "agent",
+          wiki_space_id: "team-7",
+          wiki_space_kind: "team",
+          wiki_space_name: "Tech Board",
+        }}
+      />,
+    );
+  });
+  expect(h.askedIn).toEqual(expect.arrayContaining(["team-7"]));
+  expect(h.askedIn).not.toContain("space-1");
+  expect(h.askedIn).not.toContain("team-9");
+  expect(container.textContent).toContain("rework.wiki.proposal.audienceTeam:Tech Board");
+  expect(container.querySelector("pre")?.textContent).toContain("New");
+});
+
+it("names a project wiki as such when the approval targets it", () => {
+  h.proposal = { kind: "page", title: "Notes", status: "draft", current_content_md: "", content_md: "Body" };
+  container = document.createElement("div");
+  document.body.appendChild(container);
+  root = createRoot(container);
+  act(() => {
+    root!.render(
+      <WikiProposalReview
+        call={{ tool_name: "wiki_submit_proposal", tool_call_id: "c1", args_preview: '{"proposal_id": "p1"}' }}
+        metadata={{
+          wiki: "conversation",
+          wiki_space_id: "space-1",
+          wiki_space_kind: "project",
+          wiki_space_name: "Portal",
+        }}
+      />,
+    );
+  });
+  expect(h.askedIn).toEqual(["space-1"]);
+  expect(container.textContent).toContain("rework.wiki.proposal.audienceProject:Portal");
+});

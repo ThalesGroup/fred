@@ -55,6 +55,24 @@ function proposalIdFrom(preview: string | undefined): string | null {
 
 /** Split the server-validated native envelope for display only. YAML stays opaque;
  * these are the exact line delimiters accepted by fred-wiki's Page::parse. */
+/** The wiki receiving the proposal, as the gate names it. Older approvals
+ * carry nothing, and the card then finds the proposal by itself. */
+function targetFrom(metadata: CapabilityHitlRendererProps["metadata"]) {
+  const id = metadata?.wiki_space_id;
+  const name = metadata?.wiki_space_name;
+  const kind = metadata?.wiki_space_kind;
+  if (typeof id !== "string" || !id || typeof name !== "string") return null;
+  return { id, name, kind: typeof kind === "string" ? kind : "" };
+}
+
+/** Team and project wikis are named as such: a person confirming from a
+ * project must see when a change goes to the whole team. */
+function audienceKey(kind: string | undefined) {
+  if (kind === "team") return "rework.wiki.proposal.audienceTeam";
+  if (kind === "project") return "rework.wiki.proposal.audienceProject";
+  return "rework.wiki.proposal.audience";
+}
+
 function displayParts(source: string) {
   const lines = source.split(/\r?\n/);
   if (lines[0] === "---") {
@@ -70,25 +88,28 @@ function previewExcerpt(text: string, limit: number) {
   return `${text.slice(0, half)}…${text.slice(-half)}`;
 }
 
-export function WikiProposalReview({ call, onDecide }: CapabilityHitlRendererProps) {
+export function WikiProposalReview({ call, metadata, onDecide }: CapabilityHitlRendererProps) {
   const { t } = useTranslation();
   const { teamId, agentInstanceId } = useParams<{ teamId: string; agentInstanceId: string }>();
   const memberships = useMySpacesQuery();
   const space = resolveAgentSpace(memberships.currentData, teamId);
-  const conversationSpaceId = space?.id;
+  const target = targetFrom(metadata);
+  // The gate names the receiving wiki; otherwise it is first sought here.
+  const lookupSpaceId = target?.id ?? space?.id;
   const [open, setOpen] = useState(false);
   const proposalId = proposalIdFrom(call.args_preview);
 
   const here = useWikiProposalQuery(
-    { spaceId: conversationSpaceId ?? "", proposalId: proposalId ?? "" },
-    { skip: !conversationSpaceId || !proposalId, refetchOnMountOrArgChange: true },
+    { spaceId: lookupSpaceId ?? "", proposalId: proposalId ?? "" },
+    { skip: !lookupSpaceId || !proposalId, refetchOnMountOrArgChange: true },
   );
   // A team agent run in a project proposes to the project's wiki or, when the
-  // user asked for it, to its team's: a proposal missing here is looked up there.
-  const missingHere = (here.error as { status?: number } | undefined)?.status === 404;
+  // user asked for it, to its team's: without the gate's target, a proposal
+  // missing here is looked up there.
+  const missingHere = !target && (here.error as { status?: number } | undefined)?.status === 404;
   const inherited = useListInheritedAgentInstancesQuery(
-    { spaceId: conversationSpaceId ?? "" },
-    { skip: !missingHere || !conversationSpaceId || !agentInstanceId },
+    { spaceId: space?.id ?? "" },
+    { skip: !missingHere || !space?.id || !agentInstanceId },
   );
   const agentSpaceId = inherited.currentData?.items.find(
     (item) => item.agent_instance_id === agentInstanceId,
@@ -98,9 +119,9 @@ export function WikiProposalReview({ call, onDecide }: CapabilityHitlRendererPro
     { spaceId: agentSpaceId ?? "", proposalId: proposalId ?? "" },
     { skip: !inAgentSpace || !proposalId, refetchOnMountOrArgChange: true },
   );
-  const spaceId = inAgentSpace ? agentSpaceId : conversationSpaceId;
+  const spaceId = inAgentSpace ? agentSpaceId : lookupSpaceId;
   // The audience names the wiki that receives the change, not the conversation's.
-  const audience = inAgentSpace ? resolveAgentSpace(memberships.currentData, agentSpaceId) : space;
+  const audience = target ?? (inAgentSpace ? resolveAgentSpace(memberships.currentData, agentSpaceId) : space);
   const { currentData: proposal, isFetching, refetch } = inAgentSpace ? there : here;
   const [submit] = useSubmitWikiProposalMutation();
   const [withdraw] = useWithdrawWikiProposalMutation();
@@ -229,9 +250,7 @@ export function WikiProposalReview({ call, onDecide }: CapabilityHitlRendererPro
         <Icon category="outlined" type="book_2" />
       </span>
       <div className={styles.content}>
-        {audience && (
-          <span className={styles.summary}>{t("rework.wiki.proposal.audience", { space: audience.name })}</span>
-        )}
+        {audience && <span className={styles.summary}>{t(audienceKey(audience.kind), { space: audience.name })}</span>}
         <span className={styles.summary}>
           {isFetching && !proposal ? (
             <Spinner size={16} />

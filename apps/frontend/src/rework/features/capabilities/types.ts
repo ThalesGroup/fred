@@ -23,7 +23,7 @@ import type { ComponentType, ReactNode } from "react";
 import type { ThunkDispatch, UnknownAction } from "@reduxjs/toolkit";
 import type { IconType } from "@shared/utils/Type";
 import type { RawUiPart } from "@rework/types/parts";
-import type { PendingToolCall } from "../../../slices/runtime/runtimeOpenApi";
+import type { HumanInputRequest, PendingToolCall } from "../../../slices/runtime/runtimeOpenApi";
 import type { SearchPolicyName } from "../../../slices/legacyKnowledgeFlow/knowledgeFlowOpenApi";
 
 export interface UiPartRendererProps {
@@ -225,6 +225,9 @@ export type CapabilityChatAttachmentHandler = (
 export interface CapabilityHitlRendererProps {
   /** The gated call, as the approval prompt carries it. */
   call: PendingToolCall;
+  /** Facts the capability declared for this call (the approval's `metadata`),
+   * present only when it is the approval's single gated call. */
+  metadata?: HumanInputRequest["metadata"];
   /**
    * Registers what the person's choice does with their own token before the run
    * resumes (`undefined` unregisters). Resolving false keeps the card open.
