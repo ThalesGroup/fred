@@ -74,7 +74,7 @@ export function MemoryProposalDecisionButtons({
     <span className={styles.actions}>
       <IconButton
         variant="filled"
-        size="medium"
+        size="small"
         color="error"
         icon={{ category: "outlined", type: "close" }}
         title={t("capability.memory.proposal.reject")}
@@ -83,7 +83,7 @@ export function MemoryProposalDecisionButtons({
       />
       <IconButton
         variant="filled"
-        size="medium"
+        size="small"
         color="success"
         icon={{ category: "outlined", type: "check" }}
         title={t("capability.memory.proposal.approve")}

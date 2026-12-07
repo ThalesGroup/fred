@@ -249,7 +249,7 @@ export function MemorySection({ spaceId, agentInstanceId }: MemorySectionProps) 
                   <span className={styles.noteActions}>
                     <IconButton
                       variant="icon"
-                      size="medium"
+                      size="small"
                       color="on-surface-retreat"
                       icon={{ category: "outlined", type: "edit" }}
                       title={t("capability.memory.manage.edit")}
@@ -260,7 +260,7 @@ export function MemorySection({ spaceId, agentInstanceId }: MemorySectionProps) 
                     />
                     <IconButton
                       variant="icon"
-                      size="medium"
+                      size="small"
                       color="on-surface-retreat"
                       icon={{ category: "outlined", type: "delete" }}
                       title={t("capability.memory.manage.remove")}
