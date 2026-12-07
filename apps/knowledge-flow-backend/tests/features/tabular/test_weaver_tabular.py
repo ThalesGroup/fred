@@ -425,6 +425,31 @@ async def test_description_selects_tables_without_reading_the_others(published):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("categorical", [True, False])
+async def test_description_reads_every_table_on_one_connection(published, categorical):
+    """A single-row fetch left unfinished used to make the next table's mount
+    fail with DuckDB "Resource In Use" (non-categorical last query)."""
+    _publish_workbook(published)
+    key = f"generation/{D1}/metadata.json"
+    metadata = json.loads(published.objects[key])
+    for table in metadata["extensions"]["tabular_multi_v1"]["tables"]:
+        for column in table["columns"]:
+            if column["name"] == "city":
+                column["is_categorical"] = categorical
+    data = json.dumps(metadata).encode()
+    published.objects[key] = data
+    for row in published.facts:
+        if row["id"] == D1 and row["path"] == "metadata.json":
+            row.update(size=len(data), artifact_sha256=hashlib.sha256(data).hexdigest())
+    service = published.service(DocumentScope.from_ids(document_ids=[str(D1)]))
+    [description] = await service.describe_documents(PERSON, [str(D1)])
+    assert [table.query_alias for table in description.tables] == ["sales_a", "sales_b"]
+    for table in description.tables:
+        amount = next(column for column in table.columns if column.name == "amount")
+        assert (amount.min_value, amount.max_value) == (8, 12)
+
+
+@pytest.mark.asyncio
 async def test_description_columns_are_compact_for_the_model(published):
     service = published.service(DocumentScope.from_ids(document_ids=[str(D1)]))
     [description] = await service.describe_documents(PERSON, [str(D1)])

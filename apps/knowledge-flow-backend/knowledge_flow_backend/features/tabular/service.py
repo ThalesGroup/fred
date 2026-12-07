@@ -432,8 +432,11 @@ class TabularService:
                             for _, column in numeric:
                                 identifier = quote_identifier(column.name)
                                 aggregates.extend((f"MIN({identifier}) FILTER (WHERE isfinite({identifier}))", f"MAX({identifier}) FILTER (WHERE isfinite({identifier}))"))
-                            bounds = connection.execute(f"SELECT {', '.join(aggregates)} FROM tabular_description_table").fetchone()  # nosec B608 # quoted stored column names
-                            if bounds is not None:
+                            # fetchall, not fetchone: an unfinished result blocks the
+                            # next dataset's from_parquet on this connection.
+                            bounds_rows = connection.execute(f"SELECT {', '.join(aggregates)} FROM tabular_description_table").fetchall()  # nosec B608 # quoted stored column names
+                            if bounds_rows:
+                                bounds = bounds_rows[0]
                                 for position, (index, column) in enumerate(numeric):
                                     columns[index] = describe_numeric_column(column, bounds[2 * position], bounds[2 * position + 1])
                         for index, column in categorical:
@@ -444,7 +447,7 @@ class TabularService:
                             ).fetchall()
                             columns[index] = column.model_copy(update={"sample_values": sorted(str(row[0]) for row in rows) or None})
                         if not numeric and not categorical:
-                            connection.execute("SELECT COUNT(*) FROM tabular_description_table").fetchone()
+                            connection.execute("SELECT COUNT(*) FROM tabular_description_table").fetchall()
                     results.append([TabularColumnDescription.from_stored(column, values_read=True) for column in columns])
                 return results
             finally:
