@@ -480,7 +480,7 @@ impl Lifecycle {
             self.deadline(&space, requested_at, immediate)?
         };
         let operation = Uuid::new_v4();
-        let receipt = sqlx::query_as("insert into deletion (id,target_id,target_kind,target_parent_id,organization_id,actor_subject,requested_at,due_at,rule_id) values ($1,$2,$3,$4,$5,$6,$7,$8,$9) returning *")
+        let receipt: Receipt = sqlx::query_as("insert into deletion (id,target_id,target_kind,target_parent_id,organization_id,actor_subject,requested_at,due_at,rule_id) values ($1,$2,$3,$4,$5,$6,$7,$8,$9) returning *")
             .bind(operation).bind(session_id).bind(TargetKind::Session).bind(space_id).bind(space.organization).bind(actor).bind(requested_at).bind(due_at).bind(rule).fetch_one(&mut *tx).await?;
         sqlx::query("update session_metadata set deletion_id = $2 where session_id = $1")
             .bind(session_id)
@@ -495,9 +495,49 @@ impl Lifecycle {
             .bind(operation)
             .execute(&mut *tx)
             .await?;
+        // Delegated child conversations (#3799) are hidden from their owner: they retire
+        // with the parent, each under its own receipt and the parent's deadline. Child
+        // creation shares the parent lock held here, so none can appear afterwards.
+        let children: Vec<Uuid> = sqlx::query_scalar(
+            "select session_id from session_metadata
+             where parent_session_id = $1 and deletion_id is null for update",
+        )
+        .bind(session_id)
+        .fetch_all(&mut *tx)
+        .await?;
+        let mut retired = Vec::new();
+        if !children.is_empty() {
+            let receipts: Vec<Receipt> = sqlx::query_as(
+                "insert into deletion (id,target_id,target_kind,target_parent_id,organization_id,actor_subject,requested_at,due_at,rule_id)
+                 select gen_random_uuid(),s.session_id,'session',s.space_id,$2,$3,$4,$5,$6
+                 from session_metadata s where s.session_id = any($1) returning *",
+            )
+            .bind(&children).bind(space.organization).bind(actor).bind(requested_at)
+            .bind(due_at).bind(&receipt.rule_id).fetch_all(&mut *tx).await?;
+            let ids: Vec<Uuid> = receipts.iter().map(|child| child.id).collect();
+            let runtimes: Vec<(Uuid, String)> = sqlx::query_as(
+                "update session_metadata s set deletion_id=d.id from deletion d
+                 where d.id=any($1) and s.session_id=d.target_id returning s.session_id,s.runtime_id",
+            )
+            .bind(&ids)
+            .fetch_all(&mut *tx)
+            .await?;
+            sqlx::query("update document o set deletion_id = d.id, purge_after = clock_timestamp() from deletion d where d.id = any($1) and o.session_id = d.target_id and o.space_id = d.target_parent_id and o.deletion_id is null")
+                .bind(&ids)
+                .execute(&mut *tx)
+                .await?;
+            for child in receipts {
+                if let Some((_, runtime)) = runtimes.iter().find(|(s, _)| *s == child.target_id) {
+                    retired.push((child, runtime.clone()));
+                }
+            }
+        }
 
         tx.commit().await?;
         super::audit::session(&receipt, &runtime);
+        for (child, runtime) in &retired {
+            super::audit::session(child, runtime);
+        }
         Ok(receipt)
     }
 

@@ -166,6 +166,17 @@ _REASON_SENTENCES: dict[FailureReason, dict[str, str]] = {
         "fr": "L'agent a fourni un nom de fichier ou une autre valeur invalide au "
         "lieu d'un identifiant de document.",
     },
+    FailureReason.delegation_limit_reached: {
+        "en": "This turn reached its limit of calls to other agents.",
+        "fr": "Ce tour a atteint sa limite d'appels à d'autres agents.",
+    },
+    FailureReason.approval_unavailable: {
+        "en": "This action needs a person's approval, which an agent called by "
+        "another agent cannot get: it was not run.",
+        "fr": "Cette action demande la validation d'une personne, qu'un agent "
+        "sollicité par un autre agent ne peut pas obtenir : elle n'a pas été "
+        "exécutée.",
+    },
 }
 # Stamped on capability tools at assembly; tags tool KPIs with their capability.
 CAPABILITY_ID_METADATA_KEY = "fred.capability_id"

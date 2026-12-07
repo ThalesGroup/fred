@@ -23,10 +23,12 @@ import { writableDocumentCapability } from "./writable_document/plugin";
 import { pptFillerCapability } from "./ppt_filler/plugin";
 import { pptBuilderCapability } from "./ppt_builder/plugin";
 import { htmlArtifactCapability } from "./html_artifact/plugin";
-import { teamWikiCapability, agentNotesCapability } from "./team_wiki/plugin";
+import { teamWikiCapability } from "./team_wiki/plugin";
 import { spreadsheetCapability } from "./spreadsheet/plugin";
 import { wordTemplateCapability } from "./word_template/plugin";
 import { webResearchCapability } from "./web_research/plugin";
+import { memoryCapability } from "./memory/plugin";
+import { agentDelegationCapability } from "./agent_delegation/plugin";
 
 export const capabilityUiPlugins: readonly CapabilityUiPlugin[] = [
   writableDocumentCapability,
@@ -34,10 +36,11 @@ export const capabilityUiPlugins: readonly CapabilityUiPlugin[] = [
   pptBuilderCapability,
   htmlArtifactCapability,
   teamWikiCapability,
-  agentNotesCapability,
   spreadsheetCapability,
   wordTemplateCapability,
   webResearchCapability,
+  memoryCapability,
+  agentDelegationCapability,
 ];
 
 export type { CapabilityUiPlugin, UiPartRenderer, UiPartRendererProps } from "./types";

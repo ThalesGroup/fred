@@ -133,7 +133,6 @@ pub async fn reconcile(pool: &sqlx::PgPool) -> Result<()> {
 }
 
 pub const RULES: &str = "__rules__";
-const AGENT_NOTES: &str = "agent_notes";
 const HISTORY_SIZE: usize = 50;
 
 #[derive(Default, Serialize, ToSchema, sqlx::FromRow)]
@@ -142,8 +141,6 @@ pub struct WikiPageSummary {
     pub slug: String,
     pub title: String,
     pub kind: String,
-    /// Owning agent for its dedicated notes, separate from revision provenance.
-    pub owner_agent_instance_id: Option<Uuid>,
     pub parent_page_id: Option<Uuid>,
     pub position: i32,
     /// A file entry's media type and size; null for pages.
@@ -216,10 +213,9 @@ pub struct WikiRevisionList {
 #[derive(Serialize, ToSchema, sqlx::FromRow)]
 pub struct WikiProposal {
     pub proposal_id: Uuid,
-    /// `page` (new page), `edit` (page text), `agent_notes` or `file`
-    /// (a new file, or a new version of the file named by `slug`).
+    /// `page` (new page), `edit` (page text) or `file` (a new file, or a new version
+    /// of the file named by `slug`).
     pub kind: String,
-    pub owner_agent_instance_id: Option<Uuid>,
     /// `draft` (awaits its author in the conversation), `pending` (awaits an editor)
     /// or `published`. A refused or withdrawn proposal no longer exists.
     pub status: String,

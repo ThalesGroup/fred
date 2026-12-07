@@ -422,3 +422,9 @@ describe("recalling a command message", () => {
     expect(menuOpen()).toBe(true);
   });
 });
+
+it("keeps equal text with different mentioned identities available for recall", () => {
+  const first = { ...turn("user", "@Legal hi"), mentions: [{ kind: "agent", id: "project" }] };
+  const second = { ...turn("user", "@Legal hi"), mentions: [{ kind: "agent", id: "team" }] };
+  expect(recallLinesOf([first, second])).toEqual(["@Legal hi", "@Legal hi"]);
+});

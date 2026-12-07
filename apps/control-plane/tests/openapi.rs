@@ -336,13 +336,20 @@ fn all_registered_routes_have_a_unique_operation_and_auth_contract() {
         "delete /spaces/{space_id}/prompts/{prompt_id}",
         "post /spaces/{space_id}/agent-instances",
         "get /spaces/{space_id}/agent-instances",
+        "get /spaces/{space_id}/agent-instances/callable",
         "get /spaces/{space_id}/agent-instances/{agent_instance_id}",
         "get /spaces/{space_id}/agent-instances/{agent_instance_id}/runtime",
         "post /spaces/{space_id}/agent-instances/{agent_instance_id}/runtime",
+        "post /spaces/{space_id}/agent-instances/profiles",
         "post /spaces/{space_id}/agent-instances/{agent_instance_id}/prepare-execution",
         "post /spaces/{space_id}/agent-instances/{agent_instance_id}/transcriptions",
         "patch /spaces/{space_id}/agent-instances/{agent_instance_id}",
         "delete /spaces/{space_id}/agent-instances/{agent_instance_id}",
+        "get /spaces/{space_id}/agent-instances/{agent_instance_id}/memory",
+        "post /spaces/{space_id}/agent-instances/{agent_instance_id}/memory",
+        "patch /spaces/{space_id}/agent-instances/{agent_instance_id}/memory/{note_id}",
+        "delete /spaces/{space_id}/agent-instances/{agent_instance_id}/memory/{note_id}",
+        "post /spaces/{space_id}/agent-instances/{agent_instance_id}/memory/proposals/{proposal_id}",
         "post /spaces/{space_id}/sessions",
         "get /spaces/{space_id}/sessions",
         "get /spaces/{space_id}/sessions/{session_id}",
@@ -350,6 +357,7 @@ fn all_registered_routes_have_a_unique_operation_and_auth_contract() {
         "delete /spaces/{space_id}/sessions/{session_id}",
         "post /spaces/{space_id}/sessions/{session_id}/generated-title",
         "post /spaces/{space_id}/sessions/{session_id}/exchanges/{exchange_id}/usage",
+        "post /spaces/{space_id}/sessions/{session_id}/children",
         "post /spaces/{space_id}/sessions/{session_id}/attachments",
         "get /spaces/{space_id}/sessions/{session_id}/attachments",
         "get /spaces/{space_id}/sessions/{session_id}/files",
@@ -366,8 +374,6 @@ fn all_registered_routes_have_a_unique_operation_and_auth_contract() {
         "get /spaces/{space_id}/skills/{skill_id}",
         "put /spaces/{space_id}/skills/{skill_id}",
         "delete /spaces/{space_id}/skills/{skill_id}",
-        "get /spaces/{space_id}/agent-instances/{agent_instance_id}/notes",
-        "post /spaces/{space_id}/agent-instances/{agent_instance_id}/notes",
         "get /spaces/{space_id}/wiki/availability",
         "get /spaces/{space_id}/wiki/search",
         "post /spaces/{space_id}/wiki/format",
@@ -478,7 +484,6 @@ fn all_registered_routes_have_a_unique_operation_and_auth_contract() {
                             operation["operationId"].as_str(),
                             Some(
                                 "write_wiki_page"
-                                    | "propose_agent_notes"
                                     | "write_wiki_rules"
                                     | "restore_wiki_revision"
                                     | "propose_wiki_edit"
@@ -642,6 +647,20 @@ fn upload_and_empty_responses_match_the_http_contract() {
                         assert_eq!(
                             response["content"]["application/json"]["schema"]["$ref"],
                             "#/components/schemas/KnowledgeBaseRun"
+                        );
+                    } else if status == "202"
+                        && matches!(
+                            operation["operationId"].as_str(),
+                            Some(
+                                "remember_agent_memory_note"
+                                    | "edit_agent_memory_note"
+                                    | "forget_agent_memory_note"
+                            )
+                        )
+                    {
+                        assert_eq!(
+                            response["content"]["application/json"]["schema"]["$ref"],
+                            "#/components/schemas/AgentMemoryProposal"
                         );
                     } else if status == "202"
                         && operation["operationId"] == "upload_knowledge_base_document"

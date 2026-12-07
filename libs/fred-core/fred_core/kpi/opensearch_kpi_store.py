@@ -107,6 +107,8 @@ KPI_INDEX_MAPPING: Dict[str, Any] = {
                     "system_prompt_chars": {"type": "keyword"},
                     "template_id": {"type": "keyword"},
                     "source_runtime_id": {"type": "keyword"},
+                    # "true" on a turn one agent asked of another (#3799).
+                    "delegated": {"type": "keyword"},
                 }
             },
             "cost": {

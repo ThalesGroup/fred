@@ -17,6 +17,7 @@ import { useTranslation } from "react-i18next";
 import { Tooltip } from "../../atoms/Tooltip/Tooltip";
 import IconButton from "@shared/atoms/IconButton/IconButton";
 import { CharacterLimitNotice } from "@shared/atoms/CharacterLimitNotice/CharacterLimitNotice";
+import { mentionQueryOf } from "@rework/utils/agentMentions";
 import { appendVoiceTranscript, audioFileExtensionForMimeType } from "./voiceInputUtils";
 import styles from "./RichInputField.module.css";
 import {
@@ -24,6 +25,7 @@ import {
   type InlineSkillToken,
   type InlinePromptTarget,
   type InlinePromptToken,
+  type InlineMentionToken,
 } from "./InlineSkillInput";
 
 export type CommandKeyEvent = Pick<KeyboardEvent, "key" | "shiftKey" | "preventDefault"> & {
@@ -41,6 +43,8 @@ export type CommandKeyEvent = Pick<KeyboardEvent, "key" | "shiftKey" | "preventD
 export type CommandChoice = { name: string; from: number; to: number; scope: number } & (
   | { kind: "skill"; skillId?: string; spaceId?: string }
   | { kind: "prompt"; promptId: string; promptTeamId: string }
+  // An agent picked in the `@` menu: `name` is its name, `from`..`to` its `@Name`.
+  | { kind: "mention"; agentId: string }
 );
 
 /** One replaced span of the draft, in the positions of the text before the
@@ -58,6 +62,9 @@ export interface CommandTriggerBinding {
   onDraftEdit?: (edits: readonly DraftEdit[]) => void;
   choices?: readonly CommandChoice[];
   onChoicesRestore?: (choices: readonly CommandChoice[]) => void;
+  /** The `@` mention query at the caret, with its replaceable range. Absent,
+   *  an `@` is ordinary text. */
+  onMentionQueryChange?: (query: string | null, range?: { start: number; end: number }) => void;
   /** Additional command names eligible for completion inside existing text. */
   inlineCommandNames?: readonly string[];
   /** Return true to consume the key: the field then neither sends nor types. */
@@ -120,6 +127,7 @@ interface RichInputFieldProps {
   /** Opt-in plain-text editor with inline skill and prompt visuals. */
   inlineSkills?: {
     tokens: InlineSkillToken[];
+    mentionTokens?: readonly InlineMentionToken[];
     promptTokens?: readonly InlinePromptToken[];
     onOpenPrompt?: (target: InlinePromptTarget) => void;
   };
@@ -241,6 +249,23 @@ export function RichInputField({
         end: commandEnd,
       });
   }, [commandQuery, commandEnd]);
+
+  const mentionMatch = commandTrigger?.onMentionQueryChange ? mentionQueryOf(value, commandCaret) : null;
+  const mentionQuery = mentionMatch?.query ?? null;
+  const onMentionQueryChangeRef = useRef(commandTrigger?.onMentionQueryChange);
+  onMentionQueryChangeRef.current = commandTrigger?.onMentionQueryChange;
+  const lastMentionQueryRef = useRef({ query: null as string | null, caret: -1 });
+  useEffect(() => {
+    const last = lastMentionQueryRef.current;
+    if (last.query === mentionQuery && (mentionQuery === null || last.caret === commandCaret)) return;
+    lastMentionQueryRef.current = { query: mentionQuery, caret: commandCaret };
+    if (mentionQuery === null) onMentionQueryChangeRef.current?.(null);
+    else
+      onMentionQueryChangeRef.current?.(mentionQuery, {
+        start: commandCaret - mentionQuery.length - 1,
+        end: commandCaret,
+      });
+  }, [mentionQuery, commandCaret]);
 
   const selectionRequest = commandTrigger?.selectionRequest;
   const reportDraftReplacement = () => {
@@ -536,6 +561,7 @@ export function RichInputField({
               onChange={onChange}
               tokens={inlineSkills.tokens}
               promptTokens={inlineSkills.promptTokens}
+              mentionTokens={inlineSkills.mentionTokens}
               onOpenPrompt={inlineSkills.onOpenPrompt}
               placeholder={placeholder}
               disabled={disabled}

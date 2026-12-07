@@ -109,6 +109,12 @@ const wikiTags = (_result: unknown, _error: unknown, { spaceId }: { spaceId: str
   { type: "Wiki" as const, id: spaceId },
 ];
 
+// One memory per agent instance; a change from the chat card or the agent form
+// refreshes both.
+const agentMemoryTags = (_result: unknown, _error: unknown, { agentInstanceId }: { agentInstanceId: string }) => [
+  { type: "AgentMemory" as const, id: agentInstanceId },
+];
+
 const marketplaceTags = (_result: unknown, _error: unknown, { marketplaceSpaceId }: { marketplaceSpaceId: string }) => [
   { type: "MarketplaceContent" as const, id: marketplaceSpaceId },
 ];
@@ -229,6 +235,7 @@ export const enhancedControlPlaneApi = controlPlaneApi.enhanceEndpoints({
     "Sessions",
     "Attachments",
     "Wiki",
+    "AgentMemory",
     "McpConnections",
     "SpaceCapabilityPolicies",
   ],
@@ -442,8 +449,6 @@ export const enhancedControlPlaneApi = controlPlaneApi.enhanceEndpoints({
       invalidatesTags: ["Wiki", "Applications", "SpaceCapabilityPolicies"],
       extraOptions: { retryUnauthorized: false },
     },
-    agentNotes: { providesTags: wikiTags },
-    proposeAgentNotes: { invalidatesTags: wikiTags, extraOptions: { retryUnauthorized: false } },
     wikiPages: { providesTags: wikiTags },
     proposeWikiFile: { invalidatesTags: wikiTags, extraOptions: { retryUnauthorized: false } },
     wikiPage: { providesTags: wikiTags },
@@ -460,6 +465,11 @@ export const enhancedControlPlaneApi = controlPlaneApi.enhanceEndpoints({
     acceptWikiProposal: { invalidatesTags: wikiTags, extraOptions: { retryUnauthorized: false } },
     submitWikiProposal: { invalidatesTags: wikiTags, extraOptions: { retryUnauthorized: false } },
     withdrawWikiProposal: { invalidatesTags: wikiTags, extraOptions: { retryUnauthorized: false } },
+    agentMemory: { providesTags: agentMemoryTags },
+    rememberAgentMemoryNote: { invalidatesTags: agentMemoryTags, extraOptions: { retryUnauthorized: false } },
+    editAgentMemoryNote: { invalidatesTags: agentMemoryTags, extraOptions: { retryUnauthorized: false } },
+    forgetAgentMemoryNote: { invalidatesTags: agentMemoryTags, extraOptions: { retryUnauthorized: false } },
+    decideAgentMemoryProposal: { invalidatesTags: agentMemoryTags, extraOptions: { retryUnauthorized: false } },
     organizationTeams: { providesTags: ["TeamDirectory"], keepUnusedDataFor: 0 },
     teamMetadata: { providesTags: ["TeamDirectory"], keepUnusedDataFor: 0 },
     teamProjects: { providesTags: ["TeamDirectory", "MySpaces"], keepUnusedDataFor: 0 },
@@ -802,6 +812,8 @@ export const enhancedControlPlaneApi = controlPlaneApi.enhanceEndpoints({
         if (getCacheEntry().isUninitialized) request?.abort();
       };
     },
+    // Agents callable from a space (#3799): its own and its ancestors', read fresh by each picker.
+    listCallableAgents: { keepUnusedDataFor: 0 },
     getAgentInstance: {
       providesTags: (_result, _error, { spaceId, agentInstanceId }) => [
         { type: "AgentInstances", id: `${spaceId}:${agentInstanceId}` },
@@ -1061,8 +1073,6 @@ export const {
   useOrganizationHomeCandidatesQuery,
   useSetOrganizationHomeMutation,
   useWikiAvailabilityQuery,
-  useAgentNotesQuery,
-  useProposeAgentNotesMutation,
   useWikiPagesQuery,
   useProposeWikiFileMutation,
   useWikiPageQuery,
@@ -1081,6 +1091,11 @@ export const {
   useAcceptWikiProposalMutation,
   useWithdrawWikiProposalMutation,
   useRestoreWikiRevisionMutation,
+  useAgentMemoryQuery,
+  useRememberAgentMemoryNoteMutation,
+  useEditAgentMemoryNoteMutation,
+  useForgetAgentMemoryNoteMutation,
+  useDecideAgentMemoryProposalMutation,
   useUploadWordTemplateMutation,
   useResolveWordTemplateLibraryQuery,
   useSaveWordTemplateLibraryMutation,
@@ -1140,6 +1155,7 @@ export const {
   usePrepareExecutionMutation,
   useTranscribeAgentAudioMutation,
   useListAgentInstancesQuery,
+  useListCallableAgentsQuery,
   useGetAgentInstanceQuery,
   useCreateAgentInstanceMutation,
   useUpdateAgentInstanceMutation,

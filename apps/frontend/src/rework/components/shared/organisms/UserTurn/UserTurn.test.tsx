@@ -616,3 +616,47 @@ describe("UserTurn attachments", () => {
     expect(container.querySelector("ul")).toBeNull();
   });
 });
+
+describe("UserTurn agent mentions", () => {
+  const agents = [
+    { id: "legal", name: "Legal", description: "Checks clauses." },
+    { id: "finance", name: "Finance", description: null },
+  ];
+
+  it("shows each mentioned agent as a badge inside the text", () => {
+    render(
+      <UserTurn
+        text="@Legal, what about Finance?"
+        mentions={[{ kind: "agent", id: "legal" }]}
+        mentionableAgents={agents}
+      />,
+    );
+    const badges = container.querySelectorAll('[data-kind="agent"]');
+    expect(Array.from(badges).map((badge) => badge.textContent)).toEqual(["auto_awesomeLegal"]);
+    expect(badges[0].getAttribute("aria-label")).toBe("chatbot.mentions.badge");
+    expect(container.querySelector("[data-skill-message]")?.textContent).toBe("auto_awesomeLegal, what about Finance?");
+  });
+
+  it("shows the mentioned agent when another callable agent has the same name", () => {
+    render(
+      <UserTurn
+        text="@Legal, check this"
+        mentions={[{ kind: "agent", id: "legal-team" }]}
+        mentionableAgents={[
+          { id: "legal-project", name: "Legal", icon: "gavel" },
+          { id: "legal-team", name: "Legal", icon: "description" },
+        ]}
+      />,
+    );
+    const badges = container.querySelectorAll('[data-kind="agent"]');
+    expect(Array.from(badges).map((badge) => badge.textContent)).toEqual(["descriptionLegal"]);
+  });
+
+  it("keeps plain text for an agent it cannot name or that was not mentioned", () => {
+    render(
+      <UserTurn text="@Legal and @Finance" mentions={[{ kind: "agent", id: "gone" }]} mentionableAgents={agents} />,
+    );
+    expect(container.querySelector('[data-kind="agent"]')).toBeNull();
+    expect(container.textContent).toContain("@Legal and @Finance");
+  });
+});

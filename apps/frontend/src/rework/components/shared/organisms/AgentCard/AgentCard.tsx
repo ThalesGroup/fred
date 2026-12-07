@@ -63,7 +63,6 @@ export interface AgentCardProps {
   onCopyTo: () => void;
   onDelete: () => void;
   onPropose?: () => void;
-  onNotes?: () => void;
 }
 
 function formatShortDate(dateStr: string | null | undefined): string | undefined {
@@ -95,7 +94,6 @@ export default function AgentCard({
   onCopyTo,
   onDelete,
   onPropose,
-  onNotes,
 }: AgentCardProps) {
   const { agentIconName } = useFrontendProperties();
   const { t } = useTranslation();
@@ -291,11 +289,6 @@ export default function AgentCard({
         )}
         {isSuspended && <div className={styles.suspensionWarning}>{t("rework.agentCard.suspended")}</div>}
         <div className={styles.actions}>
-          {onNotes && (
-            <Button color="primary" variant="text" size="small" onClick={onNotes}>
-              {t("rework.agentNotes.title")}
-            </Button>
-          )}
           <Tooltip content={infoTooltipContent}>
             <span className={styles.infoIcon} tabIndex={0}>
               <Icon category="outlined" type="info" accessibleName={t("rework.agentCard.tooltip.label")} />

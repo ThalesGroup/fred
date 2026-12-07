@@ -903,9 +903,133 @@
         "pdfError": "Le PDF des slides n'a pas pu être téléchargé."
       }
     },
-    "agent_notes": {
-      "name": "Notes de l’agent",
-      "description": "Un document court propre à cet agent, appliqué à ses conversations lorsque cette capacité est active. Chaque modification proposée dans la conversation demande votre confirmation ; les propositions des membres attendent ensuite un éditeur."
+    "agent_delegation": {
+      "name": "Solliciter d'autres agents",
+      "description": "Permet à l'agent de demander de l'aide à d'autres agents : ceux de son espace et, pour un agent de projet, ceux de son équipe. Chacun répond avec ses propres instructions, documents et connecteurs.",
+      "fields": {
+        "callable_agents": {
+          "title": "Agents qu'il peut solliciter"
+        }
+      },
+      "connectors": "Connecteurs : {{names}}",
+      "noCandidates": "Aucun autre agent actif ne peut encore être sollicité.",
+      "loading": "Chargement des agents…",
+      "loadFailed": "Les agents n'ont pas pu être chargés.",
+      "mode": {
+        "label": "Comment {{name}} est sollicité",
+        "autonomous": "Autonome",
+        "on_request": "Sur demande",
+        "hint": {
+          "autonomous": "Votre agent le sollicite de lui-même quand la demande le justifie.",
+          "on_request": "Sollicitable seulement quand l'utilisateur le mentionne avec @ dans le chat."
+        }
+      },
+      "unavailableAgent": "Agent plus disponible",
+      "unavailableHint": "Ces agents ne peuvent plus être sollicités. Décochez-les pour les retirer.",
+      "limitReached": "{{max}} agents maximum : décochez-en un pour en choisir un autre.",
+      "summary": {
+        "none": "Aucun agent choisi",
+        "count_one": "{{count}} agent sollicitable",
+        "count_other": "{{count}} agents sollicitables",
+        "unavailable_one": "{{count}} agent plus disponible",
+        "unavailable_other": "{{count}} agents plus disponibles"
+      },
+      "choose": "Choisir les agents",
+      "edit": "Modifier",
+      "apply": "Valider",
+      "groups": {
+        "organization": "Organisation · {{name}}",
+        "team": "Équipe · {{name}}",
+        "project": "Projet · {{name}}",
+        "personal": "Espace personnel",
+        "unavailable": "Plus disponibles"
+      }
+    },
+    "memory": {
+      "name": "Mémoire",
+      "description": "Permet à l'agent de retenir de courtes notes d'une conversation à l'autre : les choix, préférences et faits que vous lui confirmez. Sa mémoire est partagée par tous les membres de l'espace.",
+      "fields": {
+        "confirm_after_external_content": {
+          "title": "Demander confirmation après la lecture d'un contenu",
+          "description": "Si l'agent veut retenir une note juste après avoir consulté un document ou une autre source, la personne qui discute avec lui doit d'abord l'accepter."
+        }
+      },
+      "card": {
+        "remembered": "Mémorisé : « {{content}} »",
+        "forgotten": "Retiré de la mémoire : « {{content}} »",
+        "removed": "Retiré de la mémoire",
+        "undo": "Annuler",
+        "undoFailed": "Impossible de retirer cette note de la mémoire.",
+        "edited": "Mémoire modifiée : « {{content}} »",
+        "editUndone": "Modification annulée",
+        "editUndoFailed": "Impossible d'annuler cette modification.",
+        "editedSince": "Note modifiée depuis",
+        "proposal": {
+          "pending": {
+            "remember": "Proposé pour la mémoire : « {{content}} » · en attente de validation",
+            "edit": "Modification proposée : « {{content}} » · en attente de validation",
+            "forget": "Retrait proposé : « {{content}} » · en attente de validation"
+          },
+          "approved": "Validé par {{user}} : « {{content}} »",
+          "rejected": "Refusé par {{user}} : « {{content}} »",
+          "withdrawn": "Proposition annulée",
+          "unavailable": "Proposé : « {{content}} » · état actuel indisponible",
+          "withdrawFailed": "Impossible d'annuler cette proposition."
+        }
+      },
+      "approval": {
+        "note": "Note à retenir : « {{content}} »",
+        "forget": "Note à retirer : « {{content}} »",
+        "title": "Confirmer la mémoire",
+        "rememberQuestion": "L'assistant aimerait retenir cette note dans sa mémoire. Il vient de consulter un document ou une autre source : acceptez seulement si la note reprend ce que vous avez vous-même dit ou confirmé.",
+        "editQuestion": "L'assistant aimerait modifier une note de sa mémoire. Il vient de consulter un document ou une autre source : acceptez seulement si la nouvelle version reprend ce que vous avez vous-même dit ou confirmé.",
+        "forgetQuestion": "L'assistant aimerait retirer cette note de sa mémoire. Il vient de consulter un document ou une autre source : acceptez seulement si vous lui avez demandé de l'oublier.",
+        "accept": "Accepter",
+        "decline": "Refuser"
+      },
+      "manage": {
+        "empty": "La mémoire est vide. L'agent y notera les choix et préférences que les membres lui confirment en conversation.",
+        "listAria": "Notes en mémoire",
+        "addedBy": "Ajoutée par {{user}}",
+        "editedBy": "Modifiée par {{user}}",
+        "removedBy": "Retirée par {{user}}",
+        "replacedBy": "Remplacée par {{user}}",
+        "remove": "Retirer de la mémoire",
+        "newNote": "Nouvelle note",
+        "add": "Ajouter",
+        "full": "La mémoire est pleine (20 notes). Retirez une note pour en ajouter une.",
+        "addFailed": "Impossible d'ajouter la note.",
+        "removeFailed": "Impossible de retirer la note.",
+        "loadFailed": "Impossible de charger la mémoire.",
+        "retry": "Réessayer",
+        "history": "Historique",
+        "historyAria": "Anciennes notes",
+        "edit": "Modifier la note",
+        "noteLabel": "Note",
+        "cancel": "Annuler",
+        "save": "Enregistrer",
+        "editFailed": "Impossible de modifier la note.",
+        "loading": "Chargement de la mémoire…",
+        "title": "Notes en mémoire"
+      },
+      "proposal": {
+        "title": "À valider",
+        "pendingAria": "Propositions en attente de validation",
+        "pending": "En attente",
+        "approve": "Valider",
+        "reject": "Refuser",
+        "previous": "Avant : « {{content}} »",
+        "stale": "Cette note a changé depuis la proposition. Refusez-la, puis modifiez la note si besoin.",
+        "decideFailed": "Impossible d'enregistrer la décision.",
+        "by": {
+          "remember": "Nouvelle note proposée par {{user}}",
+          "edit": "Modification proposée par {{user}}",
+          "forget": "Retrait proposé par {{user}}"
+        },
+        "panelTitle": "Notes en attente de validation",
+        "tabBadge_one": "{{count}} proposition à valider",
+        "tabBadge_other": "{{count}} propositions à valider"
+      }
     }
   },
   "chatbot": {
@@ -924,6 +1048,17 @@
       "previewLoading": "Chargement du prompt…",
       "previewEmpty": "Ce prompt est vide.",
       "previewError": "Ce prompt ne peut pas être affiché. Il a peut-être été supprimé, ou vous n'y avez plus accès."
+    },
+    "mentions": {
+      "ariaLabel": "Agents que vous pouvez mentionner",
+      "section": "Agents",
+      "badge": "Mentionne {{name}}",
+      "groups": {
+        "organization": "Agents de l'organisation · {{name}}",
+        "team": "Agents de l'équipe · {{name}}",
+        "project": "Agents du projet · {{name}}",
+        "personal": "Agents de l'espace personnel"
+      }
     },
     "commandMenu": {
       "ariaLabel": "Commandes disponibles",
@@ -3780,10 +3915,10 @@
             "open_writable_document": "Import d'un fichier dans l'éditeur",
             "write_document": "Rédaction dans l'éditeur"
           },
-          "agentNotes": {
-            "agent_notes_read": "Lecture des notes de l'agent",
-            "agent_notes_propose": "Préparation d'une modification des notes de l'agent",
-            "agent_notes_submit_proposal": "Demande de confirmation des notes de l'agent"
+          "memory": {
+            "memory_remember": "Ajout d'une note en mémoire",
+            "memory_edit": "Modification d'une note en mémoire",
+            "memory_forget": "Retrait d'une note de la mémoire"
           },
           "teamWiki": {
             "wiki_list_pages": "Liste des pages du wiki",
@@ -3882,7 +4017,20 @@
         "referenceCopied": "Référence copiée",
         "declined": "Vous avez refusé cette action. Elle n’a pas été exécutée."
       },
-      "turnErrorLabel": "Erreur d'exécution"
+      "turnErrorLabel": "Erreur d'exécution",
+      "delegation": {
+        "asking": "Sollicite un autre agent",
+        "asked": "A sollicité {{name}}",
+        "askedUnnamed": "A sollicité un agent",
+        "notAsked": "N'a pas pu solliciter un agent",
+        "open": "Voir l'échange",
+        "status": {
+          "needs_input": "A besoin de plus d'informations",
+          "failed": "N'a pas pu répondre",
+          "timed_out": "N'a pas répondu à temps",
+          "busy": "Indisponible pour le moment"
+        }
+      }
     },
     "collapse": "Réduire",
     "create": "Créer",
@@ -5149,7 +5297,8 @@
           },
           "sections": {
             "dataKnowledge": "Données et connaissances",
-            "documentProduction": "Production de documents"
+            "documentProduction": "Production de documents",
+            "orchestration": "Orchestration"
           },
           "builtIn": {
             "section": "Inclus avec cet agent",
@@ -5192,6 +5341,9 @@
             "presentationBuilder": {
               "title": "Générer une présentation",
               "description": "Capacité de construire une présentation PowerPoint à partir d'une demande, sur un modèle d'entreprise optionnel."
+            },
+            "memory": {
+              "description": "Permet à l'agent de retenir vos choix et préférences d'une conversation à l'autre, pour tout l'espace."
             }
           }
         },
@@ -5284,6 +5436,7 @@
           "general": "Général",
           "prompts": "Prompts",
           "tools": "Capacités",
+          "memory": "Mémoire",
           "commitments": "Engagement"
         },
         "selectPlaceholder": "Sélectionner une option",
@@ -5792,8 +5945,7 @@
         "kind": {
           "page": "Nouvelle page",
           "edit": "Modification de page",
-          "file": "Fichier",
-          "agent_notes": "Notes de l’agent"
+          "file": "Fichier"
         },
         "refused": "Proposition refusée",
         "withdrawn": "Proposition retirée"
@@ -7036,6 +7188,15 @@
       "avatarFailed": "Le projet est créé, mais son avatar n'a pas pu être enregistré. Vous pourrez l'ajouter dans ses paramètres.",
       "nameRequired": "Saisissez un nom de 180 caractères au plus."
     },
+    "delegatedConversation": {
+      "close": "Fermer l'échange",
+      "unnamed": "Autre agent",
+      "loading": "Chargement de l'échange…",
+      "empty": "Cet échange est vide.",
+      "unavailable": "Cet échange ne peut pas être affiché.",
+      "title": "Appel de {{callee}} par {{caller}}",
+      "titleElided": "Appel d'{{callee}} par {{caller}}"
+    },
     "contentPolicy": {
       "prompt_blocked": {
         "title": "Demande bloquée",
@@ -7674,24 +7835,6 @@
           "title": "La recherche de l'agent",
           "body": "Ce résumé montre comment l'agent a travaillé. Après le parcours, déployez-le pour voir la recherche lancée dans vos documents et les extraits qu'elle a retrouvés."
         }
-      }
-    },
-    "agentNotes": {
-      "title": "Notes",
-      "description": "Un document partagé avec les membres de l’espace, propre à {{agent}}. Il reste séparé des pages et de la recherche Wiki.",
-      "active": "Ces notes sont automatiquement appliquées aux prochains échanges avec cet agent.",
-      "inactive": "La capacité Notes de l’agent est désactivée. Un éditeur peut l’activer dans les outils de l’agent pour appliquer ce document aux prochains échanges.",
-      "empty": "Aucune note publiée.",
-      "edit": "Modifier les notes",
-      "propose": "Proposer une modification",
-      "editorHint": "Un seul document Markdown, 4 000 caractères maximum. La publication remplace la version courante ; l’historique permet de la restaurer.",
-      "memberHint": "Votre proposition sera visible par les éditeurs. Elle sera appliquée après leur publication.",
-      "audience": "Notes de {{agent}}, partagées dans {{space}}.",
-      "approval": {
-        "title": "Modifier les notes de l’agent",
-        "question": "Vérifiez les changements proposés. Votre confirmation publie les notes si vous êtes éditeur ; sinon, elle les soumet à un éditeur.",
-        "confirm": "Confirmer les notes",
-        "decline": "Refuser les notes"
       }
     },
     "spaceContext": {
