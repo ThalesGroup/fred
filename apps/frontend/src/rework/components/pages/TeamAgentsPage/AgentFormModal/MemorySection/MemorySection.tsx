@@ -210,28 +210,30 @@ export function MemorySection({ spaceId, agentInstanceId }: MemorySectionProps) 
               </li>
             ) : (
               <MemoryNoteTile key={note.note_id} note={note}>
-                <IconButton
-                  variant="icon"
-                  size="medium"
-                  color="on-surface-retreat"
-                  icon={{ category: "outlined", type: "edit" }}
-                  title={t("capability.memory.manage.edit")}
-                  data-note-id={note.note_id}
-                  data-note-action="edit"
-                  disabled={removing === note.note_id || editing !== null}
-                  onClick={() => setEditing({ noteId: note.note_id, draft: note.content })}
-                />
-                <IconButton
-                  variant="icon"
-                  size="medium"
-                  color="on-surface-retreat"
-                  icon={{ category: "outlined", type: "delete" }}
-                  title={t("capability.memory.manage.remove")}
-                  data-note-id={note.note_id}
-                  data-note-action="remove"
-                  loading={removing === note.note_id}
-                  onClick={() => void remove(note)}
-                />
+                <span className={styles.noteActions}>
+                  <IconButton
+                    variant="icon"
+                    size="medium"
+                    color="on-surface-retreat"
+                    icon={{ category: "outlined", type: "edit" }}
+                    title={t("capability.memory.manage.edit")}
+                    data-note-id={note.note_id}
+                    data-note-action="edit"
+                    disabled={removing === note.note_id || editing !== null}
+                    onClick={() => setEditing({ noteId: note.note_id, draft: note.content })}
+                  />
+                  <IconButton
+                    variant="icon"
+                    size="medium"
+                    color="on-surface-retreat"
+                    icon={{ category: "outlined", type: "delete" }}
+                    title={t("capability.memory.manage.remove")}
+                    data-note-id={note.note_id}
+                    data-note-action="remove"
+                    loading={removing === note.note_id}
+                    onClick={() => void remove(note)}
+                  />
+                </span>
               </MemoryNoteTile>
             ),
           )}

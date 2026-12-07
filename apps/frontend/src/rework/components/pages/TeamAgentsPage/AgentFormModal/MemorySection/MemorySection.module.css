@@ -49,6 +49,10 @@
   gap: var(--spacing-xs);
 }
 
+.noteActions {
+  display: flex;
+}
+
 .historyItem {
   display: flex;
   flex: 1;
