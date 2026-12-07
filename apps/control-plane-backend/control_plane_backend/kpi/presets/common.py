@@ -15,11 +15,26 @@
 from __future__ import annotations
 
 import asyncio
+from collections import defaultdict
 from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import Any
 
 from fred_core.kpi.base_kpi_store import BaseKPIStore
-from fred_core.kpi.kpi_reader_structures import KPIFilter, KPIQuery, KPIQueryResult, eq
+from fred_core.kpi.kpi_reader_structures import (
+    GroupKey,
+    KeyValue,
+    KPIAgg,
+    KPIFilter,
+    KPIQuery,
+    KPIQueryResult,
+    KPIRow,
+    all_of,
+    any_of,
+    eq,
+    exists,
+)
+from fred_core.kpi.model_impact_factors import estimate_green_cost, usd_to_eur
 from pydantic import AwareDatetime, BaseModel
 
 # Token-usage presets sum both metrics (same `quantities.*_tokens` names);
@@ -77,6 +92,78 @@ def scope_filter(
 ) -> list[dict[str, Any]]:
     """Team and user clauses of a KPI query, in one call so neither is forgotten."""
     return [*team_filter(team_ids), *user_filter(user_ids)]
+
+
+TURNS = eq("metric.name", TURN_COMPLETED_METRIC)
+# Turns and the creation assistant calls the provider answered: the events
+# carrying tokens.
+TOKEN_USAGE = any_of(
+    TURNS,
+    all_of(
+        eq("metric.name", CREATION_ASSISTANT_METRIC), exists("quantities.input_tokens")
+    ),
+)
+# Events attributable to an agent; the creation assistant counts as one.
+BY_AGENT_SCOPE = any_of(
+    exists("dims.agent_instance_name"), eq("metric.name", CREATION_ASSISTANT_METRIC)
+)
+UNMODELED = "__unmodeled__"  # the model group of events without `model_name`
+BY_MODEL = GroupKey(field="dims.model_name", missing=UNMODELED)
+TOKEN_SUMS = [
+    KPIAgg(alias="input", op="sum", field="quantities.input_tokens"),
+    KPIAgg(alias="output", op="sum", field="quantities.output_tokens"),
+]
+
+
+@dataclass
+class TokenUsage:
+    """Tokens and their estimated footprint; estimates, not billing-grade."""
+
+    tokens: float = 0.0
+    co2e_grams: float = 0.0
+    kwh: float = 0.0
+    cost_usd: float = 0.0
+
+    @property
+    def cost_eur(self) -> float:
+        return usd_to_eur(self.cost_usd)
+
+
+def token_usage_by(rows: Sequence[KPIRow], key: str) -> dict[KeyValue, TokenUsage]:
+    """`TOKEN_SUMS` rows grouped by `key` and `BY_MODEL`, summed per `key`; each
+    model's tokens priced with that model's factors."""
+    usage: dict[KeyValue, TokenUsage] = defaultdict(TokenUsage)
+    for row in rows:
+        model = row.text(BY_MODEL.name)
+        input_tokens, output_tokens = row.number("input"), row.number("output")
+        estimate = estimate_green_cost(
+            None if model == UNMODELED else model,
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+        )
+        total = usage[row.key[key]]
+        total.tokens += input_tokens + output_tokens
+        total.co2e_grams += estimate.co2e_grams
+        total.kwh += estimate.kwh
+        total.cost_usd += estimate.cost_usd
+    return usage
+
+
+def top_label_values(
+    usage: dict[KeyValue, TokenUsage], n: int
+) -> list[LabelValuePoint]:
+    """The `n` largest token users, as label/value rows with their footprint."""
+    ranked = sorted(usage.items(), key=lambda item: item[1].tokens, reverse=True)
+    return [
+        LabelValuePoint(
+            label=str(label),
+            value=int(total.tokens),
+            co2e_grams=total.co2e_grams,
+            kwh=total.kwh,
+            cost_eur=total.cost_eur,
+        )
+        for label, total in ranked[:n]
+    ]
 
 
 def scope_where(

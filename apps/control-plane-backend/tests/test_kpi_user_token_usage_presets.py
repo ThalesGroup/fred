@@ -26,12 +26,14 @@ usage.
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from types import SimpleNamespace
-from typing import Any
+from typing import cast
 
 import pytest
+from _kpi_test_doubles import USER, QueryStore
+from control_plane_backend.kpi.presets.common import CREATION_ASSISTANT_LABEL
 from control_plane_backend.kpi.presets.user_token_usage_by_agent import (
     USER_TOKEN_USAGE_BY_AGENT_PRESET,
+    query_user_token_usage_by_agent,
 )
 from control_plane_backend.kpi.presets.user_token_usage_by_model import (
     USER_TOKEN_USAGE_BY_MODEL_PRESET,
@@ -40,6 +42,9 @@ from control_plane_backend.kpi.presets.user_token_usage_over_time import (
     USER_TOKEN_USAGE_OVER_TIME_PRESET,
     query_user_token_usage_over_time,
 )
+from fastapi import Request
+from fred_core.kpi.base_kpi_store import BaseKPIStore
+from fred_core.kpi.kpi_reader_structures import KPIRow, eq
 from fred_core.kpi.model_impact_factors import ModelImpactFactors
 
 _PRESETS = [
@@ -59,13 +64,6 @@ def test_user_token_usage_presets_are_not_team_scopable() -> None:
         assert preset.team_scopable is False, preset.name
 
 
-class _FakeStore:
-    index = "kpi-events"
-
-    def __init__(self, response: dict[str, Any]) -> None:
-        self.client = SimpleNamespace(search=lambda index, body: response)
-
-
 @pytest.mark.asyncio
 async def test_personal_token_cost_is_in_euros(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
@@ -75,36 +73,54 @@ async def test_personal_token_cost_is_in_euros(monkeypatch: pytest.MonkeyPatch) 
             "default": ModelImpactFactors(),
         },
     )
-    store = _FakeStore(
-        {
-            "aggregations": {
-                "by_time": {
-                    "buckets": [
-                        {
-                            "key_as_string": "2026-10-01T00:00:00Z",
-                            "sum_input": {"value": 1000.0},
-                            "sum_output": {"value": 0.0},
-                            "by_model": {
-                                "buckets": [
-                                    {
-                                        "key": "m",
-                                        "sum_input": {"value": 1000.0},
-                                        "sum_output": {"value": 0.0},
-                                    }
-                                ]
-                            },
-                        }
-                    ]
-                }
-            }
-        }
+    day = datetime(2026, 10, 1, tzinfo=timezone.utc)
+    store = QueryStore(
+        [
+            KPIRow(
+                key={"@timestamp": day, "dims.model_name": "m"},
+                count=1,
+                values={"input": 1000.0, "output": 0.0},
+            )
+        ]
     )
     result = await query_user_token_usage_over_time(
-        store,  # type: ignore[arg-type]
-        user=SimpleNamespace(uid="u1"),  # type: ignore[arg-type]
-        since=datetime(2026, 10, 1, tzinfo=timezone.utc),
+        cast(BaseKPIStore, store),
+        user=USER,
+        since=day,
         until=datetime(2026, 10, 2, tzinfo=timezone.utc),
-        request=None,  # type: ignore[arg-type]
+        request=cast(Request, None),
     )
     # 1.12 USD at the default rate of 1.12 USD per euro.
     assert result.rows[0].cost_eur == pytest.approx(1.0)
+
+
+def _usage(agent: str, model: str, input_tokens: float, output_tokens: float) -> KPIRow:
+    return KPIRow(
+        key={"dims.agent_instance_name": agent, "dims.model_name": model},
+        count=1,
+        values={"input": input_tokens, "output": output_tokens},
+    )
+
+
+@pytest.mark.asyncio
+async def test_token_usage_by_agent_sums_models_and_ranks_by_tokens() -> None:
+    store = QueryStore(
+        [
+            _usage("A", "m1", 100, 50),
+            _usage("A", "__unmodeled__", 10, 0),
+            _usage(CREATION_ASSISTANT_LABEL, "m1", 300, 0),
+        ]
+    )
+    result = await query_user_token_usage_by_agent(
+        cast(BaseKPIStore, store),
+        user=USER,
+        since=datetime(2026, 10, 1, tzinfo=timezone.utc),
+        until=datetime(2026, 10, 2, tzinfo=timezone.utc),
+        request=cast(Request, None),
+    )
+    assert [(r.label, r.value) for r in result.rows] == [
+        (CREATION_ASSISTANT_LABEL, 300),
+        ("A", 160),
+    ]
+    (q,) = store.queries
+    assert eq("dims.user_id", USER.uid) in q.where.all

@@ -12,10 +12,11 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Fake KPI store and helpers for the analytics section preset tests."""
+"""Fake KPI stores and helpers for the KPI preset tests."""
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import datetime, timezone
 from typing import Any
 
@@ -28,12 +29,27 @@ from control_plane_backend.kpi.presets import (
 )
 from control_plane_backend.kpi.presets.analytics_common import PeriodValue
 from fred_core import KeycloakUser
+from fred_core.kpi.kpi_reader_structures import KPIQuery, KPIQueryResult, KPIRow
 
 SINCE = datetime(2026, 10, 1, tzinfo=timezone.utc)
 UNTIL = datetime(2026, 10, 8, tzinfo=timezone.utc)
 PREVIOUS_SINCE = datetime(2026, 9, 24, tzinfo=timezone.utc)
 USER = KeycloakUser(uid="alice", username="alice", roles=[], email=None)
 TEAM_TERMS = {"terms": {"dims.team_id": ["a", "b"]}}
+
+
+class QueryStore:
+    """A store answering the neutral contract: records each query and answers it
+    with `answer(query)`, or always the same rows."""
+
+    def __init__(self, answer: Callable[[KPIQuery], list[KPIRow]] | list[KPIRow]):
+        self.queries: list[KPIQuery] = []
+        self._answer = answer
+
+    def query(self, q: KPIQuery) -> KPIQueryResult:
+        self.queries.append(q)
+        rows = self._answer(q) if callable(self._answer) else self._answer
+        return KPIQueryResult(rows=rows)
 
 
 class FakeKpiStore:

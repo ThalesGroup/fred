@@ -20,9 +20,9 @@ user's own turns (`dims.user_id`) — self_scoped, so the router skips OpenFGA
 
   - user_top_agents — the agents the user used most (ranked by turn count, the
     same proxy the `analytics_agents` preset uses). Each row
-    carries the agent's display name and origin team, both read from the latest
-    matching event via a top_hits sub-agg (deleted-instance safety net — the
-    name/team were persisted at emit time), so no agent-store lookup is needed.
+    carries the agent's display name and origin team, both read from its latest
+    matching event (deleted-instance safety net — the name/team were persisted
+    at emit time), so no agent-store lookup is needed.
 
   - user_top_teams — the teams the user has been most active in (ranked by turn
     count), returned as team_id → count. The frontend already has the team
@@ -36,28 +36,40 @@ so these are pure reads, no emitter change.
 
 from __future__ import annotations
 
-import logging
 from datetime import datetime
-from typing import Any
 
 from fastapi import Request
 from fred_core import KeycloakUser
-from fred_core.kpi.opensearch_kpi_store import OpenSearchKPIStore
+from fred_core.kpi.base_kpi_store import BaseKPIStore
+from fred_core.kpi.kpi_reader_structures import (
+    GroupKey,
+    KPIAgg,
+    KPIFilter,
+    KPIQuery,
+    all_of,
+    between,
+    eq,
+    exists,
+)
 from pydantic import AwareDatetime, BaseModel
 
 from control_plane_backend.kpi.presets.base import PresetDef
-from control_plane_backend.kpi.presets.common import LabelValuePoint, LabelValueResponse
-
-logger = logging.getLogger(__name__)
+from control_plane_backend.kpi.presets.common import (
+    TURNS,
+    LabelValuePoint,
+    LabelValueResponse,
+    read,
+)
 
 TOP_AGENTS_N = 5
 TOP_TEAMS_N = 50  # small per-user cardinality; the frontend filters + slices to 5
+AGENT_NAME = KPIAgg(alias="name", op="latest", field="dims.agent_instance_name")
+AGENT_TEAM = KPIAgg(alias="team", op="latest", field="dims.team_id")
 
 
 class UserTopAgentRow(BaseModel):
     agent_instance_id: str
     agent_name: str
-    # None only for legacy turns emitted before team_id was recorded.
     team_id: str | None = None
     value: int
 
@@ -68,106 +80,63 @@ class UserTopAgentsResponse(BaseModel):
     until: AwareDatetime
 
 
-def _user_turn_filters(
-    since: datetime, until: datetime, user_id: str
-) -> list[dict[str, Any]]:
-    return [
-        {"range": {"@timestamp": {"gte": since.isoformat(), "lte": until.isoformat()}}},
-        {"term": {"metric.name": "agent.turn_completed"}},
-        {"term": {"dims.user_id": user_id}},
-    ]
+def user_turns(since: datetime, until: datetime, user_id: str, field: str) -> KPIFilter:
+    """The user's turns in the window that carry `field`."""
+    return all_of(
+        between(since, lte=until), TURNS, eq("dims.user_id", user_id), exists(field)
+    )
 
 
 async def query_user_top_agents(
-    store: OpenSearchKPIStore,
+    store: BaseKPIStore,
     *,
     user: KeycloakUser,
     since: datetime,
     until: datetime,
     request: Request,
 ) -> UserTopAgentsResponse:
-    filters = _user_turn_filters(since, until, user.uid)
-    # Only managed-instance turns carry a meaningful agent identity.
-    filters.append({"exists": {"field": "dims.agent_instance_id"}})
-    body: dict[str, Any] = {
-        "size": 0,
-        "query": {"bool": {"filter": filters}},
-        "aggs": {
-            "by_agent": {
-                "terms": {
-                    "field": "dims.agent_instance_id",
-                    "size": TOP_AGENTS_N,
-                    "order": {"_count": "desc"},
-                },
-                "aggs": {
-                    # Latest event → display name + origin team, persisted at emit
-                    # time so a since-deleted instance still resolves.
-                    "latest": {
-                        "top_hits": {
-                            "size": 1,
-                            "sort": [{"@timestamp": {"order": "desc"}}],
-                            "_source": {
-                                "includes": ["dims.agent_instance_name", "dims.team_id"]
-                            },
-                        }
-                    }
-                },
-            }
-        },
-    }
-
-    resp = store.client.search(index=store.index, body=body)
-    buckets = resp.get("aggregations", {}).get("by_agent", {}).get("buckets", [])
-
-    rows: list[UserTopAgentRow] = []
-    for bucket in buckets:
-        instance_id = str(bucket["key"])
-        hits = bucket.get("latest", {}).get("hits", {}).get("hits", [])
-        dims = hits[0]["_source"].get("dims", {}) if hits else {}
+    result = await read(
+        store,
+        KPIQuery(
+            where=user_turns(since, until, user.uid, "dims.agent_instance_id"),
+            group_by=[GroupKey(field="dims.agent_instance_id")],
+            select=[AGENT_NAME, AGENT_TEAM],
+            limit=TOP_AGENTS_N,
+        ),
+    )
+    rows = []
+    for row in result.rows:
+        instance_id = row.text("dims.agent_instance_id") or ""
         rows.append(
             UserTopAgentRow(
                 agent_instance_id=instance_id,
-                agent_name=dims.get("agent_instance_name") or instance_id,
-                team_id=dims.get("team_id"),
-                value=int(bucket["doc_count"]),
+                agent_name=row.text(AGENT_NAME.alias) or instance_id,
+                team_id=row.text(AGENT_TEAM.alias),
+                value=row.count,
             )
         )
-
     return UserTopAgentsResponse(rows=rows, since=since, until=until)
 
 
 async def query_user_top_teams(
-    store: OpenSearchKPIStore,
+    store: BaseKPIStore,
     *,
     user: KeycloakUser,
     since: datetime,
     until: datetime,
     request: Request,
 ) -> LabelValueResponse:
-    filters = _user_turn_filters(since, until, user.uid)
-    filters.append({"exists": {"field": "dims.team_id"}})
-    body: dict[str, Any] = {
-        "size": 0,
-        "query": {"bool": {"filter": filters}},
-        "aggs": {
-            "by_team": {
-                "terms": {
-                    "field": "dims.team_id",
-                    "size": TOP_TEAMS_N,
-                    "order": {"_count": "desc"},
-                }
-            }
-        },
-    }
-
-    resp = store.client.search(index=store.index, body=body)
-    buckets = resp.get("aggregations", {}).get("by_team", {}).get("buckets", [])
-
-    # label = team_id; the frontend maps it to the team's display data and drops
-    # the personal space itself.
+    result = await read(
+        store,
+        KPIQuery(
+            where=user_turns(since, until, user.uid, "dims.team_id"),
+            group_by=[GroupKey(field="dims.team_id")],
+            limit=TOP_TEAMS_N,
+        ),
+    )
     rows = [
-        LabelValuePoint(label=str(bucket["key"]), value=int(bucket["doc_count"]))
-        for bucket in buckets
+        LabelValuePoint(label=row.text("dims.team_id") or "", value=row.count)
+        for row in result.rows
     ]
     return LabelValueResponse(rows=rows, since=since, until=until)
 

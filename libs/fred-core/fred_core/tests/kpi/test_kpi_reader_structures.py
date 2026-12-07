@@ -25,6 +25,7 @@ from fred_core.kpi.kpi_reader_structures import (
     KPIFilter,
     KPIOrder,
     KPIQuery,
+    KPIRow,
     TimeBucket,
     all_of,
     between,
@@ -121,3 +122,15 @@ def test_builders_nest_into_one_filter_tree() -> None:
     tree = all_of(eq("metric.name", "a"), exists("dims.team_id"))
     assert tree.field is None
     assert [child.field for child in tree.all] == ["metric.name", "dims.team_id"]
+
+
+def test_row_reads_numbers_and_texts() -> None:
+    row = KPIRow(
+        key={"dims.user_id": "alice"},
+        count=3,
+        values={"input": 12.0, "name": "Bob", "p95": None},
+    )
+    assert row.number("input") == 12.0
+    assert row.number("p95") == 0.0 and row.number("absent") == 0.0
+    assert row.text("dims.user_id") == "alice" and row.text("name") == "Bob"
+    assert row.text("p95") is None and row.text("absent") is None

@@ -20,11 +20,13 @@ from datetime import datetime, timezone
 from typing import Any
 
 import pytest
+from _kpi_test_doubles import QueryStore
 from control_plane_backend.kpi.presets.common import (
-    BY_AGENT_SCOPE_FILTER,
+    BY_AGENT_SCOPE,
     CREATION_ASSISTANT_ANSWERED_FILTER,
     CREATION_ASSISTANT_LABEL,
     CREATION_ASSISTANT_METRIC,
+    TOKEN_USAGE,
     TOKEN_USAGE_FILTER,
     TURN_COMPLETED_METRIC,
 )
@@ -41,6 +43,7 @@ from control_plane_backend.kpi.presets.user_token_usage_over_time import (
     query_user_token_usage_over_time,
 )
 from fred_core import KeycloakUser
+from fred_core.kpi.kpi_reader_structures import KPIRow, eq
 
 
 class _Store:
@@ -65,12 +68,6 @@ _WINDOW = {
 }
 
 
-async def _filters(handler: Any, store: _Store | None = None) -> list[Any]:
-    store = store or _Store()
-    await handler(store, user=_USER, **_WINDOW)
-    return store.bodies[0]["query"]["bool"]["filter"]
-
-
 _TOKEN_PRESETS = [
     query_user_token_usage_over_time,
     query_user_token_usage_by_model,
@@ -83,31 +80,27 @@ _TOKEN_PRESETS = [
 async def test_token_presets_read_turns_and_creation_assistant_drafts(
     handler: Any,
 ) -> None:
-    filters = await _filters(handler)
-    assert TOKEN_USAGE_FILTER in filters
-    assert {"term": {"metric.name": TURN_COMPLETED_METRIC}} not in filters
+    store = QueryStore([])
+    await handler(store, user=_USER, **_WINDOW)
+    (q,) = store.queries
+    assert TOKEN_USAGE in q.where.all
+    assert eq("metric.name", TURN_COMPLETED_METRIC) not in q.where.all
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("handler", [query_user_token_usage_by_agent])
-async def test_by_agent_buckets_creation_assistant_drafts_under_their_label(
-    handler: Any,
-) -> None:
-    buckets = [
-        {
-            "key": CREATION_ASSISTANT_LABEL,
-            "sum_input": {"value": 120.0},
-            "sum_output": {"value": 80.0},
-            "by_model": {"buckets": []},
-        }
-    ]
-    store = _Store({"aggregations": {"by_agent": {"buckets": buckets}}})
+async def test_by_agent_buckets_creation_assistant_drafts_under_their_label() -> None:
+    row = KPIRow(
+        key={"dims.agent_instance_name": CREATION_ASSISTANT_LABEL},
+        count=1,
+        values={"input": 120.0, "output": 80.0},
+    )
+    store = QueryStore([row])
 
-    result = await handler(store, user=_USER, **_WINDOW)
+    result = await query_user_token_usage_by_agent(store, user=_USER, **_WINDOW)  # type: ignore[arg-type]
 
-    body = store.bodies[0]
-    assert BY_AGENT_SCOPE_FILTER in body["query"]["bool"]["filter"]
-    assert body["aggs"]["by_agent"]["terms"]["missing"] == CREATION_ASSISTANT_LABEL
+    (q,) = store.queries
+    assert BY_AGENT_SCOPE in q.where.all
+    assert q.group_by[0].missing == CREATION_ASSISTANT_LABEL
     assert [(r.label, r.value) for r in result.rows] == [
         (CREATION_ASSISTANT_LABEL, 200)
     ]

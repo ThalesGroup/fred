@@ -180,6 +180,16 @@ class KPIRow(BaseModel):
     count: int
     values: dict[str, AggValue] = Field(default_factory=dict)
 
+    def number(self, alias: str) -> float:
+        """A count, sum or distinct aggregate; 0 when it holds no number."""
+        value = self.values.get(alias)
+        return float(value) if isinstance(value, int | float) else 0.0
+
+    def text(self, name: str) -> str | None:
+        """A key or `latest` value as text, None when absent."""
+        value = self.key[name] if name in self.key else self.values.get(name)
+        return None if value is None else str(value)
+
 
 class KPIQueryResult(BaseModel):
     rows: list[KPIRow] = Field(default_factory=list)
