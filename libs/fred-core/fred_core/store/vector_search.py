@@ -36,6 +36,38 @@ MARKDOWN_TABLE_CHUNK_KIND = "markdown_table"
 # this as their own field default, so the two stay in sync.
 DEFAULT_MIN_SOURCE_SCORE_RATIO = 0.5
 
+NATIVE_IMAGE_EXTENSIONS = frozenset({".jpg", ".jpeg", ".png"})
+RENDERED_IMAGE_EXTENSIONS = frozenset({".bmp", ".gif", ".ico", ".svg", ".webp"})
+NATIVE_IMAGE_MIME_TYPES = frozenset({"image/jpeg", "image/png"})
+RENDERED_IMAGE_MIME_TYPES = frozenset(
+    {
+        "image/bmp",
+        "image/x-ms-bmp",
+        "image/gif",
+        "image/svg+xml",
+        "image/vnd.microsoft.icon",
+        "image/x-icon",
+        "image/webp",
+    }
+)
+STANDALONE_IMAGE_MIME_TYPES = NATIVE_IMAGE_MIME_TYPES | RENDERED_IMAGE_MIME_TYPES
+IMAGE_PREVIEW_ARTIFACT = "image-preview.png"
+MAX_IMAGE_PREVIEW_BYTES = 4 * 1024 * 1024
+
+
+def image_search_query(query: str, labels: Sequence[str]) -> str:
+    """Add the model's exact visible labels to the textual image query."""
+    clues = (" ".join(label.split()) for label in labels[:8] if isinstance(label, str))
+    quoted: list[str] = []
+    for clue in dict.fromkeys(clues):
+        if not 2 <= len(clue) <= 100:
+            continue
+        for start, end in (('"', '"'), ("«", "»"), ("“", "”")):
+            if start not in clue and end not in clue:
+                quoted.append(f"{start}{clue}{end}")
+                break
+    return "\n".join((" ".join(quoted), query)) if quoted else query
+
 
 class VectorSearchHit(BaseModel):
     # Content (chunk)
@@ -122,7 +154,7 @@ def select_corpus_image_uids(hits: Sequence[VectorSearchHit]) -> tuple[str, ...]
             for hit in hits
             if hit.tag_ids
             and hit.content
-            and hit.mime_type in {"image/jpeg", "image/png"}
+            and hit.mime_type in STANDALONE_IMAGE_MIME_TYPES
             and hit.chunk_kind != DATASET_POINTER_CHUNK_KIND
         )
     )

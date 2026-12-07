@@ -20,9 +20,10 @@ from typing import Any, cast
 
 import pytest
 from langchain_core.documents import Document
+from sqlalchemy.dialects import postgresql
 
 from knowledge_flow_backend.core.stores.vector.base_vector_store import CHUNK_ID_FIELD, SearchFilter
-from knowledge_flow_backend.core.stores.vector.pgvector_store import PgVectorStoreAdapter
+from knowledge_flow_backend.core.stores.vector.pgvector_store import PgVectorStoreAdapter, _search_statement
 
 
 class _FakePGVector:
@@ -30,21 +31,6 @@ class _FakePGVector:
 
     def __init__(self, documents: list[Document]) -> None:
         self.documents = documents
-        self.filters: list[Any] = []
-
-    def similarity_search_with_relevance_scores(self, query: str, *, k: int, filter: dict[str, Any] | None = None):
-        self.filters.append(filter)
-
-        def matches(md: dict[str, Any]) -> bool:
-            for key, cond in (filter or {}).items():
-                if isinstance(cond, dict):
-                    if md.get(key) not in cond["$in"]:
-                        return False
-                elif md.get(key) != cond:
-                    return False
-            return True
-
-        return [(doc, 1.0) for doc in self.documents if matches(doc.metadata)][:k]
 
 
 def _make_store(documents: list[Document]) -> tuple[PgVectorStoreAdapter, _FakePGVector]:
@@ -62,26 +48,24 @@ def _chunk(document_uid: str, index: int) -> Document:
     )
 
 
-def test_ann_search_pushes_every_requested_document_uid_to_sql():
-    store, fake = _make_store([_chunk(uid, i) for uid in ("doc-a", "doc-b", "doc-c") for i in range(2)])
-
-    hits = store.ann_search(
-        "chunk",
-        k=10,
-        search_filter=SearchFilter(metadata_terms={"retrievable": [True], "document_uid": ["doc-a", "doc-b"]}),
+def test_ann_query_binds_document_ids_and_library_tags_before_limit():
+    stmt = _search_statement(
+        [0.0, 1.0],
+        "test",
+        10,
+        SearchFilter(
+            tag_ids=["alpha", "beta"],
+            metadata_terms={"document_uid": ["doc-a", "doc-b"], "scope": ["!session"], "retrievable": [True]},
+        ),
     )
-
-    assert fake.filters == [{"document_uid": {"$in": ["doc-a", "doc-b"]}}]
-    assert {h.document.metadata["document_uid"] for h in hits} == {"doc-a", "doc-b"}
-
-
-def test_ann_search_keeps_a_single_value_as_plain_equality():
-    store, fake = _make_store([_chunk(uid, 0) for uid in ("doc-a", "doc-b")])
-
-    hits = store.ann_search("chunk", k=10, search_filter=SearchFilter(metadata_terms={"document_uid": ["doc-a"]}))
-
-    assert fake.filters == [{"document_uid": "doc-a"}]
-    assert [h.document.metadata["document_uid"] for h in hits] == ["doc-a"]
+    compiled = stmt.compile(dialect=postgresql.dialect())
+    query = str(compiled)
+    assert "?|" in query and "jsonb_path_exists" in query
+    assert "doc-a" not in query and "alpha" not in query
+    assert ["alpha", "beta"] in compiled.params.values()
+    assert {"values": ["doc-a", "doc-b"]} in compiled.params.values()
+    assert {"values": ["session"]} in compiled.params.values()
+    assert {"values": [True]} in compiled.params.values()
 
 
 class _RecordingEngine:
@@ -147,12 +131,7 @@ class _FakeEngine:
         return SimpleNamespace(rowcount=updated)
 
 
-def _searchable_uids(store: PgVectorStoreAdapter) -> set[str]:
-    hits = store.ann_search("chunk", k=10, search_filter=SearchFilter(metadata_terms={"retrievable": [True]}))
-    return {h.document.metadata["document_uid"] for h in hits}
-
-
-def test_retrievable_toggle_round_trip_hides_then_restores_only_that_document():
+def test_retrievable_toggle_applies_to_the_selected_collection():
     store, fake = _make_store([_chunk(uid, i) for uid in ("doc-a", "doc-b") for i in range(2)])
     engine = _FakeEngine(fake, "test-collection")
     store._engine = cast(Any, engine)
@@ -161,19 +140,10 @@ def test_retrievable_toggle_round_trip_hides_then_restores_only_that_document():
 
     assert engine.statements[0][1] == {"collection": "test-collection", "doc_uid": "doc-a", "value": False}
     assert {d.metadata["document_uid"]: d.metadata["retrievable"] for d in fake.documents} == {"doc-a": False, "doc-b": True}
-    assert _searchable_uids(store) == {"doc-b"}
 
     store.set_document_retrievable(document_uid="doc-a", value=True)
 
     assert all(d.metadata["retrievable"] is True for d in fake.documents)
-    assert _searchable_uids(store) == {"doc-a", "doc-b"}
-
-
-def test_ann_search_keeps_legacy_chunks_without_a_retrievable_field():
-    legacy = Document(page_content="chunk 0 of doc-old", metadata={CHUNK_ID_FIELD: "doc-old-0", "document_uid": "doc-old"})
-    store, _ = _make_store([legacy, _chunk("doc-a", 0)])
-
-    assert _searchable_uids(store) == {"doc-old", "doc-a"}
 
 
 def test_retrievable_toggle_raises_when_the_update_fails():

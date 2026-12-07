@@ -125,6 +125,7 @@ class _FakePort(DocumentSearchPort):
         include_attachments: bool = True,
         include_team_documents: bool = True,
         rerank: bool = False,
+        images_only: bool = False,
     ) -> DocumentSearchResult:
         self.calls.append(
             {
@@ -136,6 +137,7 @@ class _FakePort(DocumentSearchPort):
                 "include_attachments": include_attachments,
                 "include_team_documents": include_team_documents,
                 "rerank": rerank,
+                **({"images_only": True} if images_only else {}),
             }
         )
         if self._error is not None:
@@ -464,7 +466,7 @@ def test_narrow_scope_ids_primitive() -> None:
 async def test_turn_option_bounded_by_capability_config() -> None:
     cap = DocumentAccessCapability()
     hit = _hit("d1").model_copy(
-        update={"file_name": "logo.jpg", "mime_type": "image/jpeg", "tag_ids": ["A"]}
+        update={"file_name": "logo.webp", "mime_type": "image/webp", "tag_ids": ["A"]}
     )
     port = _FakePort(hits=(hit,))
     ctx = build_capability_context(
@@ -475,9 +477,20 @@ async def test_turn_option_bounded_by_capability_config() -> None:
         turn_options={"library_tag_ids": ["A", "X", "Z"]},
     )
 
-    message = await _invoke_tool(cap, ctx)
+    message = await _invoke_named_tool(
+        cap,
+        ctx,
+        "search_documents_using_vectorization",
+        {
+            "question": "logo in screenshot",
+            "images_only": True,
+            "image_labels": ["Gate B"],
+        },
+    )
 
     # turn ∩ config: Z dropped (not in config); order follows the turn list.
+    assert port.calls[0]["images_only"] is True
+    assert port.calls[0]["query"] == '"Gate B"\nlogo in screenshot'
     assert port.calls[0]["library_tag_ids"] == ["A", "X"]
     # turn omits document_uids → inherit the config scope unchanged.
     assert port.calls[0]["document_uids"] == ["u1", "u2"]

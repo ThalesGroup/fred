@@ -131,6 +131,15 @@ class KnowledgeSearchToolArgs(BaseModel):
         le=20,
         description="Maximum number of retrieved snippets to return.",
     )
+    images_only: bool = Field(
+        default=False,
+        description="Find standalone corpus images by their descriptions and return one result per image.",
+    )
+    image_labels: list[str] = Field(
+        default_factory=list,
+        max_length=8,
+        description="Exact visible labels from the question for an image search, such as a caption, place name or identifier.",
+    )
 
 
 class ReadImageToolArgs(BaseModel):
@@ -343,8 +352,10 @@ _BUILTIN_TOOL_SPECS: dict[str, BuiltinToolSpec] = {
         backend=BuiltinToolBackend.TOOL_INVOKER,
         default_description=(
             "Search the selected document libraries and session attachments and "
-            "return grounded snippets. A JPEG or PNG hit marked can_read_image can "
-            "be opened with the image preview tool when available."
+            "return grounded snippets. When looking for a standalone image in a library, set "
+            "images_only. Put each exact label or code from the question into "
+            "image_labels and describe the subject in query. "
+            "Pass the exact UID of a hit marked can_read_image to the image preview tool when available."
         ),
     ),
     TOOL_REF_SIMILARITY_SEARCH: BuiltinToolSpec(
@@ -392,11 +403,13 @@ _BUILTIN_TOOL_SPECS: dict[str, BuiltinToolSpec] = {
         backend=BuiltinToolBackend.LOCAL,
         local_handler=_request_image,
         default_description=(
-            "Inspect the pixels of an attached image or a standalone JPEG or PNG found "
+            "Inspect the pixels of an attached image or a standalone image found "
             "by document search in this turn. Use it for details such as labels, numbers "
             "or layout. For a corpus image, search first and copy the hit's exact UID "
             "(document_uid or uid). For an attachment, use its bracketed UID. The next "
-            "model input includes the preview. Use pixels already supplied directly."
+            "model input includes the preview. Before answering from a search result, "
+            "verify its identifying labels in the pixels. Try the next candidate if "
+            "they differ. Use pixels already supplied directly."
         ),
     ),
     TOOL_REF_CHART_RENDER: BuiltinToolSpec(

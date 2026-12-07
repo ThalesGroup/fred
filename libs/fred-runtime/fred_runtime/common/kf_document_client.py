@@ -171,12 +171,13 @@ class KfDocumentClient(KfBaseClient):
     async def fetch_raw_image(
         self, *, document_uid: str, max_bytes: int
     ) -> RawContentBlob | None:
-        """Stream a bounded JPEG or PNG with the acting user's document access."""
+        """Stream a bounded original or ingestion preview with the acting user's document access."""
         try:
             response = await self._request_with_token_refresh(
                 method="GET",
                 path=f"/raw_content/stream/{quote(document_uid, safe='')}",
                 phase_name="kf_raw_image_fetch",
+                params={"image_preview": "true"},
                 headers={
                     "Accept-Encoding": "identity",
                     "Range": f"bytes=0-{max_bytes - 1}",

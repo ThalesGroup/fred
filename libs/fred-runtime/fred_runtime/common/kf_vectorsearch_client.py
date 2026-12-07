@@ -106,6 +106,7 @@ class VectorSearchClient(KfBaseClient):
         include_session_scope: bool = True,
         include_corpus_scope: bool = True,
         rerank: bool = False,
+        images_only: bool = False,
     ) -> List[VectorSearchHit]:
         """
         Perform a vector search against the Knowledge Flow backend. This method
@@ -124,7 +125,8 @@ class VectorSearchClient(KfBaseClient):
             "session_id": str?,
             "include_session_scope": bool,
             "include_corpus_scope": bool,
-            "rerank": bool
+            "rerank": bool,
+            "images_only": bool?
           }
         """
         payload: Dict[str, Any] = {
@@ -132,6 +134,8 @@ class VectorSearchClient(KfBaseClient):
             "top_k": top_k,
             "rerank": rerank,
         }
+        if images_only:
+            payload["images_only"] = True
         if document_library_tags_ids:
             payload["document_library_tags_ids"] = list(document_library_tags_ids)
         if document_uids:

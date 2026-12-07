@@ -25,12 +25,14 @@ from fred_core.common import OwnerFilter
 from fred_core.kpi import BaseKPIWriter, KPIActor
 from fred_core.security.delegation import holds_caller_role
 from fred_core.store import VectorSearchHit
+from fred_core.store.vector_search import STANDALONE_IMAGE_MIME_TYPES
 from langchain_core.documents import Document
 
 from knowledge_flow_backend.application_context import ApplicationContext
 from knowledge_flow_backend.core.stores.vector.base_vector_store import AnnHit, BaseVectorHit, FullTextHit, HybridHit, SearchFilter
 from knowledge_flow_backend.features.metadata.service import MetadataService
 from knowledge_flow_backend.features.tag.tag_service import TagService
+from knowledge_flow_backend.features.vector_search.image_search import group_image_hits, quoted_image_hints
 from knowledge_flow_backend.features.vector_search.reranker import DocumentReranker, RerankerUnavailable
 from knowledge_flow_backend.features.vector_search.vector_search_structures import SearchPolicyName
 
@@ -576,6 +578,7 @@ class VectorSearchService:
         include_session_scope: bool = True,
         include_corpus_scope: bool = True,
         rerank: bool = False,
+        images_only: bool = False,
     ) -> List[VectorSearchHit]:
         """
         Args:
@@ -590,6 +593,7 @@ class VectorSearchService:
             include_session_scope (bool): Whether to search session-scoped attachment vectors.
             include_corpus_scope (bool): Whether to search corpus/library vectors.
             rerank (bool): Whether to rerank the authorized candidate pool.
+            images_only (bool): Retrieve standalone images and rank them by document.
         Returns:
             List[VectorSearchHit]: A list of VectorSearchHit objects containing the search results.
 
@@ -598,7 +602,11 @@ class VectorSearchService:
         """
         corpus_hits: List[VectorSearchHit] = []
         attachment_hits: List[VectorSearchHit] = []
+        hints = quoted_image_hints(question) if images_only else frozenset()
         pool = min(top_k * 5, 100) if rerank else top_k
+        if images_only:
+            include_session_scope = False
+            pool = min(max(top_k * 5, 100 if hints else 40), 100)
 
         try:
             if not include_session_scope and not include_corpus_scope:
@@ -659,6 +667,8 @@ class VectorSearchService:
                 stats_policy = SearchPolicyName.semantic
 
             async def search_fn(*, question: str, user: KeycloakUser, k: int, library_tags_ids: list[str] | None, metadata_terms_extra: dict[str, Any]) -> list[VectorSearchHit]:
+                if images_only:
+                    metadata_terms_extra = {**metadata_terms_extra, "mime_type": sorted(STANDALONE_IMAGE_MIME_TYPES)}
                 candidates = await strategy(question=question, user=user, k=k, library_tags_ids=library_tags_ids, metadata_terms_extra=metadata_terms_extra)
                 session_scope = metadata_terms_extra.get("scope") == ["session"]
                 if not session_scope:
@@ -839,7 +849,19 @@ class VectorSearchService:
                     top_k=pool,
                     attachment_quota=min(pool, max(3, pool // 2)) if rerank else 3,
                 )
-            if rerank and merged:
+            if images_only:
+                images, counts = group_image_hits([*attachment_hits, *corpus_hits], limit=pool, hints=hints)
+                images.sort(key=lambda hit: counts[hit.uid], reverse=True)
+                exact_match = bool(hints) and len(images) > 1 and counts[images[0].uid] == len(hints) and counts[images[1].uid] < len(hints)
+                if len(images) > 1 and not exact_match:
+                    shortlisted = images[: max(top_k, 16)]
+                    try:
+                        images = await self.rerank_documents(question, shortlisted, top_r=len(shortlisted))
+                        images.sort(key=lambda hit: counts[hit.uid], reverse=True)
+                    except RerankerUnavailable:
+                        logger.warning("[VECTOR][IMAGE] Reranker unavailable, using image search order")
+                merged = [hit.model_copy(update={"rank": rank}) for rank, hit in enumerate(images[:top_k], 1)]
+            elif rerank and merged:
                 ranked = await self.rerank_documents(question, merged, top_r=len(merged))
                 attachment_ids = {id(hit) for hit in attachment_hits}
                 attachment_primary = [hit for hit in ranked if id(hit) in attachment_ids][: min(3, top_k)]

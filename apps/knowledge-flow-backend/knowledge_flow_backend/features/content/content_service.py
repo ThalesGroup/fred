@@ -268,7 +268,11 @@ class ContentService:
             raise FileNotFoundError("Preview artifact path is empty.")
 
         try:
-            data = self.content_store.get_output_artifact(f"{document_uid}/output/{artifact_name}")
+            data = await to_thread.run_sync(
+                self.content_store.get_output_artifact,
+                f"{document_uid}/output/{artifact_name}",
+                limiter=self._range_storage_limiter,
+            )
         except FileNotFoundError:
             raise FileNotFoundError(f"No preview artifact found for document {document_uid} at path {artifact_name}")
 

@@ -29,6 +29,9 @@ from typing import Any, TypeVar
 from urllib.parse import quote
 
 import httpx
+from fred_core.store.vector_search import (
+    MAX_IMAGE_PREVIEW_BYTES as MAX_IMAGE_PREVIEW_BYTES,
+)
 
 from fred_runtime.common.kf_base_client import KfBaseClient, KnowledgeFlowAgentContext
 from fred_runtime.runtime_context import get_runtime_context
@@ -38,7 +41,6 @@ logger = logging.getLogger(__name__)
 _Preview = TypeVar("_Preview")
 
 # Cap the size of each preview that can reach a model call.
-MAX_IMAGE_PREVIEW_BYTES = 4 * 1024 * 1024
 # Inventory plus previews, before the first model call of a turn: past it, descriptions only.
 _FETCH_BUDGET_S = 5.0
 # An image head line of the frontend's attachments context, never a quoted description line.

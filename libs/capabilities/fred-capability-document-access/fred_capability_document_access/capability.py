@@ -75,6 +75,7 @@ from collections.abc import Sequence
 
 from fred_core.store.vector_search import (
     DEFAULT_MIN_SOURCE_SCORE_RATIO,
+    image_search_query,
     select_citable_sources,
     select_content_document_uids,
     select_corpus_image_uids,
@@ -627,6 +628,8 @@ class DocumentAccessCapability(
         async def search_documents_using_vectorization(
             question: str,
             top_k: int | None = None,
+            images_only: bool = False,
+            image_labels: list[str] | None = None,
         ) -> tuple[str, ToolInvocationResult]:
             """Search the selected document libraries using semantic similarity
             (RAG). Search before answering factual, technical or domain-specific
@@ -654,8 +657,10 @@ class DocumentAccessCapability(
             document_uid unchanged into read_document or summarize_document's
             document_uid
             argument; file_name and title are display names, not identifiers.
-            For a JPEG or PNG hit marked can_read_image, pass its exact
-            document_uid to the image preview tool when available.
+            To find a standalone image in a library, set images_only. Describe
+            the subject in question and put each exact visible label or code
+            the user provided in image_labels. For a hit marked can_read_image,
+            pass its exact document_uid to the image preview tool when available.
             Use evidence from the returned passages and any opened image.
             """
 
@@ -669,6 +674,8 @@ class DocumentAccessCapability(
                 )
 
             effective_top_k = top_k if isinstance(top_k, int) and top_k > 0 else None
+            if images_only and image_labels:
+                question = image_search_query(question, image_labels)
             started = time.monotonic()
             try:
                 result: DocumentSearchResult = await port.search(
@@ -680,6 +687,7 @@ class DocumentAccessCapability(
                     include_attachments=config.attachments,
                     include_team_documents=config.team_documents,
                     rerank=config.rerank,
+                    **({"images_only": True} if images_only else {}),
                 )
             except Exception as exc:
                 run_stop = unwrap_run_stop_error(exc)
@@ -729,8 +737,12 @@ class DocumentAccessCapability(
                         corpus_image_uids=corpus_images,
                     ),
                 ),
-                sources=select_citable_sources(
-                    hits, min_score_ratio=min_source_score_ratio
+                sources=(
+                    tuple(hits)
+                    if images_only
+                    else select_citable_sources(
+                        hits, min_score_ratio=min_source_score_ratio
+                    )
                 ),
             )
             return json.dumps(content), artifact

@@ -413,6 +413,7 @@ const injectedRtkApi = api.injectEndpoints({
           Range: queryArg.range,
         },
         params: {
+          image_preview: queryArg.imagePreview,
           person: queryArg.person,
           run: queryArg.run,
           agent: queryArg.agent,
@@ -1828,6 +1829,8 @@ export type StreamDocumentAsPdfKnowledgeFlowV1RawContentPdfDocumentUidGetApiArg 
 export type StreamDocumentKnowledgeFlowV1RawContentStreamDocumentUidGetApiResponse = unknown;
 export type StreamDocumentKnowledgeFlowV1RawContentStreamDocumentUidGetApiArg = {
   documentUid: string;
+  /** Use a prepared PNG for standalone formats that need conversion. */
+  imagePreview?: boolean;
   person?: string | null;
   run?: string | null;
   agent?: string | null;
@@ -3201,6 +3204,8 @@ export type SearchRequest = {
   top_k?: number;
   /** Reorder authorized hits with the configured Knowledge Flow reranker. */
   rerank?: boolean;
+  /** Search standalone images in the corpus and return one ranked result per image. */
+  images_only?: boolean;
   /** Optional list of tag names to filter documents. Only chunks in a document with at least one of these tags will be returned. */
   document_library_tags_ids?: string[] | null;
   /** Optional list of document UIDs to restrict results to specific documents. */

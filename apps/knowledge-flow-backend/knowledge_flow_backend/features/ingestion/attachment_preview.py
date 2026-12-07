@@ -27,13 +27,15 @@ import threading
 import time
 from concurrent.futures import Future, ThreadPoolExecutor
 
+from fred_core.store.vector_search import MAX_IMAGE_PREVIEW_BYTES
+
 from knowledge_flow_backend.core.stores.content.base_content_store import BaseContentStore
 from knowledge_flow_backend.core.stores.vector.base_vector_store import BaseVectorStore, is_own_session_chunk
 
 PREVIEW_PREFIX = "chat-attachment-previews"
 _DOCUMENT_UID_RE = re.compile(r"[A-Za-z0-9_-]{1,128}")
 # Every chat turn resends a preview: one past this is not kept (the description answers).
-PREVIEW_MAX_BYTES = 4 * 1024 * 1024
+PREVIEW_MAX_BYTES = MAX_IMAGE_PREVIEW_BYTES
 # A slow store must not pile up blocked threads: reads past this many wait briefly, then fail.
 _READ_SLOTS = 8
 _READ_SLOT_WAIT_S = 0.5

@@ -29,6 +29,7 @@ from knowledge_flow_backend.features.content.content_service import ContentServi
 
 SVG = b'<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"><script>alert(2)</script></svg>'
 PDF = b"%PDF-1.5 fake body"
+PNG = b"\x89PNG\r\n\x1a\n synthetic preview"
 
 
 class _FakeContentStore:
@@ -38,6 +39,10 @@ class _FakeContentStore:
 
     def get_file_metadata(self, document_uid: str) -> FileMetadata:
         return FileMetadata(size=len(self._body), file_name="stored", content_type=self._content_type)
+
+    def get_output_artifact(self, key: str) -> bytes:
+        assert key == "doc-1/output/image-preview.png"
+        return PNG
 
     def get_content(self, document_uid: str) -> BytesIO:
         return BytesIO(self._body)
@@ -102,3 +107,21 @@ def test_pdf_preview_stream_still_serves_inline(monkeypatch: pytest.MonkeyPatch)
     assert response.status_code == 200
     assert response.content == PDF
     _assert_sandboxed_inline(response, "application/pdf")
+
+
+def test_image_read_streams_the_prepared_svg_preview_in_one_request(monkeypatch: pytest.MonkeyPatch) -> None:
+    def no_original(*_args, **_kwargs):
+        pytest.fail("A preview request must not open the original SVG stream")
+
+    monkeypatch.setattr(_FakeContentStore, "get_content_range", no_original)
+    response = _client(SVG, "application/octet-stream", "probe.svg", monkeypatch).get(
+        "/raw_content/stream/doc-1",
+        params={"image_preview": "true"},
+        headers={"Range": "bytes=0-4194303"},
+    )
+
+    assert response.status_code == 206
+    assert response.content == PNG
+    assert response.headers["content-range"] == f"bytes 0-{len(PNG) - 1}/{len(PNG)}"
+    assert "probe.svg" in response.headers["content-disposition"]
+    _assert_sandboxed_inline(response, "image/png")

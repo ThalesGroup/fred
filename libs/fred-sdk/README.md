@@ -52,8 +52,10 @@ an application tool invoker. A Graph node can call them with
 `context.invoke_tool(tool_ref, payload)`, and a Python-authored tool can call
 them with `ctx.invoke_tool(tool_ref, **payload)`.
 
-`read_image` accepts the `document_uid` of a sent image or a standalone JPEG
-or PNG found by a scoped document search in the same turn. ReAct and native
+`read_image` accepts the `document_uid` of a sent image or a standalone image
+found by a scoped document search in the same turn. Use `images_only=true`
+on `knowledge_search` or the Document Access search to rank image
+descriptions and return one hit per file. ReAct and native
 Deep make it available with vision-enabled profiles, including in turns
 without attachments. The runtime validates access and sends the preview as
 an image block in the next model input. The tool result stores a reference.

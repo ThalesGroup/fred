@@ -103,3 +103,35 @@ def test_legacy_chunk_without_the_field_stays_searchable_until_toggled(store: Pg
     store.set_document_retrievable(document_uid="doc-old", value=False)
 
     assert _searchable_uids(store) == set()
+
+
+def test_image_scope_is_applied_before_the_candidate_limit(store: PgVectorStoreAdapter) -> None:
+    query = "cooling loop control panel"
+    rows = []
+    for uid, tags, mime, scope in (
+        ("wrong-library", ["gamma"], "image/png", "corpus"),
+        ("wrong-kind", ["alpha"], "application/pdf", "corpus"),
+        ("wrong-scope", ["beta"], "image/png", "session"),
+        ("target-png", ["alpha"], "image/png", "corpus"),
+        ("target-svg", ["beta", "gamma"], "image/svg+xml", "corpus"),
+    ):
+        row = _chunks(uid, 1)[0]
+        row.page_content = query if uid.startswith("wrong") else f"{query} {uid}"
+        row.metadata.update(tag_ids=tags, mime_type=mime, scope=scope)
+        rows.append(row)
+    store.add_documents(rows)
+
+    hits = store.ann_search(
+        query,
+        k=2,
+        search_filter=SearchFilter(
+            tag_ids=["alpha", "beta"],
+            metadata_terms={
+                "mime_type": ["image/png", "image/svg+xml"],
+                "scope": ["!session"],
+                "retrievable": [True],
+            },
+        ),
+    )
+
+    assert {hit.document.metadata["document_uid"] for hit in hits} == {"target-png", "target-svg"}

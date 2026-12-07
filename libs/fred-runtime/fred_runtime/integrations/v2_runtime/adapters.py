@@ -57,7 +57,9 @@ from fred_core.portable import LoggingTracer, MetricsProvider, Tracer, get_trace
 from fred_core.security.backend_to_backend_auth import M2MBearerAuth
 from fred_core.security.oidc import get_keycloak_client_id, get_token_endpoint
 from fred_core.store.vector_search import (
+    STANDALONE_IMAGE_MIME_TYPES,
     VectorSearchHit,
+    image_search_query,
     select_citable_sources,
     select_content_document_uids,
     select_corpus_image_uids,
@@ -1028,6 +1030,12 @@ class FredKnowledgeSearchToolInvoker(ToolInvokerPort):
         if not isinstance(top_k_raw, int) and nested_dict is not None:
             top_k_raw = nested_dict.get("top_k", 8)
         top_k = top_k_raw if isinstance(top_k_raw, int) and top_k_raw > 0 else 8
+        images_only = (
+            payload.get("images_only", (nested_dict or {}).get("images_only")) is True
+        )
+        labels = payload.get("image_labels", (nested_dict or {}).get("image_labels"))
+        if images_only and isinstance(labels, list):
+            query = image_search_query(query, labels)
 
         def _no_hits(note: str) -> ToolInvocationResult:
             return ToolInvocationResult(
@@ -1074,9 +1082,15 @@ class FredKnowledgeSearchToolInvoker(ToolInvokerPort):
             session_id=runtime_context.session_id,
             include_session_scope=include_session_scope,
             include_corpus_scope=include_corpus_scope,
+            images_only=images_only,
         )
 
-        hits = await repair_table_hits(hits, self._search_client.get_document_chunks)
+        if images_only:
+            hits = [hit for hit in hits if hit.mime_type in STANDALONE_IMAGE_MIME_TYPES]
+        else:
+            hits = await repair_table_hits(
+                hits, self._search_client.get_document_chunks
+            )
 
         corpus_images = select_corpus_image_uids(hits)
         corpus_image_uids = frozenset(corpus_images)
@@ -1123,7 +1137,7 @@ class FredKnowledgeSearchToolInvoker(ToolInvokerPort):
                     corpus_image_uids=corpus_images,
                 ),
             ),
-            sources=select_citable_sources(hits),
+            sources=tuple(hits) if images_only else select_citable_sources(hits),
         )
 
     async def _invoke_similarity_search(
@@ -1447,6 +1461,7 @@ class DocumentSearchAdapter(DocumentSearchPort):
         include_attachments: bool = True,
         include_team_documents: bool = True,
         rerank: bool = False,
+        images_only: bool = False,
     ) -> DocumentSearchResult:
         runtime_context = self._binding.runtime_context
         if get_rag_knowledge_scope(runtime_context) == "general_only":
@@ -1488,6 +1503,7 @@ class DocumentSearchAdapter(DocumentSearchPort):
                 include_session_scope=include_session_scope,
                 include_corpus_scope=include_corpus_scope,
                 rerank=rerank,
+                images_only=images_only,
             )
         except Exception as exc:
             # Same SDK-typed mapping the tree/summarize adapters already apply:
@@ -1496,9 +1512,12 @@ class DocumentSearchAdapter(DocumentSearchPort):
             # so a 401 degraded to "the service call failed" instead of naming
             # the status. The capability never imports the HTTP stack itself.
             raise _wrap_document_port_error(exc) from exc
-        hits = await repair_table_hits(
-            list(hits), self._search_client.get_document_chunks
-        )
+        if images_only:
+            hits = [hit for hit in hits if hit.mime_type in STANDALONE_IMAGE_MIME_TYPES]
+        else:
+            hits = await repair_table_hits(
+                list(hits), self._search_client.get_document_chunks
+            )
         return DocumentSearchResult(hits=tuple(hits))
 
 

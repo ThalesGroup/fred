@@ -102,7 +102,13 @@ def test_corpus_raster_formats_are_sent_as_png(tmp_path: Path, monkeypatch, name
 
     assert "A green logo." in markdown
     assert len(sent) == 1
-    with Image.open(io.BytesIO(base64.b64decode(sent[0].split(",", 1)[1]))) as image:
+    preview = base64.b64decode(sent[0].split(",", 1)[1])
+    artifact = tmp_path / "out" / name / "image-preview.png"
+    if format == "JPEG":
+        assert not artifact.exists()
+    else:
+        assert artifact.read_bytes() == preview
+    with Image.open(io.BytesIO(preview)) as image:
         assert image.format == "PNG" and image.size == (32, 32)
 
 
@@ -117,6 +123,7 @@ def test_svg_indexes_exact_facts_and_describes_rendered_png(tmp_path: Path, monk
     assert "Floor plan" in markdown and "Exit" in markdown
     assert "A labeled floor plan." in markdown
     assert len(sent) == 1 and sent[0].startswith("data:image/png;base64,")
+    assert (tmp_path / "out" / "plan.svg" / "image-preview.png").is_file()
 
 
 @pytest.mark.parametrize("description", ["", IMAGE_DESCRIPTION_UNAVAILABLE])

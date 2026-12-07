@@ -19,7 +19,7 @@ import json
 import logging
 import uuid
 from datetime import date, datetime, timezone
-from typing import Any, Dict, List, Mapping, Optional, Sequence, Union
+from typing import Any, Dict, List, Optional, Sequence
 
 try:
     from langchain_postgres.vectorstores import PGVector as NewPGVector  # type: ignore
@@ -29,7 +29,9 @@ except Exception:  # pragma: no cover - fallback for environments without langch
 from langchain_community.vectorstores.pgvector import PGVector as LegacyPGVector
 from langchain_core.documents import Document
 from langchain_core.embeddings import Embeddings
-from sqlalchemy import create_engine, text
+from pgvector.sqlalchemy import Vector
+from sqlalchemy import Text, cast, column, create_engine, func, literal, or_, select, table, text
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, JSONPATH
 
 from knowledge_flow_backend.core.stores.vector.base_vector_store import (
     CHUNK_ID_FIELD,
@@ -90,65 +92,52 @@ def _ensure_chunk_uid(md: Dict[str, Any]) -> str:
     return cid
 
 
-def _as_list(values: Any) -> List[Any]:
-    if values is None:
-        return []
-    try:
-        return list(values)
-    except TypeError:
-        return [values]
+_PG_COLLECTION = table("langchain_pg_collection", column("uuid"), column("name"))
+_PG_EMBEDDING = table(
+    "langchain_pg_embedding",
+    column("collection_id"),
+    column("document"),
+    column("cmetadata", JSONB),
+    column("embedding", Vector),
+)
+_JSON_VALUES_PATH = cast(literal("$[*] ? (@ == $values[*])"), JSONPATH)
 
 
-def _split_metadata_values(values: Any) -> tuple[List[Any], List[Any]]:
-    include_values: List[Any] = []
-    exclude_values: List[Any] = []
-    for v in _as_list(values):
-        if isinstance(v, str) and v.startswith("!"):
-            if v[1:]:
-                exclude_values.append(v[1:])
-        else:
-            include_values.append(v)
-    return include_values, exclude_values
+def _search_statement(vector: list[float], collection_name: str, k: int, search_filter: SearchFilter | None):
+    """Use pgvector distance and SQL predicates before the candidate limit."""
+    metadata = _PG_EMBEDDING.c.cmetadata
+    distance = _PG_EMBEDDING.c.embedding.cosine_distance(vector)
+    query = (
+        select(_PG_EMBEDDING.c.document, metadata, distance)
+        .join(_PG_COLLECTION, _PG_EMBEDDING.c.collection_id == _PG_COLLECTION.c.uuid)
+        .where(
+            _PG_COLLECTION.c.name == collection_name,
+            metadata[CHUNK_ID_FIELD].astext.is_not(None),
+            _PG_EMBEDDING.c.embedding.is_not(None),
+        )
+        .order_by(distance)
+        .limit(k)
+    )
+    if search_filter is None:
+        return query
 
+    if search_filter.tag_ids:
+        query = query.where(metadata["tag_ids"].has_any(cast(list(search_filter.tag_ids), ARRAY(Text))))
 
-def _value_matches(meta_value: Any, values: List[Any]) -> bool:
-    if isinstance(meta_value, list):
-        return any(v in meta_value for v in values)
-    return meta_value in values
-
-
-def _matches_tag_ids(md: Dict[str, Any], tag_ids: Optional[List[str]]) -> bool:
-    if not tag_ids:
-        return True
-    doc_tags = md.get("tag_ids") or []
-    if isinstance(doc_tags, str):
-        doc_tags = [doc_tags]
-    return any(tag in doc_tags for tag in tag_ids)
-
-
-def _matches_metadata_terms(
-    md: Dict[str, Any],
-    metadata_terms: Optional[Mapping[str, Sequence[Union[str, int, float, bool]]]],
-) -> bool:
-    if not metadata_terms:
-        return True
-    for key, values in metadata_terms.items():
-        values_list = _as_list(values)
-        if not values_list:
-            continue
-        include_values, exclude_values = _split_metadata_values(values_list)
-        meta_value = md.get(key)
-
-        if key == "retrievable" and meta_value is None:
-            # Keep legacy docs without retrievable field searchable.
-            continue
-
-        if exclude_values and meta_value is not None and _value_matches(meta_value, exclude_values):
-            return False
-        if include_values:
-            if meta_value is None or not _value_matches(meta_value, include_values):
-                return False
-    return True
+    for key, values in (search_filter.metadata_terms or {}).items():
+        included = [value for value in values if not isinstance(value, str) or not value.startswith("!")]
+        excluded = [value[1:] for value in values if isinstance(value, str) and value.startswith("!") and len(value) > 1]
+        field = metadata[key]
+        if included:
+            matches = func.jsonb_path_exists(field, _JSON_VALUES_PATH, literal({"values": included}, JSONB))
+            if key == "retrievable":
+                # Old vectors without the field still participate in search.
+                matches = or_(field.astext.is_(None), matches)
+            query = query.where(matches)
+        if excluded:
+            matches = func.jsonb_path_exists(field, _JSON_VALUES_PATH, literal({"values": excluded}, JSONB))
+            query = query.where(~func.coalesce(matches, False))
+    return query
 
 
 def _as_vector_list(vec: Any) -> Optional[List[float]]:
@@ -481,71 +470,15 @@ class PgVectorStoreAdapter(BaseVectorStore):
         k: int,
         search_filter: Optional[SearchFilter] = None,
     ) -> List[AnnHit]:
-        filt: Dict[str, Any] = {}
-        if search_filter:
-            if search_filter.metadata_terms:
-                for key, values in search_filter.metadata_terms.items():
-                    include_values, _ = _split_metadata_values(values)
-                    if not include_values or key == "retrievable":
-                        continue
-                    # PGVector's $in compares metadata as text, so only string lists are pushed down;
-                    # other multi-value terms are left to the Python post-filter below.
-                    if len(include_values) == 1:
-                        filt[key] = include_values[0]
-                    elif all(isinstance(v, str) for v in include_values):
-                        filt[key] = {"$in": include_values}
-            if search_filter.tag_ids:
-                # Equality filter; best-effort match on the list
-                filt["tag_ids"] = list(search_filter.tag_ids)
-
-        filter_arg = filt or None
-        candidate_k = min(max(k * 4, k), 200)
-        logger.info(
-            "[VECTOR][PGVECTOR][ANN] query=%r k=%d candidate_k=%d collection=%s filter=%s",
-            query,
-            k,
-            candidate_k,
-            self.collection_name,
-            filter_arg,
-        )
+        """Retrieve the nearest chunks within this collection and metadata scope."""
         try:
-            hits = self._vs.similarity_search_with_relevance_scores(query, k=candidate_k, filter=filter_arg)
+            vector = self.embedding_model.embed_query(query)
+            statement = _search_statement(vector, self.collection_name, k, search_filter)
+            with self._engine.connect() as conn:
+                return [AnnHit(document=Document(page_content=content or "", metadata=metadata), score=1.0 - distance) for content, metadata, distance in conn.execute(statement)]
         except Exception:
-            logger.exception(
-                "[VECTOR][PGVECTOR] similarity search failed (k=%s, filter=%s)",
-                candidate_k,
-                filter_arg,
-            )
+            logger.exception("[VECTOR][PGVECTOR] similarity search failed (k=%s)", k)
             return []
-
-        results: List[AnnHit] = []
-        filtered_out = 0
-        for doc, score in hits:
-            if not doc or doc.metadata.get(CHUNK_ID_FIELD) is None:
-                continue
-            md = doc.metadata or {}
-            if search_filter:
-                if not _matches_tag_ids(md, list(search_filter.tag_ids) if search_filter.tag_ids else None):
-                    filtered_out += 1
-                    continue
-                if not _matches_metadata_terms(md, search_filter.metadata_terms):
-                    filtered_out += 1
-                    continue
-            results.append(AnnHit(document=doc, score=score))
-            if len(results) >= k:
-                break
-        if filtered_out:
-            logger.info(
-                "[VECTOR][PGVECTOR][ANN] filtered_out=%d kept=%d",
-                filtered_out,
-                len(results),
-            )
-        logger.info(
-            "[VECTOR][PGVECTOR][ANN] returned=%d top_score=%.4f",
-            len(results),
-            float(results[0].score) if results else 0.0,
-        )
-        return results
 
     def _create_store(self, connection_string: str, collection_name: str):
         """

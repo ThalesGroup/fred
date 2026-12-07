@@ -236,6 +236,7 @@ async def test_corpus_image_uses_document_access_and_preserves_authority_stop(
         assert request.url.params["person"] == "alice"
         assert request.url.params["run"] == "run-7"
         assert request.url.path.startswith("/kf/v1/raw_content/stream/")
+        assert request.url.params["image_preview"] == "true"
         assert request.headers["Range"] == "bytes=0-4194303"
         if request.url.path.endswith("/" + UID):
             return httpx.Response(

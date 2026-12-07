@@ -374,7 +374,7 @@ async def invoke_local_builtin(
                 kind=ToolContentKind.TEXT,
                 text=(
                     "No visual preview is available for this image. Use an attached image "
-                    "or the exact UID of a JPEG or PNG found by document search this turn."
+                    "or the exact UID of a standalone image found by document search this turn."
                 ),
             ),
         ),
