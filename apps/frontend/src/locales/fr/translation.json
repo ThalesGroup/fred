@@ -1152,6 +1152,22 @@
     "skipHitlQuestion": "Passer",
     "approveForConversation": "Approuver pour toute la conversation",
     "sendMessage": "Envoyer le message",
+    "sentImageAttachments": {
+      "label": "Images jointes",
+      "openGallery": "Voir les {{count}} images jointes",
+      "openDeletedGallery": "Voir les noms des {{count}} images supprimées",
+      "open": "Afficher l'aperçu de {{name}}",
+      "previewTitle": "Aperçu de l'image",
+      "previous": "Image précédente",
+      "next": "Image suivante",
+      "select": "Sélectionner {{name}}",
+      "selectDeleted": "{{name}}, image supprimée",
+      "selectUnavailable": "{{name}}, aperçu indisponible",
+      "loading": "Chargement de l'aperçu...",
+      "deleted": "Image supprimée.",
+      "allDeleted": "Toutes les images ont été supprimées.",
+      "unavailable": "Aperçu de l'image indisponible."
+    },
     "sessionAttachments": {
       "uploadedSection": "Pièces jointes",
       "deleteAria": "Supprimer {{name}}",
@@ -6435,6 +6451,10 @@
         "attachments": {
           "title": "Fichiers et bibliothèque",
           "body": "Si la capacité Pièces jointes est activée pour cet agent, vous pouvez joindre des fichiers avec +, les glisser-déposer ou les coller directement dans la page. L'agent peut les lire pour vous répondre. Vous pouvez poser d'autres questions sur une image jointe dans la même conversation. Un modèle qui accepte les images peut l'examiner à nouveau. La bibliothèque insère un prompt existant de votre équipe."
+        },
+        "sentImages": {
+          "title": "Voir les images jointes",
+          "body": "Après le tutoriel, cliquez sur l'image ou l'éventail au-dessus d'un message envoyé pour ouvrir l'aperçu. S'il y a plusieurs images, sélectionnez une miniature ou utilisez les flèches sous l'aperçu. Dans le panneau Documents de la conversation à droite, ouvrez un fichier image pour le voir avec sa description."
         },
         "tools": {
           "title": "Réglages des outils",

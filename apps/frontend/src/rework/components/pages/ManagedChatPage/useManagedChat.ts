@@ -1590,6 +1590,7 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel }: 
     selectedLibraryIds: composer.selectedLibraryIds,
     attachments: composerAttachments,
     persistedAttachments: attachments.persistedAttachments,
+    hasAttachmentInventory: attachments.hasAttachmentInventory,
     isHydratingAttachments: attachments.isHydratingAttachments || (!isHistorySettled && !historyUnavailable),
     attachmentsUploading: attachments.hasUploadingAttachments,
     handleAddAttachments,

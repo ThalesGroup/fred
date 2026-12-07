@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import Icon from "@shared/atoms/Icon/Icon";
 import IconButton from "@shared/atoms/IconButton/IconButton";
@@ -20,10 +20,13 @@ import UploadWarningBanner from "@shared/molecules/UploadWarningBanner/UploadWar
 import ChatSidePanel from "../ChatSidePanel/ChatSidePanel.tsx";
 import { MarkdownPreviewModal } from "../MarkdownPreviewModal/MarkdownPreviewModal";
 import { formatBytes as formatBytesUnit } from "@shared/utils/formatBytes";
-import type { SessionAttachment } from "@rework/types/attachments";
+import { isImageAttachment, type SessionAttachment } from "@rework/types/attachments";
+import { AttachmentImagePreview } from "../AttachmentImagePreview/AttachmentImagePreview";
+import type { PreviewReads } from "../AttachmentImagePreview/useAttachmentPreviewUrl";
 import styles from "./SessionAttachmentsDrawer.module.css";
 
 interface SessionAttachmentsDrawerProps {
+  sessionId: string | null;
   open: boolean;
   onClose: () => void;
   attachments: SessionAttachment[];
@@ -45,6 +48,7 @@ function formatTimestamp(value?: string): string | null {
 }
 
 export function SessionAttachmentsDrawer({
+  sessionId,
   open,
   onClose,
   attachments,
@@ -54,6 +58,7 @@ export function SessionAttachmentsDrawer({
 }: SessionAttachmentsDrawerProps) {
   const { t } = useTranslation();
   const [previewAttachmentId, setPreviewAttachmentId] = useState<string | null>(null);
+  const previewReads = useRef<PreviewReads>(new Map());
 
   useEffect(() => {
     if (!previewAttachmentId) return;
@@ -66,6 +71,10 @@ export function SessionAttachmentsDrawer({
     () => attachments.find((attachment) => attachment.attachmentId === previewAttachmentId) ?? null,
     [attachments, previewAttachmentId],
   );
+  const imagePreview =
+    sessionId && previewAttachment?.documentUid && isImageAttachment(previewAttachment)
+      ? { documentUid: previewAttachment.documentUid, sessionId }
+      : null;
 
   return (
     <>
@@ -137,7 +146,17 @@ export function SessionAttachmentsDrawer({
           .filter(Boolean)
           .join(" · ")}
         markdown={previewAttachment?.summaryMd || t("chatbot.sessionAttachments.noSummary")}
-      />
+      >
+        {previewAttachment && imagePreview && (
+          <AttachmentImagePreview
+            key={`${previewAttachment.attachmentId}/${imagePreview.documentUid}`}
+            name={previewAttachment.name}
+            preview={imagePreview}
+            reads={previewReads.current}
+            className={styles.previewImage}
+          />
+        )}
+      </MarkdownPreviewModal>
     </>
   );
 }

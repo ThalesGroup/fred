@@ -89,12 +89,19 @@ vi.mock("../../../../slices/knowledgeFlow/knowledgeFlowOpenApi", () => ({
   ],
 }));
 const persistAttachmentBehavior = { rejectNext: false, rejectDelete: false, hideFromGet: false };
+let inventoryState: "ready" | "loading" | "initial-error" | "refresh-error" = "ready";
 const persisted: CreateSessionAttachmentRequest[] = [];
 const deletedAttachmentIds: string[] = [];
 vi.mock("../../../../slices/controlPlane/controlPlaneOpenApi", () => ({
   useGetTeamSessionAttachmentsControlPlaneV1TeamsTeamIdSessionsSessionIdAttachmentsGetQuery: () => ({
-    currentData: persistAttachmentBehavior.hideFromGet ? [] : persisted,
-    isFetching: false,
+    currentData:
+      inventoryState === "loading" || inventoryState === "initial-error"
+        ? undefined
+        : persistAttachmentBehavior.hideFromGet
+          ? []
+          : persisted,
+    isFetching: inventoryState === "loading",
+    isError: inventoryState === "initial-error" || inventoryState === "refresh-error",
   }),
   usePostTeamSessionAttachmentControlPlaneV1TeamsTeamIdSessionsSessionIdAttachmentsPostMutation: () => [
     ({
@@ -152,6 +159,7 @@ describe("useChatAttachments.addFiles — multi-file batch", () => {
     persistAttachmentBehavior.rejectNext = false;
     persistAttachmentBehavior.rejectDelete = false;
     persistAttachmentBehavior.hideFromGet = false;
+    inventoryState = "ready";
     persisted.length = 0;
     showWarn.mockClear();
     translate.mockClear();
@@ -226,6 +234,27 @@ describe("useChatAttachments.addFiles — multi-file batch", () => {
     persistAttachmentBehavior.hideFromGet = false;
     act(() => root.render(<TestHost onRender={(hook) => (latest = hook)} />));
     expect(latest.persistedAttachments).toEqual([]);
+  });
+
+  it("uses the last successful inventory if a refresh fails", () => {
+    const render = () => act(() => root.render(<TestHost onRender={(hook) => (latest = hook)} />));
+    inventoryState = "loading";
+    render();
+    expect(latest.hasAttachmentInventory).toBe(false);
+
+    inventoryState = "initial-error";
+    render();
+    expect(latest.hasAttachmentInventory).toBe(false);
+
+    inventoryState = "ready";
+    render();
+    expect(latest.persistedAttachments).toEqual([]);
+    expect(latest.hasAttachmentInventory).toBe(true);
+
+    inventoryState = "refresh-error";
+    render();
+    expect(latest.hasAttachmentInventory).toBe(true);
+    inventoryState = "ready";
   });
 
   it.each([

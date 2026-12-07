@@ -23,6 +23,7 @@ import { ActionBar } from "@shared/molecules/ActionBar/ActionBar";
 import Icon from "@shared/atoms/Icon/Icon.tsx";
 import type { Action } from "@shared/molecules/ActionBar/ActionBar";
 import type { SkillSummary } from "../../../../../slices/controlPlane/controlPlaneOpenApi";
+import type { AttachmentImagePreviewRequest } from "@core/utils/fetchAttachmentImagePreview";
 import styles from "./UserTurn.module.css";
 import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
 
@@ -48,8 +49,10 @@ interface UserTurnProps {
    *  hand down one stable callback for every row — an arrow built per message
    *  would defeat this component's memo on every streamed frame. */
   onOpenCommand?: (turn: { text: string; command: CommandDescriptor; promptIndex?: number }) => void;
-  /** Files sent with the turn, shown read-only in the bubble above the text. */
+  /** Files sent with the turn. */
   attachments?: TurnAttachment[];
+  imagePreviews?: ReadonlyMap<string, AttachmentImagePreviewRequest>;
+  sessionAttachmentIds?: ReadonlySet<string>;
 }
 
 // Memoized alongside AssistantTurn — see #2221.
@@ -68,6 +71,8 @@ export const UserTurn = memo(function UserTurn({
   onOpenSkill,
   onOpenCommand,
   attachments,
+  imagePreviews,
+  sessionAttachmentIds,
 }: UserTurnProps) {
   const { t } = useTranslation();
   const { copied, confirmCopied } = useCopyConfirmation();
@@ -128,6 +133,8 @@ export const UserTurn = memo(function UserTurn({
         onOpenSkill={onOpenSkill}
         onOpenCommand={command && onOpenCommand ? openCommand : undefined}
         attachments={attachments}
+        imagePreviews={imagePreviews}
+        sessionAttachmentIds={sessionAttachmentIds}
       />
       {steeringState === "pending" && onRetryPending ? (
         <button

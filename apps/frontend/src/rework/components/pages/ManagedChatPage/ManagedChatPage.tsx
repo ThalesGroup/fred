@@ -1004,7 +1004,9 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
                         onRetryHitlAvailability={chat.retryHitlAvailability}
                         onRetryPendingMessage={chat.retryPendingMessage}
                         messages={chat.threadMessages}
+                        sessionId={chat.sessionId}
                         sessionAttachments={chat.persistedAttachments}
+                        hasAttachmentInventory={chat.hasAttachmentInventory}
                         pendingHitl={chat.pendingHitl}
                         pendingHitlTabs={chat.pendingHitlTabs}
                         onSelectHitlTab={chat.selectHitlTab}
@@ -1147,6 +1149,8 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
               />
 
               <SessionAttachmentsDrawer
+                key={chat.sessionId}
+                sessionId={chat.sessionId}
                 open={attachmentsDrawerOpen}
                 onClose={() => setActivePushDrawer((v) => (v?.kind === "attachments" ? null : v))}
                 readOnly={chat.executionDisabled}
