@@ -14,9 +14,12 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Sequence
 from typing import Any
 
+from fred_core.kpi.base_kpi_store import BaseKPIStore
+from fred_core.kpi.kpi_reader_structures import KPIFilter, KPIQuery, KPIQueryResult, eq
 from pydantic import AwareDatetime, BaseModel
 
 # Token-usage presets sum both metrics (same `quantities.*_tokens` names);
@@ -74,6 +77,22 @@ def scope_filter(
 ) -> list[dict[str, Any]]:
     """Team and user clauses of a KPI query, in one call so neither is forgotten."""
     return [*team_filter(team_ids), *user_filter(user_ids)]
+
+
+def scope_where(
+    team_ids: Sequence[str], user_ids: Sequence[str] | None = None
+) -> list[KPIFilter]:
+    """Team and user conditions of a KPI read: no teams = the whole platform,
+    `user_ids=None` = no user filter, an empty `user_ids` = nobody."""
+    where = [eq("dims.team_id", *map(str, team_ids))] if team_ids else []
+    if user_ids is not None:
+        where.append(eq("dims.user_id", *user_ids))
+    return where
+
+
+async def read(store: BaseKPIStore, query: KPIQuery) -> KPIQueryResult:
+    """Store reads block: keep them off the event loop."""
+    return await asyncio.to_thread(store.query, query)
 
 
 class TimeSeriesPoint(BaseModel):

@@ -14,8 +14,11 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime, time, timedelta, timezone
 from typing import Any, Literal
+from zoneinfo import ZoneInfo
+
+from fred_core.kpi.kpi_reader_structures import TimeUnit
 
 
 def resolve_interval(since: datetime, until: datetime) -> tuple[str, str]:
@@ -34,6 +37,59 @@ def resolve_interval(since: datetime, until: datetime) -> tuple[str, str]:
     if diff_days <= 3:
         return "1h", "%Y-%m-%d %H:00"
     return "1d", "%Y-%m-%d"
+
+
+# The calendar unit of each `resolve_interval` interval (UTC buckets).
+INTERVAL_UNITS: dict[str, TimeUnit] = {
+    "1s": "second",
+    "1m": "minute",
+    "1h": "hour",
+    "1d": "day",
+}
+_CLOCK_STEPS: dict[str, timedelta] = {
+    "second": timedelta(seconds=1),
+    "minute": timedelta(minutes=1),
+    "hour": timedelta(hours=1),
+}
+
+
+def _clock_floor(at: datetime, unit: TimeUnit) -> datetime:
+    at = at.replace(microsecond=0)
+    if unit != "second":
+        at = at.replace(second=0)
+    return at.replace(minute=0) if unit == "hour" else at
+
+
+def _next_day(day: date, unit: TimeUnit) -> date:
+    if unit == "month":
+        return (day.replace(day=28) + timedelta(days=4)).replace(day=1)
+    return day + timedelta(days=7 if unit == "week" else 1)
+
+
+def bucket_starts(
+    since: datetime, until: datetime, unit: TimeUnit, tz: str = "UTC"
+) -> list[datetime]:
+    """Start of every bucket touching [since, until] in `tz`, empty ones included:
+    KPI stores return only the buckets holding events."""
+    zone = ZoneInfo(tz)
+    local = since.astimezone(zone)
+    starts: list[datetime] = []
+    if unit in _CLOCK_STEPS:
+        # Step in UTC: a local clock repeats or skips an hour at a DST change.
+        at = _clock_floor(local, unit).astimezone(timezone.utc)
+        while at <= until:
+            starts.append(at.astimezone(zone))
+            at += _CLOCK_STEPS[unit]
+        return starts
+    day = local.date()
+    if unit == "week":
+        day -= timedelta(days=day.weekday())
+    elif unit == "month":
+        day = day.replace(day=1)
+    while (start := datetime.combine(day, time(), zone)) <= until:
+        starts.append(start)
+        day = _next_day(day, unit)
+    return starts
 
 
 Bucket = Literal["auto", "hour", "day", "week", "month"]

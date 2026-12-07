@@ -19,9 +19,13 @@ from fred_core.kpi.kpi_factory import build_kpi_writer
 from fred_core.kpi.kpi_phase_metric import phase_timer, record_phase_metric
 from fred_core.kpi.kpi_process import emit_process_kpis, emit_sql_pool_kpis
 from fred_core.kpi.kpi_reader_structures import (
-    FilterTerm,
+    GroupKey,
+    KPIAgg,
+    KPIFilter,
+    KPIOrder,
     KPIQuery,
     KPIQueryResult,
+    KPIRow,
     TimeBucket,
 )
 from fred_core.kpi.kpi_runtime_stage_metric import (
@@ -73,9 +77,13 @@ __all__ = [
     "Cost",
     "Quantities",
     "Trace",
-    "FilterTerm",
+    "GroupKey",
+    "KPIAgg",
+    "KPIFilter",
+    "KPIOrder",
     "KPIQuery",
     "KPIQueryResult",
+    "KPIRow",
     "TimeBucket",
     "KpiLogStore",
     "OpenSearchKPIStore",
