@@ -22,7 +22,7 @@ from typing import Any, cast
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 import httpx
-from fred_core.history.history_schema import MENTION_AGENT
+from fred_core.history.history_schema import MENTION_AGENT, TraceFailureCategory
 from fred_core.logs.propagation import outbound_context_headers
 from fred_sdk.contracts.agent_delegation import (
     AgentDelegationPort,
@@ -66,6 +66,12 @@ DEEP_TIMEOUT_SECONDS = 300.0
 ANSWER_CHAR_LIMIT = 16_000
 MAX_SOURCES = 10
 _TITLE_LIMIT = 120
+# A callee turn that died on a transient provider condition: the caller's
+# model may call it again. Other crashes stay `callee_failed`.
+_TRANSIENT_CALLEE_FAILURES = {
+    TraceFailureCategory.HTTP_429.value: "callee_rate_limited",
+    TraceFailureCategory.TIMEOUT_OR_CONNECTION.value: "callee_connection_failed",
+}
 
 
 @dataclass(frozen=True)
@@ -272,7 +278,13 @@ def reduce_callee_payloads(
             answer = str(question or "")
         elif kind == "execution_error":
             status = "failed"
-            reason = str(payload.get("reason") or "callee_failed")
+            reason = str(
+                payload.get("reason")
+                or _TRANSIENT_CALLEE_FAILURES.get(
+                    str(payload.get("trace_failure_category"))
+                )
+                or "callee_failed"
+            )
     answer = answer.strip()
     truncated = len(answer) > ANSWER_CHAR_LIMIT
     return DelegationResult(

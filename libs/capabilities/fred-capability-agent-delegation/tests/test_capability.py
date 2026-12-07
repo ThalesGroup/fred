@@ -175,6 +175,9 @@ async def test_a_stopped_callee_is_a_tool_failure_not_a_caller_error():
         ("busy", "pod_saturated", "service_busy", "was not started"),
         ("timed_out", "timeout", "timeout", "time limit"),
         ("failed", "something_new", "service_error", "could not complete"),
+        # A transient callee failure tells the caller it may call again.
+        ("failed", "callee_rate_limited", "rate_limited", "may call it again"),
+        ("failed", "callee_connection_failed", "service_busy", "may call it again"),
     ],
 )
 async def test_a_stop_states_its_actual_reason(status, reason, code, says):

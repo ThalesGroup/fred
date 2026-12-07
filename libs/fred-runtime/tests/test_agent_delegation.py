@@ -939,6 +939,29 @@ def test_the_brief_names_documents_and_sends_the_callee_to_its_tools_first() -> 
     assert "which agent could provide it" in message
 
 
+@pytest.mark.parametrize(
+    ("category", "reason"),
+    [
+        ("http_429", "callee_rate_limited"),
+        ("timeout_or_connection", "callee_connection_failed"),
+        ("http_5xx", "callee_failed"),
+        (None, "callee_failed"),
+    ],
+)
+def test_a_transient_callee_failure_keeps_its_cause(category, reason) -> None:
+    payloads: list[dict[str, Any]] = [
+        {
+            "kind": "execution_error",
+            "message": "The model provider is busy.",
+            "trace_failure_category": category,
+        }
+    ]
+    result = agent_delegation.reduce_callee_payloads(
+        payloads, agent_instance_id=CALLEE, agent_name="Astra", session_id="c"
+    )
+    assert (result.status, result.reason) == ("failed", reason)
+
+
 def test_sources_are_only_the_documents_the_callee_read() -> None:
     payloads: list[dict[str, Any]] = [
         {"kind": "tool_call", "call_id": "t1", "arguments": {"max_chars": 100}},
