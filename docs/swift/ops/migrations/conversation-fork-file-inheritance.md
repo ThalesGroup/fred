@@ -85,6 +85,7 @@ sent after the checkpoint is absent, that an identifiable Office export
 downloads, and that chat editing resumes from the selected version.
 Fork a branch containing a collaborative Word document. The new branch
 should offer its own editable document and Word download from that checkpoint.
+Check that the reply with the restored Word card can itself be forked.
 Check that HTML artifacts in the copied messages still offer their preview and
 downloads.
 
