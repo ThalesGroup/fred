@@ -701,12 +701,13 @@ class DocumentAccessCapability(
             Skip purely conversational exchanges. The exception is identified
             text attachments, whose content can be read directly:
 
-            For identified text attachments, first use read_document from offset=0.
-            If evidence is insufficient and a next offset is returned, continue
-            reading at that offset instead of searching. Answer without search
-            once evidence is sufficient; exhaustive requests and global comparisons
-            require all relevant portions. Only search for further evidence after
-            completing that reading, or when a reading tool or execution limit
+            For identified text attachments, when read_document is available,
+            first use it from offset=0. If evidence is insufficient and a next
+            offset is returned, continue reading at that offset instead of
+            searching. Answer without search once evidence is sufficient;
+            exhaustive requests and global comparisons require all relevant
+            portions. Only search for further evidence after completing that
+            reading, or when no reading tool is available or an execution limit
             prevents continuation. Disclose any such limit; search cannot recover
             text discarded during ingestion. Use summarize_document for an overview
             or extract_from_document for matching items, when available.
@@ -718,8 +719,8 @@ class DocumentAccessCapability(
             to the tabular/SQL tool it names instead.
 
             Returns ranked passages with title, content and uid. Copy uid
-            unchanged into the document_uid argument of read_document or
-            summarize_document; file_name and title are display names, not
+            unchanged into the document_uid argument of a document reading tool,
+            when one is available; file_name and title are display names, not
             identifiers. Only use information actually present in the returned
             hits.
             """

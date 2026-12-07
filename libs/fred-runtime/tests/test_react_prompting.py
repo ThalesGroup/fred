@@ -523,7 +523,8 @@ async def test_attachment_tabular_guidance_uses_actual_bound_tools(name, availab
         suffix = build_attachment_context_suffix(
             bound, tabular_tools_available=available
         )
-    assert "including factual questions, use read_document" in suffix
+    # read_document comes from another capability that may not be bound.
+    assert "when read_document is available, use it" in suffix
     assert "call read_document again with that offset" in suffix
     assert "disclose that limitation" in suffix
     assert "CSV and Excel are tabular datasets" in suffix

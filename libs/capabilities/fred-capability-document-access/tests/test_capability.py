@@ -920,6 +920,21 @@ def test_both_tools_registered_by_default() -> None:
     }
 
 
+def test_search_description_does_not_assume_reading_tools_are_bound() -> None:
+    """read_document/summarize_document belong to other capabilities, often not
+    selected: the search guidance must stay valid without them."""
+    cap = DocumentAccessCapability()
+    ctx = build_capability_context(
+        cap, identity=_identity(), services=_full_services(), config={}
+    )
+    description = " ".join(
+        _capability_tools(cap, ctx)["search_documents"].description.split()
+    )
+    assert "when read_document is available" in description
+    assert "when no reading tool is available" in description
+    assert "argument of a document reading tool, when one is available" in (description)
+
+
 def test_team_documents_off_drops_the_tree_tool() -> None:
     """Without team documents the corpus is out of scope, and there is no
     session-attachment enumeration yet, so the listing tool is not registered."""
