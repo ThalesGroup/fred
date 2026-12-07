@@ -223,12 +223,19 @@ export default function TeamContentNavbar() {
       ]
     : [];
 
+  // The person's own space: its usage, then the context they give its agents.
   const personalUsageItems: NavigationMenuItemProps[] = [
     {
       type: "link",
       label: t("rework.teamUsage.title"),
       icon: { category: "outlined", type: "analytics", filled: false },
       linkProps: { to: usageBase },
+    },
+    {
+      type: "link",
+      label: t("rework.spaceContext.title"),
+      icon: { category: "outlined", type: "description" },
+      linkProps: { to: `${settingsBase}/context` },
     },
   ];
 
@@ -242,6 +249,17 @@ export default function TeamContentNavbar() {
             label: t("rework.teamSettings.navigation.parameters"),
             icon: { category: "outlined", type: "settings" },
             linkProps: { to: `${settingsBase}/parameters` },
+          },
+        ] satisfies NavigationMenuItemProps[])
+      : []),
+    // Personal spaces use their own menu below.
+    ...(!isPersonalTeam && manage.offered
+      ? ([
+          {
+            type: "link",
+            label: t("rework.spaceContext.title"),
+            icon: { category: "outlined", type: "description" },
+            linkProps: { to: `${settingsBase}/context` },
           },
         ] satisfies NavigationMenuItemProps[])
       : []),
@@ -321,7 +339,7 @@ export default function TeamContentNavbar() {
                 data-tour={TOUR_ANCHORS.teamSettings}
                 title={t("rework.teamSettings.navigation.settings")}
               />
-            ) : isPersonalTeam && !inUsage ? (
+            ) : isPersonalTeam && !inUsage && !inSettings ? (
               <IconButton
                 size="small"
                 variant="icon"
@@ -367,10 +385,10 @@ export default function TeamContentNavbar() {
             }
           />
         )}
-        {inSettings || (inUsage && !isPersonalTeam) ? (
+        {(inSettings || inUsage) && !isPersonalTeam ? (
           <NavigationMenu items={settingsMenu} />
-        ) : inUsage ? (
-          // Personal usage has no membership-management tabs, only its own entry.
+        ) : inSettings || inUsage ? (
+          // A personal space has no membership-management tabs, only its own entries.
           <NavigationMenu items={personalUsageItems} />
         ) : (
           <>

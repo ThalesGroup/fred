@@ -31,6 +31,7 @@ import SkillDetailPanel from "@shared/molecules/SkillDetailPanel/SkillDetailPane
 import CommandPromptPanel from "@shared/molecules/CommandPromptPanel/CommandPromptPanel";
 import { CommandMenu } from "@shared/molecules/CommandMenu/CommandMenu";
 import { FullReasoningPanel } from "@shared/molecules/FullReasoningPanel/FullReasoningPanel";
+import { BusinessContextPanel } from "@shared/molecules/BusinessContextPanel/BusinessContextPanel";
 import { DelegatedConversationPanel } from "./DelegatedConversationPanel/DelegatedConversationPanel";
 import { DebugRawDrawer } from "@shared/molecules/DebugRawDrawer/DebugRawDrawer";
 import { AttachmentChips } from "@shared/molecules/AttachmentChips/AttachmentChips";
@@ -83,9 +84,10 @@ import {
   useMySpacesQuery,
   useLazyGetPromptQuery,
   useTranscribeAgentAudioMutation,
+  useGetSpaceContextChainQuery,
 } from "../../../../slices/controlPlane/controlPlaneApiEnhancements";
 import { normalizeApiError } from "@core/errors/normalizeApiError";
-import type { MySpace, PromptSummary } from "../../../../slices/controlPlane/controlPlaneOpenApi";
+import type { MySpace, PromptSummary, SpaceContextSection } from "../../../../slices/controlPlane/controlPlaneOpenApi";
 import { resolveAgentSpace } from "../TeamAgentsPage/weaverAgents";
 import ServiceNotice from "@shared/molecules/ServiceNotice/ServiceNotice";
 import { usePreviewSkillQuery } from "../../../../slices/controlPlane/controlPlaneOpenApi";
@@ -163,6 +165,8 @@ function ManagedChatWelcome({ agent }: { agent?: ManagedAgentInstanceSummary }) 
   );
 }
 
+const NO_CONTEXTS: SpaceContextSection[] = [];
+
 type ActivePushDrawer =
   | { kind: "skill"; name: string }
   | { kind: "skill-file"; entryKey: string }
@@ -172,6 +176,7 @@ type ActivePushDrawer =
   | { kind: "prompt-library" }
   | { kind: "debug" }
   | { kind: "full-reasoning" }
+  | { kind: "business-context" }
   | { kind: "memory" }
   // The conversation another agent held for a `delegate` call (#3799).
   | ({ kind: "delegation" } & OpenedDelegation)
@@ -261,6 +266,10 @@ function ManagedChatContent({
   const isAdmin =
     space.kind === "personal" || space.roles.some((role) => role === "owner" || role === "organization_admin");
   const chat = useManagedChat({ teamId, spaceId: space.id, agentInstanceId });
+  // The panel shows the levels that have a context; the chain also names empty ones.
+  const contextQuery = useGetSpaceContextChainQuery({ spaceId: space.id }, { refetchOnMountOrArgChange: true });
+  const contextChain = contextQuery.currentData ?? NO_CONTEXTS;
+  const businessContexts = useMemo(() => contextChain.filter((level) => level.text), [contextChain]);
   const traceEntries = useMemo(() => groupTraceEntries(chat.messages), [chat.messages]);
   const traceDrawerApi = useMemo(
     () => ({
@@ -1052,6 +1061,23 @@ function ManagedChatContent({
   }, []);
 
   const footerLaunchers = [
+    // Shown only when a level of the space chain has a context to read.
+    ...(businessContexts.length > 0
+      ? [
+          {
+            key: "business-context",
+            label: t("rework.businessContext.title"),
+            icon: "domain" as const,
+            selected: activePushDrawer?.kind === "business-context",
+            onOpen: () => {
+              if (activePushDrawer?.kind !== "business-context") void contextQuery.refetch();
+              setActivePushDrawer((v) =>
+                v?.kind === "business-context" ? null : { kind: "business-context" as const },
+              );
+            },
+          },
+        ]
+      : []),
     // The agent's memory, read-only here: shown only when the agent has it.
     ...(chat.capabilityIds.includes(MEMORY_CAPABILITY_ID)
       ? [
@@ -1337,6 +1363,11 @@ function ManagedChatContent({
             status={promptPreviewStatus}
           />
 
+          <BusinessContextPanel
+            open={activePushDrawer?.kind === "business-context"}
+            onClose={() => setActivePushDrawer((v) => (v?.kind === "business-context" ? null : v))}
+            sections={businessContexts}
+          />
           {chat.capabilityIds.includes(MEMORY_CAPABILITY_ID) && (
             <MemoryPanel
               open={activePushDrawer?.kind === "memory"}

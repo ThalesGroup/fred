@@ -19,6 +19,7 @@ export const RESERVED_PROMPT_TAGS = [
   "platform_instructions",
   "platform_prompt",
   "tools",
+  "business_context",
   "agent_instructions",
 ] as const;
 

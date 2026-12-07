@@ -794,7 +794,13 @@ def test_a_human_resume_is_a_fresh_admission_with_the_current_token(
                 checkpoint_config(thread_id="session-a"),
                 empty_checkpoint(),
                 # The mocked pause bypasses RunScope's automatic prompt snapshot.
-                {"source": "update", "step": 0, "parents": {}, "platform_prompt": ""},
+                {
+                    "source": "update",
+                    "step": 0,
+                    "parents": {},
+                    "platform_prompt": "",
+                    "space_contexts": [],
+                },
                 {},
             )
             await checkpointer.aput_writes(

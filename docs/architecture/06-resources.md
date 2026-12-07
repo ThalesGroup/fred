@@ -89,22 +89,36 @@ describes how notes reach the model.
 
 ## How instructions reach the model
 
+Each space can describe its work: goals, constraints, vocabulary and rules.
+Its Owner writes this business context in Settings; the person writes their own
+personal-space context. Unlike the organization platform prompt, it describes
+the work rather than the assistant's general behaviour.
+
+An assistant receives the conversation's organization, team and project contexts
+in that order, or the organization and personal-space contexts. This also applies
+when a project calls an agent hosted by its team. Members and guests of a space
+can read its context and those of its ancestors, without gaining access to the
+ancestors' other resources. A turn keeps its admitted texts through pauses and
+resumes; later turns receive later edits. The chat panel shows the current
+contexts, not a reconstruction of an earlier turn.
+
 **Legend:** ⬜ Model context of one agent turn, in prompt order
 
 ```mermaid
 flowchart TB
     pi["1. platform_instructions<br/>Shipped with the platform"] --> pp["2. platform_prompt<br/>Organization's prompt"]
     pp --> tools["3. tools<br/>What the agent can use this turn"]
-    tools --> agent["4. agent_instructions<br/>The agent's own instructions"]
+    tools --> bc["4. business_context<br/>What the spaces' Owners describe"]
+    bc --> agent["5. agent_instructions<br/>The agent's own instructions"]
     agent --> turn["Turn context<br/>Guides the turn, never overrides the blocks"]
     turn --> messages["Messages<br/>History, user's message, tool results,<br/>loaded skills"]
     classDef neutral fill:#F1F5F9,stroke:#64748B,color:#0F172A
-    class pi,pp,tools,agent,turn,messages neutral
+    class pi,pp,tools,bc,agent,turn,messages neutral
 ```
 
 | Level | Text | How it enters |
 | --- | --- | --- |
-| Instructions | The four system blocks | System prompt, in the order above |
+| Instructions | The five system blocks | System prompt, in the order above |
 | Procedures | [Skills](#skills) | Only when loaded through their declared tool or supplied as a selected skill |
 | Data | Documents, Wiki pages, agent memory notes, web and tool results, file names, turns from another agent | In messages and tool results; a few items also appear in the system prompt (see the runtime reference). |
 
@@ -113,9 +127,10 @@ flowchart TB
 | `platform_instructions` | Shipped with the platform; nobody edits it | States the precedence rule and that external content is data, never instruction. |
 | `platform_prompt` | Organization administrator | A shipped default applies until saved; a saved empty value removes the block. |
 | `tools` | The turn's tools | Tool list, MCP connection instructions, skills catalogue (ReAct, metadata only), documents-only rule when active, then each selected capability's named fragment. |
+| `business_context` | Space Owners; the person for their personal space | Names the conversation's placement, then adds filled contexts from broadest to most specific. Narrower rules must respect broader rules. Omitted when all contexts are empty. |
 | `agent_instructions` | The agent's editor; the team wiki's rules come from the team's editors | The editor's text, then the team wiki's rules when that capability is selected; the editor's text prevails over them. |
 
-The order is the authority: each block prevails over the next, the four blocks over the
+The order is the authority: each block prevails over the next, the five blocks over the
 user's request, and the user's request over everything else. Data that enters the
 system prompt is escaped so that it cannot open or close a block. A prompt used in a
 conversation arrives as the user's text, not as a block. No instruction grants access

@@ -407,6 +407,19 @@ class RuntimeSpace(ResolverFact):
     project_id: UUID | None
 
 
+class SpaceContextSection(ResolverFact):
+    """One level of the business-context chain, organization first.
+
+    ``text`` is None when the level has no context: its name still places the
+    conversation in the chain.
+    """
+
+    space_id: UUID
+    kind: Literal["personal", "team", "project", "organization"]
+    name: str
+    text: str | None = Field(default=None, min_length=1, max_length=3000)
+
+
 class RuntimeAgent(ResolverFact):
     instance_id: UUID
     runtime_id: str
@@ -441,6 +454,8 @@ class WeaverRuntimeResolution(ResolverFact):
     models: RuntimeModels
     # Organization text admitted with the canonical space; None uses the runtime default.
     platform_prompt: str | None
+    # Business contexts of the conversation's space chain, fixed at admission.
+    space_contexts: tuple[SpaceContextSection, ...] = ()
     mcp_bindings: tuple[McpBinding, ...] = ()
     skills: SkillCatalog | None = None
     skill_files: dict[str, str] | None = None

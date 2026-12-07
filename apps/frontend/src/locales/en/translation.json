@@ -7836,6 +7836,26 @@
           "body": "This summary shows how the agent worked. After the tour, expand it to see the search it ran in your documents and the excerpts it found."
         }
       }
+    },
+    "spaceContext": {
+      "title": "Context",
+      "label": {
+        "organization": "Organization context",
+        "team": "Team context",
+        "project": "Project context",
+        "personal": "Personal space context"
+      },
+      "placeholder": "Describe this space for the agents: stakes, goals, constraints, vocabulary, rules to follow…",
+      "visibility": "Given to every agent here. Readable by all members, sub-spaces and guests included.",
+      "tooLong": "At most {{max}} characters.",
+      "saved": "Context saved.",
+      "saveError": "The context could not be saved.",
+      "visibilityPersonal": "Private. Given to every agent you use in this space."
+    },
+    "businessContext": {
+      "title": "Business context",
+      "intro": "Context for new turns. A paused turn keeps its original context.",
+      "unavailable": "The business context could not be loaded."
     }
   },
   "runtime": {

@@ -359,6 +359,9 @@ Operations: [`/admin`](#admin-routes) · [`/agents`](#agents-routes) · [`/analy
 | GET | `/spaces/{space_id}/applications` | `space_applications` | Required |
 | GET | `/spaces/{space_id}/capability-policies` | `space_capability_policies` | Required |
 | PUT | `/spaces/{space_id}/capability-policies/{source_id}` | `replace_space_capability_policy` | Required |
+| GET | `/spaces/{space_id}/context` | `get_space_context` | Required |
+| PUT | `/spaces/{space_id}/context` | `put_space_context` | Required |
+| GET | `/spaces/{space_id}/context-chain` | `get_space_context_chain` | Required |
 | GET | `/spaces/{space_id}/knowledge-base-definitions` | `available_knowledge_base_definitions` | Required |
 | GET | `/spaces/{space_id}/knowledge-bases` | `space_knowledge_bases` | Required |
 | POST | `/spaces/{space_id}/knowledge-bases` | `create_knowledge_base` | Required |

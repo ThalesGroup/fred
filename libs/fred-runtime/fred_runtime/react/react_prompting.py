@@ -165,6 +165,69 @@ def build_platform_prompt_prefix(binding: BoundRuntimeContext) -> str:
     return text.strip()
 
 
+def _space_name(name: str) -> str:
+    return '"' + escape_reserved_prompt_tags(" ".join(name.split())) + '"'
+
+
+def _placement(levels: list[tuple[str, str]]) -> str:
+    """One sentence placing the conversation in its chain, innermost first."""
+    names = dict(levels)
+    organization = f"the organization {names['organization']}"
+    if "personal" in names:
+        return f"the user's personal space within {organization}"
+    if "project" in names:
+        return (
+            f"the project {names['project']} of the team {names['team']}, "
+            f"within {organization}"
+        )
+    if "team" in names:
+        return f"the team {names['team']} of {organization}"
+    return organization
+
+
+_SECTION_TITLES = {
+    "organization": "Organization {name}",
+    "team": "Team {name}",
+    "project": "Project {name}",
+    "personal": "The user's personal space",
+}
+
+
+def build_business_context() -> str:
+    """
+    Content of the `business_context` block, fixed at admission.
+
+    A generated sentence places the conversation in its chain (organization,
+    team, project or personal space), then each level the people responsible
+    for it described follows, broadest first. A section's own headings are
+    demoted below its title to keep the hierarchy readable. Empty outside
+    a managed turn or when no level has a context.
+    """
+    from fred_runtime.runtime_support.run_scope import RunScope
+
+    scope = RunScope.current()
+    if scope is None or scope.turn_authority is None:
+        return ""
+    chain = scope.turn_authority.binding.space_contexts
+    if not any(level.text for level in chain):
+        return ""
+    levels = [(level.kind, _space_name(level.name)) for level in chain]
+    sections = [
+        f"# {_SECTION_TITLES[level.kind].format(name=name)}\n\n"
+        + demote_markdown_headings(escape_reserved_prompt_tags(level.text.strip()))
+        for level, (_, name) in zip(chain, levels, strict=True)
+        if level.text
+    ]
+    return (
+        f"This conversation takes place in {_placement(levels)}. The people "
+        "responsible for these spaces describe them below, from the broadest to "
+        "the most specific: stakes, goals, constraints, vocabulary and rules. "
+        "Each level adds detail to the levels that contain it; a more specific "
+        "level never relaxes a rule set by a broader one. Use this context to "
+        "understand requests and to shape your answers.\n\n" + "\n\n".join(sections)
+    )
+
+
 def build_platform_instructions_prefix() -> str:
     """
     Content of the `platform_instructions` block: shipped with the pod, read-only,
@@ -303,12 +366,13 @@ def build_document_scope_suffix(binding: BoundRuntimeContext) -> str:
     )
 
 
-# Prompt order of the four blocks; pinned to the shared reserved-tag list so
+# Prompt order of the five blocks; pinned to the shared reserved-tag list so
 # the two cannot drift apart.
 _BLOCK_TAGS = (
     "platform_instructions",
     "platform_prompt",
     "tools",
+    "business_context",
     "agent_instructions",
 )
 assert _BLOCK_TAGS == RESERVED_PROMPT_TAGS
@@ -373,7 +437,7 @@ def compose_system_prompt(
     """
     Assemble the system prompt shared by the ReAct and Deep runtimes.
 
-    Four XML-wrapped blocks whose order is also their precedence (the clause
+    Five XML-wrapped blocks whose order is also their precedence (the clause
     lives in the platform instructions), then the untagged per-turn context:
     document scope, attachments, requested skills. Full rationale:
     docs/architecture/A1-manager-runtime.md#model-context-assembly.
@@ -403,6 +467,7 @@ def compose_system_prompt(
         build_platform_instructions_prefix(),
         build_platform_prompt_prefix(binding),
         tools_content,
+        build_business_context(),
         base_prompt,
     )
     rendered = [

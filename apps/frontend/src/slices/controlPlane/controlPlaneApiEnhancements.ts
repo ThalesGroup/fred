@@ -201,6 +201,8 @@ const mcpInvalidates = (_result: unknown, _error: unknown, { spaceId }: { spaceI
 // JSON. Adapt only the transport; URL, method, arguments and result stay generated.
 export const enhancedControlPlaneApi = controlPlaneApi.enhanceEndpoints({
   addTagTypes: [
+    "SpaceContext",
+    "SpaceContextChain",
     "PlatformUiSettings",
     "ConversationTraceConsent",
     "ConversationTraceCatalog",
@@ -846,6 +848,16 @@ export const enhancedControlPlaneApi = controlPlaneApi.enhanceEndpoints({
               { type: "AgentInstances", id: `${spaceId}:${agentInstanceId}` },
             ],
     },
+    getSpaceContext: {
+      providesTags: (_result, _error, { spaceId }) => [{ type: "SpaceContext", id: spaceId }],
+    },
+    // A level's edit reaches every chain below it, so every cached chain is refreshed.
+    getSpaceContextChain: { providesTags: ["SpaceContextChain"] },
+    putSpaceContext: {
+      extraOptions: { retryUnauthorized: false },
+      invalidatesTags: (_result, error, { spaceId }) =>
+        error ? [] : [{ type: "SpaceContext", id: spaceId }, "SpaceContextChain"],
+    },
     getCommonPromptSettings: {
       providesTags: (_result, _error, { organizationId }) => [{ type: "OrganizationPrompts", id: organizationId }],
     },
@@ -1158,6 +1170,9 @@ export const {
   useSuggestStarterPromptsMutation,
   useGetCommonPromptSettingsQuery,
   usePutCommonPromptSettingsMutation,
+  useGetSpaceContextQuery,
+  useGetSpaceContextChainQuery,
+  usePutSpaceContextMutation,
   useOrganizationModelsQuery,
   useModelAccessMatrixQuery,
   useSetModelAccessMutation,

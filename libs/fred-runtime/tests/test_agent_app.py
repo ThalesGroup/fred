@@ -3428,7 +3428,13 @@ async def _write_react_v2_checkpoint(
         checkpoint_config(thread_id=thread_id),
         checkpoint,
         # Seed outside RunScope: include the effective prompt normally saved by aput.
-        {"source": "update", "step": 0, "parents": {}, "platform_prompt": ""},
+        {
+            "source": "update",
+            "step": 0,
+            "parents": {},
+            "platform_prompt": "",
+            "space_contexts": [],
+        },
         dict(checkpoint["channel_versions"]),
     )
 

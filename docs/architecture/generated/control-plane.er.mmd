@@ -150,6 +150,7 @@ erDiagram
 "control_plane.agent_memory_proposal" }o--|| "control_plane.agent_instance" : "agent_instance_id, space_id"
 "control_plane.agent_memory_proposal" }o--|| "control_plane.agent_memory_note" : "result_note_id, agent_instance_id"
 "control_plane.agent_memory_proposal" }o--|| "control_plane.agent_memory_note" : "note_id, agent_instance_id"
+"control_plane.space_context" |o--|| "control_plane.space" : "space_id"
 
 "control_plane.deletion" {
   uuid id
@@ -1177,4 +1178,10 @@ erDiagram
   text decided_by
   timestamp_with_time_zone decided_at
   uuid result_note_id FK
+}
+"control_plane.space_context" {
+  uuid space_id FK
+  text text
+  text updated_by
+  timestamp_with_time_zone updated_at
 }
