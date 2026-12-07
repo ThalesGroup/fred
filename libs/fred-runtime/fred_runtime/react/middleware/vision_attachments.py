@@ -22,9 +22,6 @@ from langchain.agents.middleware import AgentMiddleware, ModelRequest, ModelResp
 from langchain_core.messages import BaseMessage
 
 from fred_runtime.common.session_vision import (
-    PIXELS_ONLY_LINE as PIXELS_ONLY_LINE,
-)
-from fred_runtime.common.session_vision import (
     SessionImageSource as SessionImageSource,
 )
 from fred_runtime.common.session_vision import (
@@ -33,12 +30,6 @@ from fred_runtime.common.session_vision import (
     turn_image_requests,
     with_vision_images,
     without_image_descriptions,
-)
-from fred_runtime.common.session_vision import (
-    image_chars as image_chars,
-)
-from fred_runtime.common.session_vision import (
-    omit_pixel_image_descriptions as omit_pixel_image_descriptions,
 )
 from fred_runtime.react.react_tool_binding import is_builtin_read_image
 from fred_runtime.support.tool_loop import total_char_len

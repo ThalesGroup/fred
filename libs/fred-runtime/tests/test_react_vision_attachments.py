@@ -32,15 +32,15 @@ from fred_runtime.common.session_image_previews import (
     image_size,
     select_recent_images,
 )
+from fred_runtime.common.session_vision import (
+    PIXELS_ONLY_LINE,
+    image_chars,
+    omit_pixel_image_descriptions,
+)
 from fred_runtime.react.middleware import (
     CheckpointHygieneMiddleware,
     VisionAttachmentsMiddleware,
     build_react_platform_middleware_frame,
-)
-from fred_runtime.react.middleware.vision_attachments import (
-    PIXELS_ONLY_LINE,
-    image_chars,
-    omit_pixel_image_descriptions,
 )
 from fred_runtime.react.react_runtime import ReActRuntime
 from fred_runtime.react.react_tool_loop import (
