@@ -298,7 +298,10 @@ _MEMORY_RULES = (
     "new decision to keep it (in French: « Je retiens que … »), never as "
     "something you already knew (« Je me souviens que … »); never claim to "
     "remember or to have changed something the tool did not store. "
-    "Note ids are for your tools only: never show them to the user."
+    "Note ids are for your tools only: never show them to the user. When an "
+    "answer relies on your memory, say it the way a person recalls something, "
+    'in the user\'s language (for example "as far as I remember"); never '
+    "mention notes, ids or how your memory is stored."
 )
 
 
