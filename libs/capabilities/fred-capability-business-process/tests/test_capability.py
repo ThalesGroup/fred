@@ -1,0 +1,61 @@
+# Copyright Thales 2026
+# SPDX-License-Identifier: Apache-2.0
+
+import pytest
+from fred_capability_business_process.capability import BusinessProcessCapability
+from fred_sdk.contracts.capability import (
+    CapabilityContext,
+    CapabilityIdentity,
+    EmptyModel,
+)
+from fred_sdk.contracts.runtime import RuntimeServices
+from langchain.agents.middleware.types import ModelRequest, ModelResponse
+from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
+
+
+@pytest.mark.asyncio
+async def test_guidance_stays_in_tools_without_mutating_the_turn():
+    capability = BusinessProcessCapability()
+    context = CapabilityContext(
+        identity=CapabilityIdentity(user_id="person", session_id="conversation"),
+        config=EmptyModel(),
+        turn_options=EmptyModel(),
+        services=RuntimeServices(),
+    )
+    (middleware,) = capability.middleware(context)
+    before = "<platform_prompt>\nOrganization rules\n</platform_prompt>\n\n"
+    after = (
+        "\n\n<business_context>\nProject context\n</business_context>"
+        "\n\n<agent_instructions>\nAgent rules\n</agent_instructions>"
+    )
+    prompt = before + "<tools>\nNative MCP tools\n</tools>" + after
+    messages = [HumanMessage(content="Organize my project")]
+    request = ModelRequest(
+        model=FakeMessagesListChatModel(responses=[]),
+        messages=messages,
+        tools=[],
+        system_message=SystemMessage(content=prompt),
+    )
+    calls = []
+
+    async def handler(received: ModelRequest) -> ModelResponse:
+        calls.append(received)
+        return ModelResponse(result=[AIMessage(content="Preview")])
+
+    for _ in range(2):
+        response = await middleware.awrap_model_call(request, handler)
+        assert response.result[0].content == "Preview"
+    assert calls[0].system_prompt == calls[1].system_prompt
+    effective = calls[0].system_prompt
+    assert effective is not None
+    assert effective.startswith(before)
+    assert effective.endswith(after)
+    tools = effective.split("<tools>", 1)[1].split("</tools>", 1)[0]
+    assert "Native MCP tools" in tools
+    assert "validate_workspace" in tools
+    assert "preview_workspace" in tools
+    assert "human confirmation" in tools
+    assert calls[0].messages == messages
+    assert calls[0].tools == request.tools
+    assert request.system_prompt == prompt

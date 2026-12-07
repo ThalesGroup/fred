@@ -2625,7 +2625,7 @@ by the current authoring and register demonstration.
 | Current project facts | A structured PostgreSQL register: contexts, answers, responsibilities, evidence uses and open questions. Conversation prose is not this register. |
 | Human decisions | Immutable records with authenticated identity, date, scope, evidence versions and a snapshot of the register at the decision. |
 | Shared explanation | Wiki pages combine editable explanatory text with views of the canonical register. The views do not create another editable copy of its state. |
-| Durable team guidance | Existing governed agent notes, when enabled, can retain local analysis conventions. They do not hold project facts or decisions. |
+| Durable team guidance | The Memory capability, when enabled, can retain short shared analysis conventions. It does not hold project facts or decisions. |
 
 A document's presence is not its approval. A declared business responsibility is
 not a Fred permission. A reference does not grant access. Publishing a framework
@@ -2637,7 +2637,7 @@ or the authority of a future decision-maker.
 The existing native `business_process` capability supplies authoring instructions
 and Control Plane MCP tools. In the agent editor, the **Organisation du travail**
 pack combines attachment/shared-document reading and Wiki proposals.
-Agent notes remain an explicit option. There is no separate
+Agent memory remains an explicit option. There is no separate
 `business-process-creator` service or new workflow engine.
 
 The closed `WorkspaceDefinition` contract is stored under `x-fred-workspace` in
@@ -2725,7 +2725,7 @@ file initial inputs, classify every new upload, reconcile Resources metadata wit
 the register, or determine all missing/obsolete items when documents change.
 Expected categories and adopted evidence are visible; comprehensive diagnosis and
 useful next-step suggestions still depend on analysis and interaction. It does
-not generate initial team notes automatically. Notes remain a separately governed
+not generate initial memory notes automatically. Memory remains a separately governed
 mechanism.
 
 Tailoring, authority rules and document lifecycle conventions can be expressed as

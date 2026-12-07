@@ -19,7 +19,7 @@ project content; recreation reuses matching folders/pages. See the lifecycle rul
 in the linked reference below.
 
 The UI pack supplies attachment/shared-document reading and Wiki proposals. Agent
-notes remain optional. Read the original reference before publishing a source
+memory remains optional. Read the original reference before publishing a source
 copy; Wiki file reading supports text formats, not PDF. Source identities do not
 prove reading or interpretation. Shared Drive documents can serve as project
 evidence; Wiki copies serve as framework sources only.

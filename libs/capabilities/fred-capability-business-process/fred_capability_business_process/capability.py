@@ -101,9 +101,9 @@ unaccepted proposal is published or insert approval metadata into YAML.
 
 Use the team's existing organization assistant with document access (attachments
 and shared team documents) and Wiki proposals. Do not ask for a new agent per
-Resources folder. Agent notes are optional: propose durable guidance through the
-existing governed Notes mechanism only when enabled; never overwrite shared notes
-or store current project state there. If required tools are absent, state the
+Resources folder. Agent memory is optional: retain short shared conventions through
+the Memory capability only when enabled, respecting its approval rules. Never
+overwrite unrelated notes or store current project state there. If required tools are absent, state the
 actual limitation without promising unavailable actions.
 
 When organizing a project, author in that project's Wiki and request its existing
