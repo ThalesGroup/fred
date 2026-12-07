@@ -5124,7 +5124,10 @@ def _build_capability_block(
         turn_options=turn_options,
         team_settings=team_settings,
     )
-    return build_capability_agent_block(capability_registry, contexts)
+    block = build_capability_agent_block(capability_registry, contexts)
+    # Managed callees obey the same capability boundary as native children.
+    # Their brief may contain external content presented as a user message.
+    return block.subagent_block if in_nested_run() else block
 
 
 class HitlResumeAlreadyClaimedError(UserFacingExecutionError):

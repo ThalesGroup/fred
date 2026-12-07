@@ -96,6 +96,35 @@ async fn agent_memory_rights_and_conversation_binding() {
         proposed.1["proposal_id"]
     );
 
+    // The same change by another member keeps independent authorship and withdrawal.
+    let other = person_json(
+        &d,
+        "analyst",
+        "POST",
+        &base,
+        json!({"content":"Weekly report on Monday"}),
+    )
+    .await;
+    assert_eq!(other.0, 202, "{other:?}");
+    assert_ne!(other.1["proposal_id"], proposed.1["proposal_id"]);
+    assert_eq!(other.1["proposed_by"], "analyst");
+    assert_eq!(
+        decide(&d, "analyst", &base, &proposed.1, "withdrawn")
+            .await
+            .0,
+        403
+    );
+    assert_eq!(
+        decide(&d, "analyst", &base, &other.1, "withdrawn").await.0,
+        200
+    );
+    let pending = person_json(&d, "reader", "GET", &base, Value::Null).await;
+    assert_eq!(pending.1["proposals"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        pending.1["proposals"][0]["proposal_id"],
+        proposed.1["proposal_id"]
+    );
+
     // Only its proposer withdraws it; only an editor approves or rejects.
     assert_eq!(
         decide(&d, "writer", &base, &proposed.1, "withdrawn")
@@ -245,7 +274,10 @@ async fn agent_memory_rights_and_conversation_binding() {
         .iter()
         .map(|proposal| proposal["decision"].as_str().unwrap())
         .collect();
-    assert_eq!(decisions, ["approved", "rejected", "approved", "withdrawn"]);
+    assert_eq!(
+        decisions,
+        ["approved", "rejected", "approved", "withdrawn", "withdrawn"]
+    );
 
     // The binding names the person's own conversation with this very instance.
     let foreign = conversation(&d, "writer", space).await;

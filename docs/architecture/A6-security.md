@@ -355,6 +355,19 @@ turn, notes are read with `Read` on the space. In a turn or not, a change by a p
 with `Write` applies directly; anyone else's change becomes a pending proposal,
 which the agent never reads. Only the person's own call with `Write` approves or
 rejects it, and only the proposer withdraws it. A person's own call ignores `session_id`.
+Identical pending changes are deduplicated only for the same proposer. Notes
+and proposals have distinct UUIDs; editing creates a successor note and preserves
+the previous version. Reads include all active notes and pending proposals, but
+only the latest 200 forgotten notes and 200 decided proposals when history is
+requested. An absent historical entry does not imply an active note or a pending
+proposal.
+
+The capability's default approval gate examines external tool results in the
+current turn, excluding memory results and the person's answers to `ask_user`.
+It does not inspect earlier turns and can be disabled by the agent editor.
+Keeping only team-work facts and treating stored notes as context rather than
+instructions are model instructions, not a content classifier or an injection
+prevention guarantee.
 
 | Boundary | Implementation reference |
 | --- | --- |

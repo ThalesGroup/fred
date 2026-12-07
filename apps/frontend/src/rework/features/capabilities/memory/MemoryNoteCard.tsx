@@ -23,6 +23,7 @@ import {
   useForgetAgentMemoryNoteMutation,
 } from "../../../../slices/controlPlane/controlPlaneApiEnhancements";
 import type { UiPartRendererProps } from "../types";
+import type { AgentMemoryProposal } from "../../../../slices/controlPlane/controlPlaneOpenApi";
 import type { MemoryNotePartData } from "./types";
 import { useChatAgentScope } from "./useChatAgentScope";
 import { MemoryProposalCard } from "./MemoryProposalCard";
@@ -53,10 +54,8 @@ function MemoryChangeCard({ part: note, noteId }: { part: MemoryNotePartData; no
   const scope = spaceId && agentInstanceId ? { spaceId, agentInstanceId } : undefined;
 
   // The note may have changed since (from this card, another chat or the
-  // agent settings). Only a note listed as forgotten or replaced counts as
-  // inactive: a note missing from a stale list is assumed still there. Every
-  // card refetches on mount, so an open memory panel (same entry) follows
-  // the agent's writes.
+  // agent settings). History is bounded: an absent note has no known current
+  // state and must not offer Undo. Refetching also updates the memory panel.
   const { currentData } = useAgentMemoryQuery(
     { spaceId: spaceId ?? "", agentInstanceId: agentInstanceId ?? "", includeForgotten: true },
     { skip: !scope, refetchOnMountOrArgChange: true },
@@ -66,6 +65,7 @@ function MemoryChangeCard({ part: note, noteId }: { part: MemoryNotePartData; no
   const [forget, { isLoading: forgetting }] = useForgetAgentMemoryNoteMutation();
   const [editNote, { isLoading: editing }] = useEditAgentMemoryNoteMutation();
   const [undone, setUndone] = useState(false);
+  const [undoProposal, setUndoProposal] = useState<AgentMemoryProposal>();
   const inactive = undone || Boolean(stored?.forgotten_at);
   const statusRef = useRef<HTMLSpanElement>(null);
 
@@ -77,20 +77,34 @@ function MemoryChangeCard({ part: note, noteId }: { part: MemoryNotePartData; no
   const undo = async () => {
     if (!scope) return;
     try {
-      if (previousContent) {
-        await editNote({
-          ...scope,
-          noteId,
-          rememberAgentMemoryNoteRequest: { content: previousContent },
-        }).unwrap();
-      } else {
-        await forget({ ...scope, noteId }).unwrap();
-      }
-      setUndone(true);
+      const result = previousContent
+        ? await editNote({
+            ...scope,
+            noteId,
+            rememberAgentMemoryNoteRequest: { content: previousContent },
+          }).unwrap()
+        : await forget({ ...scope, noteId }).unwrap();
+      if (result && "proposal_id" in result) setUndoProposal(result);
+      else setUndone(true);
     } catch {
       showError({ summary: t(edited ? "capability.memory.card.editUndoFailed" : "capability.memory.card.undoFailed") });
     }
   };
+
+  if (undoProposal) {
+    return (
+      <MemoryProposalCard
+        part={{
+          ...note,
+          action: "proposed",
+          content: undoProposal.content ?? note.content,
+          proposal_kind: undoProposal.kind,
+        }}
+        proposalId={undoProposal.proposal_id}
+        focusStatus
+      />
+    );
+  }
 
   const text = () => {
     if (edited) {
@@ -118,7 +132,7 @@ function MemoryChangeCard({ part: note, noteId }: { part: MemoryNotePartData; no
         <Icon category="outlined" type="neurology" />
       </span>
       <span className={styles.text}>{text()}</span>
-      {undoable && !inactive && scope && (
+      {undoable && !inactive && stored && scope && (
         <Button
           color="primary"
           variant="text"

@@ -550,7 +550,11 @@ With the Memory capability (ReAct only), each model call also appends the
 instance's memory rules and active notes (never pending proposals), each with its author and date, to the
 system prompt, marked as context that never overrides the blocks. Notes are
 read once per turn and again after a memory tool call; a failed read is stated
-to the model instead of stopping the turn.
+to the model instead of stopping the turn. Memory is excluded from native
+sub-agents and managed delegated calls through the capability's
+`available_to_subagents` manifest flag; those runs receive neither its tools
+nor its prompt overlay. See the [package](../../libs/capabilities/fred-capability-memory/README.md)
+and the assembly boundary in [`agent_app.py`](../../libs/fred-runtime/fred_runtime/app/agent_app.py).
 In Deep agents, the native skills mechanism adds the skills catalogue (after the date)
 and a loaded-skill notice after the blocks.
 

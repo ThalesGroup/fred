@@ -460,8 +460,7 @@ async fn replace_note(
     .await?)
 }
 
-/// A member's change: the same pending proposal when one exists, otherwise a new one
-/// within the pending cap.
+/// Retry a member's own pending proposal, preserving authorship and withdrawal rights.
 async fn propose(
     access: &mut Access,
     space_id: Uuid,
@@ -475,12 +474,14 @@ async fn propose(
         proposal_columns!(),
         " from agent_memory_proposal where agent_instance_id=$1 and decision is null
          and kind=$2 and note_id is not distinct from $3 and content is not distinct from $4
+         and proposed_by=$5
          order by proposed_at limit 1"
     ))
     .bind(agent_instance_id)
     .bind(kind)
     .bind(note_id)
     .bind(content)
+    .bind(&access.person)
     .fetch_optional(&mut *access.tx)
     .await?;
     if let Some(pending) = pending {

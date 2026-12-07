@@ -62,7 +62,7 @@ const render = (note: MemoryNotePartData) =>
 beforeEach(() => {
   container = document.createElement("div");
   root = createRoot(container);
-  state.notes = [];
+  state.notes = [{ note_id: "n-1", forgotten_at: null }];
   state.proposals = [];
   state.decide.mockReset();
   state.forget.mockReset();
@@ -147,6 +147,7 @@ it("shows a proposal as waiting, withdraws it, then follows an editor's decision
     proposal_kind: "remember",
   };
   state.decide.mockReturnValue({ unwrap: () => Promise.resolve() });
+  state.proposals = [{ proposal_id: "p-1", decision: null }];
   render(proposed);
   expect(container.textContent).toContain("capability.memory.card.proposal.pending.remembershort format");
   await act(async () => container.querySelector("button")!.click());
@@ -165,4 +166,49 @@ it("shows a proposal as waiting, withdraws it, then follows an editor's decision
   render(proposed);
   expect(container.textContent).toContain("capability.memory.card.proposal.approvedshort format");
   expect(container.querySelector("button")).toBeNull();
+});
+
+it("does not offer undo for a note absent from the bounded history", () => {
+  state.notes = [];
+  render(part("remembered"));
+  expect(container.querySelector("button")).toBeNull();
+});
+
+it("does not resurrect a proposal absent from the bounded history as pending", () => {
+  render({ ...part("proposed"), proposal_id: "old-proposal", proposal_kind: "remember" });
+  expect(container.textContent).toContain("capability.memory.card.proposal.unavailable");
+  expect(container.textContent).not.toContain("pending");
+  expect(container.querySelector("button")).toBeNull();
+});
+
+it.each(["remembered", "edited"] as const)("shows a proposed undo of %s as pending, not applied", async (action) => {
+  const proposal = {
+    proposal_id: "undo-proposal",
+    kind: action === "edited" ? "edit" : "forget",
+    content: action === "edited" ? "long format" : null,
+    decision: null,
+  };
+  const mutation = action === "edited" ? state.edit : state.forget;
+  mutation.mockReturnValue({
+    unwrap: async () => {
+      state.proposals = [proposal];
+      return proposal;
+    },
+  });
+  document.body.appendChild(container);
+  render(part(action, action === "edited" ? "long format" : undefined));
+  await act(async () => container.querySelector("button")!.click());
+  expect(container.textContent).toContain(`capability.memory.card.proposal.pending.${proposal.kind}`);
+  expect(container.textContent).not.toContain("capability.memory.card.removed");
+  expect(container.textContent).not.toContain("capability.memory.card.editUndone");
+  expect(document.activeElement).toBe(container.querySelector('[role="status"]'));
+  state.decide.mockReturnValue({ unwrap: () => Promise.resolve() });
+  await act(async () => container.querySelector("button")!.click());
+  expect(state.decide).toHaveBeenCalledWith({
+    spaceId: "space",
+    agentInstanceId: "agent",
+    proposalId: "undo-proposal",
+    decideAgentMemoryProposalRequest: { decision: "withdrawn" },
+  });
+  container.remove();
 });

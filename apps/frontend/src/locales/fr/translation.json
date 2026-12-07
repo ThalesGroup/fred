@@ -973,6 +973,7 @@
           "approved": "Validé par {{user}} : « {{content}} »",
           "rejected": "Refusé par {{user}} : « {{content}} »",
           "withdrawn": "Proposition annulée",
+          "unavailable": "Proposé : « {{content}} » · état actuel indisponible",
           "withdrawFailed": "Impossible d'annuler cette proposition."
         }
       },

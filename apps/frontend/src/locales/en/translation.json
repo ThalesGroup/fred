@@ -973,6 +973,7 @@
           "approved": "Approved by {{user}}: “{{content}}”",
           "rejected": "Rejected by {{user}}: “{{content}}”",
           "withdrawn": "Proposal withdrawn",
+          "unavailable": "Proposed: “{{content}}” · current status unavailable",
           "withdrawFailed": "Could not withdraw this proposal."
         }
       },

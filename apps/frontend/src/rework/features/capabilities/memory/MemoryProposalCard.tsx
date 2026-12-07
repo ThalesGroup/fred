@@ -28,7 +28,15 @@ import styles from "./MemoryNoteCard.module.css";
 /** A change the person could only propose: it waits for an editor of the
  * agent, who approves or rejects it in the agent settings. The card follows
  * that decision and lets the person withdraw the proposal meanwhile. */
-export function MemoryProposalCard({ part, proposalId }: { part: MemoryNotePartData; proposalId: string }) {
+export function MemoryProposalCard({
+  part,
+  proposalId,
+  focusStatus = false,
+}: {
+  part: MemoryNotePartData;
+  proposalId: string;
+  focusStatus?: boolean;
+}) {
   const { t } = useTranslation();
   const { showError } = useToast();
   const { spaceId, agentInstanceId } = useChatAgentScope();
@@ -46,8 +54,8 @@ export function MemoryProposalCard({ part, proposalId }: { part: MemoryNotePartD
 
   // The button unmounts once it succeeds: focus moves to the status that replaces it.
   useEffect(() => {
-    if (withdrawn) statusRef.current?.focus();
-  }, [withdrawn]);
+    if (withdrawn || focusStatus) statusRef.current?.focus();
+  }, [withdrawn, focusStatus]);
 
   const withdraw = async () => {
     if (!scope) return;
@@ -65,19 +73,17 @@ export function MemoryProposalCard({ part, proposalId }: { part: MemoryNotePartD
       <span className={styles.icon} aria-hidden>
         <Icon category="outlined" type="neurology" />
       </span>
-      <span className={styles.text}>
-        {decision ? (
-          <span ref={statusRef} role="status" tabIndex={-1}>
-            {t(`capability.memory.card.proposal.${decision}`, {
+      <span className={styles.text} ref={statusRef} role="status" tabIndex={-1}>
+        {decision
+          ? t(`capability.memory.card.proposal.${decision}`, {
               content: part.content,
               user: stored?.decided_by_name ?? t("rework.mcp.authorUnavailable"),
-            })}
-          </span>
-        ) : (
-          t(`capability.memory.card.proposal.pending.${kind}`, { content: part.content })
-        )}
+            })
+          : stored
+            ? t(`capability.memory.card.proposal.pending.${kind}`, { content: part.content })
+            : t("capability.memory.card.proposal.unavailable", { content: part.content })}
       </span>
-      {!decision && scope && (
+      {stored && !decision && scope && (
         <Button color="primary" variant="text" size="small" disabled={withdrawing} onClick={() => void withdraw()}>
           {t("capability.memory.card.undo")}
         </Button>
