@@ -31,7 +31,6 @@ import { useParams } from "react-router-dom";
 import { resolveAgentSpace } from "../../../components/pages/TeamAgentsPage/weaverAgents";
 import { useMySpacesQuery } from "../../../../slices/controlPlane/controlPlaneApiEnhancements";
 import {
-  useGetAgentInstanceQuery,
   useSubmitWikiProposalMutation,
   useWikiProposalQuery,
   useWithdrawWikiProposalMutation,
@@ -76,7 +75,6 @@ export function WikiProposalReview({ call, onDecide }: CapabilityHitlRendererPro
   const memberships = useMySpacesQuery();
   const space = resolveAgentSpace(memberships.currentData, teamId);
   const spaceId = space?.id;
-  const isNotes = call.tool_name === "agent_notes_submit_proposal";
   const [open, setOpen] = useState(false);
   const proposalId = proposalIdFrom(call.args_preview);
 
@@ -87,11 +85,6 @@ export function WikiProposalReview({ call, onDecide }: CapabilityHitlRendererPro
   } = useWikiProposalQuery(
     { spaceId: spaceId ?? "", proposalId: proposalId ?? "" },
     { skip: !spaceId || !proposalId, refetchOnMountOrArgChange: true },
-  );
-  const ownerId = proposal?.owner_agent_instance_id;
-  const owner = useGetAgentInstanceQuery(
-    { spaceId: spaceId ?? "", agentInstanceId: ownerId ?? "" },
-    { skip: !isNotes || !spaceId || !ownerId },
   );
   const [submit] = useSubmitWikiProposalMutation();
   const [withdraw] = useWithdrawWikiProposalMutation();
@@ -119,10 +112,6 @@ export function WikiProposalReview({ call, onDecide }: CapabilityHitlRendererPro
         if (choiceId === "cancel" && current.status === "published") {
           setOutdated(false);
           setFailure(t("rework.wiki.proposal.alreadyPublished"));
-          return false;
-        }
-        if (isNotes && choiceId === "proceed" && (!owner.currentData || owner.isError)) {
-          setFailure(t("rework.wiki.proposal.unavailable"));
           return false;
         }
         if (preflight) return true;
@@ -173,7 +162,7 @@ export function WikiProposalReview({ call, onDecide }: CapabilityHitlRendererPro
         setWorking(false);
       }
     },
-    [spaceId, proposalId, refetch, submit, withdraw, t, isNotes, owner.currentData, owner.isError],
+    [spaceId, proposalId, refetch, submit, withdraw, t],
   );
 
   useEffect(() => {
@@ -192,10 +181,8 @@ export function WikiProposalReview({ call, onDecide }: CapabilityHitlRendererPro
   const stat = useMemo(() => diffStat(lines), [lines]);
 
   const { preview, metadataChanged } = useMemo(() => {
-    const before = isNotes
-      ? { header: "", body: proposal?.current_content_md ?? "" }
-      : displayParts(proposal?.current_content_md ?? "");
-    const after = isNotes ? { header: "", body: proposal?.content_md ?? "" } : displayParts(proposal?.content_md ?? "");
+    const before = displayParts(proposal?.current_content_md ?? "");
+    const after = displayParts(proposal?.content_md ?? "");
     const changes = lineDiff(before.body, after.body);
     // Each side gets its own budget, including its end: a long removal must
     // not hide the addition, especially a fact appended to a long paragraph.
@@ -218,22 +205,15 @@ export function WikiProposalReview({ call, onDecide }: CapabilityHitlRendererPro
       preview,
       metadataChanged: before.header !== after.header,
     };
-  }, [proposal, isNotes]);
+  }, [proposal]);
 
   return (
     <div className={styles.review}>
       <span className={styles.icon} aria-hidden>
-        <Icon category="outlined" type={isNotes ? "edit" : "book_2"} />
+        <Icon category="outlined" type="book_2" />
       </span>
       <div className={styles.content}>
-        {space && (
-          <span className={styles.summary}>
-            {t(isNotes ? "rework.agentNotes.audience" : "rework.wiki.proposal.audience", {
-              space: space.name,
-              agent: owner.currentData?.display_name ?? t("rework.wiki.proposal.unavailable"),
-            })}
-          </span>
-        )}
+        {space && <span className={styles.summary}>{t("rework.wiki.proposal.audience", { space: space.name })}</span>}
         <span className={styles.summary}>
           {isFetching && !proposal ? (
             <Spinner size={16} />

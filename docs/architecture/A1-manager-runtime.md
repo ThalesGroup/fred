@@ -494,7 +494,6 @@ Capabilities add their instructions, per model call, as named fragments at the e
 | Capability | Fragment |
 | --- | --- |
 | Team wiki | Its instructions and the page index; its rules go in `agent_instructions` |
-| Agent notes | The selected capability loads only the bound instance's published Markdown directly; its notes go in `agent_instructions`, below configured instructions. No Wiki tree or search is needed. A failed read stops the turn. |
 | Writable document | Its instructions and the list of open documents |
 | HTML artifact, PowerPoint template | Their instructions |
 | Word template | Its instructions, which also carry template and document data |
@@ -503,6 +502,11 @@ After the four blocks come, per turn: the documents the user selected, the
 attached files and the skills the user requested. Each model call
 then adds the filesystem state (ReAct), the current date and, when the turn
 has a signed-in person, their name and email from the verified token.
+With the Memory capability (ReAct only), each model call also appends the
+instance's memory rules and active notes to the system prompt, marked as context
+that never overrides the blocks, and a short trailing reminder message. Notes are
+read once per turn and again after a memory tool call; a failed read is stated
+to the model instead of stopping the turn.
 In Deep agents, the native skills mechanism adds the skills catalogue (after the date)
 and a loaded-skill notice after the blocks.
 

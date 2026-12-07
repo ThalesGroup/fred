@@ -94,13 +94,13 @@ describe("WikiProposalReview", () => {
   });
 });
 
-it("shows notes as a draft until the server reports publication", () => {
+it("shows a proposal as a draft until the server reports publication", () => {
   render("Old notes", "Updated notes");
   const card = () => (
     <WikiProposalReview
       call={{
-        tool_name: "agent_notes_submit_proposal",
-        tool_call_id: "notes-call",
+        tool_name: "wiki_submit_proposal",
+        tool_call_id: "proposal-call",
         args_preview: '{"proposal_id": "p1"}',
       }}
     />

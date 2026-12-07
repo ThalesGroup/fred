@@ -73,7 +73,7 @@ export const BETA_CAPABILITY_IDS: ReadonlySet<string> = new Set([CAP_PPT_BUILDER
 export const CAP_DOCUMENT_VERBATIM = "document_verbatim";
 export const CAP_DOCUMENT_EXTRACT = "document_extract";
 export const CAP_TEAM_WIKI = "team_wiki";
-export const CAP_AGENT_NOTES = "agent_notes";
+export const CAP_MEMORY = "memory";
 
 /** `document_access` source keys, one per document pack. */
 export const DOC_ACCESS_ATTACHMENTS = "attachments";
@@ -139,12 +139,13 @@ export const TOOL_PACK_SECTIONS: ToolPackSection[] = [
         enablesCapabilityIds: [CAP_TEAM_WIKI],
       },
       {
-        id: CAP_AGENT_NOTES,
-        icon: "edit",
-        titleKey: "capability.agent_notes.name",
-        descriptionKey: "capability.agent_notes.description",
-        includes: [{ capabilityId: CAP_AGENT_NOTES, labelKey: "capability.agent_notes.name" }],
-        enablesCapabilityIds: [CAP_AGENT_NOTES],
+        // Pack id = capability id, so the form shows the capability's own settings under the switch.
+        id: CAP_MEMORY,
+        icon: "neurology",
+        titleKey: "capability.memory.name",
+        descriptionKey: "rework.teams.formAgent.capabilities.packs.memory.description",
+        includes: [{ capabilityId: CAP_MEMORY, labelKey: "capability.memory.name" }],
+        enablesCapabilityIds: [CAP_MEMORY],
       },
     ],
   },

@@ -207,6 +207,8 @@ class ToolApproval:
         self,
         tool_name: str,
         tool_call: Mapping[str, Any],
+        *,
+        messages: Sequence[Any] = (),
     ) -> tuple[bool, str | None]:
         bound = self.capability_hitl.get(tool_name)
         if bound is None:
@@ -218,6 +220,7 @@ class ToolApproval:
                 tool_call=tool_call,
                 tool=bound.tool,
                 context=bound.context,
+                messages=messages,
             )
             try:
                 needs = bool(bound.spec.when(request))

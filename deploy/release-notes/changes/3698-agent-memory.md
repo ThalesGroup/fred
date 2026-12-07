@@ -1,62 +1,58 @@
 ---
 schema: 1
-title: "Keep agent-specific notes with shared Wiki governance"
+title: "Agent memory capability"
 impact: minor
 configuration: none
-configuration_reason: "Select Agent notes through existing capability governance; no environment variable, secret or chart value is added."
+configuration_reason: "The memory capability ships in the fred-agents image and is offered through the existing capability catalogue; no environment variable, secret or chart value is added or changed."
 ---
 ## Applicability
 
-Fresh Weaver installations with matching Control Plane, fred-agents and frontend.
+Weaver deployments upgrading Control Plane, fred-agents and frontend.
 
 ## Prerequisites
 
-Authorize and select the Agent notes capability for an eligible agent. The Wiki
-capability remains independently selectable for the space's shared knowledge.
+Use the normal backup and schema-owner procedure.
 
 ## Configuration
 
-Agent notes use one Markdown document per agent, limited to 4,000 characters.
-They share Wiki revisions and human publication decisions, but do not appear in
-the shared Wiki tree or search. The runtime reads published notes directly for
-the selected agent; it does not search for them or copy them into agent tuning.
-
-Wiki navigation follows the enabled capability in team, project and personal
-spaces. Each space retains its own Wiki; exposing a project's entry does not
-copy or inherit its parent's pages. Notes reads are instructions, not documentary
-citations. Source cards use readable labels rather than internal managed-source
-identifiers.
+No configuration changes are required.
 
 ## Upgrade
 
-Only fresh initialization is supported. The immutable migration chain includes
-0062 and 0063; the latter removes the unused agent_memory_note table. Migration
-0064 adds agent ownership to Wiki pages, without another content store. No note
-import or upgrade from an earlier Weaver installation is supported.
+Run `control-plane init-schema` with the normal schema-owner identity to apply
+SQLx migration `0065_agent_memory.sql`, then deploy matching Control Plane,
+fred-agents and frontend versions.
+
+Migration 0065 removes the Wiki-backed agent notes added by 0064: their Wiki
+pages and revisions are deleted, not imported, and the Wiki constraints return
+to their previous form. It then recreates the dedicated `agent_memory_note`
+table. Agent memory has no link with the Wiki.
+
+The new `memory` capability (UI name "Memory") is opt-in: an organization
+administrator offers it like any other capability, then an agent editor turns
+it on for a ReAct agent. Each agent instance then keeps up to 50 short notes
+(500 characters each), shared by every member of its space. The agent writes
+notes itself and the chat shows each one with an Undo action; a note written
+right after the agent read external content asks the person for approval first,
+unless the agent editor turned that confirmation off. Agent editors list, add,
+edit and remove notes, and see removed notes, in the agent form's Memory tab.
+An edited note keeps its place in the list and its previous version moves to
+the history.
 
 ## Validation
 
-Complete functional reception on the deployment to be accepted. Ask an agent to retain
-a short instruction. Inspect the proposed change, confirm as a member and have
-an editor publish it; an editor's own confirmation publishes immediately.
-Verify that a new conversation with that agent receives the published notes,
-while another agent in the same space does not. Pending and refused changes
-must not enter either agent's instructions. Check direct editing, clearing,
-history, stale-write conflicts (including withdrawing one conflicting proposal
-after another in the same batch was published) and recovery after publication succeeds but chat
-resume fails. Deleting the agent removes its notes and revisions. Also check the
-ordinary Wiki contribution and search journey with both capabilities selected.
+Offer the memory capability and enable it on an agent. In a chat, ask the agent
+to remember a preference: a "Remembered" card appears; click Undo and verify it
+reads "Removed from memory". Open the agent's settings: the Memory tab lists the
+active notes and the removed one under History.
 
 ## Rollback
 
-Deploy matching binaries and schema together. Do not edit migration receipts.
+Roll back Control Plane, fred-agents and frontend together. An older Control
+Plane binary rejects the newer SQLx migration history; restore a matching
+pre-upgrade database backup with the prior binaries. Do not remove migration
+receipts manually.
 
 ## Limitations
 
-Notes are shared by the members of the agent's space, not private per person.
-They supplement the agent's configured instructions. Shared Wiki knowledge is
-still retrieved on demand; only this agent's published notes are loaded directly.
-An unavailable notes read stops the turn instead of silently omitting instructions.
-Human publication validates a sharing decision, not the factual accuracy of generated
-content. Review the source and proposed diff. A prose request for approval does not
-submit a proposal; the confirmation card and its recorded outcome remain authoritative.
+Memory is available to ReAct agents only.

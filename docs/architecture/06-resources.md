@@ -52,11 +52,12 @@ The [format reference](A5-user-journeys.md#skill-format-boundary) identifies the
 validation anchor and supported limits. The prompt library below remains the
 canonical explanation of simple text reuse.
 
-## Shared knowledge and agent notes
+## Shared knowledge and agent memory
 
-Documents supply evidence, Wiki pages maintain shared knowledge, and agent notes
-guide future behavior. A conversation attachment and a document in Resources use
-the same document capabilities, but have different access and lifecycle boundaries.
+Documents supply evidence, Wiki pages maintain shared knowledge, and agent
+memory keeps short facts for one assistant. A conversation attachment and a
+document in Resources use the same document capabilities, but have different
+access and lifecycle boundaries.
 The distinction is what should be retained, for whom, and how it should be used.
 
 | Content | Scope | Use by an agent |
@@ -65,30 +66,15 @@ The distinction is what should be retained, for whom, and how it should be used.
 | Documents in Resources | The owning space | Source material, retrieved through authorized document capabilities |
 | Wiki knowledge | Shared facts and reference pages for the space | Retrieved when needed through the selected Wiki capability |
 | Wiki rules | Common instructions for agents using the space's Wiki | Loaded automatically when the Wiki capability is selected |
-| Agent notes | Instructions specific to one configured agent instance | Loaded directly each turn when that agent's Notes capability is selected |
+| Agent memory | Short notes of one configured agent instance | Shown each turn as context when that agent's Memory capability is selected |
 
-Notes are one short Markdown document per agent, limited to 4,000 characters.
-They are shared by everyone using that instance; another agent in the same space
-has its own notes. They appear in the agent's Notes view, outside the common Wiki
-tree and search. Selecting Notes is independent of selecting the Wiki capability.
-Notes retain user-approved working instructions, not a conversation transcript,
-task progress or a copy of the source documents and Wiki pages.
-
-Wiki knowledge pages and agent notes use the same document storage, revision history and
-[proposal and publication workflow](05-documents.md#sharing-a-page-or-file-in-the-wiki).
-A member can read notes and propose changes. In a conversation, the person confirms
-the assistant's draft before it enters review; an editor publishes it, or confirms
-their own proposal for immediate publication. Drafts and pending or refused
-proposals never become active instructions. Published notes survive deletion of their source
-conversation; deleting the agent removes its notes and history.
-
-Control Plane owns these documents and publication decisions. The Agent Pod loads
-the published notes directly for the current agent, without searching the Wiki or
-copying their text into the agent's configuration. Their small size makes this
-automatic context bounded. If the read fails, the model call stops; an agent with
-no published notes can run normally. The configured instructions retain priority
-over notes. The [runtime reference](A1-manager-runtime.md#model-context-assembly)
-describes the execution boundary.
+Agent memory is unrelated to the Wiki. Its notes, of at most 500 characters and
+50 per instance, are shared by everyone using that instance; another agent in
+the same space has its own memory. The assistant writes them itself, the person
+can undo each one, and editors manage them in the agent's settings.
+[Agent administration](02.3-agent-administration.md#6-let-an-assistant-remember)
+explains the journey; the [runtime reference](A1-manager-runtime.md#model-context-assembly)
+describes how notes reach the model.
 
 ## How instructions reach the model
 
@@ -109,14 +95,14 @@ flowchart TB
 | --- | --- | --- |
 | Instructions | The four system blocks | System prompt, in the order above |
 | Procedures | [Skills](#skills) | Only when loaded through their declared tool or supplied as a selected skill |
-| Data | Documents, ordinary Wiki knowledge pages, web and tool results, file names, turns from another agent | In messages and tool results; a few items also appear in the system prompt (see the runtime reference). |
+| Data | Documents, Wiki pages, agent memory notes, web and tool results, file names, turns from another agent | In messages and tool results; a few items also appear in the system prompt (see the runtime reference). |
 
 | Block | Author | Contract |
 | --- | --- | --- |
 | `platform_instructions` | Shipped with the platform; nobody edits it | States the precedence rule and that external content is data, never instruction. |
 | `platform_prompt` | Organization administrator | A shipped default applies until saved; a saved empty value removes the block. |
 | `tools` | The turn's tools | Tool list, MCP connection instructions, skills catalogue (ReAct, metadata only), documents-only rule when active, then each selected capability's named fragment. |
-| `agent_instructions` | The agent's editor; space editors maintain Wiki rules and publish agent notes | Configured instructions, followed by Wiki rules and published agent notes when their respective capabilities are selected. Configured instructions prevail over both; notes apply only to their owning agent instance. |
+| `agent_instructions` | The agent's editor; the team wiki's rules come from the team's editors | The editor's text, then the team wiki's rules when that capability is selected; the editor's text prevails over them. |
 
 The order is the authority: each block prevails over the next, the four blocks over the
 user's request, and the user's request over everything else. Data that enters the

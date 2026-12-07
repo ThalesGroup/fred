@@ -173,4 +173,7 @@ An assistant acting in Bob's conversation never changes the space's content on
 its own authority. It may propose a Wiki draft bound to that conversation.
 The person confirms sharing it with their own token and an editor accepts it.
 An editor's confirmation publishes immediately; a member's confirmation awaits
-an editor. The [technical annex](A6-security.md#delegated-writes) lists the checks.
+an editor. It may remember, edit or forget notes only in its own memory, bound to
+Bob's live conversation with it. By default, note changes after the turn read
+external content wait for Bob's approval. The
+[technical annex](A6-security.md#delegated-writes) lists the checks.

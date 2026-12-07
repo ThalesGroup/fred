@@ -1,0 +1,64 @@
+// Copyright Thales 2026
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+import { useTranslation } from "react-i18next";
+import Button from "@shared/atoms/Button/Button";
+import { Spinner } from "@shared/atoms/Spinner/Spinner";
+import ChatSidePanel from "@shared/molecules/ChatSidePanel/ChatSidePanel";
+import { useAgentMemoryQuery } from "../../../../slices/controlPlane/controlPlaneApiEnhancements";
+import { MemoryNoteTile } from "./MemoryNoteTile";
+import styles from "./MemoryPanel.module.css";
+
+interface MemoryPanelProps {
+  open: boolean;
+  onClose: () => void;
+  spaceId: string;
+  agentInstanceId: string;
+}
+
+/** The chat agent's memory, read-only: its editors manage it in the agent settings. */
+export function MemoryPanel({ open, onClose, spaceId, agentInstanceId }: MemoryPanelProps) {
+  const { t } = useTranslation();
+  // Fetched once opened; the chat cards keep it current through the shared cache.
+  const { currentData, isLoading, isError, refetch } = useAgentMemoryQuery(
+    { spaceId, agentInstanceId },
+    { skip: !open, refetchOnMountOrArgChange: true },
+  );
+  const notes = currentData?.notes.filter((note) => !note.forgotten_at) ?? [];
+
+  return (
+    <ChatSidePanel open={open} onClose={onClose} title={t("capability.memory.name")} persistKey="memory-panel">
+      {isLoading ? (
+        <Spinner size={20} statusText={t("capability.memory.manage.loading")} />
+      ) : isError && !currentData ? (
+        <>
+          <span className={styles.empty}>{t("capability.memory.manage.loadFailed")}</span>
+          <div>
+            <Button color="primary" variant="text" size="small" onClick={() => void refetch()}>
+              {t("capability.memory.manage.retry")}
+            </Button>
+          </div>
+        </>
+      ) : notes.length === 0 ? (
+        <span className={styles.empty}>{t("capability.memory.manage.empty")}</span>
+      ) : (
+        <ul className={styles.list} aria-label={t("capability.memory.manage.listAria")}>
+          {notes.map((note) => (
+            <MemoryNoteTile key={note.note_id} note={note} />
+          ))}
+        </ul>
+      )}
+    </ChatSidePanel>
+  );
+}

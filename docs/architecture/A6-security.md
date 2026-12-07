@@ -345,18 +345,21 @@ Companion to [what an assistant may write](03-security.md#37-what-an-assistant-m
 A delegated call writes no space content. Wiki routes refuse a delegated Write;
 a delegated proposal is a draft bound to the conversation of the admitted turn.
 The person submits with their own token; `Read` allows submission and `Write`
-allows publication. The admitted turn only reads the outcome. Agent-specific
-notes use the same publication mechanism: their owning instance is distinct from
-the contributing agent's provenance, and delegated reads and drafts must match
-that owner. Ordinary Wiki routes cannot turn a notes document into a shared page
-or bypass its size and ownership constraints.
+allows publication. The admitted turn only reads the outcome.
+Agent memory is the one delegated mutation of instance state: the delegated
+agent must be the addressed instance, and every call names a live conversation
+of the asserted person, in that space, with that instance. The person's space
+rights were checked at admission and are not re-evaluated per call. Outside a
+turn, notes are read with `Read` and changed with `Write` on the space; a member
+may edit or forget a note they wrote. A person's own call ignores `session_id`.
 
 | Boundary | Implementation reference |
 | --- | --- |
+| Memory instance and conversation binding | [`agent_instances/memory.rs`](../../apps/control-plane/src/agent_instances/memory.rs), `open`, `open_writer` |
 | Wiki delegated Write refusal and draft binding | [`wiki/access.rs`](../../apps/control-plane/src/wiki/access.rs), `open`, `own_session` |
 | Person-only submission and arbitration | [`wiki/http.rs`](../../apps/control-plane/src/wiki/http.rs), `person`, `submit_wiki_proposal`, `accept_wiki_proposal` |
 | Publication and proposal visibility | [`wiki/store.rs`](../../apps/control-plane/src/wiki/store.rs), `visible`, `settle`, `accept` |
-| Notes ownership and instance deletion | [`0064_agent_notes.sql`](../../apps/control-plane/migrations/0064_agent_notes.sql), `wiki_notes_owner`, `protect_wiki_notes` |
+| Approval after external content | [`fred-capability-memory`](../../libs/capabilities/fred-capability-memory/fred_capability_memory/capability.py), `turn_read_external_content` |
 
 ## Document search within a turn
 

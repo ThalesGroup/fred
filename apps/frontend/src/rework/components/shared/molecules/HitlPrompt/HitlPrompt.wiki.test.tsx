@@ -503,17 +503,16 @@ describe("Wiki confirmation restored from history", () => {
 });
 
 describe("Wiki publication and resume races", () => {
-  it.each(["wiki_submit_proposal", "agent_notes_submit_proposal"])(
+  it.each(["wiki_submit_proposal"])(
     "recovers a partial %s batch by withdrawing only the conflicting proposal",
     async (toolName) => {
       locale.language = "fr";
       proposalState.data = {
-        kind: toolName === "wiki_submit_proposal" ? "edit" : "agent_notes",
+        kind: "edit",
         status: "draft",
         title: "Notes",
         content_md: "after",
         current_content_md: "before",
-        owner_agent_instance_id: toolName === "agent_notes_submit_proposal" ? "target-instance" : undefined,
       };
       const states: Record<string, string> = { "isolated-proposal": "draft", second: "draft" };
       proposalState.refresh.mockReset().mockImplementation(({ proposalId }: { proposalId: string }) => {
@@ -661,34 +660,6 @@ describe("Wiki publication and resume races", () => {
       }
     },
   );
-});
-
-it("names the notes target rather than the contributing agent", async () => {
-  proposalState.data = {
-    kind: "agent_notes",
-    status: "draft",
-    title: "Notes",
-    content_md: "before\nafter",
-    current_content_md: "before",
-    agent_name: "Contributing agent",
-    owner_agent_instance_id: "target-instance",
-  };
-  proposalState.refresh.mockImplementation(() => proposalState.data);
-  decision.submit.mockReset().mockResolvedValue({ status: "pending" });
-  const event = reconstructPendingHitl([request])!;
-  event.payload.pending_calls = [
-    { tool_call_id: "notes", tool_name: "agent_notes_submit_proposal", args_preview: '{"proposal_id":"notes"}' },
-  ];
-  const container = document.createElement("div");
-  const root = createRoot(container);
-  try {
-    act(() => root.render(<HitlPrompt event={event} onAnswer={vi.fn()} />));
-    expect(container.textContent).toContain("rework.agentNotes.audience: Research / Target agent");
-    expect(container.textContent).not.toContain("Contributing agent");
-    expect(container.textContent).toContain("+ after");
-  } finally {
-    act(() => root.unmount());
-  }
 });
 
 it.each(["pending", "published"])("rebuilds %s decisions from server state after reload", async (status) => {
