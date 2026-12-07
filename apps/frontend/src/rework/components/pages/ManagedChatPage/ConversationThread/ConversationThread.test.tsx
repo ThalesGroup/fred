@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { createRef, type ReactNode } from "react";
+import { createRef, type ComponentProps, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
@@ -20,7 +20,17 @@ vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => k
 vi.mock("@shared/organisms/ChatMessagesArea/ChatMessagesArea", () => ({
   ChatMessagesArea: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
 }));
-vi.mock("@shared/organisms/UserTurn/UserTurn", () => ({ UserTurn: () => null }));
+vi.mock("@shared/organisms/UserTurn/UserTurn", () => ({
+  UserTurn: ({ attachments, imagePreviews, sessionAttachmentIds }: ComponentProps<typeof UserTurn>) => (
+    <span
+      data-preview-requests={attachments?.flatMap(({ attachment_id }) => {
+        const preview = imagePreviews?.get(attachment_id);
+        return preview ? [`${preview.sessionId}/${preview.documentUid}`] : [];
+      })}
+      data-inventory-ids={sessionAttachmentIds ? Array.from(sessionAttachmentIds).join(",") : undefined}
+    />
+  ),
+}));
 vi.mock("@shared/organisms/AssistantTurn/AssistantTurn", () => ({
   AssistantTurn: ({ traceMessages }: { traceMessages: Array<{ rank: number }> }) => (
     <span data-trace-ranks={traceMessages.map((message) => message.rank).join(",")} />
@@ -48,6 +58,51 @@ vi.mock("@shared/molecules/HitlPrompt/HitlPrompt.tsx", () => ({
 
 import { ConversationThread } from "./ConversationThread";
 import { toThreadMessages } from "../toThreadMessages";
+import type { UserTurn } from "@shared/organisms/UserTurn/UserTurn";
+
+it("links only images on the sent turn to previews in the current inventory", () => {
+  const sent = [
+    { attachment_id: "chart", name: "chart.PNG", mime: "application/octet-stream" },
+    { attachment_id: "notes", name: "notes.pdf", mime: "application/pdf" },
+    { attachment_id: "removed", name: "removed.png", mime: "image/png" },
+  ];
+  const messages = toThreadMessages(
+    [
+      {
+        session_id: "session",
+        exchange_id: "exchange",
+        rank: 0,
+        timestamp: new Date().toISOString(),
+        role: "user",
+        channel: "final",
+        parts: [{ type: "text", text: "Review these files" }],
+        metadata: { extras: { attachments: sent } },
+      },
+    ],
+    false,
+  );
+  const html = renderToStaticMarkup(
+    <ConversationThread
+      messages={messages}
+      sessionId="session"
+      hasAttachmentInventory
+      sessionAttachments={[
+        { attachmentId: "chart", name: "chart.PNG", documentUid: "image-preview", summaryMd: "" },
+        { attachmentId: "notes", name: "notes.pdf", documentUid: "text-document", summaryMd: "" },
+        { attachmentId: "other", name: "other.png", documentUid: "other-image", summaryMd: "" },
+      ]}
+      pendingHitl={null}
+      isLoading={false}
+      isStreaming={false}
+      scrollContainerRef={createRef<HTMLDivElement>()}
+      onHitlAnswer={() => {}}
+      hitlFreeText=""
+      onHitlFreeTextChange={() => {}}
+    />,
+  );
+  expect(html).toContain('data-preview-requests="session/image-preview"');
+  expect(html).toContain('data-inventory-ids="chart,notes,other"');
+});
 
 it("renders a persisted content policy notice with document context as one accessible alert", () => {
   const messages = toThreadMessages(

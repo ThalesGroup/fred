@@ -112,6 +112,7 @@ from knowledge_flow_backend.core.stores.vector.base_vector_store import (
     CHUNK_ID_FIELD,
     BaseVectorStore,
 )
+from knowledge_flow_backend.features.ingestion.attachment_preview import PreviewBusyError, delete_preview, read_owned_preview, store_preview
 from knowledge_flow_backend.features.ingestion.attachment_references import attachment_sessions, register_attachment_ingestion
 from knowledge_flow_backend.features.ingestion.ingestion_service import get_ingestion_service
 from knowledge_flow_backend.features.scheduler.activities import output_process
@@ -614,18 +615,22 @@ class IngestionController:
             self._fast_text_instances[class_path] = processor_class()
         return self._fast_text_instances[class_path]
 
-    async def _extract_fast_text(self, filename: str, raw_path: pathlib.Path, options: FastTextOptions) -> FastTextResult:
+    async def _extract_fast_text(self, filename: str, raw_path: pathlib.Path, options: FastTextOptions, *, keep_image_preview: bool = False) -> FastTextResult:
         processor = self._get_fast_text_processor(filename)
-        if pathlib.Path(filename).suffix.lower() == ".svg" and isinstance(processor, FastLiteImageProcessor):
+        if not isinstance(processor, FastLiteImageProcessor):
+            return await asyncio.to_thread(processor.extract, raw_path, options=options)
+
+        extract_image = partial(processor.extract, raw_path, options=options, keep_preview=keep_image_preview)
+        if pathlib.Path(filename).suffix.lower() == ".svg":
             try:
                 await asyncio.wait_for(self._svg_fast_slots.acquire(), timeout=_SVG_FAST_ADMISSION_TIMEOUT_S)
             except TimeoutError:
                 logger.warning("[IMAGE] SVG vision queue full for %s; indexing markup facts only", filename)
-                return await asyncio.to_thread(processor.extract, raw_path, options=options, use_vision=False)
+                return await asyncio.to_thread(extract_image, use_vision=False)
             # Keep SVG render waits out of the shared executor used by other uploads.
             try:
                 loop = asyncio.get_running_loop()
-                work = loop.run_in_executor(_SVG_FAST_EXECUTOR, partial(processor.extract, raw_path, options=options))
+                work = loop.run_in_executor(_SVG_FAST_EXECUTOR, extract_image)
                 try:
                     return await asyncio.shield(work)
                 except asyncio.CancelledError:
@@ -642,7 +647,7 @@ class IngestionController:
                     raise
             finally:
                 self._svg_fast_slots.release()
-        return await asyncio.to_thread(processor.extract, raw_path, options=options)
+        return await asyncio.to_thread(extract_image)
 
     def _preload_uploaded_files(self, files: List[UploadFile]) -> list[tuple[str, pathlib.Path]]:
         preloaded_files: list[tuple[str, pathlib.Path]] = []
@@ -898,8 +903,20 @@ class IngestionController:
 
         del storage_key
         backend = await self._delete_fast_vectors(document_uid=document_uid)
+        await asyncio.to_thread(delete_preview, ApplicationContext.get_instance().get_content_store(), document_uid)
         await self._delete_attachment_tabular_dataset(user=user, document_uid=document_uid, is_platform_bypass=is_platform_bypass)
         return backend
+
+    @staticmethod
+    async def _store_attachment_preview(*, document_uid: str, image: bytes) -> None:
+        # Best effort: without a preview the agent still answers from the description.
+        try:
+            if await asyncio.to_thread(store_preview, ApplicationContext.get_instance().get_content_store(), document_uid, image):
+                logger.info("[FAST TEXT][INGEST] Stored image preview doc_uid=%s bytes=%d", document_uid, len(image))
+            else:
+                logger.warning("[FAST TEXT][INGEST] Image preview not stored, over the size cap: doc_uid=%s bytes=%d", document_uid, len(image))
+        except Exception:
+            logger.warning("[FAST TEXT][INGEST] Could not store image preview doc_uid=%s", document_uid, exc_info=True)
 
     async def _delete_attachment_tabular_dataset(self, *, user: KeycloakUser, document_uid: str, is_platform_bypass: bool) -> None:
         """
@@ -1684,7 +1701,7 @@ class IngestionController:
                 # Extract fast text
                 result: FastTextResult
                 try:
-                    result = await self._extract_fast_text(filename, raw_path, opts)
+                    result = await self._extract_fast_text(filename, raw_path, opts, keep_image_preview=scope == "session" and bool(session_id))
                     logger.info(
                         "[FAST TEXT][INGEST] user=%s file=%s chars=%s pages=%s truncated=%s",
                         user.uid,
@@ -1783,6 +1800,8 @@ class IngestionController:
                     except Exception:
                         logger.exception("[FAST TEXT][INGEST] Failed to store vectors for %s", filename)
                         raise HTTPException(status_code=500, detail="Failed to store vectors")
+                    if result.preview_image:
+                        await self._store_attachment_preview(document_uid=document_uid, image=result.preview_image)
                 else:
                     logger.info(
                         "[FAST TEXT][INGEST] Skipped vector chunking for CSV doc_uid=%s user=%s file=%s (tabular dataset covers search and SQL)",
@@ -1848,6 +1867,35 @@ class IngestionController:
                 summary_truncated=summary_truncated,
                 tabular_available=tabular_available,
             )
+
+        @router.get(
+            "/fast/preview/{document_uid}",
+            tags=["Processing"],
+            summary="Read the image preview of a fast-ingested chat image",
+            description="Return the bounded PNG or JPEG kept for a chat image attachment, to its uploader only.",
+            response_class=Response,
+            responses={
+                200: {"content": {"image/png": {}, "image/jpeg": {}}},
+                404: {"description": "No preview readable by this caller"},
+                503: {"description": "Too many preview reads in progress, try later"},
+            },
+        )
+        async def get_fast_preview(
+            document_uid: str,
+            session_id: str = Query(..., description="Conversation the attachment belongs to"),
+            user: KeycloakUser = Depends(get_current_user),
+        ) -> Response:
+            # 404 for "not yours" too: a delegated caller reads any 403 as lost authority.
+            # A plain 503 (no denial cause) makes the runtime skip the image, nothing more.
+            try:
+                preview = await read_owned_preview(ApplicationContext.get_instance().get_content_store(), self.vector_store, document_uid, user.uid, session_id)
+            except PreviewBusyError:
+                logger.warning("[FAST TEXT][PREVIEW] Busy, preview not read: doc_uid=%s", document_uid)
+                raise HTTPException(status_code=503, detail="Preview temporarily unavailable")
+            if preview is None:
+                raise HTTPException(status_code=404, detail="Preview not found")
+            image, media_type = preview
+            return Response(content=image, media_type=media_type, headers={"Cache-Control": "private, no-store"})
 
         @router.delete(
             "/fast/delete/{document_uid}",

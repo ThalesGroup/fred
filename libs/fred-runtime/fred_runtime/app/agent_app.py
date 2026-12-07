@@ -6190,6 +6190,7 @@ async def _iterate_runtime_event_payloads_inner(
         # When the final file is deleted this is absent, so the per-turn runtime
         # notice disappears without leaving a checkpointed system message behind.
         attachments_markdown=ctx.get("attachments_markdown"),
+        attachments=ctx.get("attachments"),
         # Team default: client-forwarded from prepare-execution, bounded by the
         # per-turn `can_use` gate. The user's per-conversation choice rides the
         # same channel and is validated in `RoutedChatModelFactory.select`; it

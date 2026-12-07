@@ -1165,6 +1165,22 @@
     "skipHitlQuestion": "Skip",
     "approveForConversation": "Approve for this conversation",
     "sendMessage": "Send message",
+    "sentImageAttachments": {
+      "label": "Attached images",
+      "openGallery": "View all {{count}} attached images",
+      "openDeletedGallery": "View the names of the {{count}} deleted images",
+      "open": "Preview {{name}}",
+      "previewTitle": "Image preview",
+      "previous": "Previous image",
+      "next": "Next image",
+      "select": "Select {{name}}",
+      "selectDeleted": "{{name}}, image deleted",
+      "selectUnavailable": "{{name}}, preview unavailable",
+      "loading": "Loading image preview...",
+      "deleted": "Image deleted.",
+      "allDeleted": "All images have been deleted.",
+      "unavailable": "Image preview unavailable."
+    },
     "sessionAttachments": {
       "uploadedSection": "Attachments",
       "deleteAria": "Delete {{name}}",
@@ -1229,6 +1245,8 @@
     "deletedAgentTooltip": "{{agentsNicknameSingular}} deleted - read-only conversation",
     "deletedAgentSuffix": "(deleted)",
     "historyUnavailable": "Conversation history is unavailable. Please try again later.",
+    "sessionNotFound": "This conversation isn't available.",
+    "startNewConversation": "Start a new conversation",
     "skipAllHitlQuestions": "Skip all",
     "hitlOtherAnswerHint": "write your answer…",
     "hitlQuestionState": {
@@ -6445,7 +6463,11 @@
         "summary": "Use a skill with /, files, tool settings, reasoning and the agent's trace.",
         "attachments": {
           "title": "Files and library",
-          "body": "When the Attachments capability is enabled for this agent, use + to attach files to the conversation, or drag and drop or paste them into the page. The agent can read those files to answer you. The library inserts an existing prompt from your team."
+          "body": "When the Attachments capability is enabled for this agent, use + to attach files to the conversation, or drag and drop or paste them into the page. The agent can read those files to answer you. You can ask follow-up questions about an attached image in the same conversation. A model that supports images can look at it again. The library inserts an existing prompt from your team."
+        },
+        "sentImages": {
+          "title": "View attached images",
+          "body": "After the tutorial, click the image or stack above a sent message to open the preview. If there are several images, select a thumbnail or use the arrows below the preview. In the Conversation documents panel on the right, open an image to see it with its description."
         },
         "tools": {
           "title": "Tool settings",

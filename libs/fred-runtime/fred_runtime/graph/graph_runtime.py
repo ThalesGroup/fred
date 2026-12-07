@@ -44,7 +44,9 @@ from pydantic import BaseModel
 
 from fred_runtime.capabilities.assembly import CapabilityAgentBlock
 from fred_runtime.capabilities.errors import CapabilityAssemblyError
+from fred_runtime.common.session_vision import SessionImageSource
 from fred_runtime.graph.graph_executor import GraphExecutor
+from fred_runtime.model_routing.provider import RoutedChatModelFactory
 from fred_runtime.runtime_support.ask_user import (
     ASK_USER_DESCRIPTION,
     AskUserArgs,
@@ -76,6 +78,7 @@ class GraphRuntime(AgentRuntime[GraphAgentDefinition, BaseModel, BaseModel]):
     ):
         super().__init__(definition=definition, services=services)
         self._model: BaseChatModel | None = None
+        self._model_supports_vision = False
         # Used when no checkpointer is injected, so HITL and cross-turn state
         # still work for this runtime's lifetime (executors are rebuilt on bind).
         self._memory_checkpointer: InMemorySaver | None = None
@@ -90,11 +93,19 @@ class GraphRuntime(AgentRuntime[GraphAgentDefinition, BaseModel, BaseModel]):
             self.services.workspace_fs.bind(binding)
 
     async def on_activate(self, binding: BoundRuntimeContext) -> None:
-        if self.services.chat_model_factory is not None:
+        factory = self.services.chat_model_factory
+        if isinstance(factory, RoutedChatModelFactory):
+            model, selection = factory.build_for_chat(
+                definition=self.definition, binding=binding
+            )
+            self._model = cast(BaseChatModel, model)
+            self._model_supports_vision = selection.supports_vision
+        elif factory is not None:
             self._model = cast(
                 BaseChatModel,
-                self.services.chat_model_factory.build(self.definition, binding),
+                factory.build(self.definition, binding),
             )
+            self._model_supports_vision = False
         if self.services.tool_provider is not None:
             await self.services.tool_provider.activate()
 
@@ -123,6 +134,7 @@ class GraphRuntime(AgentRuntime[GraphAgentDefinition, BaseModel, BaseModel]):
             if self._memory_checkpointer is None:
                 self._memory_checkpointer = InMemorySaver()
             checkpointer = self._memory_checkpointer
+        source = self.services.document_content
         return GraphExecutor(
             definition=self.definition,
             binding=binding,
@@ -131,6 +143,9 @@ class GraphRuntime(AgentRuntime[GraphAgentDefinition, BaseModel, BaseModel]):
             runtime_tools=mcp_tools + capability_tools + platform_tools,
             checkpointer=cast(BaseCheckpointSaver, checkpointer),
             checkpoint_ns=graph_checkpoint_ns,
+            session_images=source
+            if self._model_supports_vision and isinstance(source, SessionImageSource)
+            else None,
             tool_approval=ToolApproval(
                 approval_policy=ToolApprovalPolicy(),
                 capability_hitl=self._capability_block.hitl

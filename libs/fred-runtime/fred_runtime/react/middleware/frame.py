@@ -31,6 +31,7 @@ from fred_sdk.contracts.models import ToolApprovalPolicy
 from fred_sdk.contracts.runtime import TracerPort
 from langchain.agents.middleware import AgentMiddleware, ToolCallLimitMiddleware
 
+from fred_runtime.common.session_vision import SessionImageSource, SessionVision
 from fred_runtime.runtime_support.tool_approval import CapabilityHitlBinding
 from fred_runtime.runtime_support.turn_steering import TurnSteeringMiddleware
 
@@ -43,6 +44,7 @@ from .tool_call_recovery import ToolCallTextRecoveryMiddleware
 from .tool_observability import ToolObservabilityMiddleware
 from .tracing_kpi import TracingKpiMiddleware
 from .user_identity import UserIdentityMiddleware
+from .vision_attachments import VisionAttachmentsMiddleware
 
 
 def build_react_platform_middleware_frame(
@@ -59,6 +61,7 @@ def build_react_platform_middleware_frame(
     capability_middleware: Sequence[AgentMiddleware] = (),
     skills_middleware: Sequence[AgentMiddleware] = (),
     capability_hitl: Mapping[str, CapabilityHitlBinding] | None = None,
+    session_images: SessionImageSource | SessionVision | None = None,
 ) -> list[AgentMiddleware]:
     """
     Assemble the fixed platform middleware frame for one ReAct agent.
@@ -80,13 +83,21 @@ def build_react_platform_middleware_frame(
     - `build_react_platform_middleware_frame(..., capability_middleware=block.middleware, capability_hitl=block.hitl)`
     """
 
+    if session_images is not None and not isinstance(session_images, SessionVision):
+        session_images = SessionVision.for_binding(session_images, binding)
+    vision = (
+        VisionAttachmentsMiddleware(vision=session_images) if session_images else None
+    )
     frame: list[AgentMiddleware] = [
         CheckpointHygieneMiddleware(
             max_history_messages=max_history_messages,
             max_history_chars=max_history_chars,
             binding=binding,
             kpi=kpi,
+            # Hygiene trims before the images are added: it reserves their cost.
+            image_reservation=vision,
         ),
+        *([vision] if vision is not None else []),
         DynamicPromptMiddleware(available_tool_names=available_tool_names),
         *(
             (

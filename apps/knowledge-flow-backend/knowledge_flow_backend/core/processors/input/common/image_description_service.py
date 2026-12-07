@@ -87,7 +87,7 @@ class ImageDescriptionService:
         return image
 
     @staticmethod
-    def _vision_png(file_path: Path) -> bytes | None:
+    def prepare_png(file_path: Path) -> bytes | None:
         """Return the bounded PNG seen by the vision model, or None if preparation fails."""
         if file_path.suffix.lower() == ".svg":
             rendered = svg_png_data_url(file_path)
@@ -118,11 +118,23 @@ class ImageDescriptionService:
     def describe(self, file_path: Path) -> str | None:
         """Return a bounded visual description shared by chat and corpus ingestion."""
         describer = self._resolve_image_describer()
-        png = self._vision_png(file_path) if describer is not None else None
-        vision_url = f"data:image/png;base64,{base64.b64encode(png).decode('ascii')}" if png else None
-        description = describer.describe(vision_url).strip() if describer is not None and vision_url else ""
-        if vision_url and description in ("", IMAGE_DESCRIPTION_UNAVAILABLE):
-            logger.info("[IMAGE] No visual description for %s: the vision model gave none", file_path.name)
+        return self._describe_png(self.prepare_png(file_path), describer, file_path.name) if describer is not None else None
+
+    def describe_png(self, png: bytes | None, *, filename: str) -> str | None:
+        """Describe a PNG already prepared for use as a chat preview."""
+        if png is None:
+            return None
+        describer = self._resolve_image_describer()
+        return self._describe_png(png, describer, filename) if describer is not None else None
+
+    @staticmethod
+    def _describe_png(png: bytes | None, describer: BaseImageDescriber, filename: str) -> str | None:
+        if png is None:
+            return None
+        vision_url = f"data:image/png;base64,{base64.b64encode(png).decode('ascii')}"
+        description = describer.describe(vision_url).strip()
+        if description in ("", IMAGE_DESCRIPTION_UNAVAILABLE):
+            logger.info("[IMAGE] No visual description for %s: the vision model gave none", filename)
         if len(description) > DESCRIPTION_MAX_CHARS:
             description = description[: DESCRIPTION_MAX_CHARS - len(DESCRIPTION_TRUNCATED) - 1] + "\n" + DESCRIPTION_TRUNCATED
         return description if description and description != IMAGE_DESCRIPTION_UNAVAILABLE else None

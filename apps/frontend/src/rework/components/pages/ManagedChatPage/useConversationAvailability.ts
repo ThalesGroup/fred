@@ -12,13 +12,15 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { useGetTeamSessionControlPlaneV1TeamsTeamIdSessionsSessionIdGetQuery } from "../../../../slices/controlPlane/controlPlaneOpenApi";
-import { useEffect, useState } from "react";
+import { controlPlaneApi } from "../../../../slices/controlPlane/controlPlaneOpenApi";
+import { isSessionMissingError } from "../../../../slices/controlPlane/sessionDetailsReducer";
 import {
   crossSessionRefreshOptions,
   FORK_REFRESH_INTERVAL_MS,
   useRefetchOnWindowFocus,
 } from "@core/hooks/crossSessionRefresh";
+
+const sessionDetails = controlPlaneApi.endpoints.getTeamSessionControlPlaneV1TeamsTeamIdSessionsSessionIdGet;
 
 export function useConversationAvailability(
   teamId: string,
@@ -27,41 +29,41 @@ export function useConversationAvailability(
   locallyCreated: boolean,
 ) {
   const skip = !teamId || !sessionId;
-  const [preparingSession, setPreparingSession] = useState<string>();
+  const args = { teamId, sessionId: sessionId ?? "" };
+  const { currentData, error, isError } = sessionDetails.useQueryState(args, { skip });
+  // The URL can already point at the local session while creation is in flight.
+  const awaitingLocalSession = locallyCreated && !currentData;
+  const sessionNotFound = !skip && !awaitingLocalSession && isSessionMissingError(error);
+  const forkStatus = currentData?.fork_status;
   const refreshOptions = crossSessionRefreshOptions(skip);
-  const {
-    currentData: sessionData,
-    isError,
-    refetch,
-  } = useGetTeamSessionControlPlaneV1TeamsTeamIdSessionsSessionIdGetQuery(
-    { teamId, sessionId: sessionId ?? "" },
-    {
-      ...refreshOptions,
-      pollingInterval:
-        !skip && sessionId === preparingSession ? FORK_REFRESH_INTERVAL_MS : refreshOptions.pollingInterval,
-    },
-  );
-  const forkStatus = sessionData?.fork_status;
-  useEffect(() => {
-    setPreparingSession(forkStatus === "preparing" ? (sessionId ?? undefined) : undefined);
-  }, [sessionId, forkStatus]);
-  useRefetchOnWindowFocus(refetch, skip);
+  const { refetch } = sessionDetails.useQuerySubscription(args, {
+    ...refreshOptions,
+    pollingInterval: sessionNotFound
+      ? 0
+      : forkStatus === "preparing"
+        ? FORK_REFRESH_INTERVAL_MS
+        : refreshOptions.pollingInterval,
+  });
+  useRefetchOnWindowFocus(refetch, skip || sessionNotFound);
+  const sessionData = sessionNotFound ? undefined : currentData;
+  const sessionUnavailable = Boolean(!skip && isError && !sessionNotFound && !sessionData && !locallyCreated);
   const isReadOnly = sessionData?.agent_deleted === true;
   const executionDisabled =
     isReadOnly ||
+    sessionNotFound ||
+    sessionUnavailable ||
     forkStatus === "preparing" ||
     forkStatus === "failed" ||
-    Boolean(
-      sessionId &&
-        ((!sessionData && !locallyCreated) || (sessionData && sessionData.agent_instance_id !== agentInstanceId)),
-    );
+    Boolean(sessionId && (sessionData ? sessionData.agent_instance_id !== agentInstanceId : !locallyCreated));
   return {
     sessionData,
+    hasCachedSessionDetails: Boolean(currentData),
     isReadOnly,
     executionDisabled,
-    sessionUnavailable: Boolean(sessionId && isError && !sessionData && !locallyCreated),
+    sessionNotFound,
+    sessionUnavailable,
     refetchSession: () => {
-      if (!skip) void refetch();
+      if (!skip && !sessionNotFound) void refetch();
     },
   };
 }

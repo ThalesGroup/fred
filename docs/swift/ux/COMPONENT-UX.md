@@ -4184,6 +4184,15 @@ and "cette nuit" in French. General invitations to start or finish a task work a
 The prompt stays fixed while the welcome is on screen. Tab storage lets the next draw prefer
 a different prompt and skip the previous text when another line is available.
 
+When a conversation link's session lookup returns 404, the page shows
+"This conversation isn't available." and stops polling that session or checking
+it on window focus. While the lookup is cached, reopening the link during an
+outage keeps the same notice. A successful lookup restores the conversation.
+When the team agent list confirms the agent is available,
+**Start a new conversation** opens an empty chat with the
+same agent. Temporary lookup failures on other conversations retain their usual
+retry behavior.
+
 #### Open UX issues
 
 _(none — all prior issues resolved below)_
@@ -4199,6 +4208,28 @@ _(none — all prior issues resolved below)_
 
 ---
 
+### Images attached to a sent chat message (2026-12-07)
+
+Each image preview sits above the user bubble that sent it. For several images,
+up to three real thumbnails form a compact fan tucked behind the bubble, inset
+from its right edge. The fan spreads on hover or keyboard focus. The count
+covers the full set and moves with the front thumbnail.
+Selecting the thumbnail or fan opens the standard dialog and selects the first
+image with a preview reference when available. Its height stays fixed as users
+change images and is capped by the viewport. A scrollable thumbnail row and
+previous and next chevrons let users select other images. Clicking outside the
+dialog or pressing Escape closes it and returns focus to the trigger. The
+Advanced chat tutorial describes the controls when a fan or thumbnail is present.
+
+The thread matches the turn's attachment IDs to the current session inventory.
+Thumbnails fetch the existing authorized preview only when visible or open in
+the dialog. They release the image bytes when they leave view or the session
+changes. An image missing from the loaded inventory is marked as deleted.
+Deleted or unavailable thumbnails show a broken-image icon and keep the file
+name available in the tooltip and viewer. When every image on a message is
+deleted, the fan keeps its shape and count and shows a deletion label next to it.
+The bubble shows attachment chips for other file types.
+
 ### `SessionAttachmentsDrawer`
 
 Upload notices distinguish missing stored text from a shortened preview, using
@@ -4210,9 +4241,11 @@ for agent behavior and conversion limits.
 **Status:** `Functional`
 
 Right-side inline drawer for persisted conversation files. Shows one attachment per row
-with filename, mime/size/timestamp metadata, delete action, and a markdown preview pane
-backed by persisted `summary_md`. The drawer and its badge include ingested files waiting
-in the composer, including after reload; files still ingesting or failed are excluded.
+with filename, mime/size/timestamp metadata and a delete action. Opening an attachment
+shows its persisted `summary_md`. For images, the same authorized preview used in the
+chat appears above the description. If the image preview is unavailable, the description
+remains readable. The drawer and its badge include ingested files waiting in the composer,
+including after reload; files still ingesting or failed are excluded.
 
 #### Open UX issues
 

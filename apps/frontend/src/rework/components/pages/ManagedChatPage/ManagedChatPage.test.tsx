@@ -62,8 +62,6 @@ const threadProps = vi.hoisted(() => ({
 }));
 const showError = vi.hoisted(() => vi.fn());
 
-vi.mock("react-router-dom", () => ({ useParams: () => ({ teamId: "team-1", agentInstanceId: "agent-1" }) }));
-// The home question hook has its own test; here the router is reduced to useParams.
 vi.mock("./useInitialPrompt", () => ({ useInitialPrompt: () => undefined }));
 vi.mock("@rework/features/onboarding/runTour", () => ({
   isTourDemoPrompt: () => false,
@@ -328,7 +326,11 @@ vi.mock("../../../features/capabilities/ComposerOptionChips", () => ({
   COMPOSER_CHIP_WIDGETS: new Set<string>(),
   ComposerOptionChips: () => null,
 }));
-import ManagedChatPage from "./ManagedChatPage";
+import ChatPage from "./ManagedChatPage";
+
+function ManagedChatPage() {
+  return <ChatPage teamId="team-1" agentInstanceId="agent-1" />;
+}
 
 const PANEL_KEY = "writable_document:writable_document_pane";
 // The page reads the last turn (auto-scroll, outline rail), so a stand-in has
@@ -623,6 +625,70 @@ describe("ManagedChatPage deleted agent", () => {
     const html = renderToStaticMarkup(<ManagedChatPage />);
     expect(html).toContain("chatbot.historyUnavailable");
     expect(html).not.toContain("chatbot.deletedAgentTooltip");
+  });
+});
+
+describe("ManagedChatPage unavailable conversation", () => {
+  it("recovers from a 404 with auto-scroll on the same conversation region", () => {
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    const startNewConversation = vi.fn(() => {
+      chatValue = { ...baseChatValue([]), threadMessages: [], sessionId: null, sessionTitle: null };
+      root.render(<ManagedChatPage />);
+    });
+    chatValue = {
+      ...baseChatValue([]),
+      sessionTitle: "Previously loaded title",
+      sessionNotFound: true,
+      historyUnavailable: true,
+      executionDisabled: true,
+      canStartNewConversation: false,
+      startNewConversation,
+    };
+    const regionSelector = '[role="region"][aria-label="chatbot.conversationAriaLabel"]';
+    const observe = vi.spyOn(MutationObserver.prototype, "observe");
+    try {
+      act(() => root.render(<ManagedChatPage />));
+      expect(container.textContent).toContain("chatbot.sessionNotFound");
+      expect(container.textContent).not.toContain("chatbot.historyUnavailable");
+      expect(container.textContent).not.toContain("chatbot.startNewConversation");
+      expect(container.textContent).not.toContain("Previously loaded title");
+      expect(container.querySelector('[data-testid="thread"]')).toBeNull();
+      expect(container.querySelector('[data-testid="composer"]')).toBeNull();
+      expect(container.querySelector('button[aria-label="chatbot.hideNavPanel"]')).not.toBeNull();
+      const region = container.querySelector<HTMLDivElement>(regionSelector)!;
+      expect(region).not.toBeNull();
+      expect(observe).toHaveBeenCalledWith(region, { childList: true });
+
+      chatValue = { ...chatValue, canStartNewConversation: true };
+      act(() => root.render(<ManagedChatPage />));
+      const start = Array.from(container.querySelectorAll("button")).find((button) =>
+        button.textContent?.includes("chatbot.startNewConversation"),
+      );
+      expect(start).toBeDefined();
+      act(() => start!.click());
+      expect(startNewConversation).toHaveBeenCalledOnce();
+      expect(container.textContent).not.toContain("chatbot.sessionNotFound");
+      expect(container.querySelector('[data-testid="composer"]')).not.toBeNull();
+      expect(container.querySelector(regionSelector)).toBe(region);
+
+      Object.defineProperty(region, "scrollHeight", { value: 480 });
+      chatValue = { ...baseChatValue([]), sessionId: "fresh-session", threadMessages: [renderedTurn] };
+      act(() => root.render(<ManagedChatPage />));
+      expect(region.querySelector('[data-testid="thread"]')).not.toBeNull();
+      expect(region.scrollTop).toBe(region.scrollHeight);
+    } finally {
+      act(() => root.unmount());
+      observe.mockRestore();
+    }
+  });
+
+  it("keeps the retry notice after a temporary session lookup failure", () => {
+    chatValue = { ...baseChatValue([]), sessionUnavailable: true, executionDisabled: true };
+    const html = renderToStaticMarkup(<ManagedChatPage />);
+    expect(html).toContain("chatbot.historyUnavailable");
+    expect(html).not.toContain("chatbot.sessionNotFound");
+    expect(html).not.toContain("chatbot.startNewConversation");
   });
 });
 

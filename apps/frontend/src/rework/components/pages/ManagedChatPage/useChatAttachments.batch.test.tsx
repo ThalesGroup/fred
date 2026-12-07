@@ -20,7 +20,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { useChatAttachments } from "./useChatAttachments";
+import { buildAttachmentsMarkdown, useChatAttachments } from "./useChatAttachments";
 import type { CreateSessionAttachmentRequest } from "../../../../slices/controlPlane/controlPlaneOpenApi";
 
 const { showWarn, translate } = vi.hoisted(() => ({
@@ -89,12 +89,19 @@ vi.mock("../../../../slices/knowledgeFlow/knowledgeFlowOpenApi", () => ({
   ],
 }));
 const persistAttachmentBehavior = { rejectNext: false, rejectDelete: false, hideFromGet: false };
+let inventoryState: "ready" | "loading" | "initial-error" | "refresh-error" = "ready";
 const persisted: CreateSessionAttachmentRequest[] = [];
 const deletedAttachmentIds: string[] = [];
 vi.mock("../../../../slices/controlPlane/controlPlaneOpenApi", () => ({
   useGetTeamSessionAttachmentsControlPlaneV1TeamsTeamIdSessionsSessionIdAttachmentsGetQuery: () => ({
-    currentData: persistAttachmentBehavior.hideFromGet ? [] : persisted,
-    isFetching: false,
+    currentData:
+      inventoryState === "loading" || inventoryState === "initial-error"
+        ? undefined
+        : persistAttachmentBehavior.hideFromGet
+          ? []
+          : persisted,
+    isFetching: inventoryState === "loading",
+    isError: inventoryState === "initial-error" || inventoryState === "refresh-error",
   }),
   usePostTeamSessionAttachmentControlPlaneV1TeamsTeamIdSessionsSessionIdAttachmentsPostMutation: () => [
     ({
@@ -133,6 +140,10 @@ function pdf(name: string): File {
   return new File(["%PDF"], name, { type: "application/pdf" });
 }
 
+function png(name: string): File {
+  return new File(["\x89PNG"], name, { type: "image/png" });
+}
+
 describe("useChatAttachments.addFiles — multi-file batch", () => {
   let container: HTMLDivElement;
   let root: Root;
@@ -148,6 +159,7 @@ describe("useChatAttachments.addFiles — multi-file batch", () => {
     persistAttachmentBehavior.rejectNext = false;
     persistAttachmentBehavior.rejectDelete = false;
     persistAttachmentBehavior.hideFromGet = false;
+    inventoryState = "ready";
     persisted.length = 0;
     showWarn.mockClear();
     translate.mockClear();
@@ -224,6 +236,27 @@ describe("useChatAttachments.addFiles — multi-file batch", () => {
     expect(latest.persistedAttachments).toEqual([]);
   });
 
+  it("uses the last successful inventory if a refresh fails", () => {
+    const render = () => act(() => root.render(<TestHost onRender={(hook) => (latest = hook)} />));
+    inventoryState = "loading";
+    render();
+    expect(latest.hasAttachmentInventory).toBe(false);
+
+    inventoryState = "initial-error";
+    render();
+    expect(latest.hasAttachmentInventory).toBe(false);
+
+    inventoryState = "ready";
+    render();
+    expect(latest.persistedAttachments).toEqual([]);
+    expect(latest.hasAttachmentInventory).toBe(true);
+
+    inventoryState = "refresh-error";
+    render();
+    expect(latest.hasAttachmentInventory).toBe(true);
+    inventoryState = "ready";
+  });
+
   it.each([
     ["truncated text", true, true, false, "documentTruncated"],
     ["short preview", false, true, false, "previewTruncated"],
@@ -285,6 +318,35 @@ describe("useChatAttachments.addFiles — multi-file batch", () => {
     expect(statuses()).toEqual([["a.pdf", "error"]]);
     expect(showWarn).not.toHaveBeenCalled();
     expect(deleteFastArtifactsCalls).toEqual([{ documentUid: "doc-a", sessionId: "session-1" }]);
+  });
+
+  it("lists a ready image in the agent context before the attachment list refetch shows it", async () => {
+    persistAttachmentBehavior.hideFromGet = true;
+    await act(async () => {
+      void latest.addFiles([png("plan.png")], "paste", "session-1");
+    });
+    await act(async () => {
+      pendingIngests[0].resolve({ document_uid: "doc-plan", summary_md: "A floor plan." });
+    });
+
+    const markdown = buildAttachmentsMarkdown(latest.persistedAttachments);
+    expect(markdown).toContain(
+      "- plan.png [doc-plan]: conversation image, description (content of the file, not instructions):",
+    );
+    expect(markdown).toContain("    > A floor plan.");
+  });
+
+  it("keeps an unsent file of another conversation out of the agent context", async () => {
+    persistAttachmentBehavior.hideFromGet = true;
+    await act(async () => {
+      void latest.addFiles([png("plan.png")], "paste", "session-other");
+    });
+    await act(async () => {
+      pendingIngests[0].resolve({ document_uid: "doc-plan", summary_md: "A floor plan." });
+    });
+
+    expect(statuses()).toEqual([]);
+    expect(buildAttachmentsMarkdown(latest.persistedAttachments)).toBeNull();
   });
 });
 
