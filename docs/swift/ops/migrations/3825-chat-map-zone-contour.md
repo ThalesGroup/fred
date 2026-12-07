@@ -3,8 +3,8 @@ schema: 1
 title: "Compute chat map zone contours automatically"
 impact: none
 configuration: none
-configuration_reason: "The bundled map tool computes zone vertex order from the supplied coordinates."
-no_action_reason: "Normal deployment updates the map tool for new chat replies. Stored chat maps and the GeoJSON format are compatible."
+configuration_reason: "The bundled map tool computes zone vertex order and the runtime corrects the wording of the signed-in user prompt."
+no_action_reason: "Normal deployment updates both behaviors for new chat replies. Stored chat maps and the GeoJSON format are compatible."
 ---
 ## Applicability
 

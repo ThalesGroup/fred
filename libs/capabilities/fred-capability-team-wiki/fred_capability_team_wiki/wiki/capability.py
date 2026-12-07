@@ -50,8 +50,8 @@ from __future__ import annotations
 
 import asyncio
 import difflib
-import re
 import logging
+import re
 import time
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
