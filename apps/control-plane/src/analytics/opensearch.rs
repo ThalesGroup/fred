@@ -155,11 +155,13 @@ impl OpenSearch {
         let mapping = self.json(reqwest::Method::GET, "_mapping", None).await?;
         validate_mapping(&mapping, &self.config.index, true)?;
         if q.attribution {
+            let dims = &mapping[&self.config.index]["mappings"]["properties"]["dims"]["properties"];
             for name in ["session_id", "finish_reason"] {
-                validate_keyword(
-                    &mapping[&self.config.index]["mappings"]["properties"]["dims"]["properties"]
-                        [name],
-                )?;
+                validate_keyword(&dims[name])?;
+            }
+            // Absent until the KPI writer repairs the index: the filter then matches nothing.
+            if !dims["delegated"].is_null() {
+                validate_keyword(&dims["delegated"])?;
             }
         }
         let mut sources = vec![
@@ -176,14 +178,7 @@ impl OpenSearch {
                 "field":"@timestamp", "calendar_interval":bucket, "time_zone":"UTC"
             }}}));
         }
-        let mut aggregations = json!({"latest":{"top_hits":{"size":1,
-            "sort":[{"@timestamp":"desc"},{"dims.agent_instance_name":"asc"}],
-            "_source":{"includes":["@timestamp","dims.agent_instance_name"]}
-        }}});
-        if q.attribution {
-            aggregations["failed"] = json!({"filter":{"term":{"dims.finish_reason":"error"}}});
-            aggregations["known_outcome"] = json!({"filter":{"bool":{"filter":[{"exists":{"field":"dims.finish_reason"}}],"must_not":[{"term":{"dims.finish_reason":""}}]}}});
-        }
+        let aggregations = turn_aggregations(q.attribution);
         let response = self
             .json(
                 reqwest::Method::POST,
@@ -366,6 +361,21 @@ fn parse(response: Value, limit: usize) -> Result<SkillResult, ReadError> {
     Ok(SkillResult { rows, truncated })
 }
 
+fn turn_aggregations(attribution: bool) -> Value {
+    let mut aggregations = json!({"latest":{"top_hits":{"size":1,
+        "sort":[{"@timestamp":"desc"},{"dims.agent_instance_name":"asc"}],
+        "_source":{"includes":["@timestamp","dims.agent_instance_name"]}
+    }}});
+    if attribution {
+        aggregations["failed"] = json!({"filter":{"term":{"dims.finish_reason":"error"}}});
+        aggregations["known_outcome"] = json!({"filter":{"bool":{"filter":[{"exists":{"field":"dims.finish_reason"}}],"must_not":[{"term":{"dims.finish_reason":""}}]}}});
+        // Counted per bucket, not filtered out: callee turns stay agent activity and
+        // only conversation measures leave them aside. Older events lack the dim.
+        aggregations["delegated"] = json!({"filter":{"term":{"dims.delegated":"true"}}});
+    }
+    aggregations
+}
+
 fn parse_turns(
     response: Value,
     spaces: &[uuid::Uuid],
@@ -448,6 +458,14 @@ fn parse_turns(
             } else {
                 None
             };
+            let delegated = if attribution {
+                b["delegated"]["doc_count"]
+                    .as_u64()
+                    .filter(|n| *n <= count)
+                    .ok_or(ReadError::Unavailable)?
+            } else {
+                0
+            };
             let source = &b["latest"]["hits"]["hits"][0]["_source"];
             let latest = source["@timestamp"]
                 .as_str()
@@ -467,6 +485,7 @@ fn parse_turns(
                 user_id,
                 session_id,
                 failed,
+                delegated,
                 space_id,
                 agent_instance_id,
                 count,
@@ -609,7 +628,7 @@ mod tests {
         let space = uuid::Uuid::from_u128(1);
         let agent = uuid::Uuid::from_u128(2);
         let bucket = json!({"key":{"space":space,"agent":agent,"user":null,"session":"s","start":1767225600000_i64},
-            "doc_count":2,"failed":{"doc_count":1},"known_outcome":{"doc_count":2},
+            "doc_count":2,"failed":{"doc_count":1},"known_outcome":{"doc_count":2},"delegated":{"doc_count":0},
             "latest":{"hits":{"hits":[{"_source":{"@timestamp":"2026-01-01T10:00:00Z","dims":{"agent_instance_name":"A"}}}]}}});
         let reply = json!({"timed_out":false,"_shards":{"total":1,"successful":1,"failed":0},
             "hits":{"total":{"relation":"eq","value":2}},"aggregations":{"turns":{"buckets":[bucket.clone()]}}});
@@ -634,5 +653,29 @@ mod tests {
             .unwrap()
             .push(bucket);
         assert!(parse_turns(duplicate, &[space], true, true).is_err());
+    }
+
+    #[test]
+    fn delegated_turns_are_counted_per_bucket_not_filtered_out() {
+        let filter = json!({"filter":{"term":{"dims.delegated":"true"}}});
+        assert_eq!(turn_aggregations(true)["delegated"], filter);
+        assert!(turn_aggregations(false).get("delegated").is_none());
+        let space = uuid::Uuid::from_u128(1);
+        let bucket = json!({"key":{"space":space,"agent":uuid::Uuid::from_u128(2),"user":"u","session":"child"},
+            "doc_count":3,"failed":{"doc_count":0},"known_outcome":{"doc_count":3},"delegated":{"doc_count":3},
+            "latest":{"hits":{"hits":[{"_source":{"@timestamp":"2026-01-01T10:00:00Z","dims":{}}}]}}});
+        let reply = json!({"timed_out":false,"_shards":{"total":1,"successful":1,"failed":0},
+            "hits":{"total":{"relation":"eq","value":3}},"aggregations":{"turns":{"buckets":[bucket]}}});
+        let rows = parse_turns(reply.clone(), &[space], false, true).unwrap();
+        assert_eq!((rows[0].count, rows[0].delegated), (3, 3));
+        let mut excessive = reply.clone();
+        excessive["aggregations"]["turns"]["buckets"][0]["delegated"]["doc_count"] = json!(4);
+        assert!(parse_turns(excessive, &[space], false, true).is_err());
+        let mut missing = reply;
+        missing["aggregations"]["turns"]["buckets"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("delegated");
+        assert!(parse_turns(missing, &[space], false, true).is_err());
     }
 }

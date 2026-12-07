@@ -22,7 +22,10 @@ export function recallLineOf(message: ThreadMessage): string {
   const { command } = message;
   if (command?.draft_text != null) return command.draft_text;
   const names = message.skillNames ?? (message.skillName ? [message.skillName] : []);
-  if (!command || names.length) return skillInvocationsText(message.text, names, command).trim();
+  if (!command || names.length) {
+    const line = skillInvocationsText(message.text, names, command);
+    return message.mentions?.some((mention) => mention.occurrences?.length) ? line : line.trim();
+  }
   return command.appended_text ? `/${command.command} ${command.appended_text}` : `/${command.command}`;
 }
 
@@ -42,6 +45,7 @@ function recallTurnsOf(messages: ThreadMessage[]): { line: string; message: Thre
       usablePromptList(message.command, message.text)?.map((entry) => [entry.prompt_id ?? null, entry.draft_offset]) ??
         null,
       message.skillInvocations?.map((s) => [s.space_id, s.skill_id, s.draft_offset]) ?? [],
+      message.mentions ?? [],
     ]);
     if (!line || identity === previousIdentity) continue;
     turns.push({ line, message });

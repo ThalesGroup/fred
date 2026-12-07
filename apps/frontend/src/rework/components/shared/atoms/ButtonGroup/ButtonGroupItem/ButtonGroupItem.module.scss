@@ -162,3 +162,26 @@
   width: 6px;
   height: 6px;
 }
+
+.badge {
+  display: inline-flex;
+  flex-shrink: 0;
+  justify-content: center;
+  align-items: center;
+  border-radius: var(--radius-full);
+  background-color: var(--tertiary);
+  padding: 0 var(--spacing-2xs);
+  min-width: var(--spacing-m);
+  height: var(--spacing-m);
+  color: var(--on-tertiary);
+  font: var(--font-label-small);
+}
+
+.visuallyHidden {
+  position: absolute;
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  white-space: nowrap;
+}

@@ -24,9 +24,19 @@ import type { TraceEntry } from "../../../../utils/traceUtils";
  * The default `openTrace` is a no-op so rows render safely outside a provider.
  */
 export interface TraceDrawerApi {
-  openTrace: (entry: TraceEntry) => void;
+  /** Absent where steps open nothing: the rows are then plain, not focusable. */
+  openTrace?: (entry: TraceEntry) => void;
   /** The conversation's entries, so a row names what earlier steps found. */
   entries?: TraceEntry[];
+  /** Opens the conversation another agent held for a `delegate` call. Absent
+   *  where no such panel exists (the row then offers no open action). */
+  openDelegation?: (delegation: OpenedDelegation) => void;
+}
+
+/** A `delegate` call opened in the side panel. */
+export interface OpenedDelegation {
+  childSessionId: string;
+  agentName: string | null;
 }
 
 const TraceDrawerContext = createContext<TraceDrawerApi>({ openTrace: () => {} });

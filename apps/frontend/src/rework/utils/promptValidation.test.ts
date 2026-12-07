@@ -17,8 +17,14 @@ import { describe, expect, it } from "vitest";
 import { RESERVED_PROMPT_TAGS, findReservedPromptTag, reservedTagInPromptField } from "./promptValidation";
 
 describe("findReservedPromptTag", () => {
-  it("lists the four system-prompt blocks in prompt order", () => {
-    expect(RESERVED_PROMPT_TAGS).toEqual(["platform_instructions", "platform_prompt", "tools", "agent_instructions"]);
+  it("lists the five system-prompt blocks in prompt order", () => {
+    expect(RESERVED_PROMPT_TAGS).toEqual([
+      "platform_instructions",
+      "platform_prompt",
+      "tools",
+      "business_context",
+      "agent_instructions",
+    ]);
   });
 
   it("reports opening, closing and self-closing forms, any case, spaces tolerated", () => {

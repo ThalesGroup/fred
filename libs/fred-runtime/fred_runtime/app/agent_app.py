@@ -56,6 +56,7 @@ from collections.abc import (
 from contextlib import asynccontextmanager, nullcontext, suppress
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
+from functools import partial
 from pathlib import PurePosixPath
 from typing import Any, Literal, cast
 from urllib.parse import quote
@@ -85,11 +86,13 @@ from fred_core.conversation_trace import (
 from fred_core.diagnostics import install_gc_diagnostics
 from fred_core.documents.selection import DocumentScope
 from fred_core.history.history_schema import (
+    Channel,
     ChatMessage,
     CommandDescriptor,
     ContentNotice,
     HitlRequestPart,
     HitlResponsePart,
+    Role,
     TextPart,
     TraceFailureCategory,
 )
@@ -143,10 +146,12 @@ from fred_sdk.contracts.capability import (
     UploadedFile,
 )
 from fred_sdk.contracts.context import (
+    MAX_MENTIONS,
     AgentInvocationRequest,
     AgentInvocationResult,
     BoundRuntimeContext,
     ConversationTurn,
+    Mention,
     PortableContext,
     PortableEnvironment,
     RuntimeContext,
@@ -199,7 +204,10 @@ from fred_sdk.contracts.runtime import (
 )
 from fred_sdk.contracts.skills import SkillInvocation
 from fred_sdk.contracts.ui_part_union import current_ui_part_union
-from fred_sdk.contracts.weaver import ModelOfferKey, WeaverRuntimeBinding
+from fred_sdk.contracts.weaver import (
+    ModelOfferKey,
+    WeaverRuntimeBinding,
+)
 from fred_sdk.support.authored_toolsets import (
     AuthoredToolRuntimePorts,
     build_authored_tool_handlers,
@@ -335,6 +343,7 @@ from ..integrations.v2_runtime.adapters import (
     FredMcpToolProvider,
     FredWorkspaceFs,
     KPIWriterMetricsAdapter,
+    MemoryAdapter,
     TeamWikiAdapter,
     _refresh_runtime_context_access_token,
     build_default_tracer,
@@ -353,10 +362,18 @@ from ..runtime_support import (
 )
 from ..runtime_support.run_scope import (
     complete_cleanup,
+    in_nested_run,
     reset_owner_execution,
     set_owner_execution,
 )
 from . import creation_assistant, starter_prompts
+from .agent_delegation import (
+    DEEP_TIMEOUT_SECONDS,
+    REACT_TIMEOUT_SECONDS,
+    AgentDelegationService,
+    CalleeRefused,
+    CalleeRequest,
+)
 from .chat_input_limit import validate_runtime_request
 from .config import AgentPodConfig, ConversationFilesystemQuotaConfig
 from .container import build_pod_container
@@ -1255,6 +1272,20 @@ def _build_runtime_services(
         ),
         conversation_filesystem=conversation_port,
         skills=governed_skills,
+        # The serving agent instance's memory (#3698), bound like the wiki.
+        memory=MemoryAdapter(
+            binding=binding,
+            control_plane_url=runtime_config.control_plane_url,
+            http_client=runtime_config.control_plane_http_client,
+            credentials=credential_provider,
+        ),
+        # Depth 1 (#3799): a delegated callee is never offered delegation.
+        agent_delegation=(
+            runtime_config.agent_delegation_factory(binding, credential_provider)
+            if runtime_config.agent_delegation_factory is not None
+            and not in_nested_run()
+            else None
+        ),
     )
 
 
@@ -1893,6 +1924,14 @@ async def _resolve_agent_instance(
             status_code=422,
             detail="Legacy model profile requires explicit offer re-selection",
         )
+    # The conversation's own space: the admitted one, or the caller's for a
+    # delegated call to an agent of an ancestor space (#3799). Control Plane
+    # decides it; a client-supplied value never survives this point.
+    conversation_space = (
+        str(resolution.conversation_space_id)
+        if resolution.conversation_space_id is not None
+        else space_id
+    )
     # Check conversation provenance before any history/checkpoint content is loaded.
     if conversation:
         checkpointer, history = runtime.checkpointer, runtime.history_store
@@ -1902,7 +1941,7 @@ async def _resolve_agent_instance(
             )
         association = {
             "subject_id": resolution.subject_id,
-            "space_id": space_id,
+            "space_id": conversation_space,
             "instance_id": instance_id,
             "runtime_id": resolution.agent.runtime_id,
             "template_id": str(resolution.agent.template_id),
@@ -1926,6 +1965,9 @@ async def _resolve_agent_instance(
     request.context = {
         **ctx,
         "space_id": space_id,
+        "conversation_space_id": None
+        if conversation_space == space_id
+        else conversation_space,
         "agent_instance_id": instance_id,
         "template_agent_id": resolution.agent.template_key,
         "team_id": str(resolution.space.team_id) if resolution.space.team_id else None,
@@ -2178,8 +2220,11 @@ def _discard_run_record(credentials: OutboundCredentialProvider | None) -> None:
 
     A person is named for exactly as long as a run needs them: the record goes
     when the run does, whether it ended or was refused on its way out of
-    admission.
+    admission. A delegated callee shares its caller's record: only the caller
+    releases it.
     """
+    if in_nested_run():
+        return
     delegation = get_delegation_runtime()
     run_id = getattr(credentials, "run_id", None)
     if delegation is not None and isinstance(run_id, str):
@@ -2187,7 +2232,12 @@ def _discard_run_record(credentials: OutboundCredentialProvider | None) -> None:
 
 
 def _mark_run_terminal(credentials: OutboundCredentialProvider | None) -> None:
-    """Refuse a run that is ending any further credential, before it unwinds."""
+    """Refuse a run that is ending any further credential, before it unwinds.
+
+    A delegated callee ending never ends the caller run it shares a record with.
+    """
+    if in_nested_run():
+        return
     delegation = get_delegation_runtime()
     run_id = getattr(credentials, "run_id", None)
     if delegation is not None and isinstance(run_id, str):
@@ -2898,7 +2948,7 @@ async def _validate_session_checkpoint_access(
         if request.interruption_id != checkpoint_interruption_id(loaded.config):
             return ()  # GraphExecutor rejects a stale identity before any node runs.
         if authority is not None:
-            _restore_platform_prompt(authority, loaded.metadata)
+            _restore_prompt_context(authority, loaded.metadata)
         # GraphExecutor still checks that this exact head has interrupted tasks.
         return ()
 
@@ -2931,7 +2981,7 @@ async def _validate_session_checkpoint_access(
                 detail="batch answers must match every pending HITL occurrence",
             )
         if authority is not None:
-            _restore_platform_prompt(authority, loaded.metadata)
+            _restore_prompt_context(authority, loaded.metadata)
         return tuple(item.occurrence_id for item in batch)
     matching_occurrence_ids = {
         occurrence_id
@@ -2950,7 +3000,7 @@ async def _validate_session_checkpoint_access(
         )
 
     if authority is not None:
-        _restore_platform_prompt(authority, loaded.metadata)
+        _restore_prompt_context(authority, loaded.metadata)
     return tuple(
         occurrence_id
         for _, occurrence_id in pending_occurrences
@@ -2958,17 +3008,29 @@ async def _validate_session_checkpoint_access(
     )
 
 
-def _restore_platform_prompt(
+def _restore_prompt_context(
     authority: TurnAuthority, metadata: Mapping[str, Any]
 ) -> None:
     """Only called after the checkpoint's pending occurrence and owner are checked."""
-    text = metadata.get("platform_prompt")
-    if not isinstance(text, str):
+    if not isinstance(metadata.get("platform_prompt"), str):
         raise HTTPException(
             status_code=409,
             detail="The interrupted turn's common prompt is unavailable.",
         )
-    authority.binding = authority.binding.model_copy(update={"platform_prompt": text})
+    try:
+        authority.binding = WeaverRuntimeBinding.model_validate(
+            {
+                **authority.binding.model_dump(),
+                "platform_prompt": metadata["platform_prompt"],
+                "space_contexts": metadata["space_contexts"],
+                "user_context": metadata["user_context"],
+            }
+        )
+    except (KeyError, ValidationError):
+        raise HTTPException(
+            status_code=409,
+            detail="The interrupted turn's prompt context is unavailable.",
+        ) from None
 
 
 @dataclass
@@ -3008,6 +3070,67 @@ def _turn_command(ctx: dict[str, Any]) -> CommandDescriptor | None:
     except ValidationError:
         logger.warning("ignoring malformed turn command descriptor")
         return None
+
+
+def _turn_mentions(ctx: dict[str, Any]) -> list[Mention] | None:
+    """What the user mentioned, as validated on the turn context; a malformed
+    entry is dropped, an unknown kind is kept for the readers to ignore."""
+
+    raw = ctx.get("mentions")
+    if not isinstance(raw, list):
+        return None
+    mentions: list[Mention] = []
+    for item in raw:
+        try:
+            mention = Mention.model_validate(item)
+        except ValidationError:
+            continue
+        if mention not in mentions:
+            mentions.append(mention)
+    return mentions[:MAX_MENTIONS] or None
+
+
+async def _run_mentions(
+    request: _AgentExecuteRequest, ctx: dict[str, Any], exchange_id: str | None
+) -> list[Mention] | None:
+    """What the user mentioned in the message this run answers.
+
+    A resume carries none, and a client-sent set must not widen it: the
+    mentions stored on the exchange's user message win, no row means none.
+    """
+    if request.resume_payload is None:
+        return _turn_mentions(ctx)
+    history_store = get_runtime_context().config.history_store
+    session_id, user_id = ctx.get("session_id"), ctx.get("user_id")
+    if not (
+        isinstance(history_store, PostgresHistoryStore)
+        and session_id
+        and user_id
+        and exchange_id
+    ):
+        return None
+    try:
+        # The exchange's first final row is its user message.
+        transcript = await history_store.trace_transcript(
+            session_id,
+            user_id,
+            exchange_id,
+            highest_rank=None,
+            after_rank=-1,
+            limit=1,
+            channel=Channel.final,
+        )
+    except Exception:
+        logger.warning("event=turn_mentions outcome=unavailable")
+        return None
+    return next(
+        (
+            message.metadata.mentions
+            for message in transcript.messages
+            if message.role is Role.user
+        ),
+        None,
+    )
 
 
 def _ran_no_turn(payloads: list[dict[str, Any]]) -> bool:
@@ -3326,6 +3449,7 @@ async def _write_turn_history(
     user_id: str,
     request_message: str | None,
     turn_command: CommandDescriptor | None = None,
+    mentions: list[Mention] | None = None,
     skill_invocation: SkillInvocation | dict[str, Any] | None = None,
     skill_invocations: list[SkillInvocation | dict[str, Any]] | None = None,
     payloads: list[dict[str, Any]],
@@ -3461,7 +3585,12 @@ async def _write_turn_history(
     elif resume_payload is None and request_message:
         if pending_message_id is None:
             user_message = make_user_text(
-                session_id, exchange_id, rank, request_message, command=turn_command
+                session_id,
+                exchange_id,
+                rank,
+                request_message,
+                command=turn_command,
+                mentions=mentions,
             )
             extras: dict[str, Any] = {}
             if skill_invocations:
@@ -4139,6 +4268,10 @@ def _emit_turn_completed(
             "model_name": outcome.model_name,
             "finish_reason": outcome.finish_reason,
         }
+        if in_nested_run():
+            # A callee turn asked by another agent (#3799): analytics keep it in
+            # agent activity, not in conversation counts. Absent means not delegated.
+            turn_dims["delegated"] = "true"
 
         kpi.emit(
             name="agent.turn_completed",
@@ -4481,6 +4614,7 @@ async def _stream(
                             user_id=user_id,
                             request_message=request.message,
                             turn_command=_turn_command(ctx),
+                            mentions=_turn_mentions(ctx),
                             skill_invocation=ctx.get("skill"),
                             skill_invocations=ctx.get("skills"),
                             payloads=collected,
@@ -4585,6 +4719,112 @@ async def _stream(
                 occurred_at=datetime.now(timezone.utc),
             )
         )
+
+
+def _callee_refusal(exc: HTTPException) -> CalleeRefused:
+    """A callee the platform would not start becomes a delegation result."""
+
+    detail = exc.detail
+    code = detail.get("code") if isinstance(detail, dict) else None
+    if code == "conversation_busy":
+        return CalleeRefused("busy", "callee_busy")
+    if isinstance(code, str):
+        return CalleeRefused("failed", code)
+    return CalleeRefused("failed", "callee_unavailable")
+
+
+async def _run_delegated_callee(
+    request: CalleeRequest,
+    *,
+    container: PodApplicationContext,
+    registry: Mapping[str, ReActAgentDefinition | GraphAgentDefinition],
+    capability_registry: CapabilityRegistry | None,
+) -> list[dict[str, Any]]:
+    """Run one delegated callee turn on its child conversation (#3799).
+
+    The same admission and streaming path as an ordinary turn: the callee is
+    admitted by Control Plane with its own configuration under the caller run's
+    record, holds its own conversation lease, writes its own history and reports
+    its own usage. Runs inside the callee task, after `enter_nested_run()`.
+    """
+
+    config = get_runtime_context().config
+    internal_req = _AgentExecuteRequest.model_construct(
+        agent_id=None,
+        agent_instance_id=request.agent_instance_id,
+        message=request.message,
+        # The callee is admitted in its own space; Control Plane names the
+        # caller's space as the conversation's when they differ.
+        context={
+            "user_id": request.user_id,
+            "session_id": request.session_id,
+            "space_id": request.agent_space_id or request.space_id,
+            "language": request.language,
+        },
+    )
+    try:
+        target = await _resolve_agent_instance(
+            request=internal_req,
+            registry=registry,
+            access_token=None,
+            control_plane_url=config.control_plane_url,
+            http_client=container.get_control_plane_http_client(),
+            credentials=request.credentials,
+        )
+    except HTTPException as exc:
+        raise _callee_refusal(exc) from None
+    exchange_id = str(uuid4())
+    try:
+        await _take_active_turn(internal_req, target.definition, container)
+        prewritten_initial = await _claim_initial_opening(
+            config.history_store,
+            internal_req,
+            request.session_id,
+            request.user_id,
+            request.agent_space_id or request.space_id,
+            exchange_id,
+        )
+    except BaseException as exc:
+        if internal_req._turn_authority is not None:
+            internal_req._turn_authority.close()
+        if internal_req._active_turn is not None:
+            await complete_cleanup(internal_req._active_turn.release())
+        if isinstance(exc, HTTPException):
+            raise _callee_refusal(exc) from None
+        raise
+    stream = _stream(
+        target.definition,
+        internal_req,
+        access_token=None,
+        registry=registry,
+        container=container,
+        tuning=target.tuning,
+        capability_registry=capability_registry,
+        team_settings=target.team_settings,
+        platform_prompt=target.platform_prompt,
+        credential_provider=request.credentials,
+        trace_eligible=target.trace_eligible,
+        exchange_id=exchange_id,
+        prewritten_initial=prewritten_initial,
+    )
+    timeout = (
+        DEEP_TIMEOUT_SECONDS
+        if isinstance(target.definition, DeepAgentDefinition)
+        else REACT_TIMEOUT_SECONDS
+    )
+    payloads: list[dict[str, Any]] = []
+    try:
+        async with asyncio.timeout(timeout):
+            async for frame in stream:
+                payloads.append(json.loads(frame.removeprefix("data: ")))
+    finally:
+        await complete_cleanup(stream.aclose())
+        # Idempotent: covers a stream cancelled before its body ran.
+        if internal_req._turn_authority is not None:
+            internal_req._turn_authority.close()
+        if internal_req._active_turn is not None:
+            await complete_cleanup(internal_req._active_turn.release())
+    return payloads
 
 
 def _build_capability_save_services(
@@ -4902,7 +5142,10 @@ def _build_capability_block(
         turn_options=turn_options,
         team_settings=team_settings,
     )
-    return build_capability_agent_block(capability_registry, contexts)
+    block = build_capability_agent_block(capability_registry, contexts)
+    # Managed callees obey the same capability boundary as native children.
+    # Their brief may contain external content presented as a user message.
+    return block.subagent_block if in_nested_run() else block
 
 
 class HitlResumeAlreadyClaimedError(UserFacingExecutionError):
@@ -5474,6 +5717,8 @@ async def _iterate_runtime_event_payloads_inner(
         execution_action=execution_action,
         skill=ctx.get("skill"),
         skills=ctx.get("skills"),
+        # The delegation capability reads them for this turn (#3799).
+        mentions=await _run_mentions(request, ctx, exchange_id),
         # Chat options forwarded from the frontend RuntimeContext.
         # These were present in ctx but were silently dropped, causing
         # ContextAwareTool and all KF search helpers to always use defaults.
@@ -5499,6 +5744,7 @@ async def _iterate_runtime_event_payloads_inner(
         portable_context=portable_context,
         platform_prompt=platform_prompt,
         is_resuming=request.resume_payload is not None,
+        conversation_space_id=ctx.get("conversation_space_id"),
     )
 
     current_turn().check_context(runtime_context, definition.agent_id)
@@ -7341,6 +7587,7 @@ def _build_agent_router(
                             user_id=user_id_str,
                             request_message=request.input,
                             turn_command=_turn_command(internal_req.context or {}),
+                            mentions=_turn_mentions(internal_req.context or {}),
                             skill_invocation=(internal_req.context or {}).get("skill"),
                             skill_invocations=(internal_req.context or {}).get(
                                 "skills"
@@ -7524,6 +7771,7 @@ def _build_agent_router(
                             user_id=user_id_str,
                             request_message=request.input,
                             turn_command=_turn_command(internal_req.context or {}),
+                            mentions=_turn_mentions(internal_req.context or {}),
                             skill_invocation=(internal_req.context or {}).get("skill"),
                             skill_invocations=(internal_req.context or {}).get(
                                 "skills"
@@ -8040,6 +8288,14 @@ def create_agent_app(
                             if container.web_research
                             else None
                         ),
+                        agent_delegation_factory=AgentDelegationService(
+                            partial(
+                                _run_delegated_callee,
+                                container=container,
+                                registry=registry,
+                                capability_registry=capability_registry,
+                            )
+                        ).bind,
                     )
                 )
             )

@@ -82,12 +82,62 @@ Pour utiliser son nom de commande, tapez `/` dans le
 champ de saisie, même s'il contient déjà du texte : voir
 [Les commandes](/help/fr/features/commands).
 
+## Mentionner un agent
+
+Quand l'agent peut solliciter d'autres agents (de l'espace ou, dans un projet,
+de son équipe), tapez `@` dans le champ de saisie pour les lister, puis
+choisissez-en un : son nom apparaît en badge dans votre message. La mention
+indique à l'agent que vous voulez l'aide de cet agent ; c'est lui qui décide de
+le solliciter. Supprimez le badge pour annuler la mention. Survolez le badge
+pour voir l'espace d'où vient l'agent, utile quand deux agents portent le même
+nom. Un message avec une mention attend la fin de la réponse de l'agent : il ne
+peut pas rejoindre une réponse en cours. Un agent réglé **Sur demande** ne peut
+être sollicité que si vous le mentionnez. Voir
+[Les capacités](/help/fr/features/capabilities#solliciter-d-autres-agents).
+
+## Relire l'échange avec un autre agent
+
+Quand l'agent en a sollicité un autre, la trace d'exécution montre une étape
+**A sollicité** suivie de son nom. Cliquez-la : l'échange s'ouvre dans un
+panneau à droite, avec la demande reçue par l'autre agent et sa réponse. Vous
+pouvez le relire, pas y répondre ; fermez le panneau pour revenir à la
+conversation.
+
+L'étape dit aussi comment l'appel s'est terminé :
+
+- sans autre indication : l'autre agent a répondu ;
+- **A besoin de plus d'informations** : il lui manque des éléments ; l'agent
+  les cherche ou vous les demande ;
+- **N'a pas pu répondre** : l'appel a échoué, par exemple quand l'agent a déjà
+  sollicité d'autres agents autant de fois que permis pour cette réponse ;
+- **N'a pas répondu à temps** : l'autre agent a mis trop longtemps ;
+- **Indisponible pour le moment** : l'autre agent n'a pas pu démarrer.
+
+Dans les trois derniers cas, l'agent continue sans cette aide et vous le
+signale.
+
 ## Reprendre un message envoyé
 
 Dans un champ vide, la flèche du haut remet votre dernier message de la
 conversation ; appuyez encore pour remonter, la flèche du bas pour revenir.
 Modifiez le texte puis envoyez-le. Un message lancé par une commande revient
 sous sa forme `/commande`.
+
+## Lire le contexte métier
+
+Quand l'organisation, l'équipe ou le projet a un contexte, le bouton
+**Contexte métier** l'ouvre à côté de la conversation : c'est ce que les agents
+savent de l'espace. Voir
+[Équipes et droits](/help/fr/features/teams-and-permissions).
+
+## Vous présenter aux agents
+
+Dans votre profil, **Mon contexte** permet de vous présenter à tous les agents :
+votre rôle, votre expertise, la forme de réponse que vous préférez (jusqu'à
+1 500 caractères). Vous seul le gérez. Les agents et leurs modèles le reçoivent
+dans tous les espaces, y compris lorsqu'un agent en appelle un autre pour vous. Il oriente les
+réponses mais ne passe jamais avant les règles de l'espace ni les instructions
+de l'agent.
 
 ## Récupérer un document produit
 

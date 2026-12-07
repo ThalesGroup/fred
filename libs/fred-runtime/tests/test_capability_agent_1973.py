@@ -32,6 +32,7 @@ imported, not duplicated) and covers what the registry tests cannot:
 
 from __future__ import annotations
 
+import contextvars
 from typing import Any, cast
 
 import pytest
@@ -43,6 +44,7 @@ from fred_runtime.capabilities import (
     build_capability_context,
 )
 from fred_runtime.react.react_tool_loop import build_tool_loop_compiled_react_agent
+from fred_sdk.authoring import ReActAgent
 from fred_sdk.contracts.capability import (
     AgentCapability,
     CapabilityContext,
@@ -52,7 +54,7 @@ from fred_sdk.contracts.capability import (
     HitlGateRequest,
     HitlSpec,
 )
-from fred_sdk.contracts.models import ToolApprovalPolicy
+from fred_sdk.contracts.models import AgentTuning, ToolApprovalPolicy
 from fred_sdk.contracts.runtime import RuntimeServices
 from langchain.agents.middleware import AgentMiddleware
 from langchain_core.language_models.chat_models import BaseChatModel
@@ -325,7 +327,8 @@ def test_default_middleware_tools_are_the_same_objects_as_block_tools() -> None:
     assert middleware.tools[0] is block.tools[0]  # type: ignore[attr-defined]
 
 
-def test_deep_child_excludes_whole_parent_only_capability_without_rebuilding_tools() -> (
+@pytest.mark.usefixtures("empty_runtime_context")
+def test_children_exclude_whole_parent_only_capability_without_rebuilding_tools() -> (
     None
 ):
     calls: list[int] = []
@@ -370,6 +373,43 @@ def test_deep_child_excludes_whole_parent_only_capability_without_rebuilding_too
     assert all(
         all(tool.name != "demo_gadget" for tool in getattr(mw, "tools", ()))
         for mw in block.subagent_block.middleware
+    )
+
+    # Managed agent-to-agent calls enter through AgentApp, not Deep's child builder.
+    from fred_runtime.app.agent_app import _build_capability_block
+    from fred_runtime.runtime_support.run_scope import enter_nested_run
+
+    def assemble_callee():
+        enter_nested_run()
+        return _build_capability_block(
+            registry,
+            AgentTuning(
+                role="Callee",
+                description="A delegated assistant",
+                selected_capability_ids=["demo_gadget", "research"],
+            ),
+            definition=ReActAgent(
+                agent_id="callee",
+                role="Callee",
+                description="A delegated assistant",
+                system_prompt_template="Use the available tools.",
+            ),
+            services=RuntimeServices(),
+            user_id="user",
+            session_id=None,
+            space_id=None,
+            team_id=None,
+            agent_instance_id=None,
+        )
+
+    callee = contextvars.copy_context().run(assemble_callee)
+    assert callee is not None
+    assert {tool.name for tool in callee.tools} == {"research_tool"}
+    assert "demo_gadget" not in callee.hitl
+    assert all(not isinstance(mw, _NamedMiddleware) for mw in callee.middleware)
+    assert all(
+        all(tool.name != "demo_gadget" for tool in getattr(mw, "tools", ()))
+        for mw in callee.middleware
     )
 
 
@@ -627,6 +667,9 @@ async def test_hitl_when_predicate_sees_typed_context_and_real_args() -> None:
     assert len(seen) == 1
     assert seen[0].context.config.workspace_root == "/workspace"
     assert seen[0].tool is not None and seen[0].tool.name == "demo_gadget"
+    # The gate hands the predicate the raw history the call came from, so a
+    # condition can depend on what the turn already read (#3698).
+    assert [m.type for m in seen[0].messages] == ["human", "ai"]
 
 
 @pytest.mark.asyncio

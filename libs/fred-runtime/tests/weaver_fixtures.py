@@ -130,11 +130,18 @@ def turn_binding(
     run: str | None = "run",
     tuning=None,
     attachments=(),
+    space_contexts=(),
+    user_context=None,
 ):
     """A complete trusted response for a test's registered template."""
     data = resolved_binding().model_dump(mode="json")
     data.update(
-        subject_id=user, conversation_id=session, run_id=run, attachments=attachments
+        subject_id=user,
+        conversation_id=session,
+        run_id=run,
+        attachments=attachments,
+        space_contexts=space_contexts,
+        user_context=user_context,
     )
     data["agent"].update(template_key=template, runtime_id="test-pod")
     if tuning is not None:

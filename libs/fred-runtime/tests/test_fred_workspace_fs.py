@@ -40,7 +40,8 @@ async def workspace(monkeypatch):
                 SimpleNamespace(
                     runtime_context=SimpleNamespace(
                         session_id="conversation", space_id="space"
-                    )
+                    ),
+                    conversation_space_id=None,
                 ),
             ),
             credentials=provider,
@@ -290,3 +291,16 @@ async def test_list_and_reads_reject_unbounded_requests_before_transport(workspa
         with pytest.raises(ValueError):
             await writer.read("file", max_bytes=size)
     assert not requests
+
+
+@pytest.mark.asyncio
+async def test_a_delegated_callee_publishes_in_its_conversation_space(workspace):
+    """A team agent called from a project keeps its files in the project (#3799)."""
+    writer, requests = workspace
+    writer._binding.conversation_space_id = "project"
+    await writer.write(
+        "outputs/conversation/deck.pptx", b"deck", expected_content_id=None
+    )
+    assert requests[0].url.path == (
+        "/control-plane/v1/spaces/project/sessions/conversation/files"
+    )

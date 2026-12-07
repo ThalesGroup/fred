@@ -658,6 +658,13 @@ class FredSqlCheckpointer(BaseCheckpointSaver[str]):
                 if not isinstance(text, str):
                     raise RuntimeError("The admitted common prompt is unavailable")
                 metadata_json["platform_prompt"] = text
+                metadata_json["user_context"] = (
+                    scope.turn_authority.binding.user_context
+                )
+                metadata_json["space_contexts"] = [
+                    level.model_dump(mode="json")
+                    for level in scope.turn_authority.binding.space_contexts
+                ]
             pool_wait_start = time.monotonic()
             async with self.store.begin() as conn:
                 await self._fence_turn_write(conn, thread_id)

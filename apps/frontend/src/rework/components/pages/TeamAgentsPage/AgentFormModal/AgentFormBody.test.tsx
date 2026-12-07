@@ -17,6 +17,7 @@ vi.mock("./RecommendedModelField/RecommendedModelField", () => ({ RecommendedMod
 vi.mock("../../../../features/capabilities/configWidgetRegistry", () => ({ configWidgetFor: () => undefined }));
 vi.mock("../../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
   usePromptCatalogQuery: () => ({}),
+  useAgentMemoryQuery: () => ({}),
   useListPromptCategoriesQuery: () => ({}),
   useLazyGetPromptQuery: () => [vi.fn(), {}],
 }));

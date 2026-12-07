@@ -565,6 +565,7 @@ def test_each_block_and_the_turn_context_are_measured_separately() -> None:
         "chars_block_platform_instructions": len("Platform rules."),
         "chars_block_platform_prompt": 0,
         "chars_block_tools": len("Use search."),
+        "chars_block_business_context": 0,
         "chars_block_agent_instructions": len("Answer briefly."),
         "chars_turn_context": len("Document scope: team corpus."),
     }

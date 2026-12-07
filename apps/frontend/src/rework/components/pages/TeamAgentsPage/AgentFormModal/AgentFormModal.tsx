@@ -549,7 +549,7 @@ export default function AgentFormModal({
         actions={
           <>
             {/* Not on the template step: the assistant cannot pick a template from a description yet. */}
-            {step === 2 && activeSection !== "notes" && selectedTemplate && assistantButton}
+            {step === 2 && selectedTemplate && assistantButton}
             <Button
               color="primary"
               variant="outlined"
@@ -559,7 +559,7 @@ export default function AgentFormModal({
             >
               {t("rework.cancel")}
             </Button>
-            {step === 2 && activeSection !== "notes" && (
+            {step === 2 && (
               <Button
                 color={submitAttempted && !isFormValid ? "warning" : "primary"}
                 variant="filled"

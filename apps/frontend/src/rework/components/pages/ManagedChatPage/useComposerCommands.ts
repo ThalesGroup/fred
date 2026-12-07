@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { shiftMentions } from "@rework/utils/agentMentions";
 import type { ThreadMessage } from "@rework/types/thread";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { CommandMenuEmptyReason, CommandMenuEntry } from "@shared/molecules/CommandMenu/CommandMenu";
@@ -29,6 +30,7 @@ import {
   findCommandWords,
   findSkillInvocations,
   skillReferenceAt,
+  isChoiceTokenAt,
   isCommandTokenAt,
   MAX_TURN_PROMPTS,
   usablePromptList,
@@ -43,7 +45,7 @@ import type {
   Prompt,
   PromptSummary,
 } from "../../../../slices/controlPlane/controlPlaneOpenApi";
-import type { SkillInvocation, TurnCommand } from "../../../../slices/runtime/runtimeOpenApi";
+import type { Mention, SkillInvocation, TurnCommand } from "../../../../slices/runtime/runtimeOpenApi";
 
 /**
  * The composer's command trigger: the menu `/` opens, and the resolution of a
@@ -168,6 +170,9 @@ function answerOf<T>(source: { missing: boolean; refetch: () => PromiseLike<{ da
   );
 }
 
+/** An agent mention of the line: its `@Name` at `from`..`to`. */
+export type PickedMention = { from: number; to: number; name: string; agentId: string };
+
 export interface ComposerCommandsMenu {
   id: string;
   entries: CommandMenuEntry[];
@@ -193,12 +198,13 @@ export function useComposerCommands(params: {
   agentInstanceId?: string;
   /** The caller's personal space, whose prompt commands join the team's. */
   personalTeamId?: string;
-  onRunSkill?: (run: { text: string; skills: SkillInvocation[] }) => void;
+  getMentions?: () => Mention[];
+  onRunSkill?: (run: { text: string; skills: SkillInvocation[]; mentions?: Mention[] }) => void;
   onSkillError?: (reason: "usage" | "unavailable" | "ambiguous") => void;
   input: string;
   setInput: (value: string) => void;
   /** Sends the assembled prompt text with the descriptor on the turn's context. */
-  onRunCommand: (run: { text: string; command: TurnCommand; skills?: SkillInvocation[] }) => void;
+  onRunCommand: (run: { text: string; command: TurnCommand; skills?: SkillInvocation[]; mentions?: Mention[] }) => void;
   /** Ordinary submit — no command, or a token no prompt holds. */
   onSend: () => void;
   /** The message is held back because of `command`: `stale` when its prompt is
@@ -209,7 +215,10 @@ export function useComposerCommands(params: {
   trigger: CommandTriggerBinding;
   menu: ComposerCommandsMenu | null;
   submit: () => void;
-  dismiss: (line: string, message?: ThreadMessage) => void;
+  dismiss: (line: string, message?: ThreadMessage, mentions?: readonly PickedMention[]) => void;
+  /** Writes an agent picked in the `@` menu: `value` is the new line, `edit`
+   *  the span it replaced. The pick is then a choice like a picked command. */
+  pickMention: (value: string, edit: DraftEdit, mention: PickedMention) => void;
   selectedSkills: { name: string; from: number; to: number; skillId: string; spaceId: string; spaceName: string }[];
   /** Every prompt command shown as a token, in the order of the line. */
   selectedPrompts: (Omit<Extract<CommandMenuEntry, { kind: "prompt" }>, "source"> & {
@@ -435,7 +444,7 @@ export function useComposerCommands(params: {
     // dropped for good: the text left behind is ordinary typed text.
     const mappedChoices = previous.flatMap((choice) => {
       const mapped = mapRange(choice, edits);
-      return mapped && isCommandTokenAt(value, mapped.from, mapped.name) ? [mapped] : [];
+      return mapped && isChoiceTokenAt(value, mapped) ? [mapped] : [];
     });
     for (const token of findSkillInvocations(
       value,
@@ -550,7 +559,7 @@ export function useComposerCommands(params: {
   }, []);
 
   // Recall preserves selected identities and leaves the menu closed until editing.
-  const dismiss = useCallback((line: string, message?: ThreadMessage) => {
+  const dismiss = useCallback((line: string, message?: ThreadMessage, mentions?: readonly PickedMention[]) => {
     const command = message?.command;
     const listed = message ? usablePromptList(command, message.text) : null;
     // One restored prompt per listed entry; an older turn has its single one.
@@ -593,6 +602,8 @@ export function useComposerCommands(params: {
         scope: scopeRef.current.version,
       });
     }
+    for (const mention of mentions ?? [])
+      restored.push({ ...mention, kind: "mention", scope: scopeRef.current.version });
     choicesRef.current = restored;
     setChoices(restored);
     setQuery(null);
@@ -608,7 +619,7 @@ export function useComposerCommands(params: {
   const complete = useCallback(
     (entry: CommandMenuEntry) => {
       const activeRange = commandRangeRef.current;
-      if (!activeRange) return;
+      if (!activeRange || entry.kind === "agent") return;
       const input = paramsRef.current.input;
       const range = completionRange(input, activeRange);
       const name = entry.command;
@@ -637,6 +648,14 @@ export function useComposerCommands(params: {
     [mapChoices, updateDraft],
   );
 
+  const pickMention = useCallback(
+    (value: string, edit: DraftEdit, mention: PickedMention) => {
+      const preserved = mapChoices(value, [edit]).filter((choice) => choice.from !== mention.from);
+      updateDraft(value, [...preserved, { ...mention, kind: "mention", scope: scopeRef.current.version }]);
+    },
+    [mapChoices, updateDraft],
+  );
+
   const resolvingRef = useRef(false);
   type PromptEntry = Extract<CommandMenuEntry, { kind: "prompt" }>;
   const run = useCallback(
@@ -645,6 +664,7 @@ export function useComposerCommands(params: {
       targets: { entry: PromptEntry; from: number; to: number }[],
       selections: SkillInvocation[],
       sourceDraft: string,
+      mentions: Mention[] | undefined,
     ) => {
       if (resolvingRef.current) return;
       resolvingRef.current = true;
@@ -694,6 +714,7 @@ export function useComposerCommands(params: {
           })),
         ),
         ...(selections.length ? { skills: selections } : {}),
+        ...(mentions?.length ? { mentions } : {}),
       });
     },
     [fetchPrompt],
@@ -819,8 +840,9 @@ export function useComposerCommands(params: {
         chosen.push({ skill_id: skill.skill_id, space_id: skill.space_id, name: skill.name, draft_offset: token.from });
       }
       const selections = chosen;
+      const mentions = shiftMentions(paramsRef.current.getMentions?.(), choiceOffset);
       if (targets.length) {
-        void run(input, targets, selections, draft);
+        void run(input, targets, selections, draft, mentions);
         return;
       }
       if (skillRanges.length) {
@@ -831,6 +853,7 @@ export function useComposerCommands(params: {
         paramsRef.current.onRunSkill({
           text: input,
           skills: selections,
+          ...(mentions?.length ? { mentions } : {}),
         });
         return;
       }
@@ -1006,6 +1029,7 @@ export function useComposerCommands(params: {
     menu: enabled ? menu : null,
     submit,
     dismiss,
+    pickMention,
     selectedSkills,
     selectedPrompts,
     selectedSkillArgumentHint: selectedSkills.length === 1 ? selectedSummary?.argument_hint?.trim() || null : null,

@@ -102,6 +102,7 @@ from fred_runtime.react.react_tool_binding import (
     tabular_tools_bound as _tabular_tools_bound,
 )
 from fred_runtime.react.react_tool_resolution import ReActRuntimeToolResolver
+from fred_runtime.runtime_support.run_scope import in_nested_run
 from fred_runtime.runtime_support.tool_approval import CapabilityHitlBinding
 from fred_runtime.runtime_support.turn_steering import TurnSteeringMiddleware
 from fred_runtime.skills.catalog import PlatformSkills
@@ -710,7 +711,8 @@ def _build_deepagent_runtime_middleware(
         ToolObservabilityMiddleware(
             kpi=kpi, binding=binding, tracer=tracer, skills=skills
         ),
-        (DeepChildHitlMiddleware if child else FredHitlMiddleware)(
+        # Neither a native child nor a delegated callee can reach a human (#3799).
+        (DeepChildHitlMiddleware if child or in_nested_run() else FredHitlMiddleware)(
             binding=binding,
             approval_policy=approval_policy,
             available_tool_names=available_tool_names,

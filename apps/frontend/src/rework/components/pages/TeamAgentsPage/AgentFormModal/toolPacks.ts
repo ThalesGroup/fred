@@ -66,12 +66,13 @@ export const CAP_PPT_FILLER = "ppt_filler";
 export const CAP_PPT_BUILDER = "ppt_builder";
 export const CAP_HTML_ARTIFACT = "html_artifact";
 export const CAP_SPREADSHEET = "spreadsheet";
+export const CAP_AGENT_DELEGATION = "agent_delegation";
 
 // Both document packs grant the reading tools; Advanced keeps separate toggles.
 export const CAP_DOCUMENT_VERBATIM = "document_verbatim";
 export const CAP_DOCUMENT_EXTRACT = "document_extract";
 export const CAP_TEAM_WIKI = "team_wiki";
-export const CAP_AGENT_NOTES = "agent_notes";
+export const CAP_MEMORY = "memory";
 export const CAP_BUSINESS_PROCESS = "business_process";
 
 /** Capabilities shown with a Beta badge; hard-coded until they declare their own maturity. */
@@ -162,12 +163,13 @@ export const TOOL_PACK_SECTIONS: ToolPackSection[] = [
         ],
       },
       {
-        id: CAP_AGENT_NOTES,
-        icon: "edit",
-        titleKey: "capability.agent_notes.name",
-        descriptionKey: "capability.agent_notes.description",
-        includes: [{ capabilityId: CAP_AGENT_NOTES, labelKey: "capability.agent_notes.name" }],
-        enablesCapabilityIds: [CAP_AGENT_NOTES],
+        // Pack id = capability id, so the form shows the capability's own settings under the switch.
+        id: CAP_MEMORY,
+        icon: "neurology",
+        titleKey: "capability.memory.name",
+        descriptionKey: "rework.teams.formAgent.capabilities.packs.memory.description",
+        includes: [{ capabilityId: CAP_MEMORY, labelKey: "capability.memory.name" }],
+        enablesCapabilityIds: [CAP_MEMORY],
       },
     ],
   },
@@ -225,6 +227,20 @@ export const TOOL_PACK_SECTIONS: ToolPackSection[] = [
         descriptionKey: "rework.teams.formAgent.capabilities.packs.webPage.description",
         includes: [{ capabilityId: CAP_HTML_ARTIFACT, labelKey: "capability.html_artifact.name" }],
         enablesCapabilityIds: [CAP_HTML_ARTIFACT],
+      },
+    ],
+  },
+  {
+    id: "orchestration",
+    titleKey: "rework.teams.formAgent.capabilities.sections.orchestration",
+    packs: [
+      {
+        id: CAP_AGENT_DELEGATION,
+        icon: "hub",
+        titleKey: "capability.agent_delegation.name",
+        descriptionKey: "capability.agent_delegation.description",
+        includes: [{ capabilityId: CAP_AGENT_DELEGATION, labelKey: "capability.agent_delegation.name" }],
+        enablesCapabilityIds: [CAP_AGENT_DELEGATION],
       },
     ],
   },

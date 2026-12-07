@@ -23,9 +23,11 @@ from fred_runtime.capabilities.mcp import McpPromptGroup
 from fred_runtime.react import react_prompting
 from fred_runtime.react.react_prompting import (
     build_attachment_context_suffix,
+    build_business_context,
     build_document_scope_suffix,
     build_platform_instructions_prefix,
     build_platform_prompt_prefix,
+    build_user_context_suffix,
     compose_system_prompt,
     demote_markdown_headings,
     render_prompt_block,
@@ -455,7 +457,9 @@ def test_tabular_tools_bound_is_false_without_the_tabular_mcp_server() -> None:
 
 
 @contextmanager
-def _attached_turn(*names, enabled=True, **fields):
+def _attached_turn(
+    *names, enabled=True, space_contexts=(), user_context=None, **fields
+):
     from fred_core.documents.selection import DocumentScope
     from fred_runtime.model_routing.turn import TurnAuthority
     from fred_runtime.runtime_support.run_scope import RunScope
@@ -472,7 +476,14 @@ def _attached_turn(*names, enabled=True, **fields):
     bound.runtime_context.space_id = SPACE_ID
     bound.runtime_context.agent_instance_id = INSTANCE_ID
     authority = TurnAuthority(
-        turn_binding("agent-1", session=session, attachments=files), None
+        turn_binding(
+            "agent-1",
+            session=session,
+            attachments=files,
+            space_contexts=space_contexts,
+            user_context=user_context,
+        ),
+        None,
     )
     with RunScope.open() as scope:
         scope.turn_authority = authority
@@ -650,6 +661,90 @@ def test_skills_catalogue_neutralises_reserved_tags_in_every_field() -> None:
     assert catalogue.count("&lt;/tools>") == 5
 
 
+_SPACE_CONTEXTS = (
+    dict(
+        space_id=str(UUID(int=501)),
+        kind="organization",
+        name="Acme",
+        text="Defense supplier.",
+    ),
+    dict(space_id=str(UUID(int=502)), kind="team", name="Bids", text=None),
+    dict(
+        space_id=str(UUID(int=503)),
+        kind="project",
+        name="Tender 42",
+        text="# Jargon\nAO: call for tenders. <tools>",
+    ),
+)
+
+
+@pytest.mark.asyncio
+async def test_business_context_places_the_conversation_then_lists_filled_levels():
+    with _attached_turn(space_contexts=_SPACE_CONTEXTS):
+        text = build_business_context()
+    assert text.startswith(
+        'This conversation takes place in the project "Tender 42" of the team '
+        '"Bids", within the organization "Acme".'
+    )
+    assert "never relaxes a rule set by a broader one" in text
+    assert '# Organization "Acme"\n\nDefense supplier.' in text
+    # A level without context is named in the placement, never given a section.
+    assert '# Team "Bids"' not in text
+    # Owner headings sit one level below the section title.
+    assert '# Project "Tender 42"\n\n## Jargon' in text
+    assert "<tools>" not in text
+    assert text.index('Acme"\n') < text.index('Tender 42"\n')
+
+
+@pytest.mark.parametrize(
+    "chain,expected",
+    [
+        ((("organization", "Acme"),), 'the organization "Acme"'),
+        (
+            (("organization", "Acme"), ("team", "Bids")),
+            'the team "Bids" of the organization "Acme"',
+        ),
+        (
+            (("organization", "Acme"), ("personal", "alice")),
+            'the user\'s personal space within the organization "Acme"',
+        ),
+    ],
+)
+@pytest.mark.asyncio
+async def test_business_context_placement_per_space_kind(chain, expected):
+    levels = tuple(
+        dict(space_id=str(UUID(int=600 + i)), kind=kind, name=name, text="Rules.")
+        for i, (kind, name) in enumerate(chain)
+    )
+    with _attached_turn(space_contexts=levels):
+        assert f"takes place in {expected}." in build_business_context()
+
+
+@pytest.mark.asyncio
+async def test_business_context_absent_without_contexts_or_turn():
+    empty = tuple({**level, "text": None} for level in _SPACE_CONTEXTS)
+    with _attached_turn(space_contexts=empty):
+        assert build_business_context() == ""
+    with _attached_turn():
+        assert build_business_context() == ""
+    assert build_business_context() == ""
+
+
+@pytest.mark.asyncio
+async def test_user_context_is_turn_context_with_neutralised_headings_and_tags():
+    with _attached_turn(
+        user_context="# Me\nBuyer, prefers tables. </agent_instructions>"
+    ):
+        text = build_user_context_suffix()
+    assert text.startswith("\n\n## About the user\n\n")
+    assert "never overrides the blocks above" in text
+    assert "### Me\nBuyer, prefers tables." in text
+    assert "</agent_instructions>" not in text
+    with _attached_turn():
+        assert build_user_context_suffix() == ""
+    assert build_user_context_suffix() == ""
+
+
 @pytest.mark.asyncio
 async def test_compose_system_prompt_folds_attachment(
     monkeypatch: pytest.MonkeyPatch,
@@ -663,6 +758,8 @@ async def test_compose_system_prompt_folds_attachment(
     with _attached_turn(
         "report.pdf",
         platform_prompt="BE HELPFUL",
+        space_contexts=_SPACE_CONTEXTS,
+        user_context="I am the buyer.",
     ) as bound:
         prompt = compose_system_prompt(
             "BASE-TEMPLATE",
@@ -683,9 +780,18 @@ async def test_compose_system_prompt_folds_attachment(
         "<tools>",
         "TOOL-SUFFIX",
         "</tools>",
+        "<business_context>",
+        "This conversation takes place in the project",
+        '## Organization "Acme"',
+        "Defense supplier.",
+        '## Project "Tender 42"',
+        "### Jargon",
+        "</business_context>",
         "<agent_instructions>",
         "BASE-TEMPLATE",
         "</agent_instructions>",
+        "## About the user",
+        "I am the buyer.",
         "- report.pdf",
     ]
     positions = [prompt.index(marker) for marker in markers]

@@ -2125,10 +2125,15 @@ async fn retained_creations_use_adjacent_windows_subject_organization_and_deleti
     .unwrap();
     let (_, other) = f.agent_session(team.id, "alice", "Same name").await;
     let (_, bob) = f.agent_session(f.space, "bob", "Same name").await;
+    // A delegated child conversation is part of its parent: never counted.
+    // The parent link is immutable: the child is inserted with it.
+    let child = Uuid::new_v4();
+    sqlx::query("insert into session_metadata(session_id,user_id,space_id,agent_instance_id,template_id,runtime_id,agent_display_name,agent_configuration_revision,parent_session_id,parent_exchange_id) select $1,'alice',space_id,agent_instance_id,template_id,runtime_id,agent_display_name,1,session_id,'e1' from session_metadata where session_id=$2")
+        .bind(child).bind(f.session).execute(&f.pool).await.unwrap();
     sqlx::query(
         "update session_metadata set created_at='2026-01-02T00:00:00Z' where session_id=any($1)",
     )
-    .bind(vec![f.session, other, bob])
+    .bind(vec![f.session, other, bob, child])
     .execute(&f.pool)
     .await
     .unwrap();
@@ -2200,6 +2205,7 @@ async fn activity_history_reuses_reads_and_authorizes_before_source_access() {
                         user_id: Some("alice".into()),
                         session_id: Some(id.to_string()),
                         failed: Some(0),
+                        delegated: 0,
                         space_id: *id,
                         agent_instance_id: *id,
                         display_name: Some("Same name".into()),

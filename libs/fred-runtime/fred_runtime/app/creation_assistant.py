@@ -76,7 +76,7 @@ USAGE_METRIC = "agent.creation_assistant_completed"
 
 # Bump on every edit of the text below (a test pins its hash): the admin page
 # warns when the default changed after an admin overrode it.
-CREATION_ASSISTANT_REVISED_AT = "2026-11-26"
+CREATION_ASSISTANT_REVISED_AT = "2026-12-07"
 
 CREATION_ASSISTANT_SYSTEM_PROMPT = """\
 You write system prompts for AI assistants ("agents") that people create for \
@@ -110,8 +110,8 @@ change;
 specific version of one (for example "never answer a pricing question without \
 a source document");
 - contain no XML or HTML tags at all; in particular never write \
-platform_instructions, platform_prompt, tools or agent_instructions as a tag, \
-because those tags are reserved and the prompt would be rejected;
+platform_instructions, platform_prompt, tools, business_context or \
+agent_instructions as a tag, because those tags are reserved and the prompt would be rejected;
 - never name the software platform, product or vendor the agent runs on, and \
 never invent a product name for it. Name the organization only if the \
 description does.

@@ -28,6 +28,7 @@ import { failedToolCallIds, parseWriteTodosSnapshot } from "./agentTodo";
 import { parseDocumentTreeTrace } from "./documentTreeTrace";
 import { parseTabularTraceResult, tabularToolKind } from "./tabularTrace";
 import { parseWebResearchResult, webResearchTarget, webResearchToolKind } from "./webResearchTrace";
+import { DELEGATE_TOOL, parseDelegationResult, type DelegationResult } from "./agentDelegation";
 
 export function skillLoadOf(
   message: ChatMessage,
@@ -166,7 +167,7 @@ const TOOL_LABEL_GROUPS: Record<string, readonly string[]> = {
   "capabilities.documentAccess": ["list_document_tree"],
   "capabilities.documents": ["read_document", "summarize_document", "extract_from_document", "find_similar_passages"],
   "capabilities.writableDocument": ["open_writable_document", "write_document"],
-  "capabilities.agentNotes": ["agent_notes_read", "agent_notes_propose", "agent_notes_submit_proposal"],
+  "capabilities.memory": ["memory_remember", "memory_edit", "memory_forget"],
   "capabilities.teamWiki": [
     "wiki_list_pages",
     "wiki_search",
@@ -772,6 +773,16 @@ export function entryLabel(entry: TraceEntry, translate?: TraceTranslate, entrie
       if (skillFilePathOf(entry) && translate) {
         return translate("rework.chatTrace.toolLabels.platform.readSkillFile");
       }
+      if (toolName(entry.call) === DELEGATE_TOOL && translate) {
+        if (!entry.result) return translate("rework.chatTrace.delegation.asking");
+        const delegation = delegationOf(entry);
+        // Refused before any agent ran (invalid arguments, no delegation result).
+        if (!delegation) return translate("rework.chatTrace.delegation.notAsked");
+        const name = delegation.agentName;
+        return name
+          ? translate("rework.chatTrace.delegation.asked", { name })
+          : translate("rework.chatTrace.delegation.askedUnnamed");
+      }
       if (toolSlug(toolName(entry.call)) === "query_tabular_documents" && translate) {
         return translate("rework.chatTrace.toolLabels.mcp.tabular.readQuery");
       }
@@ -804,6 +815,12 @@ export function entryLabel(entry: TraceEntry, translate?: TraceTranslate, entrie
     default:
       return channel;
   }
+}
+
+/** The result of an agent-to-agent `delegate` call, once it has one. */
+export function delegationOf(entry: TraceEntry): DelegationResult | null {
+  if (entry.kind !== "combo" || !entry.result || toolName(entry.call) !== DELEGATE_TOOL) return null;
+  return parseDelegationResult(toolResultContent(entry.result));
 }
 
 // Short preview text shown inline in the row
@@ -877,12 +894,12 @@ export function statusForEntry(entry: TraceEntry, pendingToolCallIds?: readonly 
 }
 
 /**
- * True when the person declined this tool call. `not_approved` is the one sign,
- * whether the runtime refused the call or the browser recorded a cancelled
- * HITL prompt before the server answered.
+ * True for a runtime refusal or optimistic browser cancellation by the person.
+ * Unavailable approval in a delegated call is not a decision by the person.
  */
 export function isCancelledByUser(entry: TraceEntry): boolean {
-  return entry.kind === "combo" && !!entry.result && toolResultFailure(entry.result)?.code === "not_approved";
+  const failure = entry.kind === "combo" && entry.result ? toolResultFailure(entry.result) : null;
+  return failure?.code === "not_approved" && failure.reason !== "approval_unavailable";
 }
 
 // A "tool_use" thought is a synthetic bookkeeping block the runtime opens/closes

@@ -78,7 +78,7 @@ describe("document pack registry", () => {
   it("offers Attachments and Team documents instead of one resource card", () => {
     const section = TOOL_PACK_SECTIONS.find((item) => item.id === "data_knowledge");
     const ids = section?.packs.map((pack) => pack.id);
-    expect(ids).toEqual(["attachments", "team_documents", CAP_TABULAR, "team_wiki", "business_process", "agent_notes"]);
+    expect(ids).toEqual(["attachments", "team_documents", CAP_TABULAR, "team_wiki", "business_process", "memory"]);
     expect(ATTACHMENTS.documentSource).toBe("attachments");
     expect(TEAM_DOCUMENTS.documentSource).toBe("team_documents");
   });
@@ -370,9 +370,9 @@ describe("native Tabular selection", () => {
 
 describe("workspace framework pack", () => {
   const workspace = packById("business_process");
-  const available = new Set([...ALL_IDS, "business_process", CAP_TEAM_WIKI, "agent_notes"]);
+  const available = new Set([...ALL_IDS, "business_process", CAP_TEAM_WIKI, "memory"]);
 
-  it("prepares both sources and Wiki proposals while preserving scoped libraries and optional notes", () => {
+  it("prepares both sources and Wiki proposals while preserving scoped libraries and optional memory", () => {
     const state = {
       selectedCapabilityIds: [CAP_DOCUMENT_ACCESS],
       capabilityConfigValues: {
@@ -393,7 +393,7 @@ describe("workspace framework pack", () => {
       library_tag_ids: ["source-library"],
     });
     expect(selected.capabilityConfigValues[CAP_TEAM_WIKI]).toEqual({ mode: "read_write" });
-    expect(selected.selectedCapabilityIds).not.toContain("agent_notes");
+    expect(selected.selectedCapabilityIds).not.toContain("memory");
     expect(derivePackChecked(workspace, selected, available)).toBe(true);
     const without = applyPackToggle(workspace, false, selected, available);
     expect(without.selectedCapabilityIds).not.toContain("business_process");

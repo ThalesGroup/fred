@@ -7,10 +7,6 @@ use chrono::{DateTime, Utc};
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-#[cfg(test)]
-#[path = "../../tests/support/agent_notes.rs"]
-mod tests;
-
 /// A file entry's bytes are its current revision's Wiki copy.
 macro_rules! page_select {
     () => {
@@ -27,13 +23,12 @@ macro_rules! page_select {
 macro_rules! proposal_select {
     () => {
         "select r.revision_id as proposal_id,
-         case when r.entry_kind in ('file','agent_notes') then r.entry_kind
-            when r.proposed_title is not null then 'page' else 'edit' end as kind,p.owner_agent_instance_id,
+         case when r.entry_kind='file' then 'file' when r.proposed_title is not null then 'page' else 'edit' end as kind,
          case when r.status<>'proposed' then 'published' when r.session_id is null then 'pending' else 'draft' end as status,
          coalesce(p.title,r.proposed_title,'') as title,p.slug,pp.slug as parent_slug,r.base_revision_id,r.content_md,
          coalesce(cur.content_md,'') as current_content_md,
          r.status='proposed' and case when r.page_id is not null then p.current_revision_id is distinct from r.base_revision_id
-            else exists(select 1 from wiki_page s where s.space_id=r.space_id and s.kind<>'agent_notes' and s.parent_page_id is not distinct from
+            else exists(select 1 from wiki_page s where s.space_id=r.space_id and s.parent_page_id is not distinct from
             r.proposed_parent_page_id and wiki_title_key(s.title)=wiki_title_key(r.proposed_title)) end as outdated,
          r.created_at,r.author_user_id,r.agent_instance_id,r.agent_name,c.mime,c.size,
          exists(select 1 from document_content v where v.source_content_id=c.id and v.published_at is not null
@@ -96,7 +91,7 @@ pub(super) async fn by_slug(
 ) -> Result<WikiPageDetail> {
     Ok(sqlx::query_as(concat!(
         page_select!(),
-        " where p.space_id=$1 and p.slug=$2 and p.kind<>'agent_notes'"
+        " where p.space_id=$1 and p.slug=$2"
     ))
     .bind(space)
     .bind(slug)
@@ -183,98 +178,6 @@ fn next_cursor<T>(
 }
 
 impl Access {
-    /// Notes are one instance's document. A delegated turn cannot address a
-    /// different instance, including through shared Wiki revision routes.
-    pub(super) async fn require_notes_agent(&mut self, agent: Uuid) -> Result<()> {
-        if self.delegated && self.agent.as_ref().map(|(id, _)| *id) != Some(agent) {
-            return Err(AppError::NotFound.into());
-        }
-        sqlx::query_scalar::<_, Uuid>(
-            "select agent_instance_id from agent_instance where space_id=$1
-             and agent_instance_id=$2 for key share",
-        )
-        .bind(self.space.id)
-        .bind(agent)
-        .fetch_optional(&mut *self.tx)
-        .await?
-        .ok_or(AppError::NotFound)?;
-        Ok(())
-    }
-
-    pub(super) async fn require_page(&mut self, id: Uuid) -> Result<()> {
-        let owner: Option<Uuid> = sqlx::query_scalar(
-            "select owner_agent_instance_id from wiki_page where space_id=$1 and page_id=$2",
-        )
-        .bind(self.space.id)
-        .bind(id)
-        .fetch_one(&mut *self.tx)
-        .await?;
-        match owner {
-            Some(agent) => self.require_notes_agent(agent).await,
-            None => self.require_enabled(),
-        }
-    }
-
-    pub(super) async fn agent_notes(&mut self, agent: Uuid) -> Result<WikiPageDetail> {
-        self.require_notes_agent(agent).await?;
-        let current = sqlx::query_as(concat!(
-            page_select!(),
-            " where p.space_id=$1 and p.owner_agent_instance_id=$2"
-        ))
-        .bind(self.space.id)
-        .bind(agent)
-        .fetch_optional(&mut *self.tx)
-        .await?;
-        Ok(current.unwrap_or_else(|| WikiPageDetail {
-            page: WikiPageSummary {
-                title: "Notes".into(),
-                kind: AGENT_NOTES.into(),
-                owner_agent_instance_id: Some(agent),
-                ..Default::default()
-            },
-            ..Default::default()
-        }))
-    }
-
-    pub(super) async fn propose_agent_notes(
-        &mut self,
-        agent: Uuid,
-        body: UpdateWikiContentRequest,
-    ) -> Result<WikiProposal> {
-        content(&body.content_md, true)?;
-        let current = self.agent_notes(agent).await?;
-        check_base(&current, body.base_revision_id)?;
-        if current.content_md == body.content_md {
-            return Err(
-                AppError::Conflict("This proposal would not change the notes.".into()).into(),
-            );
-        }
-        let page = if current.page.page_id.is_nil() {
-            let id = Uuid::new_v4();
-            sqlx::query("insert into wiki_page(page_id,space_id,slug,title,kind,updated_by,owner_agent_instance_id)
-                values($1,$2,$3,'Notes','agent_notes',$4,$5)")
-                .bind(id).bind(self.space.id).bind(id.simple().to_string()).bind(&self.person).bind(agent)
-                .execute(&mut *self.tx).await?;
-            id
-        } else {
-            current.page.page_id
-        };
-        let id = Uuid::new_v4();
-        self.insert_proposal(
-            id,
-            AGENT_NOTES,
-            Some(page),
-            body.base_revision_id,
-            None,
-            None,
-            &body.content_md,
-            None,
-            None,
-        )
-        .await?;
-        self.settle(id).await
-    }
-
     pub(super) async fn search(&mut self, query: &SearchQuery) -> Result<WikiSearchResult> {
         let candidates = self
             .index
@@ -355,7 +258,7 @@ impl Access {
             "select p.*,c.mime,c.size,case when p.kind='file' and r.status='published' and d.purpose='wiki' and d.deletion_id is null and c.published_at is not null and c.cleaned_at is null then d.id end as document_id,
          case when p.kind='file' and r.status='published' and d.purpose='wiki' and d.deletion_id is null and c.published_at is not null and c.cleaned_at is null then c.sha256 end as sha256,r.agent_name,r.agent_instance_id,r.author_user_id from wiki_page p left join wiki_revision r on r.revision_id=p.current_revision_id
              left join document d on d.id=r.document_id left join document_content c on c.id=d.current_content_id
-             where p.space_id=$1 and p.kind<>'agent_notes' order by p.position,p.title,p.page_id",
+             where p.space_id=$1 order by p.position,p.title,p.page_id",
         )
         .bind(self.space.id)
         .fetch_all(&mut *self.tx)
@@ -455,8 +358,8 @@ impl Access {
         body: UpdateWikiMetadataRequest,
     ) -> Result<WikiPageSummary> {
         let current = page(&mut self.tx, self.space.id, id).await?;
-        if matches!(current.page.kind.as_str(), "rules" | "agent_notes") {
-            return Err(invalid("Rules and agent notes cannot be renamed or moved."));
+        if current.page.kind == "rules" {
+            return Err(invalid("The rules page cannot be renamed or moved."));
         }
         if body.move_to_root && body.parent_page_id.is_some() {
             return Err(invalid("Choose one destination."));
@@ -496,8 +399,8 @@ impl Access {
     /// Deleting an entry also deletes its proposals and those creating entries under it (D21).
     pub async fn delete(&mut self, id: Uuid) -> Result<()> {
         let current = page(&mut self.tx, self.space.id, id).await?;
-        if matches!(current.page.kind.as_str(), "rules" | "agent_notes") {
-            return Err(invalid("Rules and agent notes cannot be deleted directly."));
+        if current.page.kind == "rules" {
+            return Err(invalid("The rules page cannot be deleted."));
         }
         let children: bool =
             sqlx::query_scalar("select exists(select 1 from wiki_page where parent_page_id=$1)")
@@ -621,7 +524,7 @@ impl Access {
         };
         placement(&mut self.tx, self.space.id, None, parent).await?;
         let found: Option<(Uuid, String)> = sqlx::query_as(
-            "select page_id,kind from wiki_page where space_id=$1 and kind<>'agent_notes' and parent_page_id is not distinct from $2
+            "select page_id,kind from wiki_page where space_id=$1 and parent_page_id is not distinct from $2
              and wiki_title_key(title)=wiki_title_key($3)")
             .bind(self.space.id).bind(parent).bind(&name).fetch_optional(&mut *self.tx).await?;
         let id = if let Some((id, kind)) = found {
@@ -662,7 +565,7 @@ impl Access {
 
     async fn free_name(&mut self, parent: Option<Uuid>, name: &str) -> Result<()> {
         let taken: bool = sqlx::query_scalar("select exists(select 1 from wiki_page where space_id=$1
-            and kind<>'agent_notes' and parent_page_id is not distinct from $2 and wiki_title_key(title)=wiki_title_key($3))")
+            and parent_page_id is not distinct from $2 and wiki_title_key(title)=wiki_title_key($3))")
             .bind(self.space.id).bind(parent).bind(name).fetch_one(&mut *self.tx).await?;
         if taken {
             return Err(
@@ -773,11 +676,7 @@ impl Access {
                 .bind(self.space.id)
                 .fetch_one(&mut *self.tx)
                 .await?;
-        if let Some(page) = row.page_id {
-            self.require_page(page).await?;
-        } else {
-            self.require_enabled()?;
-        }
+        self.require_enabled()?;
         let author = row.author_user_id == self.person;
         match (row.status == "proposed", row.session_id) {
             (false, _) => {}
@@ -812,22 +711,14 @@ impl Access {
     }
 
     /// The pending queue: an editor's whole queue, otherwise the person's own (D9).
-    pub async fn proposals(
-        &mut self,
-        cursor_value: Option<&str>,
-        owner: Option<Uuid>,
-    ) -> Result<WikiProposalList> {
-        if let Some(agent) = owner {
-            self.require_notes_agent(agent).await?;
-        } else {
-            self.require_enabled()?;
-        }
+    pub async fn proposals(&mut self, cursor_value: Option<&str>) -> Result<WikiProposalList> {
+        self.require_enabled()?;
         let before = cursor(cursor_value)?;
         let mut rows: Vec<WikiProposal> = sqlx::query_as(concat!(proposal_select!(),
-            " where r.space_id=$1 and p.owner_agent_instance_id is not distinct from $6 and r.status='proposed' and r.session_id is null and ($2 or r.author_user_id=$3)
+            " where r.space_id=$1 and r.status='proposed' and r.session_id is null and ($2 or r.author_user_id=$3)
             and ($4::timestamptz is null or (r.created_at,r.revision_id)<($4,$5))
             order by r.created_at desc,r.revision_id desc limit 51"))
-            .bind(self.space.id).bind(self.editor).bind(&self.person).bind(before.map(|b| b.0)).bind(before.map(|b| b.1)).bind(owner)
+            .bind(self.space.id).bind(self.editor).bind(&self.person).bind(before.map(|b| b.0)).bind(before.map(|b| b.1))
             .fetch_all(&mut *self.tx).await?;
         let next_cursor = next_cursor(&mut rows, |r| (r.created_at, r.proposal_id))?;
         for proposal in &mut rows {
@@ -986,7 +877,7 @@ async fn write_content(
             "A Wiki file changes only through an accepted version.",
         ));
     }
-    content(&body.content_md, current.page.kind != "page")?;
+    content(&body.content_md, current.page.kind == "rules")?;
     check_base(&current, body.base_revision_id)?;
     let revision = Uuid::new_v4();
     sqlx::query("insert into wiki_revision(revision_id,space_id,page_id,entry_kind,content_md,status,author_user_id)

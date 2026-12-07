@@ -1,0 +1,149 @@
+/*
+ * Copyright Thales 2026
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-2xs);
+  width: 100%;
+  min-width: 0;
+}
+
+.label {
+  color: var(--on-surface);
+  font: var(--font-label-large);
+}
+
+/* The card's summary: how many agents are picked, their names, and the button
+   that opens the picker dialog. */
+.summary {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-s);
+  min-width: 0;
+}
+
+.summaryText {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.count {
+  color: var(--on-surface);
+  font: var(--font-body-medium);
+}
+
+.names {
+  overflow: hidden;
+  color: var(--on-surface-retreat);
+  font: var(--font-body-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hint {
+  color: var(--on-surface-retreat);
+  font: var(--font-body-small);
+}
+
+.dialogBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-s);
+  width: 100%;
+  min-width: 0;
+}
+
+.picker {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-m);
+  width: 100%;
+  min-width: 0;
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xs);
+  min-width: 0;
+}
+
+.groupTitle {
+  color: var(--on-surface-retreat);
+  font: var(--font-label-medium);
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-2xs);
+}
+
+/* One block per agent, so each pick reads as its own item: checkbox, name and
+   invocation mode on one line; the description and connectors align under the name. */
+.row {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
+  column-gap: var(--spacing-xs);
+  row-gap: var(--spacing-3xs);
+  align-items: center;
+  border: 0.5px solid var(--outline-variant);
+  border-radius: var(--radius-s);
+  background: var(--surface-container-high);
+  padding: var(--spacing-xs) var(--spacing-s);
+}
+
+.row[data-checked="true"] {
+  border-color: color-mix(in srgb, var(--primary) 70%, transparent);
+}
+
+.name {
+  cursor: pointer;
+  overflow: hidden;
+  color: var(--on-surface);
+  font: var(--font-title-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The id piece of a stale pick, quieter than its name. */
+.idHint {
+  color: var(--on-surface-retreat);
+  font: var(--font-body-small);
+}
+
+.icon {
+  display: flex;
+  color: var(--on-surface-retreat);
+  font-size: 1.5rem;
+}
+
+.mode[data-hidden="true"] {
+  visibility: hidden;
+}
+
+.description,
+.connectors {
+  grid-column: 3 / -1;
+  overflow: hidden;
+  color: var(--on-surface-retreat);
+  font: var(--font-body-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

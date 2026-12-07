@@ -22,9 +22,19 @@ creation provenance does not grant a private right over collective content.
 and [security](03-security.md) explain their domain boundaries. Sharing an ownership
 concept does not mean all resources use the same storage or management API.
 
-People identify resources by their display name and, when useful, their logical
-name and owning space. Internal identifiers preserve references; they are not
-user-facing names. A connection's address locates a service, not its business identity.
+## Names and identity
+
+People choose resources by a readable name and their space or source. Technical
+references preserve the selected identity when a display name changes; a name
+alone neither identifies a resource across spaces nor grants permission.
+
+The reference follows the domain: agents and prompts have UUID identities and
+separate logical names, skills retain their package name and UUID, and a model
+offer is identified by its source and upstream model identifier. A prompt's
+logical name is its slash command; an agent's logical name is not the reference
+used for delegation. The [identity contracts](A2-manager-contracts.md#resource-identity-contracts)
+distinguish these uses and retained historical labels. A connection's address
+locates a service, not its business identity.
 
 ## Prompts and skills: two forms of instructions
 
@@ -52,11 +62,12 @@ The [format reference](A5-user-journeys.md#skill-format-boundary) identifies the
 validation anchor and supported limits. The prompt library below remains the
 canonical explanation of simple text reuse.
 
-## Shared knowledge and agent notes
+## Shared knowledge and agent memory
 
-Documents supply evidence, Wiki pages maintain shared knowledge, and agent notes
-guide future behavior. A conversation attachment and a document in Resources use
-the same document capabilities, but have different access and lifecycle boundaries.
+Documents supply evidence, Wiki pages maintain shared knowledge, and agent
+memory keeps short facts for one assistant. A conversation attachment and a
+document in Resources use the same document capabilities, but have different
+access and lifecycle boundaries.
 The distinction is what should be retained, for whom, and how it should be used.
 
 | Content | Scope | Use by an agent |
@@ -65,30 +76,16 @@ The distinction is what should be retained, for whom, and how it should be used.
 | Documents in Resources | The owning space | Source material, retrieved through authorized document capabilities |
 | Wiki knowledge | Shared facts and reference pages for the space | Retrieved when needed through the selected Wiki capability |
 | Wiki rules | Common instructions for agents using the space's Wiki | Loaded automatically when the Wiki capability is selected |
-| Agent notes | Instructions specific to one configured agent instance | Loaded directly each turn when that agent's Notes capability is selected |
+| Agent memory | Short notes of one configured agent instance | Shown each turn as context when that agent's Memory capability is selected |
 
-Notes are one short Markdown document per agent, limited to 4,000 characters.
-They are shared by everyone using that instance; another agent in the same space
-has its own notes. They appear in the agent's Notes view, outside the common Wiki
-tree and search. Selecting Notes is independent of selecting the Wiki capability.
-Notes retain user-approved working instructions, not a conversation transcript,
-task progress or a copy of the source documents and Wiki pages.
-
-Wiki knowledge pages and agent notes use the same document storage, revision history and
-[proposal and publication workflow](05-documents.md#sharing-a-page-or-file-in-the-wiki).
-A member can read notes and propose changes. In a conversation, the person confirms
-the assistant's draft before it enters review; an editor publishes it, or confirms
-their own proposal for immediate publication. Drafts and pending or refused
-proposals never become active instructions. Published notes survive deletion of their source
-conversation; deleting the agent removes its notes and history.
-
-Control Plane owns these documents and publication decisions. The Agent Pod loads
-the published notes directly for the current agent, without searching the Wiki or
-copying their text into the agent's configuration. Their small size makes this
-automatic context bounded. If the read fails, the model call stops; an agent with
-no published notes can run normally. The configured instructions retain priority
-over notes. The [runtime reference](A1-manager-runtime.md#model-context-assembly)
-describes the execution boundary.
+Agent memory is unrelated to the Wiki. Its notes, of at most 500 characters and
+20 per instance, are shared by everyone using that instance; another agent in
+the same space has its own memory. The assistant writes them itself, the person
+can undo each one, and editors manage them in the agent's settings. A change
+asked by a member without edit rights waits as a proposal for an editor.
+[Agent administration](02.3-agent-administration.md#6-let-an-assistant-remember)
+explains the journey; the [runtime reference](A1-manager-runtime.md#model-context-assembly)
+describes how notes reach the model.
 
 ## Collaborative work organization (MVP)
 
@@ -112,33 +109,57 @@ for the supported journey and limits.
 
 ## How instructions reach the model
 
+Each space can describe its work: goals, constraints, vocabulary and rules.
+Its Owner writes this business context in Settings; the person writes their own
+personal-space context. Unlike the organization platform prompt, it describes
+the work rather than the assistant's general behaviour.
+
+An assistant receives the conversation's organization, team and project contexts
+in that order, or the organization and personal-space contexts. This also applies
+when a project calls an agent hosted by its team. Members and guests of a space
+can read its context and those of its ancestors, without gaining access to the
+ancestors' other resources. A turn keeps its admitted texts through pauses and
+resumes; later turns receive later edits. The chat panel shows the current
+contexts, not a reconstruction of an earlier turn.
+
+A person can also describe themselves in **My context**, in their profile:
+role, expertise and answer preferences, up to 1,500 characters. This belongs to
+their account across spaces and organizations; it is separate from the work
+context of their personal space and from an agent's memory. Only the person
+manages it, but agents and their models receive it when acting for them,
+including delegated calls. It guides answers below the five instruction blocks.
+A paused turn keeps the admitted profile text; editing or clearing it affects
+future admissions, not previous messages or checkpoints.
+
 **Legend:** ⬜ Model context of one agent turn, in prompt order
 
 ```mermaid
 flowchart TB
     pi["1. platform_instructions<br/>Shipped with the platform"] --> pp["2. platform_prompt<br/>Organization's prompt"]
     pp --> tools["3. tools<br/>What the agent can use this turn"]
-    tools --> agent["4. agent_instructions<br/>The agent's own instructions"]
+    tools --> bc["4. business_context<br/>What the spaces' Owners describe"]
+    bc --> agent["5. agent_instructions<br/>The agent's own instructions"]
     agent --> turn["Turn context<br/>Guides the turn, never overrides the blocks"]
     turn --> messages["Messages<br/>History, user's message, tool results,<br/>loaded skills"]
     classDef neutral fill:#F1F5F9,stroke:#64748B,color:#0F172A
-    class pi,pp,tools,agent,turn,messages neutral
+    class pi,pp,tools,bc,agent,turn,messages neutral
 ```
 
 | Level | Text | How it enters |
 | --- | --- | --- |
-| Instructions | The four system blocks | System prompt, in the order above |
+| Instructions | The five system blocks | System prompt, in the order above |
 | Procedures | [Skills](#skills) | Only when loaded through their declared tool or supplied as a selected skill |
-| Data | Documents, ordinary Wiki knowledge pages, web and tool results, file names, turns from another agent | In messages and tool results; a few items also appear in the system prompt (see the runtime reference). |
+| Data | Documents, Wiki pages, agent memory notes, web and tool results, file names, turns from another agent | In messages and tool results; a few items also appear in the system prompt (see the runtime reference). |
 
 | Block | Author | Contract |
 | --- | --- | --- |
 | `platform_instructions` | Shipped with the platform; nobody edits it | States the precedence rule and that external content is data, never instruction. |
 | `platform_prompt` | Organization administrator | A shipped default applies until saved; a saved empty value removes the block. |
 | `tools` | The turn's tools | Tool list, MCP connection instructions, skills catalogue (ReAct, metadata only), documents-only rule when active, then each selected capability's named fragment. |
-| `agent_instructions` | The agent's editor; space editors maintain Wiki rules and publish agent notes | Configured instructions, followed by Wiki rules and published agent notes when their respective capabilities are selected. Configured instructions prevail over both; notes apply only to their owning agent instance. |
+| `business_context` | Space Owners; the person for their personal space | Names the conversation's placement, then adds filled contexts from broadest to most specific. Narrower rules must respect broader rules. Omitted when all contexts are empty. |
+| `agent_instructions` | The agent's editor; the team wiki's rules come from the team's editors | The editor's text, then the team wiki's rules when that capability is selected; the editor's text prevails over them. |
 
-The order is the authority: each block prevails over the next, the four blocks over the
+The order is the authority: each block prevails over the next, the five blocks over the
 user's request, and the user's request over everything else. Data that enters the
 system prompt is escaped so that it cannot open or close a block. A prompt used in a
 conversation arrives as the user's text, not as a block. No instruction grants access

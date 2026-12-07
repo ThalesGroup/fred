@@ -15,7 +15,7 @@ of an agent's interpretation of a business process.
 
 Deploy matching Control Plane, frontend and Fred Agent Pod versions. Use the
 normal PostgreSQL schema initialization hook. The schema includes migrations
-0065 through 0067; never change SQLx checksums or reset shared data to install it.
+0070 through 0072; never change SQLx checksums or reset shared data to install it.
 As elsewhere in Weaver, upgrades from Swift or an older Weaver database are not
 supported.
 

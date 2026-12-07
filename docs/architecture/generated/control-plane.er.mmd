@@ -76,7 +76,6 @@ erDiagram
 "control_plane.document_content" }o--|| "control_plane.document" : "document_id"
 "control_plane.document_content" }o--|| "control_plane.document_content" : "source_content_id, document_id"
 "control_plane.wiki_page" }o--|| "control_plane.space" : "space_id"
-"control_plane.wiki_page" }o--|| "control_plane.agent_instance" : "owner_agent_instance_id, space_id"
 "control_plane.wiki_page" }o--|| "control_plane.wiki_revision" : "current_revision_id, page_id, space_id"
 "control_plane.wiki_page" }o--|| "control_plane.wiki_page" : "parent_page_id, space_id, parent_kind"
 "control_plane.wiki_revision" }o--|| "control_plane.space" : "space_id"
@@ -146,6 +145,12 @@ erDiagram
 "control_plane.organization_vector_reindex" }o--|| "control_plane.space" : "organization_id"
 "control_plane.application_service" }o--|| "control_plane.space" : "organization_id"
 "control_plane.kb_service" }o--|| "control_plane.space" : "organization_id"
+"control_plane.agent_memory_note" }o--|| "control_plane.agent_instance" : "agent_instance_id, space_id"
+"control_plane.agent_memory_note" }o--|| "control_plane.agent_memory_note" : "revises_note_id, agent_instance_id"
+"control_plane.agent_memory_proposal" }o--|| "control_plane.agent_instance" : "agent_instance_id, space_id"
+"control_plane.agent_memory_proposal" }o--|| "control_plane.agent_memory_note" : "result_note_id, agent_instance_id"
+"control_plane.agent_memory_proposal" }o--|| "control_plane.agent_memory_note" : "note_id, agent_instance_id"
+"control_plane.space_context" |o--|| "control_plane.space" : "space_id"
 "control_plane.business_process_case" }o--|| "control_plane.space" : "space_id"
 "control_plane.business_process_case" }o--|| "control_plane.business_process_review" : "current_review_id, id"
 "control_plane.business_process_review" }o--|| "control_plane.business_process_case" : "case_id"
@@ -480,6 +485,8 @@ erDiagram
   uuid agent_space_id
   boolean title_pending
   uuid title_attempt
+  uuid parent_session_id
+  text parent_exchange_id
 }
 "control_plane.model_usage" {
   uuid report_id
@@ -747,7 +754,6 @@ erDiagram
   timestamp_with_time_zone updated_at
   text updated_by
   text parent_kind FK
-  uuid owner_agent_instance_id FK
 }
 "control_plane.wiki_revision" {
   uuid revision_id
@@ -1148,6 +1154,46 @@ erDiagram
   text__ hidden_themes
   boolean onboarding_tour_enabled
   text updated_by
+  timestamp_with_time_zone updated_at
+}
+"control_plane.agent_memory_note" {
+  uuid note_id
+  uuid space_id FK
+  uuid agent_instance_id FK
+  text content
+  text created_by
+  uuid created_session_id
+  timestamp_with_time_zone created_at
+  timestamp_with_time_zone origin_created_at
+  uuid revises_note_id FK
+  text forgotten_by
+  uuid forgotten_session_id
+  timestamp_with_time_zone forgotten_at
+}
+"control_plane.agent_memory_proposal" {
+  uuid proposal_id
+  uuid space_id FK
+  uuid agent_instance_id FK
+  text kind
+  uuid note_id FK
+  text content
+  text proposed_by
+  uuid proposed_session_id
+  timestamp_with_time_zone proposed_at
+  text decision
+  text decided_by
+  timestamp_with_time_zone decided_at
+  uuid result_note_id FK
+}
+"control_plane.space_context" {
+  uuid space_id FK
+  text text
+  text updated_by
+  timestamp_with_time_zone updated_at
+}
+"control_plane.user_context" {
+  text user_id
+  text text
   timestamp_with_time_zone updated_at
 }
 "control_plane.business_process_case" {

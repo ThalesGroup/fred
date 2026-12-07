@@ -382,13 +382,32 @@ async def test_existing_ancestry_schema_requires_explicit_operator_action(engine
 
 
 @pytest.mark.asyncio
-async def test_retry_keeps_the_admitted_text_in_checkpoint_metadata(checkpointer):
+@pytest.mark.parametrize("user_context", [None, "ADMITTED PROFILE"])
+async def test_retry_keeps_the_admitted_text_in_checkpoint_metadata(
+    checkpointer, user_context
+):
+    from uuid import UUID
+
+    from fred_runtime.app.agent_app import _restore_prompt_context
+    from fred_sdk.contracts.weaver import SpaceContextSection
     from weaver_fixtures import active_turn
 
     checkpoint = empty_checkpoint()
+    contexts = (
+        SpaceContextSection(
+            space_id=UUID(int=501),
+            kind="organization",
+            name="Acme",
+            text="ADMITTED CONTEXT",
+        ),
+    )
     with active_turn("template", session="thread-A") as authority:
         authority.binding = authority.binding.model_copy(
-            update={"platform_prompt": "ADMITTED TEXT"}
+            update={
+                "platform_prompt": "ADMITTED TEXT",
+                "space_contexts": contexts,
+                "user_context": user_context,
+            }
         )
         for candidate in ["different value", None]:
             await checkpointer.aput(
@@ -396,4 +415,57 @@ async def test_retry_keeps_the_admitted_text_in_checkpoint_metadata(checkpointer
             )
     restored = await checkpointer.aget_tuple(_config("thread-A"))
     assert restored is not None
+    assert restored.metadata["user_context"] == user_context
     assert restored.metadata["platform_prompt"] == "ADMITTED TEXT"
+    assert restored.metadata["space_contexts"] == [
+        level.model_dump(mode="json") for level in contexts
+    ]
+    authority.binding = authority.binding.model_copy(
+        update={
+            "platform_prompt": "NEW TEXT",
+            "space_contexts": (),
+            "user_context": "NEW PROFILE",
+        }
+    )
+    _restore_prompt_context(authority, restored.metadata)
+    assert authority.binding.platform_prompt == "ADMITTED TEXT"
+    assert authority.binding.space_contexts == contexts
+    assert authority.binding.user_context == user_context
+
+
+@pytest.mark.parametrize("contexts", [None, "invalid", [{"kind": "team"}]])
+@pytest.mark.asyncio
+async def test_resume_refuses_an_unusable_business_context_snapshot(contexts):
+    from fastapi import HTTPException
+    from fred_runtime.app.agent_app import _restore_prompt_context
+    from weaver_fixtures import active_turn
+
+    with active_turn("template", session="thread-A") as authority:
+        with pytest.raises(HTTPException) as error:
+            _restore_prompt_context(
+                authority,
+                {
+                    "platform_prompt": "",
+                    "space_contexts": contexts,
+                    "user_context": None,
+                },
+            )
+        assert error.value.status_code == 409
+
+
+@pytest.mark.parametrize(
+    "profile",
+    [{}, {"user_context": ""}, {"user_context": 123}, {"user_context": "x" * 1501}],
+)
+@pytest.mark.asyncio
+async def test_resume_refuses_an_unusable_user_context_snapshot(profile):
+    from fastapi import HTTPException
+    from fred_runtime.app.agent_app import _restore_prompt_context
+    from weaver_fixtures import active_turn
+
+    with active_turn("template", session="thread-A") as authority:
+        with pytest.raises(HTTPException) as error:
+            _restore_prompt_context(
+                authority, {"platform_prompt": "", "space_contexts": [], **profile}
+            )
+        assert error.value.status_code == 409

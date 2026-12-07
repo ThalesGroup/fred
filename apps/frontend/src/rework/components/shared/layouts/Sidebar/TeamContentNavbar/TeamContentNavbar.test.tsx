@@ -590,12 +590,18 @@ describe("TeamContentNavbar — project parameters", () => {
     const parameters = settings.indexOf('href="/team/team-1/settings/parameters"');
     expect(parameters).toBeGreaterThan(-1);
     expect(parameters).toBeLessThan(settings.indexOf('href="/team/team-1/settings/members"'));
+    // The business context sits between the parameters and the members.
+    const context = settings.indexOf('href="/team/team-1/settings/context"');
+    expect(context).toBeGreaterThan(parameters);
+    expect(context).toBeLessThan(settings.indexOf('href="/team/team-1/settings/members"'));
   });
 
-  it("hides parameters from a project reader without Manage", () => {
+  it("hides parameters and context from a project reader without Manage", () => {
     h.canManage = false;
     h.pathname = "/team/team-1/settings/members";
-    expect(renderToStaticMarkup(<TeamContentNavbar />)).not.toContain("/settings/parameters");
+    const html = renderToStaticMarkup(<TeamContentNavbar />);
+    expect(html).not.toContain("/settings/parameters");
+    expect(html).not.toContain("/settings/context");
   });
 });
 
@@ -712,6 +718,22 @@ describe("TeamContentNavbar collective usage", () => {
     expect(personal).not.toContain('href="/team/team-1/usage"');
     h.memberships[0].kind = "organization";
     expect(renderToStaticMarkup(<TeamContentNavbar />)).not.toContain('href="/team/team-1/usage"');
+  });
+
+  it("lists usage then context in the personal space's own menu, never collective settings", () => {
+    h.memberships[0].kind = "personal";
+    h.memberships[0].roles = ["editor"];
+    h.canManage = false;
+    for (const pathname of ["/team/team-1/usage", "/team/team-1/settings/context"]) {
+      h.pathname = pathname;
+      const html = renderToStaticMarkup(<TeamContentNavbar />);
+      const usage = html.indexOf('href="/team/team-1/usage"');
+      expect(usage).toBeGreaterThan(-1);
+      expect(html.indexOf('href="/team/team-1/settings/context"')).toBeGreaterThan(usage);
+      expect(html).not.toContain('href="/team/team-1/settings/members"');
+      // The header gear opens usage; it is not offered again from inside the menu.
+      expect(html).not.toContain('aria-label="rework.teamUsage.title"');
+    }
   });
 
   it("gives personal usage its own active menu entry", () => {

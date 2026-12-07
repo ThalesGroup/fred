@@ -903,9 +903,133 @@
         "pdfError": "The slides PDF could not be downloaded."
       }
     },
-    "agent_notes": {
-      "name": "Agent notes",
-      "description": "One short document for this agent, applied in its conversations while this capability is active. Each change proposed in conversation requires your confirmation; member proposals then await an editor."
+    "agent_delegation": {
+      "name": "Ask other agents",
+      "description": "Lets the agent ask other agents for help: those of its space and, for a project agent, those of its team. Each one answers with its own instructions, documents and connectors.",
+      "fields": {
+        "callable_agents": {
+          "title": "Agents it can ask"
+        }
+      },
+      "connectors": "Connectors: {{names}}",
+      "noCandidates": "No other active agent can be asked yet.",
+      "loading": "Loading agents…",
+      "loadFailed": "The agents could not be loaded.",
+      "mode": {
+        "label": "How {{name}} is asked",
+        "autonomous": "Autonomous",
+        "on_request": "On request",
+        "hint": {
+          "autonomous": "Your agent asks it on its own when the request needs it.",
+          "on_request": "Can be asked only when the user mentions it with @ in the chat."
+        }
+      },
+      "unavailableAgent": "Agent no longer available",
+      "unavailableHint": "These agents can no longer be asked. Uncheck them to remove them.",
+      "limitReached": "{{max}} agents maximum: uncheck one to choose another.",
+      "summary": {
+        "none": "No agent chosen",
+        "count_one": "{{count}} agent it can ask",
+        "count_other": "{{count}} agents it can ask",
+        "unavailable_one": "{{count}} agent no longer available",
+        "unavailable_other": "{{count}} agents no longer available"
+      },
+      "choose": "Choose agents",
+      "edit": "Edit",
+      "apply": "Apply",
+      "groups": {
+        "organization": "Organization · {{name}}",
+        "team": "Team · {{name}}",
+        "project": "Project · {{name}}",
+        "personal": "Personal space",
+        "unavailable": "No longer available"
+      }
+    },
+    "memory": {
+      "name": "Memory",
+      "description": "Lets the agent keep short notes from one conversation to the next: the choices, preferences and facts you confirm to it. Its memory is shared by every member of the space.",
+      "fields": {
+        "confirm_after_external_content": {
+          "title": "Ask for confirmation after reading content",
+          "description": "When the agent wants to keep a note right after consulting a document or another source, the person chatting with it must accept it first."
+        }
+      },
+      "card": {
+        "remembered": "Remembered: “{{content}}”",
+        "forgotten": "Removed from memory: “{{content}}”",
+        "removed": "Removed from memory",
+        "undo": "Undo",
+        "undoFailed": "Could not remove this note from memory.",
+        "edited": "Memory updated: “{{content}}”",
+        "editUndone": "Change undone",
+        "editUndoFailed": "Could not undo this change.",
+        "editedSince": "Note edited since",
+        "proposal": {
+          "pending": {
+            "remember": "Proposed for memory: “{{content}}” · waiting for approval",
+            "edit": "Edit proposed: “{{content}}” · waiting for approval",
+            "forget": "Removal proposed: “{{content}}” · waiting for approval"
+          },
+          "approved": "Approved by {{user}}: “{{content}}”",
+          "rejected": "Rejected by {{user}}: “{{content}}”",
+          "withdrawn": "Proposal withdrawn",
+          "unavailable": "Proposed: “{{content}}” · current status unavailable",
+          "withdrawFailed": "Could not withdraw this proposal."
+        }
+      },
+      "approval": {
+        "note": "Note to keep: “{{content}}”",
+        "forget": "Note to remove: “{{content}}”",
+        "title": "Confirm memory",
+        "rememberQuestion": "The assistant would like to keep this note in its memory. It has just read a document or another source: accept only if the note repeats what you yourself said or confirmed.",
+        "editQuestion": "The assistant would like to edit a note in its memory. It has just read a document or another source: accept only if the new version repeats what you yourself said or confirmed.",
+        "forgetQuestion": "The assistant would like to remove this note from its memory. It has just read a document or another source: accept only if you asked it to forget it.",
+        "accept": "Accept",
+        "decline": "Reject"
+      },
+      "manage": {
+        "empty": "The memory is empty. The agent will note here the choices and preferences members confirm to it in conversation.",
+        "listAria": "Notes in memory",
+        "addedBy": "Added by {{user}}",
+        "editedBy": "Edited by {{user}}",
+        "removedBy": "Removed by {{user}}",
+        "replacedBy": "Replaced by {{user}}",
+        "remove": "Remove from memory",
+        "newNote": "New note",
+        "add": "Add",
+        "full": "The memory is full (20 notes). Remove a note to add another.",
+        "addFailed": "Could not add the note.",
+        "removeFailed": "Could not remove the note.",
+        "loadFailed": "Could not load the memory.",
+        "retry": "Retry",
+        "history": "History",
+        "historyAria": "Previous notes",
+        "edit": "Edit note",
+        "noteLabel": "Note",
+        "cancel": "Cancel",
+        "save": "Save",
+        "editFailed": "Could not edit the note.",
+        "loading": "Loading the memory…",
+        "title": "Notes in memory"
+      },
+      "proposal": {
+        "title": "To review",
+        "pendingAria": "Proposals waiting for review",
+        "pending": "Pending",
+        "approve": "Approve",
+        "reject": "Reject",
+        "previous": "Before: “{{content}}”",
+        "stale": "This note changed since the proposal. Reject it, then edit the note if needed.",
+        "decideFailed": "Could not save the decision.",
+        "by": {
+          "remember": "New note proposed by {{user}}",
+          "edit": "Edit proposed by {{user}}",
+          "forget": "Removal proposed by {{user}}"
+        },
+        "panelTitle": "Notes waiting for approval",
+        "tabBadge_one": "{{count}} proposal to review",
+        "tabBadge_other": "{{count}} proposals to review"
+      }
     },
     "business_process": {
       "name": "Work organization",
@@ -928,6 +1052,17 @@
       "previewLoading": "Loading the prompt…",
       "previewEmpty": "This prompt is empty.",
       "previewError": "This prompt cannot be shown. It may have been deleted, or you may no longer have access to it."
+    },
+    "mentions": {
+      "ariaLabel": "Agents you can mention",
+      "section": "Agents",
+      "badge": "Mentions {{name}}",
+      "groups": {
+        "organization": "Organization agents · {{name}}",
+        "team": "Team agents · {{name}}",
+        "project": "Project agents · {{name}}",
+        "personal": "Personal space agents"
+      }
     },
     "commandMenu": {
       "ariaLabel": "Available commands",
@@ -3784,10 +3919,10 @@
             "open_writable_document": "Importing a file into the editor",
             "write_document": "Writing in the editor"
           },
-          "agentNotes": {
-            "agent_notes_read": "Reading agent notes",
-            "agent_notes_propose": "Preparing an update to agent notes",
-            "agent_notes_submit_proposal": "Requesting confirmation of agent notes"
+          "memory": {
+            "memory_remember": "Adding a note to memory",
+            "memory_edit": "Editing a note in memory",
+            "memory_forget": "Removing a note from memory"
           },
           "teamWiki": {
             "wiki_list_pages": "Listing wiki pages",
@@ -3886,7 +4021,20 @@
         "referenceCopied": "Reference copied",
         "declined": "You declined this action. It was not executed."
       },
-      "turnErrorLabel": "Execution error"
+      "turnErrorLabel": "Execution error",
+      "delegation": {
+        "asking": "Asking another agent",
+        "asked": "Asked {{name}}",
+        "askedUnnamed": "Asked an agent",
+        "notAsked": "Could not ask an agent",
+        "open": "See the exchange",
+        "status": {
+          "needs_input": "Needs more information",
+          "failed": "Could not answer",
+          "timed_out": "Took too long to answer",
+          "busy": "Unavailable right now"
+        }
+      }
     },
     "collapse": "Collapse",
     "create": "Create",
@@ -5153,7 +5301,8 @@
           },
           "sections": {
             "dataKnowledge": "Data and knowledge",
-            "documentProduction": "Document production"
+            "documentProduction": "Document production",
+            "orchestration": "Orchestration"
           },
           "builtIn": {
             "section": "Included with this agent",
@@ -5196,6 +5345,9 @@
             "presentationBuilder": {
               "title": "Generate a presentation",
               "description": "Ability to build a PowerPoint deck from a request, on an optional corporate template."
+            },
+            "memory": {
+              "description": "Lets the agent keep your choices and preferences from one conversation to the next, for the whole space."
             }
           }
         },
@@ -5288,6 +5440,7 @@
           "general": "General",
           "prompts": "Prompts",
           "tools": "Capabilities",
+          "memory": "Memory",
           "commitments": "Commitments"
         },
         "selectPlaceholder": "Select an option",
@@ -5796,8 +5949,7 @@
         "kind": {
           "page": "New page",
           "edit": "Page change",
-          "file": "File",
-          "agent_notes": "Agent notes"
+          "file": "File"
         },
         "refused": "Proposal refused",
         "withdrawn": "Proposal withdrawn"
@@ -7040,6 +7192,15 @@
       "avatarFailed": "The project was created, but its avatar could not be saved. You can add it from its settings.",
       "nameRequired": "Enter a name of up to 180 characters."
     },
+    "delegatedConversation": {
+      "close": "Close the exchange",
+      "unnamed": "Other agent",
+      "loading": "Loading the exchange…",
+      "empty": "This exchange is empty.",
+      "unavailable": "This exchange cannot be shown.",
+      "title": "{{callee}} called by {{caller}}",
+      "titleElided": "{{callee}} called by {{caller}}"
+    },
     "contentPolicy": {
       "prompt_blocked": {
         "title": "Request blocked",
@@ -7680,23 +7841,32 @@
         }
       }
     },
-    "agentNotes": {
-      "title": "Notes",
-      "description": "One document shared with space members, specific to {{agent}}. It stays separate from Wiki pages and search.",
-      "active": "These notes are automatically applied to the next exchanges with this agent.",
-      "inactive": "The Agent notes capability is off. An editor can enable it in the agent’s tools to apply this document to future exchanges.",
-      "empty": "No published notes.",
-      "edit": "Edit notes",
-      "propose": "Propose a change",
-      "editorHint": "One Markdown document, up to 4,000 characters. Publishing replaces the current version; history lets you restore it.",
-      "memberHint": "Editors will see your proposal. It will apply after they publish it.",
-      "audience": "Notes for {{agent}}, shared in {{space}}.",
-      "approval": {
-        "title": "Change agent notes",
-        "question": "Review the proposed changes. Your confirmation publishes the notes if you are an editor; otherwise it submits them to an editor.",
-        "confirm": "Confirm notes",
-        "decline": "Decline notes"
-      }
+    "spaceContext": {
+      "title": "Context",
+      "label": {
+        "organization": "Organization context",
+        "team": "Team context",
+        "project": "Project context",
+        "personal": "Personal space context"
+      },
+      "placeholder": "Describe this space for the agents: stakes, goals, constraints, vocabulary, rules to follow…",
+      "visibility": "Given to every agent here. Readable by all members, sub-spaces and guests included.",
+      "tooLong": "At most {{max}} characters.",
+      "saved": "Context saved.",
+      "saveError": "The context could not be saved.",
+      "visibilityPersonal": "Private. Given to every agent you use in this space."
+    },
+    "businessContext": {
+      "title": "Business context",
+      "intro": "Context for new turns. A paused turn keeps its original context.",
+      "unavailable": "The business context could not be loaded."
+    },
+    "userContext": {
+      "title": "My context",
+      "label": "My context",
+      "placeholder": "Tell the agents about yourself: your role, your expertise, how you like answers…",
+      "visibility": "Private. Given to every agent you talk to.",
+      "unavailable": "Your context could not be loaded."
     },
     "businessProcess": {
       "projectRequired": "Open a project to access its cases.",
@@ -7724,7 +7894,6 @@
       "editOrganizationPrompt": "I want to change this project’s organization. Read its saved organization and source Wiki page, then ask what I want to change. Preserve the current register and propose an edit to that same page for confirmation in the conversation.",
       "reset": "Reset organization",
       "resetHelp": "The organization, its register and decisions will be deleted. Documents, folders, Wiki pages and conversations will be kept. You can then organize this project again with an assistant.",
-
       "title": "Work organization",
       "author": "Organize this project with an agent",
       "organizePrompt": "Help me organize work in this project. Start with my documents and needs, then propose an organization for me to confirm.",

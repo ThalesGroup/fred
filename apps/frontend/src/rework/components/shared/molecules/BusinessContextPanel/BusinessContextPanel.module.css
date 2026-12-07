@@ -1,0 +1,41 @@
+/* Copyright Thales 2026 */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+.sections {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-l);
+}
+
+.intro {
+  color: var(--on-surface-variant);
+  font: var(--font-body-medium);
+}
+
+/* Levels read outermost first and are separated like the turns of the reasoning panel. */
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-s);
+}
+
+.section + .section {
+  border-top: 1px solid var(--outline-variant);
+  padding-top: var(--spacing-l);
+}
+
+.heading {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xs);
+}
+
+.level {
+  color: var(--on-surface-variant);
+  font: var(--font-label-medium);
+}
+
+.name {
+  color: var(--on-surface);
+  font: var(--font-title-small);
+}

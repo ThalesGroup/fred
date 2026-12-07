@@ -29,8 +29,6 @@ use uuid::Uuid;
 
 #[path = "support/agent_catalog_resilience.rs"]
 mod agent_catalog_resilience;
-#[path = "support/agent_notes_http.rs"]
-mod agent_notes_http;
 #[path = "support/business_process_workspace.rs"]
 mod business_process_workspace;
 #[path = "support/content_bucket.rs"]
@@ -5325,6 +5323,8 @@ mod usage;
 #[path = "support/agent_instances.rs"]
 mod agent_instances;
 
+#[path = "support/user_context.rs"]
+mod user_context;
 #[path = "support/user_preferences.rs"]
 mod user_preferences;
 
@@ -5804,6 +5804,9 @@ mod platform_workload;
 
 #[path = "support/conversation_ownership.rs"]
 mod conversation_ownership;
+
+#[path = "support/delegated_sessions.rs"]
+mod delegated_sessions;
 
 #[path = "support/folder_deletion.rs"]
 mod folder_deletion;

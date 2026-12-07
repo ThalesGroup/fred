@@ -59,13 +59,14 @@ PROMPT_SAFE_TOKENS: Final[dict[str, str]] = {
     "agent_id": "Agent definition identifier",
 }
 
-# The XML tags fred-runtime wraps around the four system-prompt blocks, in
+# The XML tags fred-runtime wraps around the five system-prompt blocks, in
 # prompt order. No prefix: this tuple alone defines what an authored prompt
 # may not contain, so adding a block means adding its name here.
 RESERVED_PROMPT_TAGS: Final[tuple[str, ...]] = (
     "platform_instructions",
     "platform_prompt",
     "tools",
+    "business_context",
     "agent_instructions",
 )
 
