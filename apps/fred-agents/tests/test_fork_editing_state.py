@@ -2,11 +2,12 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import os
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from datetime import UTC, datetime
 from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
+from typing import TypedDict, cast
 from unittest.mock import AsyncMock
 from uuid import uuid4
 from zipfile import ZipFile
@@ -44,10 +45,18 @@ from fred_runtime.runtime_support.conversation_fork import copy_managed_runtime_
 from fred_runtime.runtime_support.sql_checkpointer import FredSqlCheckpointer
 from httpx import ASGITransport, AsyncClient
 from langchain_core.messages import ToolMessage
+from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.base import empty_checkpoint
-from sqlalchemy import Connection, select
+from pydantic import JsonValue
+from sqlalchemy import Connection, Table, select
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from sqlalchemy.schema import CreateSchema, DropSchema
+
+
+class _ForkOwner(TypedDict):
+    user_id: str
+    team_id: str
+    agent_instance_id: str
 
 
 def _install_history_trigger(connection: Connection) -> None:
@@ -80,7 +89,7 @@ async def checkpointer(
         await create_history_schema(engine)
         async with engine.begin() as connection:
             await connection.run_sync(_install_history_trigger)
-            await connection.run_sync(WritableDocumentDoc.__table__.create)
+            await connection.run_sync(WritableDocumentDoc.metadata.create_all)
         yield FredSqlCheckpointer(engine)
     finally:
         await engine.dispose()
@@ -97,7 +106,6 @@ async def test_word_survives_forks_from_a_legacy_branch_and_keeps_checkpoint_edi
 ) -> None:
     engine = checkpointer.store.engine
     history = PostgresHistoryStore(engine)
-    owner = {"user_id": "owner", "team_id": "team", "agent_instance_id": "agent"}
     registry = CapabilityRegistry()
     registry.register(WritableDocumentCapability())
     tables = editing_tables(registry, registry.ids())
@@ -119,26 +127,35 @@ async def test_word_survives_forks_from_a_legacy_branch_and_keeps_checkpoint_edi
             "is_error": False,
         },
     )
-    table = WritableDocumentDoc.__table__
+    table = cast(Table, WritableDocumentDoc.__table__)
 
     async def record(
-        session_id: str, exchange_id: str, rank: int, config, capture=None
-    ):
+        session_id: str,
+        exchange_id: str,
+        rank: int,
+        config: RunnableConfig,
+        capture: Callable[[AsyncSession], Awaitable[dict[str, JsonValue]]]
+        | None = None,
+    ) -> None:
         checkpoint = empty_checkpoint()
         checkpoint["channel_values"] = {"messages": [message]}
         checkpoint["channel_versions"] = {"messages": str(rank + 1)}
         saved_config = await checkpointer.aput(
             config, checkpoint, {}, checkpoint["channel_versions"]
         )
+        checkpoint_id = saved_config.get("configurable", {}).get("checkpoint_id")
+        assert isinstance(checkpoint_id, str)
         await history.save_managed_turn(
             session_id=session_id,
-            **owner,
+            user_id="owner",
+            team_id="team",
+            agent_instance_id="agent",
             messages=[
                 make_assistant_final(
                     session_id, exchange_id, rank, "Saved", ui_parts=[word]
                 )
             ],
-            fork_checkpoint_id=saved_config["configurable"]["checkpoint_id"],
+            fork_checkpoint_id=checkpoint_id,
             capture_fork_settings=capture,
         )
 
@@ -150,7 +167,9 @@ async def test_word_survives_forks_from_a_legacy_branch_and_keeps_checkpoint_edi
             exchange_id=exchange_id,
             graph=False,
             capability_registry=None if legacy else registry,
-            **owner,
+            user_id="owner",
+            team_id="team",
+            agent_instance_id="agent",
         )
 
     async def markdown(session_id: str, document_id: str = "word") -> str | None:
@@ -228,12 +247,13 @@ async def test_word_survives_forks_from_a_legacy_branch_and_keeps_checkpoint_edi
 
     if engine.dialect.name == "postgresql":
 
-        async def capture(session: AsyncSession):
-            return {
-                EDITING_VERSIONS_KEY: await capture_editing_versions(
+        async def capture(session: AsyncSession) -> dict[str, JsonValue]:
+            versions: list[JsonValue] = list(
+                await capture_editing_versions(
                     session, "recovered", "owner", "agent", tables
                 )
-            }
+            )
+            return {EDITING_VERSIONS_KEY: versions}
 
         async with engine.begin() as connection:
             await connection.execute(
@@ -274,12 +294,13 @@ async def test_word_survives_forks_from_a_legacy_branch_and_keeps_checkpoint_edi
                 )
             )
 
-        async def capture_legacy(session: AsyncSession):
-            return {
-                EDITING_VERSIONS_KEY: await capture_editing_versions(
+        async def capture_legacy(session: AsyncSession) -> dict[str, JsonValue]:
+            versions: list[JsonValue] = list(
+                await capture_editing_versions(
                     session, "legacy", "owner", "agent", tables
                 )
-            }
+            )
+            return {EDITING_VERSIONS_KEY: versions}
 
         legacy_root = await checkpointer.aget_tuple(
             {"configurable": {"thread_id": "legacy"}}
@@ -291,3 +312,218 @@ async def test_word_survives_forks_from_a_legacy_branch_and_keeps_checkpoint_edi
         assert await markdown("mixed") == word["content_md"]
         cards = (await history.get("mixed", "owner"))[-1].metadata.ui_parts
         assert {part["document_id"] for part in cards} == {"word", "native"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.integration
+@pytest.mark.parametrize("checkpointer", ["postgres"], indirect=True)
+async def test_fork_restores_the_selected_editing_version(
+    checkpointer: FredSqlCheckpointer,
+) -> None:
+    import json
+
+    from fred_capability_ppt_filler.builder.capability import PptBuilderCapability
+    from fred_capability_ppt_filler.builder.deck_plans import DeckPlanRow
+    from fred_capability_spreadsheet.capability import SpreadsheetCapability
+    from fred_capability_spreadsheet.store import WorkbookRow
+    from fred_capability_word_template.capability import WordTemplateCapability
+    from fred_capability_word_template.store import (
+        WordTemplateBatch,
+        WordTemplateImage,
+        WordTemplateSession,
+        WordTemplateSnapshot,
+    )
+    from fred_runtime.runtime_support.conversation_editing import erase_editing_state
+
+    engine = checkpointer.store.engine
+    history = PostgresHistoryStore(engine)
+    owner: _ForkOwner = {
+        "user_id": "owner",
+        "team_id": "team",
+        "agent_instance_id": "agent",
+    }
+    source, target = f"src-{uuid4().hex}", f"fork-{uuid4().hex}"
+    registry = CapabilityRegistry()
+    for capability in (
+        SpreadsheetCapability(),
+        WordTemplateCapability(),
+        PptBuilderCapability(),
+    ):
+        registry.register(capability)
+    tables = editing_tables(registry, registry.ids())
+    assert len(tables) == 3
+
+    async with engine.begin() as conn:
+        for model in (
+            WorkbookRow,
+            DeckPlanRow,
+            WordTemplateSession,
+            WordTemplateBatch,
+            WordTemplateImage,
+            WordTemplateSnapshot,
+        ):
+            await conn.run_sync(cast(Table, model.__table__).create)
+    rows = cast(Table, WorkbookRow.__table__)
+    decks = cast(Table, DeckPlanRow.__table__)
+    word = cast(Table, WordTemplateSession.__table__)
+    images = cast(Table, WordTemplateImage.__table__)
+
+    async def capture(session: AsyncSession) -> dict[str, JsonValue]:
+        versions: list[JsonValue] = list(
+            await capture_editing_versions(session, source, "owner", "agent", tables)
+        )
+        return {EDITING_VERSIONS_KEY: versions}
+
+    configured: RunnableConfig = {"configurable": {"thread_id": source}}
+    for version in (1, 2):
+        async with engine.begin() as conn:
+            now = datetime.now(UTC)
+            label = str(version)
+            if version == 2:
+                await conn.execute(rows.delete().where(rows.c.session_id == source))
+                await conn.execute(decks.delete().where(decks.c.session_id == source))
+                await conn.execute(word.delete().where(word.c.session_id == source))
+            await conn.execute(
+                rows.insert().values(
+                    session_id=source,
+                    agent_instance_id="agent",
+                    workbook_id="workbook",
+                    version=version,
+                    file_name="report",
+                    spec_json=json.dumps({"version": version}),
+                    updated_at=now,
+                )
+            )
+            await conn.execute(
+                decks.insert().values(
+                    session_id=source,
+                    agent_instance_id="agent",
+                    plan_json=label,
+                    updated_at=now,
+                )
+            )
+            await conn.execute(
+                word.insert().values(
+                    session_id=source,
+                    agent_instance_id="agent",
+                    user_id="owner",
+                    team_id="team",
+                    template_key="base",
+                    base_content=label.encode(),
+                    pinned_at=now,
+                    updated_at=now,
+                )
+            )
+            if version == 1:
+                await conn.execute(
+                    images.insert().values(
+                        session_id=source,
+                        image_id="img1",
+                        filename="draft.png",
+                        content_type="image/png",
+                        sha256="draft",
+                        size=5,
+                        content=b"draft",
+                        created_at=now,
+                    )
+                )
+        configured = await checkpointer.aput(configured, empty_checkpoint(), {}, {})
+        checkpoint_id = configured.get("configurable", {}).get("checkpoint_id")
+        assert isinstance(checkpoint_id, str)
+        assert await history.save_managed_turn(
+            session_id=source,
+            **owner,
+            messages=[
+                make_assistant_final(source, f"edit-{version}", version - 1, "Edited")
+            ],
+            fork_checkpoint_id=checkpoint_id,
+            capture_fork_settings=capture,
+        )
+
+    receipt = await copy_managed_runtime_fork(
+        checkpointer,
+        source=source,
+        target=target,
+        exchange_id="edit-1",
+        graph=False,
+        capability_registry=registry,
+        **owner,
+    )
+    assert receipt.composer_settings == {}
+    async with engine.begin() as conn:
+        assert (
+            await conn.scalar(select(rows.c.version).where(rows.c.session_id == target))
+            == 1
+        )
+        assert (
+            await conn.scalar(select(rows.c.version).where(rows.c.session_id == source))
+            == 2
+        )
+        assert (
+            await conn.scalar(
+                select(decks.c.plan_json).where(decks.c.session_id == target)
+            )
+            == "1"
+        )
+        assert (
+            await conn.scalar(
+                select(word.c.base_content).where(word.c.session_id == target)
+            )
+            == b"1"
+        )
+        assert (
+            await conn.scalar(
+                select(images.c.image_id).where(images.c.session_id == target)
+            )
+            is None
+        )
+
+    async def erase_source(session: AsyncSession) -> None:
+        await erase_editing_state(session, source, registry)
+
+    await history.delete_session(source, "owner", cleanup_editing_state=erase_source)
+    replay = await copy_managed_runtime_fork(
+        checkpointer,
+        source=source,
+        target=target,
+        exchange_id="edit-1",
+        graph=False,
+        capability_registry=registry,
+        reconcile_only=True,
+        **owner,
+    )
+    assert replay == receipt
+    descendant = f"fork-{uuid4().hex}"
+    await copy_managed_runtime_fork(
+        checkpointer,
+        source=target,
+        target=descendant,
+        exchange_id="edit-1",
+        graph=False,
+        capability_registry=registry,
+        **owner,
+    )
+
+    async def erase_target(session: AsyncSession) -> None:
+        await erase_editing_state(session, target, registry)
+
+    await history.delete_session(target, "owner", cleanup_editing_state=erase_target)
+    async with engine.connect() as conn:
+        assert (
+            await conn.scalar(
+                select(rows.c.version).where(rows.c.session_id == descendant)
+            )
+            == 1
+        )
+        assert (
+            await conn.scalar(
+                select(decks.c.plan_json).where(decks.c.session_id == descendant)
+            )
+            == "1"
+        )
+        assert (
+            await conn.scalar(
+                select(word.c.base_content).where(word.c.session_id == descendant)
+            )
+            == b"1"
+        )

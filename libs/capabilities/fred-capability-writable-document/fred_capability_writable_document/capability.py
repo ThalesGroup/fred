@@ -68,7 +68,7 @@ from langchain.agents.middleware.types import ModelRequest, ModelResponse
 from langchain_core.messages import BaseMessage, SystemMessage, ToolMessage
 from langchain_core.tools import BaseTool, tool
 from pydantic import BaseModel, ValidationError
-from sqlalchemy import insert, select
+from sqlalchemy import Table, insert, select
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from fred_capability_writable_document.router import build_router
@@ -395,7 +395,7 @@ class WritableDocumentCapability(AgentCapability[EmptyModel, EmptyModel, EmptyMo
         user_id: str,
         checkpoint_messages: Callable[[], Awaitable[Sequence[BaseMessage]]],
     ) -> Sequence[dict[str, Any]]:
-        table = WritableDocumentDoc.__table__
+        table = cast(Table, WritableDocumentDoc.__table__)
         restored = (
             (
                 await connection.execute(

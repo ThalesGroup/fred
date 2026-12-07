@@ -22,9 +22,7 @@ async def register_attachment_ingestion(document_uid: str, user_id: str, session
         )
 
 
-async def session_attachment_uids(
-    session_id: str, user_id: str, team_id: str | None = None, *, document_uid: str | None = None
-) -> set[str]:
+async def session_attachment_uids(session_id: str, user_id: str, team_id: str | None = None, *, document_uid: str | None = None) -> set[str]:
     async with attachment_sessions()() as session:
         return set(
             await session.scalars(
