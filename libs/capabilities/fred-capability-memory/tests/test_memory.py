@@ -286,6 +286,19 @@ def test_the_prompt_lists_notes_as_context_not_instructions() -> None:
     assert "Only after memory_remember or memory_edit succeeded" in block
 
 
+def test_the_prompt_says_who_said_each_note_and_when() -> None:
+    note = MemoryNote(
+        note_id="n-1",
+        content="Is a UX designer.",
+        created_at="2026-12-07T13:41:37Z",
+        created_by_name="Alice Martin",
+    )
+    block = asyncio.run(_MemoryPromptMiddleware(_FakePort([note]))._compose())
+
+    assert "- [n-1] Is a UX designer. (from Alice Martin, 2026-12-07)" in block
+    assert "say it to them directly" in block
+
+
 def test_an_empty_memory_says_so() -> None:
     block = asyncio.run(_MemoryPromptMiddleware(_FakePort())._compose())
 

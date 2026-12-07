@@ -272,10 +272,21 @@ def _confirm_after_external_content(request: HitlGateRequest) -> bool:
     return turn_read_external_content(request.messages)
 
 
+def _note_origin(note: MemoryNote) -> str:
+    origin = [
+        f"from {note.created_by_name}" if note.created_by_name else "",
+        note.created_at[:10] if note.created_at else "",
+    ]
+    return ", ".join(part for part in origin if part)
+
+
 def _format_notes(notes: Sequence[MemoryNote]) -> str:
-    return "\n".join(
-        f"- [{note.note_id}] {' '.join(note.content.split())}" for note in notes
-    )
+    lines = []
+    for note in notes:
+        origin = _note_origin(note)
+        suffix = f" ({origin})" if origin else ""
+        lines.append(f"- [{note.note_id}] {' '.join(note.content.split())}{suffix}")
+    return "\n".join(lines)
 
 
 _MEMORY_RULES = (
@@ -299,7 +310,10 @@ _MEMORY_RULES = (
     "merely use what your memory already holds, answer the question and, if "
     "useful, say it the way a person recalls something, in the user's "
     "language; do not talk about keeping it, since nothing new was stored. "
-    "Never mention notes, note ids or how your memory is stored."
+    "Speak to the person you are talking with: when what you remember is "
+    "about them, say it to them directly instead of quoting it in the third "
+    "person. If they ask how you know, say who told you and when, in plain "
+    "words. Never mention notes, note ids or how your memory is stored."
 )
 
 

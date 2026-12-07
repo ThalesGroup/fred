@@ -3616,6 +3616,9 @@ class MemoryAdapter(MemoryPort):
             note_id=str(payload["note_id"]),
             content=str(payload.get("content") or ""),
             created_at=str(created_at) if created_at is not None else None,
+            created_by_name=str(payload["created_by_name"])
+            if payload.get("created_by_name")
+            else None,
         )
 
     async def list_notes(self) -> list[MemoryNote]:

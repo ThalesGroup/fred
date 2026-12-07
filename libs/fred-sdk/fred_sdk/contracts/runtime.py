@@ -1780,6 +1780,7 @@ class MemoryNote(FrozenModel):
     note_id: str
     content: str
     created_at: str | None = None
+    created_by_name: str | None = None
 
 
 class RememberedMemoryNote(MemoryNote):
