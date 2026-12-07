@@ -27,8 +27,38 @@ export const memoryCapability: CapabilityUiPlugin = {
   id: CAPABILITY_ID,
   partRenderers: { memory_note: MemoryNoteCard },
   hitlRenderers: {
-    memory_remember: { Component: MemoryRememberReview },
-    memory_edit: { Component: MemoryRememberReview },
-    memory_forget: { Component: MemoryForgetReview },
+    memory_remember: {
+      Component: MemoryRememberReview,
+      presentation: {
+        titleKey: "capability.memory.approval.title",
+        questionKey: "capability.memory.approval.rememberQuestion",
+        choiceLabelKeys: {
+          proceed: "capability.memory.approval.accept",
+          cancel: "capability.memory.approval.decline",
+        },
+      },
+    },
+    memory_edit: {
+      Component: MemoryRememberReview,
+      presentation: {
+        titleKey: "capability.memory.approval.title",
+        questionKey: "capability.memory.approval.editQuestion",
+        choiceLabelKeys: {
+          proceed: "capability.memory.approval.accept",
+          cancel: "capability.memory.approval.decline",
+        },
+      },
+    },
+    memory_forget: {
+      Component: MemoryForgetReview,
+      presentation: {
+        titleKey: "capability.memory.approval.title",
+        questionKey: "capability.memory.approval.forgetQuestion",
+        choiceLabelKeys: {
+          proceed: "capability.memory.approval.accept",
+          cancel: "capability.memory.approval.decline",
+        },
+      },
+    },
   },
 };

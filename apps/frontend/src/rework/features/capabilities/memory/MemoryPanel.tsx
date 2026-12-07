@@ -30,9 +30,10 @@ interface MemoryPanelProps {
 /** The chat agent's memory, read-only: its editors manage it in the agent settings. */
 export function MemoryPanel({ open, onClose, spaceId, agentInstanceId }: MemoryPanelProps) {
   const { t } = useTranslation();
-  // Fetched once opened; the chat cards keep it current through the shared cache.
+  // Fetched once opened. Same cache entry as the chat cards, which refetch it
+  // when the agent writes a note: the open panel follows.
   const { currentData, isLoading, isError, refetch } = useAgentMemoryQuery(
-    { spaceId, agentInstanceId },
+    { spaceId, agentInstanceId, includeForgotten: true },
     { skip: !open, refetchOnMountOrArgChange: true },
   );
   const notes = currentData?.notes.filter((note) => !note.forgotten_at) ?? [];

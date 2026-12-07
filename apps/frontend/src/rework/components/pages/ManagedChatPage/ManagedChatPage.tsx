@@ -98,6 +98,7 @@ import { KeyCloakService } from "../../../../security/KeycloakService";
 import styles from "./ManagedChatPage.module.scss";
 import { StarterPromptTiles } from "./StarterPromptTiles/StarterPromptTiles";
 import { MemoryPanel } from "../../../features/capabilities/memory/MemoryPanel";
+import { CAPABILITY_ID as MEMORY_CAPABILITY_ID } from "../../../features/capabilities/memory/types";
 
 const WELCOME_VARIANT_KEYS = [
   "chatbot.startConversationVariantAnalyze",
@@ -1012,7 +1013,7 @@ function ManagedChatContent({
 
   const footerLaunchers = [
     // The agent's memory, read-only here: shown only when the agent has it.
-    ...(chat.capabilityIds.includes("memory")
+    ...(chat.capabilityIds.includes(MEMORY_CAPABILITY_ID)
       ? [
           {
             key: "memory",
@@ -1295,7 +1296,7 @@ function ManagedChatContent({
             status={promptPreviewStatus}
           />
 
-          {chat.capabilityIds.includes("memory") && (
+          {chat.capabilityIds.includes(MEMORY_CAPABILITY_ID) && (
             <MemoryPanel
               open={activePushDrawer?.kind === "memory"}
               onClose={() => setActivePushDrawer((v) => (v?.kind === "memory" ? null : v))}

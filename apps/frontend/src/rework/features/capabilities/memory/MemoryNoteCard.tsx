@@ -43,12 +43,15 @@ export function MemoryNoteCard({ part }: UiPartRendererProps) {
 
   // The note may have changed since (from this card, another chat or the
   // agent settings). Only a note listed as forgotten or replaced counts as
-  // inactive: a note missing from a stale list is assumed still there.
+  // inactive: a note missing from a stale list is assumed still there. Every
+  // card refetches on mount, so an open memory panel (same entry) follows
+  // the agent's writes.
   const { currentData } = useAgentMemoryQuery(
     { spaceId: spaceId ?? "", agentInstanceId: agentInstanceId ?? "", includeForgotten: true },
-    { skip: !undoable || !scope, refetchOnMountOrArgChange: true },
+    { skip: !scope, refetchOnMountOrArgChange: true },
   );
   const stored = currentData?.notes.find((entry) => entry.note_id === note.note_id);
+  const replaced = Boolean(currentData?.notes.some((entry) => entry.revises_note_id === note.note_id));
   const [forget, { isLoading: forgetting }] = useForgetAgentMemoryNoteMutation();
   const [editNote, { isLoading: editing }] = useEditAgentMemoryNoteMutation();
   const [undone, setUndone] = useState(false);
@@ -91,7 +94,7 @@ export function MemoryNoteCard({ part }: UiPartRendererProps) {
     if (!remembered) return t("capability.memory.card.forgotten", { content: note.content });
     return inactive ? (
       <span ref={statusRef} role="status" tabIndex={-1}>
-        {t("capability.memory.card.removed")}
+        {t(replaced && !undone ? "capability.memory.card.editedSince" : "capability.memory.card.removed")}
       </span>
     ) : (
       t("capability.memory.card.remembered", { content: note.content })

@@ -30,8 +30,8 @@ export function MemoryForgetReview({ call }: CapabilityHitlRendererProps) {
     noteId = null;
   }
   const { currentData } = useAgentMemoryQuery(
-    { spaceId: spaceId ?? "", agentInstanceId: agentInstanceId ?? "" },
-    { skip: !spaceId || !agentInstanceId || !noteId },
+    { spaceId: spaceId ?? "", agentInstanceId: agentInstanceId ?? "", includeForgotten: true },
+    { skip: !spaceId || !agentInstanceId || !noteId, refetchOnMountOrArgChange: true },
   );
   const content = currentData?.notes.find((note) => note.note_id === noteId)?.content;
   if (!content) return null;

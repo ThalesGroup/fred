@@ -920,11 +920,18 @@
         "undoFailed": "Impossible de retirer cette note de la mémoire.",
         "edited": "Mémoire modifiée : « {{content}} »",
         "editUndone": "Modification annulée",
-        "editUndoFailed": "Impossible d'annuler cette modification."
+        "editUndoFailed": "Impossible d'annuler cette modification.",
+        "editedSince": "Note modifiée depuis"
       },
       "approval": {
         "note": "Note à retenir : « {{content}} »",
-        "forget": "Note à retirer : « {{content}} »"
+        "forget": "Note à retirer : « {{content}} »",
+        "title": "Confirmer la mémoire",
+        "rememberQuestion": "L'assistant aimerait retenir cette note dans sa mémoire. Il vient de consulter un document ou une autre source : acceptez seulement si la note reprend ce que vous avez vous-même dit ou confirmé.",
+        "editQuestion": "L'assistant aimerait modifier une note de sa mémoire. Il vient de consulter un document ou une autre source : acceptez seulement si la nouvelle version reprend ce que vous avez vous-même dit ou confirmé.",
+        "forgetQuestion": "L'assistant aimerait retirer cette note de sa mémoire. Il vient de consulter un document ou une autre source : acceptez seulement si vous lui avez demandé de l'oublier.",
+        "accept": "Accepter",
+        "decline": "Refuser"
       },
       "manage": {
         "empty": "La mémoire est vide. L'agent y notera les choix et préférences que les membres lui confirment en conversation.",

@@ -258,7 +258,11 @@ export function AgentFormBody({
       : "";
 
   const memoryScope =
-    mode === "edit" && teamId && editInstance && selectedCapabilityIds.includes(CAP_MEMORY)
+    // Saved and still selected: notes are written live, so not before the agent has Memory.
+    mode === "edit" &&
+    teamId &&
+    editInstance?.selected_capability_ids?.includes(CAP_MEMORY) &&
+    selectedCapabilityIds.includes(CAP_MEMORY)
       ? { spaceId: teamId, agentInstanceId: editInstance.agent_instance_id }
       : undefined;
 

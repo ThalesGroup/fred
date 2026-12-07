@@ -102,8 +102,9 @@ it, and anyone can have it keep a note. So do not entrust it with anything you
 would not share with the space.
 
 **Where to manage it** — people who can edit the agent find its notes in the
-**Memory** tab of its settings: they can add notes, remove them, and look at
-the **History** of removed notes (who removed them, and when).
+**Memory** tab of its settings, once the agent is saved with Memory turned on:
+they can add notes, edit them, remove them, and look at the **History** of
+removed or replaced notes (who changed them, and when).
 
 **See it during a conversation** — the **Memory** button, above **Full reasoning**
 on the side of the conversation, opens a panel showing the notes the agent has

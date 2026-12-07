@@ -920,11 +920,18 @@
         "undoFailed": "Could not remove this note from memory.",
         "edited": "Memory updated: “{{content}}”",
         "editUndone": "Change undone",
-        "editUndoFailed": "Could not undo this change."
+        "editUndoFailed": "Could not undo this change.",
+        "editedSince": "Note edited since"
       },
       "approval": {
         "note": "Note to keep: “{{content}}”",
-        "forget": "Note to remove: “{{content}}”"
+        "forget": "Note to remove: “{{content}}”",
+        "title": "Confirm memory",
+        "rememberQuestion": "The assistant would like to keep this note in its memory. It has just read a document or another source: accept only if the note repeats what you yourself said or confirmed.",
+        "editQuestion": "The assistant would like to edit a note in its memory. It has just read a document or another source: accept only if the new version repeats what you yourself said or confirmed.",
+        "forgetQuestion": "The assistant would like to remove this note from its memory. It has just read a document or another source: accept only if you asked it to forget it.",
+        "accept": "Accept",
+        "decline": "Reject"
       },
       "manage": {
         "empty": "The memory is empty. The agent will note here the choices and preferences members confirm to it in conversation.",

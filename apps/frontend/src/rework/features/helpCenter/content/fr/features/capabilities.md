@@ -109,8 +109,9 @@ profitent, et chacun peut lui faire retenir une note. Ne lui confiez donc rien
 que vous ne partageriez pas avec l'espace.
 
 **Où la gérer** — les personnes qui peuvent modifier l'agent retrouvent ses
-notes dans l'onglet **Mémoire** de ses réglages : elles peuvent en ajouter, en
-retirer, et consulter l'**Historique** des notes retirées (qui les a retirées,
+notes dans l'onglet **Mémoire** de ses réglages, une fois l'agent enregistré
+avec la Mémoire activée : elles peuvent en ajouter, les modifier, en retirer, et
+consulter l'**Historique** des notes retirées ou remplacées (qui les a changées,
 et quand).
 
 **La consulter pendant une conversation** — le bouton **Mémoire**, au-dessus de
