@@ -16,6 +16,30 @@ are in the [SSI matrices](A7-action-role-matrix.md), routes in the [REST invento
 
 [Authentication and authorization](A6-security.md) explain exceptions and trusted delegation.
 
+## Resource identity contracts
+
+The [resource identity principle](06-resources.md#names-and-identity) separates
+presentation, reference and authorization. Similar names do not imply a shared
+identifier format or lookup API.
+
+| Resource | Technical reference and scope | Human name and current use |
+| --- | --- | --- |
+| Agent instance | `agent_instance_id` UUID; immutable `logical_name`, unique within `space_id` | Editable `display_name`, unique ignoring case within the space. The [UI create request](../../apps/frontend/src/rework/components/pages/TeamAgentsPage/weaverAgents.ts) omits `logical_name`; [`create`](../../apps/control-plane/src/agent_instances.rs) defaults it to `agent-<UUID>`. Delegation selects the UUID, not this logical name. |
+| Agent template | [`template_id`](../../apps/control-plane/src/agents.rs) derives a UUID from organization, runtime and the pod's template identifier | The pod's title supplies `display_name`; it is not the template key. |
+| Prompt | `prompt_id` UUID; immutable `logical_name`, unique within `space_id` | Editable `display_name`; [`prompts`](../../apps/control-plane/src/prompts.rs) uses `logical_name` for the slash command. |
+| Skill | `skill_id` UUID; package `name` unique within `space_id` | No separate display/logical-name pair. [`save` and `resolve`](../../apps/control-plane/src/skills/mod.rs) preserve identity on package replacement and distinguish cross-space homonyms by UUID and owning space. |
+| Model offer | [`ModelOfferKey`](../../libs/fred-rust-sdk/src/inference.rs): `source_id` + `upstream_model_id` | The source distinguishes identical upstream names. Selection and policy use the complete key; a provider-reported name is not [admission evidence](A13-models.md#responsibility-and-implementation). |
+
+The [base schema](../../apps/control-plane/migrations/0001_schema.sql) and
+[skill schema](../../apps/control-plane/migrations/0017_space_skills.sql) enforce
+the stored keys and uniqueness. Conversation metadata retains the agent UUID,
+configuration revision and display label without cascading deletion of provenance;
+[`usage/read.sql`](../../apps/control-plane/src/sessions/usage/read.sql) prefers the
+current label and falls back to the retained label. This is not a universal
+versioned-resource system: skills copy their package at admission, while prompt
+[marketplace publications](06-resources.md#publishing-a-prompt) freeze submitted
+content. Historical labels describe the selection; they never authorize a new call.
+
 ## Control-plane SQL catalogue
 
 Control Plane owns its PostgreSQL schema; object storage holds binary content.

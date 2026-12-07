@@ -903,6 +903,48 @@
         "pdfError": "The slides PDF could not be downloaded."
       }
     },
+    "agent_delegation": {
+      "name": "Ask other agents",
+      "description": "Lets the agent ask other agents for help: those of its space and, for a project agent, those of its team. Each one answers with its own instructions, documents and connectors.",
+      "fields": {
+        "callable_agents": {
+          "title": "Agents it can ask"
+        }
+      },
+      "connectors": "Connectors: {{names}}",
+      "noCandidates": "No other active agent can be asked yet.",
+      "loading": "Loading agents…",
+      "loadFailed": "The agents could not be loaded.",
+      "mode": {
+        "label": "How {{name}} is asked",
+        "autonomous": "Autonomous",
+        "on_request": "On request",
+        "hint": {
+          "autonomous": "Your agent asks it on its own when the request needs it.",
+          "on_request": "Can be asked only when the user mentions it with @ in the chat."
+        }
+      },
+      "unavailableAgent": "Agent no longer available",
+      "unavailableHint": "These agents can no longer be asked. Uncheck them to remove them.",
+      "limitReached": "{{max}} agents maximum: uncheck one to choose another.",
+      "summary": {
+        "none": "No agent chosen",
+        "count_one": "{{count}} agent it can ask",
+        "count_other": "{{count}} agents it can ask",
+        "unavailable_one": "{{count}} agent no longer available",
+        "unavailable_other": "{{count}} agents no longer available"
+      },
+      "choose": "Choose agents",
+      "edit": "Edit",
+      "apply": "Apply",
+      "groups": {
+        "organization": "Organization · {{name}}",
+        "team": "Team · {{name}}",
+        "project": "Project · {{name}}",
+        "personal": "Personal space",
+        "unavailable": "No longer available"
+      }
+    },
     "agent_notes": {
       "name": "Agent notes",
       "description": "One short document for this agent, applied in its conversations while this capability is active. Each change proposed in conversation requires your confirmation; member proposals then await an editor."
@@ -924,6 +966,17 @@
       "previewLoading": "Loading the prompt…",
       "previewEmpty": "This prompt is empty.",
       "previewError": "This prompt cannot be shown. It may have been deleted, or you may no longer have access to it."
+    },
+    "mentions": {
+      "ariaLabel": "Agents you can mention",
+      "section": "Agents",
+      "badge": "Mentions {{name}}",
+      "groups": {
+        "organization": "Organization agents · {{name}}",
+        "team": "Team agents · {{name}}",
+        "project": "Project agents · {{name}}",
+        "personal": "Personal space agents"
+      }
     },
     "commandMenu": {
       "ariaLabel": "Available commands",
@@ -3882,7 +3935,20 @@
         "referenceCopied": "Reference copied",
         "declined": "You declined this action. It was not executed."
       },
-      "turnErrorLabel": "Execution error"
+      "turnErrorLabel": "Execution error",
+      "delegation": {
+        "asking": "Asking another agent",
+        "asked": "Asked {{name}}",
+        "askedUnnamed": "Asked an agent",
+        "notAsked": "Could not ask an agent",
+        "open": "See the exchange",
+        "status": {
+          "needs_input": "Needs more information",
+          "failed": "Could not answer",
+          "timed_out": "Took too long to answer",
+          "busy": "Unavailable right now"
+        }
+      }
     },
     "collapse": "Collapse",
     "create": "Create",
@@ -5149,7 +5215,8 @@
           },
           "sections": {
             "dataKnowledge": "Data and knowledge",
-            "documentProduction": "Document production"
+            "documentProduction": "Document production",
+            "orchestration": "Orchestration"
           },
           "builtIn": {
             "section": "Included with this agent",
@@ -7035,6 +7102,15 @@
       "failed": "Could not create the project. Try again.",
       "avatarFailed": "The project was created, but its avatar could not be saved. You can add it from its settings.",
       "nameRequired": "Enter a name of up to 180 characters."
+    },
+    "delegatedConversation": {
+      "close": "Close the exchange",
+      "unnamed": "Other agent",
+      "loading": "Loading the exchange…",
+      "empty": "This exchange is empty.",
+      "unavailable": "This exchange cannot be shown.",
+      "title": "{{callee}} called by {{caller}}",
+      "titleElided": "{{callee}} called by {{caller}}"
     },
     "contentPolicy": {
       "prompt_blocked": {

@@ -48,6 +48,7 @@ import {
   CAP_TEAM_WIKI,
   CAP_TABULAR,
   CAP_WORD_TEMPLATE,
+  CAP_AGENT_DELEGATION,
   DOC_ACCESS_TEAM_DOCUMENTS,
   type ToolPack,
 } from "./toolPacks.ts";
@@ -398,6 +399,11 @@ export function AgentFormBody({
     // Reuse the Advanced card's form to manage the template library in Simple view.
     if (pack.enablesCapabilityIds.includes(CAP_WORD_TEMPLATE) && availableCapabilityIds.has(CAP_WORD_TEMPLATE)) {
       const capability = capabilities.find((entry) => entry.id === CAP_WORD_TEMPLATE);
+      return capability ? renderConfigForm(capability) || undefined : undefined;
+    }
+    // Agent delegation: the callable agents picker of the Advanced card.
+    if (pack.enablesCapabilityIds.includes(CAP_AGENT_DELEGATION) && availableCapabilityIds.has(CAP_AGENT_DELEGATION)) {
+      const capability = capabilities.find((entry) => entry.id === CAP_AGENT_DELEGATION);
       return capability ? renderConfigForm(capability) || undefined : undefined;
     }
     // Presentation builder uses the same widget as the Advanced card.

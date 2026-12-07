@@ -2175,10 +2175,13 @@ class FredWorkspaceFs(WorkspaceFsPort):
 
     def _base(self) -> str:
         context = self._binding.runtime_context
-        if not context.session_id or not context.space_id:
+        # Files belong to the conversation's space, which a delegated call to an
+        # ancestor space's agent keeps apart from the agent's own (#3799).
+        space_id = self._binding.conversation_space_id or context.space_id
+        if not context.session_id or not space_id:
             raise RuntimeError("Publishing requires a bound conversation")
         return (
-            f"/spaces/{quote(context.space_id, safe='')}"
+            f"/spaces/{quote(space_id, safe='')}"
             f"/sessions/{quote(context.session_id, safe='')}/files"
         )
 

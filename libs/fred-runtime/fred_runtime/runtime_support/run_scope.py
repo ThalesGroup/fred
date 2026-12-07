@@ -73,6 +73,8 @@ _CURRENT_RUN_SCOPE: ContextVar[RunScope | None] = ContextVar(
     "fred_current_run_scope", default=None
 )
 _OWNER_EXECUTION: ContextVar[bool] = ContextVar("fred_owner_execution", default=False)
+# Set for a delegated callee run (#3799) and everything it starts.
+_NESTED_RUN: ContextVar[bool] = ContextVar("fred_nested_run", default=False)
 
 
 def set_owner_execution(owner: bool) -> Token[bool]:
@@ -81,6 +83,23 @@ def set_owner_execution(owner: bool) -> Token[bool]:
 
 def reset_owner_execution(token: Token[bool]) -> None:
     _OWNER_EXECUTION.reset(token)
+
+
+def in_nested_run() -> bool:
+    """True inside a delegated callee run: depth 1 is enforced from this marker."""
+    return _NESTED_RUN.get()
+
+
+def enter_nested_run() -> None:
+    """Start a callee run in the current task's own context.
+
+    The callee opens its own, non-joinable scope with its own turn authority:
+    nothing of the caller's run scope or ownership carries over. Call this
+    first thing inside the callee's task, never in the caller's context.
+    """
+    _NESTED_RUN.set(True)
+    _CURRENT_RUN_SCOPE.set(None)
+    _OWNER_EXECUTION.set(False)
 
 
 async def complete_cleanup(work: Awaitable[T]) -> T:
@@ -296,6 +315,8 @@ def register_run_child(task: asyncio.Task[object]) -> bool:
 
 __all__ = [
     "RunScope",
+    "enter_nested_run",
+    "in_nested_run",
     "register_run_child",
     "stop_reason_of",
     "terminal_stop_event",

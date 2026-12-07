@@ -193,6 +193,8 @@ jobs:
               - 'libs/capabilities/fred-capability-documents/**'
             document-access:
               - 'libs/capabilities/fred-capability-document-access/**'
+            agent-delegation:
+              - 'libs/capabilities/fred-capability-agent-delegation/**'
             ppt-filler:
               - 'libs/capabilities/fred-capability-ppt-filler/**'
             team-wiki:
@@ -269,6 +271,8 @@ jobs:
              "triggers": ["team-wiki", "fred-runtime", "fred-sdk", "fred-core", "fred-pod"]},
             {"name": "fred-capability-word-template", "directory": "libs/capabilities/fred-capability-word-template", "needs-pandoc": false, "integration-target": "",
              "triggers": ["word-template", "fred-runtime", "fred-sdk", "fred-core", "fred-pod"]},
+            {"name": "fred-capability-agent-delegation", "directory": "libs/capabilities/fred-capability-agent-delegation", "needs-pandoc": false, "integration-target": "",
+             "triggers": ["agent-delegation", "fred-runtime", "fred-sdk", "fred-core", "fred-pod"]},
             {"name": "fred-capability-web-research", "directory": "libs/capabilities/fred-capability-web-research", "needs-pandoc": false, "integration-target": "",
              "triggers": ["web-research", "fred-runtime", "fred-sdk", "fred-core", "fred-pod"]},
             {"name": "fred-capability-writable-document", "directory": "libs/capabilities/fred-capability-writable-document", "needs-pandoc": false, "integration-target": "",

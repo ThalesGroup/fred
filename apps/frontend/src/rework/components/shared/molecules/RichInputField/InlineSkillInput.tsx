@@ -18,7 +18,9 @@ import { defaultKeymap, history, historyKeymap, invertedEffects } from "@codemir
 import { Decoration, EditorView, keymap, WidgetType } from "@codemirror/view";
 import type { CommandChoice, CommandKeyEvent, CommandTriggerBinding, DraftEdit } from "./RichInputField";
 import { skillPresentation, skillTooltip } from "@rework/utils/skillPresentation";
-import { isCommandTokenAt } from "@rework/utils/skillInvocation";
+import { isChoiceTokenAt } from "@rework/utils/skillInvocation";
+import { mentionHint, mentionIcon, type MentionableAgent } from "@rework/utils/agentMentions";
+import type { MaterialIconType } from "@shared/utils/Type";
 import badgeStyles from "../SkillBadge/SkillBadge.module.css";
 import iconStyles from "../../atoms/Icon/Icon.module.scss";
 import styles from "./InlineSkillInput.module.css";
@@ -39,6 +41,19 @@ export interface InlinePromptToken {
 /** What an activated prompt token hands to its opener. No position: a widget
  *  outlives the edits made before it. */
 export type InlinePromptTarget = Pick<InlinePromptToken, "promptId" | "promptTeamId" | "name"> & { command: string };
+
+/** An `@Name` of an agent the current agent may ask (#3799). */
+export interface InlineMentionToken {
+  kind: string;
+  from: number;
+  to: number;
+  name: string;
+  description?: string | null;
+  /** The mentioned object's own icon; the kind's icon when absent. */
+  icon?: MaterialIconType;
+  /** The agent's space, told in the hint: two agents may share a name. */
+  space?: MentionableAgent["space"];
+}
 
 export interface InlineSkillToken {
   spaceName?: string;
@@ -158,6 +173,50 @@ class PromptWidget extends WidgetType {
   }
 }
 
+class MentionWidget extends WidgetType {
+  constructor(
+    readonly kind: string,
+    readonly icon: MaterialIconType,
+    readonly name: string,
+    readonly hint: string,
+    readonly label: string,
+    readonly tooltips: TokenTooltips,
+  ) {
+    super();
+  }
+  eq(other: MentionWidget) {
+    return (
+      this.kind === other.kind &&
+      this.icon === other.icon &&
+      this.name === other.name &&
+      this.hint === other.hint &&
+      this.label === other.label
+    );
+  }
+  toDOM() {
+    const token = document.createElement("span");
+    token.className = badgeStyles.badge;
+    token.dataset.kind = this.kind;
+    token.tabIndex = 0;
+    token.setAttribute("role", "group");
+    token.setAttribute("aria-label", this.label);
+    const icon = document.createElement("span");
+    icon.className = `material-symbols-outlined ${iconStyles.icon}`;
+    icon.textContent = this.icon;
+    icon.setAttribute("aria-hidden", "true");
+    icon.setAttribute("translate", "no");
+    const name = document.createElement("span");
+    name.className = badgeStyles.name;
+    name.textContent = this.name;
+    token.append(icon, name);
+    this.tooltips.add(token, this.hint);
+    return token;
+  }
+  destroy(dom: HTMLElement) {
+    this.tooltips.remove(dom);
+  }
+}
+
 type TokenRange = { from: number; to: number };
 
 // Removes the token the caret touches as one block. The space after it goes
@@ -165,7 +224,7 @@ type TokenRange = { from: number; to: number };
 function deleteToken(view: EditorView, tokens: readonly TokenRange[], forward: boolean): boolean {
   const { main } = view.state.selection;
   const token = main.empty && tokens.find((range) => (forward ? range.from : range.to) === main.head);
-  if (!token || view.state.sliceDoc(token.from, token.from + 1) !== "/") return false;
+  if (!token || !["/", "@"].includes(view.state.sliceDoc(token.from, token.from + 1))) return false;
   const before = token.from === 0 ? "\n" : view.state.sliceDoc(token.from - 1, token.from);
   const spaceAfter = view.state.sliceDoc(token.to, token.to + 1) === " " && /\s/.test(before);
   view.dispatch({
@@ -197,8 +256,7 @@ const choiceHistory = StateField.define<readonly CommandChoice[]>({
     // The parent keeps choices while clearing/restoring a rejected draft.
     // Remember only identities belonging to the current text, never old offsets.
     return choices.filter(
-      (choice) =>
-        choice.to === choice.from + choice.name.length + 1 && isCommandTokenAt(text, choice.from, choice.name),
+      (choice) => choice.to === choice.from + choice.name.length + 1 && isChoiceTokenAt(text, choice),
     );
   },
 });
@@ -210,6 +268,7 @@ interface Props {
   onChange: (value: string) => void;
   tokens: InlineSkillToken[];
   promptTokens?: readonly InlinePromptToken[];
+  mentionTokens?: readonly InlineMentionToken[];
   /** Opens a prompt token's preview; without it the tokens are not clickable.
    *  Keep one identity across renders. */
   onOpenPrompt?: (target: InlinePromptTarget) => void;
@@ -347,6 +406,16 @@ export function InlineSkillInput(props: Props) {
       token.teamName,
     ]),
   );
+  const mentionKey = JSON.stringify(
+    (props.mentionTokens ?? []).map((token) => [
+      token.kind,
+      token.from,
+      token.to,
+      token.name,
+      token.description,
+      token.space?.id,
+    ]),
+  );
   const onOpenPrompt = props.onOpenPrompt;
   const hasTrigger = Boolean(props.commandTrigger);
   const triggerOpen = props.commandTrigger?.open;
@@ -368,7 +437,11 @@ export function InlineSkillInput(props: Props) {
     // Tokens are atomic: the caret, a selection and a deletion take one as a
     // whole instead of stepping through the `/name` hidden under it.
     const promptTokens = props.promptTokens ?? [];
-    tokenRangesRef.current = [...promptTokens, ...props.tokens].map(({ from, to }) => ({ from, to }));
+    const mentionTokens = props.mentionTokens ?? [];
+    tokenRangesRef.current = [...promptTokens, ...mentionTokens, ...props.tokens].map(({ from, to }) => ({
+      from,
+      to,
+    }));
     const atomic = Decoration.set(
       tokenRangesRef.current.map(({ from, to }) => Decoration.mark({}).range(from, to)),
       true,
@@ -400,6 +473,18 @@ export function InlineSkillInput(props: Props) {
             ),
           }).range(token.from, token.to);
         }),
+        ...mentionTokens.map((token) =>
+          Decoration.replace({
+            widget: new MentionWidget(
+              token.kind,
+              token.icon ?? mentionIcon(token.kind),
+              token.name,
+              mentionHint(t, token),
+              t("chatbot.mentions.badge", { name: token.name }),
+              tooltips,
+            ),
+          }).range(token.from, token.to),
+        ),
         ...props.tokens.flatMap((token) => [
           Decoration.replace({
             widget: new SkillWidget(
@@ -455,6 +540,7 @@ export function InlineSkillInput(props: Props) {
     choicesKey,
     tokenCallbacks,
     promptKey,
+    mentionKey,
     onOpenPrompt,
     props.placeholder,
     props.disabled,

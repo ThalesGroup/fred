@@ -293,7 +293,7 @@ async fn prepare_execution(
         .await?
         .ok_or(AppError::NotFound)?;
     if let Some(session_id) = &query.session_id {
-        sessions::require_association(&mut *tx, &user.uid, session_id, &current).await?;
+        sessions::require_association(&mut tx, &user.uid, session_id, &current).await?;
     }
     super::require_executable(&s, &space, &current)?;
     let selected = require_available_capabilities(&current.tuning.0, &template)?;

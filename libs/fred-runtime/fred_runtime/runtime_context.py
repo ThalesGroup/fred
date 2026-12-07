@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING, Any, Callable, Mapping, Protocol
 
 from fred_core.kpi.base_kpi_writer import BaseKPIWriter
 from fred_core.kpi.noop_kpi_writer import NoOpKPIWriter
+from fred_sdk.contracts.agent_delegation import AgentDelegationPort
 from fred_sdk.contracts.context import BoundRuntimeContext
 from fred_sdk.contracts.managed_mcp import McpCredentialBinding
 from fred_sdk.contracts.models import MCPServerConfiguration
@@ -162,6 +163,11 @@ class RuntimeConfig:
     api_base_url: str = "/api/v1"
     # Grouped code-default quotas for the two conversation filesystem namespaces.
     conversation_filesystem_quotas: ConversationFilesystemQuotaSettings | None = None
+    # Per-turn agent delegation port (#3799), bound to the turn and the run's
+    # outbound credential provider. Typed Any for the provider to avoid a cycle.
+    agent_delegation_factory: (
+        Callable[[BoundRuntimeContext, Any], AgentDelegationPort] | None
+    ) = None
 
 
 class RuntimeContext:

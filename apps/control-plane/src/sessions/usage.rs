@@ -87,7 +87,7 @@ pub(super) fn routes() -> utoipa_axum::router::OpenApiRouter<AppState> {
 /// This records an admitted turn without renewing its admission or requiring a live agent.
 #[utoipa::path(post, path = "/spaces/{space_id}/sessions/{session_id}/exchanges/{exchange_id}/usage",
     params(("Idempotency-Key" = Uuid, Header, description = "Caller-chosen consumption report UUID; required and unique per run"),
-        ("space_id" = Uuid, Path), ("session_id" = Uuid, Path),
+        ("space_id" = Uuid, Path, description = "Space of the conversation, which pays for every turn in it, a delegated agent's included (#3799)"), ("session_id" = Uuid, Path),
         ("exchange_id" = String, Path, min_length = 1, max_length = 256,
             description = "Turn identifier, without surrounding whitespace or control characters")),
     request_body = UsageReport,
@@ -111,6 +111,8 @@ async fn record_usage(
     if !state.auth.accepts_runtime_delegation(&caller) {
         return Err(AppError::Forbidden);
     }
+    // Consumption belongs to the conversation's space: a project pays for the team
+    // agents it calls (#3799); a team's total includes its projects.
     // One statement sees either live metadata or the completed receipt: cleanup
     // captures attribution and deletes metadata in one transaction. No check/write
     // gap or FK to a purged object can discard a report admitted before retirement.

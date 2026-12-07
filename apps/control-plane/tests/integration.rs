@@ -5803,6 +5803,9 @@ mod platform_workload;
 #[path = "support/conversation_ownership.rs"]
 mod conversation_ownership;
 
+#[path = "support/delegated_sessions.rs"]
+mod delegated_sessions;
+
 #[path = "support/folder_deletion.rs"]
 mod folder_deletion;
 
