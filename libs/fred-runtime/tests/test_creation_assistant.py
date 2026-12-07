@@ -265,8 +265,8 @@ def test_reserved_tags_are_stripped_from_the_prompt(kpi) -> None:
 
 # Pinned together: editing the default without bumping the date would hide the
 # change from admins who overrode it.
-_DEFAULT_PROMPT_SHA256 = "7a027ea664fff4cbfe906454ce4d73bdea4bd3679f17ff1b33663b320f58020a"  # pragma: allowlist secret
-_DEFAULT_PROMPT_REVISED_AT = "2026-11-26"
+_DEFAULT_PROMPT_SHA256 = "f3d94715ca465c21145929631d77fba1d318c22de0c01260145807d908bf9adf"  # pragma: allowlist secret
+_DEFAULT_PROMPT_REVISED_AT = "2026-12-07"
 
 
 def test_default_prompt_edit_bumps_its_revision_date() -> None:

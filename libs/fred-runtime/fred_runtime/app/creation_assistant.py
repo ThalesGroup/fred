@@ -76,7 +76,7 @@ USAGE_METRIC = "agent.creation_assistant_completed"
 
 # Bump on every edit of the text below (a test pins its hash): the admin page
 # warns when the default changed after an admin overrode it.
-CREATION_ASSISTANT_REVISED_AT = "2026-11-26"
+CREATION_ASSISTANT_REVISED_AT = "2026-12-07"
 
 CREATION_ASSISTANT_SYSTEM_PROMPT = """\
 You write system prompts for AI assistants ("agents") that people create for \
