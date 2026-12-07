@@ -14,7 +14,8 @@ mod tests;
 /// A file entry's bytes are its current revision's Wiki copy.
 macro_rules! page_select {
     () => {
-        "select p.*,c.mime,c.size,p.current_revision_id as revision_id,coalesce(r.content_md,'') as content_md,
+        "select p.*,c.mime,c.size,case when p.kind='file' and r.status='published' and d.purpose='wiki' and d.deletion_id is null and c.published_at is not null and c.cleaned_at is null then d.id end as document_id,
+         case when p.kind='file' and r.status='published' and d.purpose='wiki' and d.deletion_id is null and c.published_at is not null and c.cleaned_at is null then c.sha256 end as sha256,p.current_revision_id as revision_id,coalesce(r.content_md,'') as content_md,
          r.agent_name,r.agent_instance_id,r.author_user_id,exists(select 1 from document_content v where v.source_content_id=c.id
          and v.published_at is not null and v.cleaned_at is null) as has_preview from wiki_page p
          left join wiki_revision r on r.revision_id=p.current_revision_id
@@ -351,7 +352,8 @@ impl Access {
 
     pub async fn pages(&mut self) -> Result<WikiPageTree> {
         let pages = sqlx::query_as(
-            "select p.*,c.mime,c.size,r.agent_name,r.agent_instance_id,r.author_user_id from wiki_page p left join wiki_revision r on r.revision_id=p.current_revision_id
+            "select p.*,c.mime,c.size,case when p.kind='file' and r.status='published' and d.purpose='wiki' and d.deletion_id is null and c.published_at is not null and c.cleaned_at is null then d.id end as document_id,
+         case when p.kind='file' and r.status='published' and d.purpose='wiki' and d.deletion_id is null and c.published_at is not null and c.cleaned_at is null then c.sha256 end as sha256,r.agent_name,r.agent_instance_id,r.author_user_id from wiki_page p left join wiki_revision r on r.revision_id=p.current_revision_id
              left join document d on d.id=r.document_id left join document_content c on c.id=d.current_content_id
              where p.space_id=$1 and p.kind<>'agent_notes' order by p.position,p.title,p.page_id",
         )
@@ -390,34 +392,21 @@ impl Access {
         kind: &str,
         current: Option<Uuid>,
     ) -> Result<Uuid> {
-        let id = Uuid::new_v4();
-        let slug = if kind == "rules" {
-            RULES.into()
-        } else {
-            id.simple().to_string()
-        };
-        sqlx::query("insert into wiki_page(page_id,space_id,slug,title,kind,parent_page_id,position,updated_by,current_revision_id)
-            values($1,$2,$3,$4,$5,$6,$7,$8,$9)")
-            .bind(id).bind(self.space.id).bind(slug).bind(title).bind(kind)
-            .bind(parent).bind(position).bind(&self.person).bind(current).execute(&mut *self.tx).await?;
-        Ok(id)
+        insert_page(
+            &mut self.tx,
+            self.space.id,
+            &self.person,
+            title,
+            parent,
+            position,
+            kind,
+            current,
+        )
+        .await
     }
 
     pub async fn create(&mut self, body: CreateWikiPageRequest) -> Result<WikiPageDetail> {
-        content(&body.content_md, false)?;
-        let title = title(&body.title)?;
-        placement(&mut self.tx, self.space.id, None, body.parent_page_id).await?;
-        let id = self
-            .insert_page(&title, body.parent_page_id, body.position, "page", None)
-            .await?;
-        self.write(
-            id,
-            UpdateWikiContentRequest {
-                content_md: body.content_md,
-                base_revision_id: None,
-            },
-        )
-        .await
+        create_page(&mut self.tx, self.index, self.space.id, &self.person, body).await
     }
 
     pub async fn write_rules(&mut self, body: UpdateWikiContentRequest) -> Result<WikiPageDetail> {
@@ -437,46 +426,27 @@ impl Access {
         id: Uuid,
         body: UpdateWikiContentRequest,
     ) -> Result<WikiPageDetail> {
-        let current = page(&mut self.tx, self.space.id, id).await?;
-        if current.page.kind == "file" {
-            return Err(invalid(
-                "A Wiki file changes only through an accepted version.",
-            ));
-        }
-        content(&body.content_md, current.page.kind != "page")?;
-        check_base(&current, body.base_revision_id)?;
-        let revision = Uuid::new_v4();
-        sqlx::query("insert into wiki_revision(revision_id,space_id,page_id,entry_kind,content_md,status,author_user_id)
-            values($1,$2,$3,$4,$5,'published',$6)")
-            .bind(revision).bind(self.space.id).bind(id).bind(&current.page.kind).bind(body.content_md)
-            .bind(&self.person).execute(&mut *self.tx).await?;
-        self.set_current(id, revision).await
+        write_content(
+            &mut self.tx,
+            self.index,
+            self.space.id,
+            &self.person,
+            id,
+            body,
+        )
+        .await
     }
 
     async fn set_current(&mut self, id: Uuid, revision: Uuid) -> Result<WikiPageDetail> {
-        sqlx::query(
-            "update wiki_revision set status='superseded' where revision_id=
-            (select current_revision_id from wiki_page where page_id=$1 and space_id=$2)",
+        set_current(
+            &mut self.tx,
+            self.index,
+            self.space.id,
+            &self.person,
+            id,
+            revision,
         )
-        .bind(id)
-        .bind(self.space.id)
-        .execute(&mut *self.tx)
-        .await?;
-        sqlx::query(
-            "update wiki_page set current_revision_id=$3,updated_by=$4,
-            updated_at=clock_timestamp() where page_id=$1 and space_id=$2",
-        )
-        .bind(id)
-        .bind(self.space.id)
-        .bind(revision)
-        .bind(&self.person)
-        .execute(&mut *self.tx)
-        .await?;
-        let current = page(&mut self.tx, self.space.id, id).await?;
-        self.index
-            .project(&mut self.tx, self.space.id, &current)
-            .await?;
-        Ok(current)
+        .await
     }
 
     pub async fn metadata(
@@ -821,12 +791,19 @@ impl Access {
     }
 
     async fn view(&mut self, id: Uuid) -> Result<WikiProposal> {
-        Ok(
+        let mut proposal: WikiProposal =
             sqlx::query_as(concat!(proposal_select!(), " where r.revision_id=$1"))
                 .bind(id)
                 .fetch_one(&mut *self.tx)
-                .await?,
-        )
+                .await?;
+        self.describe_confirmation(&mut proposal);
+        Ok(proposal)
+    }
+
+    fn describe_confirmation(&self, proposal: &mut WikiProposal) {
+        proposal.organizes_project = self.space.kind == crate::domain::SpaceKind::Project
+            && matches!(proposal.kind.as_str(), "page" | "edit")
+            && crate::wiki::procedure_extension(&proposal.content_md, "x-fred-workspace").is_some();
     }
 
     pub async fn proposal(&mut self, id: Uuid) -> Result<WikiProposal> {
@@ -853,6 +830,9 @@ impl Access {
             .bind(self.space.id).bind(self.editor).bind(&self.person).bind(before.map(|b| b.0)).bind(before.map(|b| b.1)).bind(owner)
             .fetch_all(&mut *self.tx).await?;
         let next_cursor = next_cursor(&mut rows, |r| (r.created_at, r.proposal_id))?;
+        for proposal in &mut rows {
+            self.describe_confirmation(proposal);
+        }
         Ok(WikiProposalList {
             proposals: rows,
             next_cursor,
@@ -966,4 +946,171 @@ impl Access {
             where r.revision_id=$1 and r.space_id=$2 and d.deletion_id is null and c.published_at is not null and c.cleaned_at is null")
             .bind(id).bind(self.space.id).bind(preview).fetch_one(&mut *self.tx).await?)
     }
+}
+
+// These primitives keep all page, revision and search-index writes under the Wiki owner.
+#[allow(clippy::too_many_arguments)]
+async fn insert_page(
+    conn: &mut PgConnection,
+    space: Uuid,
+    person: &str,
+    title: &str,
+    parent: Option<Uuid>,
+    position: i32,
+    kind: &str,
+    current: Option<Uuid>,
+) -> Result<Uuid> {
+    let id = Uuid::new_v4();
+    let slug = if kind == "rules" {
+        RULES.into()
+    } else {
+        id.simple().to_string()
+    };
+    sqlx::query("insert into wiki_page(page_id,space_id,slug,title,kind,parent_page_id,position,updated_by,current_revision_id)
+            values($1,$2,$3,$4,$5,$6,$7,$8,$9)")
+            .bind(id).bind(space).bind(slug).bind(title).bind(kind)
+            .bind(parent).bind(position).bind(person).bind(current).execute(&mut *conn).await?;
+    Ok(id)
+}
+async fn write_content(
+    conn: &mut PgConnection,
+    index: &dyn WikiIndex,
+    space: Uuid,
+    person: &str,
+    id: Uuid,
+    body: UpdateWikiContentRequest,
+) -> Result<WikiPageDetail> {
+    let current = page(conn, space, id).await?;
+    if current.page.kind == "file" {
+        return Err(invalid(
+            "A Wiki file changes only through an accepted version.",
+        ));
+    }
+    content(&body.content_md, current.page.kind != "page")?;
+    check_base(&current, body.base_revision_id)?;
+    let revision = Uuid::new_v4();
+    sqlx::query("insert into wiki_revision(revision_id,space_id,page_id,entry_kind,content_md,status,author_user_id)
+            values($1,$2,$3,$4,$5,'published',$6)")
+            .bind(revision).bind(space).bind(id).bind(&current.page.kind).bind(body.content_md)
+            .bind(person).execute(&mut *conn).await?;
+    set_current(conn, index, space, person, id, revision).await
+}
+async fn set_current(
+    conn: &mut PgConnection,
+    index: &dyn WikiIndex,
+    space: Uuid,
+    person: &str,
+    id: Uuid,
+    revision: Uuid,
+) -> Result<WikiPageDetail> {
+    sqlx::query(
+        "update wiki_revision set status='superseded' where revision_id=
+            (select current_revision_id from wiki_page where page_id=$1 and space_id=$2)",
+    )
+    .bind(id)
+    .bind(space)
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query(
+        "update wiki_page set current_revision_id=$3,updated_by=$4,
+            updated_at=clock_timestamp() where page_id=$1 and space_id=$2",
+    )
+    .bind(id)
+    .bind(space)
+    .bind(revision)
+    .bind(person)
+    .execute(&mut *conn)
+    .await?;
+    let current = page(conn, space, id).await?;
+    index.project(conn, space, &current).await?;
+    Ok(current)
+}
+async fn create_page(
+    conn: &mut PgConnection,
+    index: &dyn WikiIndex,
+    space: Uuid,
+    person: &str,
+    body: CreateWikiPageRequest,
+) -> Result<WikiPageDetail> {
+    content(&body.content_md, false)?;
+    let title = title(&body.title)?;
+    placement(conn, space, None, body.parent_page_id).await?;
+    let id = insert_page(
+        conn,
+        space,
+        person,
+        &title,
+        body.parent_page_id,
+        body.position,
+        "page",
+        None,
+    )
+    .await?;
+    write_content(
+        conn,
+        index,
+        space,
+        person,
+        id,
+        UpdateWikiContentRequest {
+            content_md: body.content_md,
+            base_revision_id: None,
+        },
+    )
+    .await
+}
+
+/// Human-authorized, transaction-bound creation for project framework adoption.
+/// Caller holds the ordinary Wiki space writer lock and has checked enablement.
+pub(crate) async fn create_page_in_transaction(
+    conn: &mut PgConnection,
+    space: Uuid,
+    person: &str,
+    body: CreateWikiPageRequest,
+) -> crate::error::AppResult<Uuid> {
+    create_page(conn, &super::index_pg::PostgresIndex, space, person, body)
+        .await
+        .map(|page| page.page.page_id)
+        .map_err(|error| match error {
+            Error::App(error) => error,
+            Error::Stale(_) => AppError::Conflict("The Wiki page changed.".into()),
+        })
+}
+
+/// Current published file copies are shared Wiki sources, never private proposals.
+/// The caller supplies already authorized Wiki-enabled spaces (or its admitted scope).
+#[derive(sqlx::FromRow)]
+pub(crate) struct PublishedFileSource {
+    pub document_id: Uuid,
+    pub space_id: Uuid,
+    pub title: String,
+    pub sha256: String,
+}
+
+pub(crate) async fn published_file_sources(
+    conn: &mut PgConnection,
+    spaces: &[Uuid],
+    ids: &[Uuid],
+) -> crate::error::AppResult<Vec<PublishedFileSource>> {
+    if ids.len() > 100 {
+        return Err(AppError::Unprocessable(
+            "Resolve at most 100 Wiki sources per request.".into(),
+        ));
+    }
+    if ids.is_empty() || spaces.is_empty() {
+        return Ok(Vec::new());
+    }
+    // Wiki publication/replacement acquires the space before page/revision locks.
+    sqlx::query("select id from space where id=any($1) order by id for share")
+        .bind(spaces)
+        .execute(&mut *conn)
+        .await?;
+    Ok(sqlx::query_as("select d.id as document_id,p.space_id,p.title,c.sha256
+        from wiki_page p join wiki_revision r on r.revision_id=p.current_revision_id and r.page_id=p.page_id and r.space_id=p.space_id
+        join document d on d.id=r.document_id and d.space_id=p.space_id
+        join document_content c on c.id=d.current_content_id join space s on s.id=p.space_id
+        where d.id=any($1) and p.space_id=any($2) and p.kind='file' and r.entry_kind='file' and r.status='published'
+          and d.purpose='wiki' and d.session_id is null and d.deletion_id is null and s.deletion_id is null
+          and c.published_at is not null and c.cleaned_at is null for share of p,r,d")
+        .bind(ids).bind(spaces).fetch_all(&mut *conn).await?)
 }

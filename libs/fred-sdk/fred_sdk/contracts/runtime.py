@@ -1511,6 +1511,10 @@ class WikiPageRef(FrozenModel):
     mime: str | None = None
     size: int | None = None
 
+    # Available current published copy, never the conversation's private original.
+    document_id: str | None = None
+    sha256: str | None = None
+
 
 class WikiSearchHit(FrozenModel):
     """One published ordinary page; excerpt is server-produced plain text."""

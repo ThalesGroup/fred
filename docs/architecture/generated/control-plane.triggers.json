@@ -77,6 +77,20 @@
     "when": "BEFORE UPDATE / ROW"
   },
   {
+    "comment": "assertion: immutability - workspace identity remains unchanged; every update advances revision",
+    "function": "protect_business_process_workspace",
+    "table": "business_process_workspace",
+    "trigger": "business_process_workspace_immutable",
+    "when": "BEFORE UPDATE / ROW"
+  },
+  {
+    "comment": "assertion: immutability - authenticated workspace decisions cannot be rewritten",
+    "function": "protect_business_process_workspace",
+    "table": "business_process_workspace_decision",
+    "trigger": "business_process_workspace_decision_immutable",
+    "when": "BEFORE UPDATE / ROW"
+  },
+  {
     "comment": "effect: recompute agent readiness from every current capability preparation",
     "function": "refresh_template_readiness",
     "table": "capability_preparation",

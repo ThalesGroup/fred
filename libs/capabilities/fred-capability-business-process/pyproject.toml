@@ -1,7 +1,7 @@
 [project]
 name = "fred-capability-business-process"
 version = "5.0.0"
-description = "Fred business-process method authoring and persistent review capability."
+description = "Fred document-grounded collaborative work organization capability."
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
 license = { text = "Apache-2.0" }

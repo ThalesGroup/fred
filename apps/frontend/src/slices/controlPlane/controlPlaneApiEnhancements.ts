@@ -109,6 +109,17 @@ const wikiTags = (_result: unknown, _error: unknown, { spaceId }: { spaceId: str
   { type: "Wiki" as const, id: spaceId },
 ];
 
+const wikiConfirmationTags = (
+  result: { organizes_project: boolean } | undefined,
+  error: unknown,
+  args: { spaceId: string },
+) => [
+  ...wikiTags(result, error, args),
+  ...(result?.organizes_project
+    ? [{ type: "Workspace" as const, id: args.spaceId }, { type: "Folders" as const }]
+    : []),
+];
+
 const marketplaceTags = (_result: unknown, _error: unknown, { marketplaceSpaceId }: { marketplaceSpaceId: string }) => [
   { type: "MarketplaceContent" as const, id: marketplaceSpaceId },
 ];
@@ -209,6 +220,7 @@ export const enhancedControlPlaneApi = controlPlaneApi.enhanceEndpoints({
     "SpaceMembers",
     "MySpaces",
     "SpaceAccess",
+    "Workspace",
     "Folders",
     "Documents",
     "DocumentUploads",
@@ -435,14 +447,26 @@ export const enhancedControlPlaneApi = controlPlaneApi.enhanceEndpoints({
       invalidatesTags: mcpInvalidates,
       extraOptions: { retryUnauthorized: false },
     },
-    bpCases: { keepUnusedDataFor: 0 },
-    bpCase: { keepUnusedDataFor: 0 },
-    bpMethods: { providesTags: wikiTags },
-    bpCreateCase: { extraOptions: { retryUnauthorized: false } },
-    bpUpdateReview: { extraOptions: { retryUnauthorized: false } },
-    bpStartReview: { extraOptions: { retryUnauthorized: false } },
-    bpSubmitReview: { extraOptions: { retryUnauthorized: false } },
-    bpDecideReview: { extraOptions: { retryUnauthorized: false } },
+    bpWorkspace: {
+      providesTags: (_result, _error, { spaceId }) => [{ type: "Workspace", id: spaceId }],
+      keepUnusedDataFor: 0,
+    },
+    bpWorkspaceDefinitions: { providesTags: wikiTags },
+    bpApplyWorkspace: {
+      invalidatesTags: (_result, _error, { spaceId }) => [{ type: "Workspace", id: spaceId }, "Wiki", "Folders"],
+      extraOptions: { retryUnauthorized: false },
+    },
+    bpResetWorkspace: {
+      invalidatesTags: (_result, _error, { spaceId }) => [{ type: "Workspace", id: spaceId }],
+    },
+    bpUpdateWorkspace: {
+      invalidatesTags: (_result, _error, { spaceId }) => [{ type: "Workspace", id: spaceId }],
+      extraOptions: { retryUnauthorized: false },
+    },
+    bpRecordWorkspaceDecision: {
+      invalidatesTags: (_result, _error, { spaceId }) => [{ type: "Workspace", id: spaceId }],
+      extraOptions: { retryUnauthorized: false },
+    },
     wikiAvailability: { providesTags: ["Wiki", "OrganizationCapabilities", "AgentTemplates"] },
     replaceSpaceCapabilityPolicy: {
       invalidatesTags: ["Wiki", "Applications", "SpaceCapabilityPolicies"],
@@ -463,8 +487,8 @@ export const enhancedControlPlaneApi = controlPlaneApi.enhanceEndpoints({
     patchWikiPage: { invalidatesTags: wikiTags, extraOptions: { retryUnauthorized: false } },
     deleteWikiPage: { invalidatesTags: wikiTags, extraOptions: { retryUnauthorized: false } },
     restoreWikiRevision: { invalidatesTags: wikiTags, extraOptions: { retryUnauthorized: false } },
-    acceptWikiProposal: { invalidatesTags: wikiTags, extraOptions: { retryUnauthorized: false } },
-    submitWikiProposal: { invalidatesTags: wikiTags, extraOptions: { retryUnauthorized: false } },
+    acceptWikiProposal: { invalidatesTags: wikiConfirmationTags, extraOptions: { retryUnauthorized: false } },
+    submitWikiProposal: { invalidatesTags: wikiConfirmationTags, extraOptions: { retryUnauthorized: false } },
     withdrawWikiProposal: { invalidatesTags: wikiTags, extraOptions: { retryUnauthorized: false } },
     organizationTeams: { providesTags: ["TeamDirectory"], keepUnusedDataFor: 0 },
     teamMetadata: { providesTags: ["TeamDirectory"], keepUnusedDataFor: 0 },

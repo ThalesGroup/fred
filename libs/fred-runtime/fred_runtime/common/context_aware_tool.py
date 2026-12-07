@@ -193,6 +193,26 @@ def _envelope_detail(body: dict[str, Any]) -> str | None:
     return detail if isinstance(detail, str) and detail else None
 
 
+def _native_cp_error(exc: BaseException, service: object) -> dict[str, Any] | None:
+    """Only the configured native CP transport owns this bounded error envelope."""
+    if service is not FredService.CONTROL_PLANE or not isinstance(exc, ToolException):
+        return None
+    message = str(exc)
+    if len(message) > 65536:
+        return None
+    try:
+        report = json.loads(message)
+    except (ValueError, TypeError):
+        return None
+    if not isinstance(report, dict) or set(report) not in (
+        {"status"},
+        {"status", "message"},
+    ):
+        return None
+    code = report["status"]
+    return report if type(code) is int and 400 <= code <= 599 else None
+
+
 def _tool_failure(
     exc: BaseException,
     inner: Optional[httpx.HTTPStatusError | httpx2.HTTPStatusError],
@@ -213,18 +233,10 @@ def _tool_failure(
         parsed = _parse_fastapi_mcp_http_error(exc, tool_name=tool_name)
         if parsed is not None:
             status, body = parsed
-        elif service is FredService.CONTROL_PLANE and isinstance(exc, ToolException):
-            # The native CP MCP preserves REST status inside its tool-error
-            # content. Only this configured service may supply that classification;
-            # the shared failure contract still owns all user/model-facing text.
-            try:
-                report = json.loads(str(exc))
-            except (ValueError, TypeError):
-                report = None
-            if isinstance(report, dict) and set(report) == {"status"}:
-                code = report["status"]
-                if type(code) is int and 400 <= code <= 599:
-                    status = code
+        else:
+            report = _native_cp_error(exc, service)
+            if report is not None:
+                status = report["status"]
     return reported_failure(
         service if isinstance(service, FredService) else None, status, body
     )
@@ -240,9 +252,9 @@ def _build_tool_error_artifact(
 ) -> ToolInvocationResult:
     """Return Fred's trusted failure signal for one caught MCP exception.
 
-    Raw provider text stays out of generic user-facing errors. The sole curated
-    exception is Knowledge Flow's ``query_tabular_documents`` HTTP 400 contract: its ``detail``
-    has already been classified and redacted by Knowledge Flow. The SQL remains
+    Raw provider text stays out of generic user-facing errors. Curated diagnostics
+    are Knowledge Flow's SQL 400 detail and native Control Plane's argument 422
+    message. Both are client-facing contracts owned by the configured service. The SQL remains
     in the paired tool-call arguments; the frontend joins those two trusted
     fields only for its dedicated ``query_tabular_documents`` failure view.
     """
@@ -265,10 +277,17 @@ def _build_tool_error_artifact(
         if parsed is not None and parsed[0] == 400:
             detail = _envelope_detail(parsed[1])
 
+    failure = _tool_failure(exc, inner, tool_name=tool_name, service=service)
+    native = _native_cp_error(exc, service)
+    if native is not None and native["status"] == 422:
+        message = native.get("message")
+        if isinstance(message, str) and message.strip():
+            detail = message[:4096]
+
     if detail:
         return ToolInvocationResult(
             tool_ref=tool_name,
-            failure=ToolFailure.from_http_status(400),
+            failure=failure,
             blocks=(
                 ToolContentBlock(
                     kind=ToolContentKind.TEXT,
@@ -277,7 +296,6 @@ def _build_tool_error_artifact(
             ),
         )
 
-    failure = _tool_failure(exc, inner, tool_name=tool_name, service=service)
     explanations = {
         400: "INVALID_ARGUMENTS: The tool rejected its arguments. Check the tool schema before correcting the request.",
         401: "AUTHENTICATION_REQUIRED: Authentication was refused (HTTP 401). Authentication must be restored before retrying.",

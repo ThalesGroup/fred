@@ -80,6 +80,30 @@ async fn person(
     access::open(s, user, q, space, permission, mutation).await
 }
 
+/// Only the human confirmation path adopts a project organization. Draft creation
+/// and ordinary Wiki publication do not acquire that authority.
+async fn finish_confirmation(
+    access: Access,
+    outcome: Result<WikiProposal>,
+) -> Result<WikiProposal> {
+    let proposal = match outcome {
+        Ok(proposal) if proposal.status == "published" && proposal.organizes_project => proposal,
+        other => return finish(access, other).await,
+    };
+    if access.delegated || !access.editor {
+        return Err(AppError::Forbidden.into());
+    }
+    let tx = crate::business_process::adopt_confirmed_proposal(
+        access.tx,
+        access.space,
+        access.person,
+        proposal.proposal_id,
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(proposal)
+}
+
 async fn names(
     s: &AppState,
     subjects: std::collections::BTreeSet<String>,
@@ -533,7 +557,7 @@ async fn submit_wiki_proposal(
 ) -> Result<Json<WikiProposal>> {
     let mut access = person(&s, &user, &q, space, Permission::Read, true).await?;
     let outcome = access.decide(id, true, format::revision).await;
-    let proposal = finish(access, outcome).await?;
+    let proposal = finish_confirmation(access, outcome).await?;
     Ok(Json(proposal))
 }
 
@@ -548,7 +572,7 @@ async fn accept_wiki_proposal(
 ) -> Result<Json<WikiProposal>> {
     let mut access = person(&s, &user, &q, space, Permission::Write, true).await?;
     let outcome = access.decide(id, false, format::revision).await;
-    let proposal = finish(access, outcome).await?;
+    let proposal = finish_confirmation(access, outcome).await?;
     Ok(Json(proposal))
 }
 

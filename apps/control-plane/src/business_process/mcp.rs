@@ -1,10 +1,10 @@
 // Copyright Thales 2026
 // SPDX-License-Identifier: Apache-2.0
 //! Internal MCP uses the same operations as REST. HTTP identity and space are
-//! bound before tool dispatch; no tool can nominate, submit or decide a review.
+//! bound before tool dispatch; no tool can manufacture a human decision.
 use super::{
     access::{self, Query},
-    store, *,
+    *,
 };
 use crate::{
     api::AppState,
@@ -110,29 +110,8 @@ struct Empty {}
 
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
-struct ListCases {
-    limit: Option<i64>,
-}
-
-#[derive(Deserialize, ToSchema)]
-#[serde(deny_unknown_fields)]
-struct ReadCase {
-    case_id: Uuid,
-}
-
-#[derive(Deserialize, ToSchema)]
-#[serde(deny_unknown_fields)]
-struct UpdateCaseReview {
-    case_id: Uuid,
-    review_id: Uuid,
-    request: UpdateReview,
-}
-
-#[derive(Deserialize, ToSchema)]
-#[serde(deny_unknown_fields)]
-struct StartCaseReview {
-    case_id: Uuid,
-    request: StartReview,
+struct ResolveEvidence {
+    document_ids: Vec<Uuid>,
 }
 
 fn protocol_error() -> ErrorData {
@@ -186,15 +165,25 @@ fn tool<T: ToSchema>(name: &'static str, description: &'static str) -> Result<To
 }
 
 fn decode<T: serde::de::DeserializeOwned>(value: Value) -> AppResult<T> {
-    serde_json::from_value(value).map_err(|_| invalid("Invalid tool arguments."))
+    serde_path_to_error::deserialize(value)
+        .map_err(|error| invalid(format!("Invalid tool arguments at {error}")))
 }
 fn json(value: impl Serialize) -> AppResult<Value> {
     serde_json::to_value(value).map_err(|e| AppError::Internal(e.into()))
 }
 
+fn tool_error(error: AppError) -> CallToolResult {
+    // Use REST's public detail and classification, never the internal error chain.
+    let message = error.client_message();
+    let status = error.into_response().status().as_u16();
+    CallToolResult::error(vec![ContentBlock::text(
+        serde_json::json!({"status": status, "message": message}).to_string(),
+    )])
+}
+
 impl Server {
     async fn dispatch(&self, name: &str, args: Value, bound: &Bound) -> AppResult<Value> {
-        let permission = if matches!(name, "create_case" | "update_review" | "start_new_review") {
+        let permission = if name == "update_workspace" {
             Permission::Write
         } else {
             Permission::Read
@@ -209,29 +198,34 @@ impl Server {
         )
         .await?;
         let result = match name {
-            "validate_method" => json(validate_method(&decode::<ValidateMethod>(args)?.method))?,
-            "preview_review" => json(preview(&decode::<PreviewRequest>(args)?))?,
-            "list_methods" => {
+            "resolve_evidence" => {
+                let input: ResolveEvidence = decode(args)?;
+                serde_json::json!({"result":workspace_store::resolve_sources(&mut a,&input.document_ids).await?})
+            }
+            "validate_workspace" => json(
+                workspace_store::preview(
+                    &mut a,
+                    &decode::<WorkspaceDefinitionInput>(args)?.definition,
+                )
+                .await?
+                .validation,
+            )?,
+            "preview_workspace" => json(
+                workspace_store::preview(
+                    &mut a,
+                    &decode::<WorkspaceDefinitionInput>(args)?.definition,
+                )
+                .await?,
+            )?,
+            "list_workspace_definitions" => {
                 let _: Empty = decode(args)?;
-                serde_json::json!({"result": store::methods(&mut a).await?})
+                serde_json::json!({"result":workspace_store::definitions(&mut a).await?})
             }
-            "list_cases" => {
-                let input: ListCases = decode(args)?;
-                serde_json::json!({"result": store::cases(&mut a, input.limit.unwrap_or(100)).await?})
+            "read_workspace" => {
+                let _: Empty = decode(args)?;
+                serde_json::json!({"result":workspace_store::detail(&mut a,false).await?})
             }
-            "create_case" => json(store::create(&mut a, decode(args)?).await?)?,
-            "read_case" => {
-                let input: ReadCase = decode(args)?;
-                json(store::detail(&mut a, input.case_id, false).await?)?
-            }
-            "update_review" => {
-                let input: UpdateCaseReview = decode(args)?;
-                json(store::update(&mut a, input.case_id, input.review_id, input.request).await?)?
-            }
-            "start_new_review" => {
-                let input: StartCaseReview = decode(args)?;
-                json(store::start(&mut a, input.case_id, input.request).await?)?
-            }
+            "update_workspace" => json(workspace_store::update(&mut a, decode(args)?).await?)?,
             _ => return Err(AppError::NotFound),
         };
         a.tx.commit().await?;
@@ -251,37 +245,29 @@ impl ServerHandler for Server {
     ) -> Result<ListToolsResult, ErrorData> {
         Ok(ListToolsResult {
             tools: vec![
-                tool::<ValidateMethod>(
-                    "validate_method",
-                    "Validate a method definition without publishing it.",
+                tool::<ResolveEvidence>(
+                    "resolve_evidence",
+                    "Resolve up to 100 accessible Resources documents or currently published Wiki file copies to their actual UUID, name, space and SHA-256 version. Wiki copies are framework sources only, never workspace evidence. Obtain copy IDs from wiki_list_pages after human Wiki publication; private attachments and proposals are excluded. Missing entries are unavailable.",
                 )?,
-                tool::<PreviewRequest>(
-                    "preview_review",
-                    "Preview review readiness. A preview never records a decision.",
+                tool::<WorkspaceDefinitionInput>(
+                    "validate_workspace",
+                    "Validate a declarative workspace framework and report source availability; this does not certify interpretation.",
+                )?,
+                tool::<WorkspaceDefinitionInput>(
+                    "preview_workspace",
+                    "Preview framework folders, Wiki projections, questions and source binding before human adoption.",
                 )?,
                 tool::<Empty>(
-                    "list_methods",
-                    "List valid published procedure methods in the bound space.",
+                    "list_workspace_definitions",
+                    "List accessible published workspace framework procedures.",
                 )?,
-                tool::<ListCases>(
-                    "list_cases",
-                    "List the bound space's shared cases (at most 100).",
+                tool::<Empty>(
+                    "read_workspace",
+                    "Read the project's adopted framework, current facts, guidance and authenticated decisions.",
                 )?,
-                tool::<CreateCase>(
-                    "create_case",
-                    "Create a case from a current published method; reuse request_id on retry.",
-                )?,
-                tool::<ReadCase>(
-                    "read_case",
-                    "Read a shared case, its review history and decision.",
-                )?,
-                tool::<UpdateCaseReview>(
-                    "update_review",
-                    "Edit a preparing review using its expected revision. Evidence requires shared document IDs and catalogue SHA-256 versions.",
-                )?,
-                tool::<StartCaseReview>(
-                    "start_new_review",
-                    "Start a new review, preserve inputs and clear analysis; abandon a previous undecided review.",
+                tool::<UpdateWorkspace>(
+                    "update_workspace",
+                    "Save workspace draft contributions at the expected revision. Human context selection, responsibility assignments, adopted answers, validated evidence and decisions cannot be changed.",
                 )?,
             ],
             ..Default::default()
@@ -302,14 +288,7 @@ impl ServerHandler for Server {
         let args = Value::Object(request.arguments.unwrap_or_default());
         let result = match self.dispatch(&request.name, args, &bound).await {
             Ok(value) => CallToolResult::structured(value),
-            Err(error) => {
-                // Preserve the existing REST classification across MCP's HTTP
-                // 200 tool-error envelope. No SQL or provider detail is exposed.
-                let status = error.into_response().status().as_u16();
-                CallToolResult::error(vec![ContentBlock::text(
-                    serde_json::json!({"status": status}).to_string(),
-                )])
-            }
+            Err(error) => tool_error(error),
         };
         Ok(result.into())
     }
@@ -323,6 +302,72 @@ mod transport_tests {
         http::{Request, StatusCode},
     };
     use tower::ServiceExt;
+
+    fn workspace_arguments(view: &str) -> Value {
+        serde_json::json!({"definition": {
+            "schema_version":1,"id":"test","version":1,"title":"Test",
+            "sources":[],"contexts":[],"roles":[],"case_fields":[],"documents":[],
+            "guidance":[],"questions":[],
+            "workspace":{"origin":"proposal","references":[],"folders":[],"pages":[{
+                "id":"review","title":"Review","sections":[{"id":"result","title":"Result","view":view}]
+            }]}
+        }})
+    }
+
+    #[test]
+    fn invalid_arguments_identify_the_field_and_expected_value() {
+        let error = decode::<WorkspaceDefinitionInput>(workspace_arguments("decision"))
+            .err()
+            .unwrap();
+        let envelope = serde_json::to_value(tool_error(error)).unwrap();
+        assert_eq!(envelope["isError"], true);
+        let body: Value =
+            serde_json::from_str(envelope["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(body["status"], 422);
+        let message = body["message"].as_str().unwrap();
+        assert!(
+            message.contains("definition.workspace.pages[0].sections[0].view"),
+            "{message}"
+        );
+        assert!(message.contains("unknown variant `decision`"), "{message}");
+        assert!(message.contains("`decisions`"), "{message}");
+        assert!(decode::<WorkspaceDefinitionInput>(workspace_arguments("decisions")).is_ok());
+        let error = decode::<ResolveEvidence>(serde_json::json!({"document_ids":["not-a-uuid"]}))
+            .err()
+            .unwrap();
+        assert!(error.to_string().contains("document_ids[0]"));
+    }
+
+    #[test]
+    fn text_and_view_remain_a_localized_business_validation_error() {
+        let mut args = workspace_arguments("decisions");
+        args["definition"]["workspace"]["pages"][0]["sections"][0]["text"] =
+            Value::String("Notes".into());
+        let input = decode::<WorkspaceDefinitionInput>(args).unwrap();
+        let validation = validate_workspace(&input.definition);
+        assert!(
+            validation
+                .errors
+                .iter()
+                .any(|issue| issue.code == "invalid_section"
+                    && issue.path == "workspace.pages[0].sections[0]"
+                    && issue.message.contains("exactly one of text or view"))
+        );
+    }
+
+    #[test]
+    fn internal_tool_errors_never_expose_their_cause() {
+        let result = serde_json::to_value(tool_error(AppError::Internal(anyhow::anyhow!(
+            "private database details"
+        ))))
+        .unwrap();
+        let body: Value =
+            serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(
+            body,
+            serde_json::json!({"status":500,"message":"internal error"})
+        );
+    }
 
     #[derive(Clone)]
     struct Handshake;

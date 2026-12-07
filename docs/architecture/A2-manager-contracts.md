@@ -84,6 +84,8 @@ application path writes it yet.
 | 1. Immutability | `application` | `application_identity` / `preserve_application_identity` | BEFORE UPDATE / ROW | application UUID, logical name and owning organization |
 | 1. Immutability | `business_process_case` | `business_process_case_immutable` / `protect_business_process` | BEFORE UPDATE / ROW | adopted method and creation request remain unchanged |
 | 1. Immutability | `business_process_review` | `business_process_review_immutable` / `protect_business_process` | BEFORE UPDATE / ROW | submitted input and terminal reviews remain unchanged |
+| 1. Immutability | `business_process_workspace` | `business_process_workspace_immutable` / `protect_business_process_workspace` | BEFORE UPDATE / ROW | workspace identity remains unchanged; every update advances revision |
+| 1. Immutability | `business_process_workspace_decision` | `business_process_workspace_decision_immutable` / `protect_business_process_workspace` | BEFORE UPDATE / ROW | authenticated workspace decisions cannot be rewritten |
 | 1. Immutability | `document` | `document_copy_frozen` / `forbid_document_copy_change` | BEFORE UPDATE / ROW | published Wiki and marketplace copies keep their bytes until retirement |
 | 1. Immutability | `document` | `document_immutable` / `forbid_document_move` | BEFORE UPDATE / ROW | document placement |
 | 1. Immutability | `document_content` | `document_content_immutable` / `protect_document_content` | BEFORE UPDATE / ROW | content bytes and publication; no current-content cleanup |

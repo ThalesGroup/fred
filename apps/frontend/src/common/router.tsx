@@ -184,7 +184,7 @@ const applicationRoutes: RouteObject[] = [
         element: <ManagedChatPageRoute />,
       },
       {
-        path: "team/:teamId/processes/:caseId?",
+        path: "team/:teamId/processes",
         element: <BusinessProcessesPage />,
       },
       {

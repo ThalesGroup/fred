@@ -123,6 +123,7 @@ def test_discover_finds_installed_ppt_filler() -> None:
 _SHIPPED_CAPABILITY_IDS = frozenset(
     {
         "agent_notes",
+        "business_process",
         "mcp-knowledge-flow-mcp-tabular",
         "document_access",
         "document_summarize",

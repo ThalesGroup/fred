@@ -20,7 +20,6 @@ pub(super) struct Query {
     #[serde(flatten)]
     pub delegation: Delegation,
     pub session_id: Option<Uuid>,
-    pub limit: Option<i64>,
 }
 
 pub(super) struct Access {

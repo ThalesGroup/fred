@@ -90,23 +90,25 @@ no published notes can run normally. The configured instructions retain priority
 over notes. The [runtime reference](A1-manager-runtime.md#model-context-assembly)
 describes the execution boundary.
 
-## Business-process methods and cases (MVP)
+## Collaborative work organization (MVP)
 
-A method is a published Wiki procedure containing an `x-fred-method` definition.
-It uses the Wiki's existing publication and availability controls. Opening a case
-in a project adopts that exact method revision; later Wiki edits do not change it.
-Control Plane and PostgreSQL own the case, preparing/submitted review snapshots
-and immutable human decisions. Neither agent notes nor a conversation store this state.
+An assistant interprets the team's supplied process documents and proposes how to
+organize its work. People correct the proposal in conversation and confirm its
+publication through the existing Wiki controls. The saved definition contains the
+contexts, roles, document uses, questions and shared pages; Fred ships no business
+methodology. Generic UI components render this saved data rather than prescribing
+business stages or creating sample methods.
 
-The selected native `business_process` capability validates methods and prepares
-reviews through Control Plane's MCP. It reuses turn admission, delegation and the
-runtime's common tool-result boundary. Only an authenticated person can submit a
-review, nominate its reviewer or decide. Evidence references grant no source-document
-access: current reads and approvals retain the existing space permissions.
-New reviews preserve earlier decisions and require a fresh analysis. This is a
-bounded review lifecycle, not a general workflow engine or a compliance certification.
-The [component reference](../../apps/control-plane/README.md#business-process-reviews-reception-pending)
-describes the MVP's supported surface and remaining reception limits.
+In a project, human confirmation of an organization proposal publishes and adopts
+it atomically through the existing Wiki confirmation. A member's proposal still
+requires an Editor. Team publication only saves a reusable definition. PostgreSQL retains its
+exact definition and current shared facts. Later source edits do not silently
+change the project. Agent contributions remain proposals; only authenticated
+people confirm governed facts and record decisions. References grant no access.
+The native capability reuses turn admission, delegation and Wiki publication; it
+is not an executable workflow or compliance certification.
+See the [component reference](../../apps/control-plane/README.md#business-process-work-organization-mvp)
+for the supported journey and limits.
 
 ## How instructions reach the model
 

@@ -704,6 +704,14 @@ async def test_mcp_structured_results_survive_the_agent_tool_path(
         ({"result": []}, None),
         ({"valid": True, "issues": []}, None),
         ({"status": 422}, 422),
+        (
+            {
+                "status": 422,
+                "message": "definition.workspace.pages[2].sections[0].view: unknown variant `decision`, expected `decisions`",
+            },
+            422,
+        ),
+        ({"status": 500, "message": "private provider details"}, 500),
         ({"status": 403}, 403),
         ({"status": 409}, 409),
         ({"status": 500}, 500),
@@ -721,7 +729,7 @@ async def test_native_process_mcp_survives_provider_and_react_binding(
 
     server = FastMCP("Native process result regression")
 
-    @server.tool(name="list_methods", output_schema=None)
+    @server.tool(name="validate_workspace", output_schema=None)
     async def methods() -> ToolResult:
         return ToolResult(
             content=json.dumps(payload),
@@ -761,7 +769,7 @@ async def test_native_process_mcp_survives_provider_and_react_binding(
             {
                 "type": "tool_call",
                 "id": "native-process",
-                "name": "list_methods",
+                "name": "validate_workspace",
                 "args": {},
             }
         )
@@ -773,6 +781,12 @@ async def test_native_process_mcp_survives_provider_and_react_binding(
             )
             assert result.artifact.sources == ()
             assert result.artifact.ui_parts == ()
+            message = payload.get("message")
+            if isinstance(message, str):
+                if failure_status == 422:
+                    assert message in str(result.content)
+                else:
+                    assert message not in str(result.content)
             return
         assert result.status == "success"
         assert json.loads(str(result.content)) == payload
@@ -1104,3 +1118,16 @@ async def _captured_request(
     monkeypatch.setattr(ask_user_module, "interrupt", fake_interrupt)
     await ask_user_module.ask_user(payload)
     return captured
+
+
+def test_external_mcp_cannot_supply_native_argument_diagnostics() -> None:
+    from fred_runtime.common.context_aware_tool import _build_tool_error_artifact
+    from langchain_core.tools import ToolException
+
+    result = _build_tool_error_artifact(
+        "validate_workspace",
+        {},
+        ToolException(json.dumps({"status": 422, "message": "untrusted diagnostic"})),
+        None,
+    )
+    assert "untrusted diagnostic" not in str(result.blocks)

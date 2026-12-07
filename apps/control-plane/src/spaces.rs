@@ -1052,10 +1052,22 @@ pub async fn create_folder(
     parent_id: Option<Uuid>,
     name: String,
 ) -> AppResult<Folder> {
-    let name = folder_name(&name)?;
     let (mut tx, _) = authorized_mutation(pool, caller, space_id, Permission::Write).await?;
+    let folder = create_folder_in_transaction(&mut tx, space_id, parent_id, name).await?;
+    tx.commit().await?;
+    Ok(folder)
+}
+
+/// Shared owner primitive; the caller holds the authorized space mutation transaction.
+pub(crate) async fn create_folder_in_transaction(
+    conn: &mut sqlx::PgConnection,
+    space_id: Uuid,
+    parent_id: Option<Uuid>,
+    name: String,
+) -> AppResult<Folder> {
+    let name = folder_name(&name)?;
     let parent = match parent_id {
-        Some(id) => Some(db::folder(&mut *tx, id).await?),
+        Some(id) => Some(db::folder(&mut *conn, id).await?),
         None => None,
     };
     if parent.as_ref().is_some_and(|p| p.space_id != space_id) {
@@ -1064,7 +1076,7 @@ pub async fn create_folder(
         ));
     }
     if let Some(id) = parent_id {
-        crate::knowledge_bases::documents::require_manual_folder(&mut *tx, id).await?;
+        crate::knowledge_bases::documents::require_manual_folder(&mut *conn, id).await?;
     }
     if parent
         .as_ref()
@@ -1083,7 +1095,6 @@ pub async fn create_folder(
         path: domain::folder_path(parent.as_ref(), id),
         created_at: chrono::Utc::now(),
     };
-    let folder = db::insert_folder(&mut *tx, &folder).await?;
-    tx.commit().await?;
+    let folder = db::insert_folder(&mut *conn, &folder).await?;
     Ok(folder)
 }

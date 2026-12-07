@@ -11,6 +11,7 @@ pub mod http;
 mod index_pg;
 pub(crate) mod lifecycle;
 mod store;
+pub(crate) use store::{create_page_in_transaction, published_file_sources};
 
 #[cfg(test)]
 #[path = "../../tests/support/database.rs"]
@@ -150,6 +151,12 @@ pub struct WikiPageSummary {
     /// A file entry's media type and size; null for pages.
     pub mime: Option<String>,
     pub size: Option<i64>,
+    /// Catalogue identity and digest of an available, currently published Wiki file copy.
+    /// Null for ordinary pages. Neither field grants access to the private original.
+    #[sqlx(default)]
+    pub document_id: Option<Uuid>,
+    #[sqlx(default)]
+    pub sha256: Option<String>,
     pub updated_at: Option<DateTime<Utc>>,
     pub updated_by: String,
     /// Author of the current revision, distinct from its publisher or last metadata editor.
@@ -216,6 +223,9 @@ pub struct WikiRevisionList {
 
 #[derive(Serialize, ToSchema, sqlx::FromRow)]
 pub struct WikiProposal {
+    /// Human confirmation also adopts this organization in the current project.
+    #[sqlx(skip)]
+    pub organizes_project: bool,
     pub proposal_id: Uuid,
     /// `page` (new page), `edit` (page text), `agent_notes` or `file`
     /// (a new file, or a new version of the file named by `slug`).
@@ -379,14 +389,14 @@ fn invalid(message: &str) -> Error {
     AppError::Unprocessable(message.into()).into()
 }
 
-fn content(text: &str, rules: bool) -> Result<()> {
+pub(crate) fn content(text: &str, rules: bool) -> Result<()> {
     let max = if rules { 4_000 } else { 100_000 };
     if text.contains('\0') || text.chars().count() > max {
         return Err(invalid("Wiki text is too long or contains NUL characters."));
     }
     Ok(())
 }
-fn title(value: &str) -> Result<String> {
+pub(crate) fn title(value: &str) -> Result<String> {
     crate::domain::canonical_name(value, 300)
         .ok_or_else(|| invalid("A title must contain 1..300 characters without controls."))
 }

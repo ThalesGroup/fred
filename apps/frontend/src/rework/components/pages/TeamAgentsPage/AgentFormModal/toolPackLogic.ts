@@ -16,6 +16,8 @@
 
 import {
   CAP_DOCUMENT_ACCESS,
+  CAP_BUSINESS_PROCESS,
+  CAP_TEAM_WIKI,
   DOC_ACCESS_ATTACHMENTS,
   DOC_ACCESS_TEAM_DOCUMENTS,
   TOOL_PACK_SECTIONS,
@@ -82,6 +84,7 @@ export function applyDocumentAccessConfigChange(
 
 /** Hide a pack if its switch cannot enable anything for this team. */
 export function isPackSelectable(pack: ToolPack, availableIds: ReadonlySet<string>): boolean {
+  if (pack.id === CAP_BUSINESS_PROCESS) return availableIds.has(CAP_BUSINESS_PROCESS);
   if (pack.documentSource) return availableIds.has(CAP_DOCUMENT_ACCESS);
   return pack.enablesCapabilityIds.some((id) => availableIds.has(id));
 }
@@ -92,6 +95,9 @@ export function derivePackChecked(
   state: CapabilitySelectionState,
   availableIds: ReadonlySet<string>,
 ): boolean {
+  // The switch reflects the selected guidance even if another pack or Advanced
+  // changes a shared dependency. Its options explain incomplete configuration.
+  if (pack.id === CAP_BUSINESS_PROCESS) return state.selectedCapabilityIds.includes(CAP_BUSINESS_PROCESS);
   if (pack.documentSource) return isDocumentSourceSelected(state, pack.documentSource);
   const selectable = pack.enablesCapabilityIds.filter((id) => availableIds.has(id));
   return selectable.length > 0 && selectable.every((id) => state.selectedCapabilityIds.includes(id));
@@ -112,6 +118,31 @@ export function applyPackToggle(
   availableIds: ReadonlySet<string>,
   documentPacks: readonly ToolPack[] = DOCUMENT_PACKS,
 ): CapabilitySelectionState {
+  if (pack.id === CAP_BUSINESS_PROCESS) {
+    // Dependencies are shared with other packs. Disabling guidance preserves
+    // document/Wiki choices; enabling it prepares both sources and proposals.
+    if (!nextOn)
+      return {
+        ...state,
+        selectedCapabilityIds: state.selectedCapabilityIds.filter((id) => id !== CAP_BUSINESS_PROCESS),
+      };
+    if (!availableIds.has(CAP_BUSINESS_PROCESS)) return state;
+    const next = documentPacks.reduce(
+      (current, documentPack) => applyPackToggle(documentPack, true, current, availableIds),
+      state,
+    );
+    return {
+      selectedCapabilityIds: [
+        ...new Set([...next.selectedCapabilityIds, ...pack.enablesCapabilityIds.filter((id) => availableIds.has(id))]),
+      ],
+      capabilityConfigValues: {
+        ...next.capabilityConfigValues,
+        ...(availableIds.has(CAP_TEAM_WIKI)
+          ? { [CAP_TEAM_WIKI]: { ...next.capabilityConfigValues[CAP_TEAM_WIKI], mode: "read_write" } }
+          : {}),
+      },
+    };
+  }
   if (pack.documentSource)
     return applyDocumentPackToggle(pack, pack.documentSource, nextOn, state, availableIds, documentPacks);
 

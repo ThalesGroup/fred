@@ -31,8 +31,8 @@ use uuid::Uuid;
 mod agent_catalog_resilience;
 #[path = "support/agent_notes_http.rs"]
 mod agent_notes_http;
-#[path = "support/business_process.rs"]
-mod business_process;
+#[path = "support/business_process_workspace.rs"]
+mod business_process_workspace;
 #[path = "support/content_bucket.rs"]
 mod content_bucket;
 #[path = "support/creation_assistant.rs"]

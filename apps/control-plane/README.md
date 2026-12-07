@@ -2536,43 +2536,306 @@ can offer the starter tutorial, while discovery announcements are recorded once.
 These preferences grant no space or capability access. Conversation-trace tours
 remain unavailable while conversation capture and inspection are disabled.
 
-## Business-process reviews (reception pending)
+## Business-process work organization (MVP)
 
-The native `business_process` capability uses the internal MCP at
-`/spaces/{space_id}/business-process/mcp`; no extra service or MCP connection is
-configured. Its MCP transport accepts loopback hosts and the exact internal
-service name `control-plane-backend`; other hosts and browser Origin headers are
-rejected. Enable it with the existing Wiki and document-reading capabilities.
-An assistant using it requires space Editor and Wiki availability at turn admission.
-Human method discovery and adoption also enforce the existing Wiki enablement
-policy; disabling Wiki does not erase previously adopted case snapshots. The capability
-helps propose a method; normal human Wiki publication makes it available.
+The `business_process` capability is opt-in and marked **Beta** in the agent
+editor. Its structural and lifecycle checks do not certify business-method
+interpretation or the usefulness of the resulting organization.
 
-Methods are Wiki `procedure` pages with an `x-fred-method` frontmatter object.
-`libs/fred-business-process` owns the shared declarative contract and evaluation.
-In a project, **Dossiers** lists accessible methods, offers editable Gate 2 and
-delivery examples, and starts a case with an immutable method snapshot. Examples
-are illustrative, not an extraction or certification of the Chorus reference.
-Shared Drive documents become evidence only when explicitly adopted by ID and
-content hash. Adoption grants no source-document read permission; current metadata
-and approval checks retain the reader's direct space rights. Conversation
-attachments must first be shared through Drive.
+### Product intent: an intelligent, collaborative roadmap
 
-An Editor prepares the evidence, criteria and findings, then nominates an existing
-project member and submits a frozen review. Only that authenticated person can
-decide in the UI; the MCP cannot submit, nominate or approve. Nomination records
-responsibility, not proof of corporate accreditation. Missing or uncertain support
-blocks approval. Changed inputs require a new review; earlier decisions retain
-their original scope. Original files are not archived by this MVP: unavailable
-pinned evidence blocks a new approval. Retiring the space deletes its cases.
+A business team already has a way of working, described in process documents,
+corporate instructions, templates and local practice. Its members want help doing
+that work. They should not first have to understand Fred's storage architecture,
+choose between attachment readers and RAG tools, configure an assistant for every
+folder, or draw an executable workflow.
 
-Migration `0065` adds case, review and decision storage. Apply supported pending
-migrations with `initialize-schema`; never rewrite incompatible migration history.
-The REST contract generates the frontend client and the MCP schemas. This is a
-bounded review lifecycle, not an arbitrary workflow engine: at most 100 reviews
-per case, 100 listed cases and 100 candidate method pages per catalogue. Runtime
-agents discover new methods/evidence only in their admitted space; people may
-adopt accessible ancestor sources through the project UI. PostgreSQL integration
-tests exercise both examples' authority, revisions, frozen reviews and decisions.
-Full user-journey acceptance remains pending; these checks do not certify a
-corporate procedure or an agent's analysis.
+The product hypothesis is that an assistant can turn those references into an
+explicit, reusable **workspace framework**: an understandable organization of the
+work, the documents and the shared information. Applied to a project, that
+framework should become an **intelligent, collaborative roadmap**. A person should
+be able to understand what the team is trying to achieve, where its information
+belongs, what is known or missing, what needs human judgment, and what useful
+work to consider next. The team should retain this understanding across people,
+conversations and changes to documents.
+
+Success means less organizational work for the user, not merely a valid YAML
+object, more generated Wiki pages, or another form to maintain. If users still
+have to wire the tools, interpret technical terminology and manually reconcile
+several stores to understand their project, the product hypothesis is not yet
+fulfilled. The current UI and contract are experiments serving this objective;
+they must not become the definition of the objective simply because they exist.
+
+The framework is opinionated about organization, but its choices are visible and
+correctable. The assistant explains which conventions come from the supplied
+references, which it proposes locally, and which questions remain unresolved.
+People control progress and decisions. A context such as "Prepare Gate 2" is a
+working reference, not a command that automatically advances a state machine.
+Several contexts may matter at once; a team can revisit a previous question.
+
+Fred must remain generic. Chorus 2.0, delivery assurance and other methods supply
+business vocabulary and guidance as data. A new method should not require new
+Python or Rust code. A limit of the common model must be exposed, rather than
+hidden in a Chorus-specific branch or an invented obligation. A capable model
+may help interpret a difficult reference; deterministic checks protect structure
+and authority. Neither guarantees that the interpretation is complete or correct.
+Use with smaller models remains an empirical question, not an assumption.
+
+### Intended experience: establish the method, then work together
+
+**Establish the reusable framework.** A method owner gives an organization
+assistant one or more process documents and says, for example: "Help our team
+organize its work using these references." The assistant reads them, reports
+reading limits and missing references, and proposes the working contexts,
+responsibilities, recurring questions, document categories and shared pages.
+It explains where information will go and why. The person can say "keep these
+three contexts", "this document is optional", or "that responsibility is not in
+the reference" and inspect the resulting correction before publication. The
+ordinary interaction should use business language; YAML is an inspectable
+representation, not an authoring task imposed on the method owner.
+
+**Start a concrete project.** The desired experience is a request such as "Here
+are the inputs; start a bid with Bill and Simone using our agreed method." Fred
+should prepare the organization, propose how the inputs fit, expose missing or
+uncertain material, and ask only essential unresolved questions. It should
+explain what has actually been saved and what still needs confirmation. This
+conversational bootstrap is a target experience; the current implementation
+requires an existing project. Confirming the organization in its conversation
+also adopts it; membership setup and input classification remain separate.
+
+**Continue the work.** A teammate should be able to ask "Where are we?", "What
+is missing for this review?" or "What does this new document change?" and receive
+an answer grounded in the adopted method and shared facts, with relevant links.
+The assistant should help prepare work and propose updates without making the
+user maintain parallel records. Human decisions retain their author, rationale
+and documentary scope. Changed evidence should prompt a fresh examination, not
+silently extend an earlier approval. Suggested next work remains assistance,
+not autonomous business execution. This sustained experience is not yet proven
+by the current authoring and register demonstration.
+
+### Information ownership
+
+| Information | Place and meaning |
+| --- | --- |
+| Reference method | One published Wiki procedure containing the framework and its readable explanation. It is reusable across projects. |
+| Conversation attachment | Input for discussion and reading. It is not automatically a shared project document. |
+| Shared source or evidence document | Resources/Drive retains the document; the framework or register references its identity and exact version. A published Wiki file copy can also serve as a framework source, with the restrictions below. |
+| Current project facts | A structured PostgreSQL register: contexts, answers, responsibilities, evidence uses and open questions. Conversation prose is not this register. |
+| Human decisions | Immutable records with authenticated identity, date, scope, evidence versions and a snapshot of the register at the decision. |
+| Shared explanation | Wiki pages combine editable explanatory text with views of the canonical register. The views do not create another editable copy of its state. |
+| Durable team guidance | Existing governed agent notes, when enabled, can retain local analysis conventions. They do not hold project facts or decisions. |
+
+A document's presence is not its approval. A declared business responsibility is
+not a Fred permission. A reference does not grant access. Publishing a framework
+accepts a proposed working organization; it does not certify corporate compliance
+or the authority of a future decision-maker.
+
+### What is implemented
+
+The existing native `business_process` capability supplies authoring instructions
+and Control Plane MCP tools. In the agent editor, the **Organisation du travail**
+pack combines attachment/shared-document reading and Wiki proposals.
+Agent notes remain an explicit option. There is no separate
+`business-process-creator` service or new workflow engine.
+
+The closed `WorkspaceDefinition` contract is stored under `x-fred-workspace` in
+the frontmatter of one Wiki `procedure`. It describes source versions and localized
+references, contexts, roles, recurring project fields, document categories and
+uses, guidance, questions, folders and pages. Source-backed statements and local
+proposals remain distinguishable. Document expectations are `expected`,
+`conditional` or `to_confirm`; conditions and guidance are prose for people and
+agents to examine, not executable expressions. The generic Rust core checks
+structure, bounds and references. Control Plane adds authorized source/version
+and application checks.
+
+The assistant is instructed to read the references, use `resolve_evidence` for
+real catalogue identities and hashes, call `validate_workspace`, correct errors,
+call `preview_workspace`, then propose that single procedure through the existing
+human-confirmed Wiki publication flow. Its readable body explains organization,
+coverage, assumptions and unresolved questions. Planned project pages remain
+inside the definition until application. These are instructions backed by tools;
+model adherence and interpretation still need evaluation. A successful validation
+call does not prove that the agent read every page or understood a diagram.
+
+In a project, the existing human Wiki confirmation both publishes the proposed
+organization and adopts it. PostgreSQL stores one organization per project and
+creates missing Drive folders and Wiki pages in that same transaction. Matching
+manual root folders and Wiki pages are reused, preserving their content. Files,
+managed knowledge-base folders and the source procedure are never reused as work
+pages/folders. Invalid sources or conflicting placements roll back both publication
+and adoption. A member's submission remains pending until an Editor accepts it;
+a workload cannot confirm. Team Wiki confirmation only publishes a reusable definition.
+
+To change an adopted organization, use **Modifier avec l'agent** in its details.
+The assistant proposes an edit of the same project Wiki procedure from its pinned
+revision, keeping the definition ID and increasing its version. Human confirmation
+updates the organization and retains the register, mapped content and decisions.
+Removing IDs/options still used by the register is rejected, with publication
+rolled back. Existing Wiki prose is not rewritten by a layout edit: use ordinary
+Wiki proposals for that. A different source procedure requires an explicit reset.
+Historical decision snapshots retain the definition used at the time.
+
+**Réinitialiser l'organisation** is an authenticated Editor action with a confirmation
+dialog. It deletes only the organization, current register and decisions; documents,
+folders, Wiki pages (including the procedure) and conversations remain. Open the
+project action again to organize it with an assistant; edit the retained source
+procedure or propose a new one. Matching root names reuse retained folders/pages
+without duplicates or overwriting prose. Each adoption has a fresh server-generated
+instance ID. State updates, decisions and reset check that ID and the expected
+revision, so an old screen cannot change a newly recreated organization. There is
+no reset MCP tool. Fred's existing role separation remains: a Responsible/Owner
+also needs Editor to modify project content; ownership alone grants management,
+not content editing.
+
+The project register can be edited in the UI and read by the assistant. Agent
+updates can propose facts but cannot manufacture or overwrite human-adopted
+answers, assigned roles, declared contexts, resolved questions or validated/
+not-applicable evidence assessments. Updates use the instance ID and expected revision to detect
+concurrent changes and resets. Formal decisions use an authenticated human action in the UI;
+the MCP cannot record them. The generic register records a declared decision;
+it does not check corporate accreditation or enforce a mandatory gate checklist.
+
+Wiki sections marked `fred-workspace` display the authorized register's `case`,
+`evidence`, `decisions` or `questions` view. They load on opening and offer a
+refresh action; this is not live push synchronization. Surrounding text remains
+editable through normal Wiki publication. Changing contexts neither moves nor
+archives nor deletes documents.
+
+### Current limits relative to the intended experience
+
+One offer uses one Fred project, with zero or one saved organization. Projects
+open on their agent list. **Organiser ce projet avec un agent** is an action under
+the project name; it opens the sole eligible organization assistant, or asks for its name when
+several are eligible. Without an eligible assistant, it opens the agent list. There is no empty Home page or method selector.
+After human confirmation, the saved organization's own title replaces that action
+with a link. The view renders only the saved definition and register: declared
+contexts, assigned roles, evidence, questions and decisions. Missing facts remain
+unspecified; access rights do not imply a business role. Details expand on demand.
+**Faire le point avec l’assistant** uses the existing conversation entry flow.
+
+The technical route remains `/team/{space_id}/processes`; without an adopted
+organization it redirects to agents. No business sequence or example generator
+is embedded in the UI. Useful next-step guidance still needs real-user evaluation.
+
+The MVP prepares folders and pages, but does not provide the whole conversational
+"start my project with these people and inputs" journey. It does not automatically
+file initial inputs, classify every new upload, reconcile Resources metadata with
+the register, or determine all missing/obsolete items when documents change.
+Expected categories and adopted evidence are visible; comprehensive diagnosis and
+useful next-step suggestions still depend on analysis and interaction. It does
+not generate initial team notes automatically. Notes remain a separately governed
+mechanism.
+
+Tailoring, authority rules and document lifecycle conventions can be expressed as
+fields, contexts, questions and guidance. They are not a computed applicability or
+retention engine. An exemption without a supplied document is currently recorded
+as a question or human decision; it does not remove a category's displayed
+expectation. `not_applicable` describes the use of an existing evidence document
+in a context. There are no automatic transitions, signatures, permission grants,
+archival rules or new Polarion/SharePoint connectors in this capability.
+
+### Try the current journey with your documents
+
+Use an existing project and an assistant equipped with **Organisation du travail**.
+The pack supplies document reading, Wiki proposals and the native structured tools.
+An available capable model is needed; no model is hardcoded.
+
+1. Open a new conversation and attach the process references. Ask the assistant to
+   read them and propose a concise organization of the work, distinguishing source
+   facts, local proposals and unreadable or missing references.
+2. Correct the proposal in ordinary language. The assistant must validate its
+   structure and preview it; valid structure does not prove correct interpretation.
+3. Confirm the existing Wiki publication cards for a shared reference copy, when
+   needed, and the proposed organization. A chat message alone is not publication.
+4. The organization confirmation also adopts it in the current project and creates
+   its planned folders and pages. There is no second application action. If you
+   are not an Editor, the proposal awaits an Editor's acceptance.
+5. Open the saved title under the project name to see the organization and shared
+   facts. Continue with the assistant; formal decisions retain the authenticated
+   author and exact evidence versions.
+6. In the organization details, use **Modifier avec l'agent** for a confirmed update,
+   or **Réinitialiser l'organisation** to start over while keeping project content.
+
+The earlier local synthetic delivery exercise demonstrated source publication,
+conversational correction, persisted organization and register decisions. It does
+not establish acceptance of the simplified journey, full Chorus interpretation,
+small-model reliability or sustained multi-user use. Product acceptance remains
+with the person trying their real process.
+
+### How to judge the proposal, including an independent review
+
+Start with the product intent above, not with the current screen or schema. Ask
+whether a new team member can understand the method, the project's situation and
+the next useful action without developer guidance. Check whether a correction in
+conversation changes the proposed framework coherently; whether cited obligations
+can be traced to supplied references; and whether missing sources stay visible.
+Confirm that facts and decisions survive a new conversation and remain shared
+without copying them into notes or prose.
+
+Try a second unrelated process before concluding that the model is generic. For
+Chorus, inspect coverage of the supplied reference as a whole, including contexts
+outside Gate 2, conditional applicability and unresolved external references. Do
+not add a complete catalogue of industrial workflow features merely to fit one
+example. If the model or UI fails, preserve the user objective here and describe
+the mismatch explicitly; do not lower the objective to match the implementation.
+
+This section is the reading entry point for the experiment, not a second backlog.
+Delivery work and remaining acceptance belong in the existing issue/PR workflow.
+Changes to the product intent should be explicit human decisions, distinct from
+routine updates to implementation facts. Repository instructions retire OpenSpec;
+no parallel specification tree or generated change workflow is introduced here.
+
+### Implementation and authority reference
+
+The internal MCP is `/spaces/{space_id}/business-process/mcp`. Its transport accepts
+loopback hosts and the exact internal service name `control-plane-backend`; other
+hosts and browser Origin headers are rejected. An assistant requires space Editor
+and Wiki availability at turn admission. Human discovery and adoption enforce
+Wiki enablement too; disabling Wiki does not erase adopted snapshots. Runtime
+agents discover methods/evidence within their admitted space; people may adopt
+accessible ancestor sources through the project UI.
+
+Native MCP tool failures retain REST's status and client-safe message. Argument
+decoding errors include the field path and Serde's expected values. The native
+runtime passes these 422 diagnostics to the model so it can repair the arguments;
+internal failures remain generic. `decisions` is the canonical view name, with no
+singular alias. A section's mutually exclusive `text`/`view` rule remains a
+localized business-validation diagnostic.
+
+Framework sources must match declared catalogue hashes and be shared Drive
+documents or currently published Wiki file copies. Replacing a Wiki file makes
+its older version unavailable for a new adoption. Published Wiki copies serve as
+framework sources only: project evidence still require shared Drive
+documents. Source/evidence references confer no read permissions. Original evidence
+files are not archived by this MVP; changed or unavailable evidence must be
+examined again. Space retirement deletes the associated stored records.
+
+The existing PostgreSQL database stores the organization and project register
+introduced in migration `0066`; `0067` adds reset-safe instance identity and confirmed edits. The immutable historical migration `0065` remains
+in the migration chain, but its superseded review tables have no runtime API, MCP
+tools or UI consumers. Existing historical records are not erased by this cleanup.
+There is no database per project and no new Temporal workflow for this capability. Use the supported
+`initialize-schema` command; never rewrite applied migration fingerprints or
+reset shared data as a trial step. The REST contract generates the frontend
+client and MCP schemas.
+
+For code-level inspection, follow these owners rather than treating an old design
+example as the current contract:
+
+- [Generic framework contract](../../libs/fred-business-process/src/workspace.rs)
+  and [validation/preview](../../libs/fred-business-process/src/workspace_evaluate.rs).
+- [Capability instructions](../../libs/capabilities/fred-capability-business-process/fred_capability_business_process/capability.py)
+  and its [package entry point](../../libs/capabilities/fred-capability-business-process/README.md).
+- [Project DTOs](src/business_process/workspace.rs),
+  [persistence and authority checks](src/business_process/workspace_store.rs),
+  [HTTP handlers](src/business_process/workspace_http.rs) and
+  [MCP tools](src/business_process/mcp.rs).
+- [Project UI](../frontend/src/rework/components/pages/BusinessProcessesPage/WorkspacePanel.tsx)
+  and [Wiki register views](../frontend/src/rework/components/pages/BusinessProcessesPage/WorkspaceProjection.tsx).
+- [Core checks](../../libs/fred-business-process/src/workspace_tests.rs),
+  [PostgreSQL integration scenarios](tests/support/business_process_workspace.rs)
+  and [UI checks](../frontend/src/rework/components/pages/BusinessProcessesPage/WorkspacePanel.test.tsx).
+
+Automated checks protect structural, authority and persistence behavior; they do
+not establish business-method correctness or ease of use. Keep that distinction
+when proposing the next implementation.

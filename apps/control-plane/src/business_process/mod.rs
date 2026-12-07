@@ -1,11 +1,14 @@
 // Copyright Thales 2026
 // SPDX-License-Identifier: Apache-2.0
-//! Persistent shared reviews. The pure method crate owns interpretation; this
-//! module owns access, document references, transactions and human decisions.
+//! Saved project organization, evidence and authenticated human decisions.
 mod access;
+mod documents;
 pub mod http;
 pub mod mcp;
-mod store;
+mod workspace;
+mod workspace_http;
+mod workspace_store;
+pub use workspace::*;
 
 use chrono::{DateTime, Utc};
 use fred_business_process::*;
@@ -15,139 +18,15 @@ use uuid::Uuid;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
-pub struct MethodReference {
+pub struct WorkspaceSourceReference {
     pub space_id: Uuid,
     pub page_id: Uuid,
     pub revision_id: Uuid,
 }
 
-#[derive(Serialize, ToSchema)]
-pub struct MethodSource {
-    pub space_id: Uuid,
-    pub page_id: Uuid,
-    pub revision_id: Uuid,
-    pub title: String,
-    pub method: MethodDefinition,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[serde(deny_unknown_fields)]
-pub struct ReviewInput {
-    pub subject: SubjectRef,
-    pub evidence: Vec<EvidenceRef>,
-    pub criteria_inventory: Option<CriteriaInventory>,
-    pub analysis: Option<Analysis>,
-}
-
-impl ReviewInput {
-    fn preview(&self, method: &MethodDefinition) -> PreviewResult {
-        preview(&PreviewRequest {
-            method: method.clone(),
-            subject: self.subject.clone(),
-            evidence: self.evidence.clone(),
-            criteria_inventory: self.criteria_inventory.clone(),
-            analysis: self.analysis.clone(),
-        })
-    }
-}
-
-#[derive(Clone, Serialize, Deserialize, ToSchema)]
-#[serde(deny_unknown_fields)]
-pub struct CreateCase {
-    pub request_id: Uuid,
-    pub name: String,
-    pub method_source: MethodReference,
-    pub subject: SubjectRef,
-}
-
-#[derive(Deserialize, ToSchema)]
-#[serde(deny_unknown_fields)]
-pub struct ValidateMethod {
-    pub method: MethodDefinition,
-}
-
-#[derive(Deserialize, ToSchema)]
-#[serde(deny_unknown_fields)]
-pub struct UpdateReview {
-    pub expected_revision: i32,
-    pub input: ReviewInput,
-}
-
-#[derive(Deserialize, ToSchema)]
-#[serde(deny_unknown_fields)]
-pub struct StartReview {
-    pub expected_review_id: Uuid,
-    pub expected_revision: i32,
-}
-
-#[derive(Deserialize, ToSchema)]
-#[serde(deny_unknown_fields)]
-pub struct SubmitReview {
-    pub expected_revision: i32,
-    pub reviewer_user_id: String,
-}
-
-#[derive(Deserialize, ToSchema)]
-#[serde(deny_unknown_fields)]
-pub struct DecideReview {
-    pub expected_revision: i32,
-    pub outcome: ProposedOutcome,
-    pub comment: String,
-}
-
-#[derive(Serialize, Deserialize, ToSchema)]
-pub struct Decision {
-    pub actor_user_id: String,
-    pub decided_at: DateTime<Utc>,
-    pub outcome: ProposedOutcome,
-    pub comment: String,
-}
-
-#[derive(Serialize, Deserialize, ToSchema)]
-pub struct Review {
-    pub id: Uuid,
-    pub number: i32,
-    pub status: ReviewStatus,
-    pub revision: i32,
-    pub input: ReviewInput,
-    pub preview: PreviewResult,
-    pub reviewer_user_id: Option<String>,
-    pub decision: Option<Decision>,
-    pub created_by: String,
-    pub created_at: DateTime<Utc>,
-    pub submitted_at: Option<DateTime<Utc>>,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema, sqlx::Type)]
-#[serde(rename_all = "snake_case")]
-#[sqlx(type_name = "text", rename_all = "snake_case")]
-pub enum ReviewStatus {
-    Preparing,
-    Submitted,
-    Decided,
-    Abandoned,
-}
-
-#[derive(Serialize, ToSchema, sqlx::FromRow)]
-pub struct CaseSummary {
-    pub id: Uuid,
-    pub name: String,
-    pub current_review_id: Uuid,
-    pub status: ReviewStatus,
-    pub updated_at: DateTime<Utc>,
-}
-
-#[derive(Serialize, ToSchema)]
-pub struct CaseDetail {
-    pub id: Uuid,
-    pub name: String,
-    pub method: MethodDefinition,
-    pub method_source: MethodReference,
-    pub current_review_id: Uuid,
-    pub created_by: String,
-    pub created_at: DateTime<Utc>,
-    pub reviews: Vec<Review>,
-    pub evidence_documents: Vec<EvidenceDocument>,
+struct EvidenceRef {
+    id: String,
+    version: String,
 }
 
 #[derive(Serialize, ToSchema, sqlx::FromRow)]
@@ -160,4 +39,41 @@ pub struct EvidenceDocument {
 
 fn invalid(message: impl Into<String>) -> crate::error::AppError {
     crate::error::AppError::Unprocessable(message.into())
+}
+
+/// Continue the authenticated Wiki confirmation in its existing transaction.
+/// Publication and project adoption either both commit or both roll back.
+pub(crate) async fn adopt_confirmed_proposal(
+    tx: sqlx::Transaction<'static, sqlx::Postgres>,
+    space: crate::domain::Space,
+    person: String,
+    revision_id: Uuid,
+) -> crate::error::AppResult<sqlx::Transaction<'static, sqlx::Postgres>> {
+    let mut access = access::Access {
+        tx,
+        space,
+        person,
+        delegated: false,
+    };
+    // Wiki read permission suffices to submit a proposal, not to organize a project.
+    crate::authorization::authorize(
+        &mut *access.tx,
+        &access.person,
+        access.space.id,
+        crate::domain::Permission::Write,
+    )
+    .await?;
+    let (page_id, base_revision_id): (Uuid, Option<Uuid>) = sqlx::query_as(
+        "select page_id,base_revision_id from wiki_revision where revision_id=$1 and space_id=$2 and status='published'",
+    ).bind(revision_id).bind(access.space.id).fetch_one(&mut *access.tx).await?;
+    let request = ApplyWorkspace {
+        request_id: revision_id,
+        framework_source: WorkspaceSourceReference {
+            space_id: access.space.id,
+            page_id,
+            revision_id,
+        },
+    };
+    workspace_store::apply_confirmed(&mut access, request, base_revision_id).await?;
+    Ok(access.tx)
 }

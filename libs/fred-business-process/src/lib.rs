@@ -1,10 +1,13 @@
-//! Deterministic method validation and review preview, without I/O or authority.
-//! Callers authenticate users and resolve document versions before constructing a review.
+//! Declarative project organization validation, without I/O or authority.
+//! Callers authenticate users and resolve source document versions.
 
-mod evaluate;
-mod examples;
 mod model;
+mod workspace;
+mod workspace_evaluate;
 
-pub use evaluate::{preview, validate_method};
-pub use examples::example_methods;
 pub use model::*;
+pub use workspace::*;
+pub use workspace_evaluate::{preview_workspace, validate_workspace};
+
+#[cfg(test)]
+mod workspace_tests;

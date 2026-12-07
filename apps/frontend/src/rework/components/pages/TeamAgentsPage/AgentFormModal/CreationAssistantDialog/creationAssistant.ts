@@ -20,7 +20,7 @@ import type {
   AgentTemplateSummary,
 } from "../../../../../../slices/controlPlane/controlPlaneOpenApi";
 import { applyPackToggle, type CapabilitySelectionState, derivePackChecked } from "../toolPackLogic";
-import { CAP_DOCUMENT_ACCESS, TOOL_PACK_SECTIONS } from "../toolPacks";
+import { CAP_DOCUMENT_ACCESS, CAP_BUSINESS_PROCESS, TOOL_PACK_SECTIONS } from "../toolPacks";
 
 export const DRAFT_DESCRIPTION_MAX_LENGTH = 4000;
 
@@ -86,6 +86,12 @@ export function applyRecommendedCapabilities(
     ...state,
     selectedCapabilityIds: availableRecommendedIds(recommended, availableIds),
   };
+  if (next.selectedCapabilityIds.includes(CAP_BUSINESS_PROCESS)) {
+    const workspacePack = TOOL_PACK_SECTIONS.flatMap((section) => section.packs).find(
+      (pack) => pack.id === CAP_BUSINESS_PROCESS,
+    );
+    if (workspacePack) return applyPackToggle(workspacePack, true, next, availableIds);
+  }
   if (!next.selectedCapabilityIds.includes(CAP_DOCUMENT_ACCESS)) return next;
   return DOCUMENT_PACKS.reduce((acc, pack) => applyPackToggle(pack, true, acc, availableIds), next);
 }

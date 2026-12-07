@@ -38,6 +38,7 @@ import { spaceRolesCaption } from "@shared/utils/teamRoleLabel";
 import SpaceUpLink from "../SpaceUpLink/SpaceUpLink.tsx";
 import { useSpaceContentItems } from "../useSpaceContentItems.tsx";
 import Button from "@shared/atoms/Button/Button.tsx";
+import { ProjectOrganization } from "../../../../pages/BusinessProcessesPage/WorkspacePanel";
 import SpaceHeader from "@shared/molecules/SpaceHeader/SpaceHeader.tsx";
 import Separator from "@shared/atoms/Separator/Separator.tsx";
 import TeamInitials from "@shared/atoms/TeamInitials/TeamInitials.tsx";
@@ -332,7 +333,9 @@ export default function TeamContentNavbar() {
               />
             ) : undefined
           }
-        />
+        >
+          {space?.kind === "project" && content.allowed && !leaveSettings && <ProjectOrganization spaceId={space.id} />}
+        </SpaceHeader>
       )}
       {leaveSettings && (
         <span ref={backContainer} className={`${styles["settings-back-container"]} ${styles.closeSettings}`}>

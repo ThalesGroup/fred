@@ -3287,6 +3287,8 @@ class TeamWikiAdapter(TeamWikiPort):
                 kind="file" if page.get("kind") == "file" else "page",
                 mime=page.get("mime"),
                 size=page.get("size"),
+                document_id=page.get("document_id"),
+                sha256=page.get("sha256"),
             )
             for page in pages
             if page.get("kind") != "rules"

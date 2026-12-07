@@ -261,3 +261,36 @@ describe("source paths in Markdown", () => {
     expect(container.querySelector("img")?.getAttribute("src")).toBe("/documents/image.png");
   });
 });
+
+describe("native fenced projections", () => {
+  it("renders an explicitly supported block in place and preserves adjacent human text", () => {
+    const renderBlock = vi.fn((code: string, language?: string) =>
+      language === "fred-workspace" && code === "case" ? <section data-register>Current facts</section> : null,
+    );
+    act(() =>
+      root.render(
+        <MarkdownRenderer
+          text={"Before **human text**\n\n```fred-workspace\ncase\n```\n\nAfter human text\n\n```sql\nSELECT 1\n```"}
+          codeBlockRenderer={renderBlock}
+        />,
+      ),
+    );
+    expect(container.querySelector("[data-register]")?.textContent).toBe("Current facts");
+    expect(container.textContent).toContain("Before human text");
+    expect(container.textContent).toContain("After human text");
+    expect(codeBlocks().map((node) => node.dataset.language)).toEqual(["sql"]);
+  });
+
+  it("keeps markers inert without an explicit renderer, including nested code examples", () => {
+    render("```fred-workspace\ncase\n```");
+    expect(codeBlocks()[0]?.dataset.language).toBe("fred-workspace");
+    const renderBlock = vi.fn(() => null);
+    act(() =>
+      root.render(
+        <MarkdownRenderer text={"````markdown\n```fred-workspace\ncase\n```\n````"} codeBlockRenderer={renderBlock} />,
+      ),
+    );
+    expect(renderBlock).toHaveBeenCalledExactlyOnceWith("```fred-workspace\ncase\n```", "markdown");
+    expect(container.querySelector("[data-register]")).toBeNull();
+  });
+});

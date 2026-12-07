@@ -66,8 +66,6 @@ export const CAP_PPT_FILLER = "ppt_filler";
 export const CAP_PPT_BUILDER = "ppt_builder";
 export const CAP_HTML_ARTIFACT = "html_artifact";
 export const CAP_SPREADSHEET = "spreadsheet";
-/** Capabilities shown with a Beta badge; hard-coded until they declare their own maturity. */
-export const BETA_CAPABILITY_IDS: ReadonlySet<string> = new Set([CAP_PPT_BUILDER, CAP_SPREADSHEET, CAP_WORD_TEMPLATE]);
 
 // Both document packs grant the reading tools; Advanced keeps separate toggles.
 export const CAP_DOCUMENT_VERBATIM = "document_verbatim";
@@ -75,6 +73,14 @@ export const CAP_DOCUMENT_EXTRACT = "document_extract";
 export const CAP_TEAM_WIKI = "team_wiki";
 export const CAP_AGENT_NOTES = "agent_notes";
 export const CAP_BUSINESS_PROCESS = "business_process";
+
+/** Capabilities shown with a Beta badge; hard-coded until they declare their own maturity. */
+export const BETA_CAPABILITY_IDS: ReadonlySet<string> = new Set([
+  CAP_PPT_BUILDER,
+  CAP_SPREADSHEET,
+  CAP_WORD_TEMPLATE,
+  CAP_BUSINESS_PROCESS,
+]);
 
 /** `document_access` source keys, one per document pack. */
 export const DOC_ACCESS_ATTACHMENTS = "attachments";
@@ -144,8 +150,16 @@ export const TOOL_PACK_SECTIONS: ToolPackSection[] = [
         icon: "fact_check",
         titleKey: "capability.business_process.name",
         descriptionKey: "capability.business_process.description",
-        includes: [{ capabilityId: CAP_BUSINESS_PROCESS, labelKey: "capability.business_process.name" }],
-        enablesCapabilityIds: [CAP_BUSINESS_PROCESS],
+        includes: [
+          { capabilityId: CAP_BUSINESS_PROCESS, labelKey: "capability.business_process.name" },
+          ...TEAM_DOCUMENTS_INCLUDES,
+          { capabilityId: CAP_TEAM_WIKI, labelKey: "capability.team_wiki.name" },
+        ],
+        enablesCapabilityIds: [
+          CAP_BUSINESS_PROCESS,
+          ...TEAM_DOCUMENTS_INCLUDES.map((entry) => entry.capabilityId),
+          CAP_TEAM_WIKI,
+        ],
       },
       {
         id: CAP_AGENT_NOTES,

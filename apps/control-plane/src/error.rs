@@ -58,6 +58,14 @@ pub enum AppError {
 pub type AppResult<T> = Result<T, AppError>;
 
 impl AppError {
+    /// The client-safe detail shared by REST and native MCP responses.
+    pub(crate) fn client_message(&self) -> String {
+        match self {
+            Self::Internal(_) => "internal error".into(),
+            other => other.to_string(),
+        }
+    }
+
     pub fn problem(
         status: StatusCode,
         code: &'static str,
@@ -150,10 +158,7 @@ impl IntoResponse for AppError {
                 StatusCode::INTERNAL_SERVER_ERROR
             }
         };
-        let message = match &self {
-            AppError::Internal(_) => "internal error".to_string(),
-            other => other.to_string(),
-        };
+        let message = self.client_message();
         let code = match &self {
             AppError::Problem { code, .. } => *code,
             AppError::NotFound => "not_found",
