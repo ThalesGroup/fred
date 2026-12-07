@@ -20,10 +20,10 @@ No configuration changes are required.
 ## Upgrade
 
 Run `control-plane init-schema` with the normal schema-owner identity to apply
-SQLx migration `0065_agent_memory.sql`, then deploy matching Control Plane,
+SQLx migration `0066_agent_memory.sql`, then deploy matching Control Plane,
 fred-agents and frontend versions.
 
-Migration 0065 removes the Wiki-backed agent notes added by 0064: their Wiki
+Migration 0066 removes the Wiki-backed agent notes added by 0064: their Wiki
 pages and revisions are deleted, not imported, and the Wiki constraints return
 to their previous form. It then recreates the dedicated `agent_memory_note`
 table. Agent memory has no link with the Wiki.
