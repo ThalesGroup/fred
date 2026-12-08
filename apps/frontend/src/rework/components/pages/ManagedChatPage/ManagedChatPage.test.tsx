@@ -338,14 +338,17 @@ vi.mock("@shared/molecules/SessionAttachmentsDrawer/SessionAttachmentsDrawer", (
 }));
 vi.mock("@shared/molecules/DocumentScopePanel/DocumentScopePanel", () => ({
   DocumentScopePanel: ({
+    agentSpaceId,
     boundLibraryIds,
     configuredSelection,
   }: {
+    agentSpaceId: string;
     boundLibraryIds: string[] | null;
     configuredSelection: unknown;
   }) => (
     <div
       data-testid="document-scope"
+      data-agent-space={agentSpaceId}
       data-bound={JSON.stringify(boundLibraryIds)}
       data-configured={JSON.stringify(configuredSelection)}
     />
@@ -2001,3 +2004,21 @@ it.each([{ folders: [] }, { folders: ["folder-a"] }])(
     expect(panel?.getAttribute("data-configured")).toBe(JSON.stringify({ folderIds: folders, documentIds: [] }));
   },
 );
+
+it("shows an inherited agent's configured folders in its own space", () => {
+  chatValue = {
+    ...baseChatValue([]),
+    agentInstance: { space_id: "parent-team" },
+    chatControls: [
+      {
+        capability_id: "document_access",
+        widget: "document_scope",
+        params: { libraries: true, documents: true, bound_library_ids: ["team-folder"] },
+      },
+    ],
+  };
+  const container = document.createElement("div");
+  container.innerHTML = renderToStaticMarkup(<ManagedChatPage />);
+  const panel = container.querySelector('[data-testid="document-scope"]');
+  expect(panel?.getAttribute("data-agent-space")).toBe("parent-team");
+});

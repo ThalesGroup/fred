@@ -33,6 +33,9 @@ interface DocumentScopePanelProps {
   open: boolean;
   onClose: () => void;
   spaceId: string;
+  /** The agent's own space, which holds its configured folders: an agent of a
+   * parent space runs in `spaceId` but chose its folders in its own space. */
+  agentSpaceId: string;
   showLibraries: boolean;
   showDocuments: boolean;
   /** Non-null when the agent binds specific libraries at creation — the library
@@ -51,6 +54,7 @@ export function DocumentScopePanel({
   open,
   onClose,
   spaceId,
+  agentSpaceId,
   showLibraries,
   showDocuments,
   boundLibraryIds,
@@ -97,7 +101,7 @@ export function DocumentScopePanel({
           <p>{t("chatbot.documentScopePanel.boundScope")}</p>
           <DocumentLibraryScopePicker
             currentSpaceOnly
-            spaceId={spaceId}
+            spaceId={agentSpaceId}
             value={configuredSelection}
             onChange={() => {}}
             disabled
