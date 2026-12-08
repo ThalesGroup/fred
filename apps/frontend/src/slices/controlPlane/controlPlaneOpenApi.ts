@@ -6969,20 +6969,17 @@ export type RuntimeBinding = {
   agent: RuntimeAgent;
   /** Present only when the agent belongs to an ancestor of `space` (a project's
     team). The agent runs in `space`, which holds the conversation, its files and
-    history and gives the context and corpus; only the agent's own resources, such
-    as its memory, are reached through its space. */
+    history and gives the context; the agent's own resources, such as its memory,
+    and its own documents are reached through its space. */
   agent_space_id?: string | null;
   attachments: RuntimeAttachment[];
-  /** Readable corpus fixed at admission; document publication/lifecycle stays live. */
+  /** The agent's corpus fixed at admission: `space`, plus `agent_space_id` when
+    set, never a space in between or above. Document publication/lifecycle stays live. */
   authorized_space_ids: string[];
   /** Workspace draft contribution right fixed at turn admission. */
   can_update_workspace: boolean;
   conversation_id: string | null;
   inference?: InferenceAdmission | null;
-  /** Readable spaces below the agent's own space, down to `space`: the agent's
-    document selection, made in its own space, leaves their corpus whole. Empty
-    when the agent belongs to `space`. */
-  local_space_ids?: string[];
   mcp_bindings: McpBinding[];
   models: RuntimeModels;
   /** Organization common text fixed at admission. Null uses the runtime default. */

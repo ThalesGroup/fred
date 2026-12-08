@@ -812,10 +812,10 @@ async def test_stored_binding_is_inert_without_team_documents() -> None:
     )
     await _invoke_tool(cap, ctx)
 
-    # The runtime scope removes the corpus (keeping only the project a
-    # parent-space agent runs in); the tool adds no selection of its own.
+    # No space documents: no corpus, wherever the agent runs; the runtime scope
+    # is empty and the tool adds no selection of its own.
     assert port.calls[0]["document_scope"] == DocumentScope()
-    assert port.calls[0]["include_team_documents"] is True
+    assert port.calls[0]["include_team_documents"] is False
     config = DocumentAccessConfig.model_validate(stored)
     assert "document_scope" not in _widgets(cap.chat_controls(config))
     # Kept in storage for when team documents is turned back on.

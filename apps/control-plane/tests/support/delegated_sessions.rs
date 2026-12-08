@@ -523,12 +523,8 @@ async fn a_project_agent_calls_its_team_agents_never_downward_or_sideways() {
         (body["space"]["id"].clone(), body["agent_space_id"].clone()),
         (json!(project.id), json!(team))
     );
-    assert!(
-        body["authorized_space_ids"]
-            .as_array()
-            .unwrap()
-            .contains(&json!(project.id))
-    );
+    // The callee's own home space, never the organization.
+    assert_eq!(body["authorized_space_ids"], json!([team, project.id]));
     assert_eq!(body["user_context"], "Alice profile");
     let contexts = body["space_contexts"].as_array().unwrap();
     assert_eq!(
@@ -718,6 +714,7 @@ impl Fixture {
 // A person opens a project conversation with a team agent: the conversation is the
 // project's and the agent runs there, with the project's context and corpus. Someone
 // without a role on the team cannot use its agent from the project.
+// Proves: I30
 #[tokio::test]
 #[ignore = "needs disposable Postgres: make test-integration"]
 async fn a_team_agent_opened_in_a_project_runs_in_the_project() {
@@ -760,14 +757,23 @@ async fn a_team_agent_opened_in_a_project_runs_in_the_project() {
         (body["space"]["id"].clone(), body["agent_space_id"].clone()),
         (json!(project.id), json!(team))
     );
-    assert!(
-        body["authorized_space_ids"]
-            .as_array()
-            .unwrap()
-            .contains(&json!(project.id))
-    );
-    // The team agent's document selection leaves the project's corpus whole.
-    assert_eq!(body["local_space_ids"], json!([project.id]));
+    // The team agent reads the project and its own team, never the organization.
+    assert_eq!(body["authorized_space_ids"], json!([team, project.id]));
+    // A project agent reads its project only; a team agent in its team, the team only.
+    let local = f.agent(project.id, "local").await;
+    for (space, agent, corpus) in [
+        (project.id, local, json!([project.id])),
+        (team, counsel, json!([team])),
+    ] {
+        let (status, body) = f
+            .get(
+                &format!("/spaces/{space}/agent-instances/{agent}/runtime"),
+                "alice",
+            )
+            .await;
+        assert_eq!(status, 200, "{body}");
+        assert_eq!(body["authorized_space_ids"], corpus);
+    }
     // A project-only member reads no team agent: the team's Read check refuses it.
     sqlx::query("insert into space_role_grant(space_id,subject,role) values($1,'bob','member')")
         .bind(project.id)

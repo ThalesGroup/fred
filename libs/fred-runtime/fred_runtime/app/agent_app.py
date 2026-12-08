@@ -995,6 +995,17 @@ async def _current_person_token(context: RuntimeContext) -> str | None:
     return context.access_token
 
 
+def _running_space() -> tuple[UUID, ...]:
+    """The space an agent of another space runs in, left whole by its selections.
+
+    The admitted corpus is the running space plus the agent's own space. The
+    agent's folder choices are made in its own space, so they narrow only that one:
+    a team agent run in a project keeps the whole project.
+    """
+    admitted = current_turn().binding
+    return (admitted.space.id,) if admitted.agent_space_id else ()
+
+
 def _build_runtime_services(
     definition: ReActAgentDefinition | GraphAgentDefinition,
     binding: BoundRuntimeContext,
@@ -1073,20 +1084,16 @@ def _build_runtime_services(
             .model_dump()
         )
     if document_access_config is not None:
-        # The agent's own selection narrows the spaces it was configured in; a
-        # team agent run in a project still searches the whole project corpus.
-        agent_selection = (
+        # Without space documents there is no corpus at all, wherever it runs.
+        document_scope = document_scope.intersect(
             DocumentScope.from_ids(
                 document_access_config["library_tag_ids"]
                 if document_access_config["bind_libraries"]
                 else None,
                 document_access_config["document_uids"],
-            )
+            ).exempting(_running_space())
             if document_access_config["team_documents"]
             else DocumentScope.from_ids([], [])
-        )
-        document_scope = document_scope.intersect(
-            agent_selection.exempting(current_turn().binding.local_space_ids)
         )
     options = (turn_options or {}).get("document_access", {})
     document_scope = document_scope.intersect(
@@ -1179,7 +1186,7 @@ def _build_runtime_services(
                     if effective_tuning
                     else {},
                 )
-            ).exempting(current_turn().binding.local_space_ids)
+            ).exempting(_running_space())
         )
     tool_provider = FredMcpToolProvider(
         binding=binding,

@@ -54,9 +54,9 @@ Doctrine (RFC §3.5, §3.8, §10):
 Scoping precedence (`turn_option ⊆ capability_config ⊆ session_binding`):
 - the runtime binds every document port to the stored-config scope
   (`config.library_tag_ids` / `config.document_uids`, nothing when
-  `team_documents` is off). It leaves whole the spaces below the agent's own
-  space: a team agent run in a project keeps its team selection and searches
-  the whole project corpus;
+  `team_documents` is off). The admitted corpus is the space the agent runs in
+  plus its own space; the selection narrows only its own space, so a team agent
+  run in a project keeps its team selection and searches the whole project;
 - HERE both tools only add the per-turn `document_scope` selection
   (`turn_options`); a library pick and a document pick each narrow on their
   own, and UNION when both are made - "that library, plus that file", the
@@ -742,9 +742,7 @@ class DocumentAccessCapability(
                     document_scope=document_scope,
                     search_policy=search_policy,
                     include_attachments=config.attachments,
-                    # Without team documents the runtime scope already keeps
-                    # only the project an ancestor-space agent runs in.
-                    include_team_documents=True,
+                    include_team_documents=config.team_documents,
                     rerank=config.rerank,
                 )
             except Exception as exc:

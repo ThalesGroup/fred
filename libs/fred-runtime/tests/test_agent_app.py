@@ -6441,9 +6441,9 @@ async def test_document_ceiling_is_shared_by_all_services_and_child_invoker(
 async def test_agent_selection_leaves_the_running_project_whole(
     team_documents: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A team agent run in a project: its own selection (or the absence of team
-    documents), and the folders bound to its tabular tools, narrow only the team,
-    never the project corpus."""
+    """A team agent run in a project: its own selection, and the folders bound to
+    its tabular tools, narrow only the team, never the project corpus. Without
+    space documents it reaches no corpus at all, the project included."""
     from uuid import UUID
 
     from fred_core.documents.selection import DocumentScope
@@ -6504,7 +6504,7 @@ async def test_agent_selection_leaves_the_running_project_whole(
     )
     with active_turn(definition.agent_id, session="s") as authority:
         authority.binding = authority.binding.model_copy(
-            update={"local_space_ids": (project,)}
+            update={"agent_space_id": UUID(int=7)}
         )
         services = agent_app_module._build_runtime_services(
             definition,
@@ -6514,22 +6514,21 @@ async def test_agent_selection_leaves_the_running_project_whole(
             capability_registry=cast(Any, Registry()),
             turn_options={},
         )
-    own = (
-        DocumentScope.from_ids([folder])
+    scope = getattr(services.document_search, "_document_scope")
+    assert scope == (
+        DocumentScope.from_ids([folder]).exempting([project])
         if team_documents
         else DocumentScope.from_ids([], [])
     )
-    scope = getattr(services.document_search, "_document_scope")
-    assert scope == own.exempting([project])
-    team_doc = UUID("00000000-0000-0000-0000-000000000301")
-    assert scope.covers(team_doc, None, project)
-    assert not scope.covers(team_doc, None, UUID(int=9))
+    doc = UUID("00000000-0000-0000-0000-000000000301")
+    assert scope.covers(doc, None, project) is team_documents
+    assert not scope.covers(doc, None, UUID(int=7))
     assert isinstance(services.tool_provider, agent_app_module.FredMcpToolProvider)
     tabular = services.tool_provider._agent._document_scope
     assert tabular == scope.intersect(
         DocumentScope.from_ids([tables]).exempting([project])
     )
-    assert tabular.covers(team_doc, None, project)
+    assert tabular.covers(doc, None, project) is team_documents
 
 
 @pytest.mark.parametrize("kind", ["project", "personal"])

@@ -2625,6 +2625,7 @@ async fn marketplace_agents_install_frozen_configuration_with_current_offers() {
 #[path = "managed_mcp.rs"]
 mod managed_mcp;
 
+// Proves: I30
 #[tokio::test]
 #[ignore = "needs Postgres: make test-integration"]
 async fn runtime_corpus_uses_direct_read_roles_and_new_admissions_observe_revocation() {
@@ -2639,7 +2640,8 @@ async fn runtime_corpus_uses_direct_read_roles_and_new_admissions_observe_revoca
     let path = format!("{}/runtime", item(team.id, &instance));
     let admitted = request(&app, &identity, Some("alice"), "GET", &path, Value::Null).await;
     assert_eq!(admitted.0, 200, "{admitted:?}");
-    assert_eq!(admitted.1["authorized_space_ids"], json!([org.id, team.id]));
+    // A team agent run in its team reads the team, never the organization above it.
+    assert_eq!(admitted.1["authorized_space_ids"], json!([team.id]));
     // Alice leaves the team, which keeps another owner.
     grant(&e, org.id, Role::Member, "bob").await;
     grant(&e, team.id, Role::Owner, "bob").await;
@@ -2649,7 +2651,7 @@ async fn runtime_corpus_uses_direct_read_roles_and_new_admissions_observe_revoca
     let next = request(&app, &identity, Some("alice"), "GET", &path, Value::Null).await;
     assert_eq!(next.0, 403, "{next:?}");
     // The previous response is a snapshot, not a route to refresh its permissions.
-    assert_eq!(admitted.1["authorized_space_ids"], json!([org.id, team.id]));
+    assert_eq!(admitted.1["authorized_space_ids"], json!([team.id]));
 }
 
 #[tokio::test]

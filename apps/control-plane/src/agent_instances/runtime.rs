@@ -103,8 +103,8 @@ pub struct RuntimeBinding {
     pub conversation_id: Option<String>,
     /// Present only when the agent belongs to an ancestor of `space` (a project's
     /// team). The agent runs in `space`, which holds the conversation, its files and
-    /// history and gives the context and corpus; only the agent's own resources, such
-    /// as its memory, are reached through its space.
+    /// history and gives the context; the agent's own resources, such as its memory,
+    /// and its own documents are reached through its space.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub agent_space_id: Option<Uuid>,
     /// Where the agent runs: the conversation's space.
@@ -133,15 +133,11 @@ pub struct RuntimeBinding {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub title: Option<TitleAdmission>,
     pub attachments: Vec<RuntimeAttachment>,
-    /// Readable corpus fixed at admission; document publication/lifecycle stays live.
+    /// The agent's corpus fixed at admission: `space`, plus `agent_space_id` when
+    /// set, never a space in between or above. Document publication/lifecycle stays live.
     pub authorized_space_ids: Vec<Uuid>,
     /// Workspace draft contribution right fixed at turn admission.
     pub can_update_workspace: bool,
-    /// Readable spaces below the agent's own space, down to `space`: the agent's
-    /// document selection, made in its own space, leaves their corpus whole. Empty
-    /// when the agent belongs to `space`.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub local_space_ids: Vec<Uuid>,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -543,16 +539,13 @@ async fn resolve_runtime_binding(
         .execute(&mut *tx)
         .await?;
     let space = authorization::authorize(&mut *tx, subject, space_id, Permission::Read).await?;
-    let authorized_space_ids =
-        authorization::readable_path(&mut *tx, subject, &space.path, None).await?;
     let (agent_space, mut record) =
         super::usable_instance(&mut tx, subject, &space, instance_id).await?;
-    let depth = |id: &Uuid| space.path.iter().position(|level| level == id);
-    let local_space_ids: Vec<Uuid> = authorized_space_ids
-        .iter()
-        .filter(|id| depth(id) > depth(&agent_space.id))
-        .copied()
-        .collect();
+    // An agent reaches the space it runs in and its own space, nothing in between
+    // or above: a team agent run in a project reads the project and its team, never
+    // the organization; a project agent reads its project only. Ancestor first.
+    let authorized_space_ids =
+        authorization::readable_path(&mut *tx, subject, &[agent_space.id, space.id], None).await?;
     let attachments = if let Some(conversation) = &query.conversation {
         crate::sessions::require_association(&mut tx, subject, conversation, space_id, &record)
             .await?;
@@ -746,7 +739,6 @@ async fn resolve_runtime_binding(
         attachments,
         authorized_space_ids,
         can_update_workspace,
-        local_space_ids,
         subject_id: subject.to_owned(),
         run_id: query.run.clone(),
         conversation_id: query.conversation.clone(),
