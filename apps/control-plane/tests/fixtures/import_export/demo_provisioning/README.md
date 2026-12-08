@@ -1,7 +1,7 @@
 # Demo provisioning fixture and dependent tests
 
 These five JSON files are the checked-in demo input to `make bundle-demo`;
-`skill_packs.json` adds the seven distributed skills to each organization,
+`skill_packs.json` adds the distributed skills to each organization,
 from the English pack for Acme and the French pack for Globex.
 `prompt_packs.json` uses the same packager to add the four French Swift starter
 prompts and their categories to each organization (eight prompts total).

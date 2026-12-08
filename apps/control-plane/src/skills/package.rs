@@ -179,19 +179,22 @@ pub(crate) mod tests {
                 .map(|e| e.unwrap().file_name().into_string().unwrap())
                 .collect();
             names.sort();
-            assert_eq!(names.len(), 7, "{language}");
+            assert_eq!(names.len(), 8, "{language}");
             for name in names {
                 let files = read_pack(&root.join(&name));
                 let summary = validate(&name, &files, true).unwrap();
                 assert!(summary.builtin);
                 assert_eq!(
                     summary.disable_model_invocation,
-                    matches!(name.as_str(), "grill-me" | "meeting-minutes"),
+                    matches!(name.as_str(), "grill-me" | "handoff" | "meeting-minutes"),
                     "{language}/{name}"
                 );
                 assert_eq!(
                     summary.user_invocable,
-                    matches!(name.as_str(), "grill-me" | "meeting-minutes" | "graph"),
+                    matches!(
+                        name.as_str(),
+                        "grill-me" | "handoff" | "meeting-minutes" | "graph"
+                    ),
                     "{language}/{name}"
                 );
                 assert_eq!(revision(&files).len(), 64);
