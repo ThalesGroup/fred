@@ -5432,6 +5432,10 @@
       "home": {
         "title": "Page d'accueil",
         "layoutLabel": "Accueil proposé aux utilisateurs",
+        "showTrends": "Afficher les prompts les plus utilisés sur l'accueil",
+        "showTrendsHint": "Ajoute l'onglet « Tendances », qui classe les prompts publiés les plus utilisés. Désactivé, l'onglet et son raccourci disparaissent.",
+        "showResponsibleAi": "Afficher la section IA responsable sur l'accueil",
+        "showResponsibleAiHint": "Montre à chacun ses conversations inactives à nettoyer, ses tokens consommés et l'empreinte estimée de ses échanges. Désactivé, la section disparaît des deux accueils.",
         "layouts": {
           "classic": "Accueil simple",
           "advanced": "Accueil avancé"
@@ -5471,7 +5475,13 @@
         "loadFailed": "Impossible de charger les réglages de la page d'accueil. Rechargez la page.",
         "subtitle": "Choisissez l'accueil proposé à tous les utilisateurs et les agents mis en avant. Enregistré pour toute la plateforme.",
         "unavailableHint": "Masqué pour les utilisateurs : agent désactivé, suspendu ou hors des équipes par défaut.",
-        "unsaved": "Modifications non enregistrées"
+        "unsaved": "Modifications non enregistrées",
+        "leaveDialog": {
+          "title": "Quitter sans enregistrer ?",
+          "message": "Vos modifications de la page d'accueil ne sont pas enregistrées. Si vous quittez cette page, elles seront perdues.",
+          "confirm": "Quitter",
+          "cancel": "Rester"
+        }
       },
       "tutorial": {
         "title": "Proposer automatiquement la prise en main",

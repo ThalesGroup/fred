@@ -5432,6 +5432,10 @@
       "home": {
         "title": "Home page",
         "layoutLabel": "Home page offered to users",
+        "showTrends": "Show most used prompts on the home page",
+        "showTrendsHint": "Adds the \"Trends\" tab, which ranks the most used published prompts. Turned off, the tab and its shortcut disappear.",
+        "showResponsibleAi": "Show the responsible AI section on the home page",
+        "showResponsibleAiHint": "Shows each user their inactive conversations to clean up, the tokens they used and the estimated footprint of their exchanges. Turned off, the section disappears from both home pages.",
         "layouts": {
           "classic": "Simple home",
           "advanced": "Advanced home"
@@ -5471,7 +5475,13 @@
         "loadFailed": "Could not load the home page settings. Reload the page.",
         "subtitle": "Choose the home page offered to every user and the agents it features. Saved for the whole platform.",
         "unavailableHint": "Hidden from users: agent disabled, suspended or outside the default teams.",
-        "unsaved": "Unsaved changes"
+        "unsaved": "Unsaved changes",
+        "leaveDialog": {
+          "title": "Leave without saving?",
+          "message": "Your home page changes are not saved. If you leave this page, they will be lost.",
+          "confirm": "Leave",
+          "cancel": "Stay"
+        }
       },
       "tutorial": {
         "title": "Offer the platform guide automatically",

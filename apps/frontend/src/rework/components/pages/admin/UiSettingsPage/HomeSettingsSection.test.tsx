@@ -17,6 +17,7 @@
 
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
@@ -26,6 +27,12 @@ const h = vi.hoisted(() => ({
     isError: false,
   },
   save: vi.fn(),
+  listeners: new Set<() => void>(),
+  // Publishes a refetch the way RTK Query would, re-rendering the subscribed section.
+  refetch(data: unknown) {
+    h.query = { ...h.query, data };
+    h.listeners.forEach((listener) => listener());
+  },
 }));
 
 vi.mock("react-i18next", () => ({
@@ -36,10 +43,17 @@ vi.mock("@shared/molecules/Toast/ToastProvider", () => ({
   useToast: () => ({ showSuccess: vi.fn(), showError: vi.fn() }),
 }));
 
-vi.mock("../../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
-  usePlatformHomeQuery: () => h.query,
-  useSetPlatformHomeMutation: () => [h.save, { isLoading: false }],
-}));
+vi.mock("../../../../../slices/controlPlane/controlPlaneApiEnhancements", async () => {
+  const { useSyncExternalStore } = await import("react");
+  const subscribe = (listener: () => void) => {
+    h.listeners.add(listener);
+    return () => h.listeners.delete(listener);
+  };
+  return {
+    usePlatformHomeQuery: () => useSyncExternalStore(subscribe, () => h.query),
+    useSetPlatformHomeMutation: () => [h.save, { isLoading: false }],
+  };
+});
 
 import HomeSettingsSection from "./HomeSettingsSection";
 
@@ -51,6 +65,9 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 let container: HTMLDivElement;
 let root: Root;
+let router: ReturnType<typeof createMemoryRouter>;
+// The leave guard needs a data router around the section.
+const render = () => act(() => root.render(<RouterProvider router={router} />));
 
 const stored = () => ({
   layout: "advanced",
@@ -85,13 +102,20 @@ function type(element: HTMLInputElement | HTMLTextAreaElement, value: string) {
 }
 
 beforeEach(() => {
-  h.query.data = stored();
+  h.query = { data: stored(), isLoading: false, isError: false };
   h.save.mockReset();
   h.save.mockReturnValue({ unwrap: () => Promise.resolve({}) });
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
-  act(() => root.render(<HomeSettingsSection />));
+  router = createMemoryRouter(
+    [
+      { path: "/admin/ui", element: <HomeSettingsSection /> },
+      { path: "/elsewhere", element: <p>elsewhere</p> },
+    ],
+    { initialEntries: ["/admin/ui"] },
+  );
+  render();
 });
 
 afterEach(() => {
@@ -119,6 +143,8 @@ describe("HomeSettingsSection", () => {
     expect(h.save).toHaveBeenCalledWith({
       setPlatformHomeRequest: {
         layout: "classic",
+        show_trends: true,
+        show_responsible_ai: true,
         ask_agent_instance_id: "old",
         featured: [
           { agent_instance_id: "ppt", badge: null, highlights: ["Plan", "Charte"] },
@@ -137,17 +163,73 @@ describe("HomeSettingsSection", () => {
     expect(h.save).toHaveBeenCalledWith({
       setPlatformHomeRequest: {
         layout: "advanced",
+        show_trends: true,
+        show_responsible_ai: true,
         ask_agent_instance_id: "old",
         featured: [{ agent_instance_id: "ppt", badge: "Nouveau", highlights: ["Plan", "Charte"] }],
       },
     });
   });
 
+  it("saves the platform-wide trends switch", async () => {
+    const toggle = container.querySelector<HTMLInputElement>('input[aria-labelledby="home-trends-label"]');
+    expect(toggle?.checked).toBe(true);
+    act(() => toggle?.click());
+    await act(async () => saveButton().click());
+    expect(h.save).toHaveBeenCalledWith({ setPlatformHomeRequest: expect.objectContaining({ show_trends: false }) });
+  });
+
+  it("saves the platform-wide responsible AI switch", async () => {
+    const toggle = container.querySelector<HTMLInputElement>('input[aria-labelledby="home-responsible-ai-label"]');
+    expect(toggle?.checked).toBe(true);
+    act(() => toggle?.click());
+    await act(async () => saveButton().click());
+    expect(h.save).toHaveBeenCalledWith({
+      setPlatformHomeRequest: expect.objectContaining({ show_trends: true, show_responsible_ai: false }),
+    });
+  });
+
+  it("hides the advanced-only fields on the simple home and keeps their saved values", async () => {
+    act(() => button("rework.uiSettings.home.layouts.classic").click());
+    expect(items()).toHaveLength(0);
+    expect(container.textContent).not.toContain("rework.uiSettings.home.askLabel");
+    expect(container.textContent).not.toContain("rework.uiSettings.home.featuredLabel");
+    expect(container.querySelector("#home-trends-hint")?.textContent).toBe("rework.uiSettings.home.showTrendsHint");
+    await act(async () => saveButton().click());
+    expect(h.save).toHaveBeenCalledWith({
+      setPlatformHomeRequest: expect.objectContaining({
+        layout: "classic",
+        ask_agent_instance_id: "old",
+        featured: [
+          { agent_instance_id: "gen", badge: null, highlights: [] },
+          { agent_instance_id: "ppt", badge: "Nouveau", highlights: ["Plan", "Charte"] },
+        ],
+      }),
+    });
+  });
+
+  it("asks before leaving with unsaved changes and stays on cancel", async () => {
+    act(() => button("rework.uiSettings.home.layouts.classic").click());
+    await act(async () => void router.navigate("/elsewhere"));
+    expect(document.body.textContent).toContain("rework.uiSettings.home.leaveDialog.title");
+    act(() => button("rework.uiSettings.home.leaveDialog.cancel", document.body).click());
+    expect(router.state.location.pathname).toBe("/admin/ui");
+
+    await act(async () => void router.navigate("/elsewhere"));
+    await act(async () => button("rework.uiSettings.home.leaveDialog.confirm", document.body).click());
+    expect(router.state.location.pathname).toBe("/elsewhere");
+  });
+
+  it("leaves without asking when nothing was edited", async () => {
+    await act(async () => void router.navigate("/elsewhere"));
+    expect(router.state.location.pathname).toBe("/elsewhere");
+    expect(document.body.textContent).not.toContain("rework.uiSettings.home.leaveDialog.title");
+  });
+
   it("takes a refetch as is while nothing was edited", () => {
     const next = stored();
     next.featured = [next.featured[1]];
-    h.query.data = next;
-    act(() => root.render(<HomeSettingsSection />));
+    act(() => h.refetch(next));
     expect(items()).toHaveLength(1);
     expect(items()[0].textContent).toContain("PowerPoint");
   });
@@ -157,8 +239,7 @@ describe("HomeSettingsSection", () => {
     const next = stored();
     next.featured[0].available = false;
     next.featured[1].available = true;
-    h.query.data = next;
-    act(() => root.render(<HomeSettingsSection />));
+    act(() => h.refetch(next));
     expect(items().map((li) => li.textContent?.includes("PowerPoint"))).toEqual([true, false]);
     expect(items().map((li) => li.getAttribute("data-available"))).toEqual(["true", "false"]);
     expect(saveButton().disabled).toBe(false);
