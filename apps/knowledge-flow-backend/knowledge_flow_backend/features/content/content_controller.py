@@ -15,12 +15,19 @@
 import logging
 import re
 from datetime import timedelta
+from pathlib import PurePath
 from typing import Any, Dict, Optional
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from fastapi.responses import Response, StreamingResponse
 from fred_core import KeycloakUser, get_current_user
+from fred_core.store.vector_search import (
+    IMAGE_PREVIEW_ARTIFACT,
+    MAX_IMAGE_PREVIEW_BYTES,
+    RENDERED_IMAGE_EXTENSIONS,
+    RENDERED_IMAGE_MIME_TYPES,
+)
 from pydantic import BaseModel
 from starlette.background import BackgroundTask
 
@@ -431,6 +438,7 @@ class ContentController:
             document_uid: str,
             user: KeycloakUser = Depends(get_current_user),
             range_header: Optional[str] = Header(None, alias="Range"),
+            image_preview: bool = Query(default=False, description="Use a prepared PNG for standalone formats that need conversion."),
         ):
             try:
                 file_meta = await self.service.get_file_metadata(user, document_uid)
@@ -444,6 +452,19 @@ class ContentController:
                     "Content-Disposition": build_content_disposition_header("inline", file_name),
                     **INLINE_STREAM_SAFETY_HEADERS,
                 }
+
+                if image_preview and (content_type in RENDERED_IMAGE_MIME_TYPES or PurePath(file_name).suffix.lower() in RENDERED_IMAGE_EXTENSIONS):
+                    stream, _, _ = await self.service.get_preview_artifact(user, document_uid, IMAGE_PREVIEW_ARTIFACT)
+                    with stream:
+                        png = stream.read(MAX_IMAGE_PREVIEW_BYTES + 1)
+                    if not png or len(png) > MAX_IMAGE_PREVIEW_BYTES:
+                        raise FileNotFoundError("No bounded image preview available")
+                    window = resolve_range_window(range_header, len(png))
+                    if window is None:
+                        return Response(content=png, media_type="image/png", headers=headers)
+                    start, end = window
+                    headers["Content-Range"] = f"bytes {start}-{end}/{len(png)}"
+                    return Response(content=png[start : end + 1], media_type="image/png", headers=headers, status_code=206)
 
                 window = resolve_range_window(range_header, total_size)
 

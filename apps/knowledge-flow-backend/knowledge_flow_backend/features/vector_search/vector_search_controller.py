@@ -96,6 +96,7 @@ class VectorSearchController:
                         include_session_scope=request.include_session_scope,
                         include_corpus_scope=request.include_corpus_scope,
                         rerank=request.rerank,
+                        images_only=request.images_only,
                     )
                 return hits
             except RerankerUnavailable:

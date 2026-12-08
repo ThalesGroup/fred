@@ -364,7 +364,9 @@ async def test_an_unusable_preview_is_skipped_with_an_actionable_log(
     log: str,
 ) -> None:
     agent = _fake_kf(monkeypatch, {**_PREVIEWS, "bad.png": answer})
-    monkeypatch.setattr(session_image_previews, "_MAX_PREVIEW_BYTES", len(_BIG) - 1)
+    monkeypatch.setattr(
+        session_image_previews, "MAX_IMAGE_PREVIEW_BYTES", len(_BIG) - 1
+    )
 
     with caplog.at_level(logging.DEBUG, logger=session_image_previews.__name__):
         images = await fetch_session_images(cast(Any, agent), limit=5)

@@ -23,6 +23,7 @@ import threading
 from pathlib import Path
 from typing import cast
 
+from fred_core.store.vector_search import NATIVE_IMAGE_EXTENSIONS, RENDERED_IMAGE_EXTENSIONS
 from PIL import Image, ImageOps
 
 from knowledge_flow_backend.application_context import get_configuration
@@ -39,7 +40,7 @@ logger = logging.getLogger(__name__)
 DESCRIPTION_MAX_CHARS = 6000
 DESCRIPTION_TRUNCATED = "[description truncated]"
 NO_DESCRIPTION = "No visual description is available for this image: its content is unknown."
-SUPPORTED_IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".gif", ".bmp", ".svg", ".webp", ".ico"}
+SUPPORTED_IMAGE_EXTENSIONS = NATIVE_IMAGE_EXTENSIONS | RENDERED_IMAGE_EXTENSIONS
 DESCRIPTION_LIMITS = "Limits: this description was written once, without knowing future questions. It is not exhaustive: anything it does not mention was not checked and is unknown, not absent."
 
 # Bound the decoded bitmap before sending a PNG to the vision provider.

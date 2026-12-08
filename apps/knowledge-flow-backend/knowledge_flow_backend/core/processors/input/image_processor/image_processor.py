@@ -15,6 +15,8 @@
 import logging
 from pathlib import Path
 
+from fred_core.store.vector_search import IMAGE_PREVIEW_ARTIFACT, MAX_IMAGE_PREVIEW_BYTES, NATIVE_IMAGE_EXTENSIONS
+
 from knowledge_flow_backend.core.processors.input.common.base_input_processor import BaseMarkdownProcessor
 from knowledge_flow_backend.core.processors.input.common.image_description_service import (
     DESCRIPTION_LIMITS,
@@ -100,7 +102,13 @@ class ImageProcessor(BaseMarkdownProcessor):
 """
         if file_path.suffix.lower() == ".svg":
             markdown_content += f"\n## SVG markup facts (exact)\n\n{svg_facts(file_path)}\n"
-        description = self._image_description.describe(file_path)
+        if file_path.suffix.lower() in NATIVE_IMAGE_EXTENSIONS:
+            description = self._image_description.describe(file_path)
+        else:
+            preview = self._image_description.prepare_png(file_path)
+            if preview and len(preview) <= MAX_IMAGE_PREVIEW_BYTES:
+                (output_dir / IMAGE_PREVIEW_ARTIFACT).write_bytes(preview)
+            description = self._image_description.describe_png(preview, filename=file_path.name)
         if description:
             markdown_content += f"\n{DESCRIPTION_LIMITS}\n\n## Vision summary\n\n{description}\n"
         else:

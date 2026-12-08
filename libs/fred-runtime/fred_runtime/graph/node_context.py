@@ -34,6 +34,7 @@ from uuid import uuid4
 
 from fred_core.portable import MetricsProvider, Span
 from fred_sdk.contracts.builtin_tool_refs import (
+    TOOL_REF_KNOWLEDGE_SEARCH,
     canonical_builtin_tool_ref,
     legacy_builtin_tool_ref,
 )
@@ -92,6 +93,7 @@ from fred_runtime.common.session_vision import (
     VISION_HISTORY_MAX_CHARS,
     SessionVision,
     VisionImage,
+    corpus_image_uids,
     images_chars,
     invoke_local_builtin,
     read_image_uid,
@@ -259,6 +261,7 @@ class NodeContext:
     trace_parent: Span | None = None
     vision: SessionVision | None = None
     _requested_image_uids: list[str] = field(default_factory=list)
+    _corpus_image_uids: set[str] = field(default_factory=set)
 
     def record_model_metadata(
         self,
@@ -399,7 +402,9 @@ class NodeContext:
         requested = (*image_document_uids, *self._requested_image_uids)
         self._requested_image_uids.clear()
         images = await self.vision.select(
-            requested, include_turn_images=include_turn_images
+            requested,
+            include_turn_images=include_turn_images,
+            corpus_uids=self._corpus_image_uids,
         )
         if (
             not images
@@ -601,6 +606,8 @@ class NodeContext:
             if self.checkpoint_tools
             else await self._invoke_tool(tool_ref, payload)
         )
+        if canonical_builtin_tool_ref(tool_ref) == TOOL_REF_KNOWLEDGE_SEARCH:
+            self._corpus_image_uids.update(corpus_image_uids(result))
         uid = read_image_uid(result)
         if uid is not None and uid not in self._requested_image_uids:
             self._requested_image_uids.append(uid)
@@ -611,14 +618,24 @@ class NodeContext:
     async def invoke_runtime_tool(
         self, tool_name: str, arguments: dict[str, object]
     ) -> object:
-        if not self.checkpoint_tools:
-            return await self._invoke_runtime_tool(tool_name, arguments)
-
         @task(name="fred_runtime_tool")
         async def call() -> object:
             return await self._invoke_runtime_tool(tool_name, arguments)
 
-        return await call()
+        result = (
+            await call()
+            if self.checkpoint_tools
+            else await self._invoke_runtime_tool(tool_name, arguments)
+        )
+        if (
+            capability_id_of(self.runtime_tools.get(tool_name)) == "document_access"
+            and isinstance(result, dict)
+            and result.get("tool_ref") == "document_access"
+        ):
+            self._corpus_image_uids.update(
+                corpus_image_uids(ToolInvocationResult.model_validate(result))
+            )
+        return result
 
     async def _approve_tool(
         self,
@@ -740,7 +757,10 @@ class NodeContext:
             async def invoke() -> ToolInvocationResult:
                 if local_builtin is not None:
                     return await invoke_local_builtin(
-                        local_builtin, payload, self.vision
+                        local_builtin,
+                        payload,
+                        self.vision,
+                        corpus_uids=self._corpus_image_uids,
                     )
                 assert tool_invoker is not None
                 return await tool_invoker.invoke(

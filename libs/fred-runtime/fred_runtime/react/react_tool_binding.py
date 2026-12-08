@@ -36,7 +36,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any, cast
+from typing import Annotated, Any, cast
 
 from fred_sdk import MCP_SERVER_KNOWLEDGE_FLOW_TABULAR
 from fred_sdk.contracts.builtin_tool_refs import TOOL_REF_READ_IMAGE
@@ -44,7 +44,9 @@ from fred_sdk.contracts.capability.mcp import McpPromptGroup
 from fred_sdk.contracts.context import BoundRuntimeContext, ToolInvocationResult
 from fred_sdk.contracts.prompt_utils import escape_reserved_prompt_tags
 from fred_sdk.contracts.runtime import TracerPort
+from langchain_core.messages import BaseMessage
 from langchain_core.tools import BaseTool, StructuredTool
+from langgraph.prebuilt import InjectedState
 
 from fred_runtime.runtime_support.tool_capture import (
     active_tool_capture,
@@ -334,7 +336,8 @@ class ReActToolBinder:
         """
 
         async def _invoke_bound_tool(
-            **payload: object,
+            payload: dict[str, object],
+            messages: Sequence[BaseMessage] = (),
         ) -> tuple[str, ToolInvocationResult | None]:
             normalized_payload = cast(
                 dict[str, object],
@@ -357,7 +360,12 @@ class ReActToolBinder:
                     and captured_tool.tool_name == spec.runtime_name
                 ):
                     link_tool_span(span, captured_tool)
-                rendered_result, artifact = await spec.invoke(normalized_payload)
+                if spec.invoke_with_messages is not None:
+                    rendered_result, artifact = await spec.invoke_with_messages(
+                        normalized_payload, messages
+                    )
+                else:
+                    rendered_result, artifact = await spec.invoke(normalized_payload)
                 if span is not None:
                     # A tool that catches its own failure returns an
                     # `is_error=True` artifact instead of raising — the span
@@ -369,12 +377,25 @@ class ReActToolBinder:
                         span.set_io(output=rendered_result)
                 return (rendered_result, artifact)
 
+        async def _invoke(**payload: object) -> tuple[str, ToolInvocationResult | None]:
+            return await _invoke_bound_tool(payload)
+
+        async def _invoke_with_messages(
+            messages: Annotated[
+                list[BaseMessage] | None, InjectedState("messages")
+            ] = None,
+            **payload: object,
+        ) -> tuple[str, ToolInvocationResult | None]:
+            return await _invoke_bound_tool(payload, messages or ())
+
         return BoundTool(
             runtime_name=spec.runtime_name,
             description=spec.description,
             tool=StructuredTool.from_function(
                 func=None,
-                coroutine=_invoke_bound_tool,
+                coroutine=_invoke_with_messages
+                if spec.invoke_with_messages
+                else _invoke,
                 name=spec.runtime_name,
                 description=spec.description,
                 args_schema=cast(Any, spec.args_schema),

@@ -30,11 +30,13 @@ import pytest
 from fred_core import DocumentPermission, KeycloakUser
 from fred_core.common import OwnerFilter
 from fred_core.security.delegation import DelegationConfig, initialize_delegation, preserved_delegation
+from fred_core.store.vector_search import VectorSearchHit
 from langchain_core.documents import Document
 
 from knowledge_flow_backend.core.stores.vector.base_vector_store import AnnHit
 from knowledge_flow_backend.features.metadata.service import MetadataService
 from knowledge_flow_backend.features.vector_search import vector_search_service
+from knowledge_flow_backend.features.vector_search.image_search import group_image_hits, matching_image_hints, quoted_image_hints
 from knowledge_flow_backend.features.vector_search.reranker import RerankerUnavailable
 from knowledge_flow_backend.features.vector_search.vector_search_service import VectorSearchService
 from knowledge_flow_backend.features.vector_search.vector_search_structures import SearchPolicyName
@@ -595,6 +597,88 @@ async def test_rerank_sees_only_visible_hits_and_preserves_attachment_quota(guar
     assert seen[0][2] <= 100
     assert all(hit.score == 0.9 for hit in hits)
     assert any(name == "rag.rerank_total" and dims["status"] == "ok" for name, _, dims in svc.kpi.events)
+
+
+def test_image_hint_prioritizes_complete_visible_label():
+    hints = quoted_image_hints('Find the image showing "Q2" and «Rack 2»')
+    assert matching_image_hints("Q20 / Rack 20", hints) == set()
+    assert matching_image_hints("Indicators: Q2, rack 2.", hints) == {"q2", "rack 2"}
+
+    hits = [
+        VectorSearchHit(uid="a", title="Image", mime_type="image/png", content="Adjacent rack", score=0.9),
+        VectorSearchHit(uid="a", title="Image", mime_type="image/png", content="2 meters from the wall", score=0.8),
+    ]
+    _, counts = group_image_hits(hits, limit=1, hints=hints)
+    assert counts == {"a": 0}
+
+    hits = [
+        hits[0].model_copy(update={"content": "Q2"}),
+        hits[1].model_copy(update={"content": "Q2 selected"}),
+        hits[1].model_copy(update={"content": "Rack 2", "score": 0.7}),
+    ]
+    grouped, counts = group_image_hits(hits, limit=1, hints=hints)
+    assert grouped[0].content == "Q2\n\nRack 2"
+    assert counts == {"a": 2}
+
+
+@pytest.mark.parametrize(
+    "question,rerank,rerank_unavailable,first,model_calls",
+    [
+        ("Cooling loop B screenshot", False, False, "decoy", 0),
+        ("Cooling loop B screenshot", True, False, "target", 1),
+        ("Cooling loop B screenshot", True, True, "decoy", 1),
+        ('Screenshot with "Cooling loop B"', True, False, "target", 0),
+    ],
+)
+async def test_image_search_filters_and_ranks_distinct_authorized_files(guarded_search, monkeypatch, test_user, question, rerank, rerank_unavailable, first, model_calls):
+    svc, store, current, _, _ = guarded_search
+    reranker_calls = []
+    store.hits = [
+        *[candidate(f"article-{n}", "a", mime_type="text/markdown") for n in range(25)],
+        candidate("decoy", "a", mime_type="image/jpeg"),
+        candidate("target", "a", mime_type="image/webp", chunk_index=0),
+        AnnHit(
+            document=Document(
+                page_content="Small visible label: Cooling loop B",
+                metadata=candidate("target", "a", mime_type="image/webp", chunk_index=1).document.metadata,
+            ),
+            score=0.8,
+        ),
+        candidate("denied", "a", mime_type="image/png"),
+    ]
+    current.tags = {hit.document.metadata["document_uid"]: ["a"] for hit in store.hits}
+    current.denied = {"denied"}
+
+    class Reranker:
+        model_name = "test-reranker"
+
+        async def rank(self, query, documents, top_n):
+            reranker_calls.append(query)
+            assert '"' not in question
+            assert documents == ["content-decoy", "content-target\n\nSmall visible label: Cooling loop B"]
+            if rerank_unavailable:
+                raise RerankerUnavailable("busy")
+            return [1, 0][:top_n]
+
+    monkeypatch.setattr(vector_search_service.ApplicationContext, "get_instance", lambda: SimpleNamespace(get_document_reranker=Reranker))
+    hits = await svc.search(
+        question=question,
+        user=test_user,
+        top_k=2,
+        document_library_tags_ids=["a"],
+        session_id="session",
+        policy_name=SearchPolicyName.semantic,
+        rerank=rerank,
+        images_only=True,
+    )
+
+    assert len(reranker_calls) == model_calls
+    assert hits[0].uid == first
+    assert {hit.uid for hit in hits} == {"target", "decoy"}
+    assert len(store.calls) == 1
+    assert "image/webp" in store.calls[0].metadata_terms["mime_type"]
+    assert current.checks["target"] == 1
+    assert not any(uid.startswith("article-") for uid in current.checks)
 
 
 async def test_rerank_widens_capped_pool_and_disabled_search_keeps_retrieval_order(guarded_search, monkeypatch, test_user):

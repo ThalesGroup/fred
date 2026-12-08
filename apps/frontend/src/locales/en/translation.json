@@ -6458,7 +6458,7 @@
         },
         "tools": {
           "title": "Tool settings",
-          "body": "Depending on the agent, this button tunes its tools: turn search on, limit the documents it reads to a selection, and so on. A dot on the button means a one-off document selection is active."
+          "body": "Depending on the agent, this button lets you turn on search or limit it to selected documents. A dot means a one-off selection is active. With document search and a model that supports images, ask for a detail in a JPEG or PNG from a library."
         },
         "reasoning": {
           "title": "Model and reasoning",
@@ -6796,7 +6796,7 @@
         "summary": "Two ways: upload documents for an agent to search (RAG), or attach them to a conversation.",
         "intro": {
           "title": "Two ways to consult your documents",
-          "body": "1. RAG: you upload your documents to your resources, and an agent searches them for the relevant passages at every question, citing its sources. Ideal for a lasting reference base.\n\n2. Attachment: when the Attachments capability is enabled, you add a file to a conversation with the + button, and the agent reads it for that conversation only. Ideal for a one-off document.\n\nThis tour walks you through the first one step by step: RAG."
+          "body": "1. RAG: you upload your documents to your resources, and an agent searches them for the relevant passages at every question, citing its sources. Ideal for a lasting reference base.\n\n2. Attachment: when the Attachments capability is enabled, you add a file to a conversation with the + button, and the agent reads it for that conversation only. Ideal for a one-off document.\n\nTo find an image in your resources, give a visible label or reference. A vision-capable model can then check the image.\n\nThis tour walks you through the first one step by step: RAG."
         },
         "download": {
           "title": "The sample document",

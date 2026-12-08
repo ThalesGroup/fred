@@ -53,6 +53,7 @@ class _FakePort(runtime_contract.DocumentSearchPort):
         include_attachments: bool = True,
         include_team_documents: bool = True,
         rerank: bool = False,
+        images_only: bool = False,
     ) -> runtime_contract.DocumentSearchResult:
         self.calls.append(
             {
@@ -86,11 +87,13 @@ def test_search_signature_takes_scope_params_not_identity() -> None:
         "include_attachments",
         "include_team_documents",
         "rerank",
+        "images_only",
     } <= params
     assert "attachments_only" not in params
     assert sig.parameters["include_attachments"].default is True
     assert sig.parameters["include_team_documents"].default is True
     assert sig.parameters["rerank"].default is False
+    assert sig.parameters["images_only"].default is False
     # No context/identity/token parameter may leak into the capability-facing
     # surface (RFC §10 doctrine).
     assert not ({"context", "identity", "token", "access_token", "binding"} & params)

@@ -784,12 +784,17 @@ class ToolContentBlock(FrozenModel):
     data: dict[str, object] | None = None
 
     @classmethod
-    def document_context(cls, document_uids: Iterable[str]) -> Self:
+    def document_context(
+        cls, document_uids: Iterable[str], *, corpus_image_uids: Iterable[str] = ()
+    ) -> Self:
         """Attach authorized document references without adding model-visible text."""
+        data: dict[str, object] = {"document_uids": list(document_uids)}
+        if images := list(corpus_image_uids):
+            data["corpus_image_uids"] = images
         return cls(
             kind=ToolContentKind.TEXT,
             text="",
-            data={"document_uids": list(document_uids)},
+            data=data,
         )
 
     @property
@@ -798,6 +803,15 @@ class ToolContentBlock(FrozenModel):
             return None
         uids = self.data.get("document_uids")
         return cast(list[object], uids) if isinstance(uids, list) else None
+
+    @property
+    def corpus_image_uids(self) -> tuple[str, ...]:
+        if self.document_context_uids is None or self.data is None:
+            return ()
+        uids = self.data.get("corpus_image_uids")
+        if not isinstance(uids, list):
+            return ()
+        return tuple(uid for uid in cast(list[object], uids) if isinstance(uid, str))
 
 
 # The frozen base union is link | geo. Capability chat parts extend it at

@@ -16,6 +16,7 @@ from fred_core.store.vector_search import (
     DATASET_POINTER_CHUNK_KIND,
     DEFAULT_MIN_SOURCE_SCORE_RATIO,
     VectorSearchHit,
+    image_search_query,
     select_citable_sources,
 )
 
@@ -82,3 +83,11 @@ def test_select_citable_sources_all_pointers_returns_empty_tuple():
     ]
 
     assert select_citable_sources(pointers) == ()
+
+
+def test_image_search_query_preserves_punctuation_and_isolates_labels():
+    assert (
+        image_search_query('6" pipe photo', ["Q2", '6" PVC', "Q2"])
+        == '"Q2" «6" PVC»\n6" pipe photo'
+    )
+    assert image_search_query("  caption", []) == "  caption"

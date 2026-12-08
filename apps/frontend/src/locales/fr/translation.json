@@ -6458,7 +6458,7 @@
         },
         "tools": {
           "title": "Réglages des outils",
-          "body": "Selon l'agent, ce bouton règle ses outils : activer la recherche, limiter les documents consultés à une sélection, etc. Un point sur le bouton signale une sélection de documents ponctuelle en cours."
+          "body": "Selon l'agent, ce bouton permet d'activer la recherche ou de limiter les documents consultés à une sélection. Un point signale une sélection ponctuelle en cours. Avec la recherche documentaire et un modèle qui accepte les images, demandez un détail sur un JPEG ou un PNG d'une bibliothèque."
         },
         "reasoning": {
           "title": "Modèle et raisonnement",
@@ -6796,7 +6796,7 @@
         "summary": "Deux façons : importer vos documents pour qu'un agent y cherche (RAG), ou les joindre à une conversation.",
         "intro": {
           "title": "Deux façons de consulter vos documents",
-          "body": "1. Le RAG : vous importez vos documents dans vos ressources, et un agent y cherche les passages utiles à chaque question, en citant ses sources. Idéal pour une base de référence durable.\n\n2. La pièce jointe : si la capacité Pièces jointes est activée, vous ajoutez un fichier à une conversation avec le bouton +, et l'agent le lit pour cette conversation seulement. Idéal pour un document ponctuel.\n\nCe parcours vous guide pas à pas dans la première : le RAG."
+          "body": "1. Le RAG : vous importez vos documents dans vos ressources, et un agent y cherche les passages utiles à chaque question, en citant ses sources. Idéal pour une base de référence durable.\n\n2. La pièce jointe : si la capacité Pièces jointes est activée, vous ajoutez un fichier à une conversation avec le bouton +, et l'agent le lit pour cette conversation seulement. Idéal pour un document ponctuel.\n\nPour retrouver une image dans vos ressources, donnez un libellé visible ou une référence. Un modèle compatible vision peut ensuite vérifier l'image.\n\nCe parcours vous guide pas à pas dans la première : le RAG."
         },
         "download": {
           "title": "Le document d'exemple",

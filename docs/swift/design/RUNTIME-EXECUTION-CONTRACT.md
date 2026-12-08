@@ -1349,6 +1349,8 @@ class DocumentSearchPort(ABC):
         search_policy: str | None = None,
         include_attachments: bool = True,
         include_team_documents: bool = True,
+        rerank: bool = False,
+        images_only: bool = False,
     ) -> DocumentSearchResult: ...
 
 @dataclass(frozen=True, slots=True)
@@ -7902,3 +7904,33 @@ budget or provider refuses the pixels, the runtime can proceed with image
 descriptions. When pixels are present, the corresponding descriptions are
 omitted. Text-only models use full descriptions or excerpts within the
 attachment text budget.
+
+### Corpus image reads (2026-12-07)
+
+Vision-enabled ReAct and native Deep runs offer `read_image` independently of
+attachments. `knowledge_search` and Document Access accept `images_only=true`
+to search the indexed descriptions of standalone images within the selected
+corpus. Attached images use the session catalogue and their existing UIDs.
+Knowledge Flow filters by image MIME type before retrieval, groups up to
+two matching passages per document UID and prioritizes quoted labels found in
+those passages. The tools accept the exact visible labels in `image_labels`
+and add them to the text query. An unambiguous exact match is returned first.
+When `rerank` is enabled, the configured text model can rerank other candidates.
+The grouped search order is the fallback if the model is unavailable.
+
+The search marks supported corpus hits with `can_read_image`. A corpus read
+uses the exact UID of a result visible to that model in the current turn.
+Knowledge Flow checks document READ again on content access with the acting
+user's credentials. JPEG and PNG use the original stream. For WebP, GIF, BMP,
+ICO and SVG, ingestion saves a bounded PNG artifact prepared by the same
+image service as chat attachments. This is a still rendering, including for
+animated GIFs. Reprocessing older images generates the missing artifacts.
+
+The runtime fetches bytes only on demand with a five-second agent-side deadline.
+It accepts up to 50 million pixels per corpus image and holds up to 4 MiB of
+corpus image data per turn. The existing limit of five images per model input
+also applies. Tool results and checkpoints store references. HTTP traces keep
+metadata for corpus image responses and omit image-bearing model request bodies.
+For Graph nodes, run `knowledge_search` or the Document Access runtime search,
+then `read_image` and the model call in the same node. Figures embedded in
+documents require a separate media reference.

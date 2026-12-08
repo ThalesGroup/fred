@@ -248,6 +248,7 @@ class _Body:
     observed: int = 0
     logical_size: int = 0
     spans: list[_BodySpan] = field(default_factory=list)
+    retain: bool = True
 
     def count_transport(self, data: bytes) -> None:
         self.observed = min(_MAX_COUNT, self.observed + len(data))
@@ -255,6 +256,8 @@ class _Body:
     def append(self, data: bytes, writer: TraceBlockWriter) -> bool:
         start = self.logical_size
         self.logical_size += len(data)
+        if not self.retain:
+            return True
         ranges = writer.append(data)
         if ranges is None:
             return False
@@ -351,7 +354,9 @@ class RecordedHttpAttempt:
     @property
     def remaining_budget(self) -> int:
         with self.buffer.lock:
-            if self.buffer.closed and not self.draining_discarded_body:
+            if not self.response_body.retain or (
+                self.buffer.closed and not self.draining_discarded_body
+            ):
                 return 0
             return self.buffer.block_writer.remaining_capacity
 
@@ -659,6 +664,8 @@ class HttpTurnBuffer:
         number: int,
         model: str | None = None,
         tool_ref: str | None = None,
+        retain_request_body: bool = True,
+        retain_response_body: bool = True,
     ) -> RecordedHttpAttempt | None:
         with self.lock:
             if self.closed:
@@ -696,6 +703,8 @@ class HttpTurnBuffer:
                 bearer_replay=bearer_replay,
                 replay_auth=replay_auth,
                 replay_requires_url=replay_requires_url,
+                request_body=_Body(retain=retain_request_body),
+                response_body=_Body(retain=retain_response_body),
             )
             if tool_ref is None:
                 attempt.sse = RecordedSseLane(
@@ -754,6 +763,7 @@ class ModelHttpCapture:
     model: str | None
     attempts: int = 0
     snapshot: RecordedModelCall | None = None
+    omit_request_body: bool = False
 
     def record_model_call(self) -> bool:
         with self.buffer.lock:
@@ -842,7 +852,11 @@ class ModelHttpCapture:
     def begin(self, request: HttpRequest) -> HttpAttempt | None:
         self.attempts += 1
         return self.buffer.begin_http(
-            request, call_id=self.call_id, number=self.attempts, model=self.model
+            request,
+            call_id=self.call_id,
+            number=self.attempts,
+            model=self.model,
+            retain_request_body=not self.omit_request_body,
         )
 
 

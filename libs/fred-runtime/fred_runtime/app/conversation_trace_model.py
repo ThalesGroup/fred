@@ -152,7 +152,11 @@ def retain_json(value: object, capacity: int) -> tuple[object, bool]:
     return retained, budget.partial
 
 
-def _message(message: BaseMessage) -> dict[str, object]:
+def _image_block(block: object) -> bool:
+    return isinstance(block, dict) and block.get("type") in ("image", "image_url")
+
+
+def _message(message: BaseMessage, *, omit_images: bool = False) -> dict[str, object]:
     result: dict[str, object] = {
         "role": _ROLES.get(message.type, message.type),
         "id": message.id,
@@ -171,7 +175,12 @@ def _message(message: BaseMessage) -> dict[str, object]:
         result["response_metadata"] = message.response_metadata
     if message.additional_kwargs:
         result["additional_kwargs"] = message.additional_kwargs
-    result["content"] = message.content
+    content = message.content
+    result["content"] = (
+        [{"type": "image_url"} if _image_block(block) else block for block in content]
+        if omit_images and isinstance(content, list)
+        else content
+    )
     return result
 
 
@@ -231,7 +240,9 @@ def stage_snapshot(
         )
     budget = _JsonBudget(capacity - 128, field_chars=None)
     snapshot = TraceModelSnapshot(
-        messages=_capture_items((_message(message) for message in messages), budget),
+        messages=_capture_items(
+            (_message(message, omit_images=True) for message in messages), budget
+        ),
         tools=_capture_items(_iter_tools(tools), budget),
         partial=budget.partial,
     )
@@ -440,7 +451,16 @@ class ModelSnapshotCallback(BaseCallbackHandler):
         invocation_params: dict[str, Any] | None = None,
         **kwargs: Any,
     ) -> None:
-        if self._run_id is not None or not messages:
+        if not messages:
+            return
+        self._capture.omit_request_body = any(
+            _image_block(block)
+            for batch in messages
+            for message in batch
+            if isinstance(message.content, list)
+            for block in message.content
+        )
+        if self._run_id is not None:
             return
         with suppress(Exception):
             self._run_id = run_id

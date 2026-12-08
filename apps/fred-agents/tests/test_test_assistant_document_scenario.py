@@ -84,6 +84,7 @@ class _FakeDocumentSearchPort(DocumentSearchPort):
         include_attachments: bool = True,
         include_team_documents: bool = True,
         rerank: bool = False,
+        images_only: bool = False,
     ) -> DocumentSearchResult:
         return DocumentSearchResult(
             hits=(

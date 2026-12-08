@@ -66,6 +66,7 @@ from fred_runtime.runtime_support.llm_diagnostics import (
 from fred_runtime.runtime_support.model_metadata import runtime_metadata_from_message
 from fred_runtime.runtime_support.trace_payloads import (
     final_assistant_message,
+    message_content_chars,
     model_request_char_sizes,
     serialize_model_output,
     serialize_model_request,
@@ -448,11 +449,11 @@ class TracingKpiMiddleware(AgentMiddleware):
         messages = list(request.messages)
         sys_text = request.system_prompt or ""
         tail = ", ".join(
-            f"{type(m).__name__[0]}:{len(str(m.content))}c" for m in messages[-6:]
+            f"{type(m).__name__[0]}:{message_content_chars(m)}c" for m in messages[-6:]
         )
         last_human_len = next(
             (
-                len(m.content) if isinstance(m.content, str) else len(str(m.content))
+                message_content_chars(m)
                 for m in reversed(messages)
                 if isinstance(m, HumanMessage)
             ),

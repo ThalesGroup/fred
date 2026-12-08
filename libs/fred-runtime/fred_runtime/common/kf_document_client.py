@@ -32,7 +32,9 @@ import logging
 import re
 from dataclasses import dataclass
 from typing import Any, Dict, Optional, Sequence
+from urllib.parse import quote
 
+import httpx
 from fred_core.common import OwnerFilter
 from pydantic import BaseModel
 
@@ -42,6 +44,7 @@ from fred_runtime.common.kf_base_client import (
     TokenRefreshCallback,
 )
 from fred_runtime.runtime_context import get_runtime_context
+from fred_runtime.runtime_support.tool_capture_http import OMIT_TRACE_RESPONSE_BODY
 
 logger = logging.getLogger(__name__)
 
@@ -164,6 +167,64 @@ class KfDocumentClient(KfBaseClient):
             filename=filename,
             size=len(content),
         )
+
+    async def fetch_raw_image(
+        self, *, document_uid: str, max_bytes: int
+    ) -> RawContentBlob | None:
+        """Stream a bounded original or ingestion preview with the acting user's document access."""
+        try:
+            response = await self._request_with_token_refresh(
+                method="GET",
+                path=f"/raw_content/stream/{quote(document_uid, safe='')}",
+                phase_name="kf_raw_image_fetch",
+                params={"image_preview": "true"},
+                headers={
+                    "Accept-Encoding": "identity",
+                    "Range": f"bytes=0-{max_bytes - 1}",
+                },
+                extensions={OMIT_TRACE_RESPONSE_BODY: True},
+                recover_permission_refusal=True,
+                stream=True,
+            )
+        except httpx.HTTPStatusError as exc:
+            await exc.response.aclose()
+            raise
+
+        try:
+            content_type = response.headers.get(
+                "Content-Type", "application/octet-stream"
+            ).partition(";")[0]
+            if content_type not in {
+                "image/jpeg",
+                "image/png",
+                "application/octet-stream",
+            }:
+                return None
+            content_range = re.fullmatch(
+                r"bytes 0-(\d{1,20})/(\d{1,20})",
+                response.headers.get("Content-Range", ""),
+            )
+            if response.status_code != 206 or content_range is None:
+                return None
+            end, size = map(int, content_range.groups())
+            if size > max_bytes or end + 1 != size:
+                return None
+            if response.headers.get("Content-Encoding", "identity") != "identity":
+                return None
+
+            content = bytearray()
+            async for chunk in response.aiter_bytes(chunk_size=64 * 1024):
+                if len(content) + len(chunk) > size:
+                    return None
+                content.extend(chunk)
+            if len(content) != size:
+                return None
+            filename = _filename_from_content_disposition(
+                response.headers.get("Content-Disposition"), fallback=document_uid
+            )
+            return RawContentBlob(bytes(content), content_type, filename, len(content))
+        finally:
+            await response.aclose()
 
     async def fetch_markdown(self, *, document_uid: str) -> str:
         """Fetch a document's FULL parsed markdown (``output.md``) by uid.

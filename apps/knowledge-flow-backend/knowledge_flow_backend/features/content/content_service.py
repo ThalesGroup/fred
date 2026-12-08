@@ -18,11 +18,13 @@ import mimetypes
 import tempfile
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 from io import BytesIO
 from pathlib import Path
 from typing import BinaryIO, NamedTuple, Tuple
 
 import pandas as pd
+from anyio import CapacityLimiter, to_thread
 from fred_core import (
     AuthorizationError,
     DocumentPermission,
@@ -110,6 +112,8 @@ class ContentService:
         self.rebac = ApplicationContext.get_instance().get_rebac_engine()
         self.kpi: BaseKPIWriter = ApplicationContext.get_instance().get_kpi_writer()
         self._tabular_service = None
+        # Range reads use synchronous stores. Keep them out of the retrieval executor.
+        self._range_storage_limiter = CapacityLimiter(8)
         # Per-document cold-render locks; see `_render_lock`.
         self._render_locks: dict[str, asyncio.Lock] = {}
 
@@ -264,7 +268,11 @@ class ContentService:
             raise FileNotFoundError("Preview artifact path is empty.")
 
         try:
-            data = self.content_store.get_output_artifact(f"{document_uid}/output/{artifact_name}")
+            data = await to_thread.run_sync(
+                self.content_store.get_output_artifact,
+                f"{document_uid}/output/{artifact_name}",
+                limiter=self._range_storage_limiter,
+            )
         except FileNotFoundError:
             raise FileNotFoundError(f"No preview artifact found for document {document_uid} at path {artifact_name}")
 
@@ -355,7 +363,7 @@ class ContentService:
 
     async def get_file_metadata(self, user: KeycloakUser, document_uid: str) -> FileMetadata:
         metadata = await self.get_document_metadata(user, document_uid)
-        meta = self.content_store.get_file_metadata(document_uid)
+        meta = await to_thread.run_sync(self.content_store.get_file_metadata, document_uid, limiter=self._range_storage_limiter)
         # The DB record is authoritative for the display name (it reflects a
         # rename); the content store's own file_name is just whatever the blob
         # was originally uploaded as and never changes.
@@ -375,7 +383,10 @@ class ContentService:
         await self.get_document_metadata(user, document_uid)
         if start < 0 or length <= 0:
             raise ValueError("Invalid byte range requested.")
-        return self.content_store.get_content_range(document_uid, start=start, length=length)
+        return await to_thread.run_sync(
+            partial(self.content_store.get_content_range, document_uid, start=start, length=length),
+            limiter=self._range_storage_limiter,
+        )
 
     def _render_office_to_pdf(self, document_uid: str, suffix: str) -> tuple[bytes, bool] | None:
         """Blocking: pull the original file, convert it with LibreOffice, cache the PDF.

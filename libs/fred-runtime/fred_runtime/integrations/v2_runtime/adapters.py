@@ -57,9 +57,12 @@ from fred_core.portable import LoggingTracer, MetricsProvider, Tracer, get_trace
 from fred_core.security.backend_to_backend_auth import M2MBearerAuth
 from fred_core.security.oidc import get_keycloak_client_id, get_token_endpoint
 from fred_core.store.vector_search import (
+    STANDALONE_IMAGE_MIME_TYPES,
     VectorSearchHit,
+    image_search_query,
     select_citable_sources,
     select_content_document_uids,
+    select_corpus_image_uids,
 )
 from fred_sdk.contracts.builtin_tool_refs import canonical_builtin_tool_ref
 from fred_sdk.contracts.context import (
@@ -138,10 +141,16 @@ from fred_runtime.common.outbound_credentials import (
     resolve_credential_provider,
 )
 from fred_runtime.common.session_image_previews import (
+    MAX_IMAGE_PREVIEW_BYTES,
     SessionImage,
     fetch_session_images,
+    image_size,
+    sniff_image_mime,
 )
-from fred_runtime.common.session_vision import invoke_local_builtin
+from fred_runtime.common.session_vision import (
+    CORPUS_IMAGE_TIMEOUT_S,
+    invoke_local_builtin,
+)
 from fred_runtime.common.structures import AgentSettingsLike
 from fred_runtime.common.table_hits import repair_table_hits
 from fred_runtime.react.react_tracing import RUNTIME_TOOL_SPAN_NAME
@@ -1021,6 +1030,12 @@ class FredKnowledgeSearchToolInvoker(ToolInvokerPort):
         if not isinstance(top_k_raw, int) and nested_dict is not None:
             top_k_raw = nested_dict.get("top_k", 8)
         top_k = top_k_raw if isinstance(top_k_raw, int) and top_k_raw > 0 else 8
+        images_only = (
+            payload.get("images_only", (nested_dict or {}).get("images_only")) is True
+        )
+        labels = payload.get("image_labels", (nested_dict or {}).get("image_labels"))
+        if images_only and isinstance(labels, list):
+            query = image_search_query(query, labels)
 
         def _no_hits(note: str) -> ToolInvocationResult:
             return ToolInvocationResult(
@@ -1067,10 +1082,18 @@ class FredKnowledgeSearchToolInvoker(ToolInvokerPort):
             session_id=runtime_context.session_id,
             include_session_scope=include_session_scope,
             include_corpus_scope=include_corpus_scope,
+            images_only=images_only,
         )
 
-        hits = await repair_table_hits(hits, self._search_client.get_document_chunks)
+        if images_only:
+            hits = [hit for hit in hits if hit.mime_type in STANDALONE_IMAGE_MIME_TYPES]
+        else:
+            hits = await repair_table_hits(
+                hits, self._search_client.get_document_chunks
+            )
 
+        corpus_images = select_corpus_image_uids(hits)
+        corpus_image_uids = frozenset(corpus_images)
         # Only expose the fields the LLM needs for citation and reasoning.
         # URL and operational fields are excluded to prevent the model from
         # reproducing broken or internal paths in its reply.
@@ -1085,9 +1108,12 @@ class FredKnowledgeSearchToolInvoker(ToolInvokerPort):
         }
 
         def _llm_slice(hit: VectorSearchHit) -> dict[str, object]:
-            return {
+            fields = {
                 k: v for k, v in hit.model_dump(mode="json").items() if k in _LLM_FIELDS
             }
+            if hit.uid in corpus_image_uids:
+                fields["can_read_image"] = True
+            return fields
 
         # `sources` is narrowed separately from the model-visible content: never
         # a dataset pointer chunk (no real content to cite), and never a hit
@@ -1106,9 +1132,12 @@ class FredKnowledgeSearchToolInvoker(ToolInvokerPort):
                         "hits": [_llm_slice(hit) for hit in hits],
                     },
                 ),
-                ToolContentBlock.document_context(select_content_document_uids(hits)),
+                ToolContentBlock.document_context(
+                    select_content_document_uids(hits),
+                    corpus_image_uids=corpus_images,
+                ),
             ),
-            sources=select_citable_sources(hits),
+            sources=tuple(hits) if images_only else select_citable_sources(hits),
         )
 
     async def _invoke_similarity_search(
@@ -1432,6 +1461,7 @@ class DocumentSearchAdapter(DocumentSearchPort):
         include_attachments: bool = True,
         include_team_documents: bool = True,
         rerank: bool = False,
+        images_only: bool = False,
     ) -> DocumentSearchResult:
         runtime_context = self._binding.runtime_context
         if get_rag_knowledge_scope(runtime_context) == "general_only":
@@ -1473,6 +1503,7 @@ class DocumentSearchAdapter(DocumentSearchPort):
                 include_session_scope=include_session_scope,
                 include_corpus_scope=include_corpus_scope,
                 rerank=rerank,
+                images_only=images_only,
             )
         except Exception as exc:
             # Same SDK-typed mapping the tree/summarize adapters already apply:
@@ -1481,9 +1512,12 @@ class DocumentSearchAdapter(DocumentSearchPort):
             # so a 401 degraded to "the service call failed" instead of naming
             # the status. The capability never imports the HTTP stack itself.
             raise _wrap_document_port_error(exc) from exc
-        hits = await repair_table_hits(
-            list(hits), self._search_client.get_document_chunks
-        )
+        if images_only:
+            hits = [hit for hit in hits if hit.mime_type in STANDALONE_IMAGE_MIME_TYPES]
+        else:
+            hits = await repair_table_hits(
+                list(hits), self._search_client.get_document_chunks
+            )
         return DocumentSearchResult(hits=tuple(hits))
 
 
@@ -1691,6 +1725,26 @@ class DocumentContentAdapter(DocumentContentPort):
             self._agent, limit=1, document_uid=document_uid
         )
         return images[0] if images else None
+
+    async def corpus_image(self, document_uid: str) -> SessionImage | None:
+        try:
+            blob = await asyncio.wait_for(
+                self._client.fetch_raw_image(
+                    document_uid=document_uid, max_bytes=MAX_IMAGE_PREVIEW_BYTES
+                ),
+                timeout=CORPUS_IMAGE_TIMEOUT_S,
+            )
+        except (httpx.HTTPError, TimeoutError):
+            return None
+        if blob is None:
+            return None
+        mime = sniff_image_mime(blob.bytes)
+        if mime is None or blob.content_type not in {mime, "application/octet-stream"}:
+            return None
+        size = image_size(blob.bytes)
+        if size is None or not 0 < size[0] * size[1] <= 50_000_000:
+            return None
+        return SessionImage(blob.filename, document_uid, blob.bytes, mime)
 
     async def fetch_raw(self, document_uid: str) -> DocumentRawContent:
         blob = await self._client.fetch_raw_content(document_uid=document_uid)

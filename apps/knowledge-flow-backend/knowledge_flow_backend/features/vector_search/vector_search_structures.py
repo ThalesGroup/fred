@@ -66,6 +66,7 @@ class SearchRequest(BaseModel):
     question: str
     top_k: int = Field(default=10, ge=1, le=100, description="Number of results to return.")
     rerank: bool = Field(default=False, description="Reorder authorized hits with the configured Knowledge Flow reranker.")
+    images_only: bool = Field(default=False, description="Search standalone images in the corpus and return one ranked result per image.")
     document_library_tags_ids: Optional[list[str]] = Field(
         default=None,
         description="Optional list of tag names to filter documents. Only chunks in a document with at least one of these tags will be returned.",
