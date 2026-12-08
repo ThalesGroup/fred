@@ -416,13 +416,13 @@ function ConversationTraceInspector({ sessionId }: { sessionId?: string }) {
 
   const breadcrumb = (
     <Link
-      className={styles.back}
+      className={styles.traceBreadcrumbLink}
       to={{ pathname: TRACE_LIST_PATH, search: origin?.listSearch }}
       state={origin?.listHistory}
       replace
     >
       <Icon category="outlined" type="arrow_back" />
-      {t("title")}
+      <span className={styles.traceBreadcrumbLabel}>{t("title")}</span>
     </Link>
   );
 

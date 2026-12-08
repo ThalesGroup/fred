@@ -250,7 +250,8 @@
 }
 
 .conversationLink,
-.back {
+.back,
+.traceBreadcrumbLink {
   display: inline-flex;
   align-items: center;
   gap: var(--spacing-2xs);
@@ -274,7 +275,8 @@
 }
 
 .conversationLink > span,
-.back {
+.back,
+.traceBreadcrumbLink {
   font: var(--font-label-medium);
 }
 
@@ -285,6 +287,16 @@
 .conversationLink:hover strong,
 .back:hover {
   text-decoration: underline;
+}
+
+.traceBreadcrumbLabel {
+  text-decoration-line: underline;
+  text-decoration-color: transparent;
+  text-underline-offset: var(--spacing-3xs);
+}
+
+.traceBreadcrumbLink:hover .traceBreadcrumbLabel {
+  text-decoration-color: currentColor;
 }
 
 .back svg {
