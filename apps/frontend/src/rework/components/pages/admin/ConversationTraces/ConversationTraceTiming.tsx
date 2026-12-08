@@ -279,6 +279,11 @@ function formatTimingClock(time: number, language: string) {
   return new Intl.DateTimeFormat(language, options).format(time);
 }
 
+function gapBeforeCall(timing: CallTiming | undefined) {
+  if (timing?.start == null || timing.llmGapMs == null || timing.llmGapMs <= 0) return;
+  return { ref: timing.ref, start: timing.start - timing.llmGapMs, end: timing.start, duration: timing.llmGapMs };
+}
+
 export function ConversationTraceTiming({
   turn,
   timings,
@@ -302,15 +307,9 @@ export function ConversationTraceTiming({
   const extent = Math.max(1, duration ?? 0, ...timings.map(({ end }) => end ?? 0));
   const x = (ms: number) => (ms * graphWidth) / extent;
   const selected = timings.find(({ ref }) => ref === selectedRow?.ref) ?? timings[0];
-  const gap =
-    selectedRow?.kind === "gap" &&
-    selected &&
-    selected.ref === selectedRow.ref &&
-    selected.start != null &&
-    selected.llmGapMs != null &&
-    selected.llmGapMs > 0
-      ? { start: selected.start - selected.llmGapMs, end: selected.start, duration: selected.llmGapMs }
-      : undefined;
+  const gap = selectedRow?.kind === "gap" && selected?.ref === selectedRow.ref ? gapBeforeCall(selected) : undefined;
+  const models = timings.filter(({ kind }) => kind === "llm");
+  const gapsAfter = new Map(models.map(({ ref }, index) => [ref, gapBeforeCall(models[index + 1])] as const));
   const phases = new Map(
     timings.map((timing) => [
       timing.ref,
@@ -409,30 +408,11 @@ export function ConversationTraceTiming({
             </div>
             <span>{t("measure")}</span>
           </div>
-          {timings.map(({ ref, kind, name, start, end, clock: sourceClock, duration: length, llmGapMs }) => {
+          {timings.map(({ ref, kind, name, start, end, clock: sourceClock, duration: length }) => {
             const segments = phases.get(ref) ?? [];
+            const followingGap = gapsAfter.get(ref);
             return (
               <div className={styles.event} key={ref}>
-                {llmGapMs != null && llmGapMs > 0 && start != null && (
-                  <button
-                    type="button"
-                    className={`${styles.row} ${styles.gap}`}
-                    data-trace-timing-row="gap"
-                    aria-pressed={selected?.ref === ref && Boolean(gap)}
-                    onClick={() => setSelectedRow({ ref, kind: "gap" })}
-                  >
-                    <span>{t("llmGap")}</span>
-                    <svg
-                      className={styles.track}
-                      viewBox={`0 0 ${graphWidth} 20`}
-                      preserveAspectRatio="none"
-                      aria-hidden="true"
-                    >
-                      <path d={`M${x(start - llmGapMs)} 6v8 M${x(start - llmGapMs)} 10H${x(start)} M${x(start)} 6v8`} />
-                    </svg>
-                    <strong>+{elapsed(llmGapMs)}</strong>
-                  </button>
-                )}
                 <button
                   type="button"
                   className={styles.row}
@@ -482,6 +462,28 @@ export function ConversationTraceTiming({
                   </svg>
                   <strong>{length == null ? t("unavailable") : elapsed(length)}</strong>
                 </button>
+                {followingGap && (
+                  <button
+                    type="button"
+                    className={`${styles.row} ${styles.gap}`}
+                    data-trace-timing-row="gap"
+                    aria-pressed={gap?.ref === followingGap.ref}
+                    onClick={() => setSelectedRow({ ref: followingGap.ref, kind: "gap" })}
+                  >
+                    <span>{t("llmGap")}</span>
+                    <svg
+                      className={styles.track}
+                      viewBox={`0 0 ${graphWidth} 20`}
+                      preserveAspectRatio="none"
+                      aria-hidden="true"
+                    >
+                      <path
+                        d={`M${x(followingGap.start)} 6v8 M${x(followingGap.start)} 10H${x(followingGap.end)} M${x(followingGap.end)} 6v8`}
+                      />
+                    </svg>
+                    <strong>+{elapsed(followingGap.duration)}</strong>
+                  </button>
+                )}
               </div>
             );
           })}

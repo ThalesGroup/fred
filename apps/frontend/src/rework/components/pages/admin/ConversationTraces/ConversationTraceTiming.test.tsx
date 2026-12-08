@@ -193,7 +193,7 @@ describe("trace call timing", () => {
   });
 });
 
-it("selects gaps by click and arrows and shows their start, duration and end", async () => {
+it("places gaps above the intervening tools and selects rows in that order", async () => {
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -204,13 +204,18 @@ it("selects gaps by click and arrows and shows their start, duration and end", a
           turn={turn}
           timings={[
             { ref: "first", kind: "llm", clock: "stream", start: 0, end: 100, duration: 100 },
+            { ref: "read", kind: "tool", clock: "wall", start: 110, end: 140, duration: 30, name: "read_document" },
             { ref: "second", kind: "llm", clock: "stream", start: 150, end: 250, duration: 100, llmGapMs: 50 },
+            { ref: "third", kind: "llm", clock: "stream", start: 310, end: 410, duration: 100, llmGapMs: 60 },
           ]}
           evidence={{ lanes: new Map(), segments: undefined, pages: undefined, hasError: false, isLoading: false }}
         />,
       ),
     );
-    const [first, gap, second] = [...host.querySelectorAll<HTMLButtonElement>("[data-trace-timing-row]")];
+    const rows = [...host.querySelectorAll<HTMLButtonElement>("[data-trace-timing-row]")];
+    expect(rows.map((row) => row.dataset.traceTimingRow)).toEqual(["call", "gap", "call", "call", "gap", "call"]);
+    const [first, gap, tool, second, laterGap] = rows;
+    expect(tool.textContent).toContain("read_document");
     const press = async (target: HTMLElement, key: string) =>
       await act(async () =>
         target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })),
@@ -221,10 +226,14 @@ it("selects gaps by click and arrows and shows their start, duration and end", a
     expect(gap.getAttribute("aria-pressed")).toBe("true");
     expect(host.textContent).toContain("llmGapstart+100 msduration50 msend+150 ms");
     await press(gap, "ArrowRight");
+    expect(document.activeElement).toBe(tool);
+    expect(tool.getAttribute("aria-pressed")).toBe("true");
+    await press(tool, "ArrowDown");
     expect(document.activeElement).toBe(second);
     expect(second.getAttribute("aria-pressed")).toBe("true");
-    await act(async () => gap.click());
-    expect(gap.getAttribute("aria-pressed")).toBe("true");
+    await act(async () => laterGap.click());
+    expect(laterGap.getAttribute("aria-pressed")).toBe("true");
+    expect(host.textContent).toContain("llmGapstart+250 msduration60 msend+310 ms");
   } finally {
     await act(async () => root.unmount());
     host.remove();
