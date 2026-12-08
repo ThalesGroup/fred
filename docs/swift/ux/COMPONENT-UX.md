@@ -6535,12 +6535,13 @@ user column shows the person's name when available. Evidence availability
 appears below the outcome. Partial evidence indicates that the recorded turn
 is unfinished or has incomplete diagnostic evidence.
 
-The inspector retains the main navigation rail. A compact card above the
-inspector columns puts the name allowed by title consent and conversation ID
-above three groups for the owner, team, and agent. The owner and team show
-their pictures when available. The agent uses the same icon convention as
-the agent card and shows its role, one-line description, and template key.
-The full description appears on hover or keyboard focus.
+The inspector keeps the main navigation rail and uses the authorized
+conversation title in its compact header, beside the consent, export and
+delete actions. The labeled conversation ID and the chat link are copyable.
+The left column groups the user, team, and agent above Turns and calls.
+The agent's role stays visible. Expand the agent to read the description
+and template key. The two built-in assistant template keys identify ReAct
+and Deep respectively.
 When the inspector regains focus, it refreshes the current evidence in the
 background. Loaded views stay mounted while requests complete. If the refresh
 removes access, the affected content is hidden or masked.
@@ -6552,21 +6553,38 @@ email where available. For a chat with a recorded failure whose owner has never 
 the inspector toolbar opens a French or English contact draft that the operator
 can copy or open in their mail app.
 
-The selected turn starts open. Without a turn in the link, the last turn on
-the page is selected. Other failed turns open by default and load their calls
-as they come into view. Other turns start closed. Use the arrow to expand or
-collapse any turn, including the current one. Select the turn title to open
-its summary, with tabs for saved history and the full-turn SSE timeline when
-SSE evidence can be available.
-The tree pages long call lists and opens the page containing a linked call.
-Failed turns with an identified model failure open its latest failed attempt.
-The tree displays the failure stage alongside the HTTP status and offers a
-shortcut back to the failed call. Turn outcomes and evidence availability
-have separate labels. The inspector identifies traces still saving and shows
-available reasons for partial capture. Operators can copy the conversation,
-exchange, and available trace, span, and call IDs. The
-return link restores the originating catalog entry, including after navigating
-between turns or calls. From a direct inspector link it opens the default catalog.
+The selected turn starts open. Without a turn in the link, the last turn
+on the page is selected. Failed turns open by default and load their calls
+as they come into view. Select anywhere on a turn row to select that turn.
+The chevron expands or collapses its calls independently. The call tree
+pages long lists and opens the page containing a linked call.
+
+Conversation replays the saved, authorized messages with the chat's user,
+assistant, tool and source components. Selecting a sidebar event scrolls
+the replay to the corresponding saved item when it can be identified, or
+to the recorded turn. Details retains each compatible technical tab while
+browsing. Turn details offer Information, Saved history, Timeline and
+Turn SSE stream when available. Model details offer Information,
+LangChain, HTTP and SSE stream. Tool details include the original input,
+actual output and result sent to the model when captured. Failed calls keep
+the same ordering for shared fields, followed by their failure context and
+known evidence gaps.
+
+Tab switches between Details and Conversation when focus is on either mode
+or on a sidebar event. Enter moves into the active view. Shift and Control
+on their own select the previous and next sidebar event. Caps Lock cycles
+through technical tabs. Arrow keys navigate chronology or SSE frames and
+scroll the evidence viewer.
+
+The turn Timeline shows the recorded start and end times of the turn,
+call durations and measured gaps. Runtime stream offsets and wall-clock spans
+have separate scales. When provider indexes are available within the chart's
+load limit, blue segments distinguish waiting, reasoning and response. Details
+show the first text received and sent when it can be located in the call's
+captured interval. An event without a recorded position can still show its
+captured duration.
+The return link restores the originating catalog entry. A direct inspector
+link opens the default catalog on return.
 
 When an error interrupts a chat turn, a card explains why support needs access
 and what it can see through that error. The card shows a selectable error
@@ -6604,20 +6622,15 @@ more specific filters.
 Export uses the selected conversation IDs. If the evidence or access changes
 during download preparation, refresh the list and retry.
 
-The call tree shows individual HTTP attempts under each turn. The evidence
-header shows the selected attempt's status and duration. The summary includes
-the failure stage, release, capture completeness, checkpoint, and copyable
-IDs. With consent, the HTTP tab shows stacked request and response panels
-with headers, foldable JSON, and downloads of the original body bytes.
-Large captured bodies load in pages, with the byte range and download scope
-shown for each page. A decoded provider body is labeled as such. The panels
-distinguish empty, unavailable, and truncated bodies. An encoded body page
-offers a download of the recorded bytes and explains why the preview is
-unavailable. The HTTP
-request and LangChain invocation initially fold the top-level tools and
-use alternating blue and amber tints for message objects.
-Text and JSON evidence blocks have a fullscreen control beside Copy. The
-same viewer stays mounted and keeps its folds. Escape returns to the inspector.
+The HTTP tab shows the method and URL with the request, and the status
+and headers with the response. Stream responses link to the SSE view and
+retain access to raw and downloadable evidence. Large captured bodies
+load in pages. The panels distinguish empty, unavailable and truncated bodies.
+
+JSON message blocks use a colored edge for system, user, assistant, and
+tool roles. Wrap lines shows plain multiline strings with their indentation.
+Copy keeps the captured text. The expanded viewer keeps the same formatting
+and closes with Escape.
 
 The provider request panel's **Copy as** menu offers Python, curl, and curl
 for PowerShell when the complete UTF-8 request body fits on one page. A toast
@@ -6649,24 +6662,14 @@ masked function tools and substitutes empty schemas for masked
 `tools[*].function.parameters`. The JSON viewer and its Copy button still
 show the original masked projection.
 
-The SSE tab opens at the selected provider attempt's start and end on the
-turn clock. It shows that attempt's provider events and outgoing events within
-that range. Overlapping requests can
-leave events attributable only to the full turn, available in the turn SSE
-timeline. Reasoning markers use amber squares and text markers use green
-circles. The common zoom window supports independent edge
-resizing and middle panning with pointer or keyboard controls. The event list
-and payload sit below the chart and scroll independently. Selecting an
-event centers it in the list without changing the page scroll position.
-Left and right arrows select along the current lane. Up and down select
-across both lanes in list order. The inspector loads authorized event indexes
-for both lanes and merges them in the event list by time. Zoom filters the
-markers and list together. Selecting an authorized event loads its original
-frame. Masked markers and rows show time and type. Selecting one opens its
-masked projection when available. The masked header section can show a
-recognized content type. With consent, readers can expand a lane's header
-timing to inspect captured header values or download a selected original frame. An early provider rejection can expose
-headers before any frame arrives.
+The SSE tab plots provider and interface events on one turn clock, with a
+legend, zoom range, lane counts, and a time cursor at the selected frame.
+The selected frame is displayed directly below the chart, with a raw view
+in its toolbar. Left and right move along the current lane. Up and down
+move between the provider and interface lanes at the nearest visible time.
+A provider rejection can expose headers before any frame arrives. The
+existing capture contains timestamps for each lane but cannot correlate
+individual frames across the lanes, so the relay P95 is unavailable.
 
 The LangChain tab shows the messages and tools handed to the model, the
 parsed or partial response, and any matching saved tool results in foldable
