@@ -14,6 +14,9 @@
 
 import { DeleteIconButton } from "@shared/atoms/DeleteIconButton/DeleteIconButton.tsx";
 import { ThinkingDots } from "@shared/atoms/ThinkingDots/ThinkingDots";
+import Icon from "@shared/atoms/Icon/Icon";
+import { Spinner } from "@shared/atoms/Spinner/Spinner";
+import type { SessionListItem } from "../../../../../../slices/controlPlane/controlPlaneOpenApi";
 import { useSessionUnread, useTurnStatus } from "@core/hooks/backgroundTurns";
 import React, { useId } from "react";
 import { useTranslation } from "react-i18next";
@@ -30,6 +33,7 @@ interface ChatListItemProps {
   agentTooltipName?: string;
   agentDeleted?: boolean;
   dateLabel?: string;
+  forkStatus?: SessionListItem["fork_status"];
   onDelete: (e: React.MouseEvent) => void;
 }
 
@@ -41,6 +45,7 @@ export function ChatListItem({
   agentTooltipName,
   agentDeleted,
   dateLabel,
+  forkStatus,
   onDelete,
 }: ChatListItemProps) {
   const { t } = useTranslation();
@@ -49,7 +54,7 @@ export function ChatListItem({
   const deletedStatus = t("chatbot.deletedAgentTooltip", { agentsNicknameSingular });
   const fullAgentName = agentTooltipName ?? agentName;
   const location = useLocation();
-  const isSelected = location.search.includes(`session=${sessionId}`);
+  const isSelected = new URLSearchParams(location.search).get("session") === sessionId;
   const turnStatus = useTurnStatus(sessionId);
   const unread = useSessionUnread(sessionId);
 
@@ -86,6 +91,17 @@ export function ChatListItem({
           <span className={styles.awaitingInput}>{t("rework.sidebar.chatList.awaitingInput")}</span>
         )}
       </div>
+      {forkStatus && (
+        <span className={styles.turnStatus}>
+          <Icon category="outlined" type="call_split" />
+          <span className={styles.accessibleStatus}>{t("chatbot.fork.branch")}</span>
+        </span>
+      )}
+      {forkStatus === "preparing" && (
+        <span className={styles.turnStatus}>
+          <Spinner size={16} statusText={t("chatbot.fork.preparing")} />
+        </span>
+      )}
       {turnStatus === "running" && (
         <span className={styles.turnStatus}>
           <ThinkingDots size="small" />

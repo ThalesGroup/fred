@@ -772,9 +772,8 @@ async def test_edit_stores_a_snapshot_that_spares_the_replay(
     content, _ = await tools["read_template"].coroutine(part="1")
     assert "first" in content and "edit-two" in content
     assert replay_spy == []
-    # The template is fetched once, for the texts shown whole in a read (in a
-    # turn the prompt's document check has already fetched it).
-    assert len(assets.fetch_calls) == fetches + 1
+    # A cold replica reads the pinned template from the session store.
+    assert len(assets.fetch_calls) == fetches
 
 
 @pytest.mark.asyncio

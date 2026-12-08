@@ -36,6 +36,7 @@ import re
 import textwrap
 
 from fred_sdk.contracts.context import BoundRuntimeContext
+from fred_sdk.contracts.execution import is_managed_fork_session_id
 from fred_sdk.contracts.prompt_utils import (
     RESERVED_PROMPT_TAGS,
     escape_reserved_prompt_tags,
@@ -641,5 +642,12 @@ def compose_system_prompt(
             read_image_tool=read_image_tool,
         ),
         skill_selection,
+        (
+            "\n\nThis conversation branches from an earlier reply. Use the attachments "
+            "and active editable documents available in this branch. If the task requires "
+            "a missing file, ask the user to attach it here."
+            if is_managed_fork_session_id(binding.runtime_context.session_id or "")
+            else ""
+        ),
     )
     return "\n\n".join(block for block in rendered if block) + "".join(per_turn)

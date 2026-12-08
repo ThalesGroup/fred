@@ -201,6 +201,10 @@ export function excludeDeletedAttachments(
   return persisted.filter((attachment) => !deletedAttachmentIds.has(attachment.attachmentId));
 }
 
+function attachmentKey(sessionId: string, attachmentId: string): string {
+  return JSON.stringify([sessionId, attachmentId]);
+}
+
 export function turnAttachmentIds(attachments: unknown): string[] {
   return Array.isArray(attachments)
     ? attachments.flatMap((item) => (typeof item?.attachment_id === "string" ? [item.attachment_id as string] : []))
@@ -253,11 +257,20 @@ interface UseChatAttachmentsParams {
   sessionId: string | null;
   /** Capabilities active in this session - their `onChatAttachment` handlers see each file. */
   capabilityIds?: readonly string[];
+  skipInventory?: boolean;
+  refreshInventory?: boolean;
 }
 
 const NO_CAPABILITIES: readonly string[] = [];
+const NO_ATTACHMENT_IDS: ReadonlySet<string> = new Set();
 
-export function useChatAttachments({ teamId, sessionId, capabilityIds = NO_CAPABILITIES }: UseChatAttachmentsParams) {
+export function useChatAttachments({
+  teamId,
+  sessionId,
+  capabilityIds = NO_CAPABILITIES,
+  skipInventory = false,
+  refreshInventory = false,
+}: UseChatAttachmentsParams) {
   const dispatch = useDispatch();
   const store = useStore<{ capabilityRouting: CapabilityRoutingState }>();
   // Read at attach time, not captured: `addFiles` stays stable across renders.
@@ -266,15 +279,15 @@ export function useChatAttachments({ teamId, sessionId, capabilityIds = NO_CAPAB
     capabilityIdsRef.current = capabilityIds;
   }, [capabilityIds]);
 
-  // Per chat attachment id: how each capability forgets its copy when the
-  // user removes the file. `removedIdsRef` covers a removal that lands before
-  // the capability has answered.
+  // A fork can share an attachment ID with its source. Capability copies stay with their own session.
   const forgetsRef = useRef(new Map<string, ChatAttachmentForget[]>());
-  const removedIdsRef = useRef(new Set<string>());
+  const removedCopyKeys = useRef(new Set<string>());
 
-  const forgetCapabilityCopies = useCallback((id: string) => {
-    const forgets = forgetsRef.current.get(id) ?? [];
-    forgetsRef.current.delete(id);
+  const forgetCapabilityCopies = useCallback((ownerSessionId: string, id: string) => {
+    const key = attachmentKey(ownerSessionId, id);
+    removedCopyKeys.current.add(key);
+    const forgets = forgetsRef.current.get(key) ?? [];
+    forgetsRef.current.delete(key);
     for (const forget of forgets) {
       forget().catch((error) => console.warn("[chat attachments] a capability could not forget a file", error));
     }
@@ -305,8 +318,9 @@ export function useChatAttachments({ teamId, sessionId, capabilityIds = NO_CAPAB
       );
       const kept = forgets.filter((forget): forget is ChatAttachmentForget => forget !== undefined);
       if (kept.length === 0) return;
-      forgetsRef.current.set(id, kept);
-      if (removedIdsRef.current.has(id)) forgetCapabilityCopies(id);
+      const key = attachmentKey(activeSessionId, id);
+      forgetsRef.current.set(key, kept);
+      if (removedCopyKeys.current.has(key)) forgetCapabilityCopies(activeSessionId, id);
     },
     [dispatch, forgetCapabilityCopies, store, teamId],
   );
@@ -316,21 +330,13 @@ export function useChatAttachments({ teamId, sessionId, capabilityIds = NO_CAPAB
   const { showWarn } = useToast();
   const [allAttachments, setAttachments] = useState<ChatAttachment[]>([]);
   const [confirmedAttachments, setConfirmedAttachments] = useState<{ sessionId: string; row: SessionAttachment }[]>([]);
-  // The page outlives a conversation switch: files only show in the conversation they were dropped in.
-  const attachments = useMemo(
-    () => allAttachments.filter((attachment) => attachment.sessionId === sessionId),
-    [allAttachments, sessionId],
-  );
-  const [deletedAttachmentIds, setDeletedAttachmentIds] = useState<ReadonlySet<string>>(new Set());
-
-  useEffect(() => {
-    setDeletedAttachmentIds(new Set());
-  }, [sessionId]);
+  const [deletedAttachments, setDeletedAttachments] = useState<ReadonlyMap<string, ReadonlySet<string>>>(new Map());
+  const deletedAttachmentIds = (sessionId && deletedAttachments.get(sessionId)) || NO_ATTACHMENT_IDS;
 
   const { currentData: persistedAttachmentsData, isFetching: isHydratingAttachments } =
     useGetTeamSessionAttachmentsControlPlaneV1TeamsTeamIdSessionsSessionIdAttachmentsGetQuery(
-      { teamId, sessionId: sessionId ?? "" },
-      { skip: !teamId || !sessionId },
+      { teamId, sessionId: sessionId ?? "", includePendingCleanup: true },
+      { skip: !teamId || !sessionId || skipInventory, refetchOnMountOrArgChange: refreshInventory },
     );
 
   const [fastIngestMutation] = useFastIngestKnowledgeFlowV1FastIngestPostMutation();
@@ -341,29 +347,56 @@ export function useChatAttachments({ teamId, sessionId, capabilityIds = NO_CAPAB
   const [deleteFastArtifactsMutation] = useDeleteFastArtifactsKnowledgeFlowV1FastDeleteDocumentUidDeleteMutation();
 
   const fetchedAttachments = useMemo(
-    () => (persistedAttachmentsData ?? []).map(toSessionAttachment),
+    () => (persistedAttachmentsData ?? []).filter((row) => !row.cleanup_pending).map(toSessionAttachment),
     [persistedAttachmentsData],
   );
-  const persistedAttachments = useMemo(() => {
-    const fetchedIds = new Set(fetchedAttachments.map((attachment) => attachment.attachmentId));
-    return excludeDeletedAttachments(
-      [
-        ...fetchedAttachments,
-        ...confirmedAttachments
-          .filter(({ sessionId: owner, row }) => owner === sessionId && !fetchedIds.has(row.attachmentId))
-          .map(({ row }) => row),
-      ],
-      deletedAttachmentIds,
-    );
-  }, [confirmedAttachments, deletedAttachmentIds, fetchedAttachments, sessionId]);
+  const fetchedAttachmentIds = useMemo(
+    () => new Set((persistedAttachmentsData ?? []).map((row) => row.attachment_id)),
+    [persistedAttachmentsData],
+  );
+  const pendingCleanup = useMemo(
+    () =>
+      (persistedAttachmentsData ?? []).flatMap((row) =>
+        row.cleanup_pending && row.attachment_id ? [{ attachmentId: row.attachment_id, name: row.name }] : [],
+      ),
+    [persistedAttachmentsData],
+  );
+  const pendingCleanupIds = useMemo(() => new Set(pendingCleanup.map((row) => row.attachmentId)), [pendingCleanup]);
+  // Pending cleanup rows keep their retry action but cannot act as chat resources.
+  const attachments = useMemo(
+    () =>
+      allAttachments.filter(
+        (attachment) => attachment.sessionId === sessionId && !pendingCleanupIds.has(attachment.id),
+      ),
+    [allAttachments, pendingCleanupIds, sessionId],
+  );
+  const persistedAttachments = useMemo(
+    () =>
+      excludeDeletedAttachments(
+        [
+          ...fetchedAttachments,
+          ...confirmedAttachments
+            .filter(({ sessionId: owner, row }) => owner === sessionId && !fetchedAttachmentIds.has(row.attachmentId))
+            .map(({ row }) => row),
+        ],
+        deletedAttachmentIds,
+      ),
+    [confirmedAttachments, deletedAttachmentIds, fetchedAttachmentIds, fetchedAttachments, sessionId],
+  );
 
   useEffect(() => {
-    const fetchedIds = new Set(fetchedAttachments.map((attachment) => attachment.attachmentId));
     setConfirmedAttachments((prev) => {
-      const next = prev.filter(({ sessionId: owner, row }) => owner !== sessionId || !fetchedIds.has(row.attachmentId));
+      const next = prev.filter(
+        ({ sessionId: owner, row }) => owner !== sessionId || !fetchedAttachmentIds.has(row.attachmentId),
+      );
       return next.length === prev.length ? prev : next;
     });
-  }, [confirmedAttachments, fetchedAttachments, sessionId]);
+  }, [confirmedAttachments, fetchedAttachmentIds, sessionId]);
+
+  const pendingAttachmentCleanup = useMemo(
+    () => pendingCleanup.filter((row) => !deletedAttachmentIds.has(row.attachmentId)),
+    [deletedAttachmentIds, pendingCleanup],
+  );
 
   const fastIngestAttachment = useCallback(
     async (file: File, activeSessionId: string | null | undefined): Promise<FastIngestResponse | null> => {
@@ -385,23 +418,27 @@ export function useChatAttachments({ teamId, sessionId, capabilityIds = NO_CAPAB
   const deletePersistedAttachment = useCallback(
     async (attachmentId: string) => {
       if (!teamId || !sessionId) return;
-      setAttachments((prev) => prev.filter((attachment) => attachment.id !== attachmentId));
-      setDeletedAttachmentIds((prev) => new Set(prev).add(attachmentId));
+      setAttachments((prev) =>
+        prev.filter((attachment) => attachment.sessionId !== sessionId || attachment.id !== attachmentId),
+      );
+      setDeletedAttachments((prev) => new Map(prev).set(sessionId, new Set(prev.get(sessionId)).add(attachmentId)));
       try {
         await deletePersistedAttachmentMutation({
           teamId,
           sessionId,
           attachmentId,
         }).unwrap();
-        removedIdsRef.current.add(attachmentId);
-        forgetCapabilityCopies(attachmentId);
+        forgetCapabilityCopies(sessionId, attachmentId);
         setConfirmedAttachments((prev) =>
           prev.filter(({ sessionId: owner, row }) => owner !== sessionId || row.attachmentId !== attachmentId),
         );
       } catch (error) {
-        setDeletedAttachmentIds((prev) => {
-          const next = new Set(prev);
-          next.delete(attachmentId);
+        setDeletedAttachments((prev) => {
+          const next = new Map(prev);
+          const ids = new Set(prev.get(sessionId));
+          ids.delete(attachmentId);
+          if (ids.size) next.set(sessionId, ids);
+          else next.delete(sessionId);
           return next;
         });
         notifyApiError(error, {
@@ -542,8 +579,7 @@ export function useChatAttachments({ teamId, sessionId, capabilityIds = NO_CAPAB
             ),
           );
           // A failed file is never sent: the capabilities forget their copy too.
-          removedIdsRef.current.add(id);
-          forgetCapabilityCopies(id);
+          forgetCapabilityCopies(ingestionSessionId, id);
           // Fast-ingest succeeded (real KF vectors/tabular dataset exist) but
           // the persist that would have made them reachable through the
           // normal delete paths never landed -- clean them up directly
@@ -585,16 +621,15 @@ export function useChatAttachments({ teamId, sessionId, capabilityIds = NO_CAPAB
 
   const removeAttachment = useCallback(
     (id: string) => {
-      setAttachments((prev) => prev.filter((attachment) => attachment.id !== id));
-      const persisted = persistedAttachments.find((attachment) => attachment.attachmentId === id);
-      if (persisted) {
+      if (!sessionId) return;
+      if (persistedAttachments.some((attachment) => attachment.attachmentId === id)) {
         void deletePersistedAttachment(id);
-      } else {
-        removedIdsRef.current.add(id);
-        forgetCapabilityCopies(id);
+        return;
       }
+      setAttachments((prev) => prev.filter((attachment) => attachment.sessionId !== sessionId || attachment.id !== id));
+      forgetCapabilityCopies(sessionId, id);
     },
-    [deletePersistedAttachment, forgetCapabilityCopies, persistedAttachments],
+    [deletePersistedAttachment, forgetCapabilityCopies, persistedAttachments, sessionId],
   );
 
   const clearReadyAttachments = useCallback(() => {
@@ -617,6 +652,7 @@ export function useChatAttachments({ teamId, sessionId, capabilityIds = NO_CAPAB
   return {
     attachments,
     persistedAttachments,
+    pendingAttachmentCleanup,
     hasAttachmentInventory: persistedAttachmentsData !== undefined,
     isHydratingAttachments,
     hasUploadingAttachments,

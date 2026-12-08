@@ -49,10 +49,13 @@ from fred_core import (
     get_current_user,
     oauth2_scheme,
 )
+from fred_runtime.app.dependencies import get_pod_container
+from fred_runtime.app.session_visibility import hidden_managed_sessions
 from fred_runtime.common.kf_workspace_client import (
     KfWorkspaceClient,
     WorkspaceRetrievalError,
 )
+from fred_sdk.contracts.execution import is_managed_fork_session_id
 from pydantic import BaseModel, Field
 
 from fred_capability_word_template.analysis import parse_analysis
@@ -225,13 +228,13 @@ async def _current_document(session_id: str, access_token: str | None) -> _Curre
         )
 
     async def fetch_template(template_key: str) -> bytes:
-        if template_key.startswith("platform:"):
-            saved = await get_word_template_store().get_base_content(
-                session_id, template_key
-            )
-            if saved is None:
-                raise BaseUnavailable(template_key)
+        saved = await get_word_template_store().get_base_content(
+            session_id, template_key
+        )
+        if saved is not None:
             return saved
+        if template_key.startswith("platform:"):
+            raise BaseUnavailable(template_key)
         assert team_id and agent_instance_id and access_token  # checked above
         template = await _fetch_template_bytes(
             team_id=team_id,
@@ -292,6 +295,15 @@ async def _session_owner(
     """The caller, once they own ``session_id`` (403 otherwise). As in
     writable_document, the owner lives on the capability's own row: the first
     write claims the session, so it outlives the chat's history."""
+    if is_managed_fork_session_id(session_id):
+        if session_id in await hidden_managed_sessions(
+            get_pod_container(request),
+            request.headers.get("Authorization"),
+            [session_id],
+        ):
+            raise HTTPException(
+                status.HTTP_404_NOT_FOUND, "Word session is unavailable"
+            )
     if not _security_enabled():
         return user
     store = get_word_template_store()
@@ -299,7 +311,10 @@ async def _session_owner(
         state = await store.get_session(session_id)
         owner = state.user_id if state is not None else None
     else:
-        owner = await store.claim_session(session_id, user.uid)
+        try:
+            owner = await store.claim_session(session_id, user.uid)
+        except PermissionError as exc:
+            raise HTTPException(status.HTTP_403_FORBIDDEN, str(exc)) from exc
     if owner is None or owner == user.uid:
         return user
     logger.warning(
@@ -648,9 +663,7 @@ def build_router() -> APIRouter:
                 writer,
                 expected_count=len(batches),
                 author="collaborator",
-                base_content=current.base_bytes
-                if current.base.ref.startswith("platform:")
-                else None,
+                base_content=current.base_bytes,
             )
         except BatchConflict as exc:
             latest = await get_word_template_store().get_session(session_id)

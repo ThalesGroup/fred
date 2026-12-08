@@ -28,12 +28,26 @@ Une conversation supprimée est **masquée immédiatement**, puis effacée
 définitivement au terme du délai de rétention fixé par l'équipe. Sans délai
 défini, l'effacement est immédiat.
 
+## Repartir d'une réponse
+
+Utilisez **Brancher à partir de cette réponse** pour ouvrir une conversation
+distincte à partir d'une réponse terminée. La branche garde l'historique
+jusqu'à cette réponse et reprend le titre de la source. Certaines réponses
+anciennes peuvent ne pas proposer cette action.
+
+Pendant la préparation, une animation apparaît à côté de la branche et
+l'envoi reprend quand la branche est prête. Elle récupère les pièces jointes
+envoyées avant la réponse choisie et encore disponibles, ainsi que les exports
+Office dont la version est identifiable. Vous pouvez reprendre l'édition dans
+le chat si la réponse a enregistré l'état du document Word, PowerPoint Builder
+ou Excel. Les fichiers créés par les agents Deep restent dans la source.
+
 ## Joindre un fichier
 
-Vous pouvez joindre un fichier à un message : l'agent en tient compte **le
-temps de la conversation**, et n'y accède pas depuis une autre. Pour un document
-durable et partagé, passez par les [ressources](/help/fr/features/resources) de
-l'équipe.
+Vous pouvez joindre un fichier à un message. L'agent en tient compte dans
+la conversation et dans les branches qui ont hérité de ce fichier. Pour
+partager un document avec l'équipe, utilisez ses
+[ressources](/help/fr/features/resources).
 
 Joindre un fichier suppose que l'agent dispose du pack **Pièces jointes** ;
 sinon le trombone n'apparaît pas.

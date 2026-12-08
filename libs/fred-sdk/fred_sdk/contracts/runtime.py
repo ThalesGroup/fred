@@ -486,6 +486,9 @@ class NodeErrorRuntimeEvent(RuntimeEventBase):
 class FinalRuntimeEvent(RuntimeEventBase):
     kind: Literal[RuntimeEventKind.FINAL] = RuntimeEventKind.FINAL
     content: str = Field(default="")
+    exchange_id: str | None = Field(
+        default=None, description="Server-assigned exchange ID of a managed reply."
+    )
     sources: tuple[VectorSearchHit, ...] = ()
     ui_parts: tuple[UiPart, ...] = ()
     model_name: str | None = None

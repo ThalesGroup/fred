@@ -32,10 +32,8 @@ export function useOpenSessionId(): string {
  * The conversation a chat-part renderer was mounted for, or `""` once the user has
  * navigated away from it.
  *
- * Switching conversations re-renders the OUTGOING conversation's cards once (the
- * thread is cleared in a parent effect, which runs after theirs), so a card reading
- * the URL directly would stamp its part with the INCOMING conversation's id - and
- * light that capability's panel up on a chat that never produced anything.
+ * A card that outlives a route change must keep its effects scoped to the
+ * conversation that rendered it.
  */
 export function useMountSessionId(): string {
   const sessionId = useOpenSessionId();

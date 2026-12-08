@@ -83,6 +83,7 @@ vi.mock("react-i18next", () => ({
 
 let chatValue: Record<string, unknown>;
 vi.mock("./useManagedChat", () => ({ useManagedChat: () => chatValue }));
+vi.mock("./useConversationFork", () => ({ useConversationFork: () => ({}) }));
 vi.mock("@shared/molecules/RichInputField/RichInputField", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@shared/molecules/RichInputField/RichInputField")>()),
   RichInputField: (props: {
@@ -362,6 +363,7 @@ describe("ManagedChatPage chat-input policy wiring", () => {
       messages: [],
       pendingHitl: { session_id: "session-1", exchange_id: "exchange-1", payload: { free_text: true } },
       persistedAttachments: [],
+      pendingAttachmentCleanup: [],
       ragScope: "all",
       reasoning: false,
       removeAttachment: noop,
@@ -425,6 +427,7 @@ const baseChatValue = (messages: Record<string, unknown>[]) => {
     messages,
     pendingHitl: null,
     persistedAttachments: [],
+    pendingAttachmentCleanup: [],
     ragScope: "all",
     reasoning: false,
     removeAttachment: noop,

@@ -209,6 +209,7 @@ vi.mock("./useSessionHistory", () => ({
 const chatAttachmentsValue = {
   attachments: [] as unknown[],
   persistedAttachments: [] as unknown[],
+  pendingAttachmentCleanup: [],
   isHydratingAttachments: false,
   hasUploadingAttachments: false,
   addFiles: vi.fn(),
@@ -275,6 +276,10 @@ function deferred<T>() {
   });
   return { promise, resolve, reject };
 }
+
+vi.mock("../../../../slices/knowledgeFlow/knowledgeFlowOpenApi", () => ({
+  useResolveDocumentScopeMutation: () => [vi.fn(), {}],
+}));
 
 vi.mock("../../../../slices/controlPlane/controlPlaneOpenApi", () => ({
   useGetContextPromptsEarlyControlPlaneV1TeamsTeamIdPromptsContextGetQuery: () => ({ data: [] }),
@@ -1786,7 +1791,7 @@ describe("useManagedChat — session write reliability", () => {
     // The thread as displayed at departure time — streamed live into
     // useChatSse's state, so no history fetch ever saw it. Only the
     // departure snapshot can fold it into the cache.
-    const displayed = [{ id: "x:1" }];
+    const displayed = [{ id: "x:1", session_id: sidA }];
     chatSseMessages = displayed;
     rerender();
 
@@ -1803,6 +1808,60 @@ describe("useManagedChat — session write reliability", () => {
     adoptBackgroundTurnMock.mockClear();
     bindSession("session-1");
     expect(adoptBackgroundTurnMock).toHaveBeenCalledWith("session-1");
+  });
+
+  it("only exposes the incoming fork's file cards, including on the first render after navigation", () => {
+    const source = "fork-source";
+    const target = "fork-target";
+    const firstReply: ChatMessage = {
+      session_id: source,
+      exchange_id: "checkpoint",
+      rank: 1,
+      timestamp: "2026-12-01T10:00:00Z",
+      role: "assistant",
+      channel: "final",
+      parts: [{ type: "text", text: "Draft ready" }],
+      metadata: { ui_parts: [{ type: "writable_document", document_id: "source-draft" }] },
+    };
+    const laterReply: ChatMessage = {
+      ...firstReply,
+      exchange_id: "after-checkpoint",
+      rank: 3,
+      parts: [{ type: "text", text: "Presentation ready" }],
+      metadata: { ui_parts: [{ type: "ppt_preview", preview_id: "after-checkpoint" }] },
+    };
+    const inheritedReply: ChatMessage = {
+      ...firstReply,
+      session_id: target,
+      metadata: { ui_parts: [{ type: "writable_document", document_id: "target-draft" }] },
+    };
+    const fileCards = (chat: ReturnType<typeof useManagedChat>) =>
+      chat.threadMessages.flatMap((message) => message.uiParts ?? []);
+
+    mount();
+    bindSession(source);
+    chatSseMessages = [firstReply, laterReply];
+    const incomingCards: ReturnType<typeof fileCards>[] = [];
+    rerender(undefined, (chat) => {
+      capture(chat);
+      if (chat.sessionId === target) incomingCards.push(fileCards(chat));
+    });
+    expect(fileCards(latest)).toEqual([
+      { type: "writable_document", document_id: "source-draft" },
+      { type: "ppt_preview", preview_id: "after-checkpoint" },
+    ]);
+
+    chatSseResetMock.mockImplementation(() => {
+      chatSseMessages = [];
+    });
+    replaceAllMessagesMock.mockImplementation((messages: ChatMessage[]) => {
+      chatSseMessages = messages;
+    });
+    historyToLoad = { sessionId: target, messages: [inheritedReply] };
+    bindSession(target);
+    expect(incomingCards[0]).toEqual([]);
+    rerender();
+    expect(fileCards(latest)).toEqual([{ type: "writable_document", document_id: "target-draft" }]);
   });
 
   it.each(["current view", "query cache"])("forgets the history of a missing session confirmed by the %s", (source) => {
@@ -1835,7 +1894,7 @@ describe("useManagedChat — session write reliability", () => {
   });
 
   it("evicts persisted history after a wrong-team lookup and can cache it again in the owning team", () => {
-    const displayed = [{ id: "previous-message" }];
+    const displayed = [{ id: "previous-message", session_id: "saved" }];
     mount();
     capturedOnBackgroundTurnSettled?.("saved", displayed);
     dropInMemorySessionHistoryForTests();

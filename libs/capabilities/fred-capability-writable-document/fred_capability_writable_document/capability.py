@@ -65,9 +65,11 @@ from fred_sdk.contracts.context import (
 )
 from langchain.agents.middleware import AgentMiddleware, AgentState
 from langchain.agents.middleware.types import ModelRequest, ModelResponse
-from langchain_core.messages import SystemMessage
+from langchain_core.messages import BaseMessage, SystemMessage, ToolMessage
 from langchain_core.tools import BaseTool, tool
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
+from sqlalchemy import Table, insert, select
+from sqlalchemy.ext.asyncio import AsyncConnection
 
 from fred_capability_writable_document.router import build_router
 from fred_capability_writable_document.store import (
@@ -382,6 +384,89 @@ class WritableDocumentCapability(AgentCapability[EmptyModel, EmptyModel, EmptyMo
         available_to_subagents=False,
     )
     ConfigModel = EmptyModel
+
+    conversation_state_tables = (WritableDocumentDoc.__tablename__,)
+    require_ready_fork_routes = True
+
+    async def restore_fork_documents(
+        self,
+        connection: AsyncConnection,
+        target_session_id: str,
+        user_id: str,
+        checkpoint_messages: Callable[[], Awaitable[Sequence[BaseMessage]]],
+    ) -> Sequence[dict[str, Any]]:
+        table = cast(Table, WritableDocumentDoc.__table__)
+        restored = (
+            (
+                await connection.execute(
+                    select(
+                        table.c.document_id,
+                        table.c.title,
+                        table.c.updated_at,
+                        table.c.updated_by,
+                    )
+                    .where(
+                        table.c.session_id == target_session_id,
+                        table.c.user_id == user_id,
+                    )
+                    .order_by(table.c.updated_at, table.c.document_id)
+                )
+            )
+            .mappings()
+            .all()
+        )
+        native_ids = {row["document_id"] for row in restored}
+
+        # Older forks can have lost a Word before the user created another one.
+        # Native snapshots take precedence over tool results for the same document.
+        documents: dict[str, WritableDocumentPart] = {}
+        for message in await checkpoint_messages():
+            if not isinstance(message, ToolMessage) or message.name not in {
+                "write_document",
+                "open_writable_document",
+            }:
+                continue
+            artifact = message.artifact
+            if not isinstance(artifact, dict) or artifact.get("is_error"):
+                continue
+            parts = artifact.get("ui_parts")
+            for part in parts if isinstance(parts, (list, tuple)) else ():
+                try:
+                    document = WritableDocumentPart.model_validate(part)
+                except ValidationError:
+                    continue
+                if (
+                    0 < len(document.document_id) <= 64
+                    and document.document_id not in native_ids
+                ):
+                    documents[document.document_id] = document
+        if documents:
+            await connection.execute(
+                insert(table),
+                [
+                    document.model_dump(exclude={"type"})
+                    | {
+                        "session_id": target_session_id,
+                        "user_id": user_id,
+                        "created_at": document.updated_at,
+                    }
+                    for document in documents.values()
+                ],
+            )
+        return [
+            *(
+                dict(row)
+                | {
+                    "type": "writable_document",
+                    "updated_at": row["updated_at"].isoformat(),
+                }
+                for row in restored
+            ),
+            *(
+                document.model_dump(mode="json", exclude={"content_md"})
+                for document in documents.values()
+            ),
+        ]
 
     @classmethod
     def migrations_location(cls) -> str:

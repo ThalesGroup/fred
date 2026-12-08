@@ -182,6 +182,7 @@ async def test_graph_delivers_mid_run_steers_as_next_turn_openings(tmp_path) -> 
             delivered = ranked[-2]
             assert delivered["rank"] == rank
             assert ranked[-1]["rank"] == rank + 1
+            assert ranked[-1]["exchange_id"] == f"ex-{message_id}"
             await _write_turn_history(
                 session_id="s",
                 user_id="u",
@@ -192,6 +193,8 @@ async def test_graph_delivers_mid_run_steers_as_next_turn_openings(tmp_path) -> 
                 base_rank=rank,
                 pending_message_id=message_id,
             )
+            latest = (await second.get("s", "u"))[-1]
+            assert latest.exchange_id == ranked[-1]["exchange_id"]
         assert await second.pending_steered_messages("s", "u") == []
         assert [row.rank for row in await second.get("s", "u")] == [
             0,
