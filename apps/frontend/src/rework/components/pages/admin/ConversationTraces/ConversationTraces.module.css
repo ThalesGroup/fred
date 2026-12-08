@@ -1506,8 +1506,6 @@ button.frameRow {
 .traceHeader {
   display: grid;
   gap: var(--spacing-2xs);
-  border-bottom: 1px solid var(--outline-muted);
-  padding-block-end: var(--spacing-s);
 }
 
 .traceBreadcrumb,
