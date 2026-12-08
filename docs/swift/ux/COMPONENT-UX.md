@@ -6565,8 +6565,8 @@ the replay to the corresponding saved item when it can be identified, or
 to the recorded turn. Selecting the turn itself highlights its opening user
 message when it is available. For a model call linked to a saved tool request, the
 replay prefers the model reasoning immediately preceding that request. A line
-in the margin spans the selected item without
-resizing it. Details retains each compatible technical tab while
+at the left edge of the conversation marks the selected item without resizing
+it. Details retains each compatible technical tab while
 browsing. Turn details offer Information, Saved history, Timeline and
 Turn SSE stream when available. Saved history loads when its tab opens and
 uses icons beside the message category labels.

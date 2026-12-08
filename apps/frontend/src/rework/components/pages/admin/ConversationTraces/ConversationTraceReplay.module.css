@@ -56,7 +56,8 @@
 }
 
 .reply,
-.answer {
+.answer,
+.question {
   display: grid;
   gap: var(--spacing-2xs);
   min-inline-size: 0;
@@ -66,10 +67,12 @@
   display: none;
 }
 
-.answer {
+.answer,
+.question {
   position: relative;
 }
 
+.question[aria-current="true"]::after,
 .reply [aria-current="true"]::after {
   position: absolute;
   inset-block: 0;

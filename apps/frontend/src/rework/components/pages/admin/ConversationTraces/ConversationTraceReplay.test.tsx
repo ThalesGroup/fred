@@ -141,7 +141,7 @@ it("combines cursor pages to highlight saved activity and the answer and hides r
   try {
     await repaint(undefined);
     await vi.waitFor(() =>
-      expect(container.querySelector("[aria-current=true]")?.textContent).toBe("Recorded question"),
+      expect(container.querySelector("[aria-current=true]")?.textContent).toContain("Recorded question"),
     );
 
     await repaint({ kind: "tool", ref: "attempt", callId: "tool-id" });

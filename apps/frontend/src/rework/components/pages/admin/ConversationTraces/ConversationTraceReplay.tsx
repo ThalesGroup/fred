@@ -143,15 +143,15 @@ function SavedThread({
               ? hitlResponseKey(row.text)
               : null;
           return (
-            <UserTurn
-              key={row.id}
-              selected={index === questionIndex}
-              text={key ? t(key) : row.text}
-              command={row.command}
-              skillNames={row.skillNames}
-              builtinSkillNames={row.builtinSkillNames}
-              attachments={row.attachments}
-            />
+            <div className={styles.question} key={row.id} aria-current={index === questionIndex || undefined}>
+              <UserTurn
+                text={key ? t(key) : row.text}
+                command={row.command}
+                skillNames={row.skillNames}
+                builtinSkillNames={row.builtinSkillNames}
+                attachments={row.attachments}
+              />
+            </div>
           );
         }
         if (row.role === "hitl_request") {

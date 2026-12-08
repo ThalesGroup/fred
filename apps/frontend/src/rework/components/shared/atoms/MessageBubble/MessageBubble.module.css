@@ -34,21 +34,6 @@
   color: var(--on-secondary-container);
 }
 
-.bubble[aria-current="true"] {
-  position: relative;
-}
-
-.bubble[aria-current="true"]::before {
-  position: absolute;
-  inset-block: var(--spacing-2xs);
-  inset-inline-start: var(--spacing-3xs);
-  border-radius: var(--radius-full);
-  background: var(--primary);
-  inline-size: var(--spacing-2xs);
-  pointer-events: none;
-  content: "";
-}
-
 /* Assistant reply: full-width text block, no bubble chrome.
    Width is governed by the lane in ChatMessagesArea — not by the bubble itself. */
 .assistant {

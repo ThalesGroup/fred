@@ -30,7 +30,6 @@ import styles from "./UserMessage.module.css";
 
 interface UserMessageProps {
   text: string;
-  selected?: boolean;
   /** Present when the turn was launched by a prompt command. `text` is still
    *  the full assembled text — it just does not belong in the chat body. */
   command?: CommandDescriptor | null;
@@ -52,7 +51,6 @@ interface UserMessageProps {
 
 export function UserMessage({
   text,
-  selected,
   command,
   skillName,
   skillNames,
@@ -108,7 +106,7 @@ export function UserMessage({
   }
   const hasImages = images.length > 0;
   const bubble = (
-    <MessageBubble role="user" selected={selected} className={hasImages ? styles.messageWithImages : undefined}>
+    <MessageBubble role="user" className={hasImages ? styles.messageWithImages : undefined}>
       {files.length > 0 && (
         <ul className={styles.attachments} aria-label={t("chatbot.attachmentChip.ariaLabel")}>
           {files.map((attachment) => (
