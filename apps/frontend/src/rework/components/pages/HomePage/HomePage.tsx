@@ -170,7 +170,7 @@ export default function HomePage() {
           </>
         )}
 
-        {tab === "trending" && <MarketplaceTopPrompts period={period} />}
+        {tab === "trending" && <MarketplaceTopPrompts />}
       </div>
     </div>
   );
