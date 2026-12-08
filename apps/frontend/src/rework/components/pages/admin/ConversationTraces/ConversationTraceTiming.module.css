@@ -185,9 +185,16 @@
 }
 
 .gap {
+  border-block-start: 1px solid transparent;
   padding-block: 0;
   min-block-size: var(--spacing-l);
   color: var(--on-surface-retreat);
+}
+
+.gap > span,
+.gap > strong {
+  /* Match the optical center of the text to the center line of the track. */
+  translate: 0 1px;
 }
 
 .gap strong {
