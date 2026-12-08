@@ -156,5 +156,5 @@ section,article{scroll-margin:20px}section{margin-bottom:42px}article{background
 <main>@TASKS</main></div>
 <script>
 const runs=new URLSearchParams(location.search).get('runs');
-if(runs && /^\\d+(,\\d+){3}$/.test(runs))for(const a of document.querySelectorAll('.result'))a.setAttribute('href',a.getAttribute('href')+'?runs='+runs);
+if(runs && /^\\d+(,\\d+)*$/.test(runs))for(const a of document.querySelectorAll('.result'))a.setAttribute('href',a.getAttribute('href')+'?runs='+runs);
 </script></body></html>"""

@@ -68,7 +68,9 @@ Regrade all displayed runs together when changing models. To restore a
 previous Astra evaluation from cache, run
 `python -m managed.judge --model gpt-6.2-astra --cached-only` and rebuild
 the explorer. The explorer reads the two default baseline directories and
-the optional guided, retry and focused variants listed in explorer.py.
+the optional guided, retry and focused variants listed in explorer.py. Saved repeat
+campaigns are included automatically as described in the
+[offline comparison guide](README.md#compare-saved-runs-offline).
 This local CLI runs up to three tasks concurrently. Run one
 writer per output tree. It does not start a service or change agent sessions.
 

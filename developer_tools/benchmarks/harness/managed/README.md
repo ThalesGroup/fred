@@ -134,8 +134,27 @@ references and the batch input, but cannot authenticate edited traces or answers
 Compare the new directories together. The replay manifest records grader file
 hashes separately from the original runner revision.
 
-For the saved four-column baseline, follow the [GDPval grading and explorer
+For the saved baseline, follow the [GDPval grading and explorer
 instructions](public_office.md#score-saved-gdpval-deliverables). Open
 `runs/compare-traces.html` for outcomes and judge evidence, or `runs/suite.html`
 for the scoring method on each task, official criteria and human examples.
 Keep both pages private alongside the saved traces.
+
+### Compare saved runs offline
+
+Run `python -m managed.explorer` from the harness directory after replay.
+The generator embeds the data, styles, JavaScript and Apache ECharts in
+`runs/compare-traces.html`. The charts work offline. Keep the suite page,
+traces and artifacts alongside the report for drill-down links.
+
+When a saved `runs/managed-repeats-*/comparison.json` is present, the generator
+includes its five-round results in place of the corresponding single baselines.
+The charts default to shared non-GDPval tasks. Each round counts once. The
+grouped table always includes all tasks and keeps GDPval rubric scores separate.
+
+Mean cost divides estimated parent charges by priced attempts, including
+failures. Missing usage is excluded. Check coverage before comparing totals,
+especially across different round counts. Delegated work can be missing.
+See `dashboard_cost.py` for the assumed rates and the chart details for counts.
+The vendored browser bundle, LICENSE and NOTICE come from the
+[Apache ECharts 6.0.0 npm distribution](https://registry.npmjs.org/echarts/-/echarts-6.0.0.tgz).
