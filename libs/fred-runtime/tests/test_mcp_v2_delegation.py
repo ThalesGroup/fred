@@ -159,7 +159,9 @@ async def test_receiver_403_applies_to_one_tool_request(
 ) -> None:
     provider = admitted_provider(StaticWorkloadTokens())
     adapters, _ = await _discover(monkeypatch, _server("delegated"), provider)
-    transport = adapters[0].client.transport
+    discovered_client = adapters[0].client
+    assert isinstance(discovered_client, Client)
+    transport = discovered_client.transport
     assert isinstance(transport, StreamableHttpTransport)
     requests: list[httpx2.Request] = []
 
