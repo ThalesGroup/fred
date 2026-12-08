@@ -6,7 +6,7 @@ import hashlib
 import json
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import duckdb
 import pytest
@@ -218,6 +218,20 @@ async def test_known_uuid_and_multi_dataset_cannot_escape_selection(published, o
         else:
             await service.search_values(PERSON, request=TabularSearchRequest(keyword="Paris", dataset_uids=[str(D1), str(D3)]))
     assert not any(f"/{D3}/" in key for key in published.reads)
+
+
+@pytest.mark.asyncio
+async def test_out_of_scope_and_unknown_uids_are_refused_alike(published):
+    """The refusal is a correctable argument error that discloses nothing:
+    an existing out-of-scope uid and an unknown uid look the same."""
+    service = published.service(DocumentScope.from_ids([str(A)]))
+    refusals = []
+    for uid in (D3, uuid4()):
+        with pytest.raises(module.UnreadableDatasetsError) as raised:
+            await service.describe_documents(PERSON, [str(uid)])
+        refusals.append(str(raised.value).replace(str(uid), "<uid>"))
+    assert refusals[0] == refusals[1]
+    assert "list_tabular_documents" in refusals[0]
 
 
 @pytest.mark.asyncio

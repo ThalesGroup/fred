@@ -112,7 +112,7 @@ These context errors apply after delegated authentication:
 | Valid context and `space_id` or `document_scope` in a business POST body | 422, forbidden extra field |
 | Explicit `document_scope: {}` or `{"selections":[]}` | No additional selection filter; space, publication and lifecycle checks still apply |
 | Explicit `document_scope: {"selections":[{}]}` | No documents selected; never falls back to the corpus |
-| Requested `dataset_uids` outside the authorized selection | Existing tabular 403; no partial authorization of the requested list |
+| Requested `dataset_uids` outside the authorized selection | 400 naming the requested uids and `list_tabular_documents`, identical for an unknown uid; no partial authorization of the requested list |
 
 An empty scope (zero selection clauses) and an empty selection (one clause with
 no folder or document) have different meanings. A missing context is neither.

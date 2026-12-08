@@ -38,6 +38,9 @@ _OPERATION_EXTENSION = "fred.mcp.operation"
 # Each transport dispatch owns its bag, including when ASGI creates child tasks.
 _operation: ContextVar[dict[str, str] | None] = ContextVar("fred_mcp_operation", default=None)
 _unlimited_query: ContextVar[bool] = ContextVar("fred_mcp_unlimited_query", default=False)
+# Tabular tools whose HTTP 400 detail is Knowledge Flow's own curated text: a
+# SQL diagnostic, or the uids that name no readable dataset.
+_CURATED_400_TOOLS = frozenset({"query_tabular_documents", "describe_tabular_documents", "search_tabular_values"})
 
 
 class _DelegatedMCPTransport(httpx2.AsyncBaseTransport):
@@ -220,7 +223,7 @@ class _ToolErrorPolicy(Middleware):
             inner = inner if isinstance(inner, dict) else {}
             body: dict[str, object] = {}
             detail = inner.get("detail")
-            if status == 400 and context.message.name == "query_tabular_documents" and isinstance(detail, str) and detail:
+            if status == 400 and context.message.name in _CURATED_400_TOOLS and isinstance(detail, str) and detail:
                 body["detail"] = detail
             try:
                 # Only this service's own classified failure, re-validated field by field.

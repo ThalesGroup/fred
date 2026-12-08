@@ -60,6 +60,18 @@ from knowledge_flow_backend.security.weaver_admission import _space_error
 logger = logging.getLogger(__name__)
 
 
+class UnreadableDatasetsError(PermissionError):
+    """Requested document uids name no dataset readable in the active selection.
+
+    An unknown uid and an out-of-scope uid raise the same error with the same
+    message, so the caller learns nothing about documents outside its scope.
+    It is a wrong argument the caller can correct, not a loss of authority.
+    """
+
+    def __init__(self, document_uids: Sequence[str]) -> None:
+        super().__init__(forbidden_datasets_message(document_uids))
+
+
 def forbidden_datasets_message(document_uids: Sequence[str]) -> str:
     """Explain ambiguous ReBAC denials without disclosing document existence."""
 
@@ -322,7 +334,7 @@ class TabularService:
         How to use:
         - Call from `GET /tabular/documents/schemas` with document uids
           selected from `list_documents(...)`.
-        - Raises `PermissionError` when one requested uid is not readable and
+        - Raises `UnreadableDatasetsError` when one requested uid is not readable and
           `FileNotFoundError` when it carries no tabular artifact.
         """
 
@@ -341,7 +353,7 @@ class TabularService:
         datasets_by_uid = self._group_datasets_by_document(datasets)
         missing_uids = [document_uid for document_uid in requested_uids if document_uid not in datasets_by_uid]
         if missing_uids:
-            raise PermissionError(forbidden_datasets_message(missing_uids))
+            raise UnreadableDatasetsError(missing_uids)
 
         spreadsheet_uids = [document_uid for document_uid in requested_uids if self._document_kind(datasets_by_uid[document_uid]) == "spreadsheet"]
         read_limit = asyncio.Semaphore(8)
@@ -850,7 +862,7 @@ class TabularService:
         try:
             ids = [UUID(uid) for uid in document_uids] if document_uids is not None else None
         except ValueError:
-            raise PermissionError(forbidden_datasets_message(document_uids or [])) from None
+            raise UnreadableDatasetsError(document_uids or []) from None
         try:
             async with self.engine.connect() as conn:
                 scope = await resolve_scope(conn, self.context, user_id=user.uid)
@@ -930,7 +942,7 @@ class TabularService:
     async def _get_dataset_or_raise(self, *, user: AssertedUser, document_uid: str) -> ResolvedDataset:
         datasets = await self._resolve_authorized_datasets(user, document_uids=[document_uid])
         if not datasets:
-            raise PermissionError(forbidden_datasets_message([document_uid]))
+            raise UnreadableDatasetsError([document_uid])
         # Existing frame/preview contract: the first table of a workbook.
         return datasets[0]
 
@@ -940,7 +952,7 @@ class TabularService:
         grouped = self._group_datasets_by_document(available_datasets)
         missing = [uid for uid in requested_uids if uid not in grouped]
         if missing:
-            raise PermissionError(forbidden_datasets_message(missing))
+            raise UnreadableDatasetsError(missing)
         return [dataset for uid in dict.fromkeys(requested_uids) for dataset in grouped[uid]]
 
     def _datasets_to_mount(
