@@ -780,17 +780,18 @@ async fn a_team_agent_opened_in_a_project_runs_in_the_project() {
         .user_post(&format!("/spaces/{}/sessions", project.id), "bob", &other)
         .await;
     assert_eq!(status, 403);
-    // A disabled team agent stays out of its projects, as on their Agents page.
+    // A disabled team agent is refused in its projects with the reason, as in its team.
     sqlx::query("update agent_instance set enabled=false where agent_instance_id=$1")
         .bind(counsel)
         .execute(&f.pool)
         .await
         .unwrap();
     other["session_id"] = json!(Uuid::new_v4());
-    let (status, _) = f
+    let (status, body) = f
         .user_post(&format!("/spaces/{}/sessions", project.id), "alice", &other)
         .await;
-    assert_eq!(status, 404);
+    assert_eq!(status, 409);
+    assert_eq!(body["code"], "agent_instance_disabled");
     // SQL keeps a sibling project's agent out of this project's conversations.
     let sibling = spaces::create_space(
         &f.pool,

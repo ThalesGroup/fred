@@ -365,18 +365,16 @@ async fn find_callable(
 ) -> AppResult<(Space, AgentInstance)> {
     let query = if lock {
         "select space_id from agent_instance
-         where agent_instance_id = $1 and space_id = any($2) and (space_id = $3 or enabled)
-         for share"
+         where agent_instance_id = $1 and space_id = any($2) for share"
     } else {
         "select space_id from agent_instance
-         where agent_instance_id = $1 and space_id = any($2) and (space_id = $3 or enabled)"
+         where agent_instance_id = $1 and space_id = any($2)"
     };
-    // A disabled agent stays usable in its own space (its managers try it there),
-    // never from a space below: the inherited listing only shows enabled agents.
+    // A disabled agent is found here too: `require_executable` then refuses it with
+    // the same 409 in its own space and in the spaces below, which tells the user why.
     let callee_space: Uuid = sqlx::query_scalar(query)
         .bind(agent_instance_id)
         .bind(&caller.path)
-        .bind(caller.id)
         .fetch_optional(&mut *conn)
         .await?
         .ok_or(AppError::NotFound)?;
