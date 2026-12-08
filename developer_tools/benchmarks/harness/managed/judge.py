@@ -244,7 +244,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("runs", nargs="*", default=BASELINE)
     parser.add_argument("--root", type=Path, default=Path("runs"))
-    parser.add_argument("--model", default="gpt-6.2-astra")
+    parser.add_argument(
+        "--model", default="gpt-6.2-sol", help="Judge model (default: %(default)s)"
+    )
     parser.add_argument(
         "--cached-only",
         action="store_true",

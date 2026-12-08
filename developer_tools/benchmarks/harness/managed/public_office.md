@@ -56,15 +56,18 @@ to the configured OpenAI API. Set OPENAI_API_KEY for that provider only.
 ```sh
 test -f runs/plan.json || python -m managed plan > runs/plan.json
 python -m managed.judge replay-standard-small replay-verified-sol
-python -m managed.judge_cost
+python -m managed.judge_cost --model gpt-6.2-sol
 python -m managed.explorer
 ```
 
 Preserve the original plan if already saved. The two named directories are
 the default baseline. Other saved run names can be passed to the judge.
-Use --model to change the default gpt-6.2-astra judge. The explorer rejects
-mixed judges. Regrade all displayed runs together when
-changing models. The explorer reads the two default baseline directories and
+The default judge is gpt-6.2-sol with high reasoning effort. Changing the
+judge starts a separate set of paid calls. The explorer rejects mixed judges.
+Regrade all displayed runs together when changing models. To restore a
+previous Astra evaluation from cache, run
+`python -m managed.judge --model gpt-6.2-astra --cached-only` and rebuild
+the explorer. The explorer reads the two default baseline directories and
 the optional guided, retry and focused variants listed in explorer.py.
 This local CLI runs up to three tasks concurrently. Run one
 writer per output tree. It does not start a service or change agent sessions.
@@ -98,7 +101,8 @@ comparison votes leave the rubric visible and the comparison pending.
 Completed judgments are cached by request
 content including images, instructions, model and settings. API retries are
 disabled. A timeout without returned usage may require checking the provider
-invoice. The cost command totals the entire local usage ledger, including
-calibration, using December 2026 standard short-context Astra list prices.
+invoice. Without --model, the cost command totals the entire local usage ledger,
+including calibration, and breaks out each judge. It uses December 2026
+standard short-context list prices for Sol and Astra.
 It counts cached reads, writes by retention, ordinary input and output
 (including reasoning) separately. Account discounts and taxes are excluded.

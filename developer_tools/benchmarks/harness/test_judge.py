@@ -122,6 +122,12 @@ def test_cost_separates_cache_writes_reads_and_output():
     assert result["total"]["estimated_usd"] == pytest.approx(0.1036)
     assert result["gold"]["calls"] == 1
 
+    sol = json.dumps(dict(json.loads(line), id="b", model="gpt-6.2-sol"))
+    mixed = report([line, sol])
+    assert mixed["gpt-6.2-sol"]["estimated_usd"] == pytest.approx(0.0259)
+    assert mixed["total"]["estimated_usd"] == pytest.approx(0.1295)
+    assert report([line, sol], model="gpt-6.2-sol")["total"] == mixed["gpt-6.2-sol"]
+
 
 def test_cached_only_never_constructs_a_paid_client(tmp_path, monkeypatch):
     monkeypatch.setattr(
