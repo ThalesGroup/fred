@@ -720,10 +720,13 @@ Default: expanded.
 
 ### 7.2 SourceCard
 
-One citation per card.
+One citation per card. Both the answer card and the search trace card show the
+uploaded filename. If it is too long to fit, an ellipsis shortens the stem
+and the extension stays visible. The tooltip and the details dialog show the
+full filename. Older references without a filename use their saved title.
 
 ```
- [1]  Document title here                              87%
+ [1]  Handbook.pdf                                     87%
       Two-line excerpt of the relevant passage…
       Two-line excerpt continued if needed…
 ```

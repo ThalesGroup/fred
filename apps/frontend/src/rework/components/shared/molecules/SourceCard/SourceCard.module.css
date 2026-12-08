@@ -65,6 +65,7 @@
   font: var(--font-body-small);
   -webkit-box-orient: vertical;
   overflow: hidden;
+  overflow-wrap: anywhere;
 }
 
 .subtitle {

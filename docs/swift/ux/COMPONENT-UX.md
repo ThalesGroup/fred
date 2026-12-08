@@ -2211,9 +2211,14 @@ _(none yet)_
 **Spec:** [`CHAT-COMPONENT-SPECS.md §7`](../design/CHAT-COMPONENT-SPECS.md)
 **Status:** `Functional`
 
-Each card under a chat answer represents one retrieved chunk and shows the first
-available library folder path. The citation detail lists all available paths.
-Chunks from files attached to the chat show "Attachment" in both views.
+Each card under a chat answer represents one retrieved passage. For uploaded
+corpus files, the card and the details dialog use the recorded filename,
+including its extension, as their heading. A card under the answer shows the
+first available library folder path. The dialog lists all available paths,
+the file, and any recorded page or section. A distinct document title appears
+under Title. Author shows the recorded document author when supplied.
+References without a filename and generated document segments use their stored
+title. Passages from files attached to the chat show "Attachment" in both views.
 
 #### Open UX issues
 
@@ -3905,15 +3910,17 @@ _(none yet)_
 **Location:** `src/rework/components/shared/molecules/SourceCard/SourceCard.tsx`
 **Status:** `Functional`
 
-The card shows a favicon, optional index and restricted badge, and a two-line
-title. Its optional subtitle shows one folder path, the attachment label, or a
+The card shows a favicon, an optional index and a restricted badge when applicable.
+For long filenames, the answer card and the search trace card shorten the stem
+and keep the extension visible. Hover over the filename or open the details
+dialog to read the full name. The optional
+subtitle shows one folder path, the attachment label, or a
 source location. It renders as a `<button>` when `onClick` is provided and as a
 `<div>` otherwise.
 
 #### Open UX issues
 
 - **Card width** — fixed `200px`. May be too narrow for long document titles and too wide for a compact sources row. Consider `min-content` / `max-content` constraints.
-- **Title clamping** — 2 lines clamped. On hover, confirm the full title is visible (tooltip?). No `title` attribute currently set.
 - **Active visual state** — when the corresponding source is active (`activeSourceIndex === i + 1` in `AssistantTurn`), the card has no visual change. Requires a CSS class or `data-active` attribute passed from the parent.
 
 #### Resolved

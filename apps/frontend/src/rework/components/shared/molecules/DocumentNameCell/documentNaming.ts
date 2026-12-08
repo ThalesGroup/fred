@@ -29,9 +29,9 @@ export function documentDisplayName(doc: DocumentMetadata): string {
 // filename itself (base_input_processor.py defaults title to the filename
 // stem, so most never-renamed, no-metadata documents would otherwise show an
 // identical-looking hint).
-export function embeddedTitle(doc: DocumentMetadata): string | null {
-  const title = doc.identity.title?.trim();
+export function embeddedTitle(fileName: string, storedTitle: string | null | undefined): string | null {
+  const title = typeof storedTitle === "string" ? storedTitle.trim() : "";
   if (!title) return null;
-  const stem = doc.identity.document_name.replace(/\.[^./]+$/, "");
-  return title === doc.identity.document_name || title === stem ? null : title;
+  const stem = fileName.replace(/\.[^./]+$/, "");
+  return title === fileName || title === stem ? null : title;
 }

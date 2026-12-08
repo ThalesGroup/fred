@@ -25,6 +25,7 @@ export type MessageRole = "user" | "assistant";
 export interface Source {
   id: string;
   title: string;
+  isFileName: boolean;
   subtitle?: string;
   isAttachment: boolean;
   faviconUrl?: string;
