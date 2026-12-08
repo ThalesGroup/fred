@@ -14,15 +14,17 @@
 
 import { useTranslation } from "react-i18next";
 import type { AgentTemplateSummary } from "../../../../../../slices/controlPlane/controlPlaneOpenApi.ts";
+import type { TourAnchor } from "@rework/features/onboarding/tourAnchors";
 import styles from "./TemplateCard.module.css";
 
 type TemplateCardProps = {
   template: AgentTemplateSummary;
   selected: boolean;
+  tourAnchor?: TourAnchor;
   onSelect: () => void;
 };
 
-export function TemplateCard({ template, selected, onSelect }: TemplateCardProps) {
+export function TemplateCard({ template, selected, tourAnchor, onSelect }: TemplateCardProps) {
   const { i18n } = useTranslation();
   const lang = i18n.language.split("-")[0];
   const description = template.description_by_lang?.[lang] ?? template.description;
@@ -32,6 +34,7 @@ export function TemplateCard({ template, selected, onSelect }: TemplateCardProps
       type="button"
       className={styles.card}
       data-selected={selected}
+      data-tour={tourAnchor}
       data-unavailable={unavailable}
       onClick={onSelect}
       disabled={unavailable}

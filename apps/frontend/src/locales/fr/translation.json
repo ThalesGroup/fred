@@ -269,7 +269,12 @@
         },
         "search_policy": {
           "title": "Politique de recherche par défaut",
-          "description": "Stratégie de recherche utilisée lorsque l'utilisateur ne l'a pas modifiée (imposée telle quelle lorsque le sélecteur est masqué)."
+          "description": "Stratégie de recherche utilisée lorsque l'utilisateur ne l'a pas modifiée (imposée telle quelle lorsque le sélecteur est masqué).",
+          "options": {
+            "strict": "$t(search.strict)",
+            "hybrid": "$t(search.hybrid)",
+            "semantic": "$t(search.semantic)"
+          }
         },
         "show_rag_scope_control": {
           "title": "Sélecteur de portée RAG dans le chat",
@@ -277,7 +282,12 @@
         },
         "default_rag_scope": {
           "title": "Portée RAG par défaut",
-          "description": "Portée utilisée lorsque l'utilisateur ne l'a pas modifiée."
+          "description": "Portée utilisée lorsque l'utilisateur ne l'a pas modifiée.",
+          "options": {
+            "corpus_only": "$t(chatbot.composerSettings.scopeCorpus)",
+            "hybrid": "$t(chatbot.composerSettings.scopeCorpusAndWeb)",
+            "general_only": "$t(chatbot.composerSettings.scopeGeneral)"
+          }
         }
       }
     },
@@ -6722,6 +6732,202 @@
         "submit": {
           "title": "Créez votre prompt",
           "body": "Cliquez sur Créer pour enregistrer le prompt. Si le bouton est désactivé ou si vous souhaitez modifier un champ, cliquez sur Précédent pour revenir au formulaire."
+        }
+      },
+      "capability-packs": {
+        "label": "Explorer les packs de capacités",
+        "summary": "Découvrez les packs disponibles, leurs sources et les outils à disposition de votre assistant.",
+        "intro": {
+          "title": "Explorez les packs de capacités",
+          "body": "Les capacités donnent à un assistant des outils et des sources de données. Ouvrez un formulaire d'assistant dans votre espace personnel pour découvrir les packs disponibles. Vous pouvez suivre le guide sans enregistrer d'assistant ni ouvrir de conversation."
+        },
+        "goHome": {
+          "title": "Allez à l'accueil",
+          "body": "Ouvrez l'accueil pour retrouver votre espace personnel."
+        },
+        "openPersonal": {
+          "title": "Ouvrez votre espace personnel",
+          "body": "Cliquez sur Espace personnel pour retrouver vos assistants et ouvrir le formulaire de création."
+        },
+        "openPage": {
+          "title": "Ouvrez {{agentsNicknamePlural}}",
+          "body": "Cliquez sur {{agentsNicknamePlural}} dans le menu de l'espace personnel."
+        },
+        "template": {
+          "title": "Choisissez un modèle d'assistant",
+          "body": "Ouvrez le modèle mis en surbrillance. Parmi les modèles disponibles ici, c'est celui qui donne accès au plus grand nombre de capacités des packs."
+        },
+        "capabilities": {
+          "title": "Ouvrez Capacités",
+          "body": "Ouvrez l'onglet Capacités. L'interrupteur d'un pack active ensemble ses capacités disponibles. La flèche permet de voir lesquelles sont disponibles ou déjà actives. Le guide met chaque pack disponible en surbrillance à tour de rôle."
+        },
+        "packs": {
+          "attachments": {
+            "body": "Joignez un fichier avec le bouton + dans le chat. L'assistant commence par lire le texte de la pièce jointe qu'il identifie. Le fichier reste dans cette conversation."
+          },
+          "team_documents": {
+            "body": "Le corpus regroupe les documents importés et indexés dans Ressources. L'assistant y cherche les passages utiles à sa réponse. Vous pouvez nommer un fichier pour cibler la recherche."
+          },
+          "team_wiki": {
+            "body": "Activez ce pack pour utiliser le wiki du même espace. Choisissez son mode d'accès dans les réglages du pack."
+          },
+          "word_document": {
+            "body": "Activez ce pack pour rédiger un nouveau document texte à partir d'une demande, de notes ou de sources accessibles à l'assistant."
+          },
+          "word_template": {
+            "body": "Reprenez la mise en page d'un .docx depuis la bibliothèque de l'assistant ou la bibliothèque par défaut de la plateforme. Indiquez le modèle à utiliser dans la conversation."
+          },
+          "powerpoint_document": {
+            "body": "Chargez un modèle .pptx dont les zones à remplir sont décrites dans les notes des diapositives."
+          },
+          "presentation_builder": {
+            "body": "Créez une nouvelle présentation à partir de votre modèle .pptx ou du modèle intégré."
+          },
+          "spreadsheet": {
+            "body": "Activez ce pack pour produire un classeur Excel téléchargeable à partir de données que vous fournissez ou auxquelles l'assistant a accès."
+          },
+          "web_page": {
+            "body": "Activez ce pack pour présenter des informations dans une page web autonome que vous pouvez prévisualiser et exporter."
+          }
+        },
+        "documentTools": {
+          "title": "Les outils à disposition de l'agent",
+          "body": "Les deux packs partagent ces outils. L'assistant choisit lesquels utiliser selon la demande et les capacités disponibles.",
+          "search": "Recherche dans les documents (Knowledge search)"
+        },
+        "details": {
+          "document_access": "Repère des passages dans les documents accessibles. Demandez par exemple quelles sont les conditions de remboursement. C'est l'étape de recherche du RAG.",
+          "mcp-knowledge-flow-mcp-tabular": "Interroge vos CSV ou Excel compatibles avec du SQL en lecture seule, par exemple pour calculer les ventes par région.",
+          "document_summarize": "Résume un document selon l'angle demandé, par exemple les principaux risques d'un rapport.",
+          "document_verbatim": "Lit le texte du document dans l'ordre et peut le parcourir en entier.",
+          "document_extract": "Relève les informations demandées, par exemple les échéances et les personnes responsables.",
+          "document_similarity": "La recherche de similarité est pour l'instant réservée au corpus.",
+          "team_wiki": "En Lecture seule, consultez les conventions ou appliquez les règles du wiki. En Lecture et proposition, demandez un projet de modification qu'une personne devra approuver avant publication.",
+          "writable_document": "Demandez un compte rendu à partir de vos notes. Relisez et modifiez le résultat dans le panneau du document, puis exportez-le en Word ou Markdown.",
+          "word_template": "Demandez de remplir le procès-verbal standard avec les participants et les décisions. Vous obtenez un .docx modifiable qui conserve les styles, la mise en page et le texte fixe du modèle.",
+          "ppt_filler": "Demandez de compléter les cinq diapositives du bilan mensuel. L'assistant remplit les zones de texte et d'image prévues et produit un .pptx à prévisualiser et télécharger.",
+          "ppt_builder": "Précisez le public et le contenu, par exemple un bilan trimestriel pour la direction. Activez la validation du plan dans les réglages pour approuver le plan de la première présentation avant sa génération.",
+          "spreadsheet": "Demandez un budget mensuel avec un onglet de synthèse et des totaux. L'assistant peut créer des colonnes typées, des filtres et des formules, puis réviser le dernier classeur généré.",
+          "html_artifact": "Demandez une fiche d'indicateurs d'une page. L'assistant crée un aperçu HTML/CSS statique, exportable en HTML, PDF ou PNG."
+        },
+        "advanced": {
+          "title": "Réglages avancés",
+          "body": "Activez Avancé pour régler les capacités une par une. Les deux vues modifient la même configuration. Cliquez sur Terminer, puis sur Annuler pour fermer le formulaire."
+        }
+      },
+      "capability-settings": {
+        "label": "Réglages avancés des capacités",
+        "summary": "Explorez les sources, la recherche documentaire et les autres réglages disponibles dans votre espace.",
+        "intro": {
+          "title": "Explorez les réglages avancés",
+          "body": "Ouvrez un brouillon dans votre espace personnel et essayez les réglages des capacités auxquelles vous avez accès. Vous pourrez fermer le formulaire sans enregistrer."
+        },
+        "template": {
+          "title": "Choisissez un modèle d'assistant",
+          "body": "Le modèle qui propose le plus de réglages est en tête. Vous pouvez choisir un autre modèle pour voir ses capacités."
+        },
+        "capabilities": {
+          "title": "Ouvrez Capacités",
+          "body": "L'onglet Capacités regroupe les packs et les réglages individuels de votre assistant.",
+          "document_label_search": {
+            "body": "L'assistant retrouve les fichiers qui portent un label donné. C'est utile pour cibler des documents classés par sujet ou par projet."
+          },
+          "web_research": {
+            "body": "L'assistant peut chercher des informations publiques sur le Web avec le moteur configuré sur la plateforme."
+          },
+          "open_writable_document": {
+            "body": "L'assistant peut rouvrir dans le panneau d'édition un document Markdown déjà présent dans l'espace de travail de la conversation."
+          },
+          "platform_postgres": {
+            "body": "L'assistant peut examiner les tables et interroger la base de la plateforme en lecture seule, selon les accès configurés."
+          },
+          "mcp-knowledge-flow-opensearch-ops": {
+            "body": "Ce connecteur permet à l'assistant d'inspecter l'état et les index de l'instance OpenSearch configurée, et d'y lancer des recherches."
+          },
+          "mcp-knowledge-flow-prometheus-ops": {
+            "body": "Ce connecteur permet à l'assistant de consulter les métriques de l'instance Prometheus configurée, par exemple pour examiner l'évolution d'une mesure."
+          }
+        },
+        "advanced": {
+          "title": "Passez à la vue Avancé",
+          "body": "Activez Avancé pour régler chaque capacité séparément. Vous pouvez aussi cliquer sur Suivant."
+        },
+        "openCard": {
+          "body": "Activez cette capacité dans le brouillon pour voir ses réglages. Vous pouvez aussi cliquer sur Suivant."
+        },
+        "openAdvanced": {
+          "body": "Ouvrez Paramètres avancés pour afficher les réglages suivants. Vous pouvez aussi cliquer sur Suivant."
+        },
+        "documentSources": {
+          "title": "Choisissez les sources documentaires",
+          "body": "Activez les pièces jointes, les documents de l'équipe ou les deux. Pour la recherche dans l'équipe, vous pouvez limiter les dossiers accessibles et afficher les sélecteurs de bibliothèque et de document dans le chat."
+        },
+        "topK": {
+          "title": "Nombre de résultats (top_k)",
+          "body": "La recherche dans les documents (Knowledge search) repère les passages utilisés dans le RAG. Essayez de passer de 8 à 12 résultats par défaut pour donner plus de passages à l'assistant."
+        },
+        "rerank": {
+          "title": "Réordonner les résultats",
+          "body": "Le reranking est désactivé par défaut. À 8 résultats, il peut examiner jusqu'à 40 passages puis garder les 8 plus pertinents. Cette étape prend plus de temps. Vous pouvez l'activer ici pour essayer."
+        },
+        "sourceRatio": {
+          "title": "Filtre des sources affichées",
+          "body": "Un ratio de 0,5 affiche les sources dont le score atteint au moins la moitié du meilleur score. Le filtre s'applique au panneau Sources. L'assistant reçoit toujours les passages retenus par la recherche."
+        },
+        "searchPolicy": {
+          "title": "Politique de recherche",
+          "body": "Strict privilégie les mots de la requête. Sémantique cherche des passages de sens proche. Hybride combine les deux. Affichez le sélecteur pour laisser l'utilisateur changer de politique dans le chat."
+        },
+        "ragScope": {
+          "title": "Portée de la recherche",
+          "body": "Choisissez la portée par défaut : Documents uniquement, Connaissances générales + documents ou Connaissances générales. Affichez le sélecteur de portée pour que l'utilisateur puisse choisir dans le chat."
+        },
+        "compare": {
+          "title": "Nombre de passages comparables",
+          "body": "L'assistant cherche des passages proches d'un texte de référence dans les documents ciblés. Il peut retourner jusqu'à 10 passages par appel avec le réglage par défaut."
+        },
+        "compareAdvanced": {
+          "title": "Pertinence des correspondances",
+          "body": "Le reranking des correspondances est activé par défaut. Vous pouvez aussi fixer un score minimal entre 0 et 1 pour exclure les correspondances les plus faibles."
+        },
+        "readLength": {
+          "title": "Longueur de lecture",
+          "body": "Le lecteur parcourt le texte d'un document par portions de 8 000 caractères par défaut. Modifiez la taille des portions selon la densité du texte et la quantité à lire."
+        },
+        "summaryConfirmation": {
+          "title": "Confirmer une demande de résumé",
+          "body": "Par défaut, l'assistant demande une confirmation avant de lancer son outil de résumé. Vous pouvez désactiver cette demande dans le brouillon."
+        },
+        "summaryLength": {
+          "title": "Longueur du résumé",
+          "body": "Fixez une longueur maximale en caractères pour les résumés. Le réglage est facultatif."
+        },
+        "extractConfirmation": {
+          "title": "Confirmer une extraction",
+          "body": "Par défaut, l'assistant demande une confirmation avant de lancer l'extraction d'informations. Vous pouvez désactiver cette demande dans le brouillon."
+        },
+        "presentationPlan": {
+          "title": "Valider le plan d'une présentation",
+          "body": "Vous pouvez choisir un modèle PowerPoint et demander une validation du plan avant de générer la première présentation dans une conversation."
+        },
+        "presentationAdvanced": {
+          "title": "Analyser et varier les diapositives",
+          "body": "Si l'option est disponible, un modèle de vision peut analyser le modèle PowerPoint. Les réglages de variété limitent la répétition d'une même disposition ou d'un même type de diapositive."
+        },
+        "sqlTimeout": {
+          "title": "Délai d'exécution SQL",
+          "body": "Les requêtes SQL sont en lecture seule. Elles s'arrêtent au bout de 15 secondes par défaut. Vous pouvez régler ce délai de 1 à 120 secondes."
+        },
+        "catalogueSettings": {
+          "title": "Réglages du connecteur",
+          "body": "Ces champs sont déclarés par le connecteur. Consultez leur description avant de modifier la configuration du brouillon."
+        },
+        "catalogueCapability": {
+          "body": "Cette capacité est disponible avec ce modèle. Son usage est indiqué sur la carte."
+        },
+        "finish": {
+          "title": "Fermez votre brouillon",
+          "body": "Vous avez vu les réglages disponibles avec ce modèle. Cliquez sur Terminer, puis sur Annuler pour fermer le formulaire sans enregistrer."
         }
       },
       "conversation-traces": {

@@ -84,7 +84,7 @@ describe("usePersonalSpaceFeatures", () => {
     const { features, loaded } = read();
 
     expect(loaded).toBe(true);
-    expect([...features].sort()).toEqual(["html_artifact", "ppt_builder", "team_wiki"]);
+    expect([...features].sort()).toEqual(["capability-packs", "html_artifact", "ppt_builder", "team_wiki"]);
     expect(queriedTeams).toContain("personal-1");
   });
 

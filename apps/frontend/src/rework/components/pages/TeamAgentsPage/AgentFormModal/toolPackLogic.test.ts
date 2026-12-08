@@ -13,9 +13,11 @@
 // limitations under the License.
 
 import { describe, expect, it } from "vitest";
+import type { AgentTemplateSummary } from "../../../../../slices/controlPlane/controlPlaneOpenApi";
 import {
   applyPackToggle,
   derivePackChecked,
+  findToolPackTemplate,
   applyDocumentAccessConfigChange,
   includedCapabilityStatus,
   isPackSelectable,
@@ -324,5 +326,36 @@ describe("plain packs and included capability status", () => {
     expect(includedCapabilityStatus(CAP_DOCUMENT_ACCESS, new Set(), new Set([CAP_DOCUMENT_ACCESS]))).toBe(
       "unavailable",
     );
+  });
+});
+
+describe("finding a template for the pack tour", () => {
+  function template(id: string, ids: string[], overrides: Partial<AgentTemplateSummary> = {}): AgentTemplateSummary {
+    return {
+      template_id: id,
+      display_name: id,
+      source_agent_id: id,
+      source_runtime_id: "runtime",
+      description: "",
+      category: "Assistant",
+      available_capabilities: ids.map((id) => ({ id, version: "1", name: id, description: "", icon: "extension" })),
+      ...overrides,
+    };
+  }
+
+  it("only offers the tour when a configurable template has a visible pack", () => {
+    expect(
+      findToolPackTemplate([
+        template("fixed", SHARED_IDS, { supports_capabilities: false }),
+        template("offline", SHARED_IDS, { status: "unavailable" }),
+        template("no-document-source", [CAP_DOCUMENT_SUMMARIZE, CAP_DOCUMENT_EXTRACT]),
+      ]),
+    ).toBeUndefined();
+  });
+
+  it("selects the widest usable set without counting shared document members twice", () => {
+    const documents = template("documents", [CAP_DOCUMENT_ACCESS, CAP_DOCUMENT_SUMMARIZE]);
+    const authoring = template("authoring", [CAP_WRITABLE_DOCUMENT, CAP_WORD_TEMPLATE, CAP_SPREADSHEET]);
+    expect(findToolPackTemplate([documents, authoring])).toBe(authoring);
   });
 });

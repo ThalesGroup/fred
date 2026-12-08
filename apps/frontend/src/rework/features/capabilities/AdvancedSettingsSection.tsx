@@ -15,6 +15,7 @@
 import Icon from "@shared/atoms/Icon/Icon.tsx";
 import { type PropsWithChildren, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
 import styles from "./AdvancedSettingsSection.module.css";
 
 /**
@@ -22,16 +23,29 @@ import styles from "./AdvancedSettingsSection.module.css";
  * as a plain text toggle with a chevron so it reads as part of the form rather
  * than a nested boxed accordion. Shared by the generic form and custom widgets.
  */
-export function AdvancedSettingsSection({ children }: PropsWithChildren) {
+export function AdvancedSettingsSection({ children, capabilityId }: PropsWithChildren<{ capabilityId?: string }>) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   return (
     <>
-      <button type="button" className={styles.toggle} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+      <button
+        type="button"
+        className={styles.toggle}
+        aria-expanded={open}
+        data-tour={capabilityId && !open ? `${TOUR_ANCHORS.agentCapabilityDisclosure}:${capabilityId}` : undefined}
+        onClick={() => setOpen((o) => !o)}
+      >
         <span className={styles.toggleLabel}>{t("rework.teams.formAgent.advancedSettings")}</span>
         <Icon category="outlined" type={open ? "expand_less" : "expand_more"} />
       </button>
-      {open && <div className={styles.fields}>{children}</div>}
+      {open && (
+        <div
+          className={styles.fields}
+          data-tour={capabilityId ? `${TOUR_ANCHORS.agentCapabilityAdvanced}:${capabilityId}` : undefined}
+        >
+          {children}
+        </div>
+      )}
     </>
   );
 }
