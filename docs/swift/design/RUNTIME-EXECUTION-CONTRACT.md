@@ -7914,9 +7914,9 @@ corpus. Attached images use the session catalogue and their existing UIDs.
 Knowledge Flow filters by image MIME type before retrieval, groups up to
 two matching passages per document UID and prioritizes quoted labels found in
 those passages. The tools accept the exact visible labels in `image_labels`
-and add them to the text query. An unambiguous exact match is returned first. Other candidates
-can be reranked by the configured text model, with the grouped search order
-as a fallback if the model is unavailable.
+and add them to the text query. An unambiguous exact match is returned first.
+When `rerank` is enabled, the configured text model can rerank other candidates.
+The grouped search order is the fallback if the model is unavailable.
 
 The search marks supported corpus hits with `can_read_image`. A corpus read
 uses the exact UID of a result visible to that model in the current turn.

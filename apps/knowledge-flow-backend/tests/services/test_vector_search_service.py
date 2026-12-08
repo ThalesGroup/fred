@@ -622,15 +622,17 @@ def test_image_hint_prioritizes_complete_visible_label():
 
 
 @pytest.mark.parametrize(
-    "question,rerank_unavailable,first",
+    "question,rerank,rerank_unavailable,first,model_calls",
     [
-        ("Cooling loop B screenshot", False, "target"),
-        ("Cooling loop B screenshot", True, "decoy"),
-        ('Screenshot with "Cooling loop B"', False, "target"),
+        ("Cooling loop B screenshot", False, False, "decoy", 0),
+        ("Cooling loop B screenshot", True, False, "target", 1),
+        ("Cooling loop B screenshot", True, True, "decoy", 1),
+        ('Screenshot with "Cooling loop B"', True, False, "target", 0),
     ],
 )
-async def test_image_search_filters_and_ranks_distinct_authorized_files(guarded_search, monkeypatch, test_user, question, rerank_unavailable, first):
+async def test_image_search_filters_and_ranks_distinct_authorized_files(guarded_search, monkeypatch, test_user, question, rerank, rerank_unavailable, first, model_calls):
     svc, store, current, _, _ = guarded_search
+    reranker_calls = []
     store.hits = [
         *[candidate(f"article-{n}", "a", mime_type="text/markdown") for n in range(25)],
         candidate("decoy", "a", mime_type="image/jpeg"),
@@ -651,6 +653,7 @@ async def test_image_search_filters_and_ranks_distinct_authorized_files(guarded_
         model_name = "test-reranker"
 
         async def rank(self, query, documents, top_n):
+            reranker_calls.append(query)
             assert '"' not in question
             assert documents == ["content-decoy", "content-target\n\nSmall visible label: Cooling loop B"]
             if rerank_unavailable:
@@ -665,9 +668,11 @@ async def test_image_search_filters_and_ranks_distinct_authorized_files(guarded_
         document_library_tags_ids=["a"],
         session_id="session",
         policy_name=SearchPolicyName.semantic,
+        rerank=rerank,
         images_only=True,
     )
 
+    assert len(reranker_calls) == model_calls
     assert hits[0].uid == first
     assert {hit.uid for hit in hits} == {"target", "decoy"}
     assert len(store.calls) == 1

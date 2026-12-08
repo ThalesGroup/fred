@@ -853,7 +853,7 @@ class VectorSearchService:
                 images, counts = group_image_hits([*attachment_hits, *corpus_hits], limit=pool, hints=hints)
                 images.sort(key=lambda hit: counts[hit.uid], reverse=True)
                 exact_match = bool(hints) and len(images) > 1 and counts[images[0].uid] == len(hints) and counts[images[1].uid] < len(hints)
-                if len(images) > 1 and not exact_match:
+                if rerank and len(images) > 1 and not exact_match:
                     shortlisted = images[: max(top_k, 16)]
                     try:
                         images = await self.rerank_documents(question, shortlisted, top_r=len(shortlisted))
