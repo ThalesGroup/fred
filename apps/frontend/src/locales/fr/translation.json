@@ -4138,8 +4138,8 @@
         "chatWith": "Discuter avec {{name}}",
         "highlightsTitle": "Ce qu'il fait pour vous",
         "allAgents": "Tous les agents",
-        "askTitle": "Une question ? Demandez à l'agent : {{name}}",
-        "askPlaceholder": "Posez votre question à {{name}}…",
+        "askTitle": "Commencez avec {{name}}",
+        "askPlaceholder": "Posez votre question…",
         "askLabel": "Votre question à {{name}}",
         "askHint": "Votre question ouvre une nouvelle conversation avec {{name}}, qui y répond directement."
       }

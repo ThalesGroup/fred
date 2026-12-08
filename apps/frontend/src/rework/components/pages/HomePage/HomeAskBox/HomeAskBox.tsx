@@ -79,7 +79,7 @@ export default function HomeAskBox({ agent, maxChars }: HomeAskBoxProps) {
           className={styles.input}
           rows={1}
           value={text}
-          placeholder={t("rework.home.advanced.askPlaceholder", { name: agent.display_name })}
+          placeholder={t("rework.home.advanced.askPlaceholder")}
           aria-label={t("rework.home.advanced.askLabel", { name: agent.display_name })}
           onChange={(event) => {
             setText(event.target.value);
@@ -101,7 +101,6 @@ export default function HomeAskBox({ agent, maxChars }: HomeAskBoxProps) {
         />
       </form>
       <CharacterLimitNotice id={limitId} count={count} limit={maxChars} />
-      <p className={styles.hint}>{t("rework.home.advanced.askHint", { name: agent.display_name })}</p>
     </section>
   );
 }
