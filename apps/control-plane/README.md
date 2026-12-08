@@ -197,14 +197,13 @@ Management reads the exact owning space. `spaces::authorized_mutation` applies
 Write permission and the organization mutation lock, as for prompts. Creator
 identity is provenance, not authority. Space deletion cascades to its packages.
 
-The binary ships no skill. Distributed packages are data, in language packs under
-`skill-packs/<language>/<name>/`: `en` holds the seven Swift packages
-(`analyze-data`, `compare-options`, `graph`, `grill-me`, `grounded-research`,
-`meeting-minutes`, `summarize-document`), whose instructions, references, MIT
-attribution and license were preserved from Swift
-`d7e7f99e75e3e7cc2d97b53cf652c85955d621ae`; `fr` translates all seven with
-the same names and invocation controls. A deployment
-installs one pack per organization; there is no runtime translation.
+The binary ships no skill. Distributed packages are data in
+`skill-packs/<language>/<name>/`. The English and French packs share the same
+names and invocation controls, with localized instructions. The original seven
+packages preserve their Swift instructions, references and applicable MIT
+notices from `d7e7f99e75e3e7cc2d97b53cf652c85955d621ae`. Both packs offer
+`/handoff` on request to prepare a Markdown note for another conversation.
+A deployment installs one language pack per organization.
 
 A [provisioning bundle](#import-a-provisioning-bundle) places packages in declared
 spaces, creating each one absent by name and never replacing a present one, edited or

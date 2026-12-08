@@ -26,9 +26,14 @@ from test_platform_skills import Model, binding, call, compiled, load_call
 UPSTREAM_REVISION = "59db609eb1e18aaf59b63284d0e52255aff0c63c"  # pragma: allowlist secret - public source commit
 
 
-def test_packaged_format_and_relative_references() -> None:
+@pytest.mark.parametrize("language", ["en", "fr"])
+def test_packaged_format_and_relative_references(language: str) -> None:
     skills = PlatformSkills.from_directory(
-        str(Path(__file__).resolve().parents[3] / "apps/control-plane/skill-packs/en"),
+        str(
+            Path(__file__).resolve().parents[3]
+            / "apps/control-plane/skill-packs"
+            / language
+        ),
         builtin=True,
     )
     for summary in skills.catalog.skills:
@@ -111,24 +116,30 @@ def test_packaged_model_only_skills_obey_user_and_global_eligibility(name: str) 
         skills.for_execution(disabled_ids=(name,)).read(name)
 
 
-def test_packaged_minutes_require_current_user_selection() -> None:
-    """A new autonomous load cannot activate the explicit minutes workflow."""
+@pytest.mark.parametrize(
+    ("name", "path"),
+    [
+        ("meeting-minutes", "references/meeting-minutes-template.md"),
+        ("handoff", "SKILL.md"),
+    ],
+)
+def test_packaged_user_only_skills_require_current_selection(
+    name: str, path: str
+) -> None:
+    """A user-only skill is readable when selected for the turn."""
     skills = PlatformSkills.from_directory(
         str(Path(__file__).resolve().parents[3] / "apps/control-plane/skill-packs/en"),
         builtin=True,
     )
-    minutes = next(s for s in skills.catalog.skills if s.name == "meeting-minutes")
-    assert minutes.user_invocable and minutes.disable_model_invocation
+    procedure = next(s for s in skills.catalog.skills if s.name == name)
+    assert procedure.user_invocable and procedure.disable_model_invocation
     with pytest.raises(ValueError, match="unavailable"):
-        skills.for_execution().read("meeting-minutes")
+        skills.for_execution().read(name)
     selected = skills.for_execution(
-        tuple(
-            SkillInvocation(name=n, skill_id=n, space_id="local")
-            for n in ("meeting-minutes",)
-        )
+        (SkillInvocation(name=name, skill_id=name, space_id="local"),)
     )
-    assert selected.read("meeting-minutes", "references/meeting-minutes-template.md")
-    assert "meeting-minutes" not in skills.for_execution().prompt
+    assert selected.read(name, path)
+    assert name not in skills.for_execution().prompt
 
 
 @pytest.mark.parametrize("name", ["data-visualization", "verify-answer"])
@@ -148,15 +159,13 @@ def test_retired_packaged_names_cannot_start_new_loads_or_selections(name: str) 
         skills.for_execution().read(name)
 
 
-def test_original_skill_instructions_do_not_require_external_documentation() -> None:
-    """Packaged original procedures stay readable without fetching a web page."""
+def test_packaged_skill_instructions_do_not_require_external_documentation() -> None:
+    """Packaged procedures stay readable without fetching a web page."""
     skills = PlatformSkills.from_directory(
         str(Path(__file__).resolve().parents[3] / "apps/control-plane/skill-packs/en"),
         builtin=True,
     )
     for skill in skills.catalog.skills:
-        if skill.name == "grill-me":
-            continue  # Imported material retains its upstream references and notices.
         pending = [
             (
                 Path(__file__).resolve().parents[3]
@@ -167,7 +176,7 @@ def test_original_skill_instructions_do_not_require_external_documentation() -> 
             resource = pending.pop()
             if resource.is_dir():
                 pending.extend(resource.iterdir())
-            else:
+            elif resource.name != "NOTICE.md":
                 assert not re.search(
                     r"https?://|www\.", resource.read_text(encoding="utf-8")
                 ), str(resource)
@@ -181,6 +190,7 @@ def test_original_skill_instructions_do_not_require_external_documentation() -> 
             "grill-me",
             "Challenge my plan for a weekend workshop with 30 volunteers.",
         ),
+        ("handoff", "Focus the handoff on validating the remaining rollout steps."),
     ],
 )
 async def test_representative_requests_receive_selected_instructions_without_input_rewrite(

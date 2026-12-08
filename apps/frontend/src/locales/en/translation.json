@@ -1477,6 +1477,10 @@
           "title": "Visualization",
           "description": "Create diagrams, data charts or tables suited to the question using available rendering tools."
         },
+        "handoff": {
+          "title": "Handoff",
+          "description": "Prepare a concise handoff note so someone can resume the conversation's work in a new session."
+        },
         "grill-me": {
           "title": "Challenge my thinking",
           "description": "Clarify an idea or decision through a guided interview with concrete recommendations and explicit trade-offs."

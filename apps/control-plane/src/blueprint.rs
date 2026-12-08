@@ -897,6 +897,7 @@ mod tests {
                     "graph",
                     "grill-me",
                     "grounded-research",
+                    "handoff",
                     "meeting-minutes",
                     "summarize-document",
                 ]

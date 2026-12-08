@@ -2385,7 +2385,7 @@ async fn real_keycloak_service_account_provisions_complete_bundle() {
     assert_eq!(status, 200, "{report}");
     assert_eq!(report["identities_created"], 9); // Alice and Bob already exist.
     assert_eq!(report["spaces_reconciled"], 5);
-    assert_eq!(report["skills_created"], 14);
+    assert_eq!(report["skills_created"], 16);
     assert_eq!(report["skills_kept"], 0);
     assert_eq!(report["prompts_created"], 8);
     assert_eq!(report["prompts_kept"], 0);
@@ -2406,6 +2406,7 @@ async fn real_keycloak_service_account_provisions_complete_bundle() {
             "graph",
             "grill-me",
             "grounded-research",
+            "handoff",
             "meeting-minutes",
             "summarize-document"
         ]
@@ -2467,7 +2468,7 @@ async fn real_keycloak_service_account_provisions_complete_bundle() {
     assert_eq!(status, 200, "{report}");
     assert_eq!(report["identities_created"], 0);
     assert_eq!(report["skills_created"], 0);
-    assert_eq!(report["skills_kept"], 14);
+    assert_eq!(report["skills_kept"], 16);
     assert_eq!(report["prompts_created"], 0);
     assert_eq!(report["prompts_kept"], 8);
     let revision: String =
