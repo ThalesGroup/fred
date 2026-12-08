@@ -82,19 +82,24 @@ the same settings to any separate process executing agent turns. The pod
 limits each payload using `LANGFUSE_MAX_CONTENT_CHARS`. Increase it for long
 contexts if the trace shows a truncation marker.
 
-If a separate eval pod listens on another local port, set `FRED_EVAL_POD_PORT`
-in the runner shell (default 8000). From the harness directory run
+Before a campaign, check that the pod on the configured port serves the
+requested revision and model. If the pod is stopped, check for a local
+launcher at `~/.config/fred/run-langfuse-eval-pod` or use the command above.
+Set `FRED_EVAL_POD_PORT` in the profile when using a separate port (default
+8000). With the profile in place, run from the harness directory
 
 ```sh
-"$py" -m managed run --langfuse --team "$TEAM" runs/traced
+"$py" -m managed run --team "$TEAM" runs/traced
 # Publish saved attempts without calling the model again.
 "$py" -m managed export-langfuse runs/small
 ```
 
-Open the trace URL in `langfuse.jsonl`. New traced runs share one trace ID
+When reporting results, include trace links from `langfuse.jsonl` for failed
+attempts and flag any missing evidence. New traced runs share one trace ID
 between the actual pod execution and the grade. Inspect the model generations
 and tool spans for prompts, responses, timings and failures. The harness
-cannot switch on instrumentation inside an already running pod. On the local v3 server it retries readback of the grade and scores, checks
+cannot switch on instrumentation inside an already running pod. On the local
+v3 server it retries readback of the grade and scores, checks
 model content for completed turns and looks for native tool spans when tools
 ran. A failed check gives a nonzero exit and records a warning alongside the
 trace link. Inspect the trace before retrying if ingestion was delayed.
