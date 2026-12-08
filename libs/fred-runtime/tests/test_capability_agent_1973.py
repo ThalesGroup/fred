@@ -413,6 +413,49 @@ def test_children_exclude_whole_parent_only_capability_without_rebuilding_tools(
     )
 
 
+@pytest.mark.usefixtures("empty_runtime_context")
+def test_a_parent_only_capability_gives_children_its_read_only_middleware() -> None:
+    """A capability kept from subagents can still hand a child or a managed
+    callee read-only context (`subagent_middleware`), never its tools or HITL."""
+
+    class _ReadOnlyCapability(_GadgetCapability):
+        manifest = CapabilityManifest(
+            id="demo_gadget",
+            version="1.0.0",
+            name="cap.demo_gadget.name",
+            description="cap.demo_gadget.description",
+            icon="Build",
+            available_to_subagents=False,
+        )
+
+        def middleware(
+            self, ctx: CapabilityContext[_GadgetConfig, EmptyModel]
+        ) -> list[AgentMiddleware]:
+            del ctx
+            return [_NamedMiddleware("parent")]
+
+        def subagent_middleware(
+            self, ctx: CapabilityContext[_GadgetConfig, EmptyModel]
+        ) -> list[AgentMiddleware]:
+            del ctx
+            return [_NamedMiddleware("read-only")]
+
+    registry = CapabilityRegistry()
+    registry.register(_ReadOnlyCapability(require=True))
+    block = build_capability_agent_block(
+        registry, _contexts(registry, {"demo_gadget": {}})
+    )
+
+    def labels(middleware: Any) -> list[str]:
+        return [mw.label for mw in middleware if isinstance(mw, _NamedMiddleware)]
+
+    assert labels(block.middleware) == ["parent"]
+    assert block.subagent_block is not None
+    assert labels(block.subagent_block.middleware) == ["read-only"]
+    assert block.subagent_block.tools == ()
+    assert block.subagent_block.hitl == {}
+
+
 def test_tools_and_overridden_middleware_compose_not_either_or() -> None:
     """
     CAPAB-02 regression: a capability implementing BOTH `tools()` (plain
