@@ -4884,6 +4884,8 @@ async def set_prompt_published(
 
 async def list_marketplace_prompts(
     deps: ProductServiceDependencies,
+    *,
+    limit: int = 500,
 ) -> list[MarketplacePromptSummary]:
     """Return every published prompt across all teams, with the author team name.
 
@@ -4897,7 +4899,7 @@ async def list_marketplace_prompts(
     """
 
     store = deps.get_prompt_store()
-    records = await store.list_published()
+    records = await store.list_published(limit=limit)
     if not records:
         return []
 

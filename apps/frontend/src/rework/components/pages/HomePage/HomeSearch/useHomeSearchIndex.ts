@@ -47,9 +47,12 @@ export function useHomeSearchIndex(active: boolean): SearchSources {
 
   const [fetchAgents] = useLazyTeamAgentInstancesQuery();
   const [fetchPrompts] = useLazyGetTeamPromptsControlPlaneV1TeamsTeamIdPromptsGetQuery();
-  const { data: marketplacePrompts } = useGetMarketplacePromptsControlPlaneV1MarketplacePromptsGetQuery(undefined, {
-    skip: !active,
-  });
+  const { data: marketplacePrompts } = useGetMarketplacePromptsControlPlaneV1MarketplacePromptsGetQuery(
+    {},
+    {
+      skip: !active,
+    },
+  );
 
   const [agentsByTeam, setAgentsByTeam] = useState<Record<string, ManagedAgentInstanceSummary[]>>({});
   const [promptsByTeam, setPromptsByTeam] = useState<Record<string, PromptSummary[]>>({});

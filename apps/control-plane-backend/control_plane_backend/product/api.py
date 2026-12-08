@@ -1493,6 +1493,7 @@ async def patch_team_prompt(
 async def get_marketplace_prompts(
     deps: ProductDependencies,
     user: KeycloakUser = Depends(get_current_user),
+    limit: int = Query(default=500, ge=1, le=500),
 ) -> list[MarketplacePromptSummary]:
     """
     Return all published prompts ("Prompts de la communauté"), most-used first.
@@ -1505,7 +1506,7 @@ async def get_marketplace_prompts(
     - ``GET /control-plane/v1/marketplace/prompts``
     """
 
-    return await list_marketplace_prompts(deps)
+    return await list_marketplace_prompts(deps, limit=limit)
 
 
 @router.get(

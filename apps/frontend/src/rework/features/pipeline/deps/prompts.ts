@@ -103,11 +103,8 @@ export function usePromptsDeps(base: PipelineDeps): PromptsDeps {
         ).unwrap();
       },
       marketplaceCount: async () =>
-        (
-          await readOnce((o) =>
-            dispatch(cp.getMarketplacePromptsControlPlaneV1MarketplacePromptsGet.initiate(undefined, o)),
-          )
-        ).length,
+        (await readOnce((o) => dispatch(cp.getMarketplacePromptsControlPlaneV1MarketplacePromptsGet.initiate({}, o))))
+          .length,
     };
   }, [base, dispatch]);
 }

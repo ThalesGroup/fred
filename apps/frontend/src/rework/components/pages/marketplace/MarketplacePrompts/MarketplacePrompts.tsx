@@ -56,7 +56,7 @@ export default function MarketplacePrompts() {
     isLoading,
     isUninitialized,
     isError,
-  } = useGetMarketplacePromptsControlPlaneV1MarketplacePromptsGetQuery();
+  } = useGetMarketplacePromptsControlPlaneV1MarketplacePromptsGetQuery({});
 
   const [recordUse] = usePostMarketplacePromptUseControlPlaneV1MarketplacePromptsPromptIdUsePostMutation();
   const [unpublishPrompt] = usePostUnpublishPromptControlPlaneV1TeamsTeamIdPromptsPromptIdUnpublishPostMutation();

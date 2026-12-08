@@ -51,7 +51,7 @@ interface MarketplaceTopPromptsProps {
  * only the per-day series is mocked until a time-series endpoint exists. */
 export default function MarketplaceTopPrompts({ period }: MarketplaceTopPromptsProps) {
   const { t } = useTranslation();
-  const { data: prompts = [] } = useGetMarketplacePromptsControlPlaneV1MarketplacePromptsGetQuery();
+  const { data: prompts = [] } = useGetMarketplacePromptsControlPlaneV1MarketplacePromptsGetQuery({});
   const top = [...prompts].sort((a, b) => (b.session_count ?? 0) - (a.session_count ?? 0)).slice(0, TOP_N);
 
   const [viewingPrompt, setViewingPrompt] = useState<MarketplacePromptSummary | null>(null);

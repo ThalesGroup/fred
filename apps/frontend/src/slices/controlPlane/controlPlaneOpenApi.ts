@@ -878,7 +878,12 @@ const injectedRtkApi = api.injectEndpoints({
       GetMarketplacePromptsControlPlaneV1MarketplacePromptsGetApiResponse,
       GetMarketplacePromptsControlPlaneV1MarketplacePromptsGetApiArg
     >({
-      query: () => ({ url: `/control-plane/v1/marketplace/prompts` }),
+      query: (queryArg) => ({
+        url: `/control-plane/v1/marketplace/prompts`,
+        params: {
+          limit: queryArg.limit,
+        },
+      }),
     }),
     getMarketplacePromptDetailControlPlaneV1MarketplacePromptsPromptIdGet: build.query<
       GetMarketplacePromptDetailControlPlaneV1MarketplacePromptsPromptIdGetApiResponse,
@@ -3572,7 +3577,9 @@ export type PostUnpublishPromptControlPlaneV1TeamsTeamIdPromptsPromptIdUnpublish
 };
 export type GetMarketplacePromptsControlPlaneV1MarketplacePromptsGetApiResponse =
   /** status 200 Successful Response */ MarketplacePromptSummary[];
-export type GetMarketplacePromptsControlPlaneV1MarketplacePromptsGetApiArg = void;
+export type GetMarketplacePromptsControlPlaneV1MarketplacePromptsGetApiArg = {
+  limit?: number;
+};
 export type GetMarketplacePromptDetailControlPlaneV1MarketplacePromptsPromptIdGetApiResponse =
   /** status 200 Successful Response */ MarketplacePromptDetail;
 export type GetMarketplacePromptDetailControlPlaneV1MarketplacePromptsPromptIdGetApiArg = {
