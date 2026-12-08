@@ -57,7 +57,6 @@ import {
   TraceInspectorLink,
   TraceOutcomeBadge,
   TracePageButtons,
-  nextTraceInspectorState,
   traceElapsedFormatter,
   traceInspectorOrigin,
 } from "./traceControls";
@@ -390,7 +389,7 @@ function ConversationTraceInspector({ sessionId }: { sessionId?: string }) {
   function selectPage(anchor?: string) {
     setParams(anchor ? { cursor: anchor, presentation: mode } : { presentation: mode }, {
       preventScrollReset: true,
-      state: nextTraceInspectorState(origin),
+      state: origin,
     });
   }
 
@@ -419,11 +418,8 @@ function ConversationTraceInspector({ sessionId }: { sessionId?: string }) {
     <Link
       className={styles.back}
       to={{ pathname: TRACE_LIST_PATH, search: origin?.listSearch }}
-      onClick={(event) => {
-        if (!origin || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-        event.preventDefault();
-        void navigate(-origin.listSteps);
-      }}
+      state={origin?.listHistory}
+      replace
     >
       <Icon category="outlined" type="arrow_back" />
       {t("title")}
@@ -624,6 +620,7 @@ function ConversationTraceInspector({ sessionId }: { sessionId?: string }) {
               <ConversationTraceReplay
                 conversation={conversation}
                 selectedExchangeId={turn?.exchange_id}
+                selectedCallRef={requestedCall ?? undefined}
                 seekSelection={Boolean(requestedCall)}
                 selection={
                   !showTurn && selectedCall

@@ -124,6 +124,11 @@ it("combines cursor pages to highlight saved activity and the answer and hides r
       expect(container.querySelector("[aria-current=true] strong")?.textContent).toBe("recorded answer"),
     );
     expect(container.textContent).toContain("Recorded question");
+    const viewport = container.querySelector<HTMLElement>("[data-trace-scroll]")!;
+    const scrolled = vi.spyOn(viewport, "getBoundingClientRect");
+    await repaint({ kind: "llm", ref: "final", isTerminal: true, requestedToolCallIds: ["unavailable-tool"] });
+    expect(scrolled).not.toHaveBeenCalled();
+    scrolled.mockRestore();
     expect(request.mock.calls.every(([arg]) => arg.url.endsWith("/history/exchange"))).toBe(true);
 
     shared = false;

@@ -66,15 +66,21 @@
   display: none;
 }
 
-.reply [aria-current="true"] {
-  box-shadow: inset 0 0 0 1px var(--outline-variant);
-  border-radius: var(--radius-xs);
-  background: var(--surface-container-high);
-  color: var(--on-surface);
+.answer {
+  position: relative;
 }
 
-.answer[aria-current="true"] {
-  padding: var(--spacing-2xs) var(--spacing-xs);
+.reply [aria-current="true"]::after {
+  position: absolute;
+  inset-block-start: var(--spacing-xs);
+  inset-inline-start: calc(-1 * var(--spacing-xs));
+  border-radius: var(--radius-full);
+  background: var(--primary);
+  inline-size: var(--spacing-2xs);
+  block-size: var(--spacing-2xs);
+  pointer-events: none;
+  content: "";
+  color: var(--on-primary);
 }
 
 .state {

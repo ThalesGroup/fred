@@ -313,6 +313,7 @@ const ReplayTurn = memo(function ReplayTurn({
   visible,
   current,
   selection,
+  selectedCallRef,
   seekSelection,
 }: {
   conversation: ConversationTraceDetail;
@@ -321,11 +322,13 @@ const ReplayTurn = memo(function ReplayTurn({
   visible: boolean;
   current: boolean;
   selection?: ReplaySelection;
+  selectedCallRef?: string;
   seekSelection: boolean;
 }) {
   const { t } = useTranslation(undefined, { keyPrefix: TRACE_TRANSLATION_PREFIX });
   const row = useRef<HTMLLIElement>(null);
   const heading = useRef<HTMLDivElement>(null);
+  const revealed = useRef<{ key: string | undefined; matched: boolean }>(undefined);
   const [windows, setWindows] = useState<(number | undefined)[]>([undefined]);
   const afterRank = windows[windows.length - 1];
   const canRead = turn.access === "shared" || turn.access === "local";
@@ -366,12 +369,23 @@ const ReplayTurn = memo(function ReplayTurn({
   const state = canRead ? replay.state : "historyMasked";
   const replaySelection =
     wanted?.kind === "llm" && wanted.isTerminal && replay.more ? { ...wanted, isTerminal: false } : wanted;
-  const selectionKey = JSON.stringify(replaySelection);
+  const selectionKey = selectedCallRef ?? wanted?.ref;
+  const selectionDetails = JSON.stringify(replaySelection);
   useLayoutEffect(() => {
-    if (!current || !viewport.current || !row.current) return;
-    const target = row.current.querySelector<HTMLElement>('[aria-current="true"]') ?? heading.current;
-    if (target) scrollToSelection(viewport.current, target);
-  }, [current, replay.history, selectionKey, viewport, visible]);
+    if (!current) {
+      revealed.current = undefined;
+      return;
+    }
+    if (!viewport.current || !row.current) return;
+    const match = row.current.querySelector<HTMLElement>('[aria-current="true"]');
+    const previous = revealed.current;
+    const target = match ?? heading.current;
+    if (!target || (previous && previous.key === selectionKey && (previous.matched || !match))) return;
+    // A match can appear after more history loads. Later refreshes should leave
+    // the reader at their current scroll position.
+    revealed.current = { key: selectionKey, matched: Boolean(match) };
+    scrollToSelection(viewport.current, target);
+  }, [current, replay.history, selectionDetails, selectionKey, viewport]);
 
   return (
     <li className={styles.turn} ref={row} data-replay-turn={turn.exchange_id} data-current={current || undefined}>
@@ -420,11 +434,13 @@ export function ConversationTraceReplay({
   conversation,
   selectedExchangeId,
   selection,
+  selectedCallRef,
   seekSelection = true,
 }: {
   conversation: ConversationTraceDetail;
   selectedExchangeId?: string;
   selection?: ReplaySelection;
+  selectedCallRef?: string;
   seekSelection?: boolean;
 }) {
   const { t } = useTranslation();
@@ -483,6 +499,7 @@ export function ConversationTraceReplay({
             visible={visible?.page === turnIds && visible.turns.has(turn.exchange_id)}
             current={turn.exchange_id === selectedExchangeId}
             selection={turn.exchange_id === selectedExchangeId ? selection : undefined}
+            selectedCallRef={turn.exchange_id === selectedExchangeId ? selectedCallRef : undefined}
             seekSelection={seekSelection}
           />
         ))}

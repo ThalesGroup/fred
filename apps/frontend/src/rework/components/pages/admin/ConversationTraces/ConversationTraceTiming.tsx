@@ -295,13 +295,22 @@ export function ConversationTraceTiming({
     offset == null
       ? t("unavailable")
       : (formatTimingClock(Date.parse(turn.started_at) + offset, locale) ?? t("unavailable"));
-  const [selectedRef, setSelectedRef] = useState<string>();
+  const [selectedRow, setSelectedRow] = useState<{ ref: string; kind: "call" | "gap" }>();
   const list = useRef<HTMLDivElement>(null);
   const graphWidth = 1000;
   const duration = turn.duration_ms ?? undefined;
   const extent = Math.max(1, duration ?? 0, ...timings.map(({ end }) => end ?? 0));
   const x = (ms: number) => (ms * graphWidth) / extent;
-  const selected = timings.find(({ ref }) => ref === selectedRef) ?? timings[0];
+  const selected = timings.find(({ ref }) => ref === selectedRow?.ref) ?? timings[0];
+  const gap =
+    selectedRow?.kind === "gap" &&
+    selected &&
+    selected.ref === selectedRow.ref &&
+    selected.start != null &&
+    selected.llmGapMs != null &&
+    selected.llmGapMs > 0
+      ? { start: selected.start - selected.llmGapMs, end: selected.start, duration: selected.llmGapMs }
+      : undefined;
   const phases = new Map(
     timings.map((timing) => [
       timing.ref,
@@ -315,8 +324,9 @@ export function ConversationTraceTiming({
   const shownKinds = new Set([...phases.values()].flatMap((set) => set.map(({ kind }) => kind)));
   const clocks = new Set(timings.flatMap(({ clock }) => (clock ? [clock] : [])));
   const mixedClocks = clocks.size > 1;
-  const selectedFrames = selected ? evidence.pages?.get(selected.ref)?.flatMap(({ frames }) => frames) : undefined;
-  const selectedStream = selected ? evidence.lanes.get(selected.ref) : undefined;
+  const selectedFrames =
+    selected && !gap ? evidence.pages?.get(selected.ref)?.flatMap(({ frames }) => frames) : undefined;
+  const selectedStream = selected && !gap ? evidence.lanes.get(selected.ref) : undefined;
   const firstText =
     selectedStream && selectedFrames?.length === selectedStream.frame_count
       ? selectedFrames.find(({ kind }) => kind === "text")
@@ -367,11 +377,10 @@ export function ConversationTraceTiming({
     event.preventDefault();
     const rows = [...(list.current?.querySelectorAll<HTMLButtonElement>("[data-trace-timing-row]") ?? [])];
     const focused = rows.findIndex((row) => row === event.target);
-    const nextIndex = (focused < 0 ? timings.indexOf(selected) : focused) + direction;
-    const next = timings[nextIndex];
-    if (!next) return;
-    setSelectedRef(next.ref);
-    rows[nextIndex]?.focus();
+    const active = focused < 0 ? rows.findIndex((row) => row.getAttribute("aria-pressed") === "true") : focused;
+    const next = rows[active + direction];
+    next?.click();
+    next?.focus();
   }
 
   return (
@@ -393,7 +402,13 @@ export function ConversationTraceTiming({
             return (
               <div className={styles.event} key={ref}>
                 {llmGapMs != null && llmGapMs > 0 && start != null && (
-                  <div className={styles.gap}>
+                  <button
+                    type="button"
+                    className={`${styles.row} ${styles.gap}`}
+                    data-trace-timing-row="gap"
+                    aria-pressed={selected?.ref === ref && Boolean(gap)}
+                    onClick={() => setSelectedRow({ ref, kind: "gap" })}
+                  >
                     <span>{t("llmGap")}</span>
                     <svg
                       className={styles.track}
@@ -404,14 +419,14 @@ export function ConversationTraceTiming({
                       <path d={`M${x(start - llmGapMs)} 6v8 M${x(start - llmGapMs)} 10H${x(start)} M${x(start)} 6v8`} />
                     </svg>
                     <strong>+{elapsed(llmGapMs)}</strong>
-                  </div>
+                  </button>
                 )}
                 <button
                   type="button"
                   className={styles.row}
-                  data-trace-timing-row
-                  aria-pressed={selected?.ref === ref}
-                  onClick={() => setSelectedRef(ref)}
+                  data-trace-timing-row="call"
+                  aria-pressed={selected?.ref === ref && !gap}
+                  onClick={() => setSelectedRow({ ref, kind: "call" })}
                 >
                   <span className={styles.rowName}>
                     <b data-kind={kind}>{t(kind)}</b>
@@ -468,10 +483,16 @@ export function ConversationTraceTiming({
           {selected && (
             <div className={styles.readout}>
               <strong>
-                {t(selected.kind === "llm" ? "modelCall" : "tool")}
-                {selected.name ? " · " + selected.name : ""}
+                {t(gap ? "llmGap" : selected.kind === "llm" ? "modelCall" : "tool")}
+                {!gap && selected.name ? " · " + selected.name : ""}
               </strong>
-              {timeRange(selected.start, selected.end, selected.duration, false, selected.clock === "stream")}
+              {timeRange(
+                gap?.start ?? selected.start,
+                gap?.end ?? selected.end,
+                gap?.duration ?? selected.duration,
+                false,
+                selected.clock === "stream",
+              )}
               {firstText && selectedStream && firstText.at_ms >= selectedStream.started_ms && (
                 <small>{t("firstText", { delay: elapsed(firstText.at_ms - selectedStream.started_ms) })}</small>
               )}

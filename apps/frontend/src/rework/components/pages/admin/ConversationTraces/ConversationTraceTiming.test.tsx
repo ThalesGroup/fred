@@ -1,13 +1,21 @@
 // Copyright Thales 2026
 // SPDX-License-Identifier: Apache-2.0
 
-import { describe, expect, it } from "vitest";
+// @vitest-environment happy-dom
+
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { describe, expect, it, vi } from "vitest";
 import type {
   ConversationTraceTurn,
   OtlpTraceSpan,
   TraceSseLane,
 } from "../../../../../slices/controlPlane/controlPlaneOpenApi";
-import { orderTraceCalls, traceCallTimings, type TraceCall } from "./ConversationTraceTiming";
+import { ConversationTraceTiming, orderTraceCalls, traceCallTimings, type TraceCall } from "./ConversationTraceTiming";
+
+vi.mock("react-i18next", () => ({
+  useTranslation: () => ({ t: (key: string) => key, i18n: { language: "en" } }),
+}));
 
 const turn: ConversationTraceTurn = {
   exchange_id: "exchange",
@@ -179,4 +187,43 @@ describe("trace call timing", () => {
     expect(timings.find(({ ref }) => ref === "first")).toMatchObject({ clock: "wall", start: 20, end: 120 });
     expect(timings.find(({ ref }) => ref === "last")?.llmGapMs).toBeUndefined();
   });
+});
+
+it("selects gaps by click and arrows and shows their start, duration and end", async () => {
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  try {
+    await act(async () =>
+      root.render(
+        <ConversationTraceTiming
+          turn={turn}
+          timings={[
+            { ref: "first", kind: "llm", clock: "stream", start: 0, end: 100, duration: 100 },
+            { ref: "second", kind: "llm", clock: "stream", start: 150, end: 250, duration: 100, llmGapMs: 50 },
+          ]}
+          evidence={{ lanes: new Map(), segments: undefined, pages: undefined, hasError: false, isLoading: false }}
+        />,
+      ),
+    );
+    const [first, gap, second] = [...host.querySelectorAll<HTMLButtonElement>("[data-trace-timing-row]")];
+    const press = async (target: HTMLElement, key: string) =>
+      await act(async () =>
+        target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })),
+      );
+    expect(first.getAttribute("aria-pressed")).toBe("true");
+    await press(first, "ArrowDown");
+    expect(document.activeElement).toBe(gap);
+    expect(gap.getAttribute("aria-pressed")).toBe("true");
+    expect(host.textContent).toContain("llmGapstart+100 msduration50 msend+150 ms");
+    await press(gap, "ArrowRight");
+    expect(document.activeElement).toBe(second);
+    expect(second.getAttribute("aria-pressed")).toBe("true");
+    await act(async () => gap.click());
+    expect(gap.getAttribute("aria-pressed")).toBe("true");
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    vi.unstubAllGlobals();
+  }
 });

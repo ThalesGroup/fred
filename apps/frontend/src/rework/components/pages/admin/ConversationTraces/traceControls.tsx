@@ -65,20 +65,22 @@ export function downloadTraceBytes(data: string, name: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+export type CatalogHistory = {
+  pages: readonly string[];
+  openedAt: number;
+  total?: number;
+};
+
 export type TraceInspectorOrigin = {
   listSearch: string;
-  listSteps: number;
+  listHistory?: CatalogHistory;
 };
 
 export function traceInspectorOrigin(state: (Partial<TraceInspectorOrigin> & { fromTraceList?: boolean }) | null) {
-  if (typeof state?.listSearch === "string" && state.listSteps && state.listSteps > 0) {
-    return { listSearch: state.listSearch, listSteps: state.listSteps };
+  if (typeof state?.listSearch === "string") {
+    return { listSearch: state.listSearch, listHistory: state.listHistory };
   }
-  return state?.fromTraceList === true ? { listSearch: "", listSteps: 1 } : null;
-}
-
-export function nextTraceInspectorState(origin: TraceInspectorOrigin | null) {
-  return origin && { ...origin, listSteps: origin.listSteps + 1 };
+  return state?.fromTraceList === true ? { listSearch: "" } : null;
 }
 
 export function TraceInspectorLink({
@@ -89,15 +91,7 @@ export function TraceInspectorLink({
   const current = `?${search}`;
   const replace = current === location.search;
   const origin = traceInspectorOrigin(location.state);
-  return (
-    <Link
-      {...props}
-      to={{ search: current }}
-      replace={replace}
-      state={replace ? origin : nextTraceInspectorState(origin)}
-      preventScrollReset
-    />
-  );
+  return <Link {...props} to={{ search: current }} replace={replace} state={origin} preventScrollReset />;
 }
 
 export function TracePageButtons({
@@ -176,26 +170,15 @@ export function useTraceCopy() {
   return { copied, copyFailed, copy };
 }
 
-export function TraceIdentifier({
-  label,
-  value,
-  truncate,
-  visiblePrefixLength,
-}: {
-  label: string;
-  value: string;
-  truncate?: boolean;
-  visiblePrefixLength?: number;
-}) {
+export function TraceIdentifier({ label, value, truncate }: { label: string; value: string; truncate?: boolean }) {
   const { t } = useTranslation(undefined, { keyPrefix: TRACE_TRANSLATION_PREFIX });
   const { copied, copyFailed, copy } = useTraceCopy();
-  const abbreviated = visiblePrefixLength != null && value.length > visiblePrefixLength + 7;
   return (
     <div className={styles.identifier}>
-      {truncate || abbreviated ? (
+      {truncate ? (
         <code className={styles.shortIdentifier} title={value}>
-          <span>{abbreviated ? value.slice(0, visiblePrefixLength) + "..." : value.slice(0, -5)}</span>
-          <span>{value.slice(abbreviated ? -4 : -5)}</span>
+          <span>{value.slice(0, -5)}</span>
+          <span>{value.slice(-5)}</span>
         </code>
       ) : (
         <code>{value}</code>

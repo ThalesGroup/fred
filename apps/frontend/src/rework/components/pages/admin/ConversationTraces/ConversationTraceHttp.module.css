@@ -61,13 +61,26 @@
 }
 
 .captureDetails {
+  display: grid;
   grid-column: 1 / -1;
+  gap: var(--spacing-2xs);
+  border-block-start: 1px solid var(--outline-muted);
+  padding-block-start: var(--spacing-xs);
+  min-width: 0;
+}
+
+.facts .captureDetails > dt {
+  color: var(--on-surface);
+  font-weight: 600;
 }
 
 .captureDetails ul {
+  display: grid;
+  gap: var(--spacing-2xs);
   margin: 0;
-  padding-inline-start: var(--spacing-m);
+  padding: 0;
   color: var(--on-surface-retreat);
+  list-style: none;
 }
 
 .endpoint {

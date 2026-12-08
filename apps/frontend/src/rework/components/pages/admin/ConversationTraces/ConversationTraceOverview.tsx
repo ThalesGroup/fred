@@ -138,14 +138,7 @@ export function ConversationTraceOverview({ conversation }: { conversation: Conv
         <IdentityRow
           avatar={<UserAvatar name={teamName} imageUrl={teamPicture} size="small" />}
           name={teamName}
-          secondary={
-            <TraceIdentifier
-              label={t("teamId")}
-              value={conversation.team_id}
-              truncate
-              visiblePrefixLength={isPersonal ? "personal-".length + 4 : undefined}
-            />
-          }
+          secondary={<TraceIdentifier label={t("teamId")} value={conversation.team_id} truncate />}
         />
       </div>
       {description || agentKind || agentId ? (

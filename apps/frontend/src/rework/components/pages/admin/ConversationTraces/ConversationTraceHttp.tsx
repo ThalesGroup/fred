@@ -489,7 +489,7 @@ export function TraceHttpAttemptSummary({
         <div className={httpStyles.captureDetails}>
           <dt>{t("captureDetails")}</dt>
           <dd>
-            <ul>
+            <ul role="list">
               {missing.map((detail) => (
                 <li key={String(detail)}>{detail}</li>
               ))}

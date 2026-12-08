@@ -6562,7 +6562,8 @@ pages long lists and opens the page containing a linked call.
 Conversation replays the saved, authorized messages with the chat's user,
 assistant, tool and source components. Selecting a sidebar event scrolls
 the replay to the corresponding saved item when it can be identified, or
-to the recorded turn. Details retains each compatible technical tab while
+to the recorded turn. A marker identifies the item without resizing the
+message. Details retains each compatible technical tab while
 browsing. Turn details offer Information, Saved history, Timeline and
 Turn SSE stream when available. Saved history loads when its tab opens.
 Model details offer Information,
@@ -6579,7 +6580,8 @@ through technical tabs. Arrow keys navigate chronology or SSE frames and
 scroll the evidence viewer.
 
 The turn Timeline shows the recorded start and end times of the turn,
-call durations and measured gaps. Model calls and tools appear in execution
+call durations and measured gaps. Select an interval between model calls to
+see its start, duration and end. Model calls and tools appear in execution
 order. Row labels identify the origin of the relative time when the diagram
 includes both runtime stream offsets and wall-clock spans. When provider
 indexes are available within the chart's
@@ -6587,8 +6589,9 @@ load limit, blue segments distinguish waiting, reasoning and response. Details
 show the first text received and sent when it can be located in the call's
 captured interval. An event without a recorded position can still show its
 captured duration.
-The return link restores the originating catalog entry. A direct inspector
-link opens the default catalog on return.
+The return link opens the catalog directly, restoring the originating filters
+and page when available. A direct inspector link opens the default catalog on
+return.
 
 When an error interrupts a chat turn, a card explains why support needs access
 and what it can see through that error. The card shows a selectable error

@@ -885,6 +885,57 @@ it("restores catalog filters, sort, search and page through either return path",
   }
 });
 
+it("returns to the saved catalog page when the inspector has no prior history entries", async () => {
+  const store = createStore();
+  const catalogSearch = "?q=Support+user&consent=all";
+  const router = createMemoryRouter(
+    [
+      { path: TRACE_LIST_PATH, element: <ConversationTraceListPage /> },
+      { path: TRACE_LIST_PATH + "/:sessionId", element: <ConversationTraceInspectorPage /> },
+    ],
+    {
+      initialEntries: [
+        {
+          pathname: TRACE_LIST_PATH + "/session",
+          state: {
+            listSearch: catalogSearch,
+            listSteps: 3,
+            listHistory: { pages: ["session|first"], openedAt: Date.now(), total: 2 },
+          },
+        },
+      ],
+    },
+  );
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  try {
+    await act(async () =>
+      root.render(
+        <Provider store={store}>
+          <RouterProvider router={router} />
+        </Provider>,
+      ),
+    );
+    const breadcrumb = host.querySelector<HTMLAnchorElement>("header a");
+    expect(breadcrumb?.getAttribute("href")).toBe(TRACE_LIST_PATH + catalogSearch);
+    await act(async () => breadcrumb?.click());
+    await act(async () => {
+      await Promise.all(store.dispatch(enhancedControlPlaneApi.util.getRunningQueriesThunk()));
+    });
+    expect(router.state.location.pathname).toBe(TRACE_LIST_PATH);
+    expect(router.state.location.search).toBe(catalogSearch);
+    expect(host.textContent).toContain("Second page conversation");
+    expect(catalogRequest).toHaveBeenLastCalledWith(
+      expect.objectContaining({ query: "Support user", cursor: "session|first" }),
+    );
+  } finally {
+    act(() => root.unmount());
+    router.dispose();
+    store.dispatch(enhancedControlPlaneApi.util.resetApiState());
+    host.remove();
+  }
+});
+
 it("navigates the two modes and keeps technical tabs independent of the sidebar shortcuts", async () => {
   const store = createStore();
   const pathname = TRACE_LIST_PATH + "/interrupted";
