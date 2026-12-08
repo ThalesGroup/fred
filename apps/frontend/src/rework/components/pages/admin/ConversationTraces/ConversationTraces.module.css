@@ -4,14 +4,13 @@
 .page {
   display: flex;
   flex-direction: column;
-  gap: var(--spacing-l);
+  gap: var(--spacing-s);
   container: trace-page / inline-size;
   min-width: 0;
 }
 
 .catalogPage {
   flex: 1;
-  gap: var(--spacing-s);
   min-height: 0;
 }
 
@@ -539,6 +538,11 @@
 .turnLinkLabel > [aria-hidden] {
   flex: none;
   font-size: 0.875rem;
+}
+
+.turnDate > :last-child {
+  /* Match the optical center of the date text to the clock icon. */
+  translate: 0 var(--spacing-3xs);
 }
 
 .turnHeader {
