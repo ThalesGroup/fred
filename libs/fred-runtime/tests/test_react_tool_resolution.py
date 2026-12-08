@@ -518,11 +518,10 @@ async def test_current_fastmcp_http_failure_survives_provider_resolution(
 async def test_mcp_receiver_403_is_local_after_discovery(monkeypatch, caplog) -> None:
     from conftest import StaticWorkloadTokens, admitted_provider
     from fastmcp.utilities.asgi_transport import StreamingASGITransport
-    from starlette.responses import JSONResponse
-
     from fred_runtime.common import mcp_utils
     from fred_runtime.runtime_support.authority import AuthorityLostError
     from fred_sdk.contracts.models import MCPServerConfiguration
+    from starlette.responses import JSONResponse
 
     server = FastMCP("Tool call test")
 

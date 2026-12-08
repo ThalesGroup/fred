@@ -21,7 +21,6 @@ from fred_runtime.common.structures import TokenRefreshCallback, resolve_refresh
 from fred_runtime.common.token_expiry import is_expired_httpx_response
 from fred_runtime.runtime_support.authority import AuthorityLostError
 
-
 _discovering_tools = ContextVar("mcp_discovering_tools", default=False)
 
 
