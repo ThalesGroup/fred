@@ -16,13 +16,18 @@ from __future__ import annotations
 
 from datetime import datetime
 from typing import Any, Literal
+from uuid import UUID
 
 from fred_core.common import TeamId
 from fred_sdk.contracts.capability import CapabilityCatalogEntry, ChatControlDescriptor
 from fred_sdk.contracts.context import ModelBinding
-from fred_sdk.contracts.execution import SESSION_ID_RESERVED_CHAR, check_session_id
+from fred_sdk.contracts.execution import (
+    SESSION_ID_RESERVED_CHAR,
+    check_session_id,
+    is_managed_fork_session_id,
+)
 from fred_sdk.contracts.models import TuningValue
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, JsonValue, field_validator
 
 from control_plane_backend.agent_instances.names import CopyLocale
 from control_plane_backend.agent_instances.suspension import SuspensionReason
@@ -33,6 +38,7 @@ from control_plane_backend.config.models import (
     UploadWarning,
 )
 from control_plane_backend.platform_ui_settings.schemas import HomeLayout
+from control_plane_backend.sessions.fork_state import ForkStatus
 from control_plane_backend.teams.schemas import Team, TeamWithPermissions
 from control_plane_backend.users.schemas import PlatformRoleRelation, UserSummary
 
@@ -592,6 +598,7 @@ class SessionListItem(BaseModel):
     )
     created_at: datetime | None = None
     updated_at: datetime | None = None
+    fork_status: ForkStatus | None = None
 
 
 class SessionDetails(SessionListItem):
@@ -602,6 +609,17 @@ class SessionDetails(SessionListItem):
         default=None,
         description="Browser-facing history URL, independent of agent execution availability.",
     )
+    fork_source_status: Literal["available", "deleted", "unavailable"] | None = None
+    fork_source_session_id: str | None = None
+    fork_error: str | None = None
+    fork_retryable: bool | None = None
+    fork_final_rank: int | None = None
+    fork_composer_settings: dict[str, JsonValue] | None = None
+
+
+class CreateConversationForkRequest(BaseModel):
+    exchange_id: str = Field(min_length=1, max_length=255)
+    creation_key: UUID
 
 
 class InactiveSessionItem(BaseModel):
@@ -651,6 +669,7 @@ class SessionAttachmentSummary(BaseModel):
     storage_key: str | None = None
     created_at: datetime | None = None
     updated_at: datetime | None = None
+    cleanup_pending: Literal[True] | None = None
 
 
 class CreateSessionAttachmentRequest(BaseModel):
@@ -976,6 +995,8 @@ class CreateSessionRequest(BaseModel):
     def _session_id_is_runnable(cls, session_id: str) -> str:
         # A session id no pod accepts would be registered but never runnable.
         check_session_id(session_id)
+        if is_managed_fork_session_id(session_id):
+            raise ValueError("Fork session identifiers are assigned by the server.")
         return session_id
 
 

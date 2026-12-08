@@ -141,3 +141,17 @@ async def test_listing_tags_reads_item_ids_once_for_every_folder(counting_store,
     by_id = {t.id: t for t in tags}
     for i, tag_id in enumerate(tag_ids):
         assert by_id[tag_id].item_ids == [f"d{i}"]
+
+
+@pytest.mark.asyncio
+async def test_resolve_document_scope_checks_only_requested_corpus_items(counting_store, fake_user):
+    service = TagService()
+    allowed, other = await _seed(service, fake_user, tag_count=2)
+    foreign_user = fake_user.model_copy(update={"uid": "another-user"})
+    (foreign,) = await _seed(service, foreign_user, tag_count=1)
+    libraries, documents = await service.resolve_document_scope(fake_user, "personal", [allowed, foreign, "missing-library"], ["d0", "d1", "session-file"])
+
+    assert libraries == [allowed]
+    assert documents == ["d1"]
+    assert counting_store.batched_reads == 0
+    assert counting_store.per_tag_reads == 0

@@ -95,7 +95,10 @@ from fred_runtime.react.react_stream_adapter import (
     extract_interrupt_request,
     split_stream_event_mode,
 )
-from fred_runtime.runtime_support.checkpoints import graph_thread_id
+from fred_runtime.runtime_support.checkpoints import (
+    active_checkpoint_write,
+    graph_thread_id,
+)
 from fred_runtime.runtime_support.content_policy import notice_from_exception
 from fred_runtime.runtime_support.hitl_batch import parse_batched_human_answers
 from fred_runtime.runtime_support.model_metadata import sum_token_usage
@@ -476,6 +479,11 @@ class GraphExecutor(Executor[BaseModel, BaseModel]):
                 yield _resequence_event(event, sequence)
                 sequence += 1
         if outcome.error is not None:
+            observation = active_checkpoint_write.get()
+            if observation is not None and observation.thread_id == self.thread_id(
+                config
+            ):
+                observation.failed = True
             yield FinalRuntimeEvent(
                 sequence=sequence, content=f"An error occurred: {outcome.error}"
             )

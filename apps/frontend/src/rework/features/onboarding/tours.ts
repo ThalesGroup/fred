@@ -170,6 +170,7 @@ export const ADVANCED_CHAT_TOUR: TourDefinition = {
     { key: "tools", anchor: TOUR_ANCHORS.chatTools, side: "top" },
     { key: "reasoning", anchor: TOUR_ANCHORS.chatReasoning, side: "top" },
     { key: "trace", anchor: TOUR_ANCHORS.chatTrace, side: "bottom", helpPage: "features/chat" },
+    { key: "fork", anchor: TOUR_ANCHORS.chatFork, side: "bottom", lazy: true },
     {
       key: "title",
       anchor: TOUR_ANCHORS.chatTitle,

@@ -60,10 +60,10 @@ def _runtime_context() -> Iterator[None]:
     set_runtime_context(None)
 
 
-def _binding() -> BoundRuntimeContext:
+def _binding(session_id: str = "s-1") -> BoundRuntimeContext:
     return BoundRuntimeContext(
         runtime_context=RuntimeContext(
-            user_id="alice", session_id="s-1", team_id="team-1"
+            user_id="alice", session_id=session_id, team_id="team-1"
         ),
         portable_context=PortableContext(
             request_id="r-1",
@@ -75,9 +75,11 @@ def _binding() -> BoundRuntimeContext:
     )
 
 
-def _reader(provider: DelegatedCredentialProvider) -> DocumentMarkdownAdapter:
+def _reader(
+    provider: DelegatedCredentialProvider, session_id: str = "s-1"
+) -> DocumentMarkdownAdapter:
     return DocumentMarkdownAdapter(
-        binding=_binding(), settings=_Settings(), credentials=provider
+        binding=_binding(session_id), settings=_Settings(), credentials=provider
     )
 
 
@@ -117,6 +119,33 @@ async def test_wrong_name_can_be_corrected_without_token_renewal(
         assert request.url.params["person"] == "alice"
         assert request.url.params["run"] == "run-7"
     assert provider.record.run_id == "run-7"
+
+
+@pytest.mark.asyncio
+async def test_fork_document_requests_keep_the_attachment_session_scope(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    iam = MockIdentityProvider(monkeypatch)
+    session_id = "fork-8990d456-8fd5-5818-882c-79ab6a187b6c"
+    reader = _reader(admitted_provider(iam.provider), session_id)
+    seen: list[httpx.Request] = []
+
+    def receive(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(404)
+
+    document_client = reader._client
+    async with httpx.AsyncClient(transport=httpx.MockTransport(receive)) as client:
+        document_client.client = client
+        for read in (
+            document_client.fetch_markdown(document_uid=UID),
+            document_client.summarize(document_uid=UID),
+            document_client.extract(document_uid=UID, instruction="Find the date"),
+        ):
+            with pytest.raises(httpx.HTTPStatusError):
+                await read
+    assert len(seen) == 3
+    assert all(request.headers["X-Fred-Session-Id"] == session_id for request in seen)
 
 
 @pytest.mark.asyncio

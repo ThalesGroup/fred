@@ -1,0 +1,106 @@
+// Copyright Thales 2026
+// SPDX-License-Identifier: Apache-2.0
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
+import { useTranslation } from "react-i18next";
+import { conversationHref } from "@core/hooks/useBackgroundTurnNotifications";
+import { useRefetchOnWindowFocus } from "@core/hooks/crossSessionRefresh";
+import { useToast } from "@shared/molecules/Toast/ToastProvider";
+import {
+  useCreateConversationForkMutation,
+  useListConversationForkAnchorsQuery,
+  useRetryConversationForkMutation,
+} from "../../../../slices/controlPlane/controlPlaneOpenApi";
+import type { ThreadMessage } from "@rework/types/thread";
+
+export function useConversationFork(
+  teamId: string,
+  sessionId: string | null,
+  disabled: boolean,
+  messages: ThreadMessage[],
+  running: boolean,
+) {
+  const { t } = useTranslation();
+  const { showError } = useToast();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const visit = useRef<string | null>(location.key);
+  useEffect(() => {
+    visit.current = location.key;
+    return () => {
+      visit.current = null;
+    };
+  }, [location.key]);
+
+  const hasReply = useMemo(
+    () => messages.some((message) => message.forkExchangeId && !message.isStreaming),
+    [messages],
+  );
+  const skip = disabled || !sessionId || !hasReply;
+  const { currentData, refetch } = useListConversationForkAnchorsQuery(
+    { teamId, sessionId: sessionId ?? "" },
+    { skip, refetchOnMountOrArgChange: true },
+  );
+  useRefetchOnWindowFocus(refetch, skip);
+  const anchors = useMemo(() => (skip ? undefined : new Set(currentData)), [currentData, skip]);
+
+  const lastRunningSession = useRef<string | null>(null);
+  useEffect(() => {
+    const finished = lastRunningSession.current === sessionId;
+    lastRunningSession.current = running ? sessionId : null;
+    if (skip || !sessionId || !finished || running) return;
+    // The final SSE event can arrive before its durable checkpoint link.
+    const timers = [600, 2400].map((delay) => window.setTimeout(() => void refetch(), delay));
+    return () => timers.forEach((timer) => window.clearTimeout(timer));
+  }, [refetch, running, sessionId, skip]);
+
+  const [create] = useCreateConversationForkMutation();
+  const [retry, { isLoading: retrying }] = useRetryConversationForkMutation();
+  const pending = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const priorRequest = useRef<{ sessionId: string; exchangeId: string; key: string } | undefined>(undefined);
+  const fork = useCallback(
+    async (exchangeId: string) => {
+      if (!sessionId || !anchors?.has(exchangeId) || pending.current) return;
+      // The address bar can change before React commits the next conversation.
+      const sourceUrl = new URL(window.location.href);
+      if (sourceUrl.searchParams.get("session") !== sessionId) return;
+      const before = visit.current;
+      const isSameVisit = () => before !== null && visit.current === before && window.location.href === sourceUrl.href;
+      const previous = priorRequest.current;
+      const key =
+        previous?.sessionId === sessionId && previous.exchangeId === exchangeId ? previous.key : crypto.randomUUID();
+      priorRequest.current = { sessionId, exchangeId, key };
+      pending.current = true;
+      setBusy(true);
+      try {
+        const target = await create({
+          teamId,
+          sessionId,
+          createConversationForkRequest: { exchange_id: exchangeId, creation_key: key },
+        }).unwrap();
+        priorRequest.current = undefined;
+        if (isSameVisit() && target.agent_instance_id) {
+          navigate(conversationHref(teamId, target.agent_instance_id, target.session_id));
+        }
+      } catch {
+        if (isSameVisit()) showError({ summary: t("chatbot.fork.startFailed") });
+      } finally {
+        pending.current = false;
+        setBusy(false);
+      }
+    },
+    [anchors, create, navigate, sessionId, showError, t, teamId],
+  );
+
+  const retryFork = useCallback(async () => {
+    if (!sessionId || retrying) return;
+    try {
+      await retry({ teamId, sessionId }).unwrap();
+    } catch {
+      showError({ summary: t("chatbot.fork.startFailed") });
+    }
+  }, [retry, retrying, sessionId, showError, t, teamId]);
+  return { anchors, fork, busy, retryFork, retrying };
+}

@@ -7880,14 +7880,52 @@ uses the name from its latest content response. The DOCX route serves the
 current document, so an edit between the two requests can leave the name
 based on an earlier version.
 
+### Internal checkpoint link for completed managed replies
+
+The managed execute, streaming and evaluation routes can record a private
+checkpoint link on the final assistant history row after a completed runtime
+execution. The SQL checkpointer observes commits for the root of that invocation. History
+saves the link in the same fenced write as the final row. Paused, failed and
+incomplete executions leave the link empty. Earlier history is preserved with
+an empty link. A fork may select a linked reply with a retained checkpoint.
+Collaborative Word documents are copied as independent editable documents at
+that checkpoint. See the [conversation fork proposal](../rfc/CONVERSATION-FORK-RFC.md)
+and the [file inheritance guide](../ops/migrations/conversation-fork-file-inheritance.md).
+
+The private fork endpoints accept the authenticated Control Plane workload
+identified by `security.conversation_fork_client_id`. The Control Plane supplies a reserved
+target and the verified source owner, team, agent and selected exchange.
+The Runtime returns the copied terminal rank and composer choices. A private
+target receipt committed with the transcript and checkpoint supports retry
+after a successful copy even if the source disappears. A receipt-only request
+never creates the copy. One timeout includes cold SQL initialization.
+
+The private `POST /agents/internal/conversation-fork-anchors` returns the
+eligible exchange IDs on a scoped source without exposing checkpoint IDs.
+Managed streams include the server exchange ID in the final event so the
+chat can match the live reply to its eligible checkpoint before reloading.
+Managed fork targets use a server-assigned UUIDv5 prefixed with `fork-`.
+Native and OpenAI-compatible direct template execution share a resolver
+that refuses those targets. Managed execution looks up readiness and
+ownership through its existing Control Plane binding call.
+
+Fork turns bind Knowledge Flow text reads, summaries and extraction to the
+current attachment session through `X-Fred-Session-Id`. Corpus reads still
+use document permissions. The session fallback can reconstruct text only
+from chunks owned by the caller in that session. ReAct and Deep prompts ask
+the user to reattach a source file when the copied excerpts are insufficient.
+Upgrade all Knowledge Flow pods to accept the attachment session header
+before exposing the fork action in the chat.
+
 ### Chat image previews (2026-12-06)
 
 For chat profiles declaring `supports_vision: true`, ReAct and the main Deep
 agent can append previews of up to five new or selected images to the current
 user message. Only attachments listed by UID in the turn's image context
-and found in the authorised session inventory are eligible. Automatic reads
-skip turns without new or explicitly selected images. Later turns can use
-`read_image` with an eligible UID. Only requested previews reach the model
+and found in the authorised session inventory are eligible. A live attachment
+reference lets its original uploader read the same preview from a branch.
+Automatic reads skip turns without new or explicitly selected images. Later
+turns can use `read_image` with an eligible UID. Only requested previews reach the model
 after a successful read in that turn.
 
 Deep subagents open images on demand. A Graph node can pass

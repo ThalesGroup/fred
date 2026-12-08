@@ -911,6 +911,19 @@
       "source": "Source",
       "attachment": "Pièce jointe"
     },
+    "fork": {
+      "action": "Brancher à partir de cette réponse",
+      "branch": "Branche de conversation",
+      "preparing": "Préparation de la branche...",
+      "source": "Conversation source",
+      "sourceDeleted": "Conversation source supprimée",
+      "sourceUnavailable": "Conversation source inaccessible",
+      "retry": "Relancer la préparation",
+      "failed": "La préparation de la branche a échoué.",
+      "unavailable": "Cette branche n'a pas pu être préparée à partir de la réponse choisie.",
+      "scopeUnavailable": "La sélection de documents précédente est indisponible. Choisissez des sources pour relancer la recherche dans le corpus.",
+      "startFailed": "Impossible de lancer la préparation de la branche."
+    },
     "artifactLinks": {
       "ariaLabel": "Fichiers générés",
       "downloadAria": "Télécharger {{name}}",
@@ -1171,11 +1184,14 @@
     },
     "sessionAttachments": {
       "uploadedSection": "Pièces jointes",
+      "cleanupPending": "Nettoyage en attente",
       "deleteAria": "Supprimer {{name}}",
       "empty": "Aucun document dans cette conversation.",
       "filePreviewTitle": "Aperçu du document",
       "loading": "Chargement des documents…",
       "noSummary": "_(Aucun résumé renvoyé par Knowledge Flow)_",
+      "retryCleanup": "Relancer le nettoyage",
+      "retryCleanupAria": "Relancer le nettoyage de {{name}}",
       "title": "Documents de la conversation"
     },
     "sessionTitleEditor": {
@@ -1285,6 +1301,10 @@
         "graph": {
           "title": "Visualisation",
           "description": "Créer des diagrammes, des graphiques de données ou des tableaux adaptés au besoin avec les outils de rendu disponibles."
+        },
+        "handoff": {
+          "title": "Note de reprise",
+          "description": "Préparer une note de reprise concise pour poursuivre le travail de cette conversation dans une nouvelle session."
         },
         "grill-me": {
           "title": "Mettre mon idée à l'épreuve",
@@ -6464,6 +6484,10 @@
         "reasoning": {
           "title": "Modèle et raisonnement",
           "body": "Le modèle utilisé par l'agent. Quand c'est possible, passez l'effort de raisonnement à \"Élevé\" pour les questions complexes : la réponse est plus lente mais plus réfléchie."
+        },
+        "fork": {
+          "title": "Repartir d'une réponse",
+          "body": "Utilisez Brancher pour repartir de cette réponse dans une nouvelle conversation. La branche reprend le contexte, les pièces jointes envoyées jusque-là et encore disponibles, ainsi que les exports Office éligibles."
         },
         "trace": {
           "title": "Comment l'agent a travaillé",

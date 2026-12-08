@@ -16,10 +16,19 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import DateTime, Integer, String, Text
+from sqlalchemy import Boolean, DateTime, Integer, String, Text, false
 from sqlalchemy.orm import Mapped, mapped_column
 
 from control_plane_backend.models.base import Base, utcnow
+
+
+class SessionAttachmentIngestionRow(Base):
+    __tablename__ = "session_attachment_ingestions"
+
+    document_uid: Mapped[str] = mapped_column(String, primary_key=True)
+    user_id: Mapped[str] = mapped_column(String)
+    session_id: Mapped[str] = mapped_column(String)
+    deleting: Mapped[bool] = mapped_column(Boolean, server_default=false())
 
 
 class SessionAttachmentRow(Base):
@@ -33,8 +42,11 @@ class SessionAttachmentRow(Base):
     mime: Mapped[str | None] = mapped_column(String, nullable=True)
     size_bytes: Mapped[int | None] = mapped_column(Integer, nullable=True)
     summary_md: Mapped[str] = mapped_column(Text, nullable=False)
-    document_uid: Mapped[str | None] = mapped_column(String, nullable=True)
+    document_uid: Mapped[str | None] = mapped_column(String, nullable=True, index=True)
     storage_key: Mapped[str | None] = mapped_column(String, nullable=True)
+    released_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utcnow
     )

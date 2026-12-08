@@ -19,6 +19,7 @@ Arguments are coerced, never refused; a slide that fits nothing returns ``needs_
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import re
@@ -1944,10 +1945,8 @@ def build_builder_tools(
             if plan.file_name
             else _DEFAULT_FILE_NAME
         )
-        # Keyed by the deck's name: a deck split over several calls, or retried
-        # after a busy answer, is one presentation, not a card per fragment.
         output_path = (
-            f"outputs/{session_id}/{file_name}"
+            f"outputs/{session_id}/office-versions/{hashlib.sha256(result.pptx).hexdigest()}/{file_name}"
             if session_id
             else f"outputs/{file_name}"
         )
@@ -2031,7 +2030,9 @@ def build_builder_tools(
 
         if pdf_url and pdf_bytes is not None:
             part = PptPreviewPart(
-                preview_id=pptx_artifact.key,
+                preview_id=f"outputs/{session_id}/{file_name}"
+                if session_id
+                else output_path,
                 title=file_name,
                 pdf_download_url=pdf_url,
                 version=_preview_version(pdf_bytes),

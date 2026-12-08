@@ -642,6 +642,18 @@ const injectedRtkApi = api.injectEndpoints({
         },
       }),
     }),
+    resolveDocumentScope: build.mutation<ResolveDocumentScopeApiResponse, ResolveDocumentScopeApiArg>({
+      query: (queryArg) => ({
+        url: `/knowledge-flow/v1/tags/resolve-document-scope`,
+        method: "POST",
+        body: queryArg.resolveDocumentScopeRequest,
+        params: {
+          person: queryArg.person,
+          run: queryArg.run,
+          agent: queryArg.agent,
+        },
+      }),
+    }),
     listTags: build.query<ListTagsApiResponse, ListTagsApiArg>({
       query: (queryArg) => ({
         url: `/knowledge-flow/v1/tags`,
@@ -1967,6 +1979,13 @@ export type RecordSynchronizedByKnowledgeFlowV1LibrariesLibraryIdSynchronizedByP
   agent?: string | null;
   librarySynchronizedBy: LibrarySynchronizedBy;
 };
+export type ResolveDocumentScopeApiResponse = /** status 200 Successful Response */ DocumentScopeSelection;
+export type ResolveDocumentScopeApiArg = {
+  person?: string | null;
+  run?: string | null;
+  agent?: string | null;
+  resolveDocumentScopeRequest: ResolveDocumentScopeRequest;
+};
 export type ListTagsApiResponse = /** status 200 Successful Response */ TagWithPermissions[];
 export type ListTagsApiArg = {
   /** Filter by tag type */
@@ -3072,6 +3091,15 @@ export type LibrarySynchronizedBy = {
   /** Qualified reference to the machine that fills this library, e.g. "knowledge_base:ab12". Opaque to Fred: only its presence is acted on. */
   synchronized_by: string;
 };
+export type DocumentScopeSelection = {
+  library_ids?: string[];
+  document_uids?: string[];
+};
+export type ResolveDocumentScopeRequest = {
+  library_ids?: string[];
+  document_uids?: string[];
+  team_id: string;
+};
 export type TagType = "document" | "prompt" | "template" | "chat-context";
 export type TagPermission = "read" | "update" | "delete" | "share" | "owner" | "editor" | "viewer";
 export type TagWithPermissions = {
@@ -3618,6 +3646,7 @@ export const {
   useLazyReadSourceVersionKnowledgeFlowV1LibrariesLibraryIdSourceVersionGetQuery,
   useRecordSourceVersionKnowledgeFlowV1LibrariesLibraryIdSourceVersionPutMutation,
   useRecordSynchronizedByKnowledgeFlowV1LibrariesLibraryIdSynchronizedByPutMutation,
+  useResolveDocumentScopeMutation,
   useListTagsQuery,
   useLazyListTagsQuery,
   useCreateTagMutation,

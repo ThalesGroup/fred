@@ -28,6 +28,7 @@ import type { RuntimeAwaitingHumanEvent } from "@hooks/useChatSse";
 import type { RawUiPart } from "@rework/types/parts";
 import type { ThreadMessage } from "@rework/types/thread";
 import type { TokenUsage } from "@rework/types/conversation";
+import type { SessionAttachment } from "@rework/types/attachments";
 import {
   canonicalPart,
   humanizeToolName,
@@ -263,7 +264,24 @@ export function conversationTokenTotals(messages: ThreadMessage[]): TokenUsage {
   return total;
 }
 
-export function toThreadMessages(messages: ChatMessage[], isStreaming: boolean): ThreadMessage[] {
+export function toThreadMessages(
+  messages: ChatMessage[],
+  isStreaming: boolean,
+  forkFinalRank?: number | null,
+  forkAttachments: readonly SessionAttachment[] = [],
+): ThreadMessage[] {
+  const inheritedLocalDocuments = new Set<string>();
+  const attachedIds = new Set(forkAttachments.map((file) => file.attachmentId));
+  const attachedDocuments = new Set(forkAttachments.map((file) => file.documentUid));
+  if (forkFinalRank != null) {
+    for (const message of messages) {
+      if (message.rank > forkFinalRank) continue;
+      for (const source of message.metadata?.sources ?? []) {
+        if (source.file_path === "fast_ingest" && !attachedDocuments.has(source.uid))
+          inheritedLocalDocuments.add(source.uid);
+      }
+    }
+  }
   const pending = messages
     .filter((message) => message.metadata?.extras?.steering_state === "pending")
     .sort((a, b) => b.rank - a.rank);
@@ -359,7 +377,9 @@ export function toThreadMessages(messages: ChatMessage[], isStreaming: boolean):
           const load = skillLoadOf(message);
           return load?.origin === "user" && !load.child && load.builtin ? [load.name] : [];
         }),
-        attachments: turnAttachmentsOf(userMsg.metadata?.extras?.attachments),
+        attachments: turnAttachmentsOf(userMsg.metadata?.extras?.attachments)?.filter(
+          (file) => forkFinalRank == null || userMsg.rank > forkFinalRank || attachedIds.has(file.attachment_id),
+        ),
       });
     }
 
@@ -519,9 +539,15 @@ export function toThreadMessages(messages: ChatMessage[], isStreaming: boolean):
       }
       // Raw retention (#1977): every ui_part — link, geo, capability kinds,
       // and kinds this build does not know — survives into the view model.
+      const lastFinal = finalMessages[finalMessages.length - 1];
+      const forkExchangeId = lastFinal?.metadata?.extras?.fork_exchange_id;
       result.push({
         id: `${eid}:assistant`,
         role: "assistant",
+        forkExchangeId: typeof forkExchangeId === "string" ? forkExchangeId : lastFinal?.exchange_id,
+        ...(forkFinalRank != null && msgs.every((message) => message.rank <= forkFinalRank)
+          ? { inheritedLocalDocuments }
+          : {}),
         text: finalMessages.map((m) => textOf(m)).join(""),
         isStreaming:
           isStreaming && isLast && !finalMessages.some((m) => Array.isArray(m.metadata?.extras?.steered_reply_for)),

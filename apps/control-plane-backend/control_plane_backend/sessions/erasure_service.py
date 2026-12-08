@@ -148,17 +148,20 @@ class ConversationErasureService:
         # row-delete failure records ok=false and never aborts the fan-out.
         attachment_store = deps.get_session_attachment_store()
         try:
-            attachments = await attachment_store.list_for_session(session_id)
+            attachments = await attachment_store.list_for_session(
+                session_id, include_released=True
+            )
             for attachment in attachments:
-                await product_service._delete_knowledge_flow_attachment(
-                    deps=deps,
-                    authorization=authorization,
-                    document_uid=attachment.document_uid,
-                    storage_key=attachment.storage_key,
-                    session_id=session_id,
-                    token_provider=self._token_provider,
+                _, pending = await attachment_store.release(
+                    session_id, attachment.attachment_id
                 )
-            await attachment_store.delete_for_session(session_id)
+                if pending is not None:
+                    await product_service.purge_released_attachment(
+                        deps,
+                        pending,
+                        authorization,
+                        self._token_provider,
+                    )
             receipt.stores.append(
                 StoreErasureResult(
                     store=STORE_ATTACHMENTS,
@@ -216,6 +219,23 @@ class ConversationErasureService:
             agent_instance_id=session.agent_instance_id,
             source_runtime_id=session.source_runtime_id,
         )
+        runtime_authorization = authorization
+        if (
+            base_url is not None
+            and session.fork is not None
+            and self._token_provider is None
+        ):
+            try:
+                if deps.get_service_bearer is None:
+                    raise RuntimeError(
+                        "Fork erasure requires the runtime service credential"
+                    )
+                runtime_authorization = await deps.get_service_bearer()
+            except Exception:
+                base_url, resolve_error = (
+                    None,
+                    "Fork erasure service credential is unavailable.",
+                )
         if base_url is None:
             for store in (
                 STORE_CHECKPOINT,
@@ -232,21 +252,22 @@ class ConversationErasureService:
             checkpoint_result = await self._erase_runtime_checkpoint(
                 base_url,
                 session_id,
-                authorization,
+                runtime_authorization,
                 fence_writes=session.trace_erasing
-                or session.trace_retained_after_delete,
+                or session.trace_retained_after_delete
+                or session.fork is not None,
             )
             receipt.stores.append(checkpoint_result)
 
             if checkpoint_result.ok:
                 filesystem_result = await self._erase_runtime_filesystem(
-                    base_url, session_id, authorization
+                    base_url, session_id, runtime_authorization
                 )
                 receipt.stores.append(filesystem_result)
                 if filesystem_result.ok:
                     receipt.stores.append(
                         await self._erase_runtime_history(
-                            base_url, session_id, authorization
+                            base_url, session_id, runtime_authorization
                         )
                     )
                 else:

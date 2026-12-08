@@ -12,22 +12,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// The writable_document capability's `writable_document` chat-part card (#1905).
-//
-// A compact reference to a collaborative document shown inside a message: an icon,
-// the title, an authorship caption (agent write vs user edit), an "Open" button
-// (opens the editor pane) and an export dropdown. The editable body lives in the
-// pane, not here.
-//
-// Two effects:
-//  - EVERY rendered part is fed into the slice (`upsertFromPart`) so the pane's
-//    merge sees every live document, even during history replay.
-//  - Auto-open heuristic (port of Kea's first-appearance auto-open): a document
-//    opened LIVE during this page load should pop the editor pane without a click,
-//    but replaying chat HISTORY on load must NOT. So we auto-open a
-//    `(document_id, updated_at)` exactly once, and only when the page has been open
-//    >5s (history replay happens in the first moments after load; a live write later).
-
 import { useEffect } from "react";
 import { useDispatch } from "react-redux";
 import { useTranslation } from "react-i18next";
@@ -36,7 +20,7 @@ import Button from "@shared/atoms/Button/Button";
 import { requestSidePanelOpen } from "../sidePanelOpenRequestSlice";
 import { useMountSessionId } from "../useOpenSessionId";
 import type { UiPartRendererProps } from "../types";
-import type { WritableDocumentPartData } from "./types";
+import type { WritableDocumentCardData, WritableDocumentPartData } from "./types";
 import { selectWritableDocument, upsertFromPart } from "./writableDocumentSlice";
 import { CAPABILITY_ID } from "./api/writableDocumentCapabilityApi";
 import WritableDocumentDownloadButton from "./WritableDocumentDownloadButton";
@@ -51,33 +35,34 @@ export function WritableDocumentCardRenderer({ part }: UiPartRendererProps) {
   const { t } = useTranslation();
   const dispatch = useDispatch();
   const sessionId = useMountSessionId();
-  const doc = part as unknown as WritableDocumentPartData;
+  const doc = part as unknown as WritableDocumentCardData | WritableDocumentPartData;
+  const snapshot = "content_md" in doc ? doc : undefined;
 
   const key = `${doc.document_id}:${doc.updated_at}`;
 
-  // Feed every rendered snapshot into the shared slice (newest updated_at wins).
+  // Fork history carries references. The pane reads their bodies from the API.
   useEffect(() => {
-    if (sessionId) dispatch(upsertFromPart({ sessionId, doc }));
-    // Keyed on document identity + version only; `doc`/`dispatch` are stable per that key.
+    if (sessionId && snapshot) dispatch(upsertFromPart({ sessionId, doc: snapshot }));
+    // Keyed on the identity and version of the snapshot.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sessionId, key]);
+  }, [sessionId, snapshot && key]);
 
   // Opening = select the doc AND signal the page to open the writable_document pane.
   const openPane = () => {
-    if (sessionId) dispatch(upsertFromPart({ sessionId, doc }));
+    if (sessionId && snapshot) dispatch(upsertFromPart({ sessionId, doc: snapshot }));
     dispatch(selectWritableDocument(doc.document_id));
     dispatch(requestSidePanelOpen({ capabilityId: CAPABILITY_ID, widget: "writable_document_pane" }));
   };
 
   useEffect(() => {
-    if (seenKeys.has(key)) return;
+    if (!snapshot || seenKeys.has(key)) return;
     const isLiveWrite = Date.now() - pageLoadedAt > AUTO_OPEN_MIN_AGE_MS;
     // Mark seen regardless, so a history-replay mount never auto-opens later and a
     // live write only pops the pane the first time its part arrives.
     seenKeys.add(key);
     if (isLiveWrite) openPane();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key]);
+  }, [snapshot && key]);
 
   const title = doc.title || t("capability.writable_document.untitled");
   const caption =

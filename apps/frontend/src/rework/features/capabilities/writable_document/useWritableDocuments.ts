@@ -96,7 +96,11 @@ export function useWritableDocuments(sessionId: string | undefined): UseWritable
   // `currentData`, not `data`: `data` keeps the last resolved list across an arg
   // change, so on a conversation switch the editor would show the documents of the
   // one just left until the new request lands.
-  const { currentData: listed, refetch } = useListWritableDocumentsQuery(
+  const {
+    currentData: listed,
+    isFetching,
+    refetch,
+  } = useListWritableDocumentsQuery(
     { sessionId: sessionId || "" },
     { skip: !sessionId || !routed, refetchOnMountOrArgChange: true },
   );
@@ -175,13 +179,15 @@ export function useWritableDocuments(sessionId: string | undefined): UseWritable
 
   // Keep a valid selection when documents change (the pane always shows exactly one).
   useEffect(() => {
+    // Keep an inherited card's selection until the API returns the documents.
+    if (selectedId && isFetching) return;
     if (documents.length === 0) {
       if (selectedId !== null) dispatch(selectWritableDocument(null));
       return;
     }
     const valid = selectedId && documents.some((d) => d.document_id === selectedId);
     if (!valid) dispatch(selectWritableDocument(documents[documents.length - 1].document_id));
-  }, [documents, selectedId, dispatch]);
+  }, [documents, selectedId, isFetching, dispatch]);
 
   // Debounced autosave per document.
   const saveTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});

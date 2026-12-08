@@ -252,8 +252,18 @@ def test_chat_completions_unknown_model_returns_404(monkeypatch, tmp_path) -> No
                 "model": "does-not-exist",
                 "messages": [{"role": "user", "content": "hello"}],
             },
+            headers={"X-Fred-Session-Id": "fork-research"},
+        )
+        reserved = client.post(
+            "/v1/chat/completions",
+            json={
+                "model": definition.agent_id,
+                "messages": [{"role": "user", "content": "hello"}],
+            },
+            headers={"X-Fred-Session-Id": "fork-8990d456-8fd5-5818-882c-79ab6a187b6c"},
         )
     assert response.status_code == 404
+    assert reserved.status_code == 409
 
 
 def test_chat_completions_no_user_message_returns_422(monkeypatch, tmp_path) -> None:

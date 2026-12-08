@@ -64,7 +64,10 @@ from control_plane_backend.product.service import (
 )
 from control_plane_backend.prompts.category_store import PromptCategoryRecord
 from control_plane_backend.prompts.store import PromptCommandRecord, PromptRecord
-from control_plane_backend.sessions.attachment_store import SessionAttachmentRecord
+from control_plane_backend.sessions.attachment_store import (
+    SessionAttachmentRecord,
+    SessionAttachmentStore,
+)
 from control_plane_backend.sessions.store import (
     SessionMetadataRecord,
     SessionMetadataStore,
@@ -84,6 +87,7 @@ from fred_core import (
 from fred_core.common import TeamId, personal_team_id
 from fred_core.logs.processors import ContextSnapshot
 from fred_core.security import oidc
+from fred_core.security.delegation import AssertedUser
 from fred_core.security.rebac.noop_engine import NoopRebacEngine
 from fred_core.teams.metadata_store import TeamMetadata
 from fred_sdk.contracts.capability import (
@@ -96,7 +100,7 @@ from fred_sdk.contracts.models import FieldSpec
 from httpx import ASGITransport, AsyncClient
 from pydantic import ValidationError
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 # Offline: saves and sweeps must not call a pod for capability readiness.
 pytestmark = pytest.mark.usefixtures("pods_report_ready")
@@ -576,7 +580,7 @@ class _FakeSessionAttachmentStore:
     def __init__(self, records: list[SessionAttachmentRecord] | None = None) -> None:
         self._records: list[SessionAttachmentRecord] = list(records or [])
 
-    async def save(self, record: SessionAttachmentRecord) -> None:
+    async def save(self, record: SessionAttachmentRecord, *, owner=None) -> None:
         self._records = [
             existing
             for existing in self._records
@@ -587,8 +591,29 @@ class _FakeSessionAttachmentStore:
         ]
         self._records.append(record)
 
-    async def list_for_session(self, session_id: str) -> list[SessionAttachmentRecord]:
+    async def list_for_session(
+        self, session_id: str, *, include_released=False
+    ) -> list[SessionAttachmentRecord]:
         return [record for record in self._records if record.session_id == session_id]
+
+    async def release(self, session_id: str, attachment_id: str):
+        record = next(
+            (
+                r
+                for r in self._records
+                if r.session_id == session_id and r.attachment_id == attachment_id
+            ),
+            None,
+        )
+        if record is None:
+            return False, None
+        if record.document_uid is None:
+            await self.delete(session_id, attachment_id)
+            return True, None
+        return True, record
+
+    async def finish_release(self, record: SessionAttachmentRecord) -> None:
+        await self.delete(record.session_id, record.attachment_id)
 
     async def delete(self, session_id: str, attachment_id: str) -> None:
         self._records = [
@@ -611,7 +636,7 @@ class _FakeSessionAttachmentStore:
 
 def _patch_session_attachment_store(
     monkeypatch: pytest.MonkeyPatch,
-    store: _FakeSessionAttachmentStore,
+    store: _FakeSessionAttachmentStore | SessionAttachmentStore,
 ) -> None:
     monkeypatch.setattr(
         "control_plane_backend.app.context.ApplicationContext.get_session_attachment_store",
@@ -5499,6 +5524,105 @@ async def test_delete_session_attachment_calls_cleanup_and_removes_row(
             "session_id": "session-1",
         }
     ]
+
+
+@pytest.mark.asyncio
+async def test_attachment_cleanup_retries_without_worker(
+    monkeypatch: pytest.MonkeyPatch,
+    control_plane_sql_engine: AsyncEngine,
+) -> None:
+    monkeypatch.setattr(
+        "control_plane_backend.product.api.require_team_access",
+        _fake_require_team_access,
+    )
+    cleanup = AsyncMock(
+        side_effect=[
+            SessionAttachmentRequestError("Cleanup unavailable", http_status=502),
+            None,
+        ]
+    )
+    monkeypatch.setattr(
+        "control_plane_backend.product.service._delete_knowledge_flow_attachment",
+        cleanup,
+    )
+    _patch_session_store(
+        monkeypatch,
+        _FakeSessionMetadataStore(
+            [
+                SessionMetadataRecord(
+                    session_id=session_id,
+                    team_id=TeamId("personal"),
+                    agent_instance_id="instance-1",
+                    user_id="admin",
+                    title=None,
+                )
+                for session_id in ("source", "branch")
+            ]
+        ),
+    )
+    store = SessionAttachmentStore(control_plane_sql_engine)
+    _patch_session_attachment_store(monkeypatch, store)
+    for session_id in ("source", "branch"):
+        await store.save(
+            SessionAttachmentRecord(
+                session_id=session_id,
+                attachment_id="attachment-1",
+                name="notes.md",
+                summary_md="Attachment content",
+                document_uid="doc-1",
+            )
+        )
+
+    app = create_app()
+    base = "/control-plane/v1/teams/personal/sessions"
+    source = f"{base}/source/attachments"
+    branch = f"{base}/branch/attachments"
+    params = {"include_pending_cleanup": "true"}
+    async with AsyncClient(
+        transport=ASGITransport(app=app),
+        base_url="http://test",
+        headers={"Authorization": "Bearer test-token"},
+    ) as client:
+        response = await client.delete(f"{source}/attachment-1")
+        assert response.status_code == 204
+        response = await client.delete(f"{source}/attachment-1")
+        assert response.status_code == 204
+        cleanup.assert_not_awaited()
+
+        response = await client.delete(f"{branch}/attachment-1")
+        assert response.status_code == 502
+        response = await client.get(branch)
+        assert response.status_code == 200
+        assert response.json() == []
+        response = await client.get(branch, params=params)
+        assert response.status_code == 200
+        assert response.json() == [
+            {
+                "attachment_id": "attachment-1",
+                "name": "notes.md",
+                "summary_md": "",
+                "cleanup_pending": True,
+            }
+        ]
+
+        app.dependency_overrides[get_current_user] = lambda: AssertedUser(
+            uid="admin", client_id="runtime", run_id="run", agent_id="instance-1"
+        )
+        response = await client.get(branch, params=params)
+        assert response.status_code == 403
+        response = await client.get(branch)
+        assert response.status_code == 200
+        assert response.json() == []
+        app.dependency_overrides.pop(get_current_user)
+
+        response = await client.delete(f"{branch}/attachment-1")
+        assert response.status_code == 204
+        response = await client.get(branch, params=params)
+        assert response.status_code == 200
+        assert response.json() == []
+        response = await client.delete(f"{branch}/attachment-1")
+        assert response.status_code == 204
+        assert cleanup.await_count == 2
 
 
 @pytest.mark.asyncio

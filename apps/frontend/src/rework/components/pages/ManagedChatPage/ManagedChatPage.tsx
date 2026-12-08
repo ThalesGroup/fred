@@ -13,6 +13,7 @@
 // limitations under the License.
 
 import { DragEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import { useSelector } from "react-redux";
 import { useTranslation } from "react-i18next";
 import { ConversationThread } from "./ConversationThread/ConversationThread";
@@ -63,6 +64,10 @@ import { useOutlineScrollSpy } from "../../../core/hooks/useOutlineScrollSpy";
 import { ChatNavPanelToggle } from "./ChatNavPanelToggle";
 import { hitlHoldsComposer } from "./hitlHoldsComposer";
 import { useManagedChat } from "./useManagedChat";
+import { useConversationFork } from "./useConversationFork";
+import { conversationHref } from "@core/hooks/useBackgroundTurnNotifications";
+import { Spinner } from "@shared/atoms/Spinner/Spinner";
+import Button from "@shared/atoms/Button/Button";
 import { useComposerCommands } from "./useComposerCommands";
 import type { ThreadMessage } from "@rework/types/thread";
 import { useComposerRecall } from "./useComposerRecall";
@@ -196,6 +201,7 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
   const [agentDeleted, setAgentDeleted] = useState(false);
   const {
     currentData: effectiveChatModel,
+    isError: modelReadFailed,
     fulfilledTimeStamp: modelReadAt,
     refetch: refetchEffectiveChatModel,
   } = useEffectiveChatModelQuery(
@@ -207,7 +213,20 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
     void refetchEffectiveChatModel();
   }, [modelReadAt, refetchEffectiveChatModel]);
   useRefetchOnWindowFocus(refetchStaleModelRead, agentDeleted);
-  const chat = useManagedChat({ teamId, agentInstanceId, effectiveChatModel });
+  const chat = useManagedChat({ teamId, agentInstanceId, effectiveChatModel, modelReadFailed });
+  const fork = useConversationFork(
+    teamId,
+    chat.sessionId,
+    chat.executionDisabled,
+    chat.threadMessages,
+    chat.waitResponse,
+  );
+  const forkStatus = chat.sessionData?.fork_status;
+  const forkPending = forkStatus === "preparing" || forkStatus === "failed";
+  // File panels query the branch's contents after the worker finishes the copy.
+  const forkPanelsPending = forkPending || (chat.sessionId?.startsWith("fork-") && !chat.sessionData);
+  const forkSourceId = chat.sessionData?.fork_source_session_id;
+  const forkSourceStatus = chat.sessionData?.fork_source_status;
   // The chat hook needs the model read, so its verdict comes back through state.
   if (chat.isReadOnly !== agentDeleted) setAgentDeleted(chat.isReadOnly);
   const lastModelReadSessionId = useRef(chat.sessionId);
@@ -321,7 +340,7 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
     !chat.historyUnavailable;
 
   const showThread = !chat.sessionNotFound && !isInitialState;
-  const attachmentsCount = chat.persistedAttachments.length;
+  const attachmentsCount = chat.persistedAttachments.length + chat.pendingAttachmentCleanup.length;
 
   const conversationTokens = useMemo(() => conversationTokenTotals(chat.threadMessages), [chat.threadMessages]);
   const todoSnapshot = useMemo(
@@ -374,11 +393,8 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
   const outlineFrozen = chat.waitResponse || chat.pendingHitl != null;
   // Derived from the messages themselves, then handed back by identity when it
   // describes the same rail. The message list is replaced on every streamed
-  // token, so a plain memo would re-render every mark tens of times a second;
-  // a coarser key (session + turn count) avoids that but goes stale instead,
-  // since `sessionId` changes a render before the messages do — switching
-  // between two cached conversations of equal length would leave the previous
-  // one's marks on screen. The fold itself is a linear scan over small objects.
+  // token, so compare turn IDs to keep the rail stable without ignoring
+  // changes to the turn list that leave its length the same.
   const outlineTurnIdsRef = useRef<string[]>([]);
   const outlineTurnIds = useMemo(() => {
     const next = toTurnIds(chat.threadMessages);
@@ -924,6 +940,21 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
                           onCommit={chat.commitTitle}
                         />
                       )}
+                      {forkSourceStatus && (
+                        <span className={styles.forkSource}>
+                          {forkSourceStatus === "available" && forkSourceId ? (
+                            <Link to={conversationHref(teamId, agentInstanceId, forkSourceId)}>
+                              {t("chatbot.fork.source")}
+                            </Link>
+                          ) : (
+                            t(
+                              forkSourceStatus === "deleted"
+                                ? "chatbot.fork.sourceDeleted"
+                                : "chatbot.fork.sourceUnavailable",
+                            )
+                          )}
+                        </span>
+                      )}
                     </div>
                     <div className={styles.topBarRight}>
                       {conversationTokens.total_tokens > 0 && (
@@ -997,8 +1028,35 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
                           <div className={styles.aiDisclaimer}>{t("chatbot.aiDisclaimer")}</div>
                         </div>
                       </div>
+                    ) : forkPending ? (
+                      <div className={styles.forkNotice}>
+                        {forkStatus === "preparing" ? (
+                          <span role="status">
+                            <Spinner size={18} decorative />
+                            {t("chatbot.fork.preparing")}
+                          </span>
+                        ) : (
+                          <>
+                            <span role="status">
+                              {t(chat.sessionData?.fork_retryable ? "chatbot.fork.failed" : "chatbot.fork.unavailable")}
+                            </span>
+                            {chat.sessionData?.fork_retryable && (
+                              <Button
+                                color="primary"
+                                variant="outlined"
+                                size="small"
+                                onClick={fork.retryFork}
+                                disabled={fork.retrying}
+                              >
+                                {t("chatbot.fork.retry")}
+                              </Button>
+                            )}
+                          </>
+                        )}
+                      </div>
                     ) : (
                       <ConversationThread
+                        key={chat.sessionId}
                         readOnly={chat.executionDisabled}
                         traceConsentTeamId={teamId}
                         onRetryHitlAvailability={chat.retryHitlAvailability}
@@ -1007,6 +1065,9 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
                         sessionId={chat.sessionId}
                         sessionAttachments={chat.persistedAttachments}
                         hasAttachmentInventory={chat.hasAttachmentInventory}
+                        forkAnchors={fork.anchors}
+                        onFork={fork.fork}
+                        forkBusy={fork.busy}
                         pendingHitl={chat.pendingHitl}
                         pendingHitlTabs={chat.pendingHitlTabs}
                         onSelectHitlTab={chat.selectHitlTab}
@@ -1053,7 +1114,7 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
 
                 {showThread && (
                   <div className={styles.inputOverlay} data-tour={selectedPromptAnchor}>
-                    {(chat.historyUnavailable || chat.sessionUnavailable) && (
+                    {!forkPending && (chat.historyUnavailable || chat.sessionUnavailable) && (
                       <p className={styles.conversationNotice} role="status">
                         {t("chatbot.historyUnavailable")}
                       </p>
@@ -1071,7 +1132,7 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
               {/* Capability side-panel slot — sibling of the left stack: its push
             drawer reflows the chat card, header included. */}
               <CapabilitySidePanelHost
-                capabilityIds={chat.capabilityIds}
+                capabilityIds={forkPanelsPending ? [] : chat.capabilityIds}
                 activeKey={activeCapabilityKey}
                 onActiveKeyChange={handleCapabilityPanelChange}
               />
@@ -1155,6 +1216,7 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
                 onClose={() => setActivePushDrawer((v) => (v?.kind === "attachments" ? null : v))}
                 readOnly={chat.executionDisabled}
                 attachments={chat.persistedAttachments}
+                pendingCleanup={chat.pendingAttachmentCleanup}
                 isLoading={chat.isHydratingAttachments}
                 onDelete={(attachmentId) => {
                   void chat.deletePersistedAttachment(attachmentId);
@@ -1194,7 +1256,7 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
             {/* Launcher rail — page-root sibling of the body, outside the cards, at
             the far right. */}
             <ChatLauncherRail
-              capabilityIds={chat.capabilityIds}
+              capabilityIds={forkPanelsPending ? [] : chat.capabilityIds}
               activeKey={activeCapabilityKey}
               onActiveKeyChange={handleCapabilityPanelChange}
               launchers={railLaunchers}

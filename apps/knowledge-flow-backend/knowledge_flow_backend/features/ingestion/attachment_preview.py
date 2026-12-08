@@ -29,6 +29,7 @@ from concurrent.futures import Future, ThreadPoolExecutor
 
 from knowledge_flow_backend.core.stores.content.base_content_store import BaseContentStore
 from knowledge_flow_backend.core.stores.vector.base_vector_store import BaseVectorStore, is_own_session_chunk
+from knowledge_flow_backend.features.ingestion.attachment_references import session_attachment_uids
 
 PREVIEW_PREFIX = "chat-attachment-previews"
 _DOCUMENT_UID_RE = re.compile(r"[A-Za-z0-9_-]{1,128}")
@@ -87,13 +88,19 @@ async def read_owned_preview(store: BaseContentStore, vector_store: BaseVectorSt
         if time.monotonic() >= deadline:
             raise PreviewBusyError()
         await asyncio.sleep(0.02)
-    future: Future[tuple[bytes, str] | None] = _read_pool.submit(_read_owned, store, vector_store, document_uid, user_id, session_id)
+    future: Future[tuple[bytes, bool] | None] = _read_pool.submit(_read_owned, store, vector_store, document_uid, user_id, session_id)
     # Freed when the blocking work really ends, not when a caller gives up waiting.
     future.add_done_callback(lambda _: _read_slots.release())
-    return await asyncio.wrap_future(future)
+    preview = await asyncio.wrap_future(future)
+    if preview is None:
+        return None
+    image, same_session = preview
+    if not same_session and document_uid not in await session_attachment_uids(session_id, user_id, document_uid=document_uid):
+        return None
+    return image, preview_media_type(image)
 
 
-def _read_owned(store: BaseContentStore, vector_store: BaseVectorStore, document_uid: str, user_id: str, session_id: str) -> tuple[bytes, str] | None:
+def _read_owned(store: BaseContentStore, vector_store: BaseVectorStore, document_uid: str, user_id: str, session_id: str) -> tuple[bytes, bool] | None:
     # The object read is cheap; the ownership check can list many chunks, so it comes second.
     try:
         with store.get_object_stream(preview_key(document_uid)) as stream:
@@ -101,8 +108,11 @@ def _read_owned(store: BaseContentStore, vector_store: BaseVectorStore, document
         chunks = vector_store.get_chunks_for_document(document_uid)
     except (FileNotFoundError, NotImplementedError):
         return None
-    # Only the uploader, from the conversation it was attached to. Unlike delete, a
-    # document without chunks is refused: there is nothing left to prove ownership.
-    if any(is_own_session_chunk(chunk, user_id) and (chunk.get("metadata") or {}).get("session_id") == session_id for chunk in chunks):
-        return image, preview_media_type(image)
-    return None
+    # Forks share the source vectors, so keep upload ownership separate from the session check.
+    owned = False
+    for chunk in chunks:
+        if is_own_session_chunk(chunk, user_id):
+            owned = True
+            if (chunk.get("metadata") or {}).get("session_id") == session_id:
+                return image, True
+    return (image, False) if owned else None
