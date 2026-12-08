@@ -23,13 +23,16 @@
   max-width: 828px;
 }
 
+/* Spans the whole scrolling card, wider than the column, so the buttons reach its edges. */
 .navigation {
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-start;
+  align-self: center;
   gap: var(--spacing-xs);
   /* 14px between the buttons and the greeting, as in the mockup. */
   margin-bottom: -22px;
+  width: 100cqi;
 }
 
 .activityButton {

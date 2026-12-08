@@ -195,7 +195,7 @@ The activity view (`HomeActivity`) opens in place: a Home back button on its own
 line, then the title and the 7/30/90-day period, four indicators (conversations,
 messages, agents used, tokens), daily token usage, most-used agents and token
 consumption with its footprint. No personal quota or generated-document count is
-exposed, so neither is shown. The content is at most 828 px wide. The greeting logo is
+exposed, so neither is shown. The content is at most 828 px wide; the Trends, Your activity and Home buttons span the whole home card, past the 1160 px page, to sit at its edges. The greeting logo is
 120 CSS px wide and retains its aspect ratio. Compact home search shortens its
 placeholder with available width while keeping its full accessible name. The
 banner is a large agent card
