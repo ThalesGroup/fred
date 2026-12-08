@@ -4083,8 +4083,8 @@
       },
       "search": {
         "placeholder": "Rechercher un agent, une équipe, un prompt…",
-        "placeholderShort": "Rechercher un agent, un prompt…",
-        "placeholderSmall": "Rechercher…",
+        "placeholderShort": "Rechercher un agent, un prompt...",
+        "placeholderSmall": "Rechercher...",
         "empty": "Aucun résultat.",
         "groups": {
           "agents": "Agents",
@@ -4150,7 +4150,7 @@
         "highlightsTitle": "Ce qu'il fait pour vous",
         "allAgents": "Tous les agents",
         "askTitle": "Commencez avec {{name}}",
-        "askPlaceholder": "Posez votre question…",
+        "askPlaceholder": "Posez votre question...",
         "askLabel": "Votre question à {{name}}",
         "askHint": "Votre question ouvre une nouvelle conversation avec {{name}}, qui y répond directement."
       }
@@ -5447,7 +5447,7 @@
         "title": "Page d'accueil",
         "layoutLabel": "Accueil proposé aux utilisateurs",
         "showTrends": "Afficher les prompts les plus utilisés sur l'accueil",
-        "showTrendsHint": "Ajoute l'onglet « Tendances », qui classe les prompts publiés les plus utilisés. Désactivé, l'onglet et son raccourci disparaissent.",
+        "showTrendsHint": "Ajoute l'onglet \"Tendances\", qui classe les prompts publiés les plus utilisés. Désactivé, l'onglet et son raccourci disparaissent.",
         "showResponsibleAi": "Afficher la section IA responsable sur l'accueil",
         "showResponsibleAiHint": "Montre à chacun ses conversations inactives à nettoyer, ses tokens consommés et l'empreinte estimée de ses échanges. Désactivé, la section disparaît des deux accueils.",
         "layouts": {

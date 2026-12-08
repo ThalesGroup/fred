@@ -4083,8 +4083,8 @@
       },
       "search": {
         "placeholder": "Search agents, teams, prompts…",
-        "placeholderShort": "Search agents, prompts…",
-        "placeholderSmall": "Search…",
+        "placeholderShort": "Search agents, prompts...",
+        "placeholderSmall": "Search...",
         "empty": "No results.",
         "groups": {
           "agents": "Agents",
@@ -4150,7 +4150,7 @@
         "highlightsTitle": "What it does for you",
         "allAgents": "All agents",
         "askTitle": "Get started with {{name}}",
-        "askPlaceholder": "Ask your question…",
+        "askPlaceholder": "Ask your question...",
         "askLabel": "Your question to {{name}}",
         "askHint": "Your question opens a new conversation with {{name}}, who answers it right away."
       }
