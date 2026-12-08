@@ -9,6 +9,7 @@ import {
 } from "../../../../slices/knowledgeFlow/knowledgeFlowOpenApi";
 
 type ForkSettings = NonNullable<SessionDetails["fork_composer_settings"]>;
+export type UnverifiedForkScope = { libraries: ReadonlySet<string>; documents: ReadonlySet<string> };
 const BATCH_SIZE = 256;
 
 function ids(value: unknown): string[] {
@@ -72,8 +73,18 @@ export function useForkComposerScope(teamId: string, snapshot?: ForkSettings | n
           },
     [needsScope, snapshot, verified],
   );
+  const unverifiedScope = useMemo((): UnverifiedForkScope | undefined => {
+    if (!needsScope) return undefined;
+    const libraries = new Set(verified?.library_ids);
+    const documents = new Set(verified?.document_uids);
+    return {
+      libraries: new Set(selection.libraries.filter((id) => !libraries.has(id))),
+      documents: new Set(selection.documents.filter((uid) => !documents.has(uid))),
+    };
+  }, [needsScope, selection, verified]);
   return {
     settings,
+    unverifiedScope,
     loading: needsScope && !verified,
     unavailable: needsScope && Boolean(verified && !verified.document_uids?.length && !verified.library_ids?.length),
   };

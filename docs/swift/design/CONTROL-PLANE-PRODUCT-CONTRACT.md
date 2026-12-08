@@ -833,6 +833,13 @@ without hard-coding MinIO, OpenSearch, or any other specific vendor service into
 contract. Browser-facing download references remain Fred/Knowledge Flow links represented
 as `LinkPart`; storage-provider URLs and credentials are implementation details.
 
+The attachment inventory includes active references by default. A conversation
+owner using their own credential can request `include_pending_cleanup=true`
+to see released items whose physical cleanup can still be retried. A pending
+item has its attachment ID, name and `cleanup_pending: true`, with an empty
+summary. The same attachment DELETE retries cleanup. Released references stay
+out of retrieval and fork inheritance while cleanup is pending.
+
 See `docs/swift/design/FILESYSTEM.md`.
 
 ---

@@ -2838,6 +2838,13 @@ class SessionAttachmentRequestError(Exception):
 def _to_session_attachment_summary(
     record: SessionAttachmentRecord,
 ) -> SessionAttachmentSummary:
+    if record.released_at is not None:
+        return SessionAttachmentSummary(
+            attachment_id=record.attachment_id,
+            name=record.name,
+            summary_md="",
+            cleanup_pending=True,
+        )
     return SessionAttachmentSummary(
         attachment_id=record.attachment_id,
         name=record.name,
@@ -5492,6 +5499,7 @@ async def list_session_attachments(
     session_id: str,
     user_id: str,
     deps: ProductServiceDependencies,
+    include_pending_cleanup: bool = False,
 ) -> list[SessionAttachmentSummary]:
     """
     List persisted conversation attachments for one owned session.
@@ -5505,13 +5513,16 @@ async def list_session_attachments(
     - the function enforces that the session belongs to the given user
     """
 
-    await _get_owned_session_record(
+    conversation = await _get_owned_session_record(
         deps=deps,
         team_id=team_id,
         session_id=session_id,
         user_id=user_id,
     )
-    records = await deps.get_session_attachment_store().list_for_session(session_id)
+    records = await deps.get_session_attachment_store().list_for_session(
+        session_id,
+        include_released=include_pending_cleanup and conversation.user_id == user_id,
+    )
     return [_to_session_attachment_summary(record) for record in records]
 
 

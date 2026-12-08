@@ -306,6 +306,7 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel, mo
   });
   const {
     settings: inheritedComposer,
+    unverifiedScope: unverifiedForkScope,
     loading: checkingForkScope,
     unavailable: inheritedScopeUnavailable,
   } = useForkComposerScope(teamId, sessionData?.fork_composer_settings);
@@ -580,6 +581,7 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel, mo
     composerModel,
     handleModelChoiceDropped,
     inheritedComposer,
+    unverifiedForkScope,
   );
   const inheritedModelUnverified = checksInheritedModel && !effectiveChatModel && !!modelReadFailed;
   const chatProfileId = inheritedModelUnverified ? null : composer.chatProfileId;
@@ -1604,9 +1606,10 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel, mo
   );
   const deletePersistedAttachment = useCallback(
     async (id: string) => {
-      if (!executionDisabledRef.current) await attachments.deletePersistedAttachment(id);
+      if (!executionDisabledRef.current || attachments.pendingAttachmentCleanup.some((row) => row.attachmentId === id))
+        await attachments.deletePersistedAttachment(id);
     },
-    [attachments.deletePersistedAttachment],
+    [attachments.deletePersistedAttachment, attachments.pendingAttachmentCleanup],
   );
 
   return {
@@ -1642,6 +1645,7 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel, mo
     selectedLibraryIds: composer.selectedLibraryIds,
     attachments: composerAttachments,
     persistedAttachments: attachments.persistedAttachments,
+    pendingAttachmentCleanup: attachments.pendingAttachmentCleanup,
     hasAttachmentInventory: attachments.hasAttachmentInventory,
     isHydratingAttachments: attachments.isHydratingAttachments || (!isHistorySettled && !historyUnavailable),
     attachmentsUploading: attachments.hasUploadingAttachments,

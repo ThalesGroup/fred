@@ -49,6 +49,7 @@ class SessionAttachmentRecord:
     size_bytes: int | None = None
     created_at: datetime | None = None
     updated_at: datetime | None = None
+    released_at: datetime | None = None
 
 
 def _record(row: SessionAttachmentRow) -> SessionAttachmentRecord:
@@ -63,6 +64,7 @@ def _record(row: SessionAttachmentRow) -> SessionAttachmentRecord:
         storage_key=row.storage_key,
         created_at=row.created_at,
         updated_at=row.updated_at,
+        released_at=row.released_at,
     )
 
 

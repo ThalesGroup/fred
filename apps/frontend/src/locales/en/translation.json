@@ -1183,11 +1183,14 @@
     },
     "sessionAttachments": {
       "uploadedSection": "Attachments",
+      "cleanupPending": "Cleanup pending",
       "deleteAria": "Delete {{name}}",
       "empty": "No documents in this conversation.",
       "filePreviewTitle": "Document preview",
       "loading": "Loading documents…",
       "noSummary": "_(No summary returned by Knowledge Flow)_",
+      "retryCleanup": "Retry cleanup",
+      "retryCleanupAria": "Retry cleanup for {{name}}",
       "title": "Conversation documents"
     },
     "sessionTitleEditor": {

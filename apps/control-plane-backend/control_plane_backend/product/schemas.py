@@ -669,6 +669,7 @@ class SessionAttachmentSummary(BaseModel):
     storage_key: str | None = None
     created_at: datetime | None = None
     updated_at: datetime | None = None
+    cleanup_pending: Literal[True] | None = None
 
 
 class CreateSessionAttachmentRequest(BaseModel):

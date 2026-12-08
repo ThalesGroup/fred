@@ -2280,7 +2280,10 @@ async def get_team_session_attachments(
     team_id: Annotated[TeamId, Path()],
     session_id: Annotated[str, Path(min_length=1)],
     deps: ProductDependencies,
-    user: KeycloakUser = Depends(get_current_user),
+    include_pending_cleanup: Annotated[
+        bool, Query(description="Include items whose cleanup the owner can retry.")
+    ] = False,
+    user: KeycloakUser | AssertedUser = Depends(get_current_user),
 ) -> list[SessionAttachmentSummary]:
     """
     Return the persisted conversation-level attachments for one session.
@@ -2290,6 +2293,8 @@ async def get_team_session_attachments(
       transient composer chips used for the current turn
     """
 
+    if include_pending_cleanup:
+        await require_own_credential(user)
     team_id = await require_team_access(user, team_id, deps.team_dependencies)
     try:
         return await list_session_attachments(
@@ -2297,6 +2302,7 @@ async def get_team_session_attachments(
             session_id=session_id,
             user_id=user.uid,
             deps=deps,
+            include_pending_cleanup=include_pending_cleanup,
         )
     except SessionAttachmentRequestError as exc:
         raise HTTPException(status_code=exc.http_status, detail=str(exc)) from exc

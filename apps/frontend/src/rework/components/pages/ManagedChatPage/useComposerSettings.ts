@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { SearchPolicyName } from "../../../../slices/knowledgeFlow/knowledgeFlowOpenApi";
 import type {
   ChatControlDescriptor,
@@ -21,6 +21,7 @@ import type {
 } from "../../../../slices/controlPlane/controlPlaneOpenApi";
 import { currentModelRow, recommendedModelRow } from "../../../features/capabilities/modelChoice";
 import { modelLabel } from "../../../features/capabilities/ReasoningChip";
+import type { UnverifiedForkScope } from "./useForkComposerScope";
 
 type RagScope = "corpus_only" | "hybrid" | "general_only";
 
@@ -93,23 +94,24 @@ function offeredRagScope(scope: RagScope, chatControls: readonly ChatControlDesc
   return params.default ?? "hybrid";
 }
 
-function storageKey(sessionId: string): string {
-  return `chat.composer.${sessionId}`;
+function storageKey(sessionId: string, forkOverrides: boolean): string {
+  return forkOverrides ? `chat.composer.fork-overrides.${sessionId}` : `chat.composer.${sessionId}`;
 }
 
-function readStorage(sessionId: string | null): Partial<ComposerState> {
+function readStorage(sessionId: string | null, forkOverrides = false): Partial<ComposerState> {
   if (!sessionId) return {};
   try {
-    const raw = sessionStorage.getItem(storageKey(sessionId));
+    const raw = sessionStorage.getItem(storageKey(sessionId, forkOverrides));
     return raw ? (JSON.parse(raw) as Partial<ComposerState>) : {};
   } catch {
     return {};
   }
 }
 
-function writeStorage(sessionId: string, state: ComposerState): void {
+function writeStorage(sessionId: string, state: Partial<ComposerState>, forkOverrides = false): void {
   try {
-    sessionStorage.setItem(storageKey(sessionId), JSON.stringify(state));
+    const stored = forkOverrides ? { ...readStorage(sessionId, true), ...state } : state;
+    sessionStorage.setItem(storageKey(sessionId, forkOverrides), JSON.stringify(stored));
   } catch {
     // sessionStorage quota exceeded — silently ignore
   }
@@ -120,6 +122,7 @@ function buildInitial(
   chatControls: readonly ChatControlDescriptor[],
   effectiveModel: EffectiveChatModel | undefined,
   forkSettings?: ForkSettings,
+  localOverrides?: Partial<ComposerState>,
 ): ComposerState {
   const defaults: ComposerState = {
     searchPolicy: findDefault<SearchPolicyName>(chatControls, "search_policy") ?? "hybrid",
@@ -132,7 +135,7 @@ function buildInitial(
     chatProfileId: null,
     chatModelLabel: null,
   };
-  const stored = readStorage(sessionId) as Partial<ComposerState> & { reasoningEffort?: string };
+  const stored = readStorage(sessionId, !!forkSettings) as Partial<ComposerState> & { reasoningEffort?: string };
   // Sessions stored by the short-lived effort-picker build (2026-08-12, dev
   // only) carry a `reasoningEffort` string instead of the boolean — map it
   // back once rather than versioning the storage schema.
@@ -140,7 +143,7 @@ function buildInitial(
     stored.reasoning = stored.reasoningEffort !== "off";
   }
   delete stored.reasoningEffort;
-  const state = { ...defaults, ...inheritedSettings(forkSettings), ...stored };
+  const state = { ...defaults, ...inheritedSettings(forkSettings), ...stored, ...localOverrides };
   if (forkSettings) state.ragScope = offeredRagScope(state.ragScope, chatControls);
   return state;
 }
@@ -194,6 +197,7 @@ export function useComposerSettings(
   effectiveModel?: EffectiveChatModel,
   onChoiceDropped?: (modelLabel: string) => void,
   forkSettings?: ForkSettings,
+  unverifiedScope?: UnverifiedForkScope,
 ) {
   const [state, setState] = useState<ComposerState>(() =>
     buildInitial(sessionId, chatControls, effectiveModel, forkSettings),
@@ -213,6 +217,12 @@ export function useComposerSettings(
   const stateRef = useRef(state);
   stateRef.current = state;
   const stateOwner = useRef(sessionId);
+  const forkOverridesRef = useRef<Partial<ComposerState>>({});
+
+  const updateForkOverrides = useCallback((targetSessionId: string, patch: Partial<ComposerState>) => {
+    forkOverridesRef.current = { ...forkOverridesRef.current, ...patch };
+    writeStorage(targetSessionId, forkOverridesRef.current, true);
+  }, []);
 
   // True as soon as the user picks anything; cleared by reset() (a genuine
   // entry into a new or different session). #2369: sessionStorage alone cannot
@@ -237,17 +247,27 @@ export function useComposerSettings(
 
   // Drops a choice the current model list no longer offers, visibly; run when
   // the list refreshes and when another conversation's choice is loaded.
-  const dropStaleChoice = useCallback((candidate: ComposerState, targetSessionId: string | null) => {
-    const { state: checked, dropped } = withoutStaleChoice(
-      candidate,
-      effectiveModelRef.current,
-      !!forkSettingsRef.current,
-    );
-    if (dropped === null) return candidate;
-    if (targetSessionId) writeStorage(targetSessionId, checked);
-    onChoiceDroppedRef.current?.(dropped);
-    return checked;
-  }, []);
+  const dropStaleChoice = useCallback(
+    (candidate: ComposerState, targetSessionId: string | null) => {
+      const { state: checked, dropped } = withoutStaleChoice(
+        candidate,
+        effectiveModelRef.current,
+        !!forkSettingsRef.current,
+      );
+      if (dropped === null) return candidate;
+      if (targetSessionId) {
+        if (forkSettingsRef.current) {
+          const { chatProfileId, chatModelLabel, reasoning } = checked;
+          updateForkOverrides(targetSessionId, { chatProfileId, chatModelLabel, reasoning });
+        } else {
+          writeStorage(targetSessionId, checked);
+        }
+      }
+      onChoiceDroppedRef.current?.(dropped);
+      return checked;
+    },
+    [updateForkOverrides],
+  );
 
   // The selectable models arrive (or refresh) after mount.
   useEffect(() => {
@@ -266,28 +286,30 @@ export function useComposerSettings(
 
   useEffect(() => {
     if (!forkSettings || !sessionId || stateOwner.current !== sessionId) return;
-    const candidate = userEditedRef.current
-      ? stateRef.current
-      : buildInitial(sessionId, chatControls, effectiveModel, forkSettings);
+    const candidate = buildInitial(sessionId, chatControls, effectiveModel, forkSettings, forkOverridesRef.current);
     setState(dropStaleChoice(candidate, sessionId));
   }, [sessionId, forkSettings, chatControls, effectiveModel, dropStaleChoice]);
 
   const update = useCallback(
     (patch: Partial<ComposerState>) => {
       userEditedRef.current = true;
+      const fork = !!forkSettingsRef.current;
+      // Only local picks should override the next verified inherited scope.
+      if (sessionId && fork) updateForkOverrides(sessionId, patch);
       setState((prev) => {
         const next = { ...prev, ...patch };
-        if (sessionId) writeStorage(sessionId, next);
+        if (sessionId && !fork) writeStorage(sessionId, next);
         return next;
       });
     },
-    [sessionId],
+    [sessionId, updateForkOverrides],
   );
 
   const reset = useCallback(
     (nextSessionId: string | null, nextChatControls: readonly ChatControlDescriptor[]) => {
       stateOwner.current = nextSessionId;
       userEditedRef.current = false;
+      forkOverridesRef.current = {};
       const initial = buildInitial(nextSessionId, nextChatControls, effectiveModelRef.current, forkSettingsRef.current);
       setState(dropStaleChoice(initial, nextSessionId));
     },
@@ -336,11 +358,21 @@ export function useComposerSettings(
     [update],
   );
 
+  // The picker saves whole lists, including any inherited selections still checked.
+  const selectedLibraryIds = useMemo(
+    () => state.selectedLibraryIds.filter((id) => !unverifiedScope?.libraries.has(id)),
+    [state.selectedLibraryIds, unverifiedScope],
+  );
+  const selectedDocumentUids = useMemo(
+    () => state.selectedDocumentUids.filter((uid) => !unverifiedScope?.documents.has(uid)),
+    [state.selectedDocumentUids, unverifiedScope],
+  );
+
   return {
     searchPolicy: state.searchPolicy,
     ragScope: offeredRagScope(state.ragScope, chatControls),
-    selectedLibraryIds: state.selectedLibraryIds,
-    selectedDocumentUids: state.selectedDocumentUids,
+    selectedLibraryIds,
+    selectedDocumentUids,
     reasoning: state.reasoning,
     setReasoning,
     askUser: state.askUser,

@@ -209,6 +209,7 @@ vi.mock("./useSessionHistory", () => ({
 const chatAttachmentsValue = {
   attachments: [] as unknown[],
   persistedAttachments: [] as unknown[],
+  pendingAttachmentCleanup: [],
   isHydratingAttachments: false,
   hasUploadingAttachments: false,
   addFiles: vi.fn(),

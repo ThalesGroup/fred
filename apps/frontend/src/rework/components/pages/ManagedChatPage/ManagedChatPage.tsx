@@ -340,7 +340,7 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
     !chat.historyUnavailable;
 
   const showThread = !chat.sessionNotFound && !isInitialState;
-  const attachmentsCount = chat.persistedAttachments.length;
+  const attachmentsCount = chat.persistedAttachments.length + chat.pendingAttachmentCleanup.length;
 
   const conversationTokens = useMemo(() => conversationTokenTotals(chat.threadMessages), [chat.threadMessages]);
   const todoSnapshot = useMemo(
@@ -1216,6 +1216,7 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
                 onClose={() => setActivePushDrawer((v) => (v?.kind === "attachments" ? null : v))}
                 readOnly={chat.executionDisabled}
                 attachments={chat.persistedAttachments}
+                pendingCleanup={chat.pendingAttachmentCleanup}
                 isLoading={chat.isHydratingAttachments}
                 onDelete={(attachmentId) => {
                   void chat.deletePersistedAttachment(attachmentId);

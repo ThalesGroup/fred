@@ -1054,6 +1054,9 @@ const injectedRtkApi = api.injectEndpoints({
     >({
       query: (queryArg) => ({
         url: `/control-plane/v1/teams/${queryArg.teamId}/sessions/${queryArg.sessionId}/attachments`,
+        params: {
+          include_pending_cleanup: queryArg.includePendingCleanup,
+        },
       }),
     }),
     postTeamSessionAttachmentControlPlaneV1TeamsTeamIdSessionsSessionIdAttachmentsPost: build.mutation<
@@ -3707,6 +3710,8 @@ export type GetTeamSessionAttachmentsControlPlaneV1TeamsTeamIdSessionsSessionIdA
 export type GetTeamSessionAttachmentsControlPlaneV1TeamsTeamIdSessionsSessionIdAttachmentsGetApiArg = {
   teamId: string;
   sessionId: string;
+  /** Include items whose cleanup the owner can retry. */
+  includePendingCleanup?: boolean;
 };
 export type PostTeamSessionAttachmentControlPlaneV1TeamsTeamIdSessionsSessionIdAttachmentsPostApiResponse =
   /** status 201 Successful Response */ SessionAttachmentSummary;
@@ -6559,6 +6564,7 @@ export type SessionAttachmentSummary = {
   storage_key?: string | null;
   created_at?: string | null;
   updated_at?: string | null;
+  cleanup_pending?: true | null;
 };
 export type CreateSessionAttachmentRequest = {
   attachment_id: string;
