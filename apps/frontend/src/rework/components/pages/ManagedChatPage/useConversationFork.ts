@@ -63,7 +63,11 @@ export function useConversationFork(
   const fork = useCallback(
     async (exchangeId: string) => {
       if (!sessionId || !anchors?.has(exchangeId) || pending.current) return;
+      // The address bar can change before React commits the next conversation.
+      const sourceUrl = new URL(window.location.href);
+      if (sourceUrl.searchParams.get("session") !== sessionId) return;
       const before = visit.current;
+      const isSameVisit = () => before !== null && visit.current === before && window.location.href === sourceUrl.href;
       const previous = priorRequest.current;
       const key =
         previous?.sessionId === sessionId && previous.exchangeId === exchangeId ? previous.key : crypto.randomUUID();
@@ -77,11 +81,11 @@ export function useConversationFork(
           createConversationForkRequest: { exchange_id: exchangeId, creation_key: key },
         }).unwrap();
         priorRequest.current = undefined;
-        if (before && visit.current === before && target.agent_instance_id) {
+        if (isSameVisit() && target.agent_instance_id) {
           navigate(conversationHref(teamId, target.agent_instance_id, target.session_id));
         }
       } catch {
-        if (before && visit.current === before) showError({ summary: t("chatbot.fork.startFailed") });
+        if (isSameVisit()) showError({ summary: t("chatbot.fork.startFailed") });
       } finally {
         pending.current = false;
         setBusy(false);

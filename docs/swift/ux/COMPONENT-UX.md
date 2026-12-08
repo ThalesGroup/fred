@@ -4112,13 +4112,14 @@ Page-local composition that maps `ThreadMessage[]` to `UserTurn` / `AssistantTur
 Completed assistant replies with a durable checkpoint offer **Branch from this
 reply** in their action bar. The new session uses the source title. Its sidebar
 row shows a fork icon and an indeterminate spinner while the Control Plane
-reports preparation. The chat blocks sending until the branch is ready, shows
-retryable failures inline, and links to the source when it is available. The
-deleted or unavailable source labels are plain text. The copied transcript
-preserves prose and shared citations and hides file actions from the source
-session. While switching conversations, file cards and their panels use only
-the messages owned by the open conversation. The advanced chat tour points to
-the action when it is present.
+reports preparation. The branch opens automatically if the user is still
+viewing the source when the reservation returns. The chat blocks sending until
+the branch is ready, shows retryable failures inline, and links to the source
+when it is available. Deleted or unavailable source labels are plain text.
+The copied transcript preserves prose and shared citations and hides file
+actions from the source session. While switching conversations, file cards
+and their panels use only the messages owned by the open conversation.
+The advanced chat tour points to the action when it is present.
 
 #### Open UX issues
 
