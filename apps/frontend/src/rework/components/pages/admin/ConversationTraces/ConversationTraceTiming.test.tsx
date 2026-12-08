@@ -9,12 +9,16 @@ import { describe, expect, it, vi } from "vitest";
 import type {
   ConversationTraceTurn,
   OtlpTraceSpan,
+  TraceSseFrameIndexPage,
   TraceSseLane,
 } from "../../../../../slices/controlPlane/controlPlaneOpenApi";
 import { ConversationTraceTiming, orderTraceCalls, traceCallTimings, type TraceCall } from "./ConversationTraceTiming";
 
 vi.mock("react-i18next", () => ({
-  useTranslation: () => ({ t: (key: string) => key, i18n: { language: "en" } }),
+  useTranslation: () => ({
+    t: (key: string, values?: { delay: string }) => (values ? `${key} +${values.delay}` : key),
+    i18n: { language: "en" },
+  }),
 }));
 
 const turn: ConversationTraceTurn = {
@@ -221,6 +225,68 @@ it("selects gaps by click and arrows and shows their start, duration and end", a
     expect(second.getAttribute("aria-pressed")).toBe("true");
     await act(async () => gap.click());
     expect(gap.getAttribute("aria-pressed")).toBe("true");
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("marks received and sent text on the selected call at its recorded positions", async () => {
+  const provider = lane("provider", 300);
+  const outgoing = lane("outgoing", 300);
+  const second = lane("second", 500);
+  const lanes = new Map([provider, second].map((item) => [item.ref, item]));
+  const segments = [{ observed_through_rank: null, outgoing, provider: [provider, second] }];
+  const pages = new Map<string, TraceSseFrameIndexPage[]>([
+    [
+      provider.ref,
+      [
+        {
+          start_index: 0,
+          frames: [
+            { kind: "reasoning", at_ms: 310 },
+            { kind: "text", at_ms: 350 },
+          ],
+        },
+      ],
+    ],
+    [
+      outgoing.ref,
+      [
+        {
+          start_index: 0,
+          frames: [
+            { kind: "text", at_ms: 353 },
+            { kind: "done", at_ms: 399 },
+          ],
+        },
+      ],
+    ],
+  ]);
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  try {
+    await act(async () =>
+      root.render(
+        <ConversationTraceTiming
+          turn={turn}
+          timings={traceCallTimings(turn, [model(provider.ref), model(second.ref)], undefined, { lanes, segments })}
+          evidence={{ lanes, segments, pages, hasError: false, isLoading: false }}
+        />,
+      ),
+    );
+    const active = host.querySelector('[data-trace-timing-row="call"][aria-pressed="true"]');
+    expect(active?.querySelector('[data-text-marker="received"]')?.getAttribute("d")).toBe("M350 2V6");
+    expect(active?.querySelector('[data-text-marker="sent"]')?.getAttribute("d")).toBe("M353 14V18");
+    expect(host.querySelector('span[data-text-marker="received"]')?.textContent).toBe("firstText +50 ms");
+    expect(host.querySelector('span[data-text-marker="sent"]')?.textContent).toBe("firstOutgoing +53 ms");
+
+    const gap = host.querySelector<HTMLButtonElement>('[data-trace-timing-row="gap"]');
+    await act(async () => gap?.click());
+    expect(gap?.getAttribute("aria-pressed")).toBe("true");
+    expect(host.querySelector("[data-text-marker]")).toBeNull();
   } finally {
     await act(async () => root.unmount());
     host.remove();

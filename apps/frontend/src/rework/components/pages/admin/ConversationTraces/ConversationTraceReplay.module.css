@@ -72,12 +72,11 @@
 
 .reply [aria-current="true"]::after {
   position: absolute;
-  inset-block: var(--spacing-2xs);
+  inset-block: 0;
   inset-inline-start: calc(-1 * var(--spacing-xs));
   border-radius: var(--radius-full);
   background: var(--primary);
   inline-size: var(--spacing-2xs);
-  max-block-size: var(--spacing-xl);
   pointer-events: none;
   content: "";
   color: var(--on-primary);

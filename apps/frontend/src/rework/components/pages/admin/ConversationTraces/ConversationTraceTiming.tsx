@@ -326,10 +326,12 @@ export function ConversationTraceTiming({
   const mixedClocks = clocks.size > 1;
   const selectedFrames =
     selected && !gap ? evidence.pages?.get(selected.ref)?.flatMap(({ frames }) => frames) : undefined;
-  const selectedStream = selected && !gap ? evidence.lanes.get(selected.ref) : undefined;
+  const selectedStream = selected?.clock === "stream" && !gap ? evidence.lanes.get(selected.ref) : undefined;
   const firstText =
     selectedStream && selectedFrames?.length === selectedStream.frame_count
-      ? selectedFrames.find(({ kind }) => kind === "text")
+      ? selectedFrames.find(
+          ({ kind, at_ms }) => kind === "text" && at_ms >= selectedStream.started_ms && at_ms <= selectedStream.end_ms,
+        )
       : undefined;
   const streamSegment = selectedStream && evidence.segments?.find(({ provider }) => provider.includes(selectedStream));
   const outgoingLane = streamSegment?.outgoing;
@@ -347,6 +349,16 @@ export function ConversationTraceTiming({
             ),
         )
       : undefined;
+  const textMarkers = selectedStream
+    ? (
+        [
+          { frame: firstText, label: "firstText", direction: "received", y: 2, endY: 6 },
+          { frame: firstOutgoing, label: "firstOutgoing", direction: "sent", y: 14, endY: 18 },
+        ] as const
+      ).flatMap(({ frame, ...marker }) =>
+        frame ? [{ ...marker, at: frame.at_ms, delay: frame.at_ms - selectedStream.started_ms }] : [],
+      )
+    : [];
   const formatPosition = (value: number | undefined, relative: boolean) =>
     relative && value != null ? "+" + elapsed(value) : clock(value);
   const timeRange = (start?: number, end?: number, total?: number, turnRange = false, relative = false) => (
@@ -463,6 +475,10 @@ export function ConversationTraceTiming({
                       ) : (
                         <rect data-kind={kind} x={x(start)} y="6" width={Math.max(2, x(end - start))} height="8" />
                       ))}
+                    {selected?.ref === ref &&
+                      textMarkers.map(({ at, direction, y, endY }) => (
+                        <path key={direction} data-text-marker={direction} d={`M${x(at)} ${y}V${endY}`} />
+                      ))}
                   </svg>
                   <strong>{length == null ? t("unavailable") : elapsed(length)}</strong>
                 </button>
@@ -482,22 +498,28 @@ export function ConversationTraceTiming({
           )}
           {selected && (
             <div className={styles.readout}>
-              <strong>
-                {t(gap ? "llmGap" : selected.kind === "llm" ? "modelCall" : "tool")}
-                {!gap && selected.name ? " · " + selected.name : ""}
-              </strong>
+              <div className={styles.readoutHeading}>
+                <strong>
+                  {t(gap ? "llmGap" : selected.kind === "llm" ? "modelCall" : "tool")}
+                  {!gap && selected.name ? " · " + selected.name : ""}
+                </strong>
+                {textMarkers.length > 0 && (
+                  <div className={styles.textDelays}>
+                    <span>{t("firstTextLabel")}</span>
+                    {textMarkers.map(({ direction, label, delay }) => (
+                      <span key={direction} data-text-marker={direction}>
+                        {t(label, { delay: elapsed(delay) })}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
               {timeRange(
                 gap?.start ?? selected.start,
                 gap?.end ?? selected.end,
                 gap?.duration ?? selected.duration,
                 false,
                 selected.clock === "stream",
-              )}
-              {firstText && selectedStream && firstText.at_ms >= selectedStream.started_ms && (
-                <small>{t("firstText", { delay: elapsed(firstText.at_ms - selectedStream.started_ms) })}</small>
-              )}
-              {firstOutgoing && selectedStream && (
-                <small>{t("firstOutgoing", { delay: elapsed(firstOutgoing.at_ms - selectedStream.started_ms) })}</small>
               )}
               {selectedStream &&
                 selectedStream.frame_count > 0 &&

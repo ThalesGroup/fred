@@ -168,6 +168,22 @@
   fill: var(--phase-color);
 }
 
+.timing [data-text-marker="received"] {
+  --text-marker-color: var(--info);
+}
+
+.timing [data-text-marker="sent"] {
+  --text-marker-color: var(--success);
+}
+
+.track path[data-text-marker] {
+  vector-effect: non-scaling-stroke;
+  fill: none;
+  stroke: var(--text-marker-color);
+  stroke-linecap: round;
+  stroke-width: 2.5px;
+}
+
 .gap {
   color: var(--on-surface-retreat);
 }
@@ -235,6 +251,41 @@
 
 .readout .range {
   padding: 0;
+}
+
+.readoutHeading,
+.textDelays {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--spacing-2xs) var(--spacing-xs);
+}
+
+.readoutHeading {
+  justify-content: space-between;
+}
+
+.textDelays {
+  color: var(--on-surface-retreat);
+  font: var(--font-label-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.textDelays [data-text-marker] {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-2xs);
+  color: var(--on-surface);
+  white-space: nowrap;
+}
+
+.textDelays [data-text-marker]::before {
+  border-radius: var(--radius-full);
+  background: var(--text-marker-color);
+  inline-size: var(--spacing-3xs);
+  block-size: var(--spacing-xs);
+  content: "";
+  color: var(--on-surface);
 }
 
 .empty {
