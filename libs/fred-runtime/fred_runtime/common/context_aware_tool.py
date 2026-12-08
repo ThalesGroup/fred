@@ -263,15 +263,15 @@ def _build_tool_error_artifact(
     """Return Fred's trusted failure signal for one caught MCP exception.
 
     Raw provider text stays out of generic user-facing errors. Curated diagnostics
-    are Knowledge Flow's SQL 400 detail and native Control Plane's argument 422
-    message. Both are client-facing contracts owned by the configured service. The SQL remains
-    in the paired tool-call arguments; the frontend joins those two trusted
+    are Knowledge Flow's tabular 400 detail (a SQL diagnostic, or the uids naming
+    no readable dataset) and native Control Plane's argument 422 message. Both are
+    client-facing contracts owned by the configured service. For a query, the SQL
+    remains in the paired tool-call arguments; the frontend joins those two trusted
     fields only for its dedicated ``query_tabular_documents`` failure view.
     """
-    is_query_tabular_documents = (
-        tool_name == _QUERY_TABULAR_DOCUMENTS_TOOL_NAME
-        and isinstance(kwargs.get("sql"), str)
-        and bool(str(kwargs["sql"]).strip())
+    is_query_tabular_documents = tool_name in _CURATED_400_TOOL_NAMES and (
+        tool_name != _QUERY_TABULAR_DOCUMENTS_TOOL_NAME
+        or (isinstance(kwargs.get("sql"), str) and bool(str(kwargs["sql"]).strip()))
     )
     detail: str | None = None
     if is_query_tabular_documents and inner is not None and inner.response is not None:
