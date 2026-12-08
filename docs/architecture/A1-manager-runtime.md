@@ -240,9 +240,15 @@ The anchor must be accessible. Each included ancestor must independently be read
 children and siblings are excluded, and a personal space has no ancestors.
 `levels` only narrows the corpus. The explicit anchor remains available for separate
 conversation/attachment checks even when the corpus is empty.
-Managed turns receive this corpus in their runtime admission binding. The pod
-relays it to Knowledge Flow, which checks actual publication, lifecycle, generation
-and attachment provenance without refreshing admission rights; see
+This person-level scope is not an agent's. A managed turn's runtime admission
+binding carries the agent corpus (I30): the space the agent runs in, plus the
+agent's own space when it differs, each readable by the person; never a space
+in between or above. A project agent reads its project only, a team agent in its
+team the team only, a team agent opened in a project the project and its team.
+Knowledge sharing across levels goes through agents offered to child spaces, not
+through data visibility. The pod relays this corpus to Knowledge Flow, which
+checks actual publication, lifecycle, generation and attachment provenance
+without refreshing admission rights; see
 [document access within a turn](A6-security.md#document-search-within-a-turn).
 
 ## Agent delegation
@@ -277,8 +283,9 @@ scope, and checks Read on both spaces at each admission; the session trigger
 also bounds `agent_space_id` to the conversation's space, parent or organization. A person opens such a
 conversation directly, or an agent opens it as a delegated call. The session
 records the agent's owner as `agent_space_id`; the binding names it only when it
-differs, for the agent's own resources such as its memory. Everything else is
-the running space's: business context chain, corpus, attachments, skills,
+differs, for the agent's own resources such as its memory and documents.
+Everything else is
+the running space's: business context chain, attachments, skills,
 capability policy, models, files, history, KPI dimensions and token consumption.
 A project pays for the team agents it runs, and a team's consumption already
 includes its projects'. Its Wiki capability works in the running space's Wiki by
@@ -288,11 +295,12 @@ its Wiki, so concurrent calls and a turn resumed after the person's decision nev
 inherit another call's choice. Control Plane and the `wiki_revision` trigger accept
 no third space.
 
-A team agent configured with its own folders or documents, or without its team's
-documents, keeps that choice for its team's corpus only: the binding's
-`local_space_ids`, the readable spaces below the agent's own space, stay whole in
-its search. The runtime binds that selection to every document port; the
-document tools add only the turn's own pick.
+The corpus is the running space plus the agent's own space (I30). A team agent
+configured with its own folders or documents keeps that choice for its team only:
+the runtime exempts the running space, named by `space` when `agent_space_id` is
+set, from that selection and binds it to every document port; the document tools
+add only the turn's own pick. Without space documents the agent reaches no corpus,
+wherever it runs.
 
 A delegated call (#3799) opens one child of the caller's conversation, in the
 caller's space, where the callee runs. A child never delegates again. The

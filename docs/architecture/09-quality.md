@@ -39,6 +39,7 @@ records the agreed responsibilities and enforcement gaps.
 | I28 | A committed processing intent is started at most once and is never lost: a missed notification only delays its delivery. | workflow identity with `REJECT_DUPLICATE`, describe before retry, notification in the admission transaction, periodic poll |
 
 | I29 | Python components and monitor read Control Plane facts only through cp_read; they have no privileges on control_plane. | PostgreSQL schema ACLs and SELECT-only view grants, deployment bootstrap and SQLx migrations |
+| I30 | An agent's corpus is the space it runs in plus, when different, its own space, each readable by the person; never a space in between or above. I7 still governs a person's search scope. | `agent_instances::runtime::resolve_runtime_binding` |
 
 ## Structural invariants in PostgreSQL
 
@@ -277,6 +278,7 @@ deployed validation belong to the corresponding CI run and validation PR.
 | I27 | `apps/control-plane/tests/integration.rs::role_grants_require_a_valid_known_subject` |
 | I28 | `apps/control-plane/tests/support/document_processing.rs::processing_existing_worker_journey_without_kf_http`<br>`apps/control-plane/tests/support/document_processing.rs::processing_dispatch_wakes_on_commit_and_prefers_new_intents` |
 | I29 | `apps/control-plane/tests/support/sql_boundary.rs::consumers_only_read_their_cp_read_contract_and_visibility_tracks_publication` |
+| I30 | `apps/control-plane/tests/support/agent_instances.rs::runtime_corpus_uses_direct_read_roles_and_new_admissions_observe_revocation`<br>`apps/control-plane/tests/support/delegated_sessions.rs::a_team_agent_opened_in_a_project_runs_in_the_project` |
 <!-- end generated -->
 
 ## Original storage costs and failure evidence
