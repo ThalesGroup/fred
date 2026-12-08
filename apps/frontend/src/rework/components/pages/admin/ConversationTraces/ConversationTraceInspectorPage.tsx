@@ -890,7 +890,7 @@ function TurnEvidence({
     <article className={styles.evidence} aria-label={t("turnSummary")}>
       <header className={styles.evidenceHeader}>
         <h2>{turn.turn_number != null ? t("turnNumber", { number: turn.turn_number }) : t("capturedTurn")}</h2>
-        <div className={`${styles.chips} ${styles.turnBadges}`}>
+        <div className={styles.chips}>
           <TraceOutcomeBadge
             outcome={turn.failure_category ?? turn.outcome}
             streamEnd={turn.chat_stream_end}

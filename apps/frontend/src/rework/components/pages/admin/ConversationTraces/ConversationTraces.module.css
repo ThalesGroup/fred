@@ -730,7 +730,7 @@
   gap: var(--spacing-2xs);
 }
 
-.turnBadges > span {
+.evidenceHeader > .chips > span {
   padding-block: var(--spacing-3xs);
   min-block-size: 1.5rem;
 }
