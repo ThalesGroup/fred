@@ -4037,6 +4037,11 @@
         "trending": "Tendances"
       },
       "responsible": {
+        "inactiveConversations_one": "{{count}} conversation inactive",
+        "inactiveConversations_other": "{{count}} conversations inactives",
+        "inactiveCaption": "depuis plus de {{count}} jours",
+        "tokensCaption": "consommés sur les {{count}} derniers jours",
+        "footprintCaption": "empreinte estimée de vos échanges",
         "title": "IA responsable",
         "footprintInfo": {
           "aria": "Comment est calculée cette estimation ?",
@@ -4123,7 +4128,11 @@
         "deltaDown": "▼ {{pct}} % ({{abs}})",
         "deltaFlat": "stable",
         "vsPrevious": "vs période précédente",
-        "periodCaption": "sur les {{count}} derniers jours"
+        "periodCaption": "sur les {{count}} derniers jours",
+        "usageTitle": "Utilisation",
+        "usageLegend": "Tokens consommés par jour",
+        "consumptionTitle": "Consommation",
+        "tokens": "Tokens"
       },
       "advanced": {
         "featuredTitle": "À la une",

@@ -4037,6 +4037,11 @@
         "trending": "Trending"
       },
       "responsible": {
+        "inactiveConversations_one": "{{count}} inactive conversation",
+        "inactiveConversations_other": "{{count}} inactive conversations",
+        "inactiveCaption": "for more than {{count}} days",
+        "tokensCaption": "used in the last {{count}} days",
+        "footprintCaption": "estimated footprint of your conversations",
         "title": "Responsible AI",
         "footprintInfo": {
           "aria": "How is this estimate calculated?",
@@ -4123,7 +4128,11 @@
         "deltaDown": "▼ {{pct}}% ({{abs}})",
         "deltaFlat": "flat",
         "vsPrevious": "vs previous period",
-        "periodCaption": "over the last {{count}} days"
+        "periodCaption": "over the last {{count}} days",
+        "usageTitle": "Usage",
+        "usageLegend": "Tokens used per day",
+        "consumptionTitle": "Consumption",
+        "tokens": "Tokens"
       },
       "advanced": {
         "featuredTitle": "Featured",

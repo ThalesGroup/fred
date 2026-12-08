@@ -38,3 +38,14 @@
   background: var(--surface-container);
   padding: var(--spacing-s) var(--spacing-m);
 }
+
+.section[data-variant="advanced"] .head {
+  gap: 8px;
+  color: var(--home-section-title-color, var(--on-surface));
+}
+
+.section[data-variant="advanced"] .card {
+  border: 0;
+  border-radius: var(--radius-xs);
+  padding: var(--spacing-m);
+}
