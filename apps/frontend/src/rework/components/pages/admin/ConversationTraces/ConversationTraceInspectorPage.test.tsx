@@ -452,8 +452,6 @@ it("keeps an open transcript mounted during focus refresh and hides it when cons
     await settle();
     const history = section();
     expect(history).toBeTruthy();
-    await act(async () => history?.querySelector("button")?.click());
-    await settle();
     const code = history?.querySelector("pre");
     expect(code?.textContent).toBe(focusFixture.text);
     focusFixture.pending = new Promise<void>((resolve) => {
@@ -535,7 +533,7 @@ it("nests interleaved Deep calls under the task span that ran them and preserves
   }
 });
 
-it("opens the last and failed turns by default and groups turns by local date", async () => {
+it("expands every turn by default and groups turns by local date", async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date(2026, 10, 24, 12));
   const store = createStore();
@@ -556,12 +554,12 @@ it("opens the last and failed turns by default and groups turns by local date", 
     const tree = host.querySelector('nav[aria-label="callTree"]');
     const entries = [...(tree?.children ?? [])].filter((entry) => ["H3", "SECTION"].includes(entry.tagName));
     expect(entries.map((entry) => entry.tagName)).toEqual(["H3", "SECTION", "SECTION", "H3", "SECTION"]);
-    expect(entries[0]?.textContent).toBe("Wednesday 19 November 2025");
-    expect(entries[3]?.textContent).toBe("Monday 23 November");
+    expect(entries[0]?.lastElementChild?.textContent).toBe("Wednesday 19 November 2025");
+    expect(entries[3]?.lastElementChild?.textContent).toBe("Monday 23 November");
     const times = [...(tree?.querySelectorAll("time") ?? [])];
     expect(times.map((time) => time.textContent)).toEqual(["12:00:00", "23:00:00", "12:00:00"]);
     const toggles = [...(tree?.querySelectorAll<HTMLButtonElement>("button[aria-expanded]") ?? [])];
-    expect(toggles.map((toggle) => toggle.getAttribute("aria-expanded"))).toEqual(["false", "true", "true"]);
+    expect(toggles.map((toggle) => toggle.getAttribute("aria-expanded"))).toEqual(["true", "true", "true"]);
     await act(async () => toggles[2].click());
     expect(toggles[2].getAttribute("aria-expanded")).toBe("false");
     await act(async () => toggles[1].click());
@@ -569,7 +567,7 @@ it("opens the last and failed turns by default and groups turns by local date", 
     const history = entries[2]?.querySelector<HTMLAnchorElement>('a[href*="view=turn-sse"]');
     expect(history).toBeTruthy();
     await act(async () => history?.click());
-    expect(toggles.map((toggle) => toggle.getAttribute("aria-expanded"))).toEqual(["false", "false", "false"]);
+    expect(toggles.map((toggle) => toggle.getAttribute("aria-expanded"))).toEqual(["true", "false", "false"]);
     expect(history?.getAttribute("aria-current")).toBe("true");
     await act(async () => host.querySelector<HTMLButtonElement>('[data-trace-mode="details"]')?.click());
     const tabs = host.querySelector('[aria-label="turnEvidenceTabs"]');
@@ -920,6 +918,10 @@ it("navigates the two modes and keeps technical tabs independent of the sidebar 
       ),
     );
     await settle();
+    expect(selectedMode()?.dataset.traceMode).toBe("conversation");
+    await press(document.body, "Tab");
+    expect(selectedMode()?.dataset.traceMode).toBe("details");
+    await press(selectedTab(), "Tab");
     expect(selectedMode()?.dataset.traceMode).toBe("conversation");
     await press(currentRow(), "Tab");
     expect(selectedMode()?.dataset.traceMode).toBe("details");

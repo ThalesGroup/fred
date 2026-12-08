@@ -136,6 +136,13 @@
   white-space: nowrap;
 }
 
+.clockLabel {
+  flex: none;
+  margin-inline-start: auto;
+  font: var(--font-label-small);
+  white-space: nowrap;
+}
+
 .track {
   display: block;
   border-inline-end: 1px solid var(--outline);
@@ -144,6 +151,10 @@
   inline-size: 100%;
   block-size: 1.375rem;
   color: var(--on-surface);
+}
+
+.track[data-clock="stream"] {
+  border-inline-end-style: dashed;
 }
 
 .track rect {
@@ -189,25 +200,25 @@
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: var(--spacing-2xs) var(--spacing-xs);
+  gap: var(--spacing-2xs) var(--spacing-m);
   margin: 0;
   padding: var(--spacing-xs);
   color: var(--on-surface-retreat);
-  font: var(--font-label-small);
+  font: var(--font-label-medium);
   list-style: none;
 }
 
 .legend li {
   display: flex;
   align-items: center;
-  gap: var(--spacing-3xs);
+  gap: var(--spacing-2xs);
 }
 
 .legend li::before {
   border-radius: var(--radius-xs);
   background: var(--phase-color);
-  inline-size: var(--spacing-xs);
-  block-size: var(--spacing-2xs);
+  inline-size: var(--spacing-m);
+  block-size: var(--spacing-xs);
   content: "";
   color: var(--on-surface);
 }

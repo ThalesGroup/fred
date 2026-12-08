@@ -35,7 +35,6 @@ export function ConversationTraceHistory({
   consentVersion?: string | null;
 }) {
   const { t } = useTranslation(undefined, { keyPrefix: TRACE_TRANSLATION_PREFIX });
-  const [open, setOpen] = useState(false);
   const [pages, setPages] = useState<(number | undefined)[]>([undefined]);
   const canRead = turn.access === "shared" || turn.access === "local";
   // The transcript is scoped to the grant's saved rank. Include the scope in the cache key.
@@ -47,94 +46,69 @@ export function ConversationTraceHistory({
     cutoffRank,
     consentVersion,
   };
-  const history = useGetConversationTraceHistoryQuery(open && canRead ? args : skipToken, {
+  const history = useGetConversationTraceHistoryQuery(canRead ? args : skipToken, {
     refetchOnMountOrArgChange: true,
   });
-  useRefetchOnWindowFocus(history.refetch, !open || !canRead);
+  useRefetchOnWindowFocus(history.refetch, !canRead);
   const evidence = history.currentData;
 
   return (
     <section className={styles.history} aria-label={t("savedHistory")}>
-      <h3>{t("savedHistory")}</h3>
       {!canRead ? (
         <p>{t("historyMasked")}</p>
+      ) : history.error ? (
+        <p role="alert">
+          {t("status" in history.error && history.error.status === 403 ? "historyMasked" : "historyUnavailable")}
+        </p>
+      ) : !evidence ? (
+        <p role="status">{t("historyLoading")}</p>
+      ) : !evidence.available ? (
+        <p>{t("historyUnavailable")}</p>
       ) : (
         <>
-          <Button
-            color="secondary"
-            size="small"
-            variant="outlined"
-            aria-expanded={open}
-            onClick={() => {
-              setPages([undefined]);
-              setOpen(!open);
-            }}
-          >
-            {t(open ? "hideHistory" : "viewHistory")}
-          </Button>
-          {open &&
-            (history.error ? (
-              <p role="alert">
-                {t("status" in history.error && history.error.status === 403 ? "historyMasked" : "historyUnavailable")}
-              </p>
-            ) : !evidence ? (
-              <p role="status">{t("historyLoading")}</p>
-            ) : !evidence.available ? (
-              <p>{t("historyUnavailable")}</p>
-            ) : (
-              <>
-                <ol className={styles.historyMessages}>
-                  {evidence.messages.map((message) => {
-                    const role =
-                      message.channel === "tool_call" || message.channel === "tool_result"
-                        ? message.channel
-                        : message.role;
-                    const label = t(`historyRoles.${role}`);
-                    return (
-                      <li key={message.rank}>
-                        <details open>
-                          <summary>{label}</summary>
-                          {message.parts.map((part, index) =>
-                            part.type === "text" ? (
-                              <TraceText key={index} code={part.text} label={label} />
-                            ) : (
-                              <TraceText
-                                key={index}
-                                code={JSON.stringify(part, null, 2)}
-                                label={label}
-                                language="json"
-                              />
-                            ),
-                          )}
-                        </details>
-                      </li>
-                    );
-                  })}
-                </ol>
-                {(pages.length > 1 || evidence.next_rank != null) && (
-                  <div className={styles.historyPaging}>
-                    <Button
-                      color="secondary"
-                      size="small"
-                      variant="outlined"
-                      disabled={pages.length === 1 || history.isFetching}
-                      onClick={() => setPages(pages.slice(0, -1))}
-                    >
-                      {t("previous")}
-                    </Button>
-                    <Button
-                      color="secondary"
-                      size="small"
-                      variant="outlined"
-                      disabled={evidence.next_rank == null || history.isFetching}
-                      onClick={() => setPages([...pages, evidence.next_rank ?? undefined])}
-                    >
-                      {t("next")}
-                    </Button>
-                  </div>
-                )}
-              </>
-            ))}
+          <ol className={styles.historyMessages}>
+            {evidence.messages.map((message) => {
+              const role =
+                message.channel === "tool_call" || message.channel === "tool_result" ? message.channel : message.role;
+              const label = t(`historyRoles.${role}`);
+              return (
+                <li key={message.rank}>
+                  <details open>
+                    <summary>{label}</summary>
+                    {message.parts.map((part, index) =>
+                      part.type === "text" ? (
+                        <TraceText key={index} code={part.text} label={label} />
+                      ) : (
+                        <TraceText key={index} code={JSON.stringify(part, null, 2)} label={label} language="json" />
+                      ),
+                    )}
+                  </details>
+                </li>
+              );
+            })}
+          </ol>
+          {(pages.length > 1 || evidence.next_rank != null) && (
+            <div className={styles.historyPaging}>
+              <Button
+                color="secondary"
+                size="small"
+                variant="outlined"
+                disabled={pages.length === 1 || history.isFetching}
+                onClick={() => setPages(pages.slice(0, -1))}
+              >
+                {t("previous")}
+              </Button>
+              <Button
+                color="secondary"
+                size="small"
+                variant="outlined"
+                disabled={evidence.next_rank == null || history.isFetching}
+                onClick={() => setPages([...pages, evidence.next_rank ?? undefined])}
+              >
+                {t("next")}
+              </Button>
+            </div>
+          )}
         </>
       )}
     </section>

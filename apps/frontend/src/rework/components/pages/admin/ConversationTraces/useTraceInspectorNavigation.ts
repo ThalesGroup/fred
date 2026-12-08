@@ -44,6 +44,7 @@ function navigateData(event: KeyboardEvent, target: HTMLElement, panel: HTMLElem
 export function useTraceInspectorNavigation(root: RefObject<HTMLDivElement | null>) {
   useEffect(() => {
     let pending: { key: string; code: string; direction: number } | undefined;
+    let enteredContent = false;
     const cancel = () => {
       pending = undefined;
     };
@@ -59,31 +60,41 @@ export function useTraceInspectorNavigation(root: RefObject<HTMLDivElement | nul
       const direction = key === "Shift" && !ctrlKey ? -1 : key === "Control" && !shiftKey ? 1 : 0;
       pending = direction && !altKey && !metaKey && !repeat ? { key, code, direction } : undefined;
       if (pending || ctrlKey || altKey || metaKey || (!isArrow(key) && repeat)) return;
-      if (!root.current.contains(target)) return;
+      const fromPage = target === document.body;
+      if (!fromPage && !root.current.contains(target)) {
+        enteredContent = false;
+        return;
+      }
 
       const panel = root.current.querySelector<HTMLElement>("[data-trace-inspector-panel]");
       const activeView = panel?.querySelector<HTMLButtonElement>('[data-trace-mode][aria-pressed="true"]');
       if (!panel || !activeView) return;
       const row = target.closest("[data-trace-sidebar-row]");
       const mode = target.closest<HTMLButtonElement>("[data-trace-mode]");
-      if (key === "Tab" && (row || mode) && (!shiftKey || mode?.dataset.traceMode === "conversation")) {
+      const insidePanel = panel.contains(target);
+      if (row || mode || !insidePanel) enteredContent = false;
+      const switchesModes = row || mode || (!enteredContent && (insidePanel || fromPage));
+      if (key === "Tab" && switchesModes && (!shiftKey || mode?.dataset.traceMode === "conversation")) {
         const toConversation = !shiftKey && (mode ?? activeView).dataset.traceMode === "details";
         const next = panel.querySelector<HTMLButtonElement>(
           toConversation ? '[data-trace-mode="conversation"]' : '[data-trace-mode="details"]',
         );
         event.preventDefault();
+        enteredContent = false;
         next?.click();
         next?.focus();
         return;
       }
-      if (shiftKey) return;
+      if (shiftKey || fromPage) return;
       if (activeView.dataset.traceMode === "conversation") {
         const replay = panel.querySelector<HTMLElement>("[data-trace-scroll]");
         if (key === "Enter" && mode === activeView && replay) {
           event.preventDefault();
+          enteredContent = true;
           replay.focus();
         } else if (key === "Escape" && replay?.contains(target)) {
           event.preventDefault();
+          enteredContent = false;
           activeView.focus();
         } else if ((key === "ArrowUp" || key === "ArrowDown") && replay && (panel.contains(target) || row)) {
           event.preventDefault();
@@ -109,13 +120,19 @@ export function useTraceInspectorNavigation(root: RefObject<HTMLDivElement | nul
               );
         if (destination) {
           event.preventDefault();
+          enteredContent = true;
           destination.focus();
         }
         return;
       }
-      if (key === "Escape" && target.closest("[data-trace-navigation]") && tab) {
+      if (key === "Escape" && tab && (target.closest("[data-trace-navigation]") || (enteredContent && insidePanel))) {
         event.preventDefault();
-        tab.focus({ preventScroll: true });
+        if (target.closest("[data-trace-navigation]")) {
+          tab.focus({ preventScroll: true });
+        } else {
+          enteredContent = false;
+          activeView.focus({ preventScroll: true });
+        }
         return;
       }
       if (panel.contains(target) || row) navigateData(event, target, panel);
@@ -137,15 +154,20 @@ export function useTraceInspectorNavigation(root: RefObject<HTMLDivElement | nul
       next?.click();
     }
 
+    function onPointerDown() {
+      cancel();
+      enteredContent = false;
+    }
+
     document.addEventListener("keydown", onKeyDown);
     document.addEventListener("keyup", onKeyUp);
-    document.addEventListener("pointerdown", cancel, true);
+    document.addEventListener("pointerdown", onPointerDown, true);
     document.addEventListener("wheel", cancel, { capture: true, passive: true });
     window.addEventListener("blur", cancel);
     return () => {
       document.removeEventListener("keydown", onKeyDown);
       document.removeEventListener("keyup", onKeyUp);
-      document.removeEventListener("pointerdown", cancel, true);
+      document.removeEventListener("pointerdown", onPointerDown, true);
       document.removeEventListener("wheel", cancel, true);
       window.removeEventListener("blur", cancel);
     };

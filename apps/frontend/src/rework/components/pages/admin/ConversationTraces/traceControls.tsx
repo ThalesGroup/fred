@@ -176,15 +176,26 @@ export function useTraceCopy() {
   return { copied, copyFailed, copy };
 }
 
-export function TraceIdentifier({ label, value, truncate }: { label: string; value: string; truncate?: boolean }) {
+export function TraceIdentifier({
+  label,
+  value,
+  truncate,
+  visiblePrefixLength,
+}: {
+  label: string;
+  value: string;
+  truncate?: boolean;
+  visiblePrefixLength?: number;
+}) {
   const { t } = useTranslation(undefined, { keyPrefix: TRACE_TRANSLATION_PREFIX });
   const { copied, copyFailed, copy } = useTraceCopy();
+  const abbreviated = visiblePrefixLength != null && value.length > visiblePrefixLength + 7;
   return (
     <div className={styles.identifier}>
-      {truncate ? (
+      {truncate || abbreviated ? (
         <code className={styles.shortIdentifier} title={value}>
-          <span>{value.slice(0, -5)}</span>
-          <span>{value.slice(-5)}</span>
+          <span>{abbreviated ? value.slice(0, visiblePrefixLength) + "..." : value.slice(0, -5)}</span>
+          <span>{value.slice(abbreviated ? -4 : -5)}</span>
         </code>
       ) : (
         <code>{value}</code>
@@ -240,7 +251,7 @@ export function TraceEvidenceTabs<T extends string>({
           type="button"
           size="2xs"
           color="primary"
-          variant={selected === key ? "filled" : "text"}
+          variant={selected === key ? "tonal" : "text"}
           aria-pressed={selected === key}
           onClick={() => onSelect(key)}
         >

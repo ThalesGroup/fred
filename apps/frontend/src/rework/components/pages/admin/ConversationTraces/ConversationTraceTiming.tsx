@@ -23,6 +23,73 @@ export type TraceCall =
   | { kind: "llm"; ref: string; attempt?: TraceHttpAttempt; model?: TraceModelCall }
   | { kind: "tool"; ref: string; tool: TraceToolCall };
 
+type StreamStart = { segment: number; offset: number };
+
+export function orderTraceCalls(
+  calls: TraceCall[],
+  spanStarts?: ReadonlyMap<string, number>,
+  streamStarts?: ReadonlyMap<string, StreamStart>,
+): TraceCall[] {
+  const firstModelRef = new Map<string, string>();
+  const lastModelRef = new Map<string, string>();
+  for (const call of calls) {
+    if (call.kind !== "llm") continue;
+    const id = call.attempt?.call_id ?? call.model?.call_id;
+    if (!id) continue;
+    if (!firstModelRef.has(id)) firstModelRef.set(id, call.ref);
+    lastModelRef.set(id, call.ref);
+  }
+
+  const before = new Map<string, TraceCall[]>();
+  const after = new Map<string, TraceCall[]>();
+  const unanchored = calls.filter((call) => {
+    if (call.kind !== "tool" || spanStarts?.has(call.ref)) return true;
+    const request = call.tool.model_calls?.find(({ relation }) => relation === "requested");
+    const received = call.tool.model_calls?.find(({ relation }) => relation === "received");
+    const requester = request && lastModelRef.get(request.call_id);
+    const anchor = requester || (received && firstModelRef.get(received.call_id));
+    if (!anchor) return true;
+    const placement = requester ? after : before;
+    const tools = placement.get(anchor) ?? [];
+    tools.push(call);
+    placement.set(anchor, tools);
+    return false;
+  });
+  const positioned = spanStarts
+    ? unanchored
+        .filter(({ ref }) => spanStarts.has(ref))
+        .sort((a, b) => spanStarts.get(a.ref)! - spanStarts.get(b.ref)!)
+    : [];
+  let positionedIndex = 0;
+  const ordered = unanchored.map((call) => (spanStarts?.has(call.ref) ? positioned[positionedIndex++] : call));
+
+  // Attempts in one segment have a finer order than their enclosing spans.
+  // Rearrange only their own rows, without comparing different clock origins.
+  const callsBySegment = new Map<number, TraceCall[]>();
+  for (const call of ordered) {
+    const start = streamStarts?.get(call.ref);
+    if (!start) continue;
+    const siblings = callsBySegment.get(start.segment) ?? [];
+    siblings.push(call);
+    callsBySegment.set(start.segment, siblings);
+  }
+  for (const siblings of callsBySegment.values()) {
+    siblings.sort((a, b) => streamStarts!.get(a.ref)!.offset - streamStarts!.get(b.ref)!.offset);
+  }
+  const positionsBySegment = new Map<number, number>();
+  return ordered.flatMap((original) => {
+    const start = streamStarts?.get(original.ref);
+    const sorted = start && callsBySegment.get(start.segment);
+    let call = original;
+    if (start && sorted) {
+      const index = positionsBySegment.get(start.segment) ?? 0;
+      call = sorted[index];
+      positionsBySegment.set(start.segment, index + 1);
+    }
+    return [...(before.get(call.ref) ?? []), call, ...(after.get(call.ref) ?? [])];
+  });
+}
+
 type CallTiming = {
   ref: string;
   kind: TraceCall["kind"];
@@ -91,7 +158,13 @@ export function traceCallTimings(
   evidence: Pick<ReturnType<typeof useTraceTimingEvidence>, "lanes" | "segments">,
 ): CallTiming[] {
   const { lanes, segments } = evidence;
-  const laneSegment = new Map(segments?.flatMap(({ provider }, index) => provider.map(({ ref }) => [ref, index])));
+  const streamStarts = new Map(
+    segments?.flatMap(({ provider }, segment) =>
+      provider
+        .filter(({ started_ms }) => nonnegative(started_ms))
+        .map(({ ref, started_ms }) => [ref, { segment, offset: started_ms }]),
+    ),
+  );
   const byModel = new Map<string, OtlpTraceSpan>();
   const byTool = new Map<string, OtlpTraceSpan>();
   for (const span of spans ?? []) {
@@ -113,17 +186,16 @@ export function traceCallTimings(
     const value = Number(BigInt(time) - BigInt(turnStart) * 1_000_000n) / 1_000_000;
     return nonnegative(value) ? value : undefined;
   };
+  const orderBySpan = new Map<string, number>();
   const timings = calls.map((call): CallTiming => {
     const lane = call.kind === "llm" ? lanes.get(call.ref) : undefined;
     const modelId = call.kind === "llm" ? (call.attempt?.call_id ?? call.model?.call_id) : undefined;
-    const span =
-      call.kind === "tool"
-        ? byTool.get(call.ref)
-        : modelId && (attemptCounts.get(modelId) ?? 0) <= 1
-          ? byModel.get(modelId)
-          : undefined;
-    const wallStart = spanOffset(span?.startTimeUnixNano);
-    const wallEnd = spanOffset(span?.endTimeUnixNano);
+    const span = call.kind === "tool" ? byTool.get(call.ref) : modelId ? byModel.get(modelId) : undefined;
+    const spanStart = spanOffset(span?.startTimeUnixNano);
+    if (spanStart != null) orderBySpan.set(call.ref, spanStart);
+    const oneInvocation = !modelId || (attemptCounts.get(modelId) ?? 0) <= 1;
+    const wallStart = oneInvocation ? spanStart : undefined;
+    const wallEnd = oneInvocation ? spanOffset(span?.endTimeUnixNano) : undefined;
     const hasWallTime = wallStart != null && wallEnd != null && wallEnd >= wallStart;
     const useStream = Boolean(
       lane &&
@@ -149,14 +221,9 @@ export function traceCallTimings(
     };
   });
 
-  // Span timestamps are wall clock. SSE offsets start at runtime stream headers
-  // (or execution start), so they must not be subtracted from span timestamps.
-  const stream = timings.filter(({ clock }) => clock === "stream").sort((a, b) => a.start! - b.start!);
-  const wall = timings.filter(({ clock }) => clock === "wall").sort((a, b) => a.start! - b.start!);
-  const models = timings.filter(({ kind }) => kind === "llm");
-  if (models.every(({ clock }) => clock && clock === models[0]?.clock)) {
-    models.sort((a, b) => a.start! - b.start!);
-  }
+  const byRef = new Map(timings.map((timing) => [timing.ref, timing]));
+  const ordered = orderTraceCalls(calls, orderBySpan, streamStarts).map(({ ref }) => byRef.get(ref)!);
+  const models = ordered.filter(({ kind }) => kind === "llm");
   for (let index = 1; index < models.length; index += 1) {
     const current = models[index];
     const before = models[index - 1];
@@ -165,12 +232,14 @@ export function traceCallTimings(
       current.start != null &&
       before.end != null &&
       current.start >= before.end &&
-      (current.clock === "wall" || laneSegment.get(current.ref) === laneSegment.get(before.ref))
+      (current.clock === "wall" ||
+        (streamStarts.has(current.ref) &&
+          streamStarts.get(current.ref)?.segment === streamStarts.get(before.ref)?.segment))
     ) {
       current.llmGapMs = current.start - before.end;
     }
   }
-  return [...stream, ...wall, ...timings.filter(({ clock }) => !clock)];
+  return ordered;
 }
 
 function modelPhases(timing: CallTiming, lane: TraceSseLane | undefined, frames: TraceSseFrameMarker[]): Phase[] {
@@ -244,6 +313,8 @@ export function ConversationTraceTiming({
     ]),
   );
   const shownKinds = new Set([...phases.values()].flatMap((set) => set.map(({ kind }) => kind)));
+  const clocks = new Set(timings.flatMap(({ clock }) => (clock ? [clock] : [])));
+  const mixedClocks = clocks.size > 1;
   const selectedFrames = selected ? evidence.pages?.get(selected.ref)?.flatMap(({ frames }) => frames) : undefined;
   const selectedStream = selected ? evidence.lanes.get(selected.ref) : undefined;
   const firstText =
@@ -308,21 +379,19 @@ export function ConversationTraceTiming({
       {timeRange(0, duration, duration, true)}
       {timings.length > 0 && (
         <>
-          {timings.map(({ ref, kind, name, start, end, clock: sourceClock, duration: length, llmGapMs }, index) => {
+          <div className={styles.scale}>
+            <span>{t(mixedClocks ? "relativeTime" : clocks.has("stream") ? "streamClock" : "wallClock")}</span>
+            <div className={styles.ticks}>
+              {[0, 0.25, 0.5, 0.75, 1].map((fraction) => (
+                <span key={fraction}>{elapsed(extent * fraction)}</span>
+              ))}
+            </div>
+            <span>{t("measure")}</span>
+          </div>
+          {timings.map(({ ref, kind, name, start, end, clock: sourceClock, duration: length, llmGapMs }) => {
             const segments = phases.get(ref) ?? [];
             return (
               <div className={styles.event} key={ref}>
-                {sourceClock && (index === 0 || timings[index - 1].clock !== sourceClock) && (
-                  <div className={styles.scale}>
-                    <span>{t(sourceClock === "wall" ? "wallClock" : "streamClock")}</span>
-                    <div className={styles.ticks}>
-                      {[0, 0.25, 0.5, 0.75, 1].map((fraction) => (
-                        <span key={fraction}>{elapsed(extent * fraction)}</span>
-                      ))}
-                    </div>
-                    <span>{t("measure")}</span>
-                  </div>
-                )}
                 {llmGapMs != null && llmGapMs > 0 && start != null && (
                   <div className={styles.gap}>
                     <span>{t("llmGap")}</span>
@@ -347,9 +416,18 @@ export function ConversationTraceTiming({
                   <span className={styles.rowName}>
                     <b data-kind={kind}>{t(kind)}</b>
                     <span>{name || t("unavailable")}</span>
+                    {sourceClock && mixedClocks && (
+                      <small
+                        className={styles.clockLabel}
+                        title={t(sourceClock === "stream" ? "streamOrigin" : "turnOrigin")}
+                      >
+                        {t(sourceClock === "stream" ? "streamClockShort" : "wallClockShort")}
+                      </small>
+                    )}
                   </span>
                   <svg
                     className={styles.track}
+                    data-clock={mixedClocks ? sourceClock : undefined}
                     viewBox={`0 0 ${graphWidth} 20`}
                     preserveAspectRatio="none"
                     aria-hidden="true"

@@ -11,51 +11,36 @@
   gap: var(--spacing-2xs);
 }
 
-.callHeading {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--spacing-2xs);
-  margin: 0;
-  min-width: 0;
-  font: var(--font-body-small);
-  overflow-wrap: anywhere;
-}
-
-.callHeading > :first-child {
-  color: var(--primary);
-  font-size: 1rem;
-}
-
-.callHeading small {
-  color: var(--on-surface-retreat);
-  font: var(--font-label-medium);
-}
-
 .status {
+  display: inline-flex;
   flex: none;
+  align-items: center;
   border: 1px solid var(--status-color, var(--outline-muted));
   border-radius: var(--radius-xs);
   background: var(--status-background, var(--surface-container-low));
-  padding: 0 var(--spacing-3xs);
+  padding: 0 var(--spacing-2xs);
   width: fit-content;
-  color: var(--status-color, var(--on-surface-retreat));
+  min-height: calc(var(--spacing-m) + var(--spacing-3xs));
+  color: var(--status-ink, var(--on-surface-retreat));
   font: var(--font-label-medium);
   white-space: nowrap;
 }
 
 .status[data-tone="error"] {
   --status-color: var(--error);
+  --status-ink: var(--on-error-container);
   --status-background: var(--error-container);
 }
 
 .status[data-tone="warning"] {
   --status-color: var(--warning);
+  --status-ink: var(--on-warning-container);
   --status-background: var(--warning-container);
 }
 
 .status[data-tone="success"] {
   --status-color: var(--success);
+  --status-ink: var(--on-success-container);
   --status-background: var(--success-container);
 }
 

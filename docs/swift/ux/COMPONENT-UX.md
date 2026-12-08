@@ -6553,9 +6553,9 @@ email where available. For a chat with a recorded failure whose owner has never 
 the inspector toolbar opens a French or English contact draft that the operator
 can copy or open in their mail app.
 
-The selected turn starts open. Without a turn in the link, the last turn
-on the page is selected. Failed turns open by default and load their calls
-as they come into view. Select anywhere on a turn row to select that turn.
+All turns start open and load their calls as they come into view. Without a
+turn in the link, the last turn on the page is selected. Select anywhere on
+a turn row to select that turn.
 The chevron expands or collapses its calls independently. The call tree
 pages long lists and opens the page containing a linked call.
 
@@ -6564,21 +6564,25 @@ assistant, tool and source components. Selecting a sidebar event scrolls
 the replay to the corresponding saved item when it can be identified, or
 to the recorded turn. Details retains each compatible technical tab while
 browsing. Turn details offer Information, Saved history, Timeline and
-Turn SSE stream when available. Model details offer Information,
+Turn SSE stream when available. Saved history loads when its tab opens.
+Model details offer Information,
 LangChain, HTTP and SSE stream. Tool details include the original input,
 actual output and result sent to the model when captured. Failed calls keep
 the same ordering for shared fields, followed by their failure context and
 known evidence gaps.
 
-Tab switches between Details and Conversation when focus is on either mode
-or on a sidebar event. Enter moves into the active view. Shift and Control
+Tab switches between Details and Conversation from the inspector panel or
+a sidebar event. Enter moves into the active view and enables ordinary Tab
+navigation through its controls. Shift and Control
 on their own select the previous and next sidebar event. Caps Lock cycles
 through technical tabs. Arrow keys navigate chronology or SSE frames and
 scroll the evidence viewer.
 
 The turn Timeline shows the recorded start and end times of the turn,
-call durations and measured gaps. Runtime stream offsets and wall-clock spans
-have separate scales. When provider indexes are available within the chart's
+call durations and measured gaps. Model calls and tools appear in execution
+order. Row labels identify the origin of the relative time when the diagram
+includes both runtime stream offsets and wall-clock spans. When provider
+indexes are available within the chart's
 load limit, blue segments distinguish waiting, reasoning and response. Details
 show the first text received and sent when it can be located in the call's
 captured interval. An event without a recorded position can still show its

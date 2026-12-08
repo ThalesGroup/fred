@@ -118,9 +118,6 @@ export default function SseWindow({
           {gripControl("end", t("zoomEnd"))}
         </div>
       </div>
-      <div className={`${styles.rangeLegend} ${sseStyles.windowLegend}`}>
-        <span>{t("elapsedWindowBounds", { start: elapsed(value.start), end: elapsed(value.end) })}</span>
-      </div>
     </div>
   );
 }

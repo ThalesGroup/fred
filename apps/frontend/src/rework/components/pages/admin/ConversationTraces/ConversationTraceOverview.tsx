@@ -71,10 +71,10 @@ function IdentityRow({
       <span className={styles.inspectorIdentityIcon} aria-hidden>
         {avatar}
       </span>
-      <span className={styles.inspectorIdentityName}>
+      <div className={styles.inspectorIdentityName}>
         <strong>{name}</strong>
         {secondary}
-      </span>
+      </div>
       {copy}
     </div>
   );
@@ -135,8 +135,18 @@ export function ConversationTraceOverview({ conversation }: { conversation: Conv
       />
       {copyFailed && <small role="alert">{t("copyFailed")}</small>}
       <div className={styles.inspectorTeam}>
-        <IdentityRow avatar={<UserAvatar name={teamName} imageUrl={teamPicture} size="small" />} name={teamName} />
-        <TraceIdentifier label={t("teamId")} value={conversation.team_id} truncate />
+        <IdentityRow
+          avatar={<UserAvatar name={teamName} imageUrl={teamPicture} size="small" />}
+          name={teamName}
+          secondary={
+            <TraceIdentifier
+              label={t("teamId")}
+              value={conversation.team_id}
+              truncate
+              visiblePrefixLength={isPersonal ? "personal-".length + 4 : undefined}
+            />
+          }
+        />
       </div>
       {description || agentKind || agentId ? (
         <details className={styles.inspectorAgent}>

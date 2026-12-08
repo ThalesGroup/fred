@@ -38,6 +38,7 @@ import {
   ConversationTraceTiming,
   useTraceTimingEvidence,
   traceCallTimings,
+  orderTraceCalls,
   type TraceCall,
 } from "./ConversationTraceTiming";
 import { useTraceInspectorNavigation } from "./useTraceInspectorNavigation";
@@ -136,24 +137,8 @@ function turnCalls(
         callId: model.call_id,
       })),
   ];
-  if (spans.length) {
-    const calls: Call[] = [...modelCalls, ...tools.map((tool) => ({ kind: "tool" as const, ref: tool.ref, tool }))];
-    return { calls, roots: spanTree(calls, spans) };
-  }
-  const lastRefByCall = new Map(modelCalls.map(({ callId, ref }) => [callId, ref]));
-  const toolsByRequest = new Map<string | undefined, Call[]>();
-  for (const tool of tools) {
-    const request = tool.model_calls?.find(({ relation }) => relation === "requested");
-    const ref = request ? lastRefByCall.get(request.call_id) : undefined;
-    const siblings = toolsByRequest.get(ref) ?? [];
-    siblings.push({ kind: "tool", ref: tool.ref, tool });
-    toolsByRequest.set(ref, siblings);
-  }
-  const calls = [
-    ...modelCalls.flatMap((call) => [call, ...(toolsByRequest.get(call.ref) ?? [])]),
-    ...(toolsByRequest.get(undefined) ?? []),
-  ];
-  return { calls, roots: calls.map((call) => ({ call, children: [] })) };
+  const calls = orderTraceCalls([...modelCalls, ...tools.map((tool): Call => ({ kind: "tool", ref: tool.ref, tool }))]);
+  return { calls, roots: spans.length ? spanTree(calls, spans) : calls.map((call) => ({ call, children: [] })) };
 }
 
 function spanTree(calls: Call[], spans: OtlpTraceSpan[]): CallNode[] {
@@ -531,12 +516,17 @@ function ConversationTraceInspector({ sessionId }: { sessionId?: string }) {
                   item.turn_number != null ? t("turnNumber", { number: item.turn_number }) : t("capturedTurn");
                 const evidenceState = capturedEvidenceState(item);
                 const manuallyExpanded = expandedTurns[item.exchange_id];
-                const open = manuallyExpanded ?? (current || isFailedTurn(item));
+                const open = manuallyExpanded ?? true;
                 const callsId = treeId + "-" + index;
                 const toggleLabel = t("toggleTurnCalls", { turn: turnLabel });
                 return (
                   <Fragment key={item.exchange_id}>
-                    {startsDay && <h3 className={styles.turnDate}>{formatDayHeading(startedAt)}</h3>}
+                    {startsDay && (
+                      <h3 className={styles.turnDate}>
+                        <Icon category="outlined" type="schedule" />
+                        <span>{formatDayHeading(startedAt)}</span>
+                      </h3>
+                    )}
                     <section className={styles.treeTurn}>
                       <div className={styles.turnHeader}>
                         <button
@@ -556,11 +546,13 @@ function ConversationTraceInspector({ sessionId }: { sessionId?: string }) {
                           data-trace-current-turn={current ? "" : undefined}
                           data-trace-sidebar-row
                         >
-                          <strong>{turnLabel}</strong>
-                          {item.access !== "shared" && item.access !== "local" && (
-                            <Icon category="outlined" type="lock" />
-                          )}
-                          <time dateTime={item.started_at}>{formatLocalTime(startedAt, true)}</time>
+                          <span className={styles.turnLinkLabel}>
+                            <strong>{turnLabel}</strong>
+                            {item.access !== "shared" && item.access !== "local" && (
+                              <Icon category="outlined" type="lock" />
+                            )}
+                            <time dateTime={item.started_at}>{formatLocalTime(startedAt, true)}</time>
+                          </span>
                           <TraceOutcomeBadge
                             outcome={item.failure_category ?? item.outcome}
                             streamEnd={item.chat_stream_end}
@@ -728,7 +720,7 @@ function TurnTreeLinks({
   useEffect(() => {
     const node = placeholder.current;
     if (load || !node) return;
-    // Open failed turns without fetching every offscreen call tree at once.
+    // Expand every turn without fetching every offscreen call tree at once.
     const observer = new IntersectionObserver((entries) => {
       if (entries.some((entry) => entry.isIntersecting)) setVisible(true);
     });
@@ -771,6 +763,7 @@ function TurnTreeLinks({
       <li key={call.ref}>
         <TraceInspectorLink
           className={styles.callLink}
+          data-kind={call.kind}
           search={search(call.ref, tabs[call.kind])}
           aria-current={call.ref === selectedRef ? "true" : undefined}
           data-trace-sidebar-row
@@ -955,6 +948,7 @@ function TurnEvidence({
         <ConversationTraceSse sessionId={sessionId} turn={turn} cutoffRank={cutoffRank} />
       ) : (
         <ConversationTraceHistory
+          key={JSON.stringify([turn.access, cutoffRank, consentVersion])}
           sessionId={sessionId}
           turn={turn}
           cutoffRank={cutoffRank}

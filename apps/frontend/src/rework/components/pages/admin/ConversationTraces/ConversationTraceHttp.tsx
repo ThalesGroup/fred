@@ -548,12 +548,12 @@ export function ConversationTraceModelCall({
   return (
     <article className={`${styles.evidence} ${httpStyles.call}`} aria-label={t("evidenceTitle")}>
       <header className={`${styles.evidenceHeader} ${httpStyles.callHeader}`}>
-        <h2 className={httpStyles.callHeading}>
+        <div className={styles.traceEvidenceTitle} data-kind="model">
           <Icon type="smart_toy" />
-          <strong>{t("modelCall")}</strong>
+          <h2>{t("modelCall")}</h2>
           {modelName && <span>{modelName}</span>}
           {turn.turn_number != null && <small>{t("turnNumber", { number: turn.turn_number })}</small>}
-        </h2>
+        </div>
         {attempt && <TraceHttpStatus status={attempt.status} />}
       </header>
       <TraceEvidenceTabs label={t("evidenceTabs")} tabs={tabs} selected={tab} onSelect={onView} />
