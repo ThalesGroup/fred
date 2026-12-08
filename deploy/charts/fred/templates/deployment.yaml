@@ -51,14 +51,10 @@ spec:
         prometheus.io/port: "{{ .app.configuration.app.metrics_port }}"
         prometheus.io/path: "/metrics"
         {{- end }}
-        # BEGIN - Force refresh of the deployment when configmap is changed
-        {{- if .app.configuration }}
-        configmap.configurations.checksum: "{{ .app.configuration | join "," | sha256sum }}"
+        # Roll pods when their chart-managed configuration changes.
+        {{- with include "fred.deploymentConfigurationChecksum" . }}
+        checksum/configuration: {{ . | quote }}
         {{- end }}
-        {{- if .app.kubeconfig.enabled }}
-        configmap.kubeconfig.checksum: "{{ .root.Values.global.kubeconfig | join "," | sha256sum }}"
-        {{- end }}
-        # END - Force refresh of the deployment when configmap is changed
       labels:
         app: {{ .app.applicationName }}
     spec:
