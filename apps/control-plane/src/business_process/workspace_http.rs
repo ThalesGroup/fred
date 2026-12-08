@@ -133,7 +133,7 @@ async fn bp_update_workspace(
     ApiJson(input): ApiJson<UpdateWorkspace>,
 ) -> AppResult<Json<WorkspaceDetail>> {
     let mut a = access::open(&s, &caller, &q, space_id, Permission::Write, false).await?;
-    let result = workspace_store::update(&mut a, input).await?;
+    let result = workspace_store::update(&mut a, input, false).await?;
     a.tx.commit().await?;
     Ok(Json(result))
 }

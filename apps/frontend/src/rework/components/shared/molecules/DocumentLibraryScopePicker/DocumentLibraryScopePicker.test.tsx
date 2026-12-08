@@ -24,10 +24,18 @@ vi.mock("../../../../../slices/controlPlane/controlPlaneApiEnhancements", () => 
 }));
 
 vi.mock("@shared/molecules/Select/Select", () => ({
-  default: ({ options, onChange }: { options: { value: string; label: string }[]; onChange: (id: string) => void }) => (
+  default: ({
+    options,
+    onChange,
+    disabled,
+  }: {
+    options: { value: string; label: string }[];
+    onChange: (id: string) => void;
+    disabled?: boolean;
+  }) => (
     <div>
       {options.map((option) => (
-        <button key={option.value} data-space={option.value} onClick={() => onChange(option.value)}>
+        <button disabled={disabled} key={option.value} data-space={option.value} onClick={() => onChange(option.value)}>
           {option.label}
         </button>
       ))}
@@ -427,4 +435,16 @@ it("offers only the current search path and preserves combined selections across
   await act(async () => container.querySelector<HTMLButtonElement>('[data-space="space-1"]')!.click());
   expect(browse).toHaveBeenCalledWith(root("space-1"));
   expect(onChange).not.toHaveBeenCalled();
+});
+
+it("prevents browsing another space while selection is disabled", async () => {
+  spaceContext.currentData = [
+    { id: "org", name: "Acme", path: ["org"] },
+    { id: "space-1", name: "Research", path: ["org", "space-1"] },
+  ];
+  await renderPicker({ folderIds: [], documentIds: [] }, { disabled: true });
+  const spaceButton = container.querySelector<HTMLButtonElement>('[data-space="org"]')!;
+  expect(spaceButton.disabled).toBe(true);
+  act(() => spaceButton.click());
+  expect(browse.mock.calls.every(([args]) => args.id === "space-1")).toBe(true);
 });

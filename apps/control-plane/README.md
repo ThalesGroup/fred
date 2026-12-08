@@ -2807,8 +2807,10 @@ no parallel specification tree or generated change workflow is introduced here.
 
 The internal MCP is `/spaces/{space_id}/business-process/mcp`. Its transport accepts
 loopback hosts and the exact internal service name `control-plane-backend`; other
-hosts and browser Origin headers are rejected. An assistant requires space Editor
-and Wiki availability at turn admission. Human discovery and adoption enforce
+hosts and browser Origin headers are rejected. Space members can read and converse;
+only Editors can contribute shared drafts. Wiki availability and the draft right
+are resolved at turn admission and carried through trusted delegation. MCP always
+limits writes to draft contributions, including with a person bearer. Human discovery and adoption enforce
 Wiki enablement too; disabling Wiki does not erase adopted snapshots. Runtime
 agents discover methods/evidence within their admitted space; people may adopt
 accessible ancestor sources through the project UI.
@@ -2835,7 +2837,8 @@ tools or UI consumers. Existing historical records are not erased by this cleanu
 There is no database per project and no new Temporal workflow for this capability. Use the supported
 `initialize-schema` command; never rewrite applied migration fingerprints or
 reset shared data as a trial step. The REST contract generates the frontend
-client and MCP schemas.
+client and MCP schemas. Decision context labels come from each immutable decision
+snapshot, so later method edits do not reinterpret historical decisions.
 
 For code-level inspection, follow these owners rather than treating an old design
 example as the current contract:

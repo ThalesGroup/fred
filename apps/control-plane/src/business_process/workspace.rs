@@ -128,6 +128,9 @@ pub struct WorkspaceDecision {
     pub outcome: String,
     pub comment: String,
     pub contexts: Vec<String>,
+    /// Labels captured with the decision, independent of later method edits.
+    #[sqlx(json)]
+    pub context_titles: std::collections::BTreeMap<String, String>,
     #[sqlx(json)]
     pub evidence: Vec<WorkspaceEvidenceRef>,
     pub actor_user_id: String,

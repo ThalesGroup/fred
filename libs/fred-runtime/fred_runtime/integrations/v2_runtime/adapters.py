@@ -2159,6 +2159,11 @@ class FredMcpToolProvider(ToolProviderPort):
                 space_id=context.space_id,
                 session_id=context.session_id,
                 credentials=credentials,
+                can_update_workspace=(
+                    current_turn().binding.can_update_workspace
+                    if credentials.delegated
+                    else False
+                ),
             )
             # Use the same result/error boundary as other MCP tools: the raw
             # LangChain MCP artifact is not a Fred ToolInvocationResult.

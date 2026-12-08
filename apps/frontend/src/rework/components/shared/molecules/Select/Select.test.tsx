@@ -478,3 +478,17 @@ it("shows the full value from the trigger focus without an extra tab stop inside
   expect(button.getAttribute("aria-expanded")).toBe("true");
   expect(document.querySelector('[role="tooltip"]')).toBeNull();
 });
+
+it("removes an already open portaled menu when the select becomes disabled", () => {
+  const onChange = vi.fn();
+  const props = { size: "small" as const, options: [{ key: "a", value: "a", label: "Alpha" }], onChange };
+  render(<Select {...props} />);
+  act(() => trigger().click());
+  expect(document.querySelector('[role="listbox"]')).not.toBeNull();
+  act(() => root.render(<Select {...props} disabled />));
+  expect(trigger().disabled).toBe(true);
+  expect(trigger().getAttribute("aria-expanded")).toBe("false");
+  expect(document.querySelector('[role="listbox"]')).toBeNull();
+  pressKey("Enter");
+  expect(onChange).not.toHaveBeenCalled();
+});

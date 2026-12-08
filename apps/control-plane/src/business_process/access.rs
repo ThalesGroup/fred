@@ -20,6 +20,9 @@ pub(super) struct Query {
     #[serde(flatten)]
     pub delegation: Delegation,
     pub session_id: Option<Uuid>,
+    /// Admission fact accepted only from the existing trusted delegation.
+    #[serde(default)]
+    pub can_update_workspace: bool,
 }
 
 pub(super) struct Access {
@@ -42,6 +45,9 @@ pub(super) async fn open(
     }
     let person = query.delegation.subject(state, caller)?.to_owned();
     let delegated = query.delegation.agent.is_some();
+    if delegated && permission == Permission::Write && !query.can_update_workspace {
+        return Err(AppError::Forbidden);
+    }
     if !delegated {
         let admission = onboarding::AdmissionState::from_ref(state);
         onboarding::require_admitted(&admission.pool, &admission.auth, &person).await?;

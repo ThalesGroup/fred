@@ -95,6 +95,7 @@ export function WorkspaceStateEditor({
             {detail.definition.contexts.map((item) => (
               <div className={styles.checkbox} key={item.id}>
                 <Checkbox
+                  disabled={result.isLoading}
                   aria-label={item.title}
                   checked={state.contexts.includes(item.id)}
                   onChange={(event) =>
@@ -125,6 +126,7 @@ export function WorkspaceStateEditor({
                   <p>{field.prompt}</p>
                   {field.options.length ? (
                     <Select
+                      disabled={result.isLoading}
                       size="medium"
                       label={field.title}
                       value={answer?.value ?? ""}
@@ -136,13 +138,20 @@ export function WorkspaceStateEditor({
                     />
                   ) : (
                     <TextInput
+                      disabled={result.isLoading}
                       label={field.title}
                       value={answer?.value ?? ""}
                       onChange={(event) => change(event.target.value)}
                     />
                   )}
                   {answer?.status === "proposed" && (
-                    <Button color="primary" variant="text" size="small" onClick={() => change(answer.value)}>
+                    <Button
+                      disabled={result.isLoading}
+                      color="primary"
+                      variant="text"
+                      size="small"
+                      onClick={() => change(answer.value)}
+                    >
                       {t("rework.workspace.adoptAnswer")}
                     </Button>
                   )}
@@ -153,6 +162,7 @@ export function WorkspaceStateEditor({
             <p>{t("rework.workspace.roleHelp")}</p>
             {detail.definition.roles.length > 0 && (
               <TextInput
+                disabled={result.isLoading}
                 label={t("rework.businessProcess.searchReviewer")}
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
@@ -170,6 +180,7 @@ export function WorkspaceStateEditor({
               return (
                 <div className={styles.stack} key={role.id}>
                   <Select
+                    disabled={result.isLoading}
                     size="medium"
                     label={role.title}
                     value={userId}
@@ -200,7 +211,10 @@ export function WorkspaceStateEditor({
                 (!target ||
                   target.view !== "evidence" ||
                   (item.category_id === target.categoryId && item.context_id === target.contextId)) && (
-                  <div className={styles.stack} key={`${item.document_id}:${item.category_id}:${item.context_id}`}>
+                  <div
+                    className={styles.stack}
+                    key={`${item.document_id}:${item.sha256}:${item.category_id}:${item.context_id}`}
+                  >
                     <strong>
                       {documents[item.document_id]?.name ??
                         detail.evidence_documents.find((document) => document.id === item.document_id)?.name ??
@@ -215,6 +229,7 @@ export function WorkspaceStateEditor({
                       <p className={styles.text}>{item.sha256}</p>
                     </details>
                     <Select
+                      disabled={result.isLoading}
                       size="medium"
                       label={t("rework.businessProcess.status")}
                       value={item.status}
@@ -226,6 +241,7 @@ export function WorkspaceStateEditor({
                       }))}
                     />
                     <TextArea
+                      disabled={result.isLoading}
                       label={t("rework.businessProcess.explanation")}
                       value={item.note}
                       onChange={(event) => changeEvidence(index, { note: event.target.value })}
@@ -235,6 +251,7 @@ export function WorkspaceStateEditor({
                       color="primary"
                       variant="text"
                       size="small"
+                      disabled={result.isLoading}
                       onClick={() =>
                         setState({ ...state, evidence: state.evidence.filter((_, position) => position !== index) })
                       }
@@ -248,6 +265,7 @@ export function WorkspaceStateEditor({
               <summary>{t("rework.businessProcess.addEvidence")}</summary>
               <div className={styles.stack}>
                 <Select
+                  disabled={result.isLoading}
                   size="medium"
                   label={t("rework.businessProcess.category")}
                   value={category}
@@ -262,6 +280,7 @@ export function WorkspaceStateEditor({
                   }))}
                 />
                 <Select
+                  disabled={result.isLoading}
                   size="medium"
                   label={t("rework.workspace.context")}
                   value={context}
@@ -274,6 +293,7 @@ export function WorkspaceStateEditor({
                 />
                 <div className={styles.picker}>
                   <DocumentLibraryScopePicker
+                    disabled={result.isLoading}
                     spaceId={spaceId}
                     value={selection}
                     disableLibrarySelection
@@ -291,28 +311,36 @@ export function WorkspaceStateEditor({
                   variant="outlined"
                   size="small"
                   disabled={
-                    !category || !context || chosen.length === 0 || chosen.length !== selection.documentIds.length
+                    result.isLoading ||
+                    !category ||
+                    !context ||
+                    chosen.length === 0 ||
+                    chosen.length !== selection.documentIds.length
                   }
                   onClick={() => {
                     setState({
                       ...state,
                       evidence: [
-                        ...state.evidence.filter(
-                          (item) =>
-                            !(
-                              item.category_id === category &&
-                              item.context_id === context &&
-                              chosen.some((document) => document.id === item.document_id)
-                            ),
-                        ),
-                        ...chosen.map((document) => ({
-                          document_id: document.id,
-                          sha256: document.sha256,
-                          category_id: category,
-                          context_id: context,
-                          status: "present" as const,
-                          note: "",
-                        })),
+                        ...state.evidence,
+                        ...chosen
+                          .filter(
+                            (document) =>
+                              !state.evidence.some(
+                                (item) =>
+                                  item.document_id === document.id &&
+                                  item.sha256 === document.sha256 &&
+                                  item.category_id === category &&
+                                  item.context_id === context,
+                              ),
+                          )
+                          .map((document) => ({
+                            document_id: document.id,
+                            sha256: document.sha256,
+                            category_id: category,
+                            context_id: context,
+                            status: "present" as const,
+                            note: "",
+                          })),
                       ],
                     });
                     setSelection({ folderIds: [], documentIds: [] });
@@ -353,12 +381,14 @@ export function WorkspaceStateEditor({
                         : t("rework.workspace.generalScope")}
                     </p>
                     <TextArea
+                      disabled={result.isLoading}
                       label={question.text}
                       value={answer.answer}
                       onChange={(event) => change({ answer: event.target.value })}
                       rows={2}
                     />
                     <Select
+                      disabled={result.isLoading}
                       size="medium"
                       label={t("rework.businessProcess.status")}
                       value={answer.status}

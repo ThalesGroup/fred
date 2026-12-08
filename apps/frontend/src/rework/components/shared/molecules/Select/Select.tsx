@@ -131,8 +131,9 @@ export default function Select<T>({
   }, []);
 
   useLayoutEffect(() => {
-    if (isOpen) updatePosition();
-  }, [isOpen, updatePosition]);
+    if (disabled) setIsOpen(false);
+    else if (isOpen) updatePosition();
+  }, [disabled, isOpen, updatePosition]);
 
   // Reposition on scroll (capture: also fires for scrollable ancestors) and
   // on resize.

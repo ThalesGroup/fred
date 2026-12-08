@@ -162,7 +162,12 @@ pub(super) async fn detail(a: &mut Access, lock: bool) -> AppResult<Option<Works
     let Some(row) = row else {
         return Ok(None);
     };
-    let decisions = sqlx::query_as("select id,request_id,title,outcome,comment,contexts,evidence,actor_user_id,decided_at,workspace_revision from business_process_workspace_decision where space_id=$1 order by decided_at,id limit 100")
+    let decisions = sqlx::query_as("select id,request_id,title,outcome,comment,contexts,
+        (select coalesce(jsonb_object_agg(c->>'id',c->>'title'),'{}'::jsonb)
+         from jsonb_array_elements(snapshot->'definition'->'contexts') c
+         where c->>'id'=any(contexts)) as context_titles,
+        evidence,actor_user_id,decided_at,workspace_revision
+        from business_process_workspace_decision where space_id=$1 order by decided_at,id limit 100")
         .bind(a.space.id).fetch_all(&mut *a.tx).await?;
     let refs: Vec<_> = row
         .state
@@ -425,7 +430,11 @@ fn expected(workspace: &WorkspaceDetail, instance_id: Uuid, revision: i32) -> Ap
     Ok(())
 }
 
-pub(super) async fn update(a: &mut Access, request: UpdateWorkspace) -> AppResult<WorkspaceDetail> {
+pub(super) async fn update(
+    a: &mut Access,
+    request: UpdateWorkspace,
+    draft_only: bool,
+) -> AppResult<WorkspaceDetail> {
     let workspace = detail(a, true).await?.ok_or(AppError::NotFound)?;
     expected(
         &workspace,
@@ -433,7 +442,7 @@ pub(super) async fn update(a: &mut Access, request: UpdateWorkspace) -> AppResul
         request.expected_revision,
     )?;
     check_state(&workspace.definition, &request.state)?;
-    if a.delegated {
+    if draft_only || a.delegated {
         check_delegated(&workspace.state, &request.state)?;
     }
     for role in &request.state.roles {

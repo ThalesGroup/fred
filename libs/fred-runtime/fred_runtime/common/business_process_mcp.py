@@ -28,12 +28,16 @@ async def load_business_process_tools(
     space_id: str,
     session_id: str,
     credentials: OutboundCredentialProvider,
+    can_update_workspace: bool,
 ) -> tuple[BaseTool, ...]:
     """Use the server's schema, without a second Python business model or catalog."""
     grant = await credentials.credentials()
+    parameters = {**grant.parameters, "session_id": session_id}
+    if grant.delegated:
+        parameters["can_update_workspace"] = str(can_update_workspace).lower()
     url = grant_query_url(
         f"{control_plane_url.rstrip('/')}/spaces/{quote(space_id, safe='')}/business-process/mcp",
-        {**grant.parameters, "session_id": session_id},
+        parameters,
     )
     client = Client(
         StreamableHttpTransport(

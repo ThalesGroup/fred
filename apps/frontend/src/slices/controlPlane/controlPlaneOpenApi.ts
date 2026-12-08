@@ -6957,6 +6957,8 @@ export type RuntimeBinding = {
   attachments: RuntimeAttachment[];
   /** Readable corpus fixed at admission; document publication/lifecycle stays live. */
   authorized_space_ids: string[];
+  /** Workspace draft contribution right fixed at turn admission. */
+  can_update_workspace: boolean;
   conversation_id: string | null;
   /** Present only when the conversation lives in another space than `space`: a
     delegated call to an agent of an ancestor space (#3799) keeps its conversation,
@@ -7093,6 +7095,10 @@ export type WorkspaceEvidenceRef = {
 export type WorkspaceDecision = {
   actor_user_id: string;
   comment: string;
+  /** Labels captured with the decision, independent of later method edits. */
+  context_titles: {
+    [key: string]: string;
+  };
   contexts: string[];
   decided_at: string;
   evidence: WorkspaceEvidenceRef[];

@@ -102,6 +102,10 @@ requires an Editor. Team publication only saves a reusable definition. PostgreSQ
 exact definition and current shared facts. Later source edits do not silently
 change the project. Agent contributions remain proposals; only authenticated
 people confirm governed facts and record decisions. References grant no access.
+Members can consult the process with an assistant; contributing shared register
+drafts requires Editor rights admitted at the start of the turn. MCP contributions
+remain drafts regardless of the authentication mode. Decision scope labels come
+from the immutable decision snapshot, not from later process edits.
 The native capability reuses turn admission, delegation and Wiki publication; it
 is not an executable workflow or compliance certification.
 See the [component reference](../../apps/control-plane/README.md#business-process-work-organization-mvp)

@@ -69,6 +69,7 @@ function ScopePicker(props: DocumentLibraryScopePickerProps) {
         <Select
           size="small"
           compact
+          disabled={props.disabled}
           label={t("chatbot.documentScopePanel.space")}
           value={browsedSpace?.id ?? props.spaceId}
           options={spaces.map((space) => ({ key: space.id, value: space.id, label: space.name }))}

@@ -400,6 +400,7 @@ async fn workspace_adoption_authority_atomicity_and_decisions() {
     let mut revised = definition.clone();
     revised["version"] = json!(2);
     revised["title"] = json!("Revised organization");
+    revised["contexts"][0]["title"] = json!("Renamed analysis");
     let edit = fixture_workspace_proposal(
         &pool,
         conversation_project,
@@ -434,6 +435,10 @@ async fn workspace_adoption_authority_atomicity_and_decisions() {
     assert_eq!(updated.1["folders"], saved.1["folders"]);
     assert_eq!(updated.1["pages"], saved.1["pages"]);
     assert_eq!(updated.1["decisions"], recorded.1["decisions"]);
+    assert_eq!(
+        updated.1["decisions"][0]["context_titles"],
+        json!({"analysis":"Analysis"})
+    );
     let snapshot: Value = sqlx::query_scalar(
         "select snapshot from business_process_workspace_decision where space_id=$1",
     )
@@ -735,7 +740,9 @@ async fn workspace_adoption_authority_atomicity_and_decisions() {
     let now = chrono::Utc::now().timestamp();
     let token=identity.sign(json!({"sub":"service-account-agent","preferred_username":"service-account-agent","azp":"agent","client_id":"agent","iss":identity.realm,"aud":"fred-delegation","iat":now,"exp":now+300,"resource_access":{"fred-delegation":{"roles":["delegation_caller"]}}}));
     let headers = [("authorization", format!("Bearer {token}"))];
-    let query = format!("person=editor&agent={agent}&run=fixture&session_id={session}");
+    let query = format!(
+        "person=editor&agent={agent}&run=fixture&session_id={session}&can_update_workspace=true"
+    );
     // Hash resolution excludes attachments and sibling spaces without inventing access.
     let private = Uuid::new_v4();
     sqlx::query(
@@ -865,6 +872,113 @@ async fn workspace_adoption_authority_atomicity_and_decisions() {
         .0,
         403
     );
+    // MCP always restricts contributions, including a person's bearer when delegation is off.
+    let mut invalid_states = vec![forged_state];
+    let mut changed = state.clone();
+    changed["contexts"] = json!([]);
+    invalid_states.push(changed);
+    let mut changed = state.clone();
+    changed["roles"] = json!([]);
+    invalid_states.push(changed);
+    let mut changed = state.clone();
+    changed["questions"] = json!([{"question_id":"open","answer":"Confirmed","status":"resolved"}]);
+    invalid_states.push(changed);
+    let mut changed = state.clone();
+    changed["evidence"][0]["status"] = json!("validated");
+    invalid_states.push(changed);
+    for invalid_state in invalid_states {
+        let call = json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"update_workspace","arguments":{"expected_instance_id":applied.1["instance_id"],"expected_revision":2,"state":invalid_state}}});
+        for (person, endpoint, request_headers) in [
+            (Some("editor"), mcp.clone(), transport.to_vec()),
+            (None, format!("{mcp}?{query}"), delegated_headers.clone()),
+        ] {
+            let refused = request_with_headers(
+                &app,
+                &identity,
+                person,
+                "POST",
+                &endpoint,
+                call.clone(),
+                &request_headers,
+            )
+            .await;
+            assert_eq!(refused.1["result"]["isError"], true, "{refused:?}");
+            let error: Value =
+                serde_json::from_str(refused.1["result"]["content"][0]["text"].as_str().unwrap())
+                    .unwrap();
+            assert_eq!(error["status"], 403, "{refused:?}");
+        }
+    }
+    // A forged bearer query cannot upgrade a read-only member, including drafts.
+    let read = json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"read_workspace","arguments":{}}});
+    let read_result = request_with_headers(
+        &app,
+        &identity,
+        Some("reviewer"),
+        "POST",
+        &mcp,
+        read.clone(),
+        &transport,
+    )
+    .await;
+    assert_eq!(
+        read_result.1["result"]["structuredContent"]["result"]["revision"], 2,
+        "{read_result:?}"
+    );
+    let reader_session = Uuid::new_v4();
+    sqlx::query("insert into session_metadata(session_id,user_id,space_id,agent_instance_id,template_id,runtime_id,agent_display_name,agent_configuration_revision) values($1,'reviewer',$2,$3,$3,'fixture','Helper',1)")
+        .bind(reader_session).bind(project).bind(agent).execute(&pool).await.unwrap();
+    let reader_query = format!(
+        "person=reviewer&agent={agent}&run=reader&session_id={reader_session}&can_update_workspace=false"
+    );
+    let read_result = request_with_headers(
+        &app,
+        &identity,
+        None,
+        "POST",
+        &format!("{mcp}?{reader_query}"),
+        read,
+        &delegated_headers,
+    )
+    .await;
+    assert_eq!(
+        read_result.1["result"]["structuredContent"]["result"]["revision"], 2,
+        "{read_result:?}"
+    );
+    let call = json!({"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"update_workspace","arguments":{"expected_instance_id":applied.1["instance_id"],"expected_revision":2,"state":state}}});
+    for (person, endpoint, request_headers) in [
+        (
+            Some("reviewer"),
+            format!("{mcp}?can_update_workspace=true"),
+            transport.to_vec(),
+        ),
+        (
+            None,
+            format!("{mcp}?{reader_query}"),
+            delegated_headers.clone(),
+        ),
+    ] {
+        let refused = request_with_headers(
+            &app,
+            &identity,
+            person,
+            "POST",
+            &endpoint,
+            call.clone(),
+            &request_headers,
+        )
+        .await;
+        let error: Value =
+            serde_json::from_str(refused.1["result"]["content"][0]["text"].as_str().unwrap())
+                .unwrap();
+        assert_eq!(error["status"], 403, "{refused:?}");
+    }
+    // An admitted editor keeps the draft right after revocation during this turn.
+    sqlx::query("delete from space_role_grant where space_id=$1 and subject='editor'")
+        .bind(project)
+        .execute(&pool)
+        .await
+        .unwrap();
     let mut proposed = state.clone();
     proposed["questions"] =
         json!([{"question_id":"open","answer":"Proposed answer","status":"open"}]);
@@ -880,6 +994,8 @@ async fn workspace_adoption_authority_atomicity_and_decisions() {
     .await;
     assert_eq!(contribution.0, 200, "{contribution:?}");
     assert_eq!(contribution.1["revision"], 3);
+    sqlx::query("insert into space_role_grant(space_id,subject,role) values($1,'editor','member'),($1,'editor','editor')")
+        .bind(project).execute(&pool).await.unwrap();
     assert_eq!(
         request_with_headers(
             &app,
@@ -1067,6 +1183,13 @@ async fn workspace_adoption_authority_atomicity_and_decisions() {
         .await
         .0,
         409
+    );
+    let proposed = json!({"contexts":[],"fields":[{"field_id":"scope","value":"Draft only","status":"proposed"}],"roles":[],"evidence":[],"questions":[]});
+    let contribution = request_with_headers(&app,&identity,Some("editor"),"POST",&mcp,
+        json!({"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"update_workspace","arguments":{"expected_instance_id":recreated.1["instance_id"],"expected_revision":1,"state":proposed}}}),&transport).await;
+    assert_eq!(
+        contribution.1["result"]["structuredContent"]["revision"], 2,
+        "{contribution:?}"
     );
     let retained_text:String=sqlx::query_scalar("select r.content_md from wiki_page p join wiki_revision r on r.revision_id=p.current_revision_id where p.page_id=$1").bind(page_id).fetch_one(&pool).await.unwrap();
     assert_eq!(retained_text, original);

@@ -81,8 +81,11 @@ export function WorkspaceStateView({
             </ul>
             {state.evidence
               .filter((item) => item.category_id === category.id)
-              .map((item, index) => (
-                <div key={index} className={styles.text}>
+              .map((item) => (
+                <div
+                  key={`${item.document_id}:${item.sha256}:${item.category_id}:${item.context_id}`}
+                  className={styles.text}
+                >
                   {evidenceTitle(item.document_id)} · {contextTitle(item.context_id)} ·{" "}
                   {t(`rework.workspace.evidenceStatuses.${item.status}`)}
                   {!detail.evidence_documents.some((d) => d.id === item.document_id && d.version === item.sha256) && (
@@ -140,7 +143,7 @@ export function WorkspaceStateView({
             · {t("rework.businessProcess.revision", { revision: decision.workspace_revision })}
           </p>
           <p className={styles.text}>{decision.comment}</p>
-          <p>{decision.contexts.map(contextTitle).join(", ")}</p>
+          <p>{decision.contexts.map((id) => decision.context_titles[id] ?? id).join(", ")}</p>
           <ul>
             {decision.evidence.map((item, index) => (
               <li key={index} className={styles.text}>

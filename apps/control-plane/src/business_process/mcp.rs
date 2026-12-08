@@ -225,7 +225,9 @@ impl Server {
                 let _: Empty = decode(args)?;
                 serde_json::json!({"result":workspace_store::detail(&mut a,false).await?})
             }
-            "update_workspace" => json(workspace_store::update(&mut a, decode(args)?).await?)?,
+            "update_workspace" => {
+                json(workspace_store::update(&mut a, decode(args)?, true).await?)?
+            }
             _ => return Err(AppError::NotFound),
         };
         a.tx.commit().await?;

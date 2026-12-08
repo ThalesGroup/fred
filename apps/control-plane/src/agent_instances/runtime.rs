@@ -133,6 +133,8 @@ pub struct RuntimeBinding {
     pub attachments: Vec<RuntimeAttachment>,
     /// Readable corpus fixed at admission; document publication/lifecycle stays live.
     pub authorized_space_ids: Vec<Uuid>,
+    /// Workspace draft contribution right fixed at turn admission.
+    pub can_update_workspace: bool,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -568,18 +570,18 @@ async fn resolve_runtime_binding(
         &super::tuning::saved_selection(&record.tuning.0)?,
     )?;
     let selected = super::tuning::saved_selection(&record.tuning.0)?;
-    // This native capability edits shared review drafts directly. Admit that
-    // authority once per turn; tools retain it, just like the other turn grants.
-    let execution_permission = if private && selected.iter().any(|id| id == "business_process") {
+    // Readers can use the capability; only admitted editors can contribute drafts.
+    // Retain this right for the turn, without tool-time membership refreshes.
+    let can_update_workspace = if private && selected.iter().any(|id| id == "business_process") {
         // The native catalogue reads published Wiki procedures. Selecting its
         // capability cannot bypass the existing Wiki enablement policy.
         if !policy.any_usable(&space, "team_wiki") {
             return Err(enablement::not_enabled("team_wiki"));
         }
-        authorization::authorize(&mut *tx, subject, space_id, Permission::Write).await?;
-        Permission::Write
+        let facts = authorization::load_facts(&mut *tx, subject, space_id).await?;
+        authorization::decide(&facts, crate::roles::SpacePermission::Write).is_ok()
     } else {
-        Permission::Read
+        false
     };
     if selected.iter().any(|id| {
         id.starts_with("managed-mcp:") || id == crate::mcp_connections::TABULAR_CAPABILITY_ID
@@ -675,6 +677,11 @@ async fn resolve_runtime_binding(
         subject,
     )
     .await?;
+    let execution_permission = if can_update_workspace {
+        Permission::Write
+    } else {
+        Permission::Read
+    };
     let space =
         authorization::authorize(&state.pool, subject, space_id, execution_permission).await?;
     if !authorization::can_use_agent(&state.pool, record.template_id, &space).await? {
@@ -731,6 +738,7 @@ async fn resolve_runtime_binding(
         inference,
         attachments,
         authorized_space_ids,
+        can_update_workspace,
         subject_id: subject.to_owned(),
         run_id: query.run.clone(),
         conversation_id: query.conversation.clone(),
