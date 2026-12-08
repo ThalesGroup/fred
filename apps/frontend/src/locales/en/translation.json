@@ -1286,6 +1286,10 @@
           "title": "Visualization",
           "description": "Create diagrams, data charts or tables suited to the question using available rendering tools."
         },
+        "handoff": {
+          "title": "Handoff",
+          "description": "Prepare a concise handoff note so someone can resume the conversation's work in a new session."
+        },
         "grill-me": {
           "title": "Challenge my thinking",
           "description": "Clarify an idea or decision through a guided interview with concrete recommendations and explicit trade-offs."
@@ -6483,7 +6487,7 @@
         },
         "skill": {
           "title": "Use a skill",
-          "body": "A skill gives the agent a procedure to follow, for example to write meeting minutes or analyze a document. Scroll to Platform skills, then choose one to insert it into your message."
+          "body": "Scroll to Platform skills and choose a procedure. If /handoff is available, choose it to prepare a note for another conversation. You can add a focus for the next session."
         },
         "send": {
           "title": "Send",
