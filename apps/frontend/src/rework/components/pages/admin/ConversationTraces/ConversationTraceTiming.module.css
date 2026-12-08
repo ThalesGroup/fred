@@ -185,6 +185,8 @@
 }
 
 .gap {
+  padding-block: 0;
+  min-block-size: var(--spacing-l);
   color: var(--on-surface-retreat);
 }
 
