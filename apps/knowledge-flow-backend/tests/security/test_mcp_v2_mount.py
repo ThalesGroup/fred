@@ -20,7 +20,6 @@ from fred_core.security.delegation import DelegationGrant
 
 from knowledge_flow_backend import mcp_mount
 from knowledge_flow_backend.features.tabular.controller import TabularController
-from knowledge_flow_backend.features.tabular.diagnostics import TabularDatasetPermissionError
 
 _META = {
     "io.modelcontextprotocol/protocolVersion": "2026-07-28",
@@ -149,7 +148,7 @@ async def test_v2_mount_is_stateless_and_uses_only_verified_grant(monkeypatch) -
 
 
 @pytest.mark.asyncio
-async def test_v2_mount_redacts_receiver_refusal(monkeypatch) -> None:
+async def test_v2_mount_redacts_forbidden_call_and_accepts_the_next_call(monkeypatch) -> None:
     async def authenticate(request: Request, token: str):
         yield None
 
@@ -158,11 +157,13 @@ async def test_v2_mount_redacts_receiver_refusal(monkeypatch) -> None:
     async with app.router.lifespan_context(app):
         async with httpx2.AsyncClient(transport=httpx2.ASGITransport(app=app), base_url="http://test") as client:
             response = await _request(client, "tools/call", {"name": "refused", "arguments": {}})
+            allowed = await _request(client, "tools/call", {"name": "echo", "arguments": {}})
     assert response.status_code == 200
     result = response.json()["result"]
     assert result["isError"] is True
-    assert result["structuredContent"] == {"cause": "authority_lost"}
+    assert result.get("structuredContent") is None
     assert "private receiver body" not in response.text
+    assert allowed.status_code == 200 and not allowed.json()["result"].get("isError")
 
 
 @pytest.mark.asyncio
@@ -212,10 +213,10 @@ async def test_v2_inner_request_uses_admitted_context_and_fresh_request_id(monke
     ("status", "cause", "authority_lost", "body_visible"),
     [
         (401, "permission_refused", True, False),
-        (403, None, True, False),
+        (403, None, False, False),
         (403, "permission_refused", False, False),
-        (403, "account_suspended", True, False),
-        (403, "permission_refused, account_suspended", True, False),
+        (403, "account_suspended", False, False),
+        (403, "permission_refused, account_suspended", False, False),
         (503, "account_status_unavailable", True, False),
         (503, None, False, True),
     ],
@@ -244,6 +245,8 @@ async def test_v2_mount_classifies_only_receiver_authority_refusals(monkeypatch,
     assert result["isError"] is True
     assert (result.get("structuredContent") == {"cause": "authority_lost"}) is authority_lost
     assert ("synthetic-identifier" in response.text) is body_visible
+    if status == 403:
+        assert result["content"][0]["text"] == ('Error calling read_protected. Status code: 403. Response: {"detail":"Access to the requested resource was refused."}')
 
 
 @pytest.mark.asyncio
@@ -263,7 +266,7 @@ async def test_tabular_dataset_denial_remains_a_failed_tool_result(monkeypatch, 
     app.dependency_overrides[get_current_user] = lambda: KeycloakUser(uid="u-1", username="tester", email="tester@example.com", roles=[])
 
     async def deny_dataset(*args, **kwargs):
-        raise TabularDatasetPermissionError("synthetic-identifier")
+        raise PermissionError("synthetic-identifier")
 
     monkeypatch.setattr(controller.service, service_method, deny_dataset)
     mcp_mount.mount_fastapi_tools(app, path="/mcp-test", name="Tabular test", description="Tabular test", tags={"Tabular"})

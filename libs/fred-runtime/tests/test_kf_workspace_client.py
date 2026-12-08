@@ -81,6 +81,45 @@ async def test_fetch_text_raises_retrieval_error_on_500():
 
 
 @pytest.mark.asyncio
+async def test_forbidden_workspace_download_closes_response_before_returning_error():
+    class ForbiddenStream(httpx.AsyncByteStream):
+        closed = False
+
+        async def __aiter__(self):
+            pytest.fail("The forbidden response body must not be read.")
+            yield b""
+
+        async def aclose(self):
+            self.closed = True
+
+    stream = ForbiddenStream()
+    workspace = _make_client()
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(
+            lambda _request: httpx.Response(403, stream=stream)
+        )
+    ) as client:
+        workspace.client = client
+        with pytest.raises(WorkspaceRetrievalError) as failure:
+            await workspace._fetch_text_at_path("/some/path")
+    assert failure.value.status_code == 403
+    assert stream.closed
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("body", [b"private marker", b'{"detail":"private marker"}'])
+async def test_forbidden_workspace_upload_omits_response_body(body, caplog):
+    workspace = _make_client()
+    err = _make_httpx_status_error(403, body)
+    with patch.object(workspace, "_request_with_token_refresh", side_effect=err):
+        with pytest.raises(WorkspaceUploadError) as failure:
+            await workspace._upload_blob("/some/path", "example", b"bytes", "file.txt")
+    assert failure.value.status_code == 403
+    assert "private marker" not in str(failure.value)
+    assert "private marker" not in caplog.text
+
+
+@pytest.mark.asyncio
 async def test_fetch_text_raises_retrieval_error_on_generic_exception():
     client = _make_client()
     with patch.object(

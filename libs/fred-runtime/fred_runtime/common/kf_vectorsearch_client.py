@@ -249,7 +249,6 @@ class VectorSearchClient(KfBaseClient):
                 phase_name="kf_vector_similarity_search",
                 json=payload,
                 read_timeout=read_timeout,
-                recover_permission_refusal=True,
             )
 
         r = await _with_transient_retry(_do_request)

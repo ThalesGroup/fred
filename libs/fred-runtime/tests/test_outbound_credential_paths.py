@@ -78,7 +78,11 @@ from fred_sdk.contracts.models import (
     AgentTuning,
     MCPServerRef,
 )
-from fred_sdk.contracts.runtime import TeamWikiPortError, unwrap_run_stop_error
+from fred_sdk.contracts.runtime import (
+    DocumentPortCallError,
+    TeamWikiPortError,
+    unwrap_run_stop_error,
+)
 from langchain_core.messages import AIMessage
 from langchain_core.tools import BaseTool
 from langgraph.graph import END, START, MessagesState, StateGraph
@@ -429,24 +433,27 @@ def test_no_outbound_path_builds_an_authorization_header_of_its_own():
 
 
 # ---------------------------------------------------------------------------
-# A refused delegated call ends the run
+# Downstream refusals and credential failures
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
-async def test_a_refused_delegated_call_raises_and_is_not_retried(monkeypatch):
+async def test_a_forbidden_delegated_call_is_an_http_error_and_is_not_retried(
+    monkeypatch,
+):
     identity = MockIdentityProvider(monkeypatch)
     client, seen = kf_client(
         refused(403), credentials=admitted_provider(identity.provider)
     )
 
-    with pytest.raises(AuthorityLostError) as raised:
+    with pytest.raises(httpx.HTTPStatusError) as raised:
         await client._request_with_token_refresh("GET", "/documents", phase_name="test")
 
     assert len(seen) == 1
     assert identity.acquisitions == 1
     assert UPSTREAM_MARKER not in str(raised.value)
-    assert raised.value.reason == "authority_lost"
+    assert raised.value.response.status_code == 403
+    assert unwrap_run_stop_error(raised.value) is None
 
 
 @pytest.mark.asyncio
@@ -482,29 +489,37 @@ async def test_with_the_flag_off_a_401_keeps_its_refresh_and_retry():
 
 
 @pytest.mark.parametrize(
-    ("failure", "stop_type", "requests"),
-    [(None, AuthorityLostError, 1), ("refused", DelegationUnavailableError, 0)],
-    ids=["refused-call", "failed-acquisition"],
+    ("failure", "status", "stop_type", "requests"),
+    [
+        (None, 401, AuthorityLostError, 2),
+        (None, 403, None, 1),
+        ("refused", 403, DelegationUnavailableError, 0),
+    ],
+    ids=["rejected-token", "forbidden-call", "failed-acquisition"],
 )
 @pytest.mark.asyncio
 async def test_a_team_wiki_stop_stays_in_the_chain_of_the_port_error(
-    monkeypatch, failure, stop_type, requests
+    monkeypatch, failure, status, stop_type, requests
 ):
     """The team-wiki capability finds the stop there and ends the run with it."""
     identity = MockIdentityProvider(monkeypatch)
     identity.failure = failure
-    receiver, seen = recording(refused(403))
+    receiver, seen = recording(refused(status))
 
     with pytest.raises(TeamWikiPortError) as raised:
         await team_wiki_call(admitted_provider(identity.provider), receiver)
 
-    assert isinstance(unwrap_run_stop_error(raised.value), stop_type)
+    if stop_type is None:
+        assert unwrap_run_stop_error(raised.value) is None
+        assert raised.value.status_code == 403
+    else:
+        assert isinstance(unwrap_run_stop_error(raised.value), stop_type)
     assert UPSTREAM_MARKER not in str(raised.value)
     assert len(seen) == requests
 
 
 @pytest.mark.asyncio
-async def test_document_similarity_403_stops_the_run_without_retry(monkeypatch):
+async def test_document_similarity_403_reports_a_tool_error_without_retry(monkeypatch):
     identity = MockIdentityProvider(monkeypatch)
     seen: list[httpx.Request] = []
 
@@ -521,12 +536,13 @@ async def test_document_similarity_403_stops_the_run_without_retry(monkeypatch):
         transport=httpx.MockTransport(_refuse)
     )
 
-    with pytest.raises(AuthorityLostError) as raised:
+    with pytest.raises(DocumentPortCallError) as raised:
         await adapter.find_similar("synthetic", document_uids=["doc-a"])
 
     assert len(seen) == 1
     assert identity.acquisitions == 1
     assert UPSTREAM_MARKER not in str(raised.value)
+    assert raised.value.status_code == 403
 
 
 @pytest.mark.asyncio

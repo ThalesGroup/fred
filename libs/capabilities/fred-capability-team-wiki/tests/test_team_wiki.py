@@ -1269,16 +1269,37 @@ def test_a_run_stop_in_prompt_composition_cancels_the_other_read(
 
 
 @pytest.mark.asyncio
+async def test_prompt_honors_a_run_stop_after_a_parallel_wiki_refusal(
+    monkeypatch,
+) -> None:
+    stop = AuthorityLostError()
+    port = _FakePort()
+
+    async def read_rules() -> str:
+        raise TeamWikiPortError("Access refused.", status_code=403)
+
+    async def list_pages() -> tuple[WikiPageRef, ...]:
+        await asyncio.sleep(0)
+        raise stop
+
+    monkeypatch.setattr(port, "read_rules", read_rules)
+    monkeypatch.setattr(port, "list_pages", list_pages)
+    with pytest.raises(AuthorityLostError) as raised:
+        await _TeamWikiPromptMiddleware(port, can_write=False)._compose()
+    assert raised.value is stop
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("token_status", "wiki_status", "stop_type"),
-    [(200, 403, AuthorityLostError), (503, 200, DelegationUnavailableError)],
+    [(200, 403, None), (503, 200, DelegationUnavailableError)],
     ids=["refused", "acquisition-failed"],
 )
-async def test_the_runtime_adapter_stop_ends_the_tool_call(
+async def test_the_runtime_adapter_handles_a_refused_call_and_a_credential_failure(
     monkeypatch: pytest.MonkeyPatch,
     token_status: int,
     wiki_status: int,
-    stop_type: type[RunStopError],
+    stop_type: type[RunStopError] | None,
 ) -> None:
     """The runtime's own adapter over a real delegated provider; only the
     identity provider and the control plane answer locally."""
@@ -1314,7 +1335,7 @@ async def test_the_runtime_adapter_stop_ends_the_tool_call(
 
     def _control_plane(request: httpx.Request) -> httpx.Response:
         received.append(request)
-        return httpx.Response(wiki_status, text=UPSTREAM_MARKER)
+        return httpx.Response(wiki_status, json={"detail": UPSTREAM_MARKER})
 
     async with httpx.AsyncClient(
         transport=httpx.MockTransport(_control_plane)
@@ -1326,12 +1347,15 @@ async def test_the_runtime_adapter_stop_ends_the_tool_call(
             credentials=runtime.provider_for(run_id="run-1", agent_id="a-1"),
         )
         tool = _tools(adapter)["wiki_list_pages"]
-        with pytest.raises(stop_type) as raised:
-            await tool.ainvoke(
-                {"type": "tool_call", "name": tool.name, "args": {}, "id": "c1"}
-            )
-
-    assert UPSTREAM_MARKER not in str(raised.value)
+        invocation = {"type": "tool_call", "name": tool.name, "args": {}, "id": "c1"}
+        if stop_type is None:
+            result = await tool.ainvoke(invocation)
+            assert result.artifact.is_error
+            assert UPSTREAM_MARKER not in str(result.content)
+        else:
+            with pytest.raises(stop_type) as raised:
+                await tool.ainvoke(invocation)
+            assert UPSTREAM_MARKER not in str(raised.value)
     assert len(received) == (1 if wiki_status == 403 else 0)
 
 

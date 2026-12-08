@@ -28,11 +28,9 @@ import pytest
 from fastapi import APIRouter, FastAPI
 from fastapi.testclient import TestClient
 from fred_core import KeycloakUser, get_current_user
-from fred_core.common.fastapi_handlers import DENIAL_CAUSE_HEADER
 
 from knowledge_flow_backend.application_context import ApplicationContext
 from knowledge_flow_backend.features.tabular.controller import TabularController
-from knowledge_flow_backend.features.tabular.diagnostics import TabularDatasetPermissionError
 from knowledge_flow_backend.features.tabular.execution import (
     TabularCapacityExceededError,
     TabularExecutionTimeoutError,
@@ -86,7 +84,6 @@ def test_read_query_maps_each_failure_to_its_own_status(tabular_client, raised, 
     response = client.post("/tabular/query", json={"sql": "SELECT 1"})
 
     assert response.status_code == expected_status
-    assert DENIAL_CAUSE_HEADER not in response.headers
 
 
 def test_read_query_403_body_names_the_document_listing_tool(tabular_client):
@@ -94,14 +91,13 @@ def test_read_query_403_body_names_the_document_listing_tool(tabular_client):
     client, controller = tabular_client
 
     async def _raise(*_args, **_kwargs):
-        raise TabularDatasetPermissionError(forbidden_datasets_message(["exigences.xlsx"]))
+        raise PermissionError(forbidden_datasets_message(["exigences.xlsx"]))
 
     controller.service.query_read = _raise
 
     response = client.post("/tabular/query", json={"sql": "SELECT 1"})
 
     assert response.status_code == 403
-    assert response.headers[DENIAL_CAUSE_HEADER] == "permission_refused"
     assert "list_tabular_documents" in response.json()["detail"]
 
 
@@ -283,5 +279,4 @@ def test_description_permission_denial_emits_no_resolution_hint(tabular_client, 
     controller.service.describe_documents = fail
     response = client.get("/tabular/documents/schemas", params={"document_uids": "UID-CANARY"})
     assert response.status_code == 403 and response.json() == {"detail": "BODY-CANARY"}
-    assert DENIAL_CAUSE_HEADER not in response.headers
     assert not [r for r in caplog.records if r.getMessage() == "tabular.description_failure"]

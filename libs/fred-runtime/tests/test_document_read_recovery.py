@@ -123,11 +123,6 @@ async def test_wrong_name_can_be_corrected_without_token_renewal(
 @pytest.mark.parametrize(
     ("status", "cause", "requests"),
     [
-        (403, None, 1),
-        (403, "unknown", 1),
-        (403, "permission_refused, account_suspended", 1),
-        (403, "account_suspended", 1),
-        (403, "delegation_not_allowed", 1),
         (503, "account_status_unavailable", 1),
         (401, "permission_refused", 2),
     ],
@@ -171,7 +166,7 @@ async def test_document_reader_preserves_terminal_authority_refusals(
         "",
     ],
 )
-async def test_path_shaped_identifiers_do_not_extend_recovery(
+async def test_document_403_is_an_ordinary_failure_regardless_of_identifier(
     monkeypatch: pytest.MonkeyPatch, document_uid: str
 ) -> None:
     iam = MockIdentityProvider(monkeypatch)
@@ -188,13 +183,14 @@ async def test_path_shaped_identifiers_do_not_extend_recovery(
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(receive)) as client:
         reader._client.client = client
-        with pytest.raises(AuthorityLostError):
+        with pytest.raises(DocumentPortCallError) as failure:
             await reader.fetch_markdown(document_uid)
+    assert failure.value.status_code == 403
     assert len(seen) == 1
 
 
 @pytest.mark.asyncio
-async def test_other_document_operations_keep_permission_refusals_terminal(
+async def test_raw_content_403_stays_an_http_error(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     iam = MockIdentityProvider(monkeypatch)
@@ -209,13 +205,16 @@ async def test_other_document_operations_keep_permission_refusals_terminal(
         )
     ) as client:
         reader._client.client = client
-        with pytest.raises(AuthorityLostError):
+        with pytest.raises(httpx.HTTPStatusError) as failure:
             await reader._client.fetch_raw_content(document_uid=UID)
+    assert failure.value.response.status_code == 403
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("cause", ["permission_refused", "account_suspended", None])
-async def test_similarity_search_distinguishes_target_denial_from_authority_loss(
+@pytest.mark.parametrize(
+    "cause", ["permission_refused", "account_suspended", "delegation_not_allowed", None]
+)
+async def test_similarity_search_403_allows_the_next_tool_call(
     monkeypatch: pytest.MonkeyPatch, cause: str | None
 ) -> None:
     iam = MockIdentityProvider(monkeypatch)
@@ -238,22 +237,15 @@ async def test_similarity_search_distinguishes_target_denial_from_authority_loss
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(receive)) as client:
         adapter._search_client.client = client
-        if cause == "permission_refused":
-            with pytest.raises(DocumentPortCallError) as failure:
-                await adapter.find_similar("query", document_uids=[UID])
-            assert failure.value.status_code == 403
-            assert MARKER not in str(failure.value)
-            assert len(requests) == 1
-            assert (
-                await adapter.find_similar(
-                    "query", document_uids=["available-document"]
-                )
-            ).hits == ()
-            assert [json.loads(request.content)["run"] for request in requests] == [
-                "run-7",
-                "run-7",
-            ]
-        else:
-            with pytest.raises(AuthorityLostError):
-                await adapter.find_similar("query", document_uids=[UID])
-            assert len(requests) == 1
+        with pytest.raises(DocumentPortCallError) as failure:
+            await adapter.find_similar("query", document_uids=[UID])
+        assert failure.value.status_code == 403
+        assert MARKER not in str(failure.value)
+        assert len(requests) == 1
+        assert (
+            await adapter.find_similar("query", document_uids=["available-document"])
+        ).hits == ()
+        assert [json.loads(request.content)["run"] for request in requests] == [
+            "run-7",
+            "run-7",
+        ]

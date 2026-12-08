@@ -43,13 +43,7 @@ from knowledge_flow_backend.features.tabular.artifacts import (
     read_tabular_artifact,
     read_tabular_multi_artifact,
 )
-from knowledge_flow_backend.features.tabular.diagnostics import (
-    ResolutionSummary,
-    TabularDatasetPermissionError,
-    TabularDescriptionNotFound,
-    VisibleQueryRelation,
-    scoped_column_diagnostic,
-)
+from knowledge_flow_backend.features.tabular.diagnostics import ResolutionSummary, TabularDescriptionNotFound, VisibleQueryRelation, scoped_column_diagnostic
 from knowledge_flow_backend.features.tabular.execution import (
     DuckDBAbortHandle,
     close_duckdb_connection,
@@ -419,7 +413,7 @@ class TabularService:
             permission_checks = await asyncio.gather(*(self.rebac.has_user_permission(user, DocumentPermission.READ, document_uid) for document_uid in missing_uids))
             forbidden_uids = [document_uid for document_uid, allowed in zip(missing_uids, permission_checks) if not allowed]
             if forbidden_uids:
-                raise TabularDatasetPermissionError(forbidden_datasets_message(forbidden_uids))
+                raise PermissionError(forbidden_datasets_message(forbidden_uids))
             raise TabularDescriptionNotFound(f"Requested tabular datasets were not found: {', '.join(missing_uids)}", reason="datasets_not_resolved")
 
         spreadsheet_uids = [document_uid for document_uid in requested_uids if self._document_kind(datasets_by_uid[document_uid]) == "spreadsheet"]
@@ -1148,7 +1142,7 @@ class TabularService:
             forbidden_uids = [document_uid for document_uid, allowed in zip(missing_uids, permission_checks) if not allowed]
             if forbidden_uids:
                 logger.warning("[TABULAR] user=%s requested forbidden datasets=%s", user.uid, forbidden_uids)
-                raise TabularDatasetPermissionError(forbidden_datasets_message(forbidden_uids))
+                raise PermissionError(forbidden_datasets_message(forbidden_uids))
             raise FileNotFoundError(f"Requested tabular datasets were not found: {', '.join(missing_uids)}")
 
         return [dataset for document_uid in requested_uids for dataset in datasets_by_uid[document_uid]]

@@ -7343,7 +7343,8 @@ client. The supported catalog transports remain `streamable_http` and `stdio`.
 For HTTP, the current person bearer or delegated workload bearer is read at
 each request; an expired person token or rejected workload lease gets one
 renewal attempt. A delegated grant stays in the server URL, outside model tool
-arguments. Redirects are refused, and receiver authority refusals end the run.
+arguments. Redirects are refused. An HTTP 403 during a tool call is returned as
+a failed tool result. The next call still requires authorization.
 No Fred-owned MCP-to-LangChain tool wrapper is used.
 
 Knowledge Flow projects its existing tagged FastAPI routes with

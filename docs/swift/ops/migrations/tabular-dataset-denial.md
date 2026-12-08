@@ -1,16 +1,15 @@
 ---
 schema: 1
-title: "Keep delegated runs active after an explicit tool resource refusal"
+title: "Keep conversation turns active after a tool returns HTTP 403"
 impact: none
 configuration: none
-configuration_reason: "Dataset resolution and run authorization retain their existing permissions, configuration keys and defaults."
-no_action_reason: "The existing tool error format carries the resource refusal; no data backfill or deployment ordering is required."
+configuration_reason: "Tool authorization retains its existing permissions, configuration keys and defaults."
+no_action_reason: "A 403 uses the existing tool error format; no data backfill or extra upgrade step is required."
 ---
 
 ## Applicability
 
-Deployments that use Knowledge Flow MCP tools or direct document similarity
-search. The terminal authorization message applies to delegated runs.
+Deployments that use MCP tools, direct Knowledge Flow tools or the team wiki.
 
 ## Prerequisites
 
@@ -22,15 +21,16 @@ No configuration changes are required.
 
 ## Upgrade
 
-Deploy Fred normally. The existing tool failure path reports when an explicit
-resource check denied access.
+Deploy Fred normally. Knowledge Flow and the runtime each apply the change at
+their own HTTP boundary.
 
 ## Validation
 
 Ask a tabular agent about an attachment, remove it from the conversation, and
 ask a follow-up that refers to the same file. The tool should fail and the turn
-should continue. A genuine delegated authorization refusal should still stop
-the run and show the authorization message.
+should continue. Repeat with a 403 from the MCP receiver without a denial header.
+Confirm the refused operation stays blocked and any subsequent tool call still
+uses the run's credentials.
 
 ## Rollback
 
@@ -38,4 +38,5 @@ Use the normal rollback procedure. This change introduces no data migration.
 
 ## Limitations
 
-Resource permissions and scope checks still apply to every tool call.
+An older Knowledge Flow MCP bridge can still report an inner HTTP 403 in its
+legacy `authority_lost` result until Knowledge Flow is updated.
