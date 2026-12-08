@@ -5280,7 +5280,8 @@ and are gated by the pod's capability-manager check
 `GET /control-plane/v1/me/home-agents` accepts optional `limit` (default 5,
 integer 1-20; invalid values return 422) and returns `HomeAgentsResponse`: at
 most that many existing `ManagedAgentInstanceSummary` items in `agents`, plus
-`history_unavailable` (normally false). Current `CAN_USE_TEAM_AGENTS` access,
+`history_unavailable` (normally false). The home UI explicitly requests six
+agents. Current `CAN_USE_TEAM_AGENTS` access,
 enabled state, suspension and current readiness-gating preparations are checked
 before the limit. Known activity in
 the caller's non-deleted conversations ranks first, descending; case-insensitive

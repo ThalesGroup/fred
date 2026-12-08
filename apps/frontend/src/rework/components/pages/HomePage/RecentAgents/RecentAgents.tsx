@@ -22,6 +22,8 @@ import AgentCard from "@shared/organisms/AgentCard/AgentCard.tsx";
 import CompactAgentCard from "./CompactAgentCard.tsx";
 import SectionMarker from "../SectionMarker/SectionMarker.tsx";
 import styles from "./RecentAgents.module.scss";
+import HomeSearch from "../HomeSearch/HomeSearch.tsx";
+import { useFrontendProperties } from "../../../../../hooks/useFrontendProperties.ts";
 
 interface RecentAgentsProps {
   /** `detailed` (advanced home) shows the team agents page card; the selection is the same. */
@@ -31,12 +33,16 @@ interface RecentAgentsProps {
 // The home never manages agents: the shared card shows no menu without that right.
 const noop = () => undefined;
 
-/** Five SQL-backed launchers: recent usable agents, then accessible suggestions. */
+/** Recent usable agents, then accessible suggestions, up to six launchers. */
 export default function RecentAgents({ variant = "compact" }: RecentAgentsProps) {
   const { t } = useTranslation();
+  const { agentsNicknamePlural } = useFrontendProperties();
   const { availableTeams } = useFrontendBootstrap();
-  const { data, isLoading, isError, refetch } = useHomeAgentsQuery({}, { refetchOnMountOrArgChange: true });
-  const title = t("rework.home.recentAgents.suggestedTitle");
+  const { data, isLoading, isError, refetch } = useHomeAgentsQuery({ limit: 6 }, { refetchOnMountOrArgChange: true });
+  const title =
+    variant === "detailed"
+      ? t("rework.home.recentAgents.yourAgents", { agentsNicknamePlural: agentsNicknamePlural.toLocaleLowerCase() })
+      : t("rework.home.recentAgents.suggestedTitle");
   const teamName = (teamId: string) =>
     isPersonalTeamId(teamId)
       ? t("rework.home.topTeams.personalSpace")
@@ -45,8 +51,15 @@ export default function RecentAgents({ variant = "compact" }: RecentAgentsProps)
   return (
     <section className={styles.section} data-variant={variant} aria-label={title} aria-busy={isLoading}>
       <div className={styles.head}>
-        {variant === "detailed" ? <SectionMarker /> : <Icon category="outlined" type="history" />}
-        <h2 className={styles.title}>{title}</h2>
+        <div className={styles.heading}>
+          {variant === "detailed" ? <SectionMarker /> : <Icon category="outlined" type="history" />}
+          <h2 className={styles.title}>{title}</h2>
+        </div>
+        {variant === "detailed" && (
+          <div className={styles.search}>
+            <HomeSearch compact />
+          </div>
+        )}
       </div>
       {isLoading ? (
         <p role="status">{t("rework.home.recentAgents.loading")}</p>

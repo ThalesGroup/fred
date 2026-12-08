@@ -27,9 +27,22 @@
 
 .head {
   display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--spacing-s);
+  width: 100%;
+  color: var(--on-surface-retreat);
+}
+
+.heading {
+  display: flex;
   align-items: center;
   gap: var(--spacing-xs);
-  color: var(--on-surface-retreat);
+}
+
+.search {
+  width: calc((100% - var(--spacing-s)) / 2);
+  min-width: 0;
 }
 
 .title {
@@ -78,28 +91,21 @@
 
 /* Rows of three equal cards; an incomplete last row is centered (5 → 3 + 2). */
 .grid {
-  --gap: var(--spacing-s);
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: var(--gap);
+  --agent-role-lines: 2;
+  --agent-description-lines: 4;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--spacing-s);
   width: 100%;
 
   /* Same minimum height as the team agents page grid. */
   > * {
-    flex: 0 0 calc((100% - 2 * var(--gap)) / 3);
     min-height: 200px;
   }
 }
 
-@media (max-width: 900px) {
-  .grid > * {
-    flex-basis: calc((100% - var(--gap)) / 2);
-  }
-}
-
-@media (max-width: 600px) {
-  .grid > * {
-    flex-basis: 100%;
+@media (max-width: 950px) {
+  .grid {
+    grid-template-columns: 1fr;
   }
 }

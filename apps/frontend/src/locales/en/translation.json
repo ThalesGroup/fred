@@ -4078,6 +4078,8 @@
       },
       "search": {
         "placeholder": "Search agents, teams, prompts…",
+        "placeholderShort": "Search agents, prompts…",
+        "placeholderSmall": "Search…",
         "empty": "No results.",
         "groups": {
           "agents": "Agents",
@@ -4088,6 +4090,7 @@
       "recentAgents": {
         "title": "Recently used agents",
         "suggestedTitle": "Agents available to you",
+        "yourAgents": "Your {{agentsNicknamePlural}}",
         "loading": "Loading agents...",
         "error": "Agents could not be loaded.",
         "retry": "Retry",

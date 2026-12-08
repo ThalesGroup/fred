@@ -4078,6 +4078,8 @@
       },
       "search": {
         "placeholder": "Rechercher un agent, une équipe, un prompt…",
+        "placeholderShort": "Rechercher un agent, un prompt…",
+        "placeholderSmall": "Rechercher…",
         "empty": "Aucun résultat.",
         "groups": {
           "agents": "Agents",
@@ -4088,6 +4090,7 @@
       "recentAgents": {
         "title": "Derniers agents consultés",
         "suggestedTitle": "Agents disponibles pour vous",
+        "yourAgents": "Vos {{agentsNicknamePlural}}",
         "loading": "Chargement des agents...",
         "error": "Impossible de charger les agents.",
         "retry": "Réessayer",

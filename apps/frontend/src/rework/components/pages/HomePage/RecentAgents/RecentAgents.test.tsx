@@ -7,9 +7,14 @@ const query = vi.hoisted(() => ({
   isError: false,
   refetch: vi.fn(),
 }));
+const useHomeAgentsQuery = vi.hoisted(() => vi.fn(() => query));
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
-vi.mock("../../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({ useHomeAgentsQuery: () => query }));
+vi.mock("../../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({ useHomeAgentsQuery }));
 vi.mock("../../../../../hooks/useFrontendBootstrap", () => ({ useFrontendBootstrap: () => ({ availableTeams: [] }) }));
+vi.mock("../../../../../hooks/useFrontendProperties.ts", () => ({
+  useFrontendProperties: () => ({ agentsNicknamePlural: "Agents" }),
+}));
+vi.mock("../HomeSearch/HomeSearch.tsx", () => ({ default: () => null }));
 vi.mock("@shared/atoms/Icon/Icon.tsx", () => ({ default: () => null }));
 vi.mock("@shared/atoms/Button/Button.tsx", () => ({
   default: ({ children }: { children: React.ReactNode }) => <button>{children}</button>,
@@ -38,12 +43,14 @@ describe("Home agents discovery states", () => {
 
   it("keeps suggestions visible when history is unavailable and preserves server ordering", () => {
     query.data = {
-      agents: ["z", "a", "b", "c", "d"].map((id) => ({ agent_instance_id: id, team_id: "personal-alice" })),
+      agents: ["z", "a", "b", "c", "d", "e"].map((id) => ({ agent_instance_id: id, team_id: "personal-alice" })),
       history_unavailable: true,
     };
     const html = renderToStaticMarkup(<RecentAgents />);
     expect(html).toContain("recentAgents.historyUnavailable");
-    expect(html).toContain('data-count="5"');
+    expect(html).toContain('data-count="6"');
+    expect(html).toContain(">e</span>");
+    expect(useHomeAgentsQuery).toHaveBeenCalledWith({ limit: 6 }, { refetchOnMountOrArgChange: true });
     expect(html.indexOf(">z<")).toBeLessThan(html.indexOf(">a<"));
   });
 });
