@@ -6487,7 +6487,7 @@
         },
         "skill": {
           "title": "Utiliser un skill",
-          "body": "Faites défiler la liste jusqu'à Skills plateforme et choisissez une marche à suivre. Si /handoff est disponible, choisissez-le pour préparer une note de reprise. Vous pouvez préciser l'objectif de la prochaine session."
+          "body": "Un skill donne à l'agent une marche à suivre, par exemple pour rédiger un compte rendu ou analyser un document. Faites défiler la liste jusqu'à Skills plateforme, puis choisissez un skill pour l'insérer dans votre message."
         },
         "send": {
           "title": "Envoyer",
