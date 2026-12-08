@@ -1907,6 +1907,33 @@ def test_an_insert_with_no_anchor_appends_at_the_end() -> None:
     assert apply_page_edits("", [_change("insert_passage", "", "c")]) == "c\n"
 
 
+_FAQ = (
+    "---\ntype: hub\ndescription: Questions fréquentes\n---\n\n"
+    "## Assistants d'IA\n\nOui.\n"
+)
+
+
+def test_page_text_anchored_in_the_header_opens_the_body() -> None:
+    """The field case: anchored on the header's first lines, a FAQ section
+    went before the closing ---, where the published page hid it."""
+
+    section = "## Badge\n\n### Où récupérer mon badge ?\nÀ l'accueil (Source : Guide)"
+    for anchor in ("---\ntype: hub\ndescription: Questions fréquentes", "type: hub"):
+        result = apply_page_edits(_FAQ, [_change("insert_passage", anchor, section)])
+        assert result == _FAQ.replace("---\n\n", f"---\n{section}\n\n", 1)
+    closed_at_end = "---\ntype: hub\n---"
+    assert (
+        apply_page_edits(closed_at_end, [_change("insert_passage", "type", "Texte")])
+        == "---\ntype: hub\n---\nTexte\n"
+    )
+
+
+def test_header_fields_inserted_in_the_header_stay_there() -> None:
+    fields = "tags:\n  - onboarding\nx-fred-read-when: Premier jour"
+    result = apply_page_edits(_FAQ, [_change("insert_passage", "type: hub", fields)])
+    assert result == _FAQ.replace("type: hub\n", f"type: hub\n{fields}\n", 1)
+
+
 def test_a_replace_changes_only_its_passage_and_can_remove_it() -> None:
     replaced = apply_page_edits(
         _LIST_PAGE, [_change("replace_passage", "use cases", "IA")]

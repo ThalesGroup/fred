@@ -652,13 +652,16 @@ def _line_bounds(content: str, start: int, end: int) -> tuple[int, int]:
     return line_start, len(content) if line_end == -1 else line_end + 1
 
 
+# The native header's exact delimiters; Control Plane validates the YAML.
+_HEADER = re.compile(r"\A---\r?\n.*?^(---)(?:\r?\n|\Z)", re.DOTALL | re.MULTILINE)
+# A line that can only be header data: a field, an indented value or a list item.
+_HEADER_LINE = re.compile(r"[A-Za-z_][\w.-]*:(?:[ \t].*)?|[ \t]+\S.*|-(?:[ \t].*)?")
+
+
 def _headings(content: str) -> dict[int, int]:
     """Top-level ATX Markdown headings by their original character offset."""
 
-    # Skip only the native header's exact delimiters; Control Plane validates YAML.
-    header = re.match(
-        r"\A---\r?\n.*?^---(?:\r?\n|\Z)", content, re.DOTALL | re.MULTILINE
-    )
+    header = _HEADER.match(content)
     body_start = header.end() if header else 0
     body = content[body_start:]
     offsets = [
@@ -757,6 +760,20 @@ def _insert_after_line(content: str, anchor: str, added: str, *, index: int) -> 
         return f"{kept}\n{added}\n" if kept else f"{added}\n"
     start = _locate(content, anchor, index=index)
     line_end = content.find("\n", start + len(anchor))
+    # Field evidence (2026-12 scenario campaign): anchored on the header's
+    # first lines, a new FAQ section went before the closing ---, where no
+    # reader sees it. Header fields stay where they were put; any other text
+    # opens the body.
+    header = _HEADER.match(content)
+    if (
+        header
+        and line_end != -1
+        and line_end < header.start(1)
+        and not all(_HEADER_LINE.fullmatch(line) for line in added.splitlines())
+    ):
+        head = content[: header.end()]
+        gap = "" if head.endswith("\n") else "\n"
+        return f"{head}{gap}{added}\n{content[header.end() :]}"
     if line_end == -1:
         return f"{content}\n{added}"
     return f"{content[:line_end]}\n{added}{content[line_end:]}"
