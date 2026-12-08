@@ -7,7 +7,7 @@ from pathlib import Path
 
 from . import batch, public_office, public_retrieval
 from .__main__ import report, save, verdict
-from .download import digest
+from .download import digest, verified_reference
 
 GRADERS = {m.__name__: m for m in (batch, public_office, public_retrieval)}
 
@@ -22,12 +22,8 @@ def replay(source: Path, destination: Path):
         ):
             raise ValueError("Unsupported batch fixture version")
         for field in ("golden", "rubric"):
-            if (
-                field in case["metadata"]
-                and digest(Path(case["metadata"][field]))
-                != case["provenance"][field + "_sha256"]
-            ):
-                raise ValueError("Changed reference file for " + case["id"])
+            if field in case["metadata"]:
+                verified_reference(case, field)
         if (
             case["source"] == batch.__name__
             and digest(Path(case["inputs"][0])) != case["provenance"]["input_sha256"]

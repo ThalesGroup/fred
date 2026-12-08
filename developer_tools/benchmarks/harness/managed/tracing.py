@@ -5,11 +5,13 @@ import json
 import os
 import sys
 from contextlib import contextmanager
+from urllib.parse import urlsplit
 from uuid import uuid4
 
 import httpx
 
 from .compare import case_signature
+from .trace_evidence import documents, expected_output, stream_evidence
 
 DATASET = "fred-managed"
 
@@ -29,19 +31,19 @@ def scores(*, output, **kwargs):
     return results
 
 
-def dataset_run(client, api, name, inputs, metadata, output, failure):
+def dataset_run(api, name, inputs, expected, metadata, output, span):
     # Self-hosted Langfuse 3 uses individual scores and explicit dataset links.
     item = api.post(
         "dataset-items",
-        json=dict(datasetName=DATASET, id=inputs["digest"], input=inputs),
+        json=dict(
+            datasetName=DATASET,
+            id=inputs["digest"],
+            input=inputs,
+            expectedOutput=expected,
+        ),
     )
     item.raise_for_status()
-    with client.start_as_current_observation(
-        name=DATASET, input=inputs, metadata=metadata
-    ) as span:
-        span.update(output=output, **failure)
-        trace_id = span.trace_id
-    client.flush()
+    trace_id = span.trace_id
     for score in scores(output=output):
         value = int(score.value) if score.data_type == "BOOLEAN" else score.value
         api.post(
@@ -67,7 +69,7 @@ def dataset_run(client, api, name, inputs, metadata, output, failure):
     return dict(trace_id=trace_id, dataset=DATASET, run_name=name)
 
 
-def publish(client, campaign, manifest, directory, row, legacy=None):
+def publish(client, campaign, manifest, directory, row, legacy=None, project_url=None):
     from langfuse import propagate_attributes
 
     session = row.get("session_id")
@@ -75,32 +77,36 @@ def publish(client, campaign, manifest, directory, row, legacy=None):
     if not session and record.exists():
         session = json.loads(record.read_text())["session_id"]
 
-    # Never forward the full row, raw exception detail, request or artifact data.
-    output = {
-        key: row[key]
-        for key in (
-            "verdict",
-            "checks",
-            "elapsed_s",
-            "status",
-            "error",
-            "http_status",
-            "error_kind",
-            "turn_status",
-            "finish_reason",
-            "failure_category",
-            "tool_errors",
-            "suspected_tool_errors",
-            "configuration_limit",
-            "model_name",
-        )
-        if key in row
-    }
-    if row.get("collection_errors"):
-        output["collection_errors"] = [
-            {k: failure[k] for k in ("error", "http_status") if k in failure}
-            for failure in row["collection_errors"]
-        ]
+    folder = directory / row["path"]
+    request = folder / "request.json"
+    payload = json.loads(request.read_text()) if request.exists() else {}
+    seed = payload.get("runtime_context", {}).get("trace_id")
+    context = {"trace_id": client.create_trace_id(seed=seed)} if seed else None
+    if not seed and session and legacy is not None:
+        # Older ledgers predate the shared seed. Only join an unambiguous pod turn.
+        try:
+            traces = (
+                legacy.get("traces", params={"sessionId": session, "limit": 10})
+                .raise_for_status()
+                .json()
+            )
+            turns = [
+                t
+                for t in traces["data"]
+                if t.get("sessionId") == session
+                and (
+                    t.get("name") not in (None, DATASET)
+                    or (t.get("metadata") or {}).get("fred_session_id") == session
+                )
+            ]
+            if traces["meta"]["totalPages"] == 1 and len(turns) == 1:
+                context = {"trace_id": turns[0]["id"]}
+        except (httpx.HTTPError, KeyError, ValueError):
+            pass
+    output = dict(row)
+    error = folder / "error.txt"
+    if error.exists():
+        output["traceback"] = error.read_text()
     profile = manifest["profile"]
     name = f"{DATASET}/{profile}/{row['agent']}/r{row['repeat']}/{campaign}"
     metadata = dict(
@@ -114,8 +120,17 @@ def publish(client, campaign, manifest, directory, row, legacy=None):
     case = next(c for c in manifest["cases"] if c["id"] == row["case"])
     signature = json.dumps([DATASET, row["case"], case_signature(case)], sort_keys=True)
     inputs = dict(
-        case=row["case"], digest=hashlib.sha256(signature.encode()).hexdigest()
+        case=row["case"],
+        prompt=payload.get("input", case["prompt"]),
+        files=case["files"],
+        digest=hashlib.sha256(signature.encode()).hexdigest(),
     )
+    expected = expected_output(case)
+    if expected and "reference_error" in expected:
+        # Keep a partial backfill separate from a previously verified dataset item.
+        output.update(expected)
+        inputs["digest"] += "-missing-reference"
+        expected = None
     verdict = output["verdict"]
     failure = (
         {}
@@ -128,17 +143,23 @@ def publish(client, campaign, manifest, directory, row, legacy=None):
             client.update_current_span(**failure)
         return output
 
-    with propagate_attributes(
-        session_id=session, tags=["fred-eval"], trace_name=DATASET
+    with (
+        propagate_attributes(session_id=session, tags=["fred-eval"]),
+        client.start_as_current_observation(
+            name=DATASET, trace_context=context, input=inputs, metadata=metadata
+        ) as span,
     ):
+        stream_evidence(client, folder, output)
+        documents(client, case, folder, row)
+        span.update(output=output, **failure)
         if legacy is not None:
-            link = dataset_run(client, legacy, name, inputs, metadata, output, failure)
+            link = dataset_run(legacy, name, inputs, expected, metadata, output, span)
         else:
             result = client.run_experiment(
                 name=DATASET,
                 run_name=name,
                 experiment_id=client.create_trace_id(seed=name),
-                data=[dict(input=inputs, metadata=metadata)],
+                data=[dict(input=inputs, expected_output=expected, metadata=metadata)],
                 task=task,
                 evaluators=[scores],
                 max_concurrency=1,
@@ -149,10 +170,33 @@ def publish(client, campaign, manifest, directory, row, legacy=None):
             ):
                 raise RuntimeError("Incomplete Langfuse experiment")
             link = dict(trace_id=attempt.trace_id, experiment_url=result.experiment_url)
+    client.flush()
+    if legacy is not None and seed:
+        # Ingestion is asynchronous. A missing observation is a diagnostic hint.
+        try:
+            response = legacy.get(
+                "observations",
+                params={"traceId": link["trace_id"], "type": "GENERATION", "limit": 1},
+            )
+            models = response.raise_for_status().json()["data"]
+            if not models:
+                link["warning"] = (
+                    "No model span visible yet. Check pod keys, sampling and ingestion."
+                )
+            elif not models[0].get("input"):
+                link["warning"] = (
+                    "Model input missing. Start the eval pod with LANGFUSE_CAPTURE_CONTENT=true."
+                )
+        except (httpx.HTTPError, KeyError, ValueError):
+            link["warning"] = "Could not verify pod model spans."
     return dict(
         path=row["path"],
         session_id=session,
-        trace_url=client.get_trace_url(trace_id=link["trace_id"]),
+        trace_url=(
+            f"{project_url}/traces/{link['trace_id']}"
+            if project_url
+            else client.get_trace_url(trace_id=link["trace_id"])
+        ),
         **link,
     )
 
@@ -168,6 +212,12 @@ def exporter(directory):
         raise ValueError(
             "Set LANGFUSE_BASE_URL, LANGFUSE_PUBLIC_KEY and LANGFUSE_SECRET_KEY"
         )
+    if urlsplit(base).hostname not in ("localhost", "127.0.0.1", "::1") and os.getenv(
+        "LANGFUSE_CAPTURE_CONTENT", ""
+    ).lower() not in ("1", "true", "yes", "on"):
+        raise ValueError(
+            "This export includes full eval content. For a non-loopback destination set LANGFUSE_CAPTURE_CONTENT=true."
+        )
     if os.getenv("LANGFUSE_TRACING_ENABLED", "true").lower() == "false":
         raise ValueError("Langfuse tracing is disabled")
     auth = (os.environ["LANGFUSE_PUBLIC_KEY"], os.environ["LANGFUSE_SECRET_KEY"])
@@ -175,7 +225,9 @@ def exporter(directory):
     with httpx.Client(
         base_url=base.rstrip("/") + "/api/public/", auth=auth, timeout=10
     ) as api:
-        api.get("projects").raise_for_status()
+        # SDK 5 requires an organization field absent from self-hosted v3.
+        project = api.get("projects").raise_for_status().json()["data"][0]
+        project_url = base.rstrip("/") + "/project/" + project["id"]
         probe = api.get("experiments", params={"limit": 1})
         legacy = None
         if probe.status_code == 404:
@@ -196,7 +248,9 @@ def exporter(directory):
             if manifest is None:
                 manifest = json.loads((directory / "manifest.json").read_text())
             try:
-                entry = publish(client, campaign, manifest, directory, row, legacy)
+                entry = publish(
+                    client, campaign, manifest, directory, row, legacy, project_url
+                )
             except Exception as exc:
                 entry = dict(path=row["path"], export_error=type(exc).__name__)
                 if isinstance(exc, httpx.HTTPStatusError):

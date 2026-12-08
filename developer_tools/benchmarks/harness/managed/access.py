@@ -1,6 +1,7 @@
 """Local Fred login and Simple agent form settings for isolated evaluations."""
 
 import contextlib
+import os
 import sys
 
 import httpx
@@ -12,7 +13,7 @@ from fred_core.cli.auth import (
 
 CONTROL = "http://localhost:8222/control-plane/v1"
 KNOWLEDGE = "http://localhost:8111/knowledge-flow/v1"
-POD = "http://localhost:8000/fred/agents/v2"
+POD = f"http://localhost:{int(os.getenv('FRED_EVAL_POD_PORT', '8000'))}/fred/agents/v2"
 READ = [
     "document_access",
     "mcp-knowledge-flow-mcp-tabular",

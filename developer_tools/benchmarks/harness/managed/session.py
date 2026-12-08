@@ -499,6 +499,7 @@ class FredSession:
         *,
         library_ids: list[str] | None = None,
         chat_profile_id: str | None = None,
+        trace_eval: bool = False,
     ) -> Json:
         model, selected = self.resolve_model(team_id, instance_id, chat_profile_id)
         directory.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -550,6 +551,9 @@ class FredSession:
                 team_id, library_ids or [], files, prep, selected, chat_profile_id
             ),
         }
+        if trace_eval:
+            # One fresh session per attempt. The pod hashes this seed for Langfuse.
+            payload["runtime_context"]["trace_id"] = session
         scope = next(
             (c for c in prep["chat_controls"] if c["widget"] == "document_scope"),
             None,

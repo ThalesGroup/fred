@@ -52,27 +52,52 @@ retrying. No automatic cleanup deletes data.
 
 ## Investigate an attempt in Langfuse
 
-Export is optional. In the runner shell set `LANGFUSE_BASE_URL` (for example
-`http://localhost:3001`, or use `LANGFUSE_HOST`), `LANGFUSE_PUBLIC_KEY` and
-`LANGFUSE_SECRET_KEY` for the intended project. Use the locked agents environment.
-For model and tool spans, configure the same project in the executing pod and
-workers, set `observability.tracer` to `langfuse`, keep content capture off and
-restart them before running. The harness does not change pod configuration.
+Use a dedicated local eval pod. Export `LANGFUSE_BASE_URL=http://localhost:3001`,
+`LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY` for the same private project in
+both shells. The SDK also accepts `LANGFUSE_HOST`. For a non-loopback URL,
+set `LANGFUSE_CAPTURE_CONTENT=true` in the runner shell too, since earlier
+versions exported only summaries. Start or restart the pod
+from the repository root with content capture enabled. This setting applies
+to every conversation served by that process. Keep it off on shared services.
+
+```sh
+LANGFUSE_CAPTURE_CONTENT=true LANGFUSE_SAMPLE_RATE=1 LANGFUSE_MAX_CONTENT_CHARS=1000000 make -C apps/fred-agents run-prod
+```
+
+With project keys present, the managed runtime selects Langfuse even with the
+default logging profile. Keep tracing enabled in the pod environment. Apply
+the same settings to any separate process executing agent turns. The pod
+limits each payload using `LANGFUSE_MAX_CONTENT_CHARS`. Increase it for long
+contexts if the trace shows a truncation marker.
+
+If a separate eval pod listens on another local port, set `FRED_EVAL_POD_PORT`
+in the runner shell (default 8000). From the harness directory run
 
 ```sh
 "$py" -m managed run --langfuse --team "$TEAM" runs/traced
-# Alternatively, publish an existing run without calling a model again.
+# Publish saved attempts without calling the model again.
 "$py" -m managed export-langfuse runs/small
 ```
 
-Open the trace URL in the run's `langfuse.jsonl`, or filter by `fred-eval`.
-Inspect the verdict, failed checks, error categories and tool failures. Follow
-the session ID to the separate runtime trace when available. Export cannot
-recover missing runtime spans. The evaluation span measures publication time.
-Use `elapsed_s` for the original attempt duration and the local attempt folder
-for raw evidence. The exporter sends case IDs, input fingerprints, run metadata
-and structured outcomes. Prompts, answers, file contents and raw exception
-messages stay out of this export.
+Open the trace URL in `langfuse.jsonl`. New traced runs share one trace ID
+between the actual pod execution and the grade. Inspect the model generations
+and tool spans for prompts, responses, timings and failures. The harness
+cannot switch on instrumentation inside an already running pod. On older
+self-hosted servers it checks for a generation after export. An early warning
+can mean ingestion is still pending or the attempt failed before a model call.
+
+The `fred-managed` observation contains the question, answer, checks and
+available errors. The experiment includes reference answers, target cells
+or the grading rubric. Document observations contain extracted text and
+spreadsheet cells, excluding binary layout and images. Install Poppler for
+PDF text. Missing or unreadable files appear as warnings. Export includes
+these contents whenever requested, so check the destination before running.
+
+"Recorded tool" observations show the saved chat stream, including arguments
+and results. Their timestamps reflect export. Use the original pod spans for
+execution timing and `elapsed_s` for total attempt time. Older runs can recover
+only what was recorded. On legacy servers the exporter also looks for an
+existing turn by session ID. It cannot reconstruct missing internal model calls.
 
 Compare agents and repeats in Experiments, or in the `fred-managed` dataset
 runs on older self-hosted servers. Each invocation starts new runs. Changed

@@ -152,6 +152,7 @@ def test_managed_turn(tmp_path, end):
                     "library_tag_ids"
                 ] == ["lib"]
                 ctx = payload["runtime_context"]
+                assert ctx.get("trace_id") == (session if end == "final" else None)
                 assert ctx["selected_document_libraries_ids"] == ["lib"]
                 assert ctx["attachments"][0]["name"] == path.name
                 assert ctx["attachments_markdown"].endswith(
@@ -216,6 +217,7 @@ def test_managed_turn(tmp_path, end):
                 directory,
                 library_ids=["lib"],
                 chat_profile_id="profile",
+                trace_eval=end == "final",
             )
 
         if end == "truncated":

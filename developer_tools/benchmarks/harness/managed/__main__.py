@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 import subprocess
+import traceback
 from collections import Counter
 from contextlib import closing, nullcontext
 from pathlib import Path
@@ -216,6 +217,7 @@ def run(args, client, session, selected, send=None):
                     folder,
                     library_ids=libraries if team_docs else [],
                     chat_profile_id=profile,
+                    trace_eval=send is not None,
                 )
                 answer = result.pop("answer")
                 row.update(result)
@@ -231,6 +233,8 @@ def run(args, client, session, selected, send=None):
                 row["verdict"] = verdict(result["status"], row["checks"])
             except Exception as exc:
                 row.update(verdict="error", error=type(exc).__name__)
+                folder.mkdir(exist_ok=True)
+                (folder / "error.txt").write_text(traceback.format_exc())
                 if isinstance(exc, httpx.HTTPStatusError):
                     row.update(
                         http_status=exc.response.status_code,
@@ -262,7 +266,8 @@ def main():
     sub.add_parser("plan")
     sub.add_parser("report").add_argument("directory", type=Path)
     sub.add_parser(
-        "export-langfuse", help="Publish saved attempts as new experiments"
+        "export-langfuse",
+        help="Publish saved prompts, documents, tool exchanges, answers and grades to Langfuse",
     ).add_argument("directory", type=Path)
     for name in ("index", "run"):
         cmd = sub.add_parser(name)
@@ -270,7 +275,9 @@ def main():
         cmd.add_argument("--library", type=Path, default=Path("runs/library.json"))
     cmd.add_argument("directory", type=Path)
     cmd.add_argument(
-        "--langfuse", action="store_true", help="Publish each saved verdict to Langfuse"
+        "--langfuse",
+        action="store_true",
+        help="Publish prompts, documents, tool exchanges, answers and grades to Langfuse",
     )
     cmd.add_argument("--case", action="append")
     cmd.add_argument("--agent", choices=TEMPLATES, action="append")

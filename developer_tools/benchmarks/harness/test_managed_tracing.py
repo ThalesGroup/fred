@@ -9,7 +9,14 @@ MANIFEST = dict(
     profile="small",
     revision="rev",
     cases=[
-        dict(id=k, prompt="PRIVATE", files={}, provenance={}) for k in ("one", "two")
+        dict(
+            id=k,
+            prompt="actual question",
+            files={},
+            provenance={},
+            metadata={"references": ["expected answer"]},
+        )
+        for k in ("one", "two")
     ],
 )
 
@@ -36,7 +43,7 @@ def tracing_client(monkeypatch, request):
     return client, spans
 
 
-def test_experiment_correlates_failed_session_and_scores_without_content(
+def test_experiment_correlates_failed_session_and_scores_with_evidence(
     tmp_path, monkeypatch, tracing_client
 ):
     client, spans = tracing_client
@@ -51,13 +58,35 @@ def test_experiment_correlates_failed_session_and_scores_without_content(
         pack="all",
         verdict="fail",
         checks=dict(correct=False, manual=None),
-        detail="PRIVATE",
-        answer="PRIVATE",
+        detail="grade failed",
     )
 
     def send(**changes):
         return publish(client, "campaign", MANIFEST, tmp_path, dict(row, **changes))
 
+    (tmp_path / "answer.md").write_text("actual answer")
+    (tmp_path / "events.jsonl").write_text(
+        "\n".join(
+            map(
+                json.dumps,
+                [
+                    dict(
+                        kind="tool_call",
+                        call_id="a",
+                        tool_name="search",
+                        arguments={"query": "needle"},
+                    ),
+                    dict(
+                        kind="tool_result",
+                        call_id="a",
+                        content="missing document",
+                        is_error=True,
+                    ),
+                    dict(kind="execution_error", message="lookup failed"),
+                ],
+            )
+        )
+    )
     first = send()
     assert first["trace_id"] in first["trace_url"]
     assert {s["name"]: s["value"] for s in scores} == dict(
@@ -67,7 +96,15 @@ def test_experiment_correlates_failed_session_and_scores_without_content(
     attrs = [s.attributes for s in spans.get_finished_spans()]
     assert attrs and all(a.get("session.id") == "fred-session" for a in attrs)
     assert any(a.get("langfuse.observation.level") == "ERROR" for a in attrs)
-    assert "PRIVATE" not in repr(attrs)
+    for text in (
+        "actual question",
+        "expected answer",
+        "actual answer",
+        "needle",
+        "missing document",
+        "lookup failed",
+    ):
+        assert text in repr(attrs)
     scores.clear()
     second = send(case="two", verdict="review", checks=dict(manual=None))
     assert [s["name"] for s in scores] == ["verdict"]
@@ -99,6 +136,24 @@ def test_self_hosted_export_links_scores_and_reports_partial_failure(
     def handle(request):
         route = request.url.path.removeprefix("/api/public/")
         requests.append((route, json.loads(request.content or b"{}")))
+        if route == "projects":
+            return httpx.Response(200, json=dict(data=[dict(id="legacy")]))
+        if route == "traces":
+            return httpx.Response(
+                200,
+                json=dict(
+                    meta={"totalPages": 1},
+                    data=[
+                        dict(
+                            id="a" * 32,
+                            sessionId="session",
+                            name="fred-managed",
+                            metadata={"fred_session_id": "session"},
+                            tags=["fred-eval"],
+                        )
+                    ],
+                ),
+            )
         if route in ("experiments", "v2/datasets/fred-managed"):
             return httpx.Response(404)
         if route == "dataset-run-items" and sum(r == route for r, _ in requests) == 1:
@@ -120,7 +175,7 @@ def test_self_hosted_export_links_scores_and_reports_partial_failure(
         checks={},
         failure_category="timeout",
         session_id="session",
-        detail="PRIVATE",
+        detail="deadline exceeded",
     )
     with exporter(tmp_path) as send:
         assert not send(row)
@@ -129,6 +184,8 @@ def test_self_hosted_export_links_scores_and_reports_partial_failure(
         json.loads, (tmp_path / "langfuse.jsonl").read_text().splitlines()
     )
     assert error["http_status"] == 503
+    assert link["trace_id"] == "a" * 32
+    assert "/project/legacy/traces/" in link["trace_url"]
     assert ("v2/datasets", {"name": "fred-managed"}) in requests
     assert requests[-1][1]["observationId"] == requests[-2][1]["observationId"]
     assert requests[-1][1]["datasetItemId"] == "item"
@@ -139,8 +196,105 @@ def test_self_hosted_export_links_scores_and_reports_partial_failure(
         1,
         1,
     ]
-    assert "PRIVATE" not in repr(requests)
+    item = next(body for route, body in requests if route == "dataset-items")
+    assert item["input"]["prompt"] == "actual question"
+    assert item["expectedOutput"] == {"references": ["expected answer"]}
     first, second = spans.get_finished_spans()
     assert first.attributes["session.id"] == "session"
     assert "timeout" in first.attributes["langfuse.observation.output"]
     assert format(second.context.trace_id, "032x") == link["trace_id"]
+
+
+def test_grade_joins_real_runtime_model_and_tool_spans(
+    tmp_path, monkeypatch, tracing_client
+):
+    from fred_runtime.integrations.v2_runtime.adapters import LangfuseTracerAdapter
+    from fred_sdk.contracts.context import PortableContext, PortableEnvironment
+    from fred_sdk.contracts.execution import RuntimeExecuteRequest
+    from managed.download import digest
+
+    client, spans = tracing_client
+    monkeypatch.setattr(client, "create_score", lambda **kw: None)
+    request = dict(
+        agent_instance_id="instance",
+        session_id="session",
+        input="question",
+        runtime_context=dict(team_id="team", trace_id="session"),
+    )
+    (tmp_path / "request.json").write_text(json.dumps(request))
+    ctx = RuntimeExecuteRequest.model_validate(request).to_legacy_context()
+    context = PortableContext(
+        request_id="request",
+        correlation_id="correlation",
+        actor="eval",
+        tenant="local",
+        environment=PortableEnvironment.DEV,
+        session_id=ctx["session_id"],
+        trace_id=ctx["trace_id"],
+        baggage={"exchange_id": "exchange"},
+    )
+    tracer = LangfuseTracerAdapter(client, capture_content=True)
+    root = tracer.start_span("agent.stream", context=context)
+    for name in ("v2.react.model", "tool.invoke"):
+        child = tracer.start_span(name, context=context, parent=root)
+        child.set_io(input="runtime input", output="runtime output")
+        child.end()
+    root.end()
+    doc = tmp_path / "policy.txt"
+    doc.write_text("source document text")
+    case = dict(MANIFEST["cases"][0], inputs=[str(doc)], files={doc.name: digest(doc)})
+    (tmp_path / "error.txt").write_text("collection traceback")
+    row = dict(
+        path=".",
+        case="one",
+        agent="react",
+        repeat=1,
+        pack="all",
+        verdict="error",
+        checks={},
+        session_id="session",
+    )
+    link = publish(client, "campaign", dict(MANIFEST, cases=[case]), tmp_path, row)
+    recorded = {s.name: s for s in spans.get_finished_spans()}
+    assert {format(s.context.trace_id, "032x") for s in recorded.values()} == {
+        link["trace_id"]
+    }
+    for name in ("v2.react.model", "tool.invoke"):
+        assert (
+            "runtime output" in recorded[name].attributes["langfuse.observation.output"]
+        )
+    assert (
+        "source document text"
+        in recorded["input document: policy.txt"].attributes[
+            "langfuse.observation.output"
+        ]
+    )
+    assert (
+        "collection traceback"
+        in recorded["fred-managed"].attributes["langfuse.observation.output"]
+    )
+
+
+def test_changed_reference_is_not_published_as_ground_truth(tmp_path):
+    from managed.trace_evidence import expected_output
+    from managed.download import digest
+
+    rubric = tmp_path / "rubric.txt"
+    rubric.write_text("original grading guide")
+    case = dict(
+        id="case",
+        metadata=dict(rubric=str(rubric)),
+        provenance=dict(rubric_sha256=digest(rubric)),
+    )
+    assert expected_output(case) == {"rubric": "original grading guide"}
+    rubric.write_text("different grading guide")
+    assert "reference_error" in expected_output(case)
+
+
+def test_remote_summary_users_must_enable_content_before_upload(tmp_path, monkeypatch):
+    monkeypatch.setenv("LANGFUSE_BASE_URL", "https://example.org")
+    monkeypatch.setenv("LANGFUSE_PUBLIC_KEY", "test")
+    monkeypatch.setenv("LANGFUSE_SECRET_KEY", "test")
+    monkeypatch.delenv("LANGFUSE_CAPTURE_CONTENT", raising=False)
+    with pytest.raises(ValueError, match="full eval content"), exporter(tmp_path):
+        pytest.fail("unexpected export")

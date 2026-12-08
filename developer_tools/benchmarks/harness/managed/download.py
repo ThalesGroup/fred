@@ -28,3 +28,10 @@ def download(url: str, target: Path, expected: str | None = None) -> Path:
     elif expected and digest(target) != expected:
         raise ValueError(f"Checksum mismatch. Remove {target} and retry.")
     return target
+
+
+def verified_reference(case, field):
+    path = Path(case["metadata"][field])
+    if digest(path) != case["provenance"][field + "_sha256"]:
+        raise ValueError("Changed reference file for " + case["id"])
+    return path
