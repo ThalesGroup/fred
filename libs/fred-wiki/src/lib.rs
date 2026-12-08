@@ -231,9 +231,10 @@ impl<'a> Page<'a> {
         for name in ["tags", "x-fred-aliases"] {
             for (index, item) in items(present(header.get(name))).into_iter().enumerate() {
                 if item.as_str().is_none() {
+                    // A bare number or date is YAML, not text: say how to keep it.
                     check(Err(invalid(
                         &format!("{name}[{index}]"),
-                        "must be a string",
+                        "must be a string; quote a number or a date, like \"2027\"",
                     )));
                 }
             }

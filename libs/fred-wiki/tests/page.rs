@@ -286,6 +286,16 @@ fn native_validation_identifies_field_paths() {
 }
 
 #[test]
+fn a_bare_number_tag_is_refused_with_how_to_quote_it() {
+    let error = Page::parse(&document("tags: [plan, 2027]"))
+        .unwrap()
+        .validate_native()
+        .unwrap_err();
+    assert_eq!(error.path, "tags[1]");
+    assert!(error.to_string().contains("\"2027\""), "{error}");
+}
+
+#[test]
 fn native_validation_reports_every_problem_with_the_first_path() {
     let text = document("title: Forged\ntype: memo\ntags: [ok, 1]\nsources: [{}]");
     let page = Page::parse(&text).unwrap();
