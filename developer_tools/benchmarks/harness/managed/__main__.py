@@ -16,7 +16,7 @@ from . import public_retrieval
 from .access import (
     CONTROL,
     KNOWLEDGE,
-    POD,
+    pod_url,
     Login,
     TEMPLATES,
     WRITE,
@@ -26,7 +26,7 @@ from .access import (
 from .download import digest
 from .session import FredSession
 from .template import selection
-from .tracing import exporter
+from .tracing import exporter, settings_for_run
 
 PROFILES = {"small": "chat.mistral.small", "sol": "chat.openai.gpt-6.2-sol"}
 DATA = Path("runs/data")
@@ -276,8 +276,8 @@ def main():
     cmd.add_argument("directory", type=Path)
     cmd.add_argument(
         "--langfuse",
-        action="store_true",
-        help="Publish prompts, documents, tool exchanges, answers and grades to Langfuse",
+        action=argparse.BooleanOptionalAction,
+        help="Defaults on with ~/.config/fred/langfuse-eval.env. Publish prompts, documents, tool exchanges, answers and grades to Langfuse",
     )
     cmd.add_argument("--case", action="append")
     cmd.add_argument("--agent", choices=TEMPLATES, action="append")
@@ -285,10 +285,11 @@ def main():
     cmd.add_argument("--packs", choices=["all", "focused"], default="all")
     cmd.add_argument("--repeat", type=int, default=1)
     args = p.parse_args()
+    settings = settings_for_run(args.langfuse) if args.op == "run" else None
     if args.op == "export-langfuse":
         failed = False
         with (
-            exporter(args.directory) as send,
+            exporter(args.directory, settings_for_run(True)) as send,
             (args.directory / "results.jsonl").open() as rows,
         ):
             for line in rows:
@@ -306,11 +307,12 @@ def main():
             ]
         )
         return 0
+    pod = pod_url(settings if settings is not None else os.environ)
     with (
-        httpx.Client(auth=(auth := Login()), timeout=180, trust_env=False) as client,
+        httpx.Client(auth=(auth := Login(pod)), timeout=180, trust_env=False) as client,
         closing(auth.session),
     ):
-        session = FredSession(client, CONTROL, KNOWLEDGE, POD)
+        session = FredSession(client, CONTROL, KNOWLEDGE, pod)
         if args.op == "index":
             if args.library.exists():
                 p.error("Choose a new --library path")
@@ -333,7 +335,11 @@ def main():
             p.error("Invalid repeat or case")
         if args.directory.exists():
             raise FileExistsError(args.directory)
-        with exporter(args.directory) if args.langfuse else nullcontext(None) as send:
+        with (
+            exporter(args.directory, settings)
+            if settings is not None
+            else nullcontext(None) as send
+        ):
             return run(
                 args,
                 client,

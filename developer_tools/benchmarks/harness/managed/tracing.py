@@ -5,6 +5,8 @@ import json
 import os
 import sys
 from contextlib import contextmanager
+from pathlib import Path
+from time import sleep
 from urllib.parse import urlsplit
 from uuid import uuid4
 
@@ -66,7 +68,50 @@ def dataset_run(api, name, inputs, expected, metadata, output, span):
             metadata=metadata,
         ),
     ).raise_for_status()
-    return dict(trace_id=trace_id, dataset=DATASET, run_name=name)
+    return dict(
+        trace_id=trace_id, observation_id=span.id, dataset=DATASET, run_name=name
+    )
+
+
+def verify_delivery(api, link, output, *, live):
+    """Allow asynchronous ingestion to settle. Keep the link on failure."""
+    wanted = {score.name for score in scores(output=output)}
+    for delay in (0, 1, 2, 4):
+        if delay:
+            sleep(delay)
+        try:
+            # The v3 scores list ignores traceId. Read this attempt directly.
+            trace = api.get("traces/" + link["trace_id"]).raise_for_status().json()
+            observations = trace["observations"]
+            seen = any(
+                o["id"] == link["observation_id"] and o.get("output")
+                for o in observations
+            )
+            found = {
+                r["name"]
+                for r in trace["scores"]
+                if r.get("observationId") == link["observation_id"]
+            }
+            if not seen or not wanted <= found:
+                warning = "Evaluation observation or scores missing in Langfuse"
+                continue
+            if live and output.get("turn_status", output.get("status")) == "completed":
+                models = [o for o in observations if o.get("type") == "GENERATION"]
+                if not any(o.get("input") and o.get("output") for o in models):
+                    warning = "Missing model content. Check the eval pod keys, capture setting and sampling"
+                    continue
+            if (
+                live
+                and output.get("tool_calls")
+                and not any(o.get("type") == "TOOL" for o in observations)
+            ):
+                warning = "Missing runtime tool spans in Langfuse"
+                continue
+            link["verified"] = True
+            return
+        except (httpx.HTTPError, KeyError, ValueError) as exc:
+            warning = f"Could not verify Langfuse delivery ({type(exc).__name__})"
+    link.update(verified=False, warning=warning)
 
 
 def publish(client, campaign, manifest, directory, row, legacy=None, project_url=None):
@@ -171,24 +216,13 @@ def publish(client, campaign, manifest, directory, row, legacy=None, project_url
                 raise RuntimeError("Incomplete Langfuse experiment")
             link = dict(trace_id=attempt.trace_id, experiment_url=result.experiment_url)
     client.flush()
-    if legacy is not None and seed:
-        # Ingestion is asynchronous. A missing observation is a diagnostic hint.
-        try:
-            response = legacy.get(
-                "observations",
-                params={"traceId": link["trace_id"], "type": "GENERATION", "limit": 1},
-            )
-            models = response.raise_for_status().json()["data"]
-            if not models:
-                link["warning"] = (
-                    "No model span visible yet. Check pod keys, sampling and ingestion."
-                )
-            elif not models[0].get("input"):
-                link["warning"] = (
-                    "Model input missing. Start the eval pod with LANGFUSE_CAPTURE_CONTENT=true."
-                )
-        except (httpx.HTTPError, KeyError, ValueError):
-            link["warning"] = "Could not verify pod model spans."
+    if legacy is not None:
+        verify_delivery(
+            legacy,
+            link,
+            output,
+            live=bool(seed),
+        )
     return dict(
         path=row["path"],
         session_id=session,
@@ -201,26 +235,53 @@ def publish(client, campaign, manifest, directory, row, legacy=None, project_url
     )
 
 
+def settings_for_run(enabled):
+    """The dedicated local profile opts this machine into full capture."""
+    if enabled is False:
+        return None
+    profile = Path.home() / ".config/fred/langfuse-eval.env"
+    if profile.is_file():
+        from dotenv import dotenv_values
+
+        settings = dotenv_values(profile, interpolate=False)
+        host = settings.get("LANGFUSE_BASE_URL") or settings.get("LANGFUSE_HOST")
+        if not host or urlsplit(host).hostname not in ("localhost", "127.0.0.1", "::1"):
+            raise ValueError(f"{profile} requires a loopback Langfuse URL")
+        return settings
+    return os.environ if enabled else None
+
+
 @contextmanager
-def exporter(directory):
+def exporter(directory, settings=None):
     from langfuse import Langfuse
 
-    base = os.getenv("LANGFUSE_BASE_URL") or os.getenv("LANGFUSE_HOST")
+    settings = os.environ if settings is None else settings
+    base = settings.get("LANGFUSE_BASE_URL") or settings.get("LANGFUSE_HOST")
     if not base or not all(
-        os.getenv("LANGFUSE_" + k) for k in ("PUBLIC_KEY", "SECRET_KEY")
+        settings.get("LANGFUSE_" + k) for k in ("PUBLIC_KEY", "SECRET_KEY")
     ):
         raise ValueError(
             "Set LANGFUSE_BASE_URL, LANGFUSE_PUBLIC_KEY and LANGFUSE_SECRET_KEY"
         )
-    if urlsplit(base).hostname not in ("localhost", "127.0.0.1", "::1") and os.getenv(
-        "LANGFUSE_CAPTURE_CONTENT", ""
-    ).lower() not in ("1", "true", "yes", "on"):
+    if urlsplit(base).hostname not in (
+        "localhost",
+        "127.0.0.1",
+        "::1",
+    ) and settings.get("LANGFUSE_CAPTURE_CONTENT", "").lower() not in (
+        "1",
+        "true",
+        "yes",
+        "on",
+    ):
         raise ValueError(
             "This export includes full eval content. For a non-loopback destination set LANGFUSE_CAPTURE_CONTENT=true."
         )
-    if os.getenv("LANGFUSE_TRACING_ENABLED", "true").lower() == "false":
+    if any(
+        source.get("LANGFUSE_TRACING_ENABLED", "true").lower() == "false"
+        for source in (settings, os.environ)
+    ):
         raise ValueError("Langfuse tracing is disabled")
-    auth = (os.environ["LANGFUSE_PUBLIC_KEY"], os.environ["LANGFUSE_SECRET_KEY"])
+    auth = (settings["LANGFUSE_PUBLIC_KEY"], settings["LANGFUSE_SECRET_KEY"])
     campaign = uuid4().hex[:12]
     with httpx.Client(
         base_url=base.rstrip("/") + "/api/public/", auth=auth, timeout=10
@@ -240,7 +301,13 @@ def exporter(directory):
                 dataset.raise_for_status()
         else:
             probe.raise_for_status()
-        client = Langfuse(base_url=base, sample_rate=1.0, timeout=5)
+        client = Langfuse(
+            base_url=base,
+            public_key=auth[0],
+            secret_key=auth[1],
+            sample_rate=1.0,
+            timeout=5,
+        )
         manifest = None
 
         def send(row):
@@ -259,7 +326,7 @@ def exporter(directory):
             with (directory / "langfuse.jsonl").open("a") as links:
                 print(json.dumps(entry), file=links)
             print("Langfuse", json.dumps(entry), file=sys.stderr, flush=True)
-            return "export_error" not in entry
+            return "export_error" not in entry and entry.get("verified", True)
 
         try:
             yield send

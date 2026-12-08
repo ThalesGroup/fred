@@ -13,7 +13,13 @@ from fred_core.cli.auth import (
 
 CONTROL = "http://localhost:8222/control-plane/v1"
 KNOWLEDGE = "http://localhost:8111/knowledge-flow/v1"
-POD = f"http://localhost:{int(os.getenv('FRED_EVAL_POD_PORT', '8000'))}/fred/agents/v2"
+
+
+def pod_url(settings):
+    return f"http://localhost:{int(settings.get('FRED_EVAL_POD_PORT', '8000'))}/fred/agents/v2"
+
+
+POD = pod_url(os.environ)
 READ = [
     "document_access",
     "mcp-knowledge-flow-mcp-tabular",
@@ -30,7 +36,8 @@ TEMPLATES = {
 
 
 class Login(httpx.Auth):
-    def __init__(self):
+    def __init__(self, pod=POD):
+        self.pod = pod
         self.session = KeycloakUserSessionManager(
             config=KeycloakLoginConfig(
                 realm_url="http://localhost:8080/realms/app", client_id="app"
@@ -48,7 +55,8 @@ class Login(httpx.Auth):
 
     def auth_flow(self, request):
         if not any(
-            str(request.url).startswith(url + "/") for url in (CONTROL, KNOWLEDGE, POD)
+            str(request.url).startswith(url + "/")
+            for url in (CONTROL, KNOWLEDGE, self.pod)
         ):
             raise ValueError("Unexpected service URL")
         request.headers["Authorization"] = "Bearer " + self.token()

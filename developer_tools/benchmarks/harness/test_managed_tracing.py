@@ -136,6 +136,19 @@ def test_self_hosted_export_links_scores_and_reports_partial_failure(
     def handle(request):
         route = request.url.path.removeprefix("/api/public/")
         requests.append((route, json.loads(request.content or b"{}")))
+        if route.startswith("traces/"):
+            observation = next(
+                body["observationId"]
+                for route, body in reversed(requests)
+                if route == "dataset-run-items"
+            )
+            return httpx.Response(
+                200,
+                json=dict(
+                    observations=[dict(id=observation, output="result")],
+                    scores=[body for route, body in requests if route == "scores"],
+                ),
+            )
         if route == "projects":
             return httpx.Response(200, json=dict(data=[dict(id="legacy")]))
         if route == "traces":
@@ -187,6 +200,8 @@ def test_self_hosted_export_links_scores_and_reports_partial_failure(
     assert link["trace_id"] == "a" * 32
     assert "/project/legacy/traces/" in link["trace_url"]
     assert ("v2/datasets", {"name": "fred-managed"}) in requests
+    assert link["verified"]
+    requests.pop()  # Trace readback follows the dataset link.
     assert requests[-1][1]["observationId"] == requests[-2][1]["observationId"]
     assert requests[-1][1]["datasetItemId"] == "item"
     assert requests[-1][1]["traceId"] == link["trace_id"]
@@ -298,3 +313,61 @@ def test_remote_summary_users_must_enable_content_before_upload(tmp_path, monkey
     monkeypatch.delenv("LANGFUSE_CAPTURE_CONTENT", raising=False)
     with pytest.raises(ValueError, match="full eval content"), exporter(tmp_path):
         pytest.fail("unexpected export")
+
+
+def test_local_profile_defaults_on_without_inheriting_other_destinations(
+    tmp_path, monkeypatch
+):
+    from managed.access import pod_url
+    from managed.tracing import settings_for_run
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("LANGFUSE_BASE_URL", "https://example.org")
+    assert settings_for_run(None) is None
+    assert settings_for_run(True)["LANGFUSE_BASE_URL"] == "https://example.org"
+    profile = tmp_path / ".config/fred/langfuse-eval.env"
+    profile.parent.mkdir(parents=True)
+    profile.write_text(
+        "export LANGFUSE_HOST=http://localhost:3001\nexport FRED_EVAL_POD_PORT=18000\n"
+    )
+    settings = settings_for_run(None)
+    assert "LANGFUSE_BASE_URL" not in settings
+    assert pod_url(settings).startswith("http://localhost:18000/")
+    assert settings_for_run(False) is None
+    profile.write_text("LANGFUSE_HOST=https://example.org\n")
+    with pytest.raises(ValueError, match="loopback"):
+        settings_for_run(None)
+
+
+def test_verification_retries_and_flags_missing_runtime_content(monkeypatch):
+    from managed.tracing import verify_delivery
+
+    monkeypatch.setattr("managed.tracing.sleep", lambda delay: None)
+    trace = dict(
+        observations=[dict(id="grade", output="result")],
+        scores=[
+            dict(name=name, observationId="grade") for name in ("verdict", "passed")
+        ],
+    )
+    row = dict(
+        verdict="pass",
+        checks={},
+        tool_calls=[{}],
+        turn_status="completed",
+        status="collection_error",
+    )
+    link = dict(trace_id="trace", observation_id="grade")
+    with httpx.Client(
+        base_url="http://localhost",
+        transport=httpx.MockTransport(lambda req: httpx.Response(200, json=trace)),
+    ) as api:
+        verify_delivery(api, link, row, live=True)
+        assert not link["verified"] and "model" in link["warning"]
+        trace["observations"].append(
+            dict(id="model", type="GENERATION", input="question", output="answer")
+        )
+        verify_delivery(api, link, row, live=True)
+        assert not link["verified"] and "tool" in link["warning"]
+        trace["observations"].append(dict(id="tool", type="TOOL"))
+        verify_delivery(api, link, row, live=True)
+        assert link["verified"]

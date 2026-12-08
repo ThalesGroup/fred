@@ -52,6 +52,18 @@ retrying. No automatic cleanup deletes data.
 
 ## Investigate an attempt in Langfuse
 
+**Machine default.** Save the local project URL, key pair and optional
+`FRED_EVAL_POD_PORT` in `~/.config/fred/langfuse-eval.env` (mode 600, plain
+dotenv assignments or `export KEY=value`). Its presence enables full export
+for every `managed run` across checkouts. The runner reads this file directly
+and uses its loopback destination and credentials together. No shell setup
+or flag is needed once the traced pod is running. Keep the file outside Git.
+
+Without that file, use `--langfuse` with environment variables for a single
+run. `--no-langfuse` skips the file and harness export and uses the ordinary
+pod port from the shell or 8000. A pod can still trace independently. Choose
+an untraced pod when you need to disable all recording.
+
 Use a dedicated local eval pod. Export `LANGFUSE_BASE_URL=http://localhost:3001`,
 `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY` for the same private project in
 both shells. The SDK also accepts `LANGFUSE_HOST`. For a non-loopback URL,
@@ -82,9 +94,11 @@ in the runner shell (default 8000). From the harness directory run
 Open the trace URL in `langfuse.jsonl`. New traced runs share one trace ID
 between the actual pod execution and the grade. Inspect the model generations
 and tool spans for prompts, responses, timings and failures. The harness
-cannot switch on instrumentation inside an already running pod. On older
-self-hosted servers it checks for a generation after export. An early warning
-can mean ingestion is still pending or the attempt failed before a model call.
+cannot switch on instrumentation inside an already running pod. On the local v3 server it retries readback of the grade and scores, checks
+model content for completed turns and looks for native tool spans when tools
+ran. A failed check gives a nonzero exit and records a warning alongside the
+trace link. Inspect the trace before retrying if ingestion was delayed.
+Newer Experiments servers currently use SDK submission only.
 
 The `fred-managed` observation contains the question, answer, checks and
 available errors. The experiment includes reference answers, target cells
