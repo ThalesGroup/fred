@@ -38,19 +38,49 @@ const history: ChatMessage[] = [
     ...exchange,
     rank: 2,
     role: "assistant",
+    channel: "thought",
+    parts: [{ type: "text", text: "I need to read the document first." }],
+    metadata: { extras: { thought_id: "thinking", source: "model_native" } },
+  },
+  {
+    ...exchange,
+    rank: 3,
+    role: "assistant",
+    channel: "thought",
+    parts: [{ type: "text", text: "I'll open the document now." }],
+    metadata: { extras: { thought_id: "preamble", source: "model_native" } },
+  },
+  {
+    ...exchange,
+    rank: 4,
+    role: "assistant",
     channel: "tool_call",
     parts: [{ type: "tool_call", call_id: "tool-id", name: "read_document", args: {} }],
   },
   {
     ...exchange,
-    rank: 3,
+    rank: 5,
     role: "tool",
     channel: "tool_result",
     parts: [{ type: "tool_result", call_id: "tool-id", ok: true, latency_ms: 20, content: "Recorded result" }],
   },
   {
     ...exchange,
-    rank: 4,
+    rank: 6,
+    role: "assistant",
+    channel: "tool_call",
+    parts: [{ type: "tool_call", call_id: "second-tool", name: "write_file", args: {} }],
+  },
+  {
+    ...exchange,
+    rank: 7,
+    role: "tool",
+    channel: "tool_result",
+    parts: [{ type: "tool_result", call_id: "second-tool", ok: true, content: "Written" }],
+  },
+  {
+    ...exchange,
+    rank: 8,
     role: "assistant",
     channel: "final",
     parts: [{ type: "text", text: "A **recorded answer**." }],
@@ -89,9 +119,9 @@ it("combines cursor pages to highlight saved activity and the answer and hides r
   let shared = true;
   request.mockImplementation(async ({ params }) => {
     if (!shared) return { error: { status: 403 } };
-    if (params.after_rank === 2) return { data: { available: true, messages: [history[2]], next_rank: 3 } };
-    if (params.after_rank === 3) return { data: { available: true, messages: [history[3]] } };
-    return { data: { available: true, messages: history.slice(0, 2), next_rank: 2 } };
+    if (params.after_rank === 4) return { data: { available: true, messages: history.slice(4, 7), next_rank: 7 } };
+    if (params.after_rank === 7) return { data: { available: true, messages: history.slice(7) } };
+    return { data: { available: true, messages: history.slice(0, 4), next_rank: 4 } };
   });
   const repaint = async (selection: Parameters<typeof ConversationTraceReplay>[0]["selection"]) =>
     await act(async () => {
@@ -109,6 +139,11 @@ it("combines cursor pages to highlight saved activity and the answer and hides r
     });
 
   try {
+    await repaint(undefined);
+    await vi.waitFor(() =>
+      expect(container.querySelector("[aria-current=true]")?.textContent).toBe("Recorded question"),
+    );
+
     await repaint({ kind: "tool", ref: "attempt", callId: "tool-id" });
     await vi.waitFor(() => {
       expect(container.textContent).toContain("Recorded question");
@@ -117,7 +152,10 @@ it("combines cursor pages to highlight saved activity and the answer and hides r
     expect(container.querySelector("[aria-current=true]")?.textContent).toContain("read_document");
 
     await repaint({ kind: "llm", ref: "requestor", requestedToolCallIds: ["tool-id"] });
-    expect(container.querySelector("[aria-current=true]")?.textContent).toContain("read_document");
+    expect(container.querySelector("[aria-current=true]")?.textContent).toContain("read the document first");
+
+    await repaint({ kind: "llm", ref: "second-requestor", requestedToolCallIds: ["second-tool"] });
+    expect(container.querySelector("[aria-current=true]")?.textContent).toContain("write_file");
 
     await repaint({ kind: "llm", ref: "final", isTerminal: true });
     await vi.waitFor(() =>

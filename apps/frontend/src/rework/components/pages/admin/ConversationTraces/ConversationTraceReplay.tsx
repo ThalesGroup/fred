@@ -24,6 +24,7 @@ import {
   groupTraceEntries,
   isInlineHttpFailure,
   skillLoadOf,
+  thoughtExtras,
   toolCallId,
   toolResultId,
   traceEntryKey,
@@ -70,12 +71,27 @@ function selectedToolIds(selection: ReplaySelection | undefined) {
 function activityForSelection(messages: ChatMessage[], selection: ReplaySelection) {
   const callIds = new Set(selectedToolIds(selection));
   if (!callIds.size) return;
-  const entry = groupTraceEntries(messages).find((candidate) =>
+  if (selection.kind === "llm") {
+    const toolIndex = messages.findIndex((message) => callIds.has(toolCallId(message)));
+    // Keep tool boundaries that the display groups or hides. The native thought
+    // can be followed by a second block for the same call's text preamble.
+    let reasoning: ChatMessage | undefined;
+    for (let index = toolIndex - 1; index >= 0; index--) {
+      const message = messages[index];
+      if (message.channel !== "thought") break;
+      const { phase, source } = thoughtExtras(message);
+      if (phase === "tool_use") continue;
+      if (source !== "model_native") break;
+      reasoning = message;
+    }
+    if (reasoning) return traceEntryKey({ kind: "solo", message: reasoning });
+  }
+  const tool = groupTraceEntries(messages).find((candidate) =>
     candidate.kind === "combo"
       ? callIds.has(toolCallId(candidate.call))
       : callIds.has(toolResultId(candidate.message)) || callIds.has(skillLoadOf(candidate.message)?.load_id ?? ""),
   );
-  return entry ? traceEntryKey(entry) : undefined;
+  return tool ? traceEntryKey(tool) : undefined;
 }
 
 function scrollToSelection(viewport: HTMLDivElement, target: HTMLElement) {
@@ -85,13 +101,22 @@ function scrollToSelection(viewport: HTMLDivElement, target: HTMLElement) {
   viewport.scrollTop += selected.top - area.top - Math.max(0, (area.height - selected.height) / 2);
 }
 
-function SavedThread({ history, selection }: { history: ChatMessage[]; selection?: ReplaySelection }) {
+function SavedThread({
+  history,
+  selection,
+  highlightQuestion,
+}: {
+  history: ChatMessage[];
+  selection?: ReplaySelection;
+  highlightQuestion: boolean;
+}) {
   const { t } = useTranslation();
   const rows = useMemo(() => toThreadMessages(history, false), [history]);
   const pending = useMemo(() => reconstructPendingHitls(history), [history]);
   const [detailKey, setDetailKey] = useState<string>();
   const allTraceMessages = useMemo(() => rows.flatMap((message) => message.traceMessages), [rows]);
   const drawerEntry = detailKey ? findTraceEntry(allTraceMessages, detailKey) : null;
+  const questionIndex = highlightQuestion ? rows.findIndex(({ role }) => role === "user") : -1;
   const activityKeys = selection ? rows.map((row) => activityForSelection(row.traceMessages, selection)) : [];
   const activeActivityIndex = activityKeys.findIndex(Boolean);
   const activeAnswerIndex =
@@ -120,6 +145,7 @@ function SavedThread({ history, selection }: { history: ChatMessage[]; selection
           return (
             <UserTurn
               key={row.id}
+              selected={index === questionIndex}
               text={key ? t(key) : row.text}
               command={row.command}
               skillNames={row.skillNames}
@@ -398,7 +424,14 @@ const ReplayTurn = memo(function ReplayTurn({
           {t(state)}
         </p>
       )}
-      {replay.history && <SavedThread key={afterRank} history={replay.history} selection={replaySelection} />}
+      {replay.history && (
+        <SavedThread
+          key={afterRank}
+          history={replay.history}
+          selection={replaySelection}
+          highlightQuestion={current && !replaySelection && !selectedCallRef && afterRank == null}
+        />
+      )}
       {replay.tailError && <p className={styles.state}>{t("historyUnavailable")}</p>}
       {replay.history && (windows.length > 1 || replay.more) && (
         <div className={styles.pager}>

@@ -246,7 +246,7 @@ vi.mock("../../../../../common/dynamicBaseQuery", () => ({
         access: focusTrace && focusFixture.shared ? "shared" : "masked",
         trace_id: traceId,
         span_id: spanId(1),
-        call_ids: [],
+        call_ids: ["model-right", "write-right", "other-call"],
       };
       return {
         data: {
@@ -519,13 +519,28 @@ it("nests interleaved Deep calls under the task span that ran them and preserves
     expect(rightBranch?.contains(link(leftWrite))).toBe(false);
     expect(rightBranch?.contains(link(rightAttempt))).toBe(true);
     expect(link(rightAttempt)?.getAttribute("aria-current")).toBe("true");
-    const savedHistory = host.querySelector('nav a[href*="view=turn-sse"]');
-    expect(savedHistory?.textContent).toContain("turnNumber");
-    expect(savedHistory?.querySelector("time")).toBeTruthy();
+    const turnLink = host.querySelector<HTMLAnchorElement>('nav a[href*="view=turn-sse"]');
+    expect(turnLink?.textContent).toContain("turnNumber");
+    expect(turnLink?.querySelector("time")).toBeTruthy();
     const toggle = host.querySelector<HTMLButtonElement>('nav button[aria-expanded="true"]');
     expect(toggle).toBeTruthy();
     await act(async () => toggle!.click());
-    expect(savedHistory?.getAttribute("aria-current")).toBe("true");
+    expect(turnLink?.getAttribute("aria-current")).toBe("true");
+
+    await act(async () => turnLink!.click());
+    const information = [...host.querySelectorAll("button")].find((button) => button.textContent === "information");
+    expect(information).toBeDefined();
+    await act(async () => information!.click());
+    const summary = [...host.querySelectorAll("details > summary")].find((item) => item.textContent === "callIds");
+    expect(summary).toBeDefined();
+    const identifiers = summary?.parentElement;
+    expect(identifiers?.hasAttribute("open")).toBe(false);
+    expect(identifiers?.querySelector('code[title="model-right"]')?.closest("li")?.textContent).toContain("test-model");
+    expect(identifiers?.querySelector('code[title="write-right"]')?.closest("li")?.textContent).toContain("write_file");
+    expect(identifiers?.querySelector('code[title="other-call"]')?.closest("li")?.textContent).toContain(
+      "unidentifiedCall",
+    );
+    expect(identifiers?.querySelectorAll("li")).toHaveLength(3);
   } finally {
     act(() => root.unmount());
     store.dispatch(enhancedControlPlaneApi.util.resetApiState());

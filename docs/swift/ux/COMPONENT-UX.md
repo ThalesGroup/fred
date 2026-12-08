@@ -6562,10 +6562,18 @@ pages long lists and opens the page containing a linked call.
 Conversation replays the saved, authorized messages with the chat's user,
 assistant, tool and source components. Selecting a sidebar event scrolls
 the replay to the corresponding saved item when it can be identified, or
-to the recorded turn. A line in the margin spans the selected message without
+to the recorded turn. Selecting the turn itself highlights its opening user
+message when it is available. For a model call linked to a saved tool request, the
+replay prefers the model reasoning immediately preceding that request. A line
+in the margin spans the selected item without
 resizing it. Details retains each compatible technical tab while
 browsing. Turn details offer Information, Saved history, Timeline and
-Turn SSE stream when available. Saved history loads when its tab opens.
+Turn SSE stream when available. Saved history loads when its tab opens and
+uses icons beside the message category labels.
+Turn information keeps call IDs in a collapsed list with model or tool names
+when they are available. Each ID can be copied in full.
+Turn and call badges use the same success accent in the inspector. Badges
+within a row share a height, with a compact size in the sidebar.
 Model details offer Information,
 LangChain, HTTP and SSE stream. Tool details include the original input,
 actual output and result sent to the model when captured. Failed calls keep
@@ -6587,8 +6595,8 @@ includes both runtime stream offsets and wall-clock spans. When provider
 indexes are available within the chart's
 load limit, blue segments distinguish waiting, reasoning and response. Markers
 above and below the selected call's bar show the first text received and sent
-when they can be located in its captured interval. The summary heading shows
-their delays from the call start. An event without a recorded position can
+when they can be located in its captured interval. Their delays from the call
+start appear beside the call name. An event without a recorded position can
 still show its captured duration.
 The return link opens the catalog directly, restoring the originating filters
 and page when available. A direct inspector link opens the default catalog on

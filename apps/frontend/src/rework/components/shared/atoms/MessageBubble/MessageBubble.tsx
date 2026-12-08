@@ -17,10 +17,15 @@ import styles from "./MessageBubble.module.css";
 
 interface MessageBubbleProps {
   role: "user" | "assistant";
+  selected?: boolean;
   children: ReactNode;
   className?: string;
 }
 
-export function MessageBubble({ role, children, className }: MessageBubbleProps) {
-  return <div className={[styles.bubble, styles[role], className].filter(Boolean).join(" ")}>{children}</div>;
+export function MessageBubble({ role, selected, children, className }: MessageBubbleProps) {
+  return (
+    <div className={[styles.bubble, styles[role], className].filter(Boolean).join(" ")} aria-current={selected || undefined}>
+      {children}
+    </div>
+  );
 }

@@ -215,7 +215,7 @@ function HttpPayload({
             <Button
               type="button"
               size="2xs"
-              variant="text"
+              variant="outlined"
               color="on-surface"
               aria-expanded={streaming.showRaw}
               onClick={streaming.toggleRaw}
@@ -227,7 +227,7 @@ function HttpPayload({
             <Button
               type="button"
               size="2xs"
-              variant="text"
+              variant={side === "response" ? "outlined" : "text"}
               color="on-surface"
               aria-label={t(page ? "downloadPage" : "downloadBody")}
               onClick={() => downloadTraceBytes(body.data, fileName)}

@@ -596,7 +596,12 @@
   font-variant-numeric: tabular-nums;
 }
 
-.turnLink > :last-child {
+.turnLink > .outcome,
+.callStatus {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 var(--spacing-2xs);
+  min-block-size: 1.25rem;
   font: var(--font-label-small);
 }
 
@@ -721,6 +726,11 @@
   gap: var(--spacing-2xs);
 }
 
+.turnBadges > span {
+  padding-block: var(--spacing-3xs);
+  min-block-size: 1.5rem;
+}
+
 .catalogActions {
   display: flex;
   flex-wrap: wrap;
@@ -764,6 +774,45 @@
 
 .callSummary dd {
   margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.turnCallIdentifiers {
+  border-block-start: 1px solid var(--outline-muted);
+  padding-block-start: var(--spacing-xs);
+  font: var(--font-body-small);
+}
+
+.turnCallIdentifiers > summary {
+  cursor: pointer;
+  inline-size: fit-content;
+  max-inline-size: 100%;
+  color: var(--primary);
+  font: var(--font-label-medium);
+}
+
+.turnCallIdentifiers > ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  gap: var(--spacing-xs);
+  margin: var(--spacing-xs) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.turnCallIdentifiers li {
+  border-radius: var(--radius-s);
+  background: var(--surface-container-low);
+  padding: var(--spacing-2xs) var(--spacing-xs);
+  min-inline-size: 0;
+  color: var(--on-surface);
+}
+
+.turnCallName {
+  display: flex;
+  align-items: baseline;
+  gap: var(--spacing-2xs);
+  font: var(--font-label-medium);
   overflow-wrap: anywhere;
 }
 
@@ -1326,6 +1375,17 @@ button.frameRow {
   cursor: pointer;
 }
 
+.historyRole {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-2xs);
+}
+
+.historyRole > [aria-hidden="true"] {
+  color: var(--on-surface-retreat);
+  font-size: 0.875rem;
+}
+
 .historyMessages .traceViewer {
   margin-block-start: var(--spacing-xs);
 }
@@ -1513,8 +1573,13 @@ button.frameRow {
   border-radius: var(--radius-s);
   background: var(--success-container);
   padding: var(--spacing-2xs) var(--spacing-xs);
+  min-block-size: 2rem;
   color: var(--on-success-container);
-  font: var(--font-label-medium);
+  font: var(--font-title-small);
+}
+
+.consentRecorded > [aria-hidden="true"] {
+  font-size: 1rem;
 }
 
 .traceSidebar {
@@ -1715,8 +1780,7 @@ button.frameRow {
   font: var(--font-label-small);
 }
 
-.callKind,
-.callStatus {
+.callKind {
   border-radius: var(--radius-xs);
   padding-inline: var(--spacing-3xs);
   font: var(--font-label-small);
@@ -1724,6 +1788,7 @@ button.frameRow {
 
 .callStatus {
   border: 1px solid var(--status-outline);
+  border-radius: var(--radius-s);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -1733,11 +1798,15 @@ button.frameRow {
   color: var(--on-secondary-container);
 }
 
-.callKind[data-kind="tool"],
-.callStatus[data-tone="success"] {
-  --status-outline: color-mix(in srgb, var(--success) 55%, var(--outline-muted));
+.callKind[data-kind="tool"] {
   background: var(--success-container);
   color: var(--on-success-container);
+}
+
+.callStatus[data-tone="success"] {
+  --status-outline: var(--trace-outcome-completed);
+  background: color-mix(in srgb, var(--status-outline) 16%, var(--surface-main));
+  color: var(--on-surface);
 }
 
 .callStatus[data-tone="error"] {

@@ -143,7 +143,13 @@ export function ThoughtTrace({
         <div className={styles.body}>
           {rows.map(({ entry, lane, index, reasoningText, restated }) =>
             lane === "reasoning" ? (
-              <ReasoningRow key={traceEntryKey(entry)} entry={entry} text={reasoningText ?? ""} restated={restated} />
+              <ReasoningRow
+                key={traceEntryKey(entry)}
+                entry={entry}
+                text={reasoningText ?? ""}
+                restated={restated}
+                selected={traceEntryKey(entry) === selectedEntryKey}
+              />
             ) : (
               <TraceEntryRow
                 key={traceEntryKey(entry)}

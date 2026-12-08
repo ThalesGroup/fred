@@ -29,6 +29,7 @@ import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
 
 interface UserTurnProps {
   text: string;
+  selected?: boolean;
   steeringState?: "pending";
   onRetryPending?: () => void;
   /** Anchor for the outline rail: its marks scroll to this node, and the
@@ -58,6 +59,7 @@ interface UserTurnProps {
 // Memoized alongside AssistantTurn — see #2221.
 export const UserTurn = memo(function UserTurn({
   text,
+  selected,
   steeringState,
   onRetryPending,
   turnId,
@@ -124,6 +126,7 @@ export const UserTurn = memo(function UserTurn({
       <ActionBar actions={actions} className={styles.actions} />
       <UserMessage
         text={text}
+        selected={selected}
         command={command}
         skillNames={skillNames}
         builtinSkillNames={builtinSkillNames}

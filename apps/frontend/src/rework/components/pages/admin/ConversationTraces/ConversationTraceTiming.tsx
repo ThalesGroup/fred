@@ -508,7 +508,7 @@ export function ConversationTraceTiming({
                     <span>{t("firstTextLabel")}</span>
                     {textMarkers.map(({ direction, label, delay }) => (
                       <span key={direction} data-text-marker={direction}>
-                        {t(label, { delay: elapsed(delay) })}
+                        {t(label)} <strong>+{elapsed(delay)}</strong>
                       </span>
                     ))}
                   </div>

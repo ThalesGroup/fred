@@ -16,11 +16,11 @@
   flex: none;
   align-items: center;
   border: 1px solid var(--status-color, var(--outline-muted));
-  border-radius: var(--radius-xs);
+  border-radius: var(--radius-s);
   background: var(--status-background, var(--surface-container-low));
-  padding: 0 var(--spacing-2xs);
+  padding: 0 var(--spacing-xs);
   width: fit-content;
-  min-height: calc(var(--spacing-m) + var(--spacing-3xs));
+  min-block-size: 1.5rem;
   color: var(--status-ink, var(--on-surface-retreat));
   font: var(--font-label-medium);
   white-space: nowrap;
@@ -39,9 +39,9 @@
 }
 
 .status[data-tone="success"] {
-  --status-color: var(--success);
-  --status-ink: var(--on-success-container);
-  --status-background: var(--success-container);
+  --status-color: var(--trace-outcome-completed);
+  --status-ink: var(--on-surface);
+  --status-background: color-mix(in srgb, var(--status-color) 16%, var(--surface-main));
 }
 
 .facts {
@@ -93,7 +93,9 @@
   border-radius: var(--radius-xs);
   background: var(--surface-container-high);
   padding-inline: var(--spacing-2xs);
-  font-family: var(--font-family-mono, monospace);
+  color: var(--on-surface);
+  font: var(--font-body-small);
+  font-family: var(--font-family-mono);
 }
 
 .endpoint code:first-child {

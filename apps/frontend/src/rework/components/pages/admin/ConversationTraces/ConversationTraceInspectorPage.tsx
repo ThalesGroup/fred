@@ -353,18 +353,25 @@ function ConversationTraceInspector({ sessionId }: { sessionId?: string }) {
         : [],
     [turn, calls, callData.spans, timingEvidence.lanes, timingEvidence.segments],
   );
-  const replayCallId =
-    selectedCall?.kind === "llm" ? (selectedCall.attempt?.call_id ?? selectedCall.model?.call_id) : undefined;
-  const requestedToolCallIds = replayCallId
-    ? calls.flatMap((call) =>
-        call.kind === "tool" &&
-        call.tool.call_id &&
-        call.tool.model_calls?.some((link) => link.relation === "requested" && link.call_id === replayCallId)
-          ? [call.tool.call_id]
-          : [],
-      )
-    : [];
   const modelCalls = calls.filter((call) => call.kind === "llm");
+  const replayAttempt = selectedCall?.kind === "llm" ? selectedCall.attempt : undefined;
+  const replayCallId =
+    selectedCall?.kind === "llm" ? (replayAttempt?.call_id ?? selectedCall.model?.call_id) : undefined;
+  const hasLaterAttempt =
+    replayAttempt &&
+    modelCalls.some(
+      ({ attempt }) => attempt?.call_id === replayAttempt.call_id && attempt.attempt > replayAttempt.attempt,
+    );
+  const requestedToolCallIds =
+    replayCallId && !hasLaterAttempt && !replayAttempt?.failure_stage && (replayAttempt?.status ?? 0) < 400
+      ? calls.flatMap((call) =>
+          call.kind === "tool" &&
+          call.tool.call_id &&
+          call.tool.model_calls?.some((link) => link.relation === "requested" && link.call_id === replayCallId)
+            ? [call.tool.call_id]
+            : [],
+        )
+      : [];
   const isTerminalModel =
     selectedCall?.kind === "llm" &&
     requestedToolCallIds.length === 0 &&
@@ -655,6 +662,7 @@ function ConversationTraceInspector({ sessionId }: { sessionId?: string }) {
                 turn={turn}
                 cutoffRank={cutoff?.last_rank}
                 consentVersion={conversation.consent_version}
+                calls={calls}
                 timings={timings}
                 timingEvidence={timingEvidence}
                 view={technicalView}
@@ -837,6 +845,7 @@ function TurnEvidence({
   turn,
   cutoffRank,
   consentVersion,
+  calls,
   timings,
   timingEvidence,
   view,
@@ -846,6 +855,7 @@ function TurnEvidence({
   turn: ConversationTraceTurn;
   cutoffRank?: number;
   consentVersion?: string | null;
+  calls: Call[];
   timings: ReturnType<typeof traceCallTimings>;
   timingEvidence: ReturnType<typeof useTraceTimingEvidence>;
   view: string | null;
@@ -880,7 +890,7 @@ function TurnEvidence({
     <article className={styles.evidence} aria-label={t("turnSummary")}>
       <header className={styles.evidenceHeader}>
         <h2>{turn.turn_number != null ? t("turnNumber", { number: turn.turn_number }) : t("capturedTurn")}</h2>
-        <div className={styles.chips}>
+        <div className={`${styles.chips} ${styles.turnBadges}`}>
           <TraceOutcomeBadge
             outcome={turn.failure_category ?? turn.outcome}
             streamEnd={turn.chat_stream_end}
@@ -931,13 +941,6 @@ function TurnEvidence({
               />
             </TraceFact>
           ))}
-          {turn.call_ids.length > 0 && (
-            <TraceFact label={t("callIds")}>
-              {turn.call_ids.map((id) => (
-                <TraceIdentifier key={id} label={t("callId")} value={id} />
-              ))}
-            </TraceFact>
-          )}
         </dl>
       ) : tab === "chronology" ? (
         <ConversationTraceTiming turn={turn} timings={timings} evidence={timingEvidence} />
@@ -952,6 +955,43 @@ function TurnEvidence({
           consentVersion={consentVersion}
         />
       )}
+      {tab === "turn-info" && turn.call_ids.length > 0 && <TurnCallIdentifiers ids={turn.call_ids} calls={calls} />}
     </article>
+  );
+}
+
+function TurnCallIdentifiers({ ids, calls }: { ids: string[]; calls: Call[] }) {
+  const { t } = useTranslation(undefined, { keyPrefix: TRACE_TRANSLATION_PREFIX });
+  const byId = new Map(
+    calls.flatMap((call) => {
+      const id = call.kind === "tool" ? call.tool.call_id : (call.attempt?.call_id ?? call.model?.call_id);
+      return id ? [[id, call] as const] : [];
+    }),
+  );
+  return (
+    <details className={styles.turnCallIdentifiers}>
+      <summary>{t("callIds", { count: ids.length })}</summary>
+      <ul>
+        {ids.map((id) => {
+          const call = byId.get(id);
+          const name = call?.kind === "tool" ? call.tool.tool_name : (call?.attempt?.model ?? call?.model?.model);
+          return (
+            <li key={id}>
+              <span className={styles.turnCallName}>
+                {call ? (
+                  <span className={styles.callKind} data-kind={call.kind}>
+                    {t(`timing.${call.kind}`)}
+                  </span>
+                ) : (
+                  t("unidentifiedCall")
+                )}
+                {name && <span>{name}</span>}
+              </span>
+              <TraceIdentifier label={t("callId")} value={id} truncate />
+            </li>
+          );
+        })}
+      </ul>
+    </details>
   );
 }

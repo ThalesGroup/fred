@@ -262,12 +262,12 @@
 }
 
 .readoutHeading {
-  justify-content: space-between;
+  column-gap: var(--spacing-m);
 }
 
 .textDelays {
   color: var(--on-surface-retreat);
-  font: var(--font-label-small);
+  font: var(--font-body-small);
   font-variant-numeric: tabular-nums;
 }
 
@@ -275,14 +275,17 @@
   display: inline-flex;
   align-items: center;
   gap: var(--spacing-2xs);
-  color: var(--on-surface);
   white-space: nowrap;
+}
+
+.textDelays strong {
+  color: var(--on-surface);
 }
 
 .textDelays [data-text-marker]::before {
   border-radius: var(--radius-full);
   background: var(--text-marker-color);
-  inline-size: var(--spacing-3xs);
+  inline-size: var(--spacing-2xs);
   block-size: var(--spacing-xs);
   content: "";
   color: var(--on-surface);

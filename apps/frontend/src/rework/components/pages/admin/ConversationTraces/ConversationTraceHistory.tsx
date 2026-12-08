@@ -17,11 +17,21 @@ import { skipToken } from "@reduxjs/toolkit/query";
 import { useTranslation } from "react-i18next";
 import { useRefetchOnWindowFocus } from "@core/hooks/crossSessionRefresh";
 import Button from "@shared/atoms/Button/Button";
+import Icon from "@shared/atoms/Icon/Icon";
 import { useGetConversationTraceHistoryQuery } from "../../../../../slices/controlPlane/controlPlaneApiEnhancements";
 import type { ConversationTraceTurn } from "../../../../../slices/controlPlane/controlPlaneOpenApi";
 import { TRACE_TRANSLATION_PREFIX } from "./traceControls";
 import { TraceText } from "./TraceCodeViewer";
 import styles from "./ConversationTraces.module.css";
+
+const historyRoleIcons = {
+  user: "person",
+  assistant: "smart_toy",
+  system: "settings",
+  tool: "build",
+  tool_call: "build",
+  tool_result: "receipt_long",
+} as const;
 
 export function ConversationTraceHistory({
   sessionId,
@@ -74,7 +84,12 @@ export function ConversationTraceHistory({
               return (
                 <li key={message.rank}>
                   <details open>
-                    <summary>{label}</summary>
+                    <summary>
+                      <span className={styles.historyRole}>
+                        <Icon type={historyRoleIcons[role]} />
+                        {label}
+                      </span>
+                    </summary>
                     {message.parts.map((part, index) =>
                       part.type === "text" ? (
                         <TraceText key={index} code={part.text} label={label} />
