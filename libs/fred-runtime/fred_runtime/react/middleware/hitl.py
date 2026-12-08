@@ -220,6 +220,12 @@ class DeepChildHitlMiddleware(FredHitlMiddleware):
             available_tool_names=available_tool_names,
             capability_hitl=capability_hitl,
         )
+        # Nobody can approve here: a required tool is never waived through.
+        self._approval = ToolApproval(
+            approval_policy=approval_policy,
+            capability_hitl=capability_hitl,
+            waive_required=False,
+        )
         # Built inside the callee task, so this reads the run it gates.
         self._delegated = in_nested_run()
         self._refusal = _DELEGATED_REFUSAL if self._delegated else _NATIVE_CHILD_REFUSAL

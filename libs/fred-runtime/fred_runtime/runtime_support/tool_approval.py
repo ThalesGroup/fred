@@ -199,9 +199,13 @@ class ToolApproval:
         *,
         approval_policy: ToolApprovalPolicy,
         capability_hitl: Mapping[str, CapabilityHitlBinding] | None = None,
+        waive_required: bool = True,
     ) -> None:
         self._approval_policy = approval_policy
         self.capability_hitl = dict(capability_hitl or {})
+        # False where nobody can approve (a delegated or native child): a
+        # required tool is then always stopped, whatever its predicate says.
+        self._waive_required = waive_required
 
     def requires_human_approval(self, tool_name: str) -> bool:
         return self._approval_policy.enabled and tool_name in set(
@@ -220,7 +224,11 @@ class ToolApproval:
             return self.requires_human_approval(tool_name), None
 
         needs = bound.spec.require
-        if not needs and bound.spec.when is not None:
+        # A declared predicate decides each call, even for a required tool:
+        # it can waive the gate for a call the tool refuses by itself.
+        if bound.spec.when is not None and (
+            self._waive_required or not bound.spec.require
+        ):
             request = HitlGateRequest(
                 tool_call=tool_call,
                 tool=bound.tool,

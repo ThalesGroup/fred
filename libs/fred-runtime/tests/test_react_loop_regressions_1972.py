@@ -35,7 +35,7 @@ same file runs unchanged against the legacy graph and the `create_agent` loop.
 from __future__ import annotations
 
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, cast
 
 import pytest
@@ -506,6 +506,34 @@ async def test_hitl_carries_the_capability_metadata_of_a_single_call() -> None:
     assert payload["metadata"] == {"target": "INC-42"}
     # The hook sees the conversation, where a capability finds its own results.
     assert seen and seen[0].messages
+
+
+def test_a_required_tools_predicate_decides_each_call() -> None:
+    """A required tool stays hidden from delegated callees, but its predicate
+    may waive the gate for a call the tool refuses by itself."""
+
+    from fred_runtime.runtime_support.tool_approval import ToolApproval
+
+    bound = _metadata_gate(None)["update_ticket"]
+    call = {"name": "update_ticket", "args": {}, "id": "c-1"}
+
+    def broken(_: Any) -> bool:
+        raise RuntimeError("boom")
+
+    for when, expected in (
+        (lambda _: True, True),
+        (lambda _: False, False),
+        (broken, True),
+    ):
+        approval = ToolApproval(
+            approval_policy=ToolApprovalPolicy(enabled=False),
+            capability_hitl={
+                "update_ticket": replace(
+                    bound, spec=bound.spec.model_copy(update={"when": when})
+                )
+            },
+        )
+        assert approval.decision("update_ticket", call)[0] is expected
 
 
 def test_capability_metadata_is_kept_for_one_call_and_never_blocks_the_gate() -> None:

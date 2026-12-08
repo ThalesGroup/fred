@@ -57,7 +57,7 @@ import re
 import time
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, cast
 
 from fred_sdk.contracts.capability import (
     AgentCapability,
@@ -95,6 +95,7 @@ from langchain.agents.middleware.types import (
     ModelRequest,
     ModelResponse,
 )
+from langchain.tools import ToolRuntime
 from langchain_core.tools import BaseTool, tool
 from markdown_it import MarkdownIt
 from pydantic import (
@@ -298,7 +299,11 @@ def _without_wiki(candidate: BaseTool) -> BaseTool:
     the model is not offered a choice it does not have."""
 
     schema = candidate.args_schema
-    if not isinstance(schema, type) or not issubclass(schema, BaseModel):
+    if (
+        not isinstance(schema, type)
+        or not issubclass(schema, BaseModel)
+        or "wiki" not in schema.model_fields
+    ):
         return candidate
     fields: dict[str, Any] = {
         name: (field.annotation, field)
@@ -910,6 +915,63 @@ def _proposal_wiki(proposal_id: str, messages: Sequence[Any]) -> WikiName | None
     return None
 
 
+# Where the model call that emitted a wiki_submit_proposal records what the
+# proposal was at that moment, per tool call id, on the AI message itself:
+# the approval gate and the tool read it back, and a turn resumed after the
+# person's decision replays the gate on the same checkpointed message.
+_SUBMISSIONS_KEY = "fred_wiki_submissions"
+
+
+def _submission(messages: Sequence[Any], call_id: object) -> dict[str, Any] | None:
+    """What the proposal named by this call was when the model asked to submit
+    it: `{"status": ..., "wiki": ...}`, or None when it could not be read."""
+
+    if not isinstance(call_id, str) or not call_id:
+        return None
+    for message in reversed(messages):
+        kwargs = getattr(message, "additional_kwargs", None)
+        found = kwargs.get(_SUBMISSIONS_KEY) if isinstance(kwargs, dict) else None
+        if isinstance(found, dict) and isinstance(found.get(call_id), dict):
+            return found[call_id]
+    return None
+
+
+def _needs_confirmation(request: HitlGateRequest) -> bool:
+    """Only a draft is shown to the person. Any other id (a published page or
+    proposal, one already submitted, a withdrawn one) is refused by the tool
+    itself, which only reads statuses; an unreadable status still asks."""
+
+    note = _submission(request.messages, request.tool_call.get("id"))
+    return note is None or note.get("status") == "draft"
+
+
+def _not_a_draft(proposal_id: str, runtime: Any) -> str | None:
+    """Why wiki_submit_proposal refuses this id, or None for a draft."""
+
+    state = getattr(runtime, "state", None)
+    messages = (
+        state.get("messages")
+        if isinstance(state, dict)
+        else getattr(state, "messages", None)
+    )
+    note = _submission(messages or (), getattr(runtime, "tool_call_id", None))
+    status = note.get("status") if note is not None else "draft"
+    if status == "draft":
+        return None
+    if status == "published":
+        what = "it is already published in the wiki, not a draft"
+    elif status == "pending":
+        what = "it was already submitted and awaits an editor"
+    else:
+        what = "it is not a draft of this conversation (a page, or a withdrawn draft)"
+    return (
+        f"Nothing was submitted: '{proposal_id}' cannot be confirmed because {what}. "
+        "To change the wiki, prepare a draft first with wiki_edit_page or "
+        "wiki_create_page (wiki_propose_file for a file), then call "
+        "wiki_submit_proposal with the id that tool returns."
+    )
+
+
 def _approval_metadata(request: HitlGateRequest) -> dict[str, str]:
     """Which wiki receives the proposal, for the approval card: a person
     confirming a change from a project must see when it goes to the team's
@@ -920,11 +982,14 @@ def _approval_metadata(request: HitlGateRequest) -> dict[str, str]:
     proposal_id = args.get("proposal_id") if isinstance(args, dict) else None
     if port is None or not isinstance(proposal_id, str):
         return {}
-    wiki = (
-        _proposal_wiki(proposal_id, request.messages)
-        if WIKI_AGENT in port.wikis()
-        else WIKI_CONVERSATION
-    )
+    note = _submission(request.messages, request.tool_call.get("id"))
+    wiki = note.get("wiki") if note is not None else None
+    if wiki not in (WIKI_CONVERSATION, WIKI_AGENT):
+        wiki = (
+            _proposal_wiki(proposal_id, request.messages)
+            if WIKI_AGENT in port.wikis()
+            else WIKI_CONVERSATION
+        )
     if wiki is None:
         return {}
     space = port.wiki_space(wiki)
@@ -1152,7 +1217,49 @@ class _TeamWikiPromptMiddleware(AgentMiddleware):
         request = add_prompt_fragment(
             request, block="agent_instructions", title="Wiki rules", text=rules
         )
-        return await handler(request)
+        response = await handler(request)
+        if self._can_write and self._port is not None:
+            await self._note_submissions(self._port, response)
+        return response
+
+    @staticmethod
+    async def _note_submissions(port: TeamWikiPort, response: ModelResponse) -> None:
+        """Record on the AI message what each proposal it submits is now, in
+        whichever wiki holds it: the gate then opens only for a draft and names
+        its wiki, even for a draft prepared in an earlier turn."""
+
+        calls = [
+            (message, call["id"], call["args"]["proposal_id"])
+            for message in response.result
+            for call in getattr(message, "tool_calls", None) or []
+            if call.get("name") == "wiki_submit_proposal"
+            and call.get("id")
+            and isinstance(call.get("args"), dict)
+            and isinstance(call["args"].get("proposal_id"), str)
+        ]
+        if not calls:
+            return
+        outcomes = await asyncio.gather(
+            *(port.proposal_status(proposal_id) for _, _, proposal_id in calls),
+            return_exceptions=True,
+        )
+        for (message, call_id, _), outcome in zip(calls, outcomes, strict=True):
+            if isinstance(outcome, BaseException):
+                if not isinstance(outcome, Exception):
+                    raise outcome
+                run_stop = unwrap_run_stop_error(outcome)
+                if run_stop is not None:
+                    raise run_stop from None
+                status_code = getattr(outcome, "status_code", None)
+                # Not an id the wiki knows (a page slug, a malformed id). Any
+                # other failure leaves the call to the gate, which asks.
+                if status_code not in (400, 404, 422):
+                    continue
+                note: dict[str, str] = {"status": "unknown"}
+            else:
+                note = {"status": outcome.status, "wiki": outcome.wiki}
+            notes = message.additional_kwargs.setdefault(_SUBMISSIONS_KEY, {})
+            notes[call_id] = note
 
 
 class TeamWikiConfig(BaseModel):
@@ -1226,6 +1333,7 @@ class TeamWikiCapability(AgentCapability[TeamWikiConfig, TeamWikiConfig, EmptyMo
             HitlSpec(
                 tool="wiki_submit_proposal",
                 require=True,
+                when=_needs_confirmation,
                 metadata=_approval_metadata,
             )
         ]
@@ -2034,6 +2142,9 @@ class TeamWikiCapability(AgentCapability[TeamWikiConfig, TeamWikiConfig, EmptyMo
         @tool("wiki_submit_proposal", response_format="content_and_artifact")
         async def wiki_submit_proposal(
             proposal_id: str,
+            # Injected by the agent's tool node, never by the model; a bare
+            # invocation (no conversation state) has none.
+            runtime: ToolRuntime = cast(ToolRuntime, None),
         ) -> tuple[str, ToolInvocationResult]:
             """Present a prepared proposal for the person's decision through the platform.
 
@@ -2048,6 +2159,11 @@ class TeamWikiCapability(AgentCapability[TeamWikiConfig, TeamWikiConfig, EmptyMo
             """
 
             port = _require_port()
+            # Not a draft when the model asked: no card was shown, so the
+            # status read below would not be the person's decision.
+            refusal = _not_a_draft(proposal_id, runtime)
+            if refusal is not None:
+                return _resolution_failure(refusal)
             # The user decided in the approval card, before this call ran: it
             # only reads what became of the proposal.
             started = time.monotonic()

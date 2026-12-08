@@ -71,9 +71,13 @@ class HitlSpec(BaseModel):
     One capability tool's approval declaration (RFC §5.4).
 
     Semantics at the merged gate:
-    - `require=True` always pauses the tool for approval
-    - otherwise `when(request)` decides per call; a RAISING predicate counts
-      as "interrupt" (fail-closed)
+    - `require=True` marks a tool that needs a person: it pauses for approval
+      and is hidden where nobody can answer (a delegated callee)
+    - `when(request)`, when given, decides per call, also for a required tool,
+      whose predicate may waive the gate only for a call the tool refuses by
+      itself without acting (never where nobody can approve: there a required
+      tool is always stopped); a RAISING predicate counts as "interrupt"
+      (fail-closed)
     - `question` overrides the default approval question verbatim (the
       capability owns its i18n); title/choices/wire shape stay frozen
     - `metadata(request)` returns facts the approval card shows for this call

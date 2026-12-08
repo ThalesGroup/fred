@@ -2915,3 +2915,247 @@ def test_the_prompt_fragments_do_not_call_every_wiki_a_team_wiki() -> None:
     assert "## Wiki\n" in sent and "## Wiki rules" in sent
     assert "Team wiki" not in sent
     assert "the project wiki (Run)" in sent
+
+
+# --- N3: only a draft opens the approval -----------------------------------
+
+
+def _submit_message(proposal_id: str, note: dict[str, str] | None) -> Any:
+    from langchain_core.messages import AIMessage
+
+    return AIMessage(
+        content="",
+        tool_calls=[
+            {
+                "name": "wiki_submit_proposal",
+                "args": {"proposal_id": proposal_id},
+                "id": "c9",
+            }
+        ],
+        additional_kwargs=(
+            {"fred_wiki_submissions": {"c9": note}} if note is not None else {}
+        ),
+    )
+
+
+def _gate_request(port: TeamWikiPort, message: Any) -> HitlGateRequest:
+    return HitlGateRequest(
+        tool_call=message.tool_calls[0],
+        tool=None,
+        context=_ctx(port, "read_write"),
+        messages=[message],
+    )
+
+
+@pytest.mark.parametrize(
+    ("note", "gated"),
+    [
+        ({"status": "draft", "wiki": "agent"}, True),
+        ({"status": "published", "wiki": "conversation"}, False),
+        ({"status": "pending", "wiki": "conversation"}, False),
+        ({"status": "unknown"}, False),
+        # The status could not be read: the person is still asked.
+        (None, True),
+    ],
+)
+def test_only_a_draft_opens_the_approval(
+    note: dict[str, str] | None, gated: bool
+) -> None:
+    spec = TeamWikiCapability().hitl_specs()[0]
+    assert spec.when is not None and spec.require is True
+    assert spec.when(_gate_request(_FakePort(), _submit_message("p", note))) is gated
+
+
+def test_a_draft_from_an_earlier_turn_names_its_wiki_at_the_gate() -> None:
+    """No preparing result in this turn's history: the status read at the
+    model call says which wiki holds the draft."""
+
+    port = _NamedTwoWikiPort()
+    message = _submit_message("old", {"status": "draft", "wiki": "agent"})
+    spec = TeamWikiCapability().hitl_specs()[0]
+    assert spec.metadata is not None
+    assert spec.metadata(_gate_request(port, message)) == {
+        "wiki": "agent",
+        "wiki_space_id": "team-9",
+        "wiki_space_kind": "team",
+        "wiki_space_name": "Tech  Board",
+    }
+
+
+@pytest.mark.parametrize(
+    ("note", "expected"),
+    [
+        ({"status": "published", "wiki": "conversation"}, "already published"),
+        ({"status": "pending", "wiki": "agent"}, "already submitted"),
+        ({"status": "unknown"}, "not a draft of this conversation"),
+    ],
+)
+def test_submitting_a_non_draft_is_refused_with_what_to_do(
+    note: dict[str, str], expected: str
+) -> None:
+    from types import SimpleNamespace
+
+    port = _FakePort()
+    submit = _tools(port, "read_write")["wiki_submit_proposal"]
+    runtime = SimpleNamespace(
+        state={"messages": [_submit_message("page-1", note)]}, tool_call_id="c9"
+    )
+    text, result = asyncio.run(submit.coroutine(proposal_id="page-1", runtime=runtime))
+    assert expected in text
+    assert "prepare a draft first with wiki_edit_page or wiki_create_page" in text
+    assert result.failure.code == ToolFailureCode.invalid_arguments
+    # Nothing was read as if the person had decided.
+    assert port.published == []
+
+
+def _model_response(*messages: Any) -> ModelResponse:
+    return ModelResponse(result=list(messages))
+
+
+@pytest.mark.parametrize(
+    ("raises", "expected"),
+    [
+        (None, {"status": "published", "wiki": "conversation"}),
+        (TeamWikiPortError("bad id", status_code=422), {"status": "unknown"}),
+        (TeamWikiPortError("down", status_code=503), None),
+    ],
+)
+def test_the_model_call_records_what_each_submitted_id_is(
+    raises: Exception | None, expected: dict[str, str] | None
+) -> None:
+    port = _FakePort(raises=raises)
+    message = _submit_message("p", None)
+
+    async def handler(_: ModelRequest) -> ModelResponse:
+        return _model_response(message)
+
+    middleware = _TeamWikiPromptMiddleware(port, can_write=True)
+    middleware._block = ("", "")
+    request = ModelRequest(model=FakeMessagesListChatModel(responses=[]), messages=[])
+    asyncio.run(middleware.awrap_model_call(request, handler))
+    notes = message.additional_kwargs.get("fred_wiki_submissions", {})
+    assert notes.get("c9") == expected
+
+
+def test_a_read_only_turn_reads_no_status() -> None:
+    port = _FakePort()
+    message = _submit_message("p", None)
+
+    async def handler(_: ModelRequest) -> ModelResponse:
+        return _model_response(message)
+
+    middleware = _TeamWikiPromptMiddleware(port, can_write=False)
+    middleware._block = ("", "")
+    request = ModelRequest(model=FakeMessagesListChatModel(responses=[]), messages=[])
+    asyncio.run(middleware.awrap_model_call(request, handler))
+    assert port.published == []
+    assert "fred_wiki_submissions" not in message.additional_kwargs
+
+
+class _ScriptedModel(FakeMessagesListChatModel):
+    def bind_tools(self, tools: Any, **kwargs: Any) -> Any:
+        return self
+
+
+@pytest.mark.parametrize("status", ["published", "draft"])
+def test_the_compiled_agent_asks_only_for_a_draft(
+    status: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Through the real ReAct loop: the status read at the model call, the
+    gate and the tool's injected state agree, for a draft of an earlier turn
+    and for the id of something already published."""
+
+    from types import SimpleNamespace
+
+    from fred_runtime.react.react_tool_loop import build_tool_loop_compiled_react_agent
+    from fred_runtime.runtime_support import tool_execution
+    from fred_runtime.runtime_support.tool_approval import CapabilityHitlBinding
+    from fred_sdk.contracts.models import ToolApprovalPolicy
+    from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+    from langgraph.checkpoint.memory import InMemorySaver
+
+    # The admitted turn itself is not what this test is about.
+    monkeypatch.setattr(
+        tool_execution,
+        "current_turn",
+        lambda: SimpleNamespace(check_context=lambda *_: None),
+    )
+    port = _NamedTwoWikiPort()
+    port.status = status
+    ctx = _ctx(port, "read_write")
+    capability = TeamWikiCapability()
+    tools = list(capability.tools(ctx))
+    by_name = {t.name: t for t in tools}
+    model = _ScriptedModel(
+        responses=[
+            AIMessage(
+                content="",
+                tool_calls=[
+                    {
+                        "name": "wiki_submit_proposal",
+                        "args": {"proposal_id": "p-old"},
+                        "id": "c9",
+                    }
+                ],
+            ),
+            AIMessage(content="done"),
+        ]
+    )
+    binding = BoundRuntimeContext(
+        runtime_context=RuntimeContext(session_id="s", user_id="u", space_id="s-1"),
+        portable_context=PortableContext(
+            request_id="r",
+            correlation_id="c",
+            actor="u",
+            tenant="default",
+            environment=PortableEnvironment.DEV,
+        ),
+    )
+    agent: Any = build_tool_loop_compiled_react_agent(
+        model=model,
+        tools=tools,
+        system_prompt="S",
+        binding=binding,
+        approval_policy=ToolApprovalPolicy(enabled=False),
+        checkpointer=InMemorySaver(),
+        definition=cast(Any, type("D", (), {"agent_id": "a"})()),
+        available_tool_names=set(by_name),
+        capability_middleware=capability.middleware(ctx),
+        capability_hitl={
+            spec.tool: CapabilityHitlBinding(
+                spec=spec, context=ctx, tool=by_name[spec.tool]
+            )
+            for spec in capability.hitl_specs()
+        },
+    )
+
+    async def _run() -> list[Any]:
+        updates: list[Any] = []
+        async for mode, update in agent.astream(
+            {"messages": [HumanMessage("submit it")]},
+            config={"configurable": {"thread_id": status}},
+            stream_mode=["updates"],
+        ):
+            updates.append(update)
+        return updates
+
+    updates = asyncio.run(_run())
+    interrupts = [u["__interrupt__"] for u in updates if "__interrupt__" in u]
+    tool_messages = [
+        m
+        for u in updates
+        for value in u.values()
+        if isinstance(value, dict)
+        for m in value.get("messages", [])
+        if isinstance(m, ToolMessage)
+    ]
+    if status == "draft":
+        (raw,) = interrupts
+        payload = raw[0].value
+        # The default wiki holds it: the status read says so (no history).
+        assert payload["metadata"]["wiki_space_name"] == "Portal"
+        assert tool_messages == []
+    else:
+        assert interrupts == []
+        (refusal,) = tool_messages
+        assert "already published in the wiki, not a draft" in str(refusal.content)
