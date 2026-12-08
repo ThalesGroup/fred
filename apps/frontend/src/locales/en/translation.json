@@ -4135,6 +4135,8 @@
         "tokens": "Tokens"
       },
       "advanced": {
+        "welcome": "Welcome to {{siteDisplayName}}",
+        "welcomeNamed": "{{name}}, welcome to {{siteDisplayName}}",
         "featuredTitle": "Featured",
         "pause": "Pause the rotation",
         "play": "Resume the rotation",
@@ -6397,7 +6399,7 @@
         },
         "home": {
           "title": "Home",
-          "body": "Your starting point: the agents you used recently and a search to quickly find an agent or a team."
+          "body": "Find your {{agentsNicknamePlural}}, search, and, when available, a field to ask a question directly."
         },
         "marketplace": {
           "title": "Marketplace",

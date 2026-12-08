@@ -34,25 +34,22 @@
   max-width: 1160px;
 }
 
-/* Advanced home: room above the bar and at the bottom of the page. The bar
- * spans the content width, tabs at its left and the right slot (search or
- * period) at its right, in the flow: they can never overlap. */
+/* Advanced home: room above the content and at the bottom of the page. */
 .page[data-layout="advanced"] {
   padding: var(--spacing-l) 0 var(--spacing-2xl);
+}
 
-  .header {
-    flex-wrap: wrap;
-    justify-content: space-between;
-    gap: var(--spacing-s);
-    margin: 0 auto;
-    width: 100%;
-    max-width: 828px;
-  }
+/* Back to the advanced home, alone on its line above the view's title. */
+.backRow {
+  margin: 0 auto;
+  width: 100%;
+  max-width: 828px;
+}
 
-  .periodSlot {
-    position: static;
-    transform: none;
-  }
+.navigationButton.navigationButton,
+.backButton.backButton {
+  border-radius: var(--radius-full);
+  background-color: color-mix(in srgb, var(--on-surface) 4%, transparent);
 }
 
 /* Tabs sit dead-center of the page; the period selector floats at the right

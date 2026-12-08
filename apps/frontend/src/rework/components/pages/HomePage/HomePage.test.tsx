@@ -13,7 +13,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { act, type PropsWithChildren } from "react";
+import { act, type PropsWithChildren, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
@@ -30,7 +30,7 @@ vi.mock("../../../../security/KeycloakService", () => ({
   KeyCloakService: { GetUserGivenName: () => givenName },
 }));
 vi.mock("../../../../hooks/useFrontendProperties", () => ({
-  useFrontendProperties: () => ({}),
+  useFrontendProperties: () => ({ siteDisplayName: "Example" }),
 }));
 vi.mock("@shared/layouts/Sidebar/Sidebar.tsx", () => ({ default: () => null }));
 vi.mock("@shared/organisms/TeamAdminCharterGate/TeamAdminCharterGate.tsx", () => ({
@@ -75,19 +75,36 @@ vi.mock("./ResponsibleAiSection/ResponsibleAiSection.tsx", () => ({
 vi.mock("./TopAgents/TopAgents.tsx", () => ({ default: () => null }));
 vi.mock("./TopTeams/TopTeams.tsx", () => ({ default: () => null }));
 vi.mock("./MarketplaceTopPrompts/MarketplaceTopPrompts.tsx", () => ({ default: () => null }));
+vi.mock("./HomeActivity/HomeActivity.tsx", () => ({
+  default: ({ period, periodControl }: { period: number; periodControl: ReactNode }) => (
+    <>
+      {`activity-view:${period}`}
+      {periodControl}
+    </>
+  ),
+}));
 vi.mock("./AdvancedQuickAccess/AdvancedQuickAccess.tsx", () => ({
   default: ({
     featured,
     askAgent,
     greeting,
+    onShowActivity,
+    onShowTrends,
+    showResponsibleAi,
   }: {
     featured: unknown[];
     askAgent?: { display_name: string } | null;
     greeting: string;
+    onShowActivity?: () => void;
+    onShowTrends?: () => void;
+    showResponsibleAi?: boolean;
   }) => (
     <>
       {`advanced:${featured.length}:${askAgent?.display_name ?? "none"}`}
+      {showResponsibleAi && "advanced-responsible"}
       <h1>{greeting}</h1>
+      {onShowTrends && <button onClick={onShowTrends}>advanced-trends</button>}
+      {onShowActivity && <button onClick={onShowActivity}>Your activity</button>}
     </>
   ),
 }));
@@ -105,7 +122,10 @@ import HomePage from "./HomePage";
 beforeEach(async () => {
   await i18n.changeLanguage("en");
   givenName = null;
-  homeQuery.current = { data: { layout: "classic", featured: [] }, isLoading: false };
+  homeQuery.current = {
+    data: { layout: "classic", featured: [], show_trends: true, show_responsible_ai: true },
+    isLoading: false,
+  };
   kpi.available = true;
 });
 
@@ -115,6 +135,98 @@ afterEach(() => {
 });
 
 describe("HomePage quick access", () => {
+  it("respects the platform trends setting in both home modes", () => {
+    homeQuery.current = { data: { layout: "classic", show_trends: false }, isLoading: false };
+    expect(renderToStaticMarkup(<HomePage />)).not.toContain("Trending");
+    homeQuery.current = { data: { layout: "advanced", featured: [], show_trends: true }, isLoading: false };
+    expect(renderToStaticMarkup(<HomePage />)).toContain("advanced-trends");
+    homeQuery.current = { data: { layout: "advanced", featured: [], show_trends: false }, isLoading: false };
+    expect(renderToStaticMarkup(<HomePage />)).not.toContain("advanced-trends");
+    homeQuery.current = { data: { layout: "advanced", featured: [] }, isLoading: false };
+    expect(renderToStaticMarkup(<HomePage />)).not.toContain("advanced-trends");
+    expect(renderToStaticMarkup(<HomePage />)).not.toContain("advanced-responsible");
+    homeQuery.current = { data: { layout: "advanced", featured: [], show_responsible_ai: true }, isLoading: false };
+    expect(renderToStaticMarkup(<HomePage />)).toContain("advanced-responsible");
+  });
+  it("switches between advanced home and activity", () => {
+    homeQuery.current = { data: { layout: "advanced", featured: [] }, isLoading: false };
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    try {
+      act(() => root.render(<HomePage />));
+      const activity = [...container.querySelectorAll("button")].find(
+        (button) => button.textContent === "Your activity",
+      );
+      expect(activity).toBeDefined();
+      act(() => activity?.click());
+      expect(container.textContent).toContain("activity-view:30");
+      expect(container.textContent).toContain("tabs:7d,30d,90d");
+      expect(container.textContent).not.toContain("responsible:full");
+      const home = [...container.querySelectorAll("button")].find((button) => button.textContent?.endsWith("Home"));
+      expect(home).toBeDefined();
+      act(() => home?.click());
+      expect(container.textContent).toContain("advanced:0:none");
+    } finally {
+      act(() => root.unmount());
+    }
+  });
+
+  it("opens trends from advanced home and returns home", () => {
+    homeQuery.current = { data: { layout: "advanced", featured: [], show_trends: true }, isLoading: false };
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    try {
+      act(() => root.render(<HomePage />));
+      const trends = [...container.querySelectorAll("button")].find(
+        (button) => button.textContent === "advanced-trends",
+      );
+      expect(trends).toBeDefined();
+      act(() => trends?.click());
+      const home = [...container.querySelectorAll("button")].find((button) => button.textContent?.endsWith("Home"));
+      expect(home).toBeDefined();
+      act(() => home?.click());
+      expect(container.textContent).toContain("advanced:0:none");
+    } finally {
+      act(() => root.unmount());
+    }
+  });
+
+  it("hides an open trends view when the setting is disabled", () => {
+    homeQuery.current = { data: { layout: "advanced", featured: [], show_trends: true }, isLoading: false };
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    try {
+      act(() => root.render(<HomePage />));
+      const trends = [...container.querySelectorAll("button")].find(
+        (button) => button.textContent === "advanced-trends",
+      );
+      act(() => trends?.click());
+      homeQuery.current = { data: { layout: "advanced", featured: [], show_trends: false }, isLoading: false };
+      act(() => root.render(<HomePage />));
+      expect(container.textContent).toContain("advanced:0:none");
+      expect(container.textContent).not.toContain("advanced-trends");
+    } finally {
+      act(() => root.unmount());
+    }
+  });
+  it("offers no activity view on the advanced home without a KPI store", () => {
+    kpi.available = false;
+    homeQuery.current = { data: { layout: "advanced", featured: [], show_trends: true }, isLoading: false };
+    const html = renderToStaticMarkup(<HomePage />);
+    expect(html).toContain("advanced-trends");
+    expect(html).not.toContain("Your activity");
+    expect(html).not.toContain("activity-view");
+  });
+
+  it("hides responsible AI when the platform setting is disabled", () => {
+    kpi.available = false;
+    expect(renderToStaticMarkup(<HomePage />)).toContain("responsible:cleanup");
+    homeQuery.current = { data: { layout: "classic", featured: [], show_responsible_ai: false }, isLoading: false };
+    expect(renderToStaticMarkup(<HomePage />)).not.toContain("responsible:");
+    homeQuery.current = { data: { layout: "classic", featured: [] }, isLoading: false };
+    expect(renderToStaticMarkup(<HomePage />)).not.toContain("responsible:");
+  });
+
   it("drops activity metrics without a KPI store but keeps cleanup available", () => {
     expect(renderToStaticMarkup(<HomePage />)).toContain("tabs:Quick access,Your activity,Trending");
     kpi.available = false;
@@ -139,14 +251,14 @@ describe("HomePage quick access", () => {
   });
 
   it.each([
-    [6, "dimanche", "Sunday"],
-    [7, "lundi", "Monday"],
-    [8, "mardi", "Tuesday"],
-    [9, "mercredi", "Wednesday"],
-    [10, "jeudi", "Thursday"],
-    [11, "vendredi", "Friday"],
-    [12, "samedi", "Saturday"],
-  ])("localizes the preferred weekday salutation on December %i", async (day, french, english) => {
+    [6, "Sunday"],
+    [7, "Monday"],
+    [8, "Tuesday"],
+    [9, "Wednesday"],
+    [10, "Thursday"],
+    [11, "Friday"],
+    [12, "Saturday"],
+  ])("localizes the preferred weekday salutation on December %i", async (day, english) => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date(2026, 11, day, 9));
     vi.spyOn(Math, "random").mockReturnValue(0.66);
@@ -157,18 +269,18 @@ describe("HomePage quick access", () => {
     await i18n.changeLanguage("fr");
     givenName = null;
     homeQuery.current = { data: { layout: "advanced", featured: [] }, isLoading: false };
-    expect(renderToStaticMarkup(<HomePage />)).toContain(`>Bon ${french} !</h1>`);
+    expect(renderToStaticMarkup(<HomePage />)).toContain(">Bienvenue sur Example</h1>");
   });
 
   it.each([
     ["classic", "fr", 7, 9, "Ada", "Bon début de semaine, Ada !"],
-    ["advanced", "en", 8, 9, "Ada", "Welcome, Ada!"],
+    ["advanced", "en", 8, 9, "Ada", "Ada, welcome to Example"],
     ["classic", "fr", 8, 12, null, "Bienvenue !"],
-    ["advanced", "en", 8, 2, "   ", "Welcome!"],
+    ["advanced", "en", 8, 2, "   ", "Welcome to Example"],
     ["classic", "fr", 11, 15, null, "Bonne fin de semaine !"],
-    ["advanced", "en", 11, 15, "Ada", "The weekend is almost here, Ada!"],
+    ["advanced", "en", 11, 15, "Ada", "Ada, welcome to Example"],
     ["classic", "fr", 6, 15, "Ada", "Bon week-end, Ada !"],
-    ["advanced", "en", 12, 19, "Ada", "Welcome to the weekend, Ada!"],
+    ["advanced", "en", 12, 19, "Ada", "Ada, welcome to Example"],
   ])(
     "localizes the %s home greeting in %s on December %i at %i:00",
     async (layout, language, day, hour, name, expected) => {
@@ -223,7 +335,7 @@ describe("HomePage mode", () => {
 describe("Home to empty chat", () => {
   it.each([
     ["classic", "fr", 9, 0.9, "Bonjour, Ada !", "ce mercredi", false],
-    ["advanced", "en", 19, 0.9, "Good evening, Ada!", "this Wednesday", false],
+    ["advanced", "en", 19, 0.9, "Ada, welcome to Example", "this evening", false],
     ["classic", "fr", 15, 0.4, "Bon mercredi, Ada !", "cet après-midi", false],
     ["classic", "fr", 9, 0.9, "Bonjour, que faisons-nous aujourd'hui ?", "ce matin", true],
   ])(
