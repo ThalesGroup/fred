@@ -145,6 +145,11 @@ choisissez un modèle plus puissant.
 L'agent le retient, et l'applique dans les conversations suivantes, y compris
 celles de vos collègues.
 
+### Rechercher sur le Web
+
+En mode **Simple**, sélectionnez **Rechercher sur le Web** pour permettre à
+l'agent de rechercher des sources publiques et de lire des pages Web.
+
 ## Production de documents
 
 ### Générer un document Word
