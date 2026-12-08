@@ -1,3 +1,8 @@
+{{- $configuration := deepCopy .Values.configuration }}
+{{- $prometheus := dig "observability" "kpi" "prometheus" dict $configuration }}
+{{- if $prometheus.enabled }}
+  {{- $_ := set $prometheus "address" (include "agent-pod.metricsAddress" (dict "path" "observability.kpi.prometheus" "address" $prometheus.address)) }}
+{{- end }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -6,7 +11,7 @@ metadata:
     {{- include "agent-pod.labels" . | nindent 4 }}
 data:
   configuration.yaml: |
-    {{- toYaml .Values.configuration | nindent 4 }}
+    {{- toYaml $configuration | nindent 4 }}
   {{- range $file, $content := .Values.extraConfigFiles }}
   {{ $file }}: |
     {{- if kindIs "string" $content }}
