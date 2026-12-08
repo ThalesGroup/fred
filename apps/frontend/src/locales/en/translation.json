@@ -225,15 +225,15 @@
     },
     "document_access": {
       "name": "Documents",
-      "description": "What the agent can read and search: attachments, team documents, or both.",
+      "description": "What the agent can read and search: attachments, space documents, or both.",
       "fields": {
         "attachments": {
           "title": "Attachments",
           "description": "Paperclip in the chat and search in the attached files."
         },
         "team_documents": {
-          "title": "Team documents",
-          "description": "Search in the team's documents."
+          "title": "Space documents",
+          "description": "Searches the documents of the space where the agent is used, and the documents of its home space (team or organization)."
         },
         "show_library_selection": {
           "title": "Document library picker",
@@ -5337,8 +5337,8 @@
               "description": "Lets users attach files to the conversation for the agent to read, summarize and query."
             },
             "teamDocuments": {
-              "title": "Team documents",
-              "description": "Lets the agent search the team's documents."
+              "title": "Space documents",
+              "description": "Searches the documents of the space where the agent is used, and the documents of its home space (team or organization)."
             },
             "teamWiki": {
               "title": "Access to the team wiki",
@@ -7533,7 +7533,7 @@
         },
         "capabilities": {
           "title": "Basic capabilities",
-          "body": "Turn on only what the agent needs: Attachments to read the conversation's files, Team documents to search its resources... A greyed-out capability is not enabled for your space. Can't find a capability? \"Advanced\" lists them all. Then click Next or open the Commitments tab."
+          "body": "Turn on only what the agent needs: Attachments to read the conversation's files, Space documents to search its resources... A greyed-out capability is not enabled for your space. Can't find a capability? \"Advanced\" lists them all. Then click Next or open the Commitments tab."
         },
         "goHome": {
           "title": "Head home",
@@ -7822,7 +7822,7 @@
         },
         "submit": {
           "title": "Finish creation",
-          "body": "Click Create. If Team documents is off, click Previous, then open Capabilities to turn it on. Use Previous to correct any highlighted fields."
+          "body": "Click Create. If Space documents is off, click Previous, then open Capabilities to turn it on. Use Previous to correct any highlighted fields."
         },
         "openAgent": {
           "title": "Open your agent",
@@ -7847,9 +7847,9 @@
           "body": "Follow the response and any tool calls in the chat."
         },
         "capabilities": {
-          "title": "Team documents",
-          "body": "Turn on \"Team documents\" so the agent can search the documents in your space, including the one you just uploaded. Once it's on, click Next or open the Commitments tab.",
-          "requiredToCreate": "Turn on Team documents in Capabilities to enable Create."
+          "title": "Space documents",
+          "body": "Turn on \"Space documents\" so the agent can search the documents in your space, including the one you just uploaded. Once it's on, click Next or open the Commitments tab.",
+          "requiredToCreate": "Turn on Space documents in Capabilities to enable Create."
         },
         "answer": {
           "title": "The answer",

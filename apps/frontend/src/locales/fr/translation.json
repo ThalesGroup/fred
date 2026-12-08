@@ -225,15 +225,15 @@
     },
     "document_access": {
       "name": "Documents",
-      "description": "Ce que l'agent peut lire et rechercher : les pièces jointes, les documents de l'équipe, ou les deux.",
+      "description": "Ce que l'agent peut lire et rechercher : les pièces jointes, les documents de l'espace, ou les deux.",
       "fields": {
         "attachments": {
           "title": "Pièces jointes",
           "description": "Trombone dans le chat et recherche dans les fichiers joints."
         },
         "team_documents": {
-          "title": "Documents de l'équipe",
-          "description": "Recherche dans les documents de l'équipe."
+          "title": "Documents de l'espace",
+          "description": "Recherche dans les documents de l'espace où l'agent est utilisé, et dans les documents de son espace d'origine (équipe ou organisation)."
         },
         "show_library_selection": {
           "title": "Sélecteur de bibliothèque de documents",
@@ -5337,8 +5337,8 @@
               "description": "Permet de joindre des fichiers à la conversation, que l'agent peut lire, résumer et interroger."
             },
             "teamDocuments": {
-              "title": "Documents de l'équipe",
-              "description": "Permet à l'agent de rechercher dans les documents de l'équipe."
+              "title": "Documents de l'espace",
+              "description": "Recherche dans les documents de l'espace où l'agent est utilisé, et dans les documents de son espace d'origine (équipe ou organisation)."
             },
             "teamWiki": {
               "title": "Accès au Wiki de l'équipe",
@@ -7533,7 +7533,7 @@
         },
         "capabilities": {
           "title": "Capacités de base",
-          "body": "Activez seulement ce dont l'agent a besoin : Pièces jointes pour lire les fichiers de la conversation, Documents de l'équipe pour chercher dans ses ressources... Une capacité grisée n'est pas activée pour votre espace. Vous ne trouvez pas une capacité ? Le mode \"Avancé\" les liste toutes. Cliquez ensuite sur Suivant ou ouvrez l'onglet Engagement."
+          "body": "Activez seulement ce dont l'agent a besoin : Pièces jointes pour lire les fichiers de la conversation, Documents de l'espace pour chercher dans ses ressources... Une capacité grisée n'est pas activée pour votre espace. Vous ne trouvez pas une capacité ? Le mode \"Avancé\" les liste toutes. Cliquez ensuite sur Suivant ou ouvrez l'onglet Engagement."
         },
         "goHome": {
           "title": "Direction l'accueil",
@@ -7822,7 +7822,7 @@
         },
         "submit": {
           "title": "Terminez la création",
-          "body": "Cliquez sur Créer. Si Documents de l'équipe est désactivé, cliquez sur Précédent puis ouvrez Capacités pour l'activer. Utilisez aussi Précédent pour corriger les champs signalés."
+          "body": "Cliquez sur Créer. Si Documents de l'espace est désactivé, cliquez sur Précédent puis ouvrez Capacités pour l'activer. Utilisez aussi Précédent pour corriger les champs signalés."
         },
         "openAgent": {
           "title": "Ouvrir votre agent",
@@ -7847,9 +7847,9 @@
           "body": "Suivez la réponse et les éventuels appels d'outils dans le chat."
         },
         "capabilities": {
-          "title": "Documents de l'équipe",
-          "body": "Activez \"Documents de l'équipe\" pour que l'agent puisse chercher dans les documents de votre espace, dont celui que vous venez d'importer. Une fois l'option activée, cliquez sur Suivant ou ouvrez l'onglet Engagement.",
-          "requiredToCreate": "Activez Documents de l'équipe dans Capacités pour débloquer Créer."
+          "title": "Documents de l'espace",
+          "body": "Activez \"Documents de l'espace\" pour que l'agent puisse chercher dans les documents de votre espace, dont celui que vous venez d'importer. Une fois l'option activée, cliquez sur Suivant ou ouvrez l'onglet Engagement.",
+          "requiredToCreate": "Activez Documents de l'espace dans Capacités pour débloquer Créer."
         },
         "answer": {
           "title": "La réponse",

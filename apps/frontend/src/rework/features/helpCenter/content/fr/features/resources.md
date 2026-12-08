@@ -200,7 +200,7 @@ Sur un même **contrat de maintenance**, trois demandes illustrent la différenc
 | « Relève les échéances, les actions et les responsables. » | Une liste structurée des éléments trouvés, avec les limites éventuelles. |
 
 Exprimez votre besoin : l'agent choisit l'outil. Les packs **Pièces jointes** et
-**Documents de l'équipe** les regroupent déjà ; la vue **Avancé** permet de les
+**Documents de l'espace** les regroupent déjà ; la vue **Avancé** permet de les
 régler séparément. La confirmation avant résumé ou extraction est activée par
 défaut et peut être réglée sur l'agent.
 

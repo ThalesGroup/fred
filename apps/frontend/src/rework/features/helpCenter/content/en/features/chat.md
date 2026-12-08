@@ -40,7 +40,7 @@ paperclip does not appear.
 ## Choosing the answer sources
 
 **Documents only** asks the agent to answer from documents, without filling gaps
-from general knowledge. It includes conversation attachments and team documents
+from general knowledge. It includes conversation attachments and space documents
 when both sources are enabled. If the agent allows only one source, only that
 source is searched. When the documents do not contain the answer, the agent is
 instructed to say so.

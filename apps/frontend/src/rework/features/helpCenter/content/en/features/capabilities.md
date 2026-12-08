@@ -8,7 +8,7 @@ icon: extension
 # Capabilities
 
 A **capability** is something an agent can do beyond answering: search the
-team's documents, fill a presentation, produce a web page. They are enabled in
+space's documents, fill a presentation, produce a web page. They are enabled in
 an agent's **Capabilities** tab (see [Agents](/help/en/features/agents)).
 
 This page describes each one: what it does, its limits, and a case where it is
@@ -28,33 +28,39 @@ Two packs choose where it looks; turn on one or both:
 - **Attachments** - users can attach files to the conversation (a paperclip
   appears in the chat). The agent reads them, summarizes them and answers
   questions about them.
-- **Team documents** - the agent searches the team's documents and cites the
-  useful passages. You can restrict it to specific folders.
+- **Space documents** - the agent searches the documents of the space where it
+  is used, and those of its home space (team or organization), then cites the
+  useful passages. You can restrict it to specific folders of its home space.
+
+An agent sees nothing else: a project agent reads only the project's documents,
+never the team's; a team agent used in its team reads only the team's. A team
+agent opened in a project reads the whole project, plus the team folders it was
+given.
 
 With either pack, the agent can also read document text or collect the
 information you ask for. The ways of reading are
 detailed on [Resources](/help/en/features/resources).
 
-**Its limits** - the search in team documents sees only the libraries attached
-to the agent. An attachment stays in its conversation and is never added to
-the team's documents. Search returns the passages it judges relevant: it is
-fast, but not exhaustive. Comparing documents only works on team documents, so
-it comes with the **Team documents** pack.
+**Its limits** - in its home space, the search sees only the libraries
+attached to the agent. An attachment stays in its conversation and is never
+added to the space's documents. Search returns the passages it judges relevant: it is
+fast, but not exhaustive. Comparing documents only works on space documents,
+so it comes with the **Space documents** pack.
 
 The **Documents only** conversation mode uses whichever document sources the agent allows, including attachments. See [Conversations](/help/en/features/chat#choosing-the-answer-sources).
 
 **Examples** - with **Attachments** only, attach a contract and ask the agent
-to list its deadlines. With **Team documents**, ask what the team's procedures
+to list its deadlines. With **Space documents**, ask what the team's procedures
 say about incident response.
 
 This capability groups several functions, which the **Advanced** view separates:
 
 | Function             | What it does                                                         | Worth knowing                                                                                         |
 | -------------------- | -------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| Documents            | Searches the attachments, the team documents, or both                | May show a paperclip and a library or document selector in the conversation                           |
+| Documents            | Searches the attachments, the space documents, or both               | May show a paperclip and a library or document selector in the conversation                           |
 | Use tabular files    | Queries tabular files from libraries and attached CSV or Excel files | New CSV and Excel attachments are SQL-queryable; older Excel attachments may have only a text preview |
 | Summarize a document | Produces a document's summary                                        | Confirmation enabled by default; adjustable length                                                    |
-| Compare documents    | Finds the passages closest to a given passage                        | Works on team documents, never on an attachment                                                       |
+| Compare documents    | Finds the passages closest to a given passage                        | Works on space documents, never on an attachment                                                      |
 | Read document text   | Reads converted document text in portions                            | Conversion may lose details from the original file                                                    |
 | Extract information  | Collects information matching your request                           | May miss items; limits reported and confirmation enabled by default                                   |
 
@@ -63,7 +69,7 @@ files; the document reading tools are meant for text attachments.
 
 In **Simple**, turning off one pack keeps what the other one still uses;
 turning off both removes the **Documents** capability. In **Advanced**, the
-**Documents** card starts with the **Attachments** and **Team documents**
+**Documents** card starts with the **Attachments** and **Space documents**
 switches: turning off both turns the card off. Existing agents keep
 their settings until you change them.
 

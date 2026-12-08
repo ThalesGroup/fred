@@ -8,7 +8,7 @@ icon: extension
 # Les capacités
 
 Une **capacité** est une chose qu'un agent sait faire en plus de répondre :
-chercher dans les documents de l'équipe, remplir une présentation, produire une
+chercher dans les documents de l'espace, remplir une présentation, produire une
 page web. Elles s'activent dans l'onglet **Capacités** d'un agent (voir
 [Les agents](/help/fr/features/agents)).
 
@@ -29,34 +29,41 @@ confiez. Deux packs choisissent où il regarde ; activez-en un ou les deux :
 - **Pièces jointes** - les utilisateurs peuvent joindre des fichiers à la
   conversation (un trombone apparaît dans le chat). L'agent les lit, les résume
   et répond aux questions qui les concernent.
-- **Documents de l'équipe** - l'agent recherche dans les documents de l'équipe
-  et cite les passages utiles. Vous pouvez le limiter à certains dossiers.
+- **Documents de l'espace** - l'agent recherche dans les documents de l'espace
+  où il est utilisé, et dans ceux de son espace d'origine (équipe ou
+  organisation), puis cite les passages utiles. Vous pouvez le limiter à
+  certains dossiers de son espace d'origine.
+
+Un agent ne voit rien d'autre : un agent de projet ne lit que les documents du
+projet, jamais ceux de l'équipe ; un agent d'équipe utilisé dans l'équipe ne lit
+que ceux de l'équipe. Un agent d'équipe ouvert dans un projet lit tout le
+projet, plus les dossiers de l'équipe qui lui sont attribués.
 
 Avec l'un ou l'autre pack, l'agent peut aussi lire le texte d'un document ou
 en relever les informations demandées. Les façons de lire sont détaillées
 sur [Les ressources](/help/fr/features/resources).
 
-**Ses limites** - la recherche dans les documents de l'équipe ne voit que les
+**Ses limites** - dans son espace d'origine, la recherche ne voit que les
 bibliothèques rattachées à l'agent. Une pièce jointe reste dans sa conversation
-et n'est jamais ajoutée aux documents de l'équipe. La recherche remonte les
+et n'est jamais ajoutée aux documents de l'espace. La recherche remonte les
 passages qu'elle juge pertinents : elle est rapide, mais pas exhaustive. La
-comparaison de documents ne fonctionne que sur les documents de l'équipe : elle
-vient donc avec le pack **Documents de l'équipe**.
+comparaison de documents ne fonctionne que sur les documents de l'espace : elle
+vient donc avec le pack **Documents de l'espace**.
 
 Le mode **Documents uniquement** utilise les sources documentaires autorisées par l'agent, pièces jointes comprises. Voir [Les conversations](/help/fr/features/chat#choisir-les-sources-de-la-reponse).
 
 **Exemples** - avec **Pièces jointes** seulement, joindre un contrat et demander
-à l'agent d'en relever les échéances. Avec **Documents de l'équipe**, demander
+à l'agent d'en relever les échéances. Avec **Documents de l'espace**, demander
 ce que prévoient les procédures de l'équipe pour un incident.
 
 Cette capacité en regroupe plusieurs, que la vue **Avancé** sépare :
 
 | Fonction                          | Ce qu'elle fait                                                                | À savoir                                                                                                           |
 | --------------------------------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------ |
-| Documents                         | Recherche dans les pièces jointes, les documents de l'équipe, ou les deux      | Peut afficher un trombone et un sélecteur de bibliothèque ou de document dans la conversation                      |
+| Documents                         | Recherche dans les pièces jointes, les documents de l'espace, ou les deux      | Peut afficher un trombone et un sélecteur de bibliothèque ou de document dans la conversation                      |
 | Exploiter les fichiers tabulaires | Interroge les fichiers tabulaires des bibliothèques et les CSV ou Excel joints | Les nouveaux CSV et Excel joints sont interrogeables en SQL ; les anciens Excel peuvent n’avoir qu’un aperçu texte |
 | Résumer un document               | Produit le résumé d'un document                                                | Confirmation activée par défaut ; longueur réglable                                                                |
-| Comparer des documents            | Retrouve les passages proches d'un passage donné                               | Travaille sur les documents de l'équipe, jamais sur une pièce jointe                                               |
+| Comparer des documents            | Retrouve les passages proches d'un passage donné                               | Travaille sur les documents de l'espace, jamais sur une pièce jointe                                               |
 | Lire le texte d'un document       | Lit le texte extrait du fichier, par portions                                  | La conversion peut perdre des détails du fichier original                                                          |
 | Extraire des informations         | Relève les informations correspondant à votre demande                          | Peut manquer des éléments ; limites signalées et confirmation activée par défaut                                   |
 
@@ -67,7 +74,7 @@ textuelles.
 En mode **Simple**, désactiver un pack conserve ce que l'autre utilise encore ;
 désactiver les deux retire la capacité **Documents**. En mode **Avancé**, la
 carte **Documents** commence par les interrupteurs **Pièces jointes** et
-**Documents de l'équipe** : si vous désactivez les deux, la carte se
+**Documents de l'espace** : si vous désactivez les deux, la carte se
 désactive. Les agents existants conservent leurs réglages tant que vous ne les
 modifiez pas.
 

@@ -186,7 +186,7 @@ Three requests on the same **maintenance contract** show the difference:
 | "Summarize this contract in two sentences."        | An overview of the main points, leaving out details.              |
 | "List deadlines, actions and responsible parties." | A structured list of the items found, with any processing limits. |
 
-Describe your need: the agent selects the tool. The **Attachments** and **Team
+Describe your need: the agent selects the tool. The **Attachments** and **Space
 documents** packs already group these tools; **Advanced** lets you configure
 them separately. Confirmation before summary or extraction is enabled by
 default and can be configured on the agent.
