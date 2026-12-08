@@ -32,6 +32,10 @@ def identity(row):
     return tuple(row[k] for k in ("case", "agent", "pack", "repeat"))
 
 
+def case_signature(case):
+    return case["prompt"], case["files"], case["provenance"]
+
+
 def compare(directories):
     definitions = {}
     table = {}
@@ -52,7 +56,7 @@ def compare(directories):
             raise ValueError(f"Duplicate or unexpected attempt in {directory}")
         for case in manifest["cases"]:
             key = case["id"]
-            signature = (case["prompt"], case["files"], case["provenance"])
+            signature = case_signature(case)
             if definitions.setdefault(key, signature) != signature:
                 raise ValueError(f"Different task or inputs for {key}")
         agents = {}

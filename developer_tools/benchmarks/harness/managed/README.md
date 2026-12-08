@@ -50,6 +50,42 @@ dedicated identity without unrelated shared data. Keep the team unchanged
 during a campaign. If ingestion fails partway, inspect the new library before
 retrying. No automatic cleanup deletes data.
 
+## Investigate an attempt in Langfuse
+
+Export is optional. In the runner shell set `LANGFUSE_BASE_URL` (for example
+`http://localhost:3001`, or use `LANGFUSE_HOST`), `LANGFUSE_PUBLIC_KEY` and
+`LANGFUSE_SECRET_KEY` for the intended project. Use the locked agents environment.
+For model and tool spans, configure the same project in the executing pod and
+workers, set `observability.tracer` to `langfuse`, keep content capture off and
+restart them before running. The harness does not change pod configuration.
+
+```sh
+"$py" -m managed run --langfuse --team "$TEAM" runs/traced
+# Alternatively, publish an existing run without calling a model again.
+"$py" -m managed export-langfuse runs/small
+```
+
+Open the trace URL in the run's `langfuse.jsonl`, or filter by `fred-eval`.
+Inspect the verdict, failed checks, error categories and tool failures. Follow
+the session ID to the separate runtime trace when available. Export cannot
+recover missing runtime spans. The evaluation span measures publication time.
+Use `elapsed_s` for the original attempt duration and the local attempt folder
+for raw evidence. The exporter sends case IDs, input fingerprints, run metadata
+and structured outcomes. Prompts, answers, file contents and raw exception
+messages stay out of this export.
+
+Compare agents and repeats in Experiments, or in the `fred-managed` dataset
+runs on older self-hosted servers. Each invocation starts new runs. Changed
+prompts, file hashes or provenance identify a different case. Every attempt
+gets a categorical verdict. Only pass/fail attempts count toward `passed`.
+Boolean checks get separate scores and pending manual checks remain unscored.
+This covers the managed ledger, excluding separate judge reports.
+
+The runner checks credentials before enrollment and saves each local verdict
+before export. Detected export failures give a nonzero exit and leave local
+verdicts intact. Links identify submitted traces. Check SDK logs and the server
+for delivery errors, since background ingestion can fail after submission.
+
 ## Shared Word template
 
 For a company-style default, use the included

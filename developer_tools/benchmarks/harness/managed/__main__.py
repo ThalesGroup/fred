@@ -5,7 +5,7 @@ import json
 import os
 import subprocess
 from collections import Counter
-from contextlib import closing
+from contextlib import closing, nullcontext
 from pathlib import Path
 from time import monotonic
 
@@ -25,6 +25,7 @@ from .access import (
 from .download import digest
 from .session import FredSession
 from .template import selection
+from .tracing import exporter
 
 PROFILES = {"small": "chat.mistral.small", "sol": "chat.openai.gpt-6.2-sol"}
 DATA = Path("runs/data")
@@ -124,10 +125,8 @@ def report(directory):
     )
 
 
-def run(args, client, session, selected):
+def run(args, client, session, selected, send=None):
     directory = args.directory
-    if directory.exists():
-        raise FileExistsError(directory)
     matrix = [
         dict(case=k, agent=a, pack=pack_for(case, args.packs), repeat=i + 1)
         for i in range(args.repeat)
@@ -192,6 +191,7 @@ def run(args, client, session, selected):
             cases=[c for c, _ in selected.values()],
         ),
     )
+    export_failed = False
     with (directory / "results.jsonl").open("x") as ledger:
         for n, item in enumerate(matrix):
             case, module = selected[item["case"]]
@@ -241,10 +241,13 @@ def run(args, client, session, selected):
             row["elapsed_s"] = round(monotonic() - start, 3)
             print(json.dumps(row), file=ledger, flush=True)
             emit(row)
+            if send and not send(row):
+                export_failed = True
     summary = report(directory)
     save(directory / "report.json", summary)
     return int(
-        any(
+        export_failed
+        or any(
             r["verdict"]
             in ("error", "execution_error", "collection_error", "execution_interrupted")
             for r in summary["attempts"]
@@ -258,17 +261,33 @@ def main():
     sub = p.add_subparsers(dest="op", required=True)
     sub.add_parser("plan")
     sub.add_parser("report").add_argument("directory", type=Path)
+    sub.add_parser(
+        "export-langfuse", help="Publish saved attempts as new experiments"
+    ).add_argument("directory", type=Path)
     for name in ("index", "run"):
         cmd = sub.add_parser(name)
         cmd.add_argument("--team", required=True)
         cmd.add_argument("--library", type=Path, default=Path("runs/library.json"))
     cmd.add_argument("directory", type=Path)
+    cmd.add_argument(
+        "--langfuse", action="store_true", help="Publish each saved verdict to Langfuse"
+    )
     cmd.add_argument("--case", action="append")
     cmd.add_argument("--agent", choices=TEMPLATES, action="append")
     cmd.add_argument("--model", choices=PROFILES, default="small")
     cmd.add_argument("--packs", choices=["all", "focused"], default="all")
     cmd.add_argument("--repeat", type=int, default=1)
     args = p.parse_args()
+    if args.op == "export-langfuse":
+        failed = False
+        with (
+            exporter(args.directory) as send,
+            (args.directory / "results.jsonl").open() as rows,
+        ):
+            for line in rows:
+                if not send(json.loads(line)):
+                    failed = True
+        return int(failed)
     if args.op == "report":
         emit(report(args.directory))
         return 0
@@ -305,9 +324,16 @@ def main():
         available = cases(args.case)
         if args.repeat < 1 or set(args.case or []) - available.keys():
             p.error("Invalid repeat or case")
-        return run(
-            args, client, session, {k: available[k] for k in args.case or available}
-        )
+        if args.directory.exists():
+            raise FileExistsError(args.directory)
+        with exporter(args.directory) if args.langfuse else nullcontext(None) as send:
+            return run(
+                args,
+                client,
+                session,
+                {k: available[k] for k in args.case or available},
+                send,
+            )
 
 
 if __name__ == "__main__":
