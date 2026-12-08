@@ -1286,6 +1286,10 @@
           "title": "Visualisation",
           "description": "Créer des diagrammes, des graphiques de données ou des tableaux adaptés au besoin avec les outils de rendu disponibles."
         },
+        "handoff": {
+          "title": "Note de reprise",
+          "description": "Préparer une note de reprise concise pour poursuivre le travail de cette conversation dans une nouvelle session."
+        },
         "grill-me": {
           "title": "Mettre mon idée à l'épreuve",
           "description": "Clarifier une idée ou une décision par un entretien guidé, avec des recommandations concrètes et des compromis explicites."
