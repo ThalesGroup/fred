@@ -35,7 +35,8 @@ T = TypeVar("T")
 # Fixed messages keep upstream response content out of terminal events.
 _STOP_MESSAGES: Final[dict[RuntimeStopReason, str]] = {
     RuntimeStopReason.AUTHORITY_LOST: (
-        "This run was stopped because it is no longer authorized to act for you."
+        "This run was stopped because it is no longer authorized to act for you. "
+        "Check that you are signed in and have access to this conversation, then try again."
     ),
     RuntimeStopReason.CANCELLED: "This run was stopped.",
     RuntimeStopReason.DELEGATION_UNAVAILABLE: (

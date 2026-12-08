@@ -25,11 +25,17 @@ import httpx2
 import pytest
 from fastmcp import Client, FastMCP
 from fastmcp.tools import ToolResult
+from fred_core.documents.tabular_mcp import TABULAR_DATASET_UNAVAILABLE_MESSAGE
 from fred_core.store import VectorSearchHit
 from fred_runtime.common.context_aware_tool import ContextAwareTool
+from fred_runtime.common.mcp_utils import (
+    MCP_DELEGATED_METADATA_KEY,
+    MCP_KNOWLEDGE_FLOW_TABULAR_METADATA_KEY,
+)
 from fred_runtime.integrations.v2_runtime.adapters import CompositeToolInvoker
 from fred_runtime.react.react_tool_rendering import GENERIC_TOOL_FAILURE_MESSAGE
 from fred_runtime.react.react_tool_resolution import ReActRuntimeToolResolver
+from fred_runtime.runtime_support.authority import AuthorityLostError
 from fred_sdk.contracts.context import (
     BoundRuntimeContext,
     LinkPart,
@@ -474,6 +480,51 @@ async def test_context_aware_read_query_keeps_classified_engine_detail() -> None
     assert [block.text for block in artifact.blocks] == [
         "Binder Error: Referenced column amount_typo not found"
     ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("tabular_provider", "message", "expected"),
+    [
+        (
+            True,
+            TABULAR_DATASET_UNAVAILABLE_MESSAGE,
+            TABULAR_DATASET_UNAVAILABLE_MESSAGE,
+        ),
+        (False, TABULAR_DATASET_UNAVAILABLE_MESSAGE, GENERIC_TOOL_FAILURE_MESSAGE),
+        (True, "Tool access was refused.", None),
+    ],
+)
+async def test_bound_mcp_tool_distinguishes_dataset_unavailability_from_authority_loss(
+    tabular_provider: bool, message: str, expected: str | None
+) -> None:
+    server = FastMCP("Tool error regression")
+
+    @server.tool(output_schema=None)
+    async def read_query() -> ToolResult:
+        return ToolResult(content=message, is_error=True)
+
+    base_tool = (await MCPAdapter(Client(server)).list_tools())[0]
+    base_tool.metadata = {
+        MCP_DELEGATED_METADATA_KEY: True,
+        MCP_KNOWLEDGE_FLOW_TABULAR_METADATA_KEY: tabular_provider,
+    }
+    wrapper = ContextAwareTool(
+        base_tool=base_tool,
+        context_provider=lambda: None,
+        agent_settings_provider=_AgentSettings,
+    )
+    spec = _resolver()._resolve_runtime_provider_tool(
+        runtime_tool=wrapper, tool_name=wrapper.name, description=wrapper.description
+    )
+
+    if expected is None:
+        with pytest.raises(AuthorityLostError):
+            await spec.invoke({})
+    else:
+        content, artifact = await spec.invoke({})
+        assert content == f"Tool error:\n{expected}"
+        assert artifact is not None and artifact.is_error
 
 
 @pytest.mark.asyncio

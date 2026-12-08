@@ -6,7 +6,8 @@ from contextlib import AsyncExitStack
 
 import httpx2
 import pytest
-from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request, Response
+from fred_core import KeycloakUser, get_current_user
 from fred_core.logs.context import current_context
 from fred_core.logs.http import RequestLoggingMiddleware
 from fred_core.logs.propagation import (
@@ -18,6 +19,12 @@ from fred_core.security import mcp_delegation
 from fred_core.security.delegation import DelegationGrant
 
 from knowledge_flow_backend import mcp_mount
+from knowledge_flow_backend.features.tabular.controller import TabularController
+from knowledge_flow_backend.features.tabular.diagnostics import (
+    TabularDatasetNotFoundError,
+    TabularDatasetPermissionError,
+    TabularDescriptionNotFound,
+)
 
 _META = {
     "io.modelcontextprotocol/protocolVersion": "2026-07-28",
@@ -207,7 +214,7 @@ async def test_v2_inner_request_uses_admitted_context_and_fresh_request_id(monke
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("status", "marked", "authority_lost"),
-    [(403, False, True), (503, True, True), (503, False, False)],
+    [(401, False, True), (403, False, True), (503, True, True), (503, False, False)],
 )
 async def test_v2_mount_classifies_only_receiver_authority_refusals(monkeypatch, status: int, marked: bool, authority_lost: bool) -> None:
     app = FastAPI()
@@ -233,6 +240,49 @@ async def test_v2_mount_classifies_only_receiver_authority_refusals(monkeypatch,
     assert result["isError"] is True
     assert (result.get("structuredContent") == {"cause": "authority_lost"}) is authority_lost
     assert ("synthetic-identifier" in response.text) is (not authority_lost)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("tool", "service_method", "arguments", "denied"),
+    [
+        ("read_query", "query_read", {"sql": "SELECT 1"}, TabularDatasetPermissionError("synthetic-identifier")),
+        ("read_query", "query_read", {"sql": "SELECT 1"}, TabularDatasetNotFoundError("synthetic-identifier")),
+        (
+            "describe_tabular_documents",
+            "describe_documents",
+            {"document_uids": ["synthetic-identifier"]},
+            TabularDescriptionNotFound("synthetic-identifier", reason="datasets_not_resolved"),
+        ),
+        ("search_tabular_values", "search_values", {"keyword": "example"}, TabularDatasetPermissionError("synthetic-identifier")),
+    ],
+)
+async def test_tabular_dataset_denial_gives_safe_recovery_guidance(monkeypatch, app_context, tool, service_method, arguments, denied) -> None:
+    app = FastAPI()
+    router = APIRouter()
+    controller = TabularController(router)
+    app.include_router(router)
+    app.dependency_overrides[get_current_user] = lambda: KeycloakUser(uid="u-1", username="tester", email="tester@example.com", roles=[])
+
+    async def deny_dataset(*args, **kwargs):
+        raise denied
+
+    monkeypatch.setattr(controller.service, service_method, deny_dataset)
+    mcp_mount.mount_fastapi_tools(app, path="/mcp-test", name="Tabular test", description="Tabular test", tags={"Tabular"})
+
+    async def authenticate(request: Request, token: str):
+        yield None
+
+    monkeypatch.setattr(mcp_mount, "mcp_mount_auth", authenticate)
+    async with app.router.lifespan_context(app):
+        async with httpx2.AsyncClient(transport=httpx2.ASGITransport(app=app), base_url="http://test") as client:
+            response = await _request(client, "tools/call", {"name": tool, "arguments": arguments})
+    result = response.json()["result"]
+    assert result["isError"] is True
+    assert result.get("structuredContent") is None
+    assert "list_tabular_documents" in result["content"][0]["text"]
+    assert "attach the file again" in result["content"][0]["text"]
+    assert "synthetic-identifier" not in response.text
 
 
 @pytest.mark.asyncio

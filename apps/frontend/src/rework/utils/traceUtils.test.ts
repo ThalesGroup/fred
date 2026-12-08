@@ -367,6 +367,21 @@ describe("categorized tool labels", () => {
 
   const translate = (key: string): string => instances.fr.t(key);
 
+  it("displays the safe unavailable cause for a failed tabular dataset lookup", () => {
+    const [entry] = groupTraceEntries([
+      toolCallMsg("failed", "read_query", { dataset_uids: ["old-id"] }),
+      toolResultMsg(
+        "failed",
+        "A requested tabular dataset is not available in this conversation. Call list_tabular_documents to find accessible files, or ask the user to attach the file again if it was a chat attachment.",
+        false,
+      ),
+    ]);
+    if (entry.kind !== "combo") throw new Error("Expected paired tool messages");
+    const detail = toolFailureDetail(entry);
+    expect(detail?.errorKey).toBe("rework.chatTrace.failure.unavailable");
+    expect(detail?.error).toBeNull();
+  });
+
   it.each(["en", "fr"] as const)("localizes safe failure causes without recovery advice in %s", (language) => {
     const [entry] = groupTraceEntries([
       toolCallMsg("failed", "describe_tabular_documents", { document_uids: ["invalid-id"] }),

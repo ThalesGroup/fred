@@ -52,6 +52,7 @@ from knowledge_flow_backend.features.tabular.artifacts import (
     max_categories,
     read_tabular_artifact,
 )
+from knowledge_flow_backend.features.tabular.diagnostics import TabularDatasetNotFoundError, TabularDatasetPermissionError
 from knowledge_flow_backend.features.tabular.execution import open_duckdb_connection
 from knowledge_flow_backend.features.tabular.service import TabularDatasetAccessUnsupportedError, TabularDatasetReadError, TabularService
 from knowledge_flow_backend.features.tabular.structures import TabularQueryRequest, TabularSearchRequest
@@ -935,7 +936,7 @@ async def test_tabular_service_denial_points_a_wrong_identifier_at_the_listing_t
     service = TabularService()
     service.rebac = _FakeRebac({"doc-sales"})
 
-    with pytest.raises(PermissionError) as query_error:
+    with pytest.raises(TabularDatasetPermissionError) as query_error:
         await service.query_read(
             _user(),
             request=TabularQueryRequest(
@@ -948,7 +949,7 @@ async def test_tabular_service_denial_points_a_wrong_identifier_at_the_listing_t
     assert "not a file name and not a SQL table alias" in str(query_error.value)
     assert "list_tabular_documents" in str(query_error.value)
 
-    with pytest.raises(PermissionError, match="list_tabular_documents"):
+    with pytest.raises(TabularDatasetPermissionError, match="list_tabular_documents"):
         await service.describe_documents(_user(), [denied_uid])
 
     with pytest.raises(PermissionError, match="list_tabular_documents"):
@@ -1150,6 +1151,37 @@ async def test_query_read_authorizes_an_owned_attachment_dataset_with_no_rebac_t
         ),
     )
     assert response.rows == [{"n": 2}]
+
+
+@pytest.mark.asyncio
+async def test_removed_attachment_fails_only_in_the_session_that_lost_it(tmp_path, metadata_store):
+    metadata = await _ingest_attachment_csv(
+        tmp_path=tmp_path,
+        document_uid="doc-attachment",
+        file_name="sales.csv",
+        content="city,amount\nParis,10\nLyon,20\n",
+        uploaded_by="u-1",
+    )
+    service = TabularService()
+    service.rebac = _FakeRebac(set())
+    dataset = await service._resolve_owned_attachment_dataset(_user(), metadata.document_uid)
+    assert dataset is not None
+    attached = TabularQueryRequest(
+        sql=f"SELECT AVG(amount) AS average_amount FROM {dataset.query_alias}",
+        dataset_uids=[metadata.document_uid],
+        attachment_uids=[metadata.document_uid],
+        include_corpus_scope=False,
+    )
+    detached = attached.model_copy(update={"attachment_uids": [], "include_session_scope": False})
+
+    assert (await service.query_read(_user(), request=attached)).rows == [{"average_amount": 15.0}]
+    with pytest.raises(TabularDatasetPermissionError):
+        await service.query_read(_user(), request=detached)
+    assert (await service.query_read(_user(), request=attached)).rows == [{"average_amount": 15.0}]
+
+    service.rebac = _FakeRebac({metadata.document_uid})
+    with pytest.raises(TabularDatasetNotFoundError):
+        await service.query_read(_user(), request=detached)
 
 
 @pytest.mark.asyncio

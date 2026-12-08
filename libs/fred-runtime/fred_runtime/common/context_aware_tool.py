@@ -26,6 +26,7 @@ import httpx  # ← we log/inspect HTTP errors coming from MCP adapters
 import httpx2
 from fred_core.common import OwnerFilter
 from fred_core.common.team_id import is_personal_team_id
+from fred_core.documents.tabular_mcp import TABULAR_DATASET_UNAVAILABLE_MESSAGE
 from fred_core.security.delegation import scrub_grant_text
 from fred_sdk.contracts.context import (
     ToolContentBlock,
@@ -200,14 +201,14 @@ def _build_tool_error_artifact(
     kwargs: dict[str, Any],
     exc: BaseException,
     inner: Optional[httpx.HTTPStatusError | httpx2.HTTPStatusError],
+    *,
+    knowledge_flow_tabular: bool,
 ) -> ToolInvocationResult:
     """Return Fred's trusted failure signal for one caught MCP exception.
 
-    Raw provider text stays out of generic user-facing errors. The sole curated
-    exception is Knowledge Flow's ``read_query`` HTTP 400 contract: its ``detail``
-    has already been classified and redacted by Knowledge Flow. The SQL remains
-    in the paired tool-call arguments; the frontend joins those two trusted
-    fields only for its dedicated ``read_query`` failure view.
+    Raw provider text stays out of generic user-facing errors. Knowledge Flow
+    provides a fixed unavailable-dataset message and classifies SQL 400 details
+    for the dedicated ``read_query`` failure view.
     """
     is_read_query = (
         tool_name == _READ_QUERY_TOOL_NAME
@@ -215,7 +216,9 @@ def _build_tool_error_artifact(
         and bool(str(kwargs["sql"]).strip())
     )
     detail: str | None = None
-    if is_read_query and inner is not None and inner.response is not None:
+    if knowledge_flow_tabular and str(exc) == TABULAR_DATASET_UNAVAILABLE_MESSAGE:
+        detail = TABULAR_DATASET_UNAVAILABLE_MESSAGE
+    elif is_read_query and inner is not None and inner.response is not None:
         if inner.response.status_code == 400:
             try:
                 body = inner.response.json()
@@ -664,9 +667,7 @@ class ContextAwareTool(BaseTool):
             # Only the configured Knowledge Flow tabular endpoint can add provenance.
             structured = result[1]["structured_content"]
             blocks = (ToolContentBlock(kind=ToolContentKind.JSON, data=structured),)
-            if (self.base_tool.metadata or {}).get(
-                MCP_KNOWLEDGE_FLOW_TABULAR_METADATA_KEY
-            ) is True:
+            if self._is_knowledge_flow_tabular():
                 document_uids = _tabular_document_uids(self.base_tool.name, structured)
                 if document_uids:
                     blocks += (ToolContentBlock.document_context(document_uids),)
@@ -675,6 +676,11 @@ class ContextAwareTool(BaseTool):
                 blocks=blocks,
             )
         return result
+
+    def _is_knowledge_flow_tabular(self) -> bool:
+        return (self.base_tool.metadata or {}).get(
+            MCP_KNOWLEDGE_FLOW_TABULAR_METADATA_KEY
+        ) is True
 
     def _run(self, **kwargs: Any) -> Any:
         """Sync execution with context injection + robust HTTP(401) tracing.
@@ -720,7 +726,13 @@ class ContextAwareTool(BaseTool):
             # This ensures every ToolCall gets a ToolResult, preventing "orphan" calls.
             msg = _build_tool_error_message(e, inner, tool_name=self.name)
             if getattr(self, "response_format", None) == "content_and_artifact":
-                return msg, _build_tool_error_artifact(self.name, kwargs, e, inner)
+                return msg, _build_tool_error_artifact(
+                    self.name,
+                    kwargs,
+                    e,
+                    inner,
+                    knowledge_flow_tabular=self._is_knowledge_flow_tabular(),
+                )
             return msg
         else:
             return self._normalize_result(result)
@@ -769,7 +781,13 @@ class ContextAwareTool(BaseTool):
             # CRITICAL: Return error as text to preserve chat history integrity.
             msg = _build_tool_error_message(e, inner, tool_name=self.name)
             if getattr(self, "response_format", None) == "content_and_artifact":
-                return msg, _build_tool_error_artifact(self.name, kwargs, e, inner)
+                return msg, _build_tool_error_artifact(
+                    self.name,
+                    kwargs,
+                    e,
+                    inner,
+                    knowledge_flow_tabular=self._is_knowledge_flow_tabular(),
+                )
             return msg
         else:
             return self._normalize_result(result)
