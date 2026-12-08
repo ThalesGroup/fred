@@ -83,7 +83,7 @@
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
   gap: var(--spacing-m);
-  margin: 0 0 var(--spacing-m);
+  margin: 0;
 }
 
 .overview dt {
@@ -95,6 +95,143 @@
   margin: var(--spacing-xs) 0 0;
   font: var(--font-body-large);
   overflow-wrap: anywhere;
+}
+
+.dashboard {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-m);
+  min-width: 0;
+}
+
+.dashboard h2,
+.dashboard h3 {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.dashboard h2 {
+  font: var(--font-headline-small);
+}
+
+.dashboard h3 {
+  font: var(--font-title-small);
+}
+
+.dashboardHeading {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--spacing-s);
+}
+
+.contextCards,
+.kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  gap: var(--spacing-s);
+  overflow-wrap: anywhere;
+}
+
+.dashboardColumns {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(220px, 1fr);
+  align-items: start;
+  gap: var(--spacing-xl);
+}
+
+.dashboardColumns > aside {
+  gap: var(--spacing-l);
+}
+
+.actionRow {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--spacing-s);
+  border-bottom: 1px solid var(--outline-variant);
+  padding: var(--spacing-m) 0;
+  overflow-wrap: anywhere;
+}
+
+.actionRow strong,
+.memberRow strong {
+  font: var(--font-body-medium-emphasized);
+}
+
+.memberList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.memberRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: var(--spacing-s);
+  padding: var(--spacing-s) 0;
+  overflow-wrap: anywhere;
+}
+
+.memberRow + .memberRow {
+  border-top: 1px solid var(--outline-variant);
+}
+
+.memberName {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-s);
+  min-width: 0;
+}
+
+.memberName > div {
+  flex-shrink: 0;
+}
+
+.memberRole {
+  color: var(--on-surface-retreat);
+  text-align: right;
+}
+
+.decisionSummary {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--spacing-s);
+  border-left: 2px solid var(--outline-variant);
+  padding-left: var(--spacing-m);
+  overflow-wrap: anywhere;
+}
+
+.tableArea,
+.tabStrip {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.tableArea {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-s);
+}
+
+@media (max-width: 800px) {
+  .dashboardColumns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 480px) {
+  .actionRow {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .actionRow > button {
+    grid-column: 2;
+    justify-self: start;
+  }
 }
 
 details.section > summary {

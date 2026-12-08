@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { Navigate, useParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import PageHeader from "@shared/molecules/PageHeader/PageHeader";
 import { useMySpacesQuery } from "../../../../slices/controlPlane/controlPlaneApiEnhancements";
 import styles from "./BusinessProcessesPage.module.css";
 import { WorkspacePanel } from "./WorkspacePanel";
@@ -19,8 +18,7 @@ export default function BusinessProcessesPage() {
   if (space?.kind !== "project") return <p role="alert">{t("rework.businessProcess.projectRequired")}</p>;
   return (
     <div className={styles.page} data-shell-scroll="none">
-      <PageHeader title={space.name} />
-      <WorkspacePanel key={teamId} spaceId={teamId} />
+      <WorkspacePanel key={teamId} spaceId={teamId} projectName={space.name} />
     </div>
   );
 }

@@ -6,7 +6,7 @@ import { useTranslation } from "react-i18next";
 import { useRefetchOnWindowFocus } from "@core/hooks/crossSessionRefresh";
 import Button from "@shared/atoms/Button/Button";
 import { useBpWorkspaceQuery, type WorkspaceView } from "../../../../slices/controlPlane/controlPlaneOpenApi";
-import { WorkspaceStateView } from "./WorkspaceRegister";
+import { WorkspaceStateView } from "./WorkspaceStateView";
 import styles from "./BusinessProcessesPage.module.css";
 
 export function WorkspaceProjection({ spaceId, view }: { spaceId: string; view: WorkspaceView }) {

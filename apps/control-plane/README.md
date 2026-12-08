@@ -2635,7 +2635,7 @@ or the authority of a future decision-maker.
 ### What is implemented
 
 The existing native `business_process` capability supplies authoring instructions
-and Control Plane MCP tools. In the agent editor, the **Organisation du travail**
+and Control Plane MCP tools. In the agent editor, the **Processus métier**
 pack combines attachment/shared-document reading and Wiki proposals.
 Agent memory remains an explicit option. There is no separate
 `business-process-creator` service or new workflow engine.
@@ -2677,7 +2677,7 @@ rolled back. Existing Wiki prose is not rewritten by a layout edit: use ordinary
 Wiki proposals for that. A different source procedure requires an explicit reset.
 Historical decision snapshots retain the definition used at the time.
 
-**Réinitialiser l'organisation** is an authenticated Editor action with a confirmation
+**Réinitialiser le processus métier** is an authenticated Editor action with a confirmation
 dialog. It deletes only the organization, current register and decisions; documents,
 folders, Wiki pages (including the procedure) and conversations remain. Open the
 project action again to organize it with an assistant; edit the retained source
@@ -2705,19 +2705,35 @@ archives nor deletes documents.
 
 ### Current limits relative to the intended experience
 
-One offer uses one Fred project, with zero or one saved organization. Projects
-open on their agent list. **Organiser ce projet avec un agent** is an action under
-the project name; it opens the sole eligible organization assistant, or asks for its name when
-several are eligible. Without an eligible assistant, it opens the agent list. There is no empty Home page or method selector.
-After human confirmation, the saved organization's own title replaces that action
-with a link. The view renders only the saved definition and register: declared
-contexts, assigned roles, evidence, questions and decisions. Missing facts remain
-unspecified; access rights do not imply a business role. Details expand on demand.
-**Faire le point avec l’assistant** uses the existing conversation entry flow.
+One offer uses one Fred project, with zero or one saved business process. Projects
+open on their agent list. **Définir le processus métier avec un agent** is an action
+under the project name; it opens the sole eligible assistant, asks for a choice
+when several are eligible, or opens the agent list when none is available.
+After human confirmation, a **Processus métier** link opens the saved process dashboard.
+There is no empty Home page or sample process selector.
+
+The dashboard shows declared active contexts, the viewer's assigned business roles,
+linked evidence uses, open questions and recorded decisions. Context cards filter
+the view locally; they never advance the shared process. The linked count covers
+expected category/context uses with an accessible pinned document version, not
+process completion or approval. Conditional and unconfirmed uses stay visible in
+the evidence view. Unavailable pinned versions retain their historical appraisal
+and are flagged for examination. No role, stage, priority, deadline or progress
+percentage is inferred. An absent link does not establish that a file is absent
+from Resources.
+
+The overview shows a short list of recorded gaps and questions, responsibilities
+and a recent available decision. Evidence, questions, decisions and project facts
+have separate views. Editors can open the existing state editor focused on a
+specific evidence use or question, preserving the rest of the register and its
+instance/revision guards. Process details, sources, modification and reset remain
+available from the information action. **Faire le point avec l'agent** prepares the
+existing project check-in prompt; there is no persisted last-task resume feature.
+The dashboard refreshes on window focus and explicitly on request, without live push.
 
 The technical route remains `/team/{space_id}/processes`; without an adopted
-organization it redirects to agents. No business sequence or example generator
-is embedded in the UI. Useful next-step guidance still needs real-user evaluation.
+process it redirects to agents. All business names and expectations come from the
+saved definition. Useful next-step guidance still needs real-user evaluation.
 
 The MVP prepares folders and pages, but does not provide the whole conversational
 "start my project with these people and inputs" journey. It does not automatically
@@ -2756,7 +2772,7 @@ An available capable model is needed; no model is hardcoded.
    facts. Continue with the assistant; formal decisions retain the authenticated
    author and exact evidence versions.
 6. In the organization details, use **Modifier avec l'agent** for a confirmed update,
-   or **Réinitialiser l'organisation** to start over while keeping project content.
+   or **Réinitialiser le processus métier** to start over while keeping project content.
 
 The earlier local synthetic delivery exercise demonstrated source publication,
 conversational correction, persisted organization and register decisions. It does

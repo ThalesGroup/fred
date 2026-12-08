@@ -5,6 +5,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { workspaceDashboard } from "./WorkspaceDashboard";
 import { WorkspaceRegister, WorkspaceAssistantAction } from "./WorkspaceRegister";
 import type { ManagedAgentInstanceSummary, WorkspaceDetail } from "../../../../slices/controlPlane/controlPlaneOpenApi";
 
@@ -12,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   navigate: vi.fn(),
   reset: vi.fn(),
   query: vi.fn(),
+  allowed: true,
   agents: [] as ManagedAgentInstanceSummary[],
   nextCursor: null as string | null,
 }));
@@ -20,7 +22,9 @@ vi.mock("react-router-dom", () => ({
   useNavigate: () => mocks.navigate,
   Link: ({ to, children }: { to: string; children: React.ReactNode }) => <a href={to}>{children}</a>,
 }));
-vi.mock("@core/hooks/useSpaceAccess", () => ({ useSpaceAccess: () => ({ allowed: true, offered: true }) }));
+vi.mock("@core/hooks/useSpaceAccess", () => ({
+  useSpaceAccess: () => ({ allowed: mocks.allowed, offered: mocks.allowed }),
+}));
 vi.mock("../../../../security/KeycloakService", () => ({ KeyCloakService: { GetUserId: () => "bob" } }));
 vi.mock("../../../../slices/controlPlane/controlPlaneOpenApi", () => ({
   useBpResetWorkspaceMutation: () => [mocks.reset, {}],
@@ -84,6 +88,7 @@ function primary() {
   )!;
 }
 beforeEach(() => {
+  mocks.allowed = true;
   mocks.agents = [assistant("organizer")];
   mocks.nextCursor = null;
   mocks.navigate.mockClear();
@@ -151,11 +156,12 @@ it("offers eligible assistant names before starting the organization dialogue", 
   });
 });
 
-function button(label: string, scope: ParentNode = container) {
+function button(label: string, scope: ParentNode = document) {
   return Array.from(scope.querySelectorAll("button")).find((item) => item.textContent === label)!;
 }
 it("starts an edit of the saved organization through the existing assistant dialogue", () => {
   render();
+  openDefinition();
   act(() => button("rework.workspace.editOrganization").click());
   expect(mocks.navigate).toHaveBeenCalledWith("/team/atlas/managed-chat/organizer", {
     state: { initialPrompt: "rework.workspace.editOrganizationPrompt" },
@@ -164,6 +170,7 @@ it("starts an edit of the saved organization through the existing assistant dial
 it("requires confirmation before clearing the register and sends frozen instance/revision preconditions", async () => {
   mocks.reset.mockReturnValue({ unwrap: () => Promise.resolve() });
   render();
+  openDefinition();
   act(() => button("rework.workspace.reset").click());
   const dialog = document.querySelector('[role="dialog"]')!;
   expect(dialog.textContent).toContain("rework.workspace.resetHelp");
@@ -180,6 +187,7 @@ it("requires confirmation before clearing the register and sends frozen instance
 });
 it("disables an open reset confirmation if a different organization arrives", () => {
   render();
+  openDefinition();
   act(() => button("rework.workspace.reset").click());
   render({ ...detail(), instance_id: "instance-two" });
   const dialog = document.querySelector('[role="dialog"]')!;
@@ -190,9 +198,86 @@ it("disables an open reset confirmation if a different organization arrives", ()
 it("keeps a failed reset visible without navigating or pretending it succeeded", async () => {
   mocks.reset.mockReturnValue({ unwrap: () => Promise.reject({ status: 409 }) });
   render();
+  openDefinition();
   act(() => button("rework.workspace.reset").click());
   const dialog = document.querySelector('[role="dialog"]')!;
   await act(async () => button("rework.workspace.reset", dialog).click());
   expect(dialog.textContent).toContain("rework.workspace.conflict");
   expect(mocks.navigate).not.toHaveBeenCalled();
+});
+
+function openDefinition() {
+  act(() => container.querySelector<HTMLButtonElement>('button[aria-label="rework.workspace.contents"]')!.click());
+}
+
+it("counts accessible expected uses, not optional documents or historical appraisals", () => {
+  const value = detail();
+  value.definition.documents = [
+    {
+      id: "report",
+      title: "Report",
+      folder: "inputs",
+      guidance: "",
+      origin: "proposal",
+      references: [],
+      uses: [
+        { context: "review", expectation: "expected" },
+        { context: "delivery", expectation: "conditional" },
+      ],
+    },
+  ];
+  value.state.evidence = [
+    { category_id: "report", context_id: "review", document_id: "doc", sha256: "old", status: "validated", note: "" },
+    { category_id: "report", context_id: "delivery", document_id: "doc", sha256: "new", status: "validated", note: "" },
+  ];
+  value.evidence_documents = [{ id: "doc", name: "Report", space_id: "atlas", version: "new" }];
+  expect(workspaceDashboard(value, "review")).toMatchObject({ expected: 1, linked: 0, toReview: 1 });
+  expect(workspaceDashboard(value, "delivery")).toMatchObject({ expected: 0, linked: 0, toReview: 0 });
+  value.state.evidence[0].sha256 = "new";
+  value.state.evidence.push({ ...value.state.evidence[0], document_id: "second" });
+  value.evidence_documents.push({ id: "second", name: "Second report", space_id: "atlas", version: "new" });
+  expect(workspaceDashboard(value, "review")).toMatchObject({ expected: 1, linked: 1, toReview: 0 });
+});
+
+it("keeps general questions visible and excludes resolved questions from attention", () => {
+  const value = detail();
+  value.definition.questions = [
+    { id: "global", text: "Global", contexts: [], origin: "proposal", references: [] },
+    { id: "local", text: "Local", contexts: ["review"], origin: "proposal", references: [] },
+    { id: "other", text: "Other", contexts: ["delivery"], origin: "proposal", references: [] },
+  ];
+  value.state.questions = [{ question_id: "local", answer: "Done", status: "resolved" }];
+  const model = workspaceDashboard(value, "review");
+  expect(model.questions.map((q) => q.id)).toEqual(["global", "local"]);
+  expect(model.openQuestions.map((q) => q.id)).toEqual(["global"]);
+});
+
+it("browses a different context without changing the saved active stage", () => {
+  const value = detail();
+  value.definition.contexts.push({
+    id: "delivery",
+    title: "Delivery",
+    purpose: "",
+    origin: "proposal",
+    references: [],
+  });
+  value.state.contexts = ["review"];
+  render(value);
+  act(() =>
+    Array.from(container.querySelectorAll("button"))
+      .find((b) => b.textContent?.startsWith("Delivery"))!
+      .click(),
+  );
+  expect(value.state.contexts).toEqual(["review"]);
+  expect(container.querySelector("dl")!.textContent).toContain("Supplier review");
+  expect(container.querySelector("dl")!.textContent).not.toContain("Delivery");
+});
+
+it("offers readers no edit or reset actions while keeping saved information accessible", () => {
+  mocks.allowed = false;
+  render();
+  expect(button("rework.workspace.editState")).toBeUndefined();
+  openDefinition();
+  expect(button("rework.workspace.reset")).toBeUndefined();
+  expect(button("rework.workspace.editOrganization")).toBeUndefined();
 });

@@ -10,6 +10,7 @@ const state = vi.hoisted(() => ({
 }));
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 vi.mock("react-router-dom", () => ({ Navigate: ({ to }: { to: string }) => <span data-redirect={to} /> }));
+vi.mock("@core/hooks/crossSessionRefresh", () => ({ useRefetchOnWindowFocus: () => {} }));
 vi.mock("@core/hooks/useSpaceAccess", () => ({ useSpaceAccess: () => ({ allowed: state.allowed }) }));
 vi.mock("../../../../slices/controlPlane/controlPlaneOpenApi", () => ({
   useBpWorkspaceQuery: () => ({ currentData: state.workspace, isError: state.error }),
@@ -32,10 +33,10 @@ it("offers only the project action before adoption and redirects the old empty p
   expect(renderToStaticMarkup(<ProjectOrganization spaceId="atlas" />)).toBe("<button>organize project</button>");
   expect(renderToStaticMarkup(<WorkspacePanel spaceId="atlas" />)).toContain('data-redirect="/team/atlas/agents"');
 });
-it("renders the saved title as the project link, with no second adoption action", () => {
+it("renders a generic process link only after adoption", () => {
   state.workspace = { definition: { title: "Our agreed work" } };
   expect(renderToStaticMarkup(<ProjectOrganization spaceId="atlas" />)).toBe(
-    '<a href="/team/atlas/processes">Our agreed work</a>',
+    '<a href="/team/atlas/processes">rework.workspace.title</a>',
   );
   expect(renderToStaticMarkup(<WorkspacePanel spaceId="atlas" />)).toBe("<div>Our agreed work</div>");
 });
@@ -50,5 +51,5 @@ it("allows readers to open a saved organization without offering authoring", () 
   state.allowed = false;
   expect(renderToStaticMarkup(<ProjectOrganization spaceId="atlas" />)).toBe("");
   state.workspace = { definition: { title: "Saved" } };
-  expect(renderToStaticMarkup(<ProjectOrganization spaceId="atlas" />)).toContain("Saved");
+  expect(renderToStaticMarkup(<ProjectOrganization spaceId="atlas" />)).toContain("rework.workspace.title");
 });
