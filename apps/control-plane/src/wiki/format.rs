@@ -96,13 +96,24 @@ pub(crate) fn procedure_extension(text: &str, key: &str) -> Option<serde_json::V
     page.header()?.get(key)?.deserialize().ok()
 }
 
+// Every problem at once: a model told one problem per attempt fixed one and
+// reintroduced the other (title, then missing type) six times in a row.
 fn parse(text: &str, agent: bool) -> Result<Page<'_>> {
-    let page = native(text).map_err(|error| invalid(&error.to_string()))?;
-    if agent && page.authored().page_type.is_none() {
-        return Err(invalid(
-            "type: an agent proposal requires an explicit native type",
-        ));
+    let page = Page::parse(text).map_err(|error| invalid(&error.to_string()))?;
+    let mut problems = page.native_problems();
+    if agent
+        && page.authored().page_type.is_none()
+        && !problems.iter().any(|problem| problem.path == "type")
+    {
+        problems.push(fred_wiki::Error {
+            path: "type".into(),
+            message: format!(
+                "an agent proposal requires an explicit native type, one of {}",
+                fred_wiki::native_type_list()
+            ),
+        });
     }
+    fred_wiki::combine(problems).map_err(|error| invalid(&error.to_string()))?;
     Ok(page)
 }
 
@@ -407,6 +418,21 @@ mod tests {
                 .contains("tags[0]")
         );
         assert!(validate("---\nunclosed", false).is_err());
+    }
+
+    #[test]
+    fn agent_refusal_lists_every_problem_and_the_native_types() {
+        let error = validate("---\ntitle: FX-07\n---\nbody", true)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("title: field is derived from the catalogue, remove it"));
+        assert!(error.contains("type: an agent proposal requires an explicit native type"));
+        assert!(error.contains("topic, procedure, decision, reference, source, hub, untyped"));
+        let error = validate("---\ntype: memo\n---\nbody", true)
+            .unwrap_err()
+            .to_string();
+        assert_eq!(error.matches("type:").count(), 1, "{error}");
+        assert!(error.contains("use one of topic,"));
     }
 
     #[test]
