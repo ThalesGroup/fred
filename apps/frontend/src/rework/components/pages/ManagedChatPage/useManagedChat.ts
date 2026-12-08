@@ -102,6 +102,8 @@ interface UseManagedChatParams {
   modelReadFailed?: boolean;
 }
 
+const EMPTY_MESSAGES: ChatMessage[] = [];
+
 export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel, modelReadFailed }: UseManagedChatParams) {
   const [searchParams, setSearchParams] = useSearchParams();
   const { showError, showWarn } = useToast();
@@ -492,7 +494,7 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel, mo
   }, []);
 
   const {
-    messages,
+    messages: sessionMessages,
     waitResponse,
     waitingForContentExplanation,
     chatControls,
@@ -521,6 +523,8 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel, mo
     isTurnCurrent,
     isExecutionAllowed,
   });
+  // The URL changes before the previous thread resets. Its cards must never mount in the new session.
+  const messages = sessionMessages[0]?.session_id === sessionId ? sessionMessages : EMPTY_MESSAGES;
   waitResponseRef.current = waitResponse;
   const canSendAllHitl =
     pendingHitlTabs.length > 1 &&
@@ -548,24 +552,18 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel, mo
   // value a plain boolean capture would freeze.
   const isTurnActive = useCallback(() => waitResponseRef.current, []);
 
-  // Mirrors read by the departure-snapshot cleanup below: a cleanup closure
-  // captures its own render's values, but must snapshot what is on screen at
-  // DEPARTURE time.
-  const displayedMessagesRef = useRef(messages);
-  displayedMessagesRef.current = messages;
+  // Keep the outgoing thread available for the effect cleanup after the URL changes.
+  const sessionMessagesRef = useRef(sessionMessages);
+  sessionMessagesRef.current = sessionMessages;
   const isLoadingHistoryRef = useRef(false);
 
-  // #2239: on leaving a session (switch or unmount), snapshot the displayed
-  // thread into the session-history cache — this cleanup runs BEFORE the next
-  // session's reset effect wipes the state, and it is what folds
-  // live-streamed turns into the cache without any extra fetch. Skipped while
-  // the initial history load is still in flight: caching a half-loaded thread
-  // would make the next visit render it as if it were complete.
+  // Cache live turns on departure so the next visit can replay them immediately.
   useEffect(() => {
     if (!sessionId || sessionNotFound) return;
     return () => {
-      if (isLoadingHistoryRef.current) return;
-      setCachedSessionHistory(sessionId, displayedMessagesRef.current);
+      const departingMessages = sessionMessagesRef.current;
+      if (isLoadingHistoryRef.current || departingMessages[0]?.session_id !== sessionId) return;
+      setCachedSessionHistory(sessionId, departingMessages);
     };
   }, [sessionId, sessionNotFound]);
 

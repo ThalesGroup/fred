@@ -393,11 +393,8 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
   const outlineFrozen = chat.waitResponse || chat.pendingHitl != null;
   // Derived from the messages themselves, then handed back by identity when it
   // describes the same rail. The message list is replaced on every streamed
-  // token, so a plain memo would re-render every mark tens of times a second;
-  // a coarser key (session + turn count) avoids that but goes stale instead,
-  // since `sessionId` changes a render before the messages do — switching
-  // between two cached conversations of equal length would leave the previous
-  // one's marks on screen. The fold itself is a linear scan over small objects.
+  // token, so compare turn IDs to keep the rail stable without ignoring
+  // changes to the turn list that leave its length the same.
   const outlineTurnIdsRef = useRef<string[]>([]);
   const outlineTurnIds = useMemo(() => {
     const next = toTurnIds(chat.threadMessages);

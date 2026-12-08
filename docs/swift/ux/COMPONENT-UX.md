@@ -4116,7 +4116,9 @@ reports preparation. The chat blocks sending until the branch is ready, shows
 retryable failures inline, and links to the source when it is available. The
 deleted or unavailable source labels are plain text. The copied transcript
 preserves prose and shared citations and hides file actions from the source
-session. The advanced chat tour points to the action when it is present.
+session. While switching conversations, file cards and their panels use only
+the messages owned by the open conversation. The advanced chat tour points to
+the action when it is present.
 
 #### Open UX issues
 
