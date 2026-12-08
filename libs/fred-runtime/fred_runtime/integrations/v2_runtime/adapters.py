@@ -996,10 +996,27 @@ class FredKnowledgeSearchToolInvoker(ToolInvokerPort):
         if handler is not None:
             if tool_ref != request.tool_ref:
                 request = request.model_copy(update={"tool_ref": tool_ref})
-            result = handler(request)
-            if inspect.isawaitable(result):
-                return await result
-            return result
+            try:
+                result = handler(request)
+                return await result if inspect.isawaitable(result) else result
+            except (DocumentPortCallError, httpx.HTTPStatusError) as exc:
+                status = (
+                    exc.response.status_code
+                    if isinstance(exc, httpx.HTTPStatusError)
+                    else exc.status_code
+                )
+                if status != 403:
+                    raise
+                return ToolInvocationResult(
+                    tool_ref=tool_ref,
+                    is_error=True,
+                    blocks=(
+                        ToolContentBlock(
+                            kind=ToolContentKind.TEXT,
+                            text="Access to the requested resource was refused.",
+                        ),
+                    ),
+                )
         spec = get_builtin_tool_spec(request.tool_ref)
         if spec is not None and spec.backend == BuiltinToolBackend.LOCAL:
             return await invoke_local_builtin(spec, request.payload, None)
@@ -1474,6 +1491,9 @@ class DocumentSearchAdapter(DocumentSearchPort):
                 include_corpus_scope=include_corpus_scope,
                 rerank=rerank,
             )
+            hits = await repair_table_hits(
+                list(hits), self._search_client.get_document_chunks
+            )
         except Exception as exc:
             # Same SDK-typed mapping the tree/summarize adapters already apply:
             # without it a raw httpx error reaches the capability, which reads
@@ -1481,9 +1501,6 @@ class DocumentSearchAdapter(DocumentSearchPort):
             # so a 401 degraded to "the service call failed" instead of naming
             # the status. The capability never imports the HTTP stack itself.
             raise _wrap_document_port_error(exc) from exc
-        hits = await repair_table_hits(
-            list(hits), self._search_client.get_document_chunks
-        )
         return DocumentSearchResult(hits=tuple(hits))
 
 
@@ -3041,7 +3058,7 @@ class TeamWikiAdapter(TeamWikiPort):
                 method, url, headers=headers, auth=auth, **request_kwargs
             )
             if credentials.delegated and (
-                response.status_code in (401, 403)
+                response.status_code == 401
                 or (
                     response.status_code == 503
                     and response.headers.get(DENIAL_CAUSE_HEADER)
@@ -3052,6 +3069,14 @@ class TeamWikiAdapter(TeamWikiPort):
                 raise AuthorityLostError()
             response.raise_for_status()
         except Exception as exc:
+            if (
+                credentials.delegated
+                and isinstance(exc, httpx.HTTPStatusError)
+                and exc.response.status_code == 403
+            ):
+                raise TeamWikiPortError(
+                    "Access to the requested resource was refused.", status_code=403
+                ) from None
             raise _wrap_team_wiki_error(exc) from exc
         return response.json() if response.content else None
 

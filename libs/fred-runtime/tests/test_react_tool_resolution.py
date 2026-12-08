@@ -477,7 +477,7 @@ async def test_context_aware_read_query_keeps_classified_engine_detail() -> None
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("status", [400, 401, 422, 503, 504])
+@pytest.mark.parametrize("status", [400, 401, 403, 422, 503, 504])
 async def test_current_fastmcp_http_failure_survives_provider_resolution(
     status: int,
 ) -> None:
@@ -512,6 +512,93 @@ async def test_current_fastmcp_http_failure_survives_provider_resolution(
         assert content == "Tool error:\nBinder Error: synthetic missing column"
     else:
         assert "HTTP" in content
+
+
+@pytest.mark.asyncio
+async def test_mcp_receiver_403_is_local_after_discovery(monkeypatch, caplog) -> None:
+    from conftest import StaticWorkloadTokens, admitted_provider
+    from fastmcp.utilities.asgi_transport import StreamingASGITransport
+    from fred_runtime.common import mcp_utils
+    from fred_runtime.runtime_support.authority import AuthorityLostError
+    from fred_sdk.contracts.models import MCPServerConfiguration
+    from starlette.responses import JSONResponse
+
+    server = FastMCP("Tool call test")
+
+    @server.tool
+    async def ping() -> str:
+        return "ok"
+
+    app = server.http_app(path="/mcp", stateless_http=True, json_response=True)
+    bearers: list[bytes] = []
+    deny_discovery = False
+
+    async def receive(scope, receive, send):
+        if scope["type"] == "http":
+            if deny_discovery:
+                response = JSONResponse(
+                    {"detail": "private receiver body"}, status_code=403
+                )
+                await response(scope, receive, send)
+                return
+            headers = dict(scope["headers"])
+            if headers.get(b"mcp-method") == b"tools/call":
+                bearers.append(headers[b"authorization"])
+                if len(bearers) == 1:
+                    response = JSONResponse(
+                        {"detail": "private receiver body"}, status_code=403
+                    )
+                    await response(scope, receive, send)
+                    return
+        await app(scope, receive, send)
+
+    def client_factory(**kwargs):
+        return httpx2.AsyncClient(transport=StreamingASGITransport(receive), **kwargs)
+
+    monkeypatch.setattr(mcp_utils, "_mcp_http_client_factory", client_factory)
+    configuration = MCPServerConfiguration.model_validate(
+        {
+            "id": "test-mcp",
+            "name": "Tool call test",
+            "url": "http://test/mcp",
+            "transport": "streamable_http",
+            "auth_mode": "delegated",
+        }
+    )
+
+    async def discover():
+        return await mcp_utils.get_connected_mcp_client_for_agent(
+            "agent-a",
+            [configuration],
+            RuntimeContext(),
+            credentials=admitted_provider(StaticWorkloadTokens()),
+        )
+
+    async with app.lifespan(app):
+        _, tools = await discover()
+        wrapper = ContextAwareTool(
+            base_tool=tools[0],
+            context_provider=lambda: None,
+            agent_settings_provider=_AgentSettings,
+        )
+        spec = _resolver()._resolve_runtime_provider_tool(
+            runtime_tool=wrapper,
+            tool_name=wrapper.name,
+            description=wrapper.description,
+        )
+        content, artifact = await spec.invoke({})
+        allowed, successful_artifact = await spec.invoke({})
+        deny_discovery = True
+        with pytest.raises(AuthorityLostError):
+            await discover()
+
+    assert artifact is not None and artifact.is_error
+    assert content == f"Tool error:\n{GENERIC_TOOL_FAILURE_MESSAGE}"
+    assert "private receiver body" not in content
+    assert "private receiver body" not in caplog.text
+    assert "ok" in allowed
+    assert successful_artifact is None or not successful_artifact.is_error
+    assert len(bearers) == 2 and bearers[0] == bearers[1]
 
 
 @pytest.mark.asyncio

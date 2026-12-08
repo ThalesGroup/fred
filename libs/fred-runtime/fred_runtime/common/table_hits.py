@@ -29,7 +29,9 @@ from __future__ import annotations
 import logging
 from collections.abc import Awaitable, Callable
 
+import httpx
 from fred_core.store.vector_search import VectorSearchHit
+from fred_sdk.contracts.runtime import unwrap_run_stop_error
 
 logger = logging.getLogger(__name__)
 
@@ -128,8 +130,8 @@ async def complete_truncated_table(
     wrong. Two adjacent chunks, or two separate small tables, are complete already
     and are left alone.
 
-    Best-effort: on a failure, or on a document too large for the cap, the original
-    hits stand.
+    Ordinary completion failures keep the original hits. An HTTP 403 denies the
+    table read, so the tool reports the failure instead of returning partial data.
     """
     indices: dict[str, list[int]] = {}
     for hit in hits:
@@ -146,7 +148,12 @@ async def complete_truncated_table(
 
     try:
         chunks = await fetch(document_uid=uid, limit=TABLE_EXPANSION_MAX_CHUNKS)
-    except Exception:
+    except Exception as exc:
+        run_stop = unwrap_run_stop_error(exc)
+        if run_stop is not None:
+            raise run_stop from None
+        if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code == 403:
+            raise
         logger.warning("[TABLE] completion failed for uid=%s", uid, exc_info=True)
         return hits
 

@@ -286,7 +286,6 @@ class KfBaseClient:
         *,
         phase_name: str,
         read_timeout: Optional[float] = None,
-        recover_permission_refusal: bool = False,
         **kwargs: Any,
     ) -> httpx.Response:
         """
@@ -297,9 +296,8 @@ class KfBaseClient:
         long server-side operations such as document summarization, which can run far
         longer than the default per the shared client config.
 
-        Only the document markdown reader opts into `recover_permission_refusal`.
-        Its explicit permission refusal stays an HTTP error for the document tool
-        to report; account, delegation and unclassified refusals still stop the run.
+        A receiver's 403 stays an HTTP error so the calling tool can report the
+        denied operation.
         """
         if read_timeout is not None:
             kwargs["timeout"] = httpx.Timeout(
@@ -316,13 +314,8 @@ class KfBaseClient:
             r = await self._execute_authenticated_request(
                 method=method, path=path, **kwargs
             )
-            recoverable_refusal = (
-                recover_permission_refusal
-                and r.status_code == 403
-                and r.headers.get(DENIAL_CAUSE_HEADER) == "permission_refused"
-            )
             if self.credential_provider().delegated and (
-                (r.status_code in (401, 403) and not recoverable_refusal)
+                r.status_code == 401
                 or (
                     r.status_code == 503
                     and r.headers.get(DENIAL_CAUSE_HEADER)
@@ -333,21 +326,27 @@ class KfBaseClient:
                 # recovery. Never fall back to the person's bearer.
                 await r.aclose()
                 raise AuthorityLostError()
-            if r.status_code != 401:
-                r.raise_for_status()
-                return r
+            if r.status_code == 401:
+                await r.aclose()
+                logger.warning(
+                    "401 Unauthorized on %s %s. Attempting token refresh...",
+                    method,
+                    path,
+                )
+                if await self._try_refresh_token():
+                    retry_kwargs = {
+                        k: v for k, v in kwargs.items() if k != "access_token"
+                    }
+                    r = await self._execute_authenticated_request(
+                        method=method, path=path, **retry_kwargs
+                    )
 
-            await r.aclose()
-
-            logger.warning(
-                "401 Unauthorized on %s %s. Attempting token refresh...",
-                method,
-                path,
-            )
-            if await self._try_refresh_token():
-                retry_kwargs = {k: v for k, v in kwargs.items() if k != "access_token"}
-                r = await self._execute_authenticated_request(
-                    method=method, path=path, **retry_kwargs
+            if r.status_code == 403:
+                await r.aclose()
+                raise httpx.HTTPStatusError(
+                    "Access to the requested resource was refused.",
+                    request=r.request,
+                    response=r,
                 )
             r.raise_for_status()
             return r

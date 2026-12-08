@@ -127,8 +127,7 @@ async def test_ended_run_cannot_send_another_mcp_request(monkeypatch) -> None:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("status", [401, 403])
-async def test_receiver_refusal_loses_authority(monkeypatch, status: int) -> None:
+async def test_receiver_refusal_after_401_retry_loses_authority(monkeypatch) -> None:
     provider = admitted_provider(StaticWorkloadTokens())
     adapters, _ = await _discover(monkeypatch, _server("delegated"), provider)
     client = adapters[0].client
@@ -140,15 +139,49 @@ async def test_receiver_refusal_loses_authority(monkeypatch, status: int) -> Non
     async def receive(request: httpx2.Request) -> httpx2.Response:
         nonlocal calls
         calls += 1
-        return httpx2.Response(status, text="private receiver body")
+        return httpx2.Response(401, text="private receiver body")
 
     async with httpx2.AsyncClient(
         transport=httpx2.MockTransport(receive), auth=transport.auth
     ) as client:
         with pytest.raises(AuthorityLostError) as raised:
             await client.post(transport.url, json={"method": "tools/call"})
-    assert calls == (2 if status == 401 else 1)
+    assert calls == 2
     assert "private receiver body" not in str(raised.value)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "cause", [None, "permission_refused", "account_suspended", "delegation_not_allowed"]
+)
+async def test_receiver_403_applies_to_one_tool_request(
+    monkeypatch, cause: str | None
+) -> None:
+    provider = admitted_provider(StaticWorkloadTokens())
+    adapters, _ = await _discover(monkeypatch, _server("delegated"), provider)
+    discovered_client = adapters[0].client
+    assert isinstance(discovered_client, Client)
+    transport = discovered_client.transport
+    assert isinstance(transport, StreamableHttpTransport)
+    requests: list[httpx2.Request] = []
+
+    async def receive(request: httpx2.Request) -> httpx2.Response:
+        requests.append(request)
+        if len(requests) == 1:
+            return httpx2.Response(
+                403, headers={"X-Fred-Denial-Cause": cause} if cause else {}
+            )
+        return httpx2.Response(200)
+
+    async with httpx2.AsyncClient(
+        transport=httpx2.MockTransport(receive), auth=transport.auth
+    ) as client:
+        refused = await client.post(transport.url, json={"method": "tools/call"})
+        allowed = await client.post(transport.url, json={"method": "tools/call"})
+    assert refused.status_code == 403
+    assert allowed.status_code == 200
+    assert len(requests) == 2
+    assert requests[0].headers["Authorization"] == requests[1].headers["Authorization"]
 
 
 def test_mcp_http_client_refuses_redirects() -> None:
