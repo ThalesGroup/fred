@@ -49,11 +49,12 @@ export function resolveTraceExpanded(
  * The stored preference is snapshotted at mount on purpose: toggling one turn's
  * trace sets the default for turns mounted later, but must not reach back and
  * flip every other trace already on screen.
+ * A replay supplies its own initial state and keeps its changes local.
  */
-export function useTraceExpansion(done: boolean): { expanded: boolean; toggle: () => void } {
+export function useTraceExpansion(done: boolean, initiallyOpen?: boolean): { expanded: boolean; toggle: () => void } {
   const [preference, setPreference] = useLocalStorageState<boolean | null>(TRACE_EXPANDED_PREFERENCE_KEY, null);
   const mountPreference = useRef(preference).current;
-  const [override, setOverride] = useState<boolean | null>(null);
+  const [override, setOverride] = useState<boolean | null>(initiallyOpen ?? null);
   // Captured at mount, not latched over time. `done` comes from the LAST
   // exchange's isStreaming, which briefly goes true on the previous turn during
   // the pre-flight between `waitResponse` flipping and the new user message
@@ -65,8 +66,8 @@ export function useTraceExpansion(done: boolean): { expanded: boolean; toggle: (
   const toggle = useCallback(() => {
     const next = !expanded;
     setOverride(next);
-    setPreference(next);
-  }, [expanded, setPreference]);
+    if (initiallyOpen === undefined) setPreference(next);
+  }, [expanded, initiallyOpen, setPreference]);
 
   return { expanded, toggle };
 }

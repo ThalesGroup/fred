@@ -16,6 +16,7 @@ const requests = vi.hoisted(() => ({
   pageCalls: [] as string[],
   maskedPageCalls: [] as string[],
   frameCalls: [] as string[],
+  frameData: "data: fixture\n\n",
   maskedFrameCalls: [] as string[],
   inFlightPages: 0,
   peakPageConcurrency: 0,
@@ -64,7 +65,7 @@ vi.mock("../../../../../common/dynamicBaseQuery", () => ({
       }
       if (url.split("/sse/")[1]?.split("/").length === 3) {
         requests.frameCalls.push(url);
-        return { data: { data: btoa("data: fixture\n\n") } };
+        return { data: { data: btoa(requests.frameData) } };
       }
       if (requests.segments) return { data: requests.segments };
       return {
@@ -91,9 +92,66 @@ vi.mock("../../../../../common/dynamicBaseQuery", () => ({
 }));
 
 import { enhancedControlPlaneApi } from "../../../../../slices/controlPlane/controlPlaneApiEnhancements";
-import { ConversationTraceSse } from "./ConversationTraceSse";
+import { ConversationTraceSse, TraceSseFramePayload } from "./ConversationTraceSse";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+
+it("keeps the expanded SSE viewer, wrap preference and focus when toggling the wire frame", async () => {
+  const store = configureStore({
+    reducer: { [enhancedControlPlaneApi.reducerPath]: enhancedControlPlaneApi.reducer },
+    middleware: (getDefault) => getDefault().concat(enhancedControlPlaneApi.middleware),
+  });
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  const raw = 'data: {"choices":[{"delta":{"content":"first\\nsecond"}}]}\r\n\r\n';
+  const previous = requests.frameData;
+  requests.frameData = raw;
+  const button = (text: string) =>
+    [...host.querySelectorAll<HTMLButtonElement>("button")].find((item) => item.textContent === text);
+  try {
+    await act(async () => {
+      root.render(
+        <Provider store={store}>
+          <TraceSseFramePayload sessionId="session" exchangeId="exchange" refId="fixture" index={0} shared stored />
+        </Provider>,
+      );
+    });
+    await vi.waitFor(() => expect(button("viewRaw")).toBeTruthy());
+    const wrap = () => button("rework.admin.conversationTraces.fullscreen.wrapLines");
+    const editor = host.querySelector(".cm-editor");
+    act(() => wrap()?.click());
+    act(() => {
+      host.querySelector<HTMLButtonElement>('[aria-label="rework.admin.conversationTraces.fullscreen.enter"]')?.click();
+    });
+    const dialog = host.querySelector<HTMLDialogElement>("dialog[open]");
+    expect(dialog).toBeTruthy();
+
+    const format = button("viewRaw");
+    act(() => {
+      format?.focus();
+      format?.click();
+    });
+    expect(host.querySelector("dialog[open]")).toBe(dialog);
+    expect(dialog?.querySelector("pre code")?.textContent).toBe(raw);
+    expect(editor?.parentElement?.hasAttribute("hidden")).toBe(true);
+    expect(wrap()).toBeUndefined();
+    expect(button("viewJson")).toBe(format);
+    expect(document.activeElement).toBe(format);
+
+    act(() => format?.click());
+    expect(host.querySelector("dialog[open]")).toBe(dialog);
+    expect(dialog?.querySelector(".cm-editor")).toBe(editor);
+    expect(editor?.parentElement?.hasAttribute("hidden")).toBe(false);
+    expect(wrap()?.getAttribute("aria-pressed")).toBe("true");
+    expect(document.activeElement).toBe(format);
+  } finally {
+    act(() => root.unmount());
+    store.dispatch(enhancedControlPlaneApi.util.resetApiState());
+    host.remove();
+    requests.frameData = previous;
+    requests.frameCalls.length = 0;
+  }
+});
 
 it("keeps open SSE headers during refresh but hides them on retries after denial", async () => {
   const store = configureStore({
@@ -242,6 +300,7 @@ it("loads both tracks and later attempts with stable frame ordinals and enforces
     act(async () => {
       await Promise.all(store.dispatch(enhancedControlPlaneApi.util.getRunningQueriesThunk()));
     });
+  const markers = () => [...host.querySelectorAll<HTMLButtonElement>("[data-sse-frame]")];
   const render = (access: "shared" | "masked", capture_status: "saving" | "complete" = "complete") =>
     act(async () => {
       root.render(
@@ -279,26 +338,25 @@ it("loads both tracks and later attempts with stable frame ordinals and enforces
     await vi.waitFor(
       async () => {
         await settle();
-        expect(host.querySelectorAll('ul[aria-label="frameList"] li')).toHaveLength(pageCount + 2);
+        expect(markers()).toHaveLength(pageCount + 2);
       },
       { timeout: 4000 },
     );
     expect(requests.pageCalls).toHaveLength(0);
     expect(requests.maskedPageCalls).toHaveLength(pageCount + 2);
-    expect(host.querySelector('ul[aria-label="frameList"]')?.getAttribute("tabindex")).toBe(null);
-    expect(host.querySelectorAll('[data-track="provider"] button[title="eventAt"]')).toHaveLength(pageCount + 1);
-    await act(async () => host.querySelector<HTMLElement>("li button")?.click());
+    expect(host.querySelector('[data-trace-navigation="sse"]')?.getAttribute("tabindex")).toBe("0");
+    expect(host.querySelectorAll('[data-track="provider"] button[aria-label="eventAt"]')).toHaveLength(pageCount + 1);
+    expect(host.querySelector("[data-sse-frame]")?.hasAttribute("title")).toBe(false);
     expect(requests.frameCalls).toHaveLength(0);
     expect(requests.maskedFrameCalls).toHaveLength(1);
     expect(host.textContent).toContain("<redacted>");
     expect(host.textContent).toContain("maskedFrameIndex");
 
     await render("shared");
-    const rows = () => [...host.querySelectorAll<HTMLButtonElement>("li button")];
     await vi.waitFor(
       async () => {
         await settle();
-        expect(rows()).toHaveLength(pageCount + 2);
+        expect(markers()).toHaveLength(pageCount + 2);
       },
       { timeout: 4000 },
     );
@@ -306,18 +364,18 @@ it("loads both tracks and later attempts with stable frame ordinals and enforces
     expect(requests.peakPageConcurrency).toBeGreaterThan(1);
     expect(requests.peakPageConcurrency).toBeLessThanOrEqual(4);
     expect(requests.pageCalls).toContainEqual(expect.stringMatching(new RegExp(`/${laterRef}/0$`)));
-    expect(requests.frameCalls).toHaveLength(0);
+    expect(requests.frameCalls).toEqual([expect.stringMatching(new RegExp(`/${ref}/0$`))]);
     expect(host.querySelectorAll('[data-track="provider"] button')).toHaveLength(pageCount + 1);
     expect(host.querySelectorAll('[data-track="outgoing"] button')).toHaveLength(1);
-    const firstEvent = rows()[0];
+    const firstEvent = markers()[0];
     await act(async () => {
       window.dispatchEvent(new Event("blur"));
       window.dispatchEvent(new Event("focus"));
     });
-    expect(rows()[0]).toBe(firstEvent);
+    expect(markers()[0]).toBe(firstEvent);
     expect(requests.pageCalls).toHaveLength(pageCount + 2);
     requests.frameCalls.length = 0;
-    const lastFailedEvent = rows().find((button) => button.textContent?.includes("3.125 sec"))!;
+    const lastFailedEvent = markers().find((button) => button.dataset.sseFrame === ref + "-79872")!;
     await act(async () => lastFailedEvent.click());
     expect(requests.frameCalls).toEqual([expect.stringMatching(new RegExp(`/${ref}/79872$`))]);
 
@@ -325,7 +383,7 @@ it("loads both tracks and later attempts with stable frame ordinals and enforces
     act(() => zoomEnd.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true })));
     expect(zoomEnd.getAttribute("aria-valuenow")).toBe("100");
     expect(requests.pageCalls).toHaveLength(pageCount + 2);
-    expect(rows()).toHaveLength(11);
+    expect(markers()).toHaveLength(11);
     expect(host.querySelectorAll('[data-track="outgoing"] button')).toHaveLength(1);
 
     await render("masked");
@@ -340,7 +398,7 @@ it("loads both tracks and later attempts with stable frame ordinals and enforces
       expect(host.textContent).toContain("frameIndexUnavailable");
     });
     expect(requests.pageCalls).toHaveLength(8);
-    expect(rows()).toHaveLength(0);
+    expect(markers()).toHaveLength(0);
   } finally {
     act(() => root.unmount());
     store.dispatch(enhancedControlPlaneApi.util.resetApiState());
@@ -353,7 +411,7 @@ it("loads both tracks and later attempts with stable frame ordinals and enforces
   }
 }, 15_000);
 
-it("scopes outgoing markers to the selected attempt and navigates events by lane or list order", async () => {
+it("scopes outgoing markers to the selected attempt and navigates events along and between lanes", async () => {
   function lane(ref: string, started_ms: number, end_ms: number, times: number[]): TraceSseLane {
     requests.laneTimes.set(ref, times);
     return {
@@ -416,24 +474,25 @@ it("scopes outgoing markers to the selected attempt and navigates events by lane
       expect(dots("provider")).toHaveLength(provider);
       expect(dots("outgoing")).toHaveLength(outgoing);
     });
-  const rows = () => Array.from(host.querySelectorAll<HTMLButtonElement>("li button"));
-  const activeRow = () => rows().findIndex((button) => button.getAttribute("aria-pressed") === "true");
+  const selectedMarker = () => host.querySelector<HTMLButtonElement>('[data-sse-frame][aria-pressed="true"]');
   const press = (key: string) =>
     act(() => document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true })));
   try {
     await render(first.ref);
     await expectDots(2, 2);
+    expect(selectedMarker()?.dataset.sseFrame).toBe("first-0");
+    expect(host.querySelector("[data-sse-cursor]")?.textContent).toBe("2 ms");
     act(() => dots("outgoing")[0].click());
-    expect(activeRow()).toBe(1);
-    expect(document.activeElement).toBe(rows()[1]);
+    expect(selectedMarker()?.dataset.sseFrame).toBe("outgoing-0");
+    expect(document.activeElement).toBe(host.querySelector('[data-trace-navigation="sse"]'));
     press("ArrowRight");
-    expect(activeRow()).toBe(3);
+    expect(selectedMarker()?.dataset.sseFrame).toBe("outgoing-1");
     press("ArrowUp");
-    expect(activeRow()).toBe(2);
+    expect(selectedMarker()?.dataset.sseFrame).toBe("first-1");
     press("ArrowLeft");
-    expect(activeRow()).toBe(0);
+    expect(selectedMarker()?.dataset.sseFrame).toBe("first-0");
     press("ArrowDown");
-    expect(activeRow()).toBe(1);
+    expect(selectedMarker()?.dataset.sseFrame).toBe("outgoing-0");
     await render(second.ref);
     await expectDots(2, 2);
     const zoomStart = host.querySelector('[role="slider"][aria-label="zoomStart"]');
@@ -441,8 +500,7 @@ it("scopes outgoing markers to the selected attempt and navigates events by lane
     expect(zoomStart?.getAttribute("aria-valuemin")).toBe("20");
     expect(zoomStart?.getAttribute("aria-valuenow")).toBe("20");
     expect(zoomEnd?.getAttribute("aria-valuenow")).toBe("30");
-    expect(activeRow()).toBe(-1);
-    expect(rows()[0].tabIndex).toBe(0);
+    expect(selectedMarker()?.dataset.sseFrame).toBe("second-0");
     await render(inner.ref);
     await expectDots(1, 0);
     await render();

@@ -40,6 +40,8 @@ interface ThoughtTraceProps {
   /** call_ids of every tool call currently gated behind an unanswered HITL prompt, if any — see statusForEntry(). */
   pendingToolCallIds?: readonly string[] | null;
   hitlAnswerSummariesByCallId?: Record<string, HitlAnswerSummary>;
+  selectedEntryKey?: string;
+  initiallyOpen?: boolean;
 }
 
 /**
@@ -75,6 +77,8 @@ export function ThoughtTrace({
   done = false,
   pendingToolCallIds,
   hitlAnswerSummariesByCallId,
+  selectedEntryKey,
+  initiallyOpen,
 }: ThoughtTraceProps) {
   const { t } = useTranslation();
   // Memoized: this fold runs on every streamed delta, and the page re-renders
@@ -90,7 +94,7 @@ export function ThoughtTrace({
   const initialSkills = useMemo(() => traceRows(entries.slice(0, initialSkillCount)), [entries, initialSkillCount]);
   const summary = useMemo(() => traceSummary(entries, pendingToolCallIds), [entries, pendingToolCallIds]);
   const label = useSummaryLabel(summary);
-  const { expanded, toggle } = useTraceExpansion(done);
+  const { expanded, toggle } = useTraceExpansion(done, initiallyOpen);
   // Only when open. `toThreadMessages` rebuilds every exchange's traceMessages
   // array on each streamed frame, so this memo is invalidated for the WHOLE
   // conversation on every token — and traceRows flattens markdown. Behind the
@@ -108,7 +112,12 @@ export function ThoughtTrace({
       {initialSkills.length > 0 && (
         <div className={styles.body}>
           {initialSkills.map(({ entry, index }) => (
-            <TraceEntryRow key={traceEntryKey(entry)} entry={entry} index={index} />
+            <TraceEntryRow
+              key={traceEntryKey(entry)}
+              entry={entry}
+              index={index}
+              selected={traceEntryKey(entry) === selectedEntryKey}
+            />
           ))}
         </div>
       )}
@@ -140,6 +149,7 @@ export function ThoughtTrace({
                 key={traceEntryKey(entry)}
                 entry={entry}
                 index={index}
+                selected={traceEntryKey(entry) === selectedEntryKey}
                 pendingToolCallIds={pendingToolCallIds}
                 hitlAnswerSummary={
                   entry.kind === "combo" ? hitlAnswerSummariesByCallId?.[toolCallId(entry.call)] : undefined

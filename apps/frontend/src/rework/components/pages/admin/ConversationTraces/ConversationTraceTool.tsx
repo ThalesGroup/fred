@@ -17,7 +17,7 @@ import { skipToken } from "@reduxjs/toolkit/query";
 import { useRefetchOnWindowFocus } from "@core/hooks/crossSessionRefresh";
 import { useTranslation } from "react-i18next";
 import Button from "@shared/atoms/Button/Button";
-import Chip from "@shared/atoms/Chip/Chip";
+import Icon from "@shared/atoms/Icon/Icon";
 import { enhancedControlPlaneApi } from "../../../../../slices/controlPlane/controlPlaneApiEnhancements";
 import type {
   ConversationTraceTurn,
@@ -26,6 +26,7 @@ import type {
 } from "../../../../../slices/controlPlane/controlPlaneOpenApi";
 import { TraceHttpAttemptEvidence, TraceHttpAttemptSummary, TraceHttpStatus } from "./ConversationTraceHttp";
 import TraceJson from "./TraceJson";
+import { formatLocalTime } from "@rework/utils/formatDateTime";
 import {
   TRACE_TRANSLATION_PREFIX,
   TraceEvidenceTabs,
@@ -133,7 +134,6 @@ export function ConversationTraceTool({
   cutoffRank,
   view,
   onView,
-  onModelCall,
 }: {
   sessionId: string;
   turn: ConversationTraceTurn;
@@ -141,16 +141,26 @@ export function ConversationTraceTool({
   cutoffRank?: number;
   view: string | null;
   onView: (view: string) => void;
-  onModelCall: (callId: string) => void;
 }) {
   const { t, i18n } = useTranslation(undefined, { keyPrefix: prefix });
   const attempts = tool.http_attempts ?? [];
-  const tab = view === "http" && attempts.length > 0 ? "http" : "tool";
+  const tab = view === "http" && attempts.length > 0 ? "http" : view === "tool" ? "tool" : "info";
+  const { t: trace } = useTranslation(undefined, { keyPrefix: TRACE_TRANSLATION_PREFIX });
+  const tabs = [
+    { key: "info", label: trace("information") },
+    { key: "tool", label: t("inputOutput") },
+    ...(attempts.length > 0 ? [{ key: "http", label: t("http") }] : []),
+  ];
   const firstStatus = attempts[0]?.status;
   return (
     <article className={styles.evidence} aria-label={t("title")}>
       <header className={styles.evidenceHeader}>
-        <h2>{tool.tool_name ?? t("unnamed")}</h2>
+        <div className={styles.traceEvidenceTitle}>
+          <Icon category="outlined" type="build" />
+          <h2>{t("title")}</h2>
+          <span>{tool.tool_name ?? t("unnamed")}</span>
+          {turn.turn_number != null && <small>{trace("turnNumber", { number: turn.turn_number })}</small>}
+        </div>
         <div className={styles.chips}>
           <span
             className={styles.outcome}
@@ -159,52 +169,33 @@ export function ConversationTraceTool({
             {t("outcomes." + tool.outcome)}
           </span>
           {attempts.length === 1 && <TraceHttpStatus status={firstStatus} />}
-          <Chip label={traceElapsedFormatter(i18n.language)(tool.duration_ms)} />
         </div>
       </header>
-      <dl className={styles.callSummary}>
-        <TraceFact label={t("source")}>{t("sources." + tool.source)}</TraceFact>
-        <TraceFact label={t("attempt")}>{tool.attempt}</TraceFact>
-        <TraceFact label={t("completeness")}>{t("completenessValue." + tool.completeness)}</TraceFact>
-        {tool.call_id && (
-          <TraceFact label={t("callId")}>
-            <TraceIdentifier label={t("callId")} value={tool.call_id} />
-          </TraceFact>
-        )}
-        {turn.trace_id && (
-          <TraceFact label={t("traceId")}>
-            <TraceIdentifier label={t("traceId")} value={turn.trace_id} />
-          </TraceFact>
-        )}
-      </dl>
-      {!!tool.model_calls?.length && (
-        <div className={styles.httpAttemptButtons}>
-          {tool.model_calls.map(({ call_id, relation }) => (
-            <Button
-              key={relation + call_id}
-              type="button"
-              size="2xs"
-              variant="text"
-              color="primary"
-              onClick={() => onModelCall(call_id)}
-            >
-              {t("modelLink." + relation, { id: call_id })}
-            </Button>
-          ))}
-        </div>
-      )}
-      {attempts.length > 0 && (
-        <TraceEvidenceTabs
-          tabs={[
-            { key: "tool", label: t("inputOutput") },
-            { key: "http", label: t("http") },
-          ]}
-          label={t("tabs")}
-          selected={tab}
-          onSelect={onView}
-        />
-      )}
-      {tab === "http" ? (
+      <TraceEvidenceTabs tabs={tabs} label={t("tabs")} selected={tab} onSelect={onView} />
+      {tab === "info" ? (
+        <dl className={styles.callSummary}>
+          <TraceFact label={t("source")}>{t("sources." + tool.source)}</TraceFact>
+          <TraceFact label={trace("timing.turnStart")}>{formatLocalTime(new Date(turn.started_at), true)}</TraceFact>
+          <TraceFact label={trace("duration")}>{traceElapsedFormatter(i18n.language)(tool.duration_ms)}</TraceFact>
+          <TraceFact label={t("attempt")}>{tool.attempt}</TraceFact>
+          <TraceFact label={t("completeness")}>{t("completenessValue." + tool.completeness)}</TraceFact>
+          {tool.call_id && (
+            <TraceFact label={t("callId")}>
+              <TraceIdentifier label={t("callId")} value={tool.call_id} truncate />
+            </TraceFact>
+          )}
+          {turn.trace_id && (
+            <TraceFact label={t("traceId")}>
+              <TraceIdentifier label={t("traceId")} value={turn.trace_id} truncate />
+            </TraceFact>
+          )}
+          {tool.completeness !== "complete" && (
+            <TraceFact label={trace("captureDetails")}>
+              {t(tool.completeness === "partial" ? "partial" : "unavailable")}
+            </TraceFact>
+          )}
+        </dl>
+      ) : tab === "http" ? (
         <ToolHttp sessionId={sessionId} turn={turn} attempts={attempts} cutoffRank={cutoffRank} />
       ) : (
         <ToolPayloads sessionId={sessionId} turn={turn} tool={tool} cutoffRank={cutoffRank} />

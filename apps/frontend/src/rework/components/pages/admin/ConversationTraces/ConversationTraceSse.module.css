@@ -1,0 +1,131 @@
+/* Copyright Thales 2026
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+.timelineCard {
+  gap: var(--spacing-2xs);
+  border: 0;
+  background: var(--surface-container-low);
+}
+
+.metric {
+  color: var(--on-surface-retreat);
+  font: var(--font-label-medium);
+}
+
+.metric strong {
+  margin-inline-start: var(--spacing-3xs);
+  color: var(--on-surface);
+  font-variant-numeric: tabular-nums;
+}
+
+.chart:focus-visible {
+  outline: 1px solid var(--primary);
+  outline-offset: 2px;
+  border-radius: var(--radius-xs);
+}
+
+.lanes {
+  display: grid;
+  position: relative;
+  gap: var(--spacing-2xs);
+  min-width: 0;
+}
+
+.lanes:has(.cursor) {
+  padding-block-end: 1.15rem;
+}
+
+.track {
+  gap: 0;
+}
+
+.plot {
+  cursor: pointer;
+  border: 0;
+  background: linear-gradient(var(--outline-muted), var(--outline-muted)) center / 100% 1px no-repeat;
+  min-height: 1.75rem;
+}
+
+.plot > span {
+  inset-block: var(--spacing-3xs);
+  border-radius: var(--radius-xs);
+}
+
+.plot .marker {
+  width: 0.45rem;
+  height: 0.45rem;
+}
+
+.plot .marker:is(:hover, :focus-visible, [aria-pressed="true"]) {
+  outline: 1px solid var(--primary);
+  outline-offset: 3px;
+}
+
+.cursor {
+  position: absolute;
+  transform: translateX(-50%);
+  z-index: 1;
+  inset-block: 0 1.15rem;
+  background: var(--primary);
+  width: 1px;
+  pointer-events: none;
+}
+
+.cursorTime {
+  position: absolute;
+  transform: translateX(-50%);
+  inset-block-start: 100%;
+  inset-inline-start: 50%;
+  border-radius: var(--radius-xs);
+  background: var(--primary-container);
+  padding-inline: var(--spacing-2xs);
+  color: var(--on-primary-container);
+  font: var(--font-label-medium);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.lanes:has(.cursor) .cursor[data-edge="start"] .cursorTime {
+  transform: none;
+}
+
+.lanes:has(.cursor) .cursor[data-edge="end"] .cursorTime {
+  transform: translateX(-100%);
+}
+
+.payload {
+  min-width: 0;
+}
+
+.windowRail {
+  height: 1.125rem;
+}
+
+.windowRail .windowGrip:focus-visible {
+  outline: 1px solid var(--primary);
+  outline-offset: 0;
+}
+
+.windowRail .windowGrip[data-grip="pan"]::after {
+  top: 50%;
+  transform: translate(-50%, -50%);
+  border-radius: var(--radius-xs);
+  width: 0.625rem;
+  height: 2px;
+}
+
+.windowLegend {
+  margin-inline: 0.625rem;
+}
+
+.srOnly {
+  position: absolute;
+  clip-path: inset(50%);
+  margin: -1px;
+  padding: 0;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  white-space: nowrap;
+}

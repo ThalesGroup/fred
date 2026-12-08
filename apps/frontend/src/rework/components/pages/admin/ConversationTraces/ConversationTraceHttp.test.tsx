@@ -78,6 +78,7 @@ it("copies the selected provider request in masked and shared views even when th
     ["curl", "--data-binary @-"],
     ["powershell", "curl.exe"],
   ];
+  const onView = vi.fn();
   async function copyReplay(format: string, expected: string) {
     act(() => copyButton()!.click());
     expect(copyOptions()).toHaveLength(3);
@@ -97,7 +98,7 @@ it("copies the selected provider request in masked and shared views even when th
             attempt={attempt}
             cutoffRank={cutoffRank}
             view="http"
-            onView={vi.fn()}
+            onView={onView}
           />
         </ToastProvider>,
       ),
@@ -263,7 +264,7 @@ it("copies the selected provider request in masked and shared views even when th
       },
     });
     await render(2);
-    expect(host.textContent).toContain("replay.manualSetup");
+    expect(host.textContent).not.toContain("replay.manualSetup");
     for (const [format] of formats) {
       const snippet = await copyReplay(format, exchange.target);
       expect(snippet).toContain("fixture");
@@ -312,6 +313,11 @@ it("copies the selected provider request in masked and shared views even when th
     await render(2);
     expect(copyButton()).toBeNull();
     expect(host.textContent).toContain("replay.paged");
+    expect(host.textContent).not.toContain("early provider frame");
+    expect(host.textContent).toContain("text/event-stream");
+    await act(async () => responseButton("openSse")!.click());
+    expect(onView).toHaveBeenLastCalledWith("sse");
+    await act(async () => responseButton("showRawStream")!.click());
     expect(host.textContent).toContain("early provider frame");
     expect(host.textContent).toContain("decodedBody");
     await act(async () => responseButton("next")!.click());
@@ -332,6 +338,31 @@ it("copies the selected provider request in masked and shared views even when th
     await act(async () => responseButton("next")!.click());
     expect(host.textContent).toContain("compressedPagePreview");
     expect(responseButton("downloadPage")?.disabled).toBe(false);
+
+    await act(async () =>
+      root.render(
+        <ConversationTraceModelCall
+          sessionId="session"
+          turn={turn}
+          attempt={{ ...attempt, failure_stage: "response_body" }}
+          view="info"
+          onView={onView}
+          llmGapMs={150}
+        />,
+      ),
+    );
+    expect([...host.querySelectorAll("dt")].map((item) => item.textContent)).toEqual([
+      "execution",
+      "turnStart",
+      "callDuration",
+      "llmGap",
+      "capture",
+      "callId",
+      "failureStage",
+      "captureDetails",
+    ]);
+    expect(host.textContent).toContain("150 ms");
+    expect(host.textContent).toContain("missingResponseBody");
   } finally {
     await act(async () => root.unmount());
     host.remove();
@@ -388,12 +419,8 @@ it("colors masked LangChain input messages and initially folds their tool defini
     expect(modelEvidenceQuery).toHaveBeenLastCalledWith(skipToken, expect.anything());
     expect(host.querySelector(".cm-foldPlaceholder")).toBeTruthy();
     expect(host.querySelector(".cm-content")?.textContent).not.toContain("<redacted>");
-    expect([...host.querySelectorAll(".trace-message-even")].map((line) => line.textContent).join(" ")).toContain(
-      '"user"',
-    );
-    expect([...host.querySelectorAll(".trace-message-odd")].map((line) => line.textContent).join(" ")).toContain(
-      '"assistant"',
-    );
+    expect(host.querySelector('[data-message-role="user"]')).toBeTruthy();
+    expect(host.querySelector('[data-message-role="assistant"]')).toBeTruthy();
     expect(host.querySelector(".cm-content")?.textContent).toContain("masking.field");
   } finally {
     act(() => root.unmount());

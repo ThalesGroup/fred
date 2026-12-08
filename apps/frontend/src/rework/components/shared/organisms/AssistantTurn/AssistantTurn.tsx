@@ -152,7 +152,8 @@ export const AssistantTurn = memo(function AssistantTurn({
     [text, copied, copyAction, t, onFork, forkExchangeId, forkBusy],
   );
 
-  const hasContent = traceMessages.length > 0 || text.length > 0 || uiParts.length > 0 || isStreaming;
+  const hasContent =
+    traceMessages.length > 0 || text.length > 0 || sources.length > 0 || uiParts.length > 0 || isStreaming;
   if (!hasContent) return null;
 
   return (

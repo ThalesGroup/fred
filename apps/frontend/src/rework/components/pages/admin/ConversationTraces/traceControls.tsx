@@ -181,7 +181,14 @@ export function TraceIdentifier({ label, value, truncate }: { label: string; val
   const { copied, copyFailed, copy } = useTraceCopy();
   return (
     <div className={styles.identifier}>
-      <code title={truncate ? value : undefined}>{value}</code>
+      {truncate ? (
+        <code className={styles.shortIdentifier} title={value}>
+          <span>{value.slice(0, -5)}</span>
+          <span>{value.slice(-5)}</span>
+        </code>
+      ) : (
+        <code>{value}</code>
+      )}
       <IconButton
         size="2xs"
         variant="icon"
@@ -226,12 +233,12 @@ export function TraceEvidenceTabs<T extends string>({
   onSelect: (tab: T) => void;
 }) {
   return (
-    <div className={styles.tabs} role="group" aria-label={label}>
+    <div className={styles.tabs} role="group" aria-label={label} data-trace-technical-tabs>
       {tabs.map(({ key, label: text }) => (
         <Button
           key={key}
           type="button"
-          size="small"
+          size="2xs"
           color="primary"
           variant={selected === key ? "filled" : "text"}
           aria-pressed={selected === key}

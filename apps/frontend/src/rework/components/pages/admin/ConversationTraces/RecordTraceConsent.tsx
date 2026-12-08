@@ -4,6 +4,7 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import Button from "@shared/atoms/Button/Button";
+import Icon from "@shared/atoms/Icon/Icon";
 import TextArea from "@shared/atoms/TextArea/TextArea";
 import { Dialog } from "@shared/molecules/Dialog/Dialog";
 import Select from "@shared/molecules/Select/Select";
@@ -68,24 +69,31 @@ export function RecordTraceConsent({
 
   return (
     <div>
-      <Button
-        color="primary"
-        icon={{ category: "outlined", type: "check_circle" }}
-        size="small"
-        variant="outlined"
-        disabled={available.length === 0}
-        onClick={() => {
-          setError(false);
-          setNote("");
-          setDecision({ choices: available, version: conversation.consent_version ?? null });
-          setExchange(
-            available.find(({ exchange_id }) => exchange_id === selectedExchange)?.exchange_id ??
-              available[0]?.exchange_id,
-          );
-        }}
-      >
-        {t(currentCutoff && available.length === 0 ? "manual.alreadyRecorded" : "manual.action")}
-      </Button>
+      {currentCutoff && available.length === 0 ? (
+        <span className={styles.consentRecorded} role="status">
+          <Icon category="outlined" type="check_circle" />
+          {t("manual.alreadyRecorded")}
+        </span>
+      ) : (
+        <Button
+          color="primary"
+          icon={{ category: "outlined", type: "check_circle" }}
+          size="small"
+          variant="outlined"
+          disabled={available.length === 0}
+          onClick={() => {
+            setError(false);
+            setNote("");
+            setDecision({ choices: available, version: conversation.consent_version ?? null });
+            setExchange(
+              available.find(({ exchange_id }) => exchange_id === selectedExchange)?.exchange_id ??
+                available[0]?.exchange_id,
+            );
+          }}
+        >
+          {t("manual.action")}
+        </Button>
+      )}
       {decision && (
         <Dialog
           open

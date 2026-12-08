@@ -521,9 +521,9 @@ it("nests interleaved Deep calls under the task span that ran them and preserves
     expect(rightBranch?.contains(link(leftWrite))).toBe(false);
     expect(rightBranch?.contains(link(rightAttempt))).toBe(true);
     expect(link(rightAttempt)?.getAttribute("aria-current")).toBe("true");
-    const savedHistory = host.querySelector('nav a[href*="view=history"]');
-    expect(savedHistory?.closest("h4")?.textContent).toContain("turnNumber");
-    expect(savedHistory?.closest("h4")?.nextElementSibling?.tagName).toBe("TIME");
+    const savedHistory = host.querySelector('nav a[href*="view=turn-sse"]');
+    expect(savedHistory?.textContent).toContain("turnNumber");
+    expect(savedHistory?.querySelector("time")).toBeTruthy();
     const toggle = host.querySelector<HTMLButtonElement>('nav button[aria-expanded="true"]');
     expect(toggle).toBeTruthy();
     await act(async () => toggle!.click());
@@ -566,15 +566,18 @@ it("opens the last and failed turns by default and groups turns by local date", 
     expect(toggles[2].getAttribute("aria-expanded")).toBe("false");
     await act(async () => toggles[1].click());
     expect(toggles[1].getAttribute("aria-expanded")).toBe("false");
-    const history = entries[2]?.querySelector<HTMLAnchorElement>('a[href*="view=history"]');
+    const history = entries[2]?.querySelector<HTMLAnchorElement>('a[href*="view=turn-sse"]');
     expect(history).toBeTruthy();
     await act(async () => history?.click());
     expect(toggles.map((toggle) => toggle.getAttribute("aria-expanded"))).toEqual(["false", "false", "false"]);
     expect(history?.getAttribute("aria-current")).toBe("true");
+    await act(async () => host.querySelector<HTMLButtonElement>('[data-trace-mode="details"]')?.click());
     const tabs = host.querySelector('[aria-label="turnEvidenceTabs"]');
-    const savedHistory = tabs?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]');
-    const timeline = tabs?.querySelector<HTMLButtonElement>('button[aria-pressed="false"]');
-    expect(savedHistory?.textContent).toBe("savedHistory");
+    const information = tabs?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]');
+    const timeline = [...(tabs?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find(
+      (button) => button.textContent === "sse.turnTimeline",
+    );
+    expect(information?.textContent).toBe("sse.turnTimeline");
     expect(timeline?.textContent).toBe("sse.turnTimeline");
     await act(async () => timeline?.click());
     expect(timeline?.getAttribute("aria-pressed")).toBe("true");
@@ -614,7 +617,6 @@ it("opens the interrupted HTTP 200 attempt and links back to it from the turn su
     );
     await settle();
     const failedLink = host.querySelector(`a[aria-current="true"][href*="call=${rightAttempt}"]`);
-    expect(failedLink?.textContent).toContain("http.stage.response_body");
     expect(failedLink?.textContent).toContain("200");
     expect(host.querySelector(`a[href*="call=${earlierAttempt}"]`)).toBeNull();
     const previous = [...host.querySelectorAll<HTMLButtonElement>('nav[aria-label="callPages"] button')].find(
@@ -842,7 +844,7 @@ it("restores catalog filters, sort, search and page through either return path",
     expect(catalogLink()?.textContent).toContain("Second page conversation");
 
     await click(catalogLink());
-    await click(host.querySelector<HTMLAnchorElement>('nav a[href*="view=history"]'));
+    await click(host.querySelector<HTMLAnchorElement>('nav a[href*="view=turn-sse"]'));
     const breadcrumb = host.querySelector<HTMLAnchorElement>('a[href*="status=all"]');
     await click(breadcrumb);
     expect(router.state.location.search).toBe(filteredSearch);
@@ -877,6 +879,70 @@ it("restores catalog filters, sort, search and page through either return path",
     expect(button("quickStatus.all")?.getAttribute("aria-pressed")).toBe("true");
     expect(button("consentOptions.all")?.getAttribute("aria-pressed")).toBe("true");
     expect(searchInput().value).toBe("");
+  } finally {
+    act(() => root.unmount());
+    router.dispose();
+    store.dispatch(enhancedControlPlaneApi.util.resetApiState());
+    host.remove();
+  }
+});
+
+it("navigates the two modes and keeps technical tabs independent of the sidebar shortcuts", async () => {
+  const store = createStore();
+  const pathname = TRACE_LIST_PATH + "/interrupted";
+  const router = createMemoryRouter(
+    [{ path: TRACE_LIST_PATH + "/:sessionId", element: <ConversationTraceInspectorPage /> }],
+    { initialEntries: [pathname] },
+  );
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  const settle = () =>
+    act(async () => {
+      await Promise.all(store.dispatch(enhancedControlPlaneApi.util.getRunningQueriesThunk()));
+    });
+  const selectedMode = () => host.querySelector<HTMLButtonElement>('[data-trace-mode][aria-pressed="true"]');
+  const selectedTab = () => host.querySelector<HTMLButtonElement>('[data-trace-technical-tabs] [aria-pressed="true"]');
+  const currentRow = () => host.querySelector<HTMLAnchorElement>('[data-trace-sidebar-row][aria-current="true"]');
+  const press = async (target: EventTarget | null, key: string, modifiers: KeyboardEventInit = {}) => {
+    await act(async () => {
+      target?.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...modifiers }));
+      document.body.dispatchEvent(new KeyboardEvent("keyup", { key, bubbles: true }));
+    });
+    await settle();
+  };
+
+  try {
+    await act(async () =>
+      root.render(
+        <Provider store={store}>
+          <RouterProvider router={router} />
+        </Provider>,
+      ),
+    );
+    await settle();
+    expect(selectedMode()?.dataset.traceMode).toBe("conversation");
+    await press(currentRow(), "Tab");
+    expect(selectedMode()?.dataset.traceMode).toBe("details");
+    expect(selectedTab()?.textContent).toBe("exchangeTab");
+    await press(selectedTab(), "CapsLock");
+    expect(selectedTab()?.textContent).toBe("sseTab");
+    await press(selectedTab(), "ArrowLeft");
+    expect(selectedTab()?.textContent).toBe("sseTab");
+
+    const currentHref = currentRow()?.href;
+    await act(async () => {
+      const row = currentRow();
+      row?.dispatchEvent(new KeyboardEvent("keydown", { key: "Control", ctrlKey: true, bubbles: true }));
+      row?.dispatchEvent(new KeyboardEvent("keydown", { key: "c", ctrlKey: true, bubbles: true }));
+      row?.dispatchEvent(new KeyboardEvent("keyup", { key: "Control", bubbles: true }));
+    });
+    expect(currentRow()?.href).toBe(currentHref);
+    await press(selectedTab(), "Shift", { shiftKey: true });
+    expect(currentRow()?.href).not.toBe(currentHref);
+
+    await press(selectedMode(), "Tab");
+    expect(selectedMode()?.dataset.traceMode).toBe("conversation");
+    expect(new URLSearchParams(router.state.location.search).get("presentation")).toBe("conversation");
   } finally {
     act(() => root.unmount());
     router.dispose();

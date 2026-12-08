@@ -379,6 +379,7 @@ export default function ConversationTraceListPage() {
       cellRenderer: (row) => (
         <Link
           className={styles.conversationLink}
+          data-tour={row.session_id === rows[0]?.session_id ? TOUR_ANCHORS.conversationTraceOpen : undefined}
           to={`${TRACE_LIST_PATH}/${encodeURIComponent(row.session_id)}`}
           state={inspectorOrigin}
         >
