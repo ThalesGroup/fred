@@ -297,9 +297,9 @@ class KfBaseClient:
         long server-side operations such as document summarization, which can run far
         longer than the default per the shared client config.
 
-        Only the document markdown reader opts into `recover_permission_refusal`.
-        Its explicit permission refusal stays an HTTP error for the document tool
-        to report; account, delegation and unclassified refusals still stop the run.
+        For opted-in resource reads, explicit permission refusals stay HTTP errors
+        for the tool to report. Account, delegation and unclassified refusals still
+        stop the run.
         """
         if read_timeout is not None:
             kwargs["timeout"] = httpx.Timeout(

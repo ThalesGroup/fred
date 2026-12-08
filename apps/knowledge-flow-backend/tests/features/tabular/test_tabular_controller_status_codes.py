@@ -29,7 +29,6 @@ from fastapi import APIRouter, FastAPI
 from fastapi.testclient import TestClient
 from fred_core import KeycloakUser, get_current_user
 from fred_core.common.fastapi_handlers import DENIAL_CAUSE_HEADER
-from fred_core.documents.tabular_mcp import TABULAR_DATASET_UNAVAILABLE_CAUSE
 
 from knowledge_flow_backend.application_context import ApplicationContext
 from knowledge_flow_backend.features.tabular.controller import TabularController
@@ -102,7 +101,7 @@ def test_read_query_403_body_names_the_document_listing_tool(tabular_client):
     response = client.post("/tabular/query", json={"sql": "SELECT 1"})
 
     assert response.status_code == 403
-    assert response.headers[DENIAL_CAUSE_HEADER] == TABULAR_DATASET_UNAVAILABLE_CAUSE
+    assert response.headers[DENIAL_CAUSE_HEADER] == "permission_refused"
     assert "list_tabular_documents" in response.json()["detail"]
 
 
@@ -270,8 +269,6 @@ def test_description_failure_logs_closed_reason_before_unchanged_404(tabular_cli
     controller.service.describe_documents = fail
     response = client.get("/tabular/documents/schemas", params={"document_uids": "UID-CANARY"})
     assert response.status_code == 404 and response.json() == {"detail": "BODY-CANARY"}
-    expected_cause = TABULAR_DATASET_UNAVAILABLE_CAUSE if reason == "datasets_not_resolved" else None
-    assert response.headers.get(DENIAL_CAUSE_HEADER) == expected_cause
     [event] = [r for r in caplog.records if r.getMessage() == "tabular.description_failure"]
     assert event.reason == reason
     assert "CANARY" not in repr(event.__dict__)

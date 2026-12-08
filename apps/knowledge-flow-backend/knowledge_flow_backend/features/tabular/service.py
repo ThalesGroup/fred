@@ -45,7 +45,6 @@ from knowledge_flow_backend.features.tabular.artifacts import (
 )
 from knowledge_flow_backend.features.tabular.diagnostics import (
     ResolutionSummary,
-    TabularDatasetNotFoundError,
     TabularDatasetPermissionError,
     TabularDescriptionNotFound,
     VisibleQueryRelation,
@@ -1150,7 +1149,7 @@ class TabularService:
             if forbidden_uids:
                 logger.warning("[TABULAR] user=%s requested forbidden datasets=%s", user.uid, forbidden_uids)
                 raise TabularDatasetPermissionError(forbidden_datasets_message(forbidden_uids))
-            raise TabularDatasetNotFoundError(f"Requested tabular datasets were not found: {', '.join(missing_uids)}")
+            raise FileNotFoundError(f"Requested tabular datasets were not found: {', '.join(missing_uids)}")
 
         return [dataset for document_uid in requested_uids for dataset in datasets_by_uid[document_uid]]
 

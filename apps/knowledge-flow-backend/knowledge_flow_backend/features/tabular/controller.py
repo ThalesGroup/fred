@@ -19,10 +19,8 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from fred_core import KeycloakUser, get_current_user
 from fred_core.common import OwnerFilter
 from fred_core.common.fastapi_handlers import DENIAL_CAUSE_HEADER
-from fred_core.documents.tabular_mcp import TABULAR_DATASET_UNAVAILABLE_CAUSE
 
 from knowledge_flow_backend.features.tabular.diagnostics import (
-    TabularDatasetNotFoundError,
     TabularDatasetPermissionError,
     TabularDescriptionNotFound,
     log_description_failure,
@@ -50,10 +48,9 @@ from knowledge_flow_backend.features.tag.structure import MissingTeamIdError
 logger = logging.getLogger(__name__)
 
 
-def _tabular_lookup_error(error: Exception, status_code: int) -> HTTPException:
-    dataset_unavailable = isinstance(error, (TabularDatasetPermissionError, TabularDatasetNotFoundError)) or (isinstance(error, TabularDescriptionNotFound) and error.reason == "datasets_not_resolved")
-    headers = {DENIAL_CAUSE_HEADER: TABULAR_DATASET_UNAVAILABLE_CAUSE} if dataset_unavailable else None
-    return HTTPException(status_code=status_code, detail=str(error), headers=headers)
+def _permission_denial(error: PermissionError) -> HTTPException:
+    headers = {DENIAL_CAUSE_HEADER: "permission_refused"} if isinstance(error, TabularDatasetPermissionError) else None
+    return HTTPException(status_code=403, detail=str(error), headers=headers)
 
 
 class TabularController:
@@ -216,10 +213,10 @@ class TabularController:
             except MissingTeamIdError as e:
                 raise HTTPException(status_code=400, detail=str(e))
             except PermissionError as e:
-                raise _tabular_lookup_error(e, 403)
+                raise _permission_denial(e)
             except TabularDescriptionNotFound as e:
                 log_description_failure(e)
-                raise _tabular_lookup_error(e, 404)
+                raise HTTPException(status_code=404, detail=str(e))
             except FileNotFoundError as e:
                 raise HTTPException(status_code=404, detail=str(e))
             except (TabularCapacityExceededError, TabularExecutionTimeoutError):
@@ -274,9 +271,9 @@ class TabularController:
             except MissingTeamIdError as e:
                 raise HTTPException(status_code=400, detail=str(e))
             except PermissionError as e:
-                raise _tabular_lookup_error(e, 403)
+                raise _permission_denial(e)
             except FileNotFoundError as e:
-                raise _tabular_lookup_error(e, 404)
+                raise HTTPException(status_code=404, detail=str(e))
             except (TabularCapacityExceededError, TabularExecutionTimeoutError):
                 # Re-raise for the app-level handlers registered in main.py. This
                 # branch exists only because of the `except Exception` catch-all
@@ -329,9 +326,9 @@ class TabularController:
             except MissingTeamIdError as e:
                 raise HTTPException(status_code=400, detail=str(e))
             except PermissionError as e:
-                raise _tabular_lookup_error(e, 403)
+                raise _permission_denial(e)
             except FileNotFoundError as e:
-                raise _tabular_lookup_error(e, 404)
+                raise HTTPException(status_code=404, detail=str(e))
             except (TabularCapacityExceededError, TabularExecutionTimeoutError):
                 # Same reason as read_query: the catch-all below would mask these.
                 raise

@@ -52,7 +52,7 @@ from knowledge_flow_backend.features.tabular.artifacts import (
     max_categories,
     read_tabular_artifact,
 )
-from knowledge_flow_backend.features.tabular.diagnostics import TabularDatasetNotFoundError, TabularDatasetPermissionError
+from knowledge_flow_backend.features.tabular.diagnostics import TabularDatasetPermissionError
 from knowledge_flow_backend.features.tabular.execution import open_duckdb_connection
 from knowledge_flow_backend.features.tabular.service import TabularDatasetAccessUnsupportedError, TabularDatasetReadError, TabularService
 from knowledge_flow_backend.features.tabular.structures import TabularQueryRequest, TabularSearchRequest
@@ -1180,7 +1180,7 @@ async def test_removed_attachment_fails_only_in_the_session_that_lost_it(tmp_pat
     assert (await service.query_read(_user(), request=attached)).rows == [{"average_amount": 15.0}]
 
     service.rebac = _FakeRebac({metadata.document_uid})
-    with pytest.raises(TabularDatasetNotFoundError):
+    with pytest.raises(FileNotFoundError):
         await service.query_read(_user(), request=detached)
 
 

@@ -49,23 +49,16 @@ Authority refusals stop the run with a typed reason: `authority_lost` (a receive
 The authority-loss message asks the user to check their sign-in and conversation
 access before retrying.
 
-The direct document markdown reader treats a 403 with the exact
-`X-Fred-Denial-Cause: permission_refused` header becomes a failed tool result
-with bounded guidance to reuse an opaque UID from authorized discovery. This
-allows a mistaken filename to be corrected in the same run without disclosing
-document existence or content. The exception applies only to a single document
-URL segment; path-shaped arguments and other operations retain terminal handling.
-Every subsequent call still undergoes normal authorization. Account suspension,
-unavailable account checks, residual 401s and unclassified 403s remain terminal.
+The Knowledge Flow MCP bridge recognizes an inner 403 with the exact
+`X-Fred-Denial-Cause: permission_refused` header as a failed tool call. It uses
+a fixed error message and omits the upstream body. Tabular dataset selection
+uses the same marker for an explicitly refused dataset. The direct similarity
+search and document markdown clients also allow marked refusals to become
+tool failures. The markdown exception requires a single document URL segment.
 
-Knowledge Flow's tabular MCP bridge also handles dataset resolution failures.
-When tabular dataset selection denies access to a requested UID or cannot
-resolve a readable UID within scope, the inner API sends its existing 403 or
-404 with `X-Fred-Denial-Cause: tabular_dataset_unavailable`. The bridge
-returns a failed tool result with fixed guidance to list accessible datasets or
-reattach a conversation file. The result gives no indication whether the supplied
-UID exists. The MCP receiver's own authentication and authorization checks retain
-terminal handling.
+Every subsequent call still undergoes normal authorization. The outer MCP
+receiver's authorization, account suspension, unavailable account checks,
+residual 401s and unclassified 403s retain terminal handling.
 
 ## Switches
 

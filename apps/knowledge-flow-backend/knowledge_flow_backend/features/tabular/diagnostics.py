@@ -19,10 +19,6 @@ class TabularDatasetPermissionError(PermissionError):
     """The requested dataset is outside the authorized tabular scope."""
 
 
-class TabularDatasetNotFoundError(FileNotFoundError):
-    """A readable UID did not resolve within the selected datasets."""
-
-
 @dataclass(frozen=True)
 class VisibleQueryRelation:
     """A base table and its SQL qualifier, only in a proven flat SELECT scope."""

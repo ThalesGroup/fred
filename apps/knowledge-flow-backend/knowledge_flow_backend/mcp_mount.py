@@ -23,7 +23,6 @@ from fred_core.common.fastapi_handlers import (
     ACCOUNT_STATUS_UNAVAILABLE_CAUSE,
     DENIAL_CAUSE_HEADER,
 )
-from fred_core.documents.tabular_mcp import TABULAR_DATASET_UNAVAILABLE_CAUSE, TABULAR_DATASET_UNAVAILABLE_MESSAGE
 from fred_core.logs.propagation import CONTEXT_HEADER, outbound_context_headers
 from fred_core.security.delegation import GRANT_PARAM_NAMES
 from fred_core.security.mcp_delegation import mcp_mount_auth, verified_grant
@@ -195,8 +194,11 @@ class _ToolErrorPolicy(Middleware):
             response = http_error.response
             status = response.status_code
             denial_cause = response.headers.get(DENIAL_CAUSE_HEADER)
-            if status in (403, 404) and denial_cause == TABULAR_DATASET_UNAVAILABLE_CAUSE:
-                return ToolResult(content=TABULAR_DATASET_UNAVAILABLE_MESSAGE, is_error=True)
+            if status == 403 and denial_cause == "permission_refused":
+                return ToolResult(
+                    content=f'Error calling {context.message.name}. Status code: 403. Response: {{"detail":"Access to the requested resource was refused."}}',
+                    is_error=True,
+                )
             if status in (401, 403) or (status == 503 and denial_cause == ACCOUNT_STATUS_UNAVAILABLE_CAUSE):
                 return ToolResult(
                     content="Tool access was refused.",

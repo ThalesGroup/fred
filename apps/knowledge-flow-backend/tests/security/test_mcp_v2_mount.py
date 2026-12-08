@@ -20,11 +20,7 @@ from fred_core.security.delegation import DelegationGrant
 
 from knowledge_flow_backend import mcp_mount
 from knowledge_flow_backend.features.tabular.controller import TabularController
-from knowledge_flow_backend.features.tabular.diagnostics import (
-    TabularDatasetNotFoundError,
-    TabularDatasetPermissionError,
-    TabularDescriptionNotFound,
-)
+from knowledge_flow_backend.features.tabular.diagnostics import TabularDatasetPermissionError
 
 _META = {
     "io.modelcontextprotocol/protocolVersion": "2026-07-28",
@@ -213,10 +209,18 @@ async def test_v2_inner_request_uses_admitted_context_and_fresh_request_id(monke
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("status", "marked", "authority_lost"),
-    [(401, False, True), (403, False, True), (503, True, True), (503, False, False)],
+    ("status", "cause", "authority_lost", "body_visible"),
+    [
+        (401, "permission_refused", True, False),
+        (403, None, True, False),
+        (403, "permission_refused", False, False),
+        (403, "account_suspended", True, False),
+        (403, "permission_refused, account_suspended", True, False),
+        (503, "account_status_unavailable", True, False),
+        (503, None, False, True),
+    ],
 )
-async def test_v2_mount_classifies_only_receiver_authority_refusals(monkeypatch, status: int, marked: bool, authority_lost: bool) -> None:
+async def test_v2_mount_classifies_only_receiver_authority_refusals(monkeypatch, status: int, cause: str | None, authority_lost: bool, body_visible: bool) -> None:
     app = FastAPI()
 
     @app.get("/protected", tags=["Selected"], operation_id="read_protected")
@@ -224,7 +228,7 @@ async def test_v2_mount_classifies_only_receiver_authority_refusals(monkeypatch,
         raise HTTPException(
             status_code=status,
             detail="synthetic-identifier",
-            headers={"X-Fred-Denial-Cause": "account_status_unavailable"} if marked else None,
+            headers={"X-Fred-Denial-Cause": cause} if cause else None,
         )
 
     mcp_mount.mount_fastapi_tools(app, path="/mcp-test", name="Protected test", description="Protected test", tags={"Selected"})
@@ -239,25 +243,19 @@ async def test_v2_mount_classifies_only_receiver_authority_refusals(monkeypatch,
     result = response.json()["result"]
     assert result["isError"] is True
     assert (result.get("structuredContent") == {"cause": "authority_lost"}) is authority_lost
-    assert ("synthetic-identifier" in response.text) is (not authority_lost)
+    assert ("synthetic-identifier" in response.text) is body_visible
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("tool", "service_method", "arguments", "denied"),
+    ("tool", "service_method", "arguments"),
     [
-        ("read_query", "query_read", {"sql": "SELECT 1"}, TabularDatasetPermissionError("synthetic-identifier")),
-        ("read_query", "query_read", {"sql": "SELECT 1"}, TabularDatasetNotFoundError("synthetic-identifier")),
-        (
-            "describe_tabular_documents",
-            "describe_documents",
-            {"document_uids": ["synthetic-identifier"]},
-            TabularDescriptionNotFound("synthetic-identifier", reason="datasets_not_resolved"),
-        ),
-        ("search_tabular_values", "search_values", {"keyword": "example"}, TabularDatasetPermissionError("synthetic-identifier")),
+        ("read_query", "query_read", {"sql": "SELECT 1"}),
+        ("describe_tabular_documents", "describe_documents", {"document_uids": ["synthetic-identifier"]}),
+        ("search_tabular_values", "search_values", {"keyword": "example"}),
     ],
 )
-async def test_tabular_dataset_denial_gives_safe_recovery_guidance(monkeypatch, app_context, tool, service_method, arguments, denied) -> None:
+async def test_tabular_dataset_denial_remains_a_failed_tool_result(monkeypatch, app_context, tool, service_method, arguments) -> None:
     app = FastAPI()
     router = APIRouter()
     controller = TabularController(router)
@@ -265,7 +263,7 @@ async def test_tabular_dataset_denial_gives_safe_recovery_guidance(monkeypatch, 
     app.dependency_overrides[get_current_user] = lambda: KeycloakUser(uid="u-1", username="tester", email="tester@example.com", roles=[])
 
     async def deny_dataset(*args, **kwargs):
-        raise denied
+        raise TabularDatasetPermissionError("synthetic-identifier")
 
     monkeypatch.setattr(controller.service, service_method, deny_dataset)
     mcp_mount.mount_fastapi_tools(app, path="/mcp-test", name="Tabular test", description="Tabular test", tags={"Tabular"})
@@ -280,8 +278,7 @@ async def test_tabular_dataset_denial_gives_safe_recovery_guidance(monkeypatch, 
     result = response.json()["result"]
     assert result["isError"] is True
     assert result.get("structuredContent") is None
-    assert "list_tabular_documents" in result["content"][0]["text"]
-    assert "attach the file again" in result["content"][0]["text"]
+    assert "Access to the requested resource was refused." in result["content"][0]["text"]
     assert "synthetic-identifier" not in response.text
 
 

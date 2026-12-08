@@ -33,8 +33,6 @@ const ERROR_MESSAGES: Record<string, string> = {
     "unavailable",
   "RESOURCE_UNAVAILABLE: The requested resource could not be resolved (HTTP 404). Check the discovered references and resource readiness.":
     "unavailable",
-  "A requested tabular dataset is not available in this conversation. Call list_tabular_documents to find accessible files, or ask the user to attach the file again if it was a chat attachment.":
-    "unavailable",
   "INVALID_ARGUMENTS: The tool rejected the argument format (HTTP 422). Check the tool schema before correcting the request.":
     "invalidArguments",
   "RATE_LIMITED: The service is rate limited (HTTP 429). Avoid repeating requests while the limit applies.":

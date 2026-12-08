@@ -16,13 +16,17 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterator, Sequence
 
 import httpx
 import pytest
 from conftest import MockIdentityProvider, admitted_provider
 from fred_runtime.common.outbound_credentials import DelegatedCredentialProvider
-from fred_runtime.integrations.v2_runtime.adapters import DocumentMarkdownAdapter
+from fred_runtime.integrations.v2_runtime.adapters import (
+    DocumentMarkdownAdapter,
+    DocumentSimilarityAdapter,
+)
 from fred_runtime.runtime_context import RuntimeConfig, set_runtime_context
 from fred_runtime.runtime_context import RuntimeContext as FredRuntimeContext
 from fred_runtime.runtime_support.authority import AuthorityLostError
@@ -56,23 +60,24 @@ def _runtime_context() -> Iterator[None]:
     set_runtime_context(None)
 
 
-def _reader(provider: DelegatedCredentialProvider) -> DocumentMarkdownAdapter:
-    """Use the real adapter and HTTP client with one admitted person's grant."""
-    return DocumentMarkdownAdapter(
-        binding=BoundRuntimeContext(
-            runtime_context=RuntimeContext(
-                user_id="alice", session_id="s-1", team_id="team-1"
-            ),
-            portable_context=PortableContext(
-                request_id="r-1",
-                correlation_id="c-1",
-                actor="alice",
-                tenant="team-1",
-                environment=PortableEnvironment.DEV,
-            ),
+def _binding() -> BoundRuntimeContext:
+    return BoundRuntimeContext(
+        runtime_context=RuntimeContext(
+            user_id="alice", session_id="s-1", team_id="team-1"
         ),
-        settings=_Settings(),
-        credentials=provider,
+        portable_context=PortableContext(
+            request_id="r-1",
+            correlation_id="c-1",
+            actor="alice",
+            tenant="team-1",
+            environment=PortableEnvironment.DEV,
+        ),
+    )
+
+
+def _reader(provider: DelegatedCredentialProvider) -> DocumentMarkdownAdapter:
+    return DocumentMarkdownAdapter(
+        binding=_binding(), settings=_Settings(), credentials=provider
     )
 
 
@@ -206,3 +211,49 @@ async def test_other_document_operations_keep_permission_refusals_terminal(
         reader._client.client = client
         with pytest.raises(AuthorityLostError):
             await reader._client.fetch_raw_content(document_uid=UID)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("cause", ["permission_refused", "account_suspended", None])
+async def test_similarity_search_distinguishes_target_denial_from_authority_loss(
+    monkeypatch: pytest.MonkeyPatch, cause: str | None
+) -> None:
+    iam = MockIdentityProvider(monkeypatch)
+    adapter = DocumentSimilarityAdapter(
+        binding=_binding(),
+        settings=_Settings(),
+        credentials=admitted_provider(iam.provider),
+    )
+    requests: list[httpx.Request] = []
+
+    def receive(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        if len(requests) == 1:
+            return httpx.Response(
+                403,
+                headers={"X-Fred-Denial-Cause": cause} if cause else {},
+                text=MARKER,
+            )
+        return httpx.Response(200, json=[])
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(receive)) as client:
+        adapter._search_client.client = client
+        if cause == "permission_refused":
+            with pytest.raises(DocumentPortCallError) as failure:
+                await adapter.find_similar("query", document_uids=[UID])
+            assert failure.value.status_code == 403
+            assert MARKER not in str(failure.value)
+            assert len(requests) == 1
+            assert (
+                await adapter.find_similar(
+                    "query", document_uids=["available-document"]
+                )
+            ).hits == ()
+            assert [json.loads(request.content)["run"] for request in requests] == [
+                "run-7",
+                "run-7",
+            ]
+        else:
+            with pytest.raises(AuthorityLostError):
+                await adapter.find_similar("query", document_uids=[UID])
+            assert len(requests) == 1
