@@ -5308,6 +5308,16 @@ suspended or no longer default-team agent may stay saved and reads back
 `available: false`. The GET also lists `candidates`: enabled, unsuspended
 agents of the platform default teams, the only ones the admin page offers.
 Each PUT emits audit event `platform.home.updated`.
+The optional `show_trends` setting defaults to true, controls prompt rankings
+on both home layouts, and is preserved when omitted by an older PUT client.
+It is returned to administrators and in `/me/home`, and stored in the shared
+`platform_ui_settings.home_show_trends` column. It does not affect the marketplace.
+The optional `show_responsible_ai` setting follows the same rules (default
+true, preserved when omitted, returned to administrators and in `/me/home`,
+stored in `platform_ui_settings.home_show_responsible_ai`) and hides the
+responsible AI section on both home layouts.
+`GET /marketplace/prompts` accepts an optional `limit` from 1 to 500 (default
+500); the home ranking requests eight entries so database work is bounded.
 
 `GET /control-plane/v1/me/home` returns `HomeShowcaseResponse`: the layout and,
 in order, the featured agents the caller can chat with (enabled, unsuspended,

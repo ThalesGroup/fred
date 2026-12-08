@@ -50,6 +50,46 @@ DEFAULT_TEAM = "everyone"
 OTHER_TEAM = "hr"
 
 
+@pytest.mark.asyncio
+async def test_home_trends_setting_defaults_and_preserves_older_saves(
+    engine: AsyncEngine,
+) -> None:
+    deps = _deps(engine, _Rebac())
+    user = _user()
+    assert (await get_platform_home(user=user, deps=deps)).show_trends is True
+    assert (await get_home_showcase(user, deps)).show_trends is True
+    await set_platform_home(
+        user=user, deps=deps, request=SetPlatformHomeRequest(show_trends=False)
+    )
+    assert (await get_home_showcase(user, deps)).show_trends is False
+    await set_platform_home(
+        user=user, deps=deps, request=SetPlatformHomeRequest(layout="classic")
+    )
+    assert (await get_platform_home(user=user, deps=deps)).show_trends is False
+
+
+@pytest.mark.asyncio
+async def test_home_responsible_ai_setting_defaults_and_preserves_older_saves(
+    engine: AsyncEngine,
+) -> None:
+    deps = _deps(engine, _Rebac())
+    user = _user()
+    assert (await get_platform_home(user=user, deps=deps)).show_responsible_ai is True
+    assert (await get_home_showcase(user, deps)).show_responsible_ai is True
+    await set_platform_home(
+        user=user,
+        deps=deps,
+        request=SetPlatformHomeRequest(show_responsible_ai=False),
+    )
+    assert (await get_home_showcase(user, deps)).show_responsible_ai is False
+    await set_platform_home(
+        user=user, deps=deps, request=SetPlatformHomeRequest(layout="classic")
+    )
+    home = await get_platform_home(user=user, deps=deps)
+    assert home.show_responsible_ai is False
+    assert home.show_trends is True
+
+
 async def _add_agent(
     engine: AsyncEngine,
     agent_id: str,

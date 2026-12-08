@@ -128,7 +128,11 @@ async def get_home_showcase(
     ask_id = stored.ask_agent_instance_id
     # Only the advanced home shows these agents: skip the lookups otherwise.
     if layout == "classic" or (not stored.featured and ask_id is None):
-        return HomeShowcaseResponse(layout=layout)
+        return HomeShowcaseResponse(
+            layout=layout,
+            show_trends=stored.show_trends,
+            show_responsible_ai=stored.show_responsible_ai,
+        )
     ids = [entry.agent_instance_id for entry in stored.featured]
     usable, defaults, records = await asyncio.gather(
         _usable_team_ids(user, deps),
@@ -143,6 +147,8 @@ async def get_home_showcase(
         ask_record = None
     return HomeShowcaseResponse(
         layout=layout,
+        show_trends=stored.show_trends,
+        show_responsible_ai=stored.show_responsible_ai,
         featured=[
             FeaturedHomeAgent(
                 agent=_record_to_summary(record),

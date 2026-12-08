@@ -6457,6 +6457,8 @@ export type FeaturedHomeAgent = {
 };
 export type HomeShowcaseResponse = {
   layout?: "classic" | "advanced";
+  show_trends?: boolean;
+  show_responsible_ai?: boolean;
   featured?: FeaturedHomeAgent[];
   ask_agent?: ManagedAgentInstanceSummary | null;
   /** Chat message limit of the question agent's runtime pod; null when unpublished or not read in time (the chat still enforces it). */
@@ -7272,6 +7274,8 @@ export type HomeAgentChoice = {
 };
 export type PlatformHomeSettings = {
   layout?: "classic" | "advanced";
+  show_trends?: boolean;
+  show_responsible_ai?: boolean;
   featured?: AdminFeaturedAgent[];
   ask_agent?: AdminHomeAgent | null;
   /** Enabled agents of the default teams, the only ones an admin can add. */
@@ -7286,6 +7290,8 @@ export type FeaturedAgentEntry = {
 };
 export type SetPlatformHomeRequest = {
   layout?: "classic" | "advanced";
+  show_trends?: boolean | null;
+  show_responsible_ai?: boolean | null;
   featured?: FeaturedAgentEntry[];
   /** Agent of the advanced home question field; none hides the field. */
   ask_agent_instance_id?: string | null;
