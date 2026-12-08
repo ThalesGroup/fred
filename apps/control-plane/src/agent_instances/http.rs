@@ -519,6 +519,19 @@ async fn update_agent_instance(
         }
         _ => None,
     };
+    if let Some(update) = &capabilities {
+        super::require_callable_delegates(
+            &s.pool,
+            &user.uid,
+            &space,
+            record
+                .tuning
+                .0
+                .pointer("/capability_config/agent_delegation"),
+            update.config.get("agent_delegation"),
+        )
+        .await?;
+    }
     if let Some(change) = &body.word_template {
         crate::documents::powerpoint::word::preflight(
             &s,

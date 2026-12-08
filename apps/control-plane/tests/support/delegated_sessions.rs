@@ -391,6 +391,67 @@ fn ids(body: &Value) -> Vec<Value> {
         .unwrap_or_default()
 }
 
+// A delegation config can newly list only an agent the editor's picker offers: an
+// agent of a sibling project, or an unknown id, is refused on save with a 422. An
+// agent already saved stays listed, since callability changes over time.
+#[tokio::test]
+#[ignore = "needs disposable Postgres: make test-integration"]
+async fn a_delegation_config_newly_lists_only_callable_agents() {
+    let f = Fixture::new().await;
+    let project = spaces::create_space(
+        &f.pool,
+        "alice",
+        SpaceKind::Project,
+        f.space,
+        "P".into(),
+        "alice",
+    )
+    .await
+    .unwrap();
+    let sibling = spaces::create_space(
+        &f.pool,
+        "alice",
+        SpaceKind::Project,
+        f.space,
+        "Q".into(),
+        "alice",
+    )
+    .await
+    .unwrap();
+    let other = f.agent(sibling.id, "other").await;
+    let delegation = |ids: &[Uuid]| {
+        json!({"schema_version": "0.1.0", "config": {"callable_agents":
+            ids.iter().map(|id| json!({"agent_instance_id": id})).collect::<Vec<_>>()}})
+    };
+    let check = |saved: Option<Value>, new: Value| {
+        let (pool, project) = (f.pool.clone(), project.clone());
+        async move {
+            control_plane::agent_instances::require_callable_delegates(
+                &pool,
+                "alice",
+                &project,
+                saved.as_ref(),
+                Some(&new),
+            )
+            .await
+        }
+    };
+    check(None, delegation(&[f.callee])).await.unwrap();
+    for refused in [other, Uuid::new_v4()] {
+        let error = check(None, delegation(&[f.callee, refused]))
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(&error, control_plane::error::AppError::Unprocessable(message)
+                if message.contains(&refused.to_string())),
+            "{error:?}"
+        );
+    }
+    check(Some(delegation(&[other])), delegation(&[other, f.callee]))
+        .await
+        .unwrap();
+}
+
 // Strictly upward (#3799): a project agent calls its own and its team's agents; a team
 // agent never calls a project agent, and a project never reaches a sibling project.
 #[tokio::test]
