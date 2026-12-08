@@ -3860,6 +3860,10 @@
       },
       "prompts": {
         "title": "Prompts de la communauté",
+        "popularTitle": "Prompts les plus utilisés",
+        "popularEmpty": "Aucun prompt n'a encore été utilisé.",
+        "popularUses_one": "{{count}} utilisation",
+        "popularUses_other": "{{count}} utilisations",
         "searchPlaceholder": "Rechercher un prompt...",
         "clearSearch": "Effacer la recherche",
         "loading": "Chargement des prompts...",
@@ -6375,7 +6379,7 @@
         },
         "marketplace": {
           "title": "Marketplace",
-          "body": "Le catalogue de la plateforme. Parcourez les équipes ouvertes pour les rejoindre, et découvrez les agents et les prompts que d'autres équipes ont publiés pour les réutiliser dans les vôtres."
+          "body": "Parcourez les équipes ouvertes, les {{agentsNicknamePlural}} et les prompts publiés. Dans les prompts, découvrez aussi les plus utilisés."
         },
         "help": {
           "title": "Centre d'aide",

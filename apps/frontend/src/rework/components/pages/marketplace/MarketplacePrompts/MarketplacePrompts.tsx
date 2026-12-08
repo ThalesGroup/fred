@@ -102,6 +102,15 @@ export default function MarketplacePrompts() {
     });
   }, [prompts, search, activeTeam]);
 
+  const popular = useMemo(
+    () =>
+      [...prompts]
+        .filter((prompt) => (prompt.session_count ?? 0) > 0)
+        .sort((a, b) => (b.session_count ?? 0) - (a.session_count ?? 0))
+        .slice(0, 8),
+    [prompts],
+  );
+
   const handleRemoveFromMarketplace = (prompt: MarketplacePromptSummary) => {
     showConfirmationDialog({
       criticalAction: true,
@@ -165,6 +174,25 @@ export default function MarketplacePrompts() {
       </div>
 
       <div className={styles.content}>
+        {popular.length > 0 && !search && !activeTeam && (
+          <section aria-labelledby="popular-prompts-title" className={styles.popular}>
+            <h2 id="popular-prompts-title">{t("rework.marketplace.prompts.popularTitle")}</h2>
+            <div className={styles.popularList}>
+              {popular.map((prompt) => (
+                <button
+                  key={prompt.id}
+                  type="button"
+                  className={styles.popularItem}
+                  onClick={() => setViewingPrompt(prompt)}
+                >
+                  <span>{prompt.name}</span>
+                  <span>{prompt.team_name}</span>
+                  <span>{t("rework.marketplace.prompts.popularUses", { count: prompt.session_count ?? 0 })}</span>
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
         {teamChips.length > 0 && (
           <FilterChips
             options={teamChips}

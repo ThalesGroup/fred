@@ -3860,6 +3860,10 @@
       },
       "prompts": {
         "title": "Community prompts",
+        "popularTitle": "Most used prompts",
+        "popularEmpty": "No prompt has been used yet.",
+        "popularUses_one": "{{count}} use",
+        "popularUses_other": "{{count}} uses",
         "searchPlaceholder": "Search a prompt...",
         "clearSearch": "Clear search",
         "loading": "Loading prompts...",
@@ -6375,7 +6379,7 @@
         },
         "marketplace": {
           "title": "Marketplace",
-          "body": "The platform's catalog. Browse open teams to join them, and discover the agents and prompts other teams have published so you can reuse them in yours."
+          "body": "Browse open teams, published {{agentsNicknamePlural}} and prompts. Find the most used prompts in the prompt catalog."
         },
         "help": {
           "title": "Help Center",
