@@ -232,6 +232,7 @@ The order is **mandatory** and is defined by `PYPI_PACKAGES` in the root
 12. `fred-capability-team-wiki`
 13. `fred-capability-web-research`
 14. `fred-capability-writable-document`
+15. `fred-capability-data-manipulation`
 
 Selected packages floor newly prepared FRED dependencies at their corresponding
 versions; unchanged packages retain compatible older floors. Publishing out of

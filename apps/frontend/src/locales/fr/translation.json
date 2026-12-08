@@ -371,6 +371,10 @@
         "plainText": "Texte brut"
       }
     },
+    "data_manipulation": {
+      "name": "Traitements par script",
+      "description": "Exécute un court programme sur les valeurs transmises à l'outil et renvoie le résultat."
+    },
     "spreadsheet": {
       "name": "Générer un fichier Excel",
       "description": "Capacité de créer un classeur Excel téléchargeable, avec des colonnes typées et des totaux.",

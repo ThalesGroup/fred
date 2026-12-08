@@ -1,0 +1,95 @@
+# Copyright Thales 2026
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+from __future__ import annotations
+
+from fred_sdk.contracts.capability import (
+    AgentCapability,
+    CapabilityContext,
+    CapabilityManifest,
+    EmptyModel,
+    TeamScopePolicy,
+)
+from fred_sdk.contracts.context import (
+    ToolContentBlock,
+    ToolContentKind,
+    ToolInvocationResult,
+)
+from langchain_core.tools import BaseTool, tool
+from pydantic import BaseModel, Field
+
+from .execution import DataManipulationError, manipulate_data
+
+TOOL_NAME = "manipulate_data"
+_MAX_RUNS_PER_ACTIVATION = 3
+
+
+class ManipulateDataArgs(BaseModel):
+    code: str = Field(
+        description="A short Python program of at most 4 KiB. Read the supplied values from data and assign all output to result as a single JSON-compatible value.",
+    )
+    data_json: str = Field(
+        description="A JSON string of at most 16 KiB containing only the values already available to you for this operation. Use {} when the program needs no input.",
+    )
+
+
+def _response(text: str, *, is_error: bool = False) -> tuple[str, ToolInvocationResult]:
+    return text, ToolInvocationResult(
+        tool_ref=TOOL_NAME,
+        blocks=(ToolContentBlock(kind=ToolContentKind.TEXT, text=text),),
+        is_error=is_error,
+    )
+
+
+class DataManipulationCapability(AgentCapability[EmptyModel, EmptyModel, EmptyModel]):
+    ConfigModel = EmptyModel
+    manifest = CapabilityManifest(
+        id="data_manipulation",
+        version="0.1.0",
+        name="capability.data_manipulation.name",
+        description="capability.data_manipulation.description",
+        icon="analytics",
+        team_scope=TeamScopePolicy.ADMIN_GATED,
+    )
+
+    def tools(self, ctx: CapabilityContext[EmptyModel, EmptyModel]) -> list[BaseTool]:
+        remaining_runs = _MAX_RUNS_PER_ACTIVATION
+
+        @tool(
+            TOOL_NAME,
+            args_schema=ManipulateDataArgs,
+            description=(
+                "Run a short program on a small set of values you already have. "
+                "Use this for custom calculations, checks, comparisons, and transformations. "
+                "Provide them as data_json, use data in the program, and assign all output to result. "
+                "For exact decimal arithmetic, use Decimal with strings and return the decimal values as strings."
+            ),
+            response_format="content_and_artifact",
+        )
+        async def manipulate(
+            code: str, data_json: str
+        ) -> tuple[str, ToolInvocationResult]:
+            nonlocal remaining_runs
+            if remaining_runs == 0:
+                return _response(
+                    "This execution reached its data processing limit. Use the results already available.",
+                    is_error=True,
+                )
+            remaining_runs -= 1
+            try:
+                return _response(await manipulate_data(code, data_json))
+            except DataManipulationError as error:
+                return _response(str(error), is_error=True)
+
+        return [manipulate]

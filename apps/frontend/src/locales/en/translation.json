@@ -371,6 +371,10 @@
         "plainText": "Plain text"
       }
     },
+    "data_manipulation": {
+      "name": "Scripted operations",
+      "description": "Runs a short program on the values passed to the tool and returns the result."
+    },
     "spreadsheet": {
       "name": "Generate an Excel file",
       "description": "Ability to create a downloadable Excel workbook with typed columns and totals.",
