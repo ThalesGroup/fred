@@ -53,8 +53,6 @@ function proposalIdFrom(preview: string | undefined): string | null {
   return match ? match[1] : null;
 }
 
-/** Split the server-validated native envelope for display only. YAML stays opaque;
- * these are the exact line delimiters accepted by fred-wiki's Page::parse. */
 /** The wiki receiving the proposal, as the gate names it. Older approvals
  * carry nothing, and the card then finds the proposal by itself. */
 function targetFrom(metadata: CapabilityHitlRendererProps["metadata"]) {
@@ -73,6 +71,8 @@ function audienceKey(kind: string | undefined) {
   return "rework.wiki.proposal.audience";
 }
 
+/** Split the server-validated native envelope for display only. YAML stays opaque;
+ * these are the exact line delimiters accepted by fred-wiki's Page::parse. */
 function displayParts(source: string) {
   const lines = source.split(/\r?\n/);
   if (lines[0] === "---") {
