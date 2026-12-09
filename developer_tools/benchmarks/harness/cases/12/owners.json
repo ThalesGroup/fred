@@ -1,7 +1,0 @@
-{
-  "fallback": "triage@example.org",
-  "services": {
-    "billing": "finance@example.org",
-    "search": "index@example.org"
-  }
-}

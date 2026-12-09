@@ -1,7 +1,0 @@
-id,service,severity,state,age_minutes,paused_minutes
-INC-21,billing,P1,open,48,8
-INC-22,search,P2,open,140,20
-INC-23,search,P1,closed,98,0
-INC-24,portal,P2,open,190,25
-INC-25,search,P2,open,160,15
-INC-26,billing,P1,open,41,20
