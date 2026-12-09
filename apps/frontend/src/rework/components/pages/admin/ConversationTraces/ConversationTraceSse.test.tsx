@@ -93,6 +93,7 @@ vi.mock("../../../../../common/dynamicBaseQuery", () => ({
 
 import { enhancedControlPlaneApi } from "../../../../../slices/controlPlane/controlPlaneApiEnhancements";
 import { ConversationTraceSse, TraceSseFramePayload } from "./ConversationTraceSse";
+import styles from "./ConversationTraces.module.css";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -193,7 +194,17 @@ it("keeps open SSE headers during refresh but hides them on retries after denial
         </Provider>,
       );
     });
-    const details = host.querySelector("details")!;
+    expect(host.querySelector(`[data-track="outgoing"] .${styles.headerMark}`)).toBeTruthy();
+    expect(host.querySelector("[data-track] summary")).toBeNull();
+    expect(host.querySelector('[data-trace-navigation][tabindex]')?.textContent).toBe("streamHeaders");
+    expect(requests.headers).toBe(0);
+    const group = host.querySelector("details")!;
+    await act(async () => {
+      group.open = true;
+      group.dispatchEvent(new Event("toggle"));
+    });
+    expect(requests.headers).toBe(0);
+    const details = group.querySelector("details")!;
     const toggle = (open: boolean) =>
       act(async () => {
         details.open = open;

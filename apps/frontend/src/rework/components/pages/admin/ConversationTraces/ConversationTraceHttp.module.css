@@ -7,7 +7,6 @@
 }
 
 .call .callHeader {
-  align-items: center;
   gap: var(--spacing-2xs);
 }
 
@@ -18,7 +17,7 @@
   border: 1px solid var(--status-color, var(--outline-muted));
   border-radius: var(--radius-s);
   background: var(--status-background, var(--surface-container-low));
-  padding: 0 var(--spacing-xs);
+  padding: var(--spacing-2xs) var(--spacing-xs) 0;
   width: fit-content;
   min-block-size: 1.5rem;
   color: var(--status-ink, var(--on-surface-retreat));

@@ -717,7 +717,7 @@
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
-  align-items: flex-start;
+  align-items: center;
   gap: var(--spacing-xs);
 }
 
@@ -731,7 +731,7 @@
 }
 
 .evidenceHeader > .chips > span {
-  padding-block: var(--spacing-3xs);
+  padding-block: var(--spacing-2xs) 0;
   min-block-size: 1.5rem;
 }
 
@@ -1065,7 +1065,7 @@
 .trackHeader {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
+  align-items: center;
   gap: var(--spacing-3xs) var(--spacing-s);
   font: var(--font-label-large);
 }
@@ -1462,17 +1462,6 @@ button.frameRow {
   gap: var(--spacing-3xs);
 }
 
-.sseStats > details[open] {
-  flex-basis: 100%;
-}
-
-.sseTrack details > summary {
-  cursor: pointer;
-  width: fit-content;
-  color: var(--primary);
-  font: var(--font-label-medium);
-}
-
 @container trace-page (max-width: 61rem) {
   .primaryFilters {
     grid-template-columns: minmax(0, 1fr) auto auto;
@@ -1630,15 +1619,13 @@ button.frameRow {
   font: var(--font-title-small);
 }
 
-.traceEvidenceTitle > svg {
+.traceEvidenceTitle > [aria-hidden="true"] {
   flex: none;
-  align-self: center;
-  width: 1rem;
-  height: 1rem;
   color: var(--success);
+  font-size: 1rem;
 }
 
-.traceEvidenceTitle[data-kind="model"] > svg {
+.traceEvidenceTitle[data-kind="model"] > [aria-hidden="true"] {
   color: var(--primary);
 }
 

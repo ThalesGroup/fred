@@ -11,6 +11,7 @@ import type {
   ConversationTraceTurn,
   TraceHttpAttempt,
   TraceHttpEvidence,
+  TraceNormalizationStatus,
 } from "../../../../../slices/controlPlane/controlPlaneOpenApi";
 import { ConversationTraceModelCall, TraceHttpAttemptEvidence } from "./ConversationTraceHttp";
 import { ConversationTraceModel } from "./ConversationTraceModel";
@@ -23,7 +24,11 @@ const { httpEvidenceQuery, maskedEvidenceQuery, modelEvidenceQuery, writeRichCli
 }));
 
 vi.mock("react-i18next", () => ({
-  useTranslation: () => ({ t: (key: string) => key, i18n: { language: "en" } }),
+  useTranslation: () => ({
+    t: (key: string, values?: { number?: number; status?: string }) =>
+      key === "normalizationAttempt" ? `${key}:${values?.number}:${values?.status}` : key,
+    i18n: { language: "en" },
+  }),
 }));
 vi.mock("@rework/utils/clipboardUtils", () => ({ writeRichClipboard }));
 vi.mock("../../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
@@ -424,6 +429,53 @@ it("colors masked LangChain input messages and initially folds their tool defini
     expect(host.querySelector(".cm-content")?.textContent).toContain("masking.field");
   } finally {
     act(() => root.unmount());
+    host.remove();
+  }
+});
+
+it("omits routine normalization and keeps the original number of corrected attempts", async () => {
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  const model = {
+    ref: "2".repeat(32),
+    call_id: "call",
+    model: "fixture",
+    observed_through_rank: 2,
+    completeness: "complete",
+  } as const;
+  const turn: ConversationTraceTurn = {
+    exchange_id: "exchange",
+    turn_number: 1,
+    started_at: "2026-11-19T12:00:00Z",
+    duration_ms: null,
+    outcome: "completed",
+    availability: "captured",
+    call_ids: [model.call_id],
+    trace_id: null,
+    span_id: null,
+    access: "local",
+  };
+  const repaint = (statuses: TraceNormalizationStatus[]) => {
+    modelEvidenceQuery.mockReturnValue({
+      currentData: {
+        input: { messages: [] },
+        output: null,
+        output_state: "absent",
+        normalization: statuses.map((status, index) => ({ attempt_ref: String(index), status, rewrites: [] })),
+      },
+    });
+    return act(async () => root.render(<ConversationTraceModel sessionId="session" turn={turn} model={model} />));
+  };
+  try {
+    await repaint(["unchanged", "skipped"]);
+    expect(host.querySelector('[aria-label="normalizationTitle"]')).toBeNull();
+    expect(host.querySelector('[aria-label="input"]')).toBeTruthy();
+    await repaint(["unchanged", "corrected"]);
+    const normalization = host.querySelector('[aria-label="normalizationTitle"]');
+    expect(normalization?.textContent).toContain("normalizationAttempt:2:normalization.corrected");
+    expect(normalization?.textContent).not.toContain("normalization.unchanged");
+  } finally {
+    await act(async () => root.unmount());
     host.remove();
   }
 });

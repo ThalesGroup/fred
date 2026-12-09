@@ -99,9 +99,6 @@ export function ConversationTraceOverview({ conversation }: { conversation: Conv
   const description = conversation.agent_description?.trim();
   const agentKind = conversation.agent_kind;
   const agentId = conversation.agent_instance_id;
-  // These built-in template IDs identify distinct, fixed execution engines.
-  const engine =
-    agentKind === "fred.github.assistant" ? "ReAct" : agentKind === "fred.github.deep_assistant" ? "Deep" : null;
   const icon = resolveAgentIcon(
     { display_name: conversation.agent_display_name, role: role || "", description },
     agentIconName,
@@ -149,7 +146,7 @@ export function ConversationTraceOverview({ conversation }: { conversation: Conv
           </summary>
           <div className={styles.inspectorAgentFacts}>
             {description && description !== role && description !== agentName && <p>{description}</p>}
-            {agentKind && <em>{engine ? `${agentKind} (${engine})` : agentKind}</em>}
+            {agentKind && <em>{agentKind === "fred.github.deep_assistant" ? `${agentKind} (Deep)` : agentKind}</em>}
             {agentId && <TraceIdentifier label={t("agentInstanceId")} value={agentId} truncate />}
           </div>
         </details>

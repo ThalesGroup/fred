@@ -201,8 +201,6 @@ export function TraceSseFramePayload({
 function SseTrack({
   source,
   lanes,
-  sessionId,
-  exchangeId,
   events,
   view,
   selected,
@@ -211,8 +209,6 @@ function SseTrack({
 }: {
   source: TrackSource;
   lanes: Lane[];
-  sessionId: string;
-  exchangeId: string;
   events: TimedFrame[];
   view: SseRange;
   selected: string | undefined;
@@ -255,17 +251,6 @@ function SseTrack({
             <span>
               {t("ended", { reason: t("ending." + failure.stream.ending), time: elapsed(failure.stream.end_ms) })}
             </span>
-          )}
-          {lanes.map((lane) =>
-            lane.stream.headers_ms != null && withinLane(lane, lane.stream.headers_ms) ? (
-              <SseHeaders
-                key={lane.stream.ref}
-                lane={lane}
-                sessionId={sessionId}
-                exchangeId={exchangeId}
-                label={t("headersAt", { time: elapsed(lane.stream.headers_ms) })}
-              />
-            ) : null,
           )}
         </div>
       </div>
@@ -384,6 +369,45 @@ function SseHeaders({
           ))}
         </dl>
       )}
+    </details>
+  );
+}
+
+function StreamHeaders({
+  lanes,
+  sessionId,
+  exchangeId,
+  elapsed,
+}: {
+  lanes: Record<TrackSource, Lane[]>;
+  sessionId: string;
+  exchangeId: string;
+  elapsed: (ms: number) => string;
+}) {
+  const { t } = useTranslation(undefined, { keyPrefix: prefix });
+  const [open, setOpen] = useState(false);
+  const entries = trackSources.flatMap((source) =>
+    lanes[source].flatMap((lane) => {
+      const time = lane.stream.headers_ms;
+      return lane.stream.headers_available && time != null && withinLane(lane, time) ? [{ source, lane, time }] : [];
+    }),
+  );
+  if (!entries.length) return null;
+  return (
+    <details className={sseStyles.headers} onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary data-trace-navigation="sse-headers" tabIndex={0}>
+        {t("streamHeaders")}
+      </summary>
+      {open &&
+        entries.map(({ source, lane, time }) => (
+          <SseHeaders
+            key={lane.stream.ref}
+            lane={lane}
+            sessionId={sessionId}
+            exchangeId={exchangeId}
+            label={t("headersFrom", { source: t(source), time: elapsed(time) })}
+          />
+        ))}
     </details>
   );
 }
@@ -546,8 +570,6 @@ function Timeline({
                 key={source}
                 source={source}
                 lanes={lanes[source]}
-                sessionId={sessionId}
-                exchangeId={exchangeId}
                 events={visibleBySource[source]}
                 view={view}
                 selected={active?.key}
@@ -597,6 +619,7 @@ function Timeline({
           />
         </section>
       )}
+      <StreamHeaders lanes={lanes} sessionId={sessionId} exchangeId={exchangeId} elapsed={elapsed} />
     </>
   );
 }

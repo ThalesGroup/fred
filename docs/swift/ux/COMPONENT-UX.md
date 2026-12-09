@@ -6540,8 +6540,8 @@ conversation title in its compact header, beside the consent, export and
 delete actions. The labeled conversation ID and the chat link are copyable.
 The left column groups the user, team, and agent above Turns and calls.
 The agent's role stays visible. Expand the agent to read the description
-and template key. The two built-in assistant template keys identify ReAct
-and Deep respectively.
+and template key. The built-in Deep assistant template also displays the
+Deep label.
 When the inspector regains focus, it refreshes the current evidence in the
 background. Loaded views stay mounted while requests complete. If the refresh
 removes access, the affected content is hidden or masked.
@@ -6560,11 +6560,12 @@ The chevron expands or collapses its calls independently. The call tree
 pages long lists and opens the page containing a linked call.
 
 Conversation replays the saved, authorized messages with the chat's user,
-assistant, tool and source components. Selecting a sidebar event scrolls
-the replay to the corresponding saved item when it can be identified, or
-to the recorded turn. Selecting the turn itself highlights its opening user
-message when it is available. For a model call linked to a saved tool request, the
-replay prefers the model reasoning immediately preceding that request. A line
+assistant, tool and source components. Reasoning stays expanded in the replay.
+Selecting a sidebar event scrolls the replay to the corresponding saved item
+when it can be identified, or to the recorded turn. Selecting the turn itself
+highlights its opening user message when it is available. For a model call
+linked to a saved tool request, the replay prefers the model reasoning
+immediately preceding that request. A line
 at the left edge of the conversation marks the selected item without resizing
 it. Details retains each compatible technical tab while
 browsing. Turn details offer Information, Saved history, Timeline and
@@ -6684,25 +6685,27 @@ legend, zoom range, lane counts, and a time cursor at the selected frame.
 The selected frame is displayed directly below the chart, with a raw view
 in its toolbar. Left and right move along the current lane. Up and down
 move between the provider and interface lanes at the nearest visible time.
-A provider rejection can expose headers before any frame arrives. The
-existing capture contains timestamps for each lane but cannot correlate
-individual frames across the lanes, so the relay P95 is unavailable.
+A marker can show when headers arrived before any frame. Recorded stream headers
+are available on demand below the chart. The existing SSE capture contains
+timestamps for each lane but cannot correlate individual frames across the
+lanes, so the relay P95 is unavailable.
 
 The LangChain tab shows the messages and tools handed to the model, the
 parsed or partial response, and any matching saved tool results in foldable
 JSON. The masked invocation retains the input message colors and tool folding. The response status distinguishes a rejection before model output
-from unavailable evidence. The tab shows the normalization result and
-provides links to the original provider frame and the earliest matching
-retained turn when available.
+from unavailable evidence. The tab shows corrections or incomplete
+normalization evidence and provides links to the original provider frame and
+the earliest matching retained turn when available.
 
 Tool calls appear under their turn, following the requesting model call
 when that link is available. Each tool shows
 its source, individual attempt and outcome, call ID, and links to matching
 model requests and results. The evidence pane opens to tool input, actual
-output, and any matching result captured in the model input. Remote tools
-with observed HTTP attempts also have an HTTP tab. HTTP status remains
-separate from the tool result and the turn outcome. The safe call tree
-remains visible when content is masked.
+output, and any matching result captured in the model input. The tool input is
+captured before the runtime adds context such as the document scope. Remote
+tools with observed HTTP attempts also have an HTTP tab showing the actual
+request. HTTP status remains separate from the tool result and the turn
+outcome. The safe call tree remains visible when content is masked.
 
 
 ### Conversation trace capture settings
