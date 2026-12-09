@@ -38,7 +38,7 @@ fred-runtime = { path = "../../fred-runtime", editable = true }
 script_location = "%(here)s/fred_capability_technical_diagram/migrations"
 prepend_sys_path = ["."]
 
-[dependency-groups]
+[project.optional-dependencies]
 dev = [
   "bandit>=1.8.6",
   "basedpyright==1.31.0",

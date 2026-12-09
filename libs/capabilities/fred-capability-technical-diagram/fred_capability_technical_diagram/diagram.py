@@ -6,7 +6,7 @@ from __future__ import annotations
 from collections import defaultdict
 from math import ceil, sqrt
 from typing import Annotated, Literal
-from xml.etree.ElementTree import Element, SubElement, tostring
+from xml.etree.ElementTree import Element, SubElement, tostring  # nosec B405  # XML generation only.
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
