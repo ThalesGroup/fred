@@ -6703,9 +6703,10 @@ the last preview stays visible during loading. The selected frame marker
 indicates keyboard focus. Left
 and right move along the current lane. Up and down
 move between the provider and interface lanes at the nearest visible time.
-A marker can show when headers arrived before any frame. The first recorded
-header block for each lane is open by default below the frame preview. The relay P95 uses confirmed
-fragment pairs on the selected HTTP attempt or the whole turn. The sample
+A marker can show when headers arrived before any frame. Recorded headers
+appear below the frame preview, with one capture per lane. When a lane has
+several captures, arrow buttons switch between them. The relay P95 uses
+confirmed fragment pairs on the selected HTTP attempt or the whole turn. The sample
 count accompanies the value. Distribution opens a dialog with the minimum,
 median, P95, maximum, and a vertical bar chart of the same relay samples. The
 chart keeps a linear millisecond scale with up to 20 equally spaced ranges.

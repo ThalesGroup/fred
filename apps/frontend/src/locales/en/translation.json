@@ -2330,6 +2330,8 @@
           "masked": "Reading the original frame requires consent for this part of the turn.",
           "streamHeaders": "Stream headers",
           "headersFrom": "{{source}} at {{time}}",
+          "previousHeaders": "Previous header capture",
+          "nextHeaders": "Next header capture",
           "headersUnavailable": "Recorded headers are unavailable.",
           "headersEmpty": "No diagnostic headers were present.",
           "frameUnavailable": "The original frame is unavailable.",

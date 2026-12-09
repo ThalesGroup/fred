@@ -126,14 +126,6 @@
   white-space: nowrap;
 }
 
-.distributionBars li:first-child .distributionTick {
-  justify-self: start;
-}
-
-.distributionBars li:last-child .distributionTick {
-  justify-self: end;
-}
-
 .timelineGrid {
   display: grid;
   grid-template-columns: fit-content(min(8rem, 42%)) minmax(0, 1fr);
@@ -292,19 +284,43 @@
 }
 
 .headers {
+  display: grid;
+  gap: var(--spacing-xs);
   color: var(--on-surface-retreat);
   font: var(--font-label-medium);
 }
 
-.headers summary {
-  cursor: pointer;
-  width: fit-content;
-  color: var(--primary);
+.headers h3 {
+  margin: 0;
+  color: var(--on-surface);
+  font: var(--font-title-small);
 }
 
-.headers > details {
-  margin-inline-start: var(--spacing-s);
-  margin-block-start: var(--spacing-2xs);
+.headerSource {
+  display: grid;
+  gap: var(--spacing-2xs);
+  min-width: 0;
+}
+
+.headerCaption,
+.headerPager {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2xs);
+}
+
+.headerCaption {
+  justify-content: space-between;
+}
+
+.headerCaption h4 {
+  margin: 0;
+  font: inherit;
+}
+
+.headerPager {
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
 }
 
 .windowRail {

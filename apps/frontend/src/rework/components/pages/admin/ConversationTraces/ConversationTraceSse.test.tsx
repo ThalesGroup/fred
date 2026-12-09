@@ -171,7 +171,23 @@ it("keeps the expanded SSE viewer, wrap preference and focus when toggling the w
   }
 });
 
-it("keeps open SSE headers during refresh but hides them on retries after denial", async () => {
+it("shows SSE headers inline and reauthorizes a capture when revisiting it", async () => {
+  requests.segments = [5, 8].map((headers_ms, index) => ({
+    observed_through_rank: 1,
+    provider: [],
+    outgoing: {
+      ref: String(index).repeat(32),
+      started_ms: headers_ms - 1,
+      headers_ms,
+      headers_available: true,
+      end_ms: headers_ms + 1,
+      last_event_ms: null,
+      longest_gap: null,
+      availability: "empty",
+      ending: "completed",
+      frame_count: 0,
+    },
+  }));
   const store = configureStore({
     reducer: { [enhancedControlPlaneApi.reducerPath]: enhancedControlPlaneApi.reducer },
     middleware: (getDefault) => getDefault().concat(enhancedControlPlaneApi.middleware),
@@ -212,17 +228,12 @@ it("keeps open SSE headers during refresh but hides them on retries after denial
       );
     });
     expect(host.querySelector(`[data-track="outgoing"] .${styles.headerMark}`)).toBeTruthy();
-    expect(host.querySelector("[data-track] summary")).toBeNull();
-    expect(host.querySelector("[data-trace-navigation][tabindex]")?.textContent).toBe("streamHeaders");
-    const group = host.querySelector("details")!;
-    const details = group.querySelector("details")!;
-    expect(group.open).toBe(true);
-    expect(details.open).toBe(true);
-    const toggle = (open: boolean) =>
-      act(async () => {
-        details.open = open;
-        details.dispatchEvent(new Event("toggle"));
-      });
+    const section = host.querySelector(`.${sseStyles.headers}`)!;
+    const move = (label: string) =>
+      act(async () => section.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)!.click());
+    expect(section.querySelector('[data-trace-navigation="sse-headers"][tabindex]')?.textContent).toBe("streamHeaders");
+    expect(section.querySelector("details")).toBeNull();
+    expect(section.textContent).toContain("1 / 2");
     await vi.waitFor(() => expect(host.textContent).toContain(protectedHeader));
     expect(requests.headers).toBe(1);
     finishRevocation = blockRequest();
@@ -241,11 +252,12 @@ it("keeps open SSE headers during refresh but hides them on retries after denial
     await act(async () => window.dispatchEvent(new Event("focus")));
     expect(requests.headers).toBe(3);
     expect(host.textContent).not.toContain(protectedHeader);
-    await toggle(false);
-    await act(async () => window.dispatchEvent(new Event("focus")));
-    expect(requests.headers).toBe(3);
-    await toggle(true);
+    await move("nextHeaders");
     expect(requests.headers).toBe(4);
+    expect(section.textContent).toContain("2 / 2");
+    await move("previousHeaders");
+    expect(requests.headers).toBe(5);
+    expect(section.textContent).toContain("1 / 2");
     expect(host.textContent).not.toContain(protectedHeader);
     await act(async () => {
       const pending = store.dispatch(enhancedControlPlaneApi.util.getRunningQueriesThunk());
@@ -261,6 +273,9 @@ it("keeps open SSE headers during refresh but hides them on retries after denial
     act(() => root.unmount());
     store.dispatch(enhancedControlPlaneApi.util.resetApiState());
     host.remove();
+    requests.headers = 0;
+    requests.blocked = undefined;
+    requests.segments = undefined;
   }
 });
 

@@ -4,6 +4,7 @@
 import { skipToken } from "@reduxjs/toolkit/query";
 import { useRefetchOnWindowFocus } from "@core/hooks/crossSessionRefresh";
 import Button from "@shared/atoms/Button/Button";
+import IconButton from "@shared/atoms/IconButton/IconButton";
 import { Dialog } from "@shared/molecules/Dialog/Dialog";
 import { type KeyboardEvent, memo, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -497,62 +498,87 @@ function SseTrack({
   );
 }
 
-function SseHeaders({
-  lane,
-  sessionId,
-  exchangeId,
-  label,
-  defaultOpen,
-}: {
-  lane: Lane;
-  sessionId: string;
-  exchangeId: string;
-  label: string;
-  defaultOpen: boolean;
-}) {
+function SseHeaders({ lane, sessionId, exchangeId }: { lane: Lane; sessionId: string; exchangeId: string }) {
   const { t } = useTranslation(undefined, { keyPrefix: prefix });
-  const disclosureId = useId();
-  const [{ open, opening }, setDisclosure] = useState({ open: defaultOpen, opening: 0 });
-  const stored = lane.stream.headers_available;
-  const canRead = open && lane.shared && stored;
-  // A disclosure must wait for its own authorization, including a rapid
-  // close and reopen before RTK Query has evicted the old response.
-  const query = { sessionId, exchangeId, ref: lane.stream.ref, disclosure: `${disclosureId}/${opening}` };
-  const response = enhancedControlPlaneApi.useGetConversationTraceSseHeadersQuery(canRead ? query : skipToken, {
+  // Each visit waits for fresh authorization, even while a prior request is still in the cache.
+  const visit = useId();
+  const query = { sessionId, exchangeId, ref: lane.stream.ref, visit };
+  const response = enhancedControlPlaneApi.useGetConversationTraceSseHeadersQuery(lane.shared ? query : skipToken, {
     refetchOnMountOrArgChange: true,
   });
-  useRefetchOnWindowFocus(response.refetch, !canRead);
+  useRefetchOnWindowFocus(response.refetch, !lane.shared);
   const headers = response.currentData?.headers;
+  if (!lane.shared) return <MaskedTracePayload {...query} kind="sse-headers" />;
+  if (response.error) return <p>{t("headersUnavailable")}</p>;
+  if (!headers) return <p role="status">{t("loading")}</p>;
+  if (!Object.keys(headers).length) return <p>{t("headersEmpty")}</p>;
   return (
-    <details
-      open={open}
-      onToggle={(event) => {
-        const open = event.currentTarget.open;
-        setDisclosure((previous) =>
-          previous.open === open ? previous : { open, opening: previous.opening + Number(open) },
-        );
-      }}
-    >
-      <summary>{label}</summary>
-      {!open ? null : !stored || response.error ? (
-        <p>{t("headersUnavailable")}</p>
-      ) : !lane.shared ? (
-        <MaskedTracePayload {...query} kind="sse-headers" />
-      ) : !headers ? (
-        <p role="status">{t("loading")}</p>
-      ) : Object.keys(headers).length === 0 ? (
-        <p>{t("headersEmpty")}</p>
-      ) : (
-        <dl className={styles.httpHeaders}>
-          {Object.entries(headers).map(([name, value]) => (
-            <div key={name}>
-              <dt>{name}</dt>
-              <dd>{value}</dd>
-            </div>
-          ))}
-        </dl>
-      )}
-    </details>
+    <dl className={styles.httpHeaders}>
+      {Object.entries(headers).map(([name, value]) => (
+        <div key={name}>
+          <dt>{name}</dt>
+          <dd>{value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function StreamHeaderSource({
+  source,
+  entries,
+  sessionId,
+  exchangeId,
+  elapsed,
+}: {
+  source: TrackSource;
+  entries: { lane: Lane; time: number }[];
+  sessionId: string;
+  exchangeId: string;
+  elapsed: (ms: number) => string;
+}) {
+  const { t } = useTranslation(undefined, { keyPrefix: prefix });
+  const [selectedRef, setSelectedRef] = useState<string>();
+  const index = Math.max(
+    0,
+    entries.findIndex(({ lane }) => lane.stream.ref === selectedRef),
+  );
+  const { lane, time } = entries[index];
+  const move = (offset: number) =>
+    setSelectedRef(entries[(index + offset + entries.length) % entries.length].lane.stream.ref);
+  return (
+    <div className={sseStyles.headerSource}>
+      <div className={sseStyles.headerCaption}>
+        <h4 aria-live="polite">{t("headersFrom", { source: t(source), time: elapsed(time) })}</h4>
+        {entries.length > 1 && (
+          <div className={sseStyles.headerPager} role="group" aria-label={t(source)}>
+            <IconButton
+              variant="icon"
+              size="2xs"
+              icon={{ category: "outlined", type: "chevron_left" }}
+              aria-label={t("previousHeaders")}
+              onClick={() => move(-1)}
+            />
+            <span>
+              {index + 1} / {entries.length}
+            </span>
+            <IconButton
+              variant="icon"
+              size="2xs"
+              icon={{ category: "outlined", type: "chevron_right" }}
+              aria-label={t("nextHeaders")}
+              onClick={() => move(1)}
+            />
+          </div>
+        )}
+      </div>
+      <SseHeaders
+        key={JSON.stringify([lane.stream.ref, lane.shared])}
+        lane={lane}
+        sessionId={sessionId}
+        exchangeId={exchangeId}
+      />
+    </div>
   );
 }
 
@@ -568,33 +594,33 @@ function StreamHeaders({
   elapsed: (ms: number) => string;
 }) {
   const { t } = useTranslation(undefined, { keyPrefix: prefix });
-  const [open, setOpen] = useState(true);
-  const entries = trackSources.flatMap((source) =>
-    lanes[source]
-      .flatMap((lane) => {
+  const headingId = useId();
+  const sources = trackSources
+    .map((source) => ({
+      source,
+      entries: lanes[source].flatMap((lane) => {
         const time = lane.stream.headers_ms;
-        return lane.stream.headers_available && time != null && withinLane(lane, time) ? [{ source, lane, time }] : [];
-      })
-      .map((entry, index) => ({ ...entry, defaultOpen: index === 0 })),
-  );
-  if (!entries.length) return null;
+        return lane.stream.headers_available && time != null && withinLane(lane, time) ? [{ lane, time }] : [];
+      }),
+    }))
+    .filter(({ entries }) => entries.length > 0);
+  if (!sources.length) return null;
   return (
-    <details className={sseStyles.headers} open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary data-trace-navigation="sse-headers" tabIndex={0}>
+    <section className={sseStyles.headers} aria-labelledby={headingId}>
+      <h3 id={headingId} data-trace-navigation="sse-headers" tabIndex={-1}>
         {t("streamHeaders")}
-      </summary>
-      {open &&
-        entries.map(({ source, lane, time, defaultOpen }) => (
-          <SseHeaders
-            key={lane.stream.ref}
-            lane={lane}
-            sessionId={sessionId}
-            exchangeId={exchangeId}
-            label={t("headersFrom", { source: t(source), time: elapsed(time) })}
-            defaultOpen={defaultOpen}
-          />
-        ))}
-    </details>
+      </h3>
+      {sources.map(({ source, entries }) => (
+        <StreamHeaderSource
+          key={source}
+          source={source}
+          entries={entries}
+          sessionId={sessionId}
+          exchangeId={exchangeId}
+          elapsed={elapsed}
+        />
+      ))}
+    </section>
   );
 }
 
