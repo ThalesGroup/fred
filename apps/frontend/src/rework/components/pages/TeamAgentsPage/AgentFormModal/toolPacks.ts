@@ -130,6 +130,14 @@ export const TOOL_PACK_SECTIONS: ToolPackSection[] = [
         documentSource: DOC_ACCESS_TEAM_DOCUMENTS,
       },
       {
+        id: CAP_WEB_RESEARCH,
+        icon: "travel_explore",
+        titleKey: "capability.web_research.name",
+        descriptionKey: "capability.web_research.description",
+        includes: [{ capabilityId: CAP_WEB_RESEARCH, labelKey: "capability.web_research.name" }],
+        enablesCapabilityIds: [CAP_WEB_RESEARCH],
+      },
+      {
         id: CAP_TABULAR,
         icon: "table_chart",
         titleKey: "mcp.servers.tabular.name",
@@ -162,14 +170,6 @@ export const TOOL_PACK_SECTIONS: ToolPackSection[] = [
           ...TEAM_DOCUMENTS_INCLUDES.map((entry) => entry.capabilityId),
           CAP_TEAM_WIKI,
         ],
-      },
-      {
-        id: CAP_WEB_RESEARCH,
-        icon: "travel_explore",
-        titleKey: "capability.web_research.name",
-        descriptionKey: "capability.web_research.description",
-        includes: [{ capabilityId: CAP_WEB_RESEARCH, labelKey: "capability.web_research.name" }],
-        enablesCapabilityIds: [CAP_WEB_RESEARCH],
       },
       {
         // Pack id = capability id, so the form shows the capability's own settings under the switch.

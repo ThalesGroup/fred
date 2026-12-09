@@ -101,11 +101,13 @@ pub struct RuntimeBinding {
     pub run_id: Option<String>,
     #[schema(required = true)]
     pub conversation_id: Option<String>,
-    /// Present only when the conversation lives in another space than `space`: a
-    /// delegated call to an agent of an ancestor space (#3799) keeps its conversation,
-    /// files and history in the caller's space while the agent works in `space`.
+    /// Present only when the agent belongs to an ancestor of `space` (a project's
+    /// team). The agent runs in `space`, which holds the conversation, its files and
+    /// history and gives the context; the agent's own resources, such as its memory,
+    /// and its own documents are reached through its space.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub conversation_space_id: Option<Uuid>,
+    pub agent_space_id: Option<Uuid>,
+    /// Where the agent runs: the conversation's space.
     pub space: RuntimeSpace,
     pub agent: RuntimeAgent,
     pub models: RuntimeModels,
@@ -131,7 +133,8 @@ pub struct RuntimeBinding {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub title: Option<TitleAdmission>,
     pub attachments: Vec<RuntimeAttachment>,
-    /// Readable corpus fixed at admission; document publication/lifecycle stays live.
+    /// The agent's corpus fixed at admission: `space`, plus `agent_space_id` when
+    /// set, never a space in between or above. Document publication/lifecycle stays live.
     pub authorized_space_ids: Vec<Uuid>,
     /// Workspace draft contribution right fixed at turn admission.
     pub can_update_workspace: bool,
@@ -501,14 +504,14 @@ async fn resolve_runtime_binding(
         subject,
     )
     .await?;
+    // `space` is where the agent runs and the conversation lives; the agent belongs to
+    // it or to a readable ancestor (a project's team), checked by `callable_instance`.
     let space = authorization::authorize(&state.pool, subject, space_id, Permission::Read).await?;
     super::require_instance_space(space.kind)?;
-    let initial = super::get_for_space(&state.pool, space_id, instance_id)
-        .await?
-        .ok_or(AppError::NotFound)?;
-    if !authorization::can_use_agent(&state.pool, initial.template_id, &space).await? {
-        return Err(AppError::NotFound);
-    }
+    let (_, initial) = {
+        let mut conn = state.pool.acquire().await?;
+        super::usable_instance(&mut conn, subject, &space, instance_id).await?
+    };
     let template =
         if !crate::embedded_agent::serves(&initial.source_runtime_id, &initial.source_agent_id) {
             Some(
@@ -536,16 +539,16 @@ async fn resolve_runtime_binding(
         .execute(&mut *tx)
         .await?;
     let space = authorization::authorize(&mut *tx, subject, space_id, Permission::Read).await?;
+    let (agent_space, mut record) =
+        super::usable_instance(&mut tx, subject, &space, instance_id).await?;
+    // An agent reaches the space it runs in and its own space, nothing in between
+    // or above: a team agent run in a project reads the project and its team, never
+    // the organization; a project agent reads its project only. Ancestor first.
     let authorized_space_ids =
-        authorization::readable_path(&mut *tx, subject, &space.path, None).await?;
-    let mut record = super::get_for_space(&mut *tx, space_id, instance_id)
-        .await?
-        .ok_or(AppError::NotFound)?;
-    let mut conversation_space_id = None;
+        authorization::readable_path(&mut *tx, subject, &[agent_space.id, space.id], None).await?;
     let attachments = if let Some(conversation) = &query.conversation {
-        let conversation_space =
-            crate::sessions::require_association(&mut tx, subject, conversation, &record).await?;
-        conversation_space_id = (conversation_space != space_id).then_some(conversation_space);
+        crate::sessions::require_association(&mut tx, subject, conversation, space_id, &record)
+            .await?;
         sqlx::query_as::<_, RuntimeAttachment>(
             "select d.id as document_id, d.name, d.mime from document_current d
              join generation g on g.id = d.published_generation
@@ -554,7 +557,7 @@ async fn resolve_runtime_binding(
              order by d.created_at, d.id",
         )
         .bind(Uuid::parse_str(conversation).map_err(|_| invalid_grant())?)
-        .bind(conversation_space)
+        .bind(space_id)
         .fetch_all(&mut *tx)
         .await?
     } else {
@@ -616,13 +619,9 @@ async fn resolve_runtime_binding(
     let platform_prompt = crate::organization_prompt_settings::read(&mut *tx, space.organization)
         .await?
         .common_text;
-    // The association above already checked the conversation's owner and scope.
-    // A project calling a team agent keeps the project's business context.
-    let context_space = match conversation_space_id {
-        Some(id) => crate::db::space(&mut *tx, id).await?.into(),
-        None => space.clone(),
-    };
-    let space_contexts = crate::space_context::read_chain(&mut *tx, &context_space).await?;
+    // The business context is the running space's: a team agent run in a project gets
+    // the organization, team and project contexts.
+    let space_contexts = crate::space_context::read_chain(&mut *tx, &space).await?;
     let user_context = crate::user_context::read(&mut *tx, subject).await?;
     let choice = match (&query.model_source_id, &query.model_upstream_id) {
         (None, None) => None,
@@ -684,7 +683,8 @@ async fn resolve_runtime_binding(
     };
     let space =
         authorization::authorize(&state.pool, subject, space_id, execution_permission).await?;
-    if !authorization::can_use_agent(&state.pool, record.template_id, &space).await? {
+    authorization::authorize(&state.pool, subject, agent_space.id, Permission::Read).await?;
+    if !authorization::can_use_agent(&state.pool, record.template_id, &agent_space).await? {
         return Err(AppError::NotFound);
     }
     let title = if title_attempt.is_some() {
@@ -696,7 +696,7 @@ async fn resolve_runtime_binding(
             match crate::sessions::title::claim(
                 &state.pool,
                 subject,
-                conversation_space_id.unwrap_or(space.id),
+                space.id,
                 session,
                 instance_id,
                 title_inference.is_some(),
@@ -742,7 +742,7 @@ async fn resolve_runtime_binding(
         subject_id: subject.to_owned(),
         run_id: query.run.clone(),
         conversation_id: query.conversation.clone(),
-        conversation_space_id,
+        agent_space_id: (agent_space.id != space.id).then_some(agent_space.id),
         space: RuntimeSpace {
             id: space.id,
             kind: space.kind,

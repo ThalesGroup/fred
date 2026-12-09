@@ -1309,6 +1309,11 @@ const injectedRtkApi = api.injectEndpoints({
     listCallableAgents: build.query<ListCallableAgentsApiResponse, ListCallableAgentsApiArg>({
       query: (queryArg) => ({ url: `/control-plane/v1/spaces/${queryArg.spaceId}/agent-instances/callable` }),
     }),
+    listInheritedAgentInstances: build.query<ListInheritedAgentInstancesApiResponse, ListInheritedAgentInstancesApiArg>(
+      {
+        query: (queryArg) => ({ url: `/control-plane/v1/spaces/${queryArg.spaceId}/agent-instances/inherited` }),
+      },
+    ),
     agentProfiles: build.mutation<AgentProfilesApiResponse, AgentProfilesApiArg>({
       query: (queryArg) => ({
         url: `/control-plane/v1/spaces/${queryArg.spaceId}/agent-instances/profiles`,
@@ -3276,6 +3281,10 @@ export type CreateAgentInstanceApiArg = {
 };
 export type ListCallableAgentsApiResponse = /** status 200 undefined */ AgentProfile[];
 export type ListCallableAgentsApiArg = {
+  spaceId: string;
+};
+export type ListInheritedAgentInstancesApiResponse = /** status 200 undefined */ InheritedAgentInstances;
+export type ListInheritedAgentInstancesApiArg = {
   spaceId: string;
 };
 export type AgentProfilesApiResponse = /** status 200 undefined */ AgentProfile[];
@@ -6694,6 +6703,10 @@ export type AgentProfile = {
   space_kind: SpaceKind;
   space_name: string;
 };
+export type InheritedAgentInstances = {
+  /** Enabled instances of readable ancestor spaces, nearest ancestor first; at most 100 rows. */
+  items: ManagedAgentInstanceSummary[];
+};
 export type AgentProfilesRequest = {
   /** A configuration's callable agents (at most 20) and the calling agent itself. */
   agent_instance_ids: string[];
@@ -6964,16 +6977,18 @@ export type TitleAdmission = {
 };
 export type RuntimeBinding = {
   agent: RuntimeAgent;
+  /** Present only when the agent belongs to an ancestor of `space` (a project's
+    team). The agent runs in `space`, which holds the conversation, its files and
+    history and gives the context; the agent's own resources, such as its memory,
+    and its own documents are reached through its space. */
+  agent_space_id?: string | null;
   attachments: RuntimeAttachment[];
-  /** Readable corpus fixed at admission; document publication/lifecycle stays live. */
+  /** The agent's corpus fixed at admission: `space`, plus `agent_space_id` when
+    set, never a space in between or above. Document publication/lifecycle stays live. */
   authorized_space_ids: string[];
   /** Workspace draft contribution right fixed at turn admission. */
   can_update_workspace: boolean;
   conversation_id: string | null;
-  /** Present only when the conversation lives in another space than `space`: a
-    delegated call to an agent of an ancestor space (#3799) keeps its conversation,
-    files and history in the caller's space while the agent works in `space`. */
-  conversation_space_id?: string | null;
   inference?: InferenceAdmission | null;
   mcp_bindings: McpBinding[];
   models: RuntimeModels;
@@ -6988,6 +7003,7 @@ export type RuntimeBinding = {
         [key: string]: string;
       };
   skills?: SkillCatalog | null;
+  /** Where the agent runs: the conversation's space. */
   space: RuntimeSpace;
   /** Business contexts fixed at admission, organization first. Follows the
     conversation's space and names every level once one has a context.
@@ -7579,8 +7595,8 @@ export type SessionDetails = {
   /** Current name, or the registration snapshot after instance removal. */
   agent_display_name: string;
   agent_instance_id: string;
-  /** Space of the agent: this conversation's space, or an ancestor's for a delegated
-    call to an agent of the parent team (#3799). */
+  /** Space owning the agent: this conversation's space or an ancestor's (a project's
+    team). The agent always runs in the conversation's space. */
   agent_space_id: string;
   created_at: string;
   /** Public history destination, independent of instance/template execution state.
@@ -8290,6 +8306,8 @@ export const {
   useCreateAgentInstanceMutation,
   useListCallableAgentsQuery,
   useLazyListCallableAgentsQuery,
+  useListInheritedAgentInstancesQuery,
+  useLazyListInheritedAgentInstancesQuery,
   useAgentProfilesMutation,
   useGetAgentInstanceQuery,
   useLazyGetAgentInstanceQuery,

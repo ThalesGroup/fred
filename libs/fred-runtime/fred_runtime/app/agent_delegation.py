@@ -1,8 +1,8 @@
 # Copyright Thales 2026
 # SPDX-License-Identifier: Apache-2.0
 """In-process delegation to another agent instance (#3799): of the same space or,
-from a project, of its team. The callee works in its own space; its conversation
-stays in the caller's.
+from a project, of its team. The callee runs in the caller's space, which holds
+its conversation and gives its context and corpus.
 
 One call opens a child conversation through Control Plane, admits the callee
 with its own configuration and runs it as a separate, non-joinable run of the
@@ -22,7 +22,7 @@ from typing import Any, cast
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 import httpx
-from fred_core.history.history_schema import MENTION_AGENT
+from fred_core.history.history_schema import MENTION_AGENT, TraceFailureCategory
 from fred_core.logs.propagation import outbound_context_headers
 from fred_sdk.contracts.agent_delegation import (
     AgentDelegationPort,
@@ -66,6 +66,12 @@ DEEP_TIMEOUT_SECONDS = 300.0
 ANSWER_CHAR_LIMIT = 16_000
 MAX_SOURCES = 10
 _TITLE_LIMIT = 120
+# A callee turn that died on a transient provider condition: the caller's
+# model may call it again. Other crashes stay `callee_failed`.
+_TRANSIENT_CALLEE_FAILURES = {
+    TraceFailureCategory.HTTP_429.value: "callee_rate_limited",
+    TraceFailureCategory.TIMEOUT_OR_CONNECTION.value: "callee_connection_failed",
+}
 
 
 @dataclass(frozen=True)
@@ -75,13 +81,13 @@ class CalleeRequest:
     agent_instance_id: str
     session_id: str
     user_id: str
-    # The caller's space, which holds the child conversation.
+    # The caller's space, where the callee runs and its conversation lives.
     space_id: str
     message: str
     language: str | None
     credentials: OutboundCredentialProvider
     agent_name: str | None = None
-    # The callee's own space, where it is admitted: the caller's or an ancestor.
+    # The callee's own space: the caller's or an ancestor (only worded to it).
     agent_space_id: str | None = None
 
 
@@ -150,7 +156,9 @@ def callee_message(
         "When your tools can find or check what the request needs, use them before "
         "answering. State what a document contains only after reading it. Answer "
         "with the expected output; if something only the user can tell is missing, "
-        "say what is missing."
+        "say what is missing. You cannot call other agents in this conversation: "
+        "if your instructions say to ask another agent, answer with what you have "
+        "and say what is missing and which agent could provide it."
     )
     return "\n\n".join(parts)
 
@@ -270,7 +278,13 @@ def reduce_callee_payloads(
             answer = str(question or "")
         elif kind == "execution_error":
             status = "failed"
-            reason = str(payload.get("reason") or "callee_failed")
+            reason = str(
+                payload.get("reason")
+                or _TRANSIENT_CALLEE_FAILURES.get(
+                    str(payload.get("trace_failure_category"))
+                )
+                or "callee_failed"
+            )
     answer = answer.strip()
     truncated = len(answer) > ANSWER_CHAR_LIMIT
     return DelegationResult(

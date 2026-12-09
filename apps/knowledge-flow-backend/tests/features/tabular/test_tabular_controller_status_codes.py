@@ -38,7 +38,7 @@ from knowledge_flow_backend.features.tabular.execution import (
     TabularExecutionTimeoutError,
     register_tabular_exception_handlers,
 )
-from knowledge_flow_backend.features.tabular.service import TabularQueryError, forbidden_datasets_message
+from knowledge_flow_backend.features.tabular.service import PublishedTabularIntegrityError, TabularQueryError, UnreadableDatasetsError
 from knowledge_flow_backend.features.tabular.structures import (
     TabularColumnDescription,
     TabularDocumentDescriptionResponse,
@@ -74,7 +74,8 @@ def tabular_client(app_context: ApplicationContext):
         (TabularExecutionTimeoutError("too slow"), 504),
         (TabularQueryError("no such column"), 400),
         (ValueError("references no authorized dataset"), 400),
-        (PermissionError("nope"), 403),
+        (PublishedTabularIntegrityError(), 500),
+        (UnreadableDatasetsError(["d-1"]), 400),
         (FileNotFoundError("gone"), 404),
     ],
 )
@@ -91,19 +92,49 @@ def test_query_tabular_documents_maps_each_failure_to_its_own_status(tabular_cli
     assert response.status_code == expected_status
 
 
-def test_query_tabular_documents_403_body_names_the_document_listing_tool(tabular_client):
-    """The HTTP denial preserves the recovery hint for an LLM caller."""
+@pytest.mark.parametrize(
+    ("method", "path", "operation", "payload"),
+    [
+        ("post", "/tabular/query", "query_read", {"json": {"sql": "SELECT 1"}}),
+        ("get", "/tabular/documents/schemas", "describe_documents", {"params": {"document_uids": ["exigences.xlsx"]}}),
+        ("post", "/tabular/search", "search_values", {"json": {"keyword": "Paris"}}),
+    ],
+)
+def test_unreadable_dataset_uid_is_a_correctable_400_naming_the_listing_tool(tabular_client, method, path, operation, payload):
+    """A wrong uid is an argument to correct, not a refusal of the caller's
+    authority (a 403 ends a delegated run): the 400 keeps the recovery hint."""
     client, controller = tabular_client
 
     async def _raise(*_args, **_kwargs):
-        raise PermissionError(forbidden_datasets_message(["exigences.xlsx"]))
+        raise UnreadableDatasetsError(["exigences.xlsx"])
 
-    controller.service.query_read = _raise
+    setattr(controller.service, operation, _raise)
 
-    response = client.post("/tabular/query", json={"sql": "SELECT 1"})
+    response = getattr(client, method)(path, **payload)
 
-    assert response.status_code == 403
+    assert response.status_code == 400
     assert "list_tabular_documents" in response.json()["detail"]
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "operation", "payload"),
+    [
+        ("get", "/tabular/documents/schemas", "describe_documents", {"params": {"document_uids": ["d-1"]}}),
+        ("post", "/tabular/search", "search_values", {"json": {"keyword": "Paris"}}),
+    ],
+)
+def test_inconsistent_published_data_is_a_generic_server_error(tabular_client, method, path, operation, payload):
+    """Not an argument the caller can fix: a 500 with a fixed code, no stored value."""
+    client, controller = tabular_client
+
+    async def _raise(*_args, **_kwargs):
+        raise PublishedTabularIntegrityError()
+
+    setattr(controller.service, operation, _raise)
+
+    response = getattr(client, method)(path, **payload)
+
+    assert (response.status_code, response.json()) == (500, {"detail": "published_dataset_unreadable"})
 
 
 def test_document_list_returns_only_names_identifiers_and_excel_tables(tabular_client):

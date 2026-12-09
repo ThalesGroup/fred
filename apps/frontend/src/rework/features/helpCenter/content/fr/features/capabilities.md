@@ -8,7 +8,7 @@ icon: extension
 # Les capacités
 
 Une **capacité** est une chose qu'un agent sait faire en plus de répondre :
-chercher dans les documents de l'équipe, remplir une présentation, produire une
+chercher dans les documents de l'espace, remplir une présentation, produire une
 page web. Elles s'activent dans l'onglet **Capacités** d'un agent (voir
 [Les agents](/help/fr/features/agents)).
 
@@ -29,34 +29,41 @@ confiez. Deux packs choisissent où il regarde ; activez-en un ou les deux :
 - **Pièces jointes** - les utilisateurs peuvent joindre des fichiers à la
   conversation (un trombone apparaît dans le chat). L'agent les lit, les résume
   et répond aux questions qui les concernent.
-- **Documents de l'équipe** - l'agent recherche dans les documents de l'équipe
-  et cite les passages utiles. Vous pouvez le limiter à certains dossiers.
+- **Documents de l'espace** - l'agent recherche dans les documents de l'espace
+  où il est utilisé, et dans ceux de son espace d'origine (équipe ou
+  organisation), puis cite les passages utiles. Vous pouvez le limiter à
+  certains dossiers de son espace d'origine.
+
+Un agent ne voit rien d'autre : un agent de projet ne lit que les documents du
+projet, jamais ceux de l'équipe ; un agent d'équipe utilisé dans l'équipe ne lit
+que ceux de l'équipe. Un agent d'équipe ouvert dans un projet lit tout le
+projet, plus les dossiers de l'équipe qui lui sont attribués.
 
 Avec l'un ou l'autre pack, l'agent peut aussi lire le texte d'un document ou
 en relever les informations demandées. Les façons de lire sont détaillées
 sur [Les ressources](/help/fr/features/resources).
 
-**Ses limites** - la recherche dans les documents de l'équipe ne voit que les
+**Ses limites** - dans son espace d'origine, la recherche ne voit que les
 bibliothèques rattachées à l'agent. Une pièce jointe reste dans sa conversation
-et n'est jamais ajoutée aux documents de l'équipe. La recherche remonte les
+et n'est jamais ajoutée aux documents de l'espace. La recherche remonte les
 passages qu'elle juge pertinents : elle est rapide, mais pas exhaustive. La
-comparaison de documents ne fonctionne que sur les documents de l'équipe : elle
-vient donc avec le pack **Documents de l'équipe**.
+comparaison de documents ne fonctionne que sur les documents de l'espace : elle
+vient donc avec le pack **Documents de l'espace**.
 
 Le mode **Documents uniquement** utilise les sources documentaires autorisées par l'agent, pièces jointes comprises. Voir [Les conversations](/help/fr/features/chat#choisir-les-sources-de-la-reponse).
 
 **Exemples** - avec **Pièces jointes** seulement, joindre un contrat et demander
-à l'agent d'en relever les échéances. Avec **Documents de l'équipe**, demander
+à l'agent d'en relever les échéances. Avec **Documents de l'espace**, demander
 ce que prévoient les procédures de l'équipe pour un incident.
 
 Cette capacité en regroupe plusieurs, que la vue **Avancé** sépare :
 
 | Fonction                          | Ce qu'elle fait                                                                | À savoir                                                                                                           |
 | --------------------------------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------ |
-| Documents                         | Recherche dans les pièces jointes, les documents de l'équipe, ou les deux      | Peut afficher un trombone et un sélecteur de bibliothèque ou de document dans la conversation                      |
+| Documents                         | Recherche dans les pièces jointes, les documents de l'espace, ou les deux      | Peut afficher un trombone et un sélecteur de bibliothèque ou de document dans la conversation                      |
 | Exploiter les fichiers tabulaires | Interroge les fichiers tabulaires des bibliothèques et les CSV ou Excel joints | Les nouveaux CSV et Excel joints sont interrogeables en SQL ; les anciens Excel peuvent n’avoir qu’un aperçu texte |
 | Résumer un document               | Produit le résumé d'un document                                                | Confirmation activée par défaut ; longueur réglable                                                                |
-| Comparer des documents            | Retrouve les passages proches d'un passage donné                               | Travaille sur les documents de l'équipe, jamais sur une pièce jointe                                               |
+| Comparer des documents            | Retrouve les passages proches d'un passage donné                               | Travaille sur les documents de l'espace, jamais sur une pièce jointe                                               |
 | Lire le texte d'un document       | Lit le texte extrait du fichier, par portions                                  | La conversion peut perdre des détails du fichier original                                                          |
 | Extraire des informations         | Relève les informations correspondant à votre demande                          | Peut manquer des éléments ; limites signalées et confirmation activée par défaut                                   |
 
@@ -67,9 +74,14 @@ textuelles.
 En mode **Simple**, désactiver un pack conserve ce que l'autre utilise encore ;
 désactiver les deux retire la capacité **Documents**. En mode **Avancé**, la
 carte **Documents** commence par les interrupteurs **Pièces jointes** et
-**Documents de l'équipe** : si vous désactivez les deux, la carte se
+**Documents de l'espace** : si vous désactivez les deux, la carte se
 désactive. Les agents existants conservent leurs réglages tant que vous ne les
 modifiez pas.
+
+### Rechercher sur le Web
+
+En mode **Simple**, sélectionnez **Rechercher sur le Web** pour permettre à
+l'agent de rechercher des sources publiques et de lire des pages Web.
 
 ### Accès au Wiki de l'équipe
 
@@ -89,44 +101,59 @@ si sa proposition modifie ou retire des lignes existantes, elles s'affichent
 directement dans la demande de confirmation. Le wiki est un espace de règles et
 de notes rédigées par l'équipe, pas un substitut au corpus documentaire.
 
+**Dans un projet** — un agent de l'équipe ouvert dans l'un de ses projets lit
+à la fois le wiki du projet et celui de l'équipe. Il propose ses modifications
+au wiki du projet, et à celui de l'équipe seulement si vous le lui demandez
+explicitement.
+
 **Un exemple** — une équipe consigne dans son wiki ses conventions de nommage ;
 l'agent chargé de rédiger des comptes rendus les applique sans qu'on les lui
 rappelle à chaque fois.
 
 ### Mémoire
 
-**Ce qu'elle fait** — l'agent retient de courtes notes d'une conversation à
-l'autre : un choix que vous avez fait, une préférence, un fait que vous lui
-avez confirmé. Quand il retient quelque chose, il vous le dit, et une petite
+**Ce qu'elle fait** — dans son espace d'origine, l'agent retient de courtes
+notes d'une conversation à l'autre : un choix que vous avez fait, une préférence,
+un fait que vous lui avez confirmé. Quand il retient quelque chose, il vous le dit, et une petite
 carte **Mémorisé** apparaît dans la conversation. Cliquez sur **Annuler** sur
 cette carte pour retirer la note aussitôt. Si vous corrigez ce qu'il a
 retenu, il met la note à jour, et la carte **Mémoire modifiée** vous permet
 d'annuler la modification.
 
-**Une mémoire partagée** — la mémoire appartient à l'agent, pas à une
-conversation : tous les membres de l'espace qui discutent avec cet agent en
-profitent. Elle sert au travail de l'équipe : l'agent refuse de retenir des
+**Une mémoire partagée** — la mémoire appartient à l'instance de l'agent dans
+son espace d'origine, pas à une conversation : toutes les personnes qui utilisent
+cette instance en profitent, y compris depuis les projets qui héritent de l'agent.
+Elle sert au travail de l'équipe : l'agent refuse de retenir des
 informations personnelles sur une personne (famille, santé, vie privée…). Ne lui
 confiez donc rien que vous ne partageriez pas avec l'espace.
 
-**Validée par les éditeurs de l'agent** — si vous pouvez modifier l'agent, ce
+**Un agent hérité la lit seulement** — quand vous discutez avec un agent d'équipe
+depuis un projet, il ne peut ni modifier sa mémoire ni proposer de changements,
+même si vous pouvez modifier cet agent dans l'équipe. Pour l'enrichir, ouvrez une
+conversation ou gérez ses notes dans son espace d'origine. Pour des notes propres
+au projet, activez la capacité Mémoire sur un agent du projet. Un agent appelé
+par un autre agent consulte lui aussi sa mémoire en lecture seule.
+
+**Validée dans l'espace d'origine** — si vous pouvez modifier l'agent, ce
 qu'il retient pour vous s'applique tout de suite. Sinon, l'agent propose la
 note, la modification ou le retrait : la carte indique **en attente de
 validation**, et l'agent ne s'en sert qu'une fois validée par une personne qui
 peut modifier l'agent. Cliquez sur **Annuler** sur la carte pour retirer votre
 proposition.
 
-**Où la gérer** — les personnes qui peuvent modifier l'agent retrouvent ses
-notes dans l'onglet **Mémoire** de ses réglages, une fois l'agent enregistré
-avec la Mémoire activée : elles valident ou refusent les propositions des
+**Où la gérer** — dans l'espace d'origine de l'agent, les personnes qui peuvent
+le modifier retrouvent ses notes dans l'onglet **Mémoire** de ses réglages, une
+fois l'agent enregistré avec la Mémoire activée : elles valident ou refusent les propositions des
 membres dans **À valider**, peuvent ajouter des notes, les modifier, en retirer,
 et consulter l'**Historique** des notes retirées ou remplacées (qui les a
 changées, et quand).
 
 **La consulter pendant une conversation** — le bouton **Mémoire**, au-dessus de
 **Raisonnement complet** sur le côté de la conversation, ouvre un panneau qui affiche les
-notes en attente de validation, puis les notes que l'agent a retenues. Si vous
-pouvez modifier l'agent, vous y validez ou refusez directement les propositions.
+notes en attente de validation, puis les notes que l'agent a retenues. Dans son
+espace d'origine, si vous pouvez modifier l'agent, vous y validez ou refusez les
+propositions. Depuis une conversation de projet avec un agent hérité, ce panneau
+est en lecture seule.
 
 **Une confirmation dans un cas précis** — si l'agent veut retenir ou modifier une
 note juste après avoir consulté un document ou une autre source, il vous
@@ -144,11 +171,6 @@ choisissez un modèle plus puissant.
 **Un exemple** — « Pour nos comptes rendus, utilise toujours le format court. »
 L'agent le retient, et l'applique dans les conversations suivantes, y compris
 celles de vos collègues.
-
-### Rechercher sur le Web
-
-En mode **Simple**, sélectionnez **Rechercher sur le Web** pour permettre à
-l'agent de rechercher des sources publiques et de lire des pages Web.
 
 ## Production de documents
 
@@ -356,10 +378,14 @@ un classement.
 
 ### Solliciter d'autres agents
 
-**Ce qu'elle fait** — l'agent peut confier une tâche à d'autres agents de
-l'espace, qui répondent avec leurs propres instructions, documents et
-connecteurs. Un agent de projet peut aussi solliciter les agents de son équipe ;
-un agent d'équipe ne sollicite jamais ceux d'un projet. Dans le formulaire de
+**Ce qu'elle fait** — l'agent peut confier une tâche à d'autres agents, qui
+répondent avec leurs propres instructions et connecteurs. Il peut solliciter
+les agents de son espace et de chaque espace qui le contient : un agent de
+projet sollicite ceux du projet, de son équipe et de l'organisation ; un agent
+d'équipe ne sollicite jamais ceux d'un projet. L'autre agent travaille dans
+l'espace de la conversation : il lit tous les documents de cet espace, plus
+ceux de son propre espace, limités aux dossiers choisis dans ses réglages. Dans
+le formulaire de
 l'agent, ouvrez la liste des agents qu'il peut solliciter, choisissez-les et,
 pour chacun, indiquez comment : **Autonome** (l'agent décide quand le
 solliciter) ou **Sur demande** (il ne peut le solliciter que si l'utilisateur
@@ -374,7 +400,8 @@ paie cette consommation.
 
 **Ses limites** — l'autre agent ne reçoit que la demande que l'agent rédige
 pour lui, jamais la conversation. Il ne peut ni vous poser de questions ni
-lancer d'actions qui demandent votre accord.
+lancer d'actions qui demandent votre accord, et il ne peut pas solliciter à son
+tour un autre agent.
 
 **Un exemple** — un assistant commercial qui demande à l'agent juridique de
 vérifier une clause avant de rédiger sa réponse.

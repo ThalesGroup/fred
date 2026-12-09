@@ -81,10 +81,10 @@ describe("document pack registry", () => {
     expect(ids).toEqual([
       "attachments",
       "team_documents",
+      "web_research",
       CAP_TABULAR,
       "team_wiki",
       "business_process",
-      "web_research",
       "memory",
     ]);
     expect(ATTACHMENTS.documentSource).toBe("attachments");

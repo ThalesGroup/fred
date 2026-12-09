@@ -225,15 +225,15 @@
     },
     "document_access": {
       "name": "Documents",
-      "description": "Ce que l'agent peut lire et rechercher : les pièces jointes, les documents de l'équipe, ou les deux.",
+      "description": "Ce que l'agent peut lire et rechercher : les pièces jointes, les documents de l'espace, ou les deux.",
       "fields": {
         "attachments": {
           "title": "Pièces jointes",
           "description": "Trombone dans le chat et recherche dans les fichiers joints."
         },
         "team_documents": {
-          "title": "Documents de l'équipe",
-          "description": "Recherche dans les documents de l'équipe."
+          "title": "Documents de l'espace",
+          "description": "Recherche dans les documents de l'espace où l'agent est utilisé, et dans les documents de son espace d'origine (équipe ou organisation)."
         },
         "show_library_selection": {
           "title": "Sélecteur de bibliothèque de documents",
@@ -946,6 +946,7 @@
       }
     },
     "memory": {
+      "readOnly": "Cette mémoire partagée est en lecture seule dans cette conversation. Pour l'enrichir, ouvrez l'assistant dans son espace propriétaire.",
       "name": "Mémoire",
       "description": "Permet à l'agent de retenir de courtes notes d'une conversation à l'autre : les choix, préférences et faits que vous lui confirmez. Sa mémoire est partagée par tous les membres de l'espace.",
       "fields": {
@@ -1241,6 +1242,7 @@
     "documentScopePanel": {
       "agentScope": "Périmètre de l'agent (aucune restriction supplémentaire)",
       "boundScope": "Restriction de l'agent (lecture seule)",
+      "boundScopeIn": "Restriction de l'agent dans {{space}} (lecture seule)",
       "turnScope": "Sélection du tour, limitée au périmètre de l'agent",
       "space": "Espace",
       "clearSelection": "Vider la sélection",
@@ -5282,13 +5284,31 @@
         "firstCreate": "Créer",
         "loading": "Chargement des {{agentsNicknamePlural}}...",
         "noAgent": "Créez votre premier {{agentsNicknameSingular}} pour commencer.",
+        "inheritedUnavailable": "Certains agents des espaces parents sont indisponibles.",
+        "originHint": {
+          "organization": "Ceci est un agent partagé au sein de toute l'organisation",
+          "team": "Ceci est un agent partagé au sein de toute l'équipe",
+          "project": "Ceci est un agent spécifique au projet",
+          "personal": "Ceci est un agent de votre espace personnel"
+        },
+        "originKind": {
+          "organization": "Organisation",
+          "team": "Équipe",
+          "project": "Projet",
+          "personal": "Espace personnel"
+        },
+        "originFilter": {
+          "all": "Tous",
+          "aria": "Filtrer par provenance"
+        },
         "podFilter": {
           "all": "Tous",
           "aria": "Filtrer par pod"
         },
-        "title": "Agents de l'équipe",
+        "title": "Agents",
         "titlePersonal": "Vos agents personnels",
         "subtitle": "Les {{agentsNicknamePlural}} utilisables par l'équipe.",
+        "subtitleProject": "Les {{agentsNicknamePlural}} utilisables dans le projet.",
         "subtitlePersonal": "Vos {{agentsNicknamePlural}}, pour votre seul usage.",
         "searchPlaceholder": "Rechercher des {{agentsNicknamePlural}}...",
         "clearSearch": "Effacer la recherche",
@@ -5335,8 +5355,8 @@
               "description": "Permet de joindre des fichiers à la conversation, que l'agent peut lire, résumer et interroger."
             },
             "teamDocuments": {
-              "title": "Documents de l'équipe",
-              "description": "Permet à l'agent de rechercher dans les documents de l'équipe."
+              "title": "Documents de l'espace",
+              "description": "Recherche dans les documents de l'espace où l'agent est utilisé, et dans les documents de son espace d'origine (équipe ou organisation)."
             },
             "teamWiki": {
               "title": "Accès au Wiki de l'équipe",
@@ -5918,6 +5938,8 @@
         "alreadyPublished": "Cette proposition a déjà été publiée. Reprenez avec Confirmer ; un refus ne peut pas annuler une publication.",
         "closed": "Cette proposition a été retirée ou n’est plus disponible. La reprise clôt cet appel sans publier de contenu.",
         "audience": "Destination : Wiki · {{space}} (membres de l’espace)",
+        "audienceTeam": "Destination : Wiki de l’équipe · {{space}} (membres de l’équipe)",
+        "audienceProject": "Destination : Wiki du projet · {{space}} (membres du projet)",
         "draft": "En attente de votre confirmation",
         "metadataChanged": "Métadonnées de la page également modifiées — voir les modifications",
         "approval": {
@@ -7529,7 +7551,7 @@
         },
         "capabilities": {
           "title": "Capacités de base",
-          "body": "Activez seulement ce dont l'agent a besoin : Pièces jointes pour lire les fichiers de la conversation, Documents de l'équipe pour chercher dans ses ressources... Une capacité grisée n'est pas activée pour votre espace. Vous ne trouvez pas une capacité ? Le mode \"Avancé\" les liste toutes. Cliquez ensuite sur Suivant ou ouvrez l'onglet Engagement."
+          "body": "Activez seulement ce dont l'agent a besoin : Pièces jointes pour lire les fichiers de la conversation, Documents de l'espace pour chercher dans ses ressources... Une capacité grisée n'est pas activée pour votre espace. Vous ne trouvez pas une capacité ? Le mode \"Avancé\" les liste toutes. Cliquez ensuite sur Suivant ou ouvrez l'onglet Engagement."
         },
         "goHome": {
           "title": "Direction l'accueil",
@@ -7818,7 +7840,7 @@
         },
         "submit": {
           "title": "Terminez la création",
-          "body": "Cliquez sur Créer. Si Documents de l'équipe est désactivé, cliquez sur Précédent puis ouvrez Capacités pour l'activer. Utilisez aussi Précédent pour corriger les champs signalés."
+          "body": "Cliquez sur Créer. Si Documents de l'espace est désactivé, cliquez sur Précédent puis ouvrez Capacités pour l'activer. Utilisez aussi Précédent pour corriger les champs signalés."
         },
         "openAgent": {
           "title": "Ouvrir votre agent",
@@ -7843,9 +7865,9 @@
           "body": "Suivez la réponse et les éventuels appels d'outils dans le chat."
         },
         "capabilities": {
-          "title": "Documents de l'équipe",
-          "body": "Activez \"Documents de l'équipe\" pour que l'agent puisse chercher dans les documents de votre espace, dont celui que vous venez d'importer. Une fois l'option activée, cliquez sur Suivant ou ouvrez l'onglet Engagement.",
-          "requiredToCreate": "Activez Documents de l'équipe dans Capacités pour débloquer Créer."
+          "title": "Documents de l'espace",
+          "body": "Activez \"Documents de l'espace\" pour que l'agent puisse chercher dans les documents de votre espace, dont celui que vous venez d'importer. Une fois l'option activée, cliquez sur Suivant ou ouvrez l'onglet Engagement.",
+          "requiredToCreate": "Activez Documents de l'espace dans Capacités pour débloquer Créer."
         },
         "answer": {
           "title": "La réponse",

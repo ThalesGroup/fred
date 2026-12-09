@@ -252,6 +252,51 @@ def test_folder_agent_and_document_turn_intersect_by_coverage() -> None:
     assert filter_candidates(scope, [candidate], [row]) == []
 
 
+def test_an_agent_selection_leaves_the_project_it_runs_in_whole() -> None:
+    """A team agent's folders narrow the team; the project corpus stays whole, while
+    a turn's own selection still narrows everything."""
+    folder = uuid4()
+    team_doc, other_team_doc = document(folder_id=folder), document(folder_id=uuid4())
+    project_doc = document(space_id=PROJECT, folder_id=uuid4())
+    agent = DocumentScope.from_ids([str(folder)]).exempting([PROJECT])
+    scope = SearchScope(
+        space_id=PROJECT, space_ids=(TEAM, PROJECT), document_scope=agent
+    )
+    rows = [team_doc, other_team_doc, project_doc]
+    candidates = [Candidate(str(row["id"]), chunk(2)) for row in rows]
+    assert filter_candidates(scope, candidates, rows) == [candidates[0], candidates[2]]
+    assert scope.selection_terms[0]["space_id"] == [str(PROJECT)]
+    turn = DocumentScope.from_ids(document_ids=[str(team_doc["id"])])
+    narrowed = SearchScope(
+        space_id=PROJECT,
+        space_ids=(TEAM, PROJECT),
+        document_scope=agent.intersect(turn),
+    )
+    assert filter_candidates(narrowed, candidates, rows) == [candidates[0]]
+    assert not DocumentScope.from_ids([]).exempting([PROJECT]).is_empty
+
+
+def test_a_folder_binding_with_no_folder_admits_nothing_of_the_agent_space() -> None:
+    """Folders bound but none chosen: nothing of the agent's own space. Run in a
+    project, the agent keeps the whole project; in its own space, it has nothing."""
+    team_doc = document(folder_id=uuid4())
+    project_doc = document(space_id=PROJECT, folder_id=uuid4())
+    rows = [team_doc, project_doc]
+    candidates = [Candidate(str(row["id"]), chunk(2)) for row in rows]
+    no_folder = DocumentScope.from_ids([])
+    in_project = SearchScope(
+        space_id=PROJECT,
+        space_ids=(TEAM, PROJECT),
+        document_scope=no_folder.exempting([PROJECT]),
+    )
+    assert filter_candidates(in_project, candidates, rows) == [candidates[1]]
+    in_team = SearchScope(
+        space_id=TEAM, space_ids=(TEAM,), document_scope=no_folder.exempting([])
+    )
+    assert in_team.document_scope.is_empty
+    assert filter_candidates(in_team, candidates[:1], rows[:1]) == []
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("empty", [False, True])
 async def test_known_id_cannot_bypass_published_artifact_selection(empty: bool) -> None:
@@ -273,10 +318,10 @@ def test_empty_is_not_unrestricted_and_reset_keeps_agent_ceiling() -> None:
     folder, doc = uuid4(), uuid4()
     agent = DocumentScope.from_ids([str(folder)])
     empty = DocumentScope.from_ids(document_ids=[])
-    assert not agent.intersect(empty).covers(doc, folder)
+    assert not agent.intersect(empty).covers(doc, folder, TEAM)
     reset = agent.intersect(DocumentScope.from_ids())
-    assert reset.covers(doc, folder)
-    assert not reset.covers(doc, uuid4())
+    assert reset.covers(doc, folder, TEAM)
+    assert not reset.covers(doc, uuid4(), TEAM)
     assert DocumentScope.model_validate_json(empty.model_dump_json()).is_empty
 
 

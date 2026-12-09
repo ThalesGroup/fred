@@ -250,6 +250,8 @@ async def test_v2_mount_classifies_only_receiver_authority_refusals(monkeypatch,
     ("tool_name", "status", "body", "expected_detail"),
     [
         ("query_tabular_documents", 400, '{"detail":"Unknown column amount_typo","internal":"private"}', "Unknown column amount_typo"),
+        ("describe_tabular_documents", 400, '{"detail":"Not authorized to read datasets: d-1. Call list_tabular_documents","internal":"private"}', "Call list_tabular_documents"),
+        ("search_tabular_values", 400, '{"detail":"Not authorized to read datasets: d-1"}', "Not authorized to read datasets: d-1"),
         ("another_tool", 400, '{"detail":"private"}', None),
         ("query_tabular_documents", 500, '{"detail":"private"}', None),
         ("query_tabular_documents", 400, "private", None),

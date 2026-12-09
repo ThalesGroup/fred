@@ -117,6 +117,7 @@ let capturedOnBackgroundTurnSettled: ((sessionId: string, messages: unknown[]) =
 // thread on screen; reset to [] in beforeEach.
 let chatSseMessages: unknown[] = [];
 let agentInstanceItems: unknown[] | undefined;
+let inheritedItems: unknown[] = [];
 let callableProfiles: unknown[] | undefined;
 let chatSseMaxChatInputChars: number | undefined;
 let chatSseChatControls: unknown[] = [];
@@ -296,6 +297,9 @@ vi.mock("../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
     currentData: agentInstanceItems && { items: agentInstanceItems, next_cursor: null },
   }),
   useListCallableAgentsQuery: () => ({ currentData: callableProfiles }),
+  useListInheritedAgentInstancesQuery: (_: unknown, { skip }: { skip?: boolean } = {}) => ({
+    currentData: skip ? undefined : { items: inheritedItems },
+  }),
   useGetSessionQuery: () => ({
     data: sessionData,
     currentData:
@@ -793,6 +797,20 @@ describe("useManagedChat — session write reliability", () => {
 
     expect(latest.inputTooLong).toBe(false);
     expect(sendMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("finds a parent space's agent run in this space", () => {
+    agentInstanceItems = [{ agent_instance_id: "other", display_name: "Other", selected_capability_ids: [] }];
+    inheritedItems = [
+      { agent_instance_id: "agent-1", display_name: "Team counsel", space_id: "team-1", selected_capability_ids: [] },
+    ];
+    try {
+      mount();
+      expect(latest.agentInstance?.display_name).toBe("Team counsel");
+    } finally {
+      agentInstanceItems = undefined;
+      inheritedItems = [];
+    }
   });
 
   it("lists the callable agents of the agent, its own space first", async () => {

@@ -19,6 +19,7 @@ import { Spinner } from "@shared/atoms/Spinner/Spinner";
 import TeamDescriptionReminder from "@shared/organisms/TeamDescriptionReminder/TeamDescriptionReminder";
 import AgentCard from "@shared/organisms/AgentCard/AgentCard";
 import SearchInput from "@shared/molecules/SearchInput/SearchInput";
+import FilterChips from "@shared/molecules/FilterChips/FilterChips";
 import Select from "@shared/molecules/Select/Select";
 import PageHeader from "@shared/molecules/PageHeader/PageHeader";
 import ServiceNotice from "@shared/molecules/ServiceNotice/ServiceNotice";
@@ -29,6 +30,7 @@ import { useCurrentUserPreference } from "../../../../app/userPreferences";
 import {
   useMySpacesQuery,
   useListAgentInstancesQuery,
+  useListInheritedAgentInstancesQuery,
   useSpaceAgentTemplatesQuery,
   useGetAgentInstanceQuery,
   useCreateAgentInstanceMutation,
@@ -60,6 +62,19 @@ import {
 import MarketplaceProposalDialog from "../marketplace/MarketplaceProposalDialog";
 import styles from "./TeamAgentsPage.module.css";
 
+// Title and subtitle per space kind; teams use the default ones.
+const PAGE_TEXT: Partial<Record<MySpace["kind"], { title: string; subtitle: string }>> = {
+  personal: { title: "rework.teams.agents.titlePersonal", subtitle: "rework.teams.agents.subtitlePersonal" },
+  project: { title: "rework.teams.agents.title", subtitle: "rework.teams.agents.subtitleProject" },
+};
+
+// One container role per space kind, shared by the origin chip on cards and the active filter.
+const ORIGIN_COLORS: Partial<Record<MySpace["kind"], "primary" | "secondary" | "tertiary">> = {
+  organization: "primary",
+  team: "tertiary",
+  project: "secondary",
+};
+
 export default function TeamAgentsPage() {
   const { teamId } = useParams();
   const { t } = useTranslation();
@@ -69,7 +84,11 @@ export default function TeamAgentsPage() {
   if (!context.currentData) return <Spinner size={20} />;
   if (!space) return <ServiceNotice icon="lock" title={t("rework.weaverAgents.scopeUnavailable")} centered />;
   // A new scope cannot inherit the previous scope's list, dialog or write decision.
-  return <SpaceAgents key={space.id} space={space} />;
+  // Readable ancestors, nearest first: their agents cascade into this page read-only.
+  const parents = context.currentData
+    .filter((parent) => parent.id !== space.id && space.path.includes(parent.id))
+    .sort((a, b) => space.path.indexOf(b.id) - space.path.indexOf(a.id));
+  return <SpaceAgents key={space.id} space={space} parents={parents} />;
 }
 
 function AgentNotice({ error }: { error: unknown }) {
@@ -77,7 +96,7 @@ function AgentNotice({ error }: { error: unknown }) {
   return <ServiceNotice icon="info" title={agentErrorText(error, t)} />;
 }
 
-function SpaceAgents({ space }: { space: MySpace }) {
+function SpaceAgents({ space, parents }: { space: MySpace; parents: MySpace[] }) {
   const { t } = useTranslation();
   const { showError, showSuccess, showWarn } = useToast();
   const { showConfirmationDialog } = useConfirmationDialog();
@@ -99,11 +118,18 @@ function SpaceAgents({ space }: { space: MySpace }) {
     { spaceId },
     { refetchOnMountOrArgChange: true, pollingInterval: preparationPolling },
   );
+  const inherited = useListInheritedAgentInstancesQuery(
+    { spaceId },
+    { skip: parents.length === 0, refetchOnMountOrArgChange: true, pollingInterval: preparationPolling },
+  );
   useEffect(() => {
-    setPreparationPolling(
-      instances.currentData?.items.some((instance) => instance.preparation_state === "pending") ? 5000 : 0,
+    const pending = [instances.currentData, inherited.currentData].some((list) =>
+      list?.items.some((instance) => instance.preparation_state === "pending"),
     );
-  }, [instances.currentData]);
+    setPreparationPolling(pending ? 5000 : 0);
+  }, [instances.currentData, inherited.currentData]);
+  const inheritedInstances = inherited.isError ? [] : (inherited.currentData?.items ?? []);
+  const [origin, setOrigin] = useState<string | null>(null);
   const catalog = useSpaceAgentTemplatesQuery(
     { spaceId },
     { skip: !offersManagement, refetchOnMountOrArgChange: true },
@@ -305,17 +331,49 @@ function SpaceAgents({ space }: { space: MySpace }) {
     !catalog.isFetching && !catalog.isError && catalog.currentData?.length === 0
       ? t("rework.teams.formAgent.noTemplates")
       : undefined;
-  const searched = sortAgents(filterAgents(managedInstances, search), sort);
+  // Own agents first in counts and chips, then each ancestor nearest first.
+  const allInstances = [...managedInstances, ...inheritedInstances];
+  const originCounts = new Map<string, number>();
+  for (const instance of allInstances) {
+    originCounts.set(instance.space_id, (originCounts.get(instance.space_id) ?? 0) + 1);
+  }
+  const originOptions = [space, ...parents]
+    .filter((item) => originCounts.has(item.id))
+    .map((item) => ({
+      id: item.id,
+      label: t(`rework.teams.agents.originKind.${item.kind}`),
+      count: originCounts.get(item.id),
+      color: ORIGIN_COLORS[item.kind],
+    }));
+  const activeOrigin = origin && originCounts.has(origin) ? origin : null;
+  const searched = sortAgents(
+    filterAgents(
+      activeOrigin ? allInstances.filter((instance) => instance.space_id === activeOrigin) : allInstances,
+      search,
+    ),
+    sort,
+  );
+  // The origin chip only helps when the list mixes spaces; it names the owning space's kind.
+  const originKind = (instance: ManagedAgentInstanceSummary) => {
+    if (originOptions.length < 2) return undefined;
+    const owner = [space, ...parents].find((item) => item.id === instance.space_id);
+    return owner
+      ? {
+          label: t(`rework.teams.agents.originKind.${owner.kind}`),
+          hint: t(`rework.teams.agents.originHint.${owner.kind}`),
+          color: ORIGIN_COLORS[owner.kind],
+        }
+      : undefined;
+  };
   const names = new Set([...takenAgentNames(managedInstances, editingId), ...refusedNames]);
   return (
     <div className={styles.teamAgentContainer} data-shell-scroll="none" data-tour={TOUR_ANCHORS.agentsPage}>
       <TeamDescriptionReminder space={space} />
       <PageHeader
-        title={t(space.kind === "personal" ? "rework.teams.agents.titlePersonal" : "rework.teams.agents.title")}
-        subtitle={t(
-          space.kind === "personal" ? "rework.teams.agents.subtitlePersonal" : "rework.teams.agents.subtitle",
-          { agentsNicknamePlural: agentsNicknamePlural.toLocaleLowerCase() },
-        )}
+        title={t(PAGE_TEXT[space.kind]?.title ?? "rework.teams.agents.title")}
+        subtitle={t(PAGE_TEXT[space.kind]?.subtitle ?? "rework.teams.agents.subtitle", {
+          agentsNicknamePlural: agentsNicknamePlural.toLocaleLowerCase(),
+        })}
         actions={
           <>
             {offersManagement && (
@@ -359,16 +417,27 @@ function SpaceAgents({ space }: { space: MySpace }) {
           </>
         }
       />
+      {originOptions.length > 1 && (
+        <FilterChips
+          aria-label={t("rework.teams.agents.originFilter.aria")}
+          options={originOptions}
+          value={activeOrigin}
+          onChange={setOrigin}
+          allLabel={t("rework.teams.agents.originFilter.all")}
+          allCount={allInstances.length}
+        />
+      )}
       {access.error != null && <AgentNotice error={access.error} />}
       {offersManagement && catalog.isError && <AgentNotice error={catalog.error} />}
+      {inherited.isError && <ServiceNotice icon="info" title={t("rework.teams.agents.inheritedUnavailable")} />}
       {instances.isError ? (
         <AgentNotice error={instances.error} />
-      ) : !instances.currentData ? (
+      ) : !instances.currentData || (parents.length > 0 && inherited.isFetching && !inherited.currentData) ? (
         <div className={styles.loadingState}>
           <Spinner size={20} />
           {t("rework.teams.agents.loading", { agentsNicknamePlural })}
         </div>
-      ) : managedInstances.length === 0 ? (
+      ) : allInstances.length === 0 ? (
         <TeamAgentEmptyState
           canManageAgents={offersManagement}
           templatesUnavailable={!canCreate}
@@ -380,31 +449,36 @@ function SpaceAgents({ space }: { space: MySpace }) {
       ) : (
         <div className={styles.agentListScroll}>
           <div className={styles.agentList} data-tour={TOUR_ANCHORS.agentList}>
-            {searched.map((instance) => (
-              <AgentCard
-                key={instance.agent_instance_id}
-                instance={instance}
-                templateDisplayName={
-                  templates.find((item) => item.template_id === instance.template_id)?.display_name ??
-                  instance.source_agent_id
-                }
-                runtimeId={instance.source_runtime_id}
-                teamId={spaceId}
-                chatAvailable
-                canManageAgents={offersManagement}
-                managementBusy={busy}
-                unavailableActionsReason={unavailable}
-                onEdit={() => {
-                  setIsEnrollOpen(false);
-                  setEditingId(instance.agent_instance_id);
-                }}
-                onToggleEnabled={() => void handleToggle(instance)}
-                onDelete={() => handleDelete(instance)}
-                onDuplicate={() => {}}
-                onCopyTo={() => {}}
-                onPropose={canManageAgents && !busy ? () => setProposing(instance) : undefined}
-              />
-            ))}
+            {searched.map((instance) => {
+              // An inherited agent is read-only here; Chat runs it in this space.
+              const own = instance.space_id === spaceId;
+              return (
+                <AgentCard
+                  key={instance.agent_instance_id}
+                  instance={instance}
+                  templateDisplayName={
+                    templates.find((item) => item.template_id === instance.template_id)?.display_name ??
+                    instance.source_agent_id
+                  }
+                  runtimeId={instance.source_runtime_id}
+                  teamId={spaceId}
+                  origin={originKind(instance)}
+                  chatAvailable
+                  canManageAgents={own && offersManagement}
+                  managementBusy={busy}
+                  unavailableActionsReason={unavailable}
+                  onEdit={() => {
+                    setIsEnrollOpen(false);
+                    setEditingId(instance.agent_instance_id);
+                  }}
+                  onToggleEnabled={() => void handleToggle(instance)}
+                  onDelete={() => handleDelete(instance)}
+                  onDuplicate={() => {}}
+                  onCopyTo={() => {}}
+                  onPropose={own && canManageAgents && !busy ? () => setProposing(instance) : undefined}
+                />
+              );
+            })}
           </div>
         </div>
       )}

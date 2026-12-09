@@ -8,7 +8,7 @@ icon: extension
 # Capabilities
 
 A **capability** is something an agent can do beyond answering: search the
-team's documents, fill a presentation, produce a web page. They are enabled in
+space's documents, fill a presentation, produce a web page. They are enabled in
 an agent's **Capabilities** tab (see [Agents](/help/en/features/agents)).
 
 This page describes each one: what it does, its limits, and a case where it is
@@ -28,33 +28,39 @@ Two packs choose where it looks; turn on one or both:
 - **Attachments** - users can attach files to the conversation (a paperclip
   appears in the chat). The agent reads them, summarizes them and answers
   questions about them.
-- **Team documents** - the agent searches the team's documents and cites the
-  useful passages. You can restrict it to specific folders.
+- **Space documents** - the agent searches the documents of the space where it
+  is used, and those of its home space (team or organization), then cites the
+  useful passages. You can restrict it to specific folders of its home space.
+
+An agent sees nothing else: a project agent reads only the project's documents,
+never the team's; a team agent used in its team reads only the team's. A team
+agent opened in a project reads the whole project, plus the team folders it was
+given.
 
 With either pack, the agent can also read document text or collect the
 information you ask for. The ways of reading are
 detailed on [Resources](/help/en/features/resources).
 
-**Its limits** - the search in team documents sees only the libraries attached
-to the agent. An attachment stays in its conversation and is never added to
-the team's documents. Search returns the passages it judges relevant: it is
-fast, but not exhaustive. Comparing documents only works on team documents, so
-it comes with the **Team documents** pack.
+**Its limits** - in its home space, the search sees only the libraries
+attached to the agent. An attachment stays in its conversation and is never
+added to the space's documents. Search returns the passages it judges relevant: it is
+fast, but not exhaustive. Comparing documents only works on space documents,
+so it comes with the **Space documents** pack.
 
 The **Documents only** conversation mode uses whichever document sources the agent allows, including attachments. See [Conversations](/help/en/features/chat#choosing-the-answer-sources).
 
 **Examples** - with **Attachments** only, attach a contract and ask the agent
-to list its deadlines. With **Team documents**, ask what the team's procedures
+to list its deadlines. With **Space documents**, ask what the team's procedures
 say about incident response.
 
 This capability groups several functions, which the **Advanced** view separates:
 
 | Function             | What it does                                                         | Worth knowing                                                                                         |
 | -------------------- | -------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| Documents            | Searches the attachments, the team documents, or both                | May show a paperclip and a library or document selector in the conversation                           |
+| Documents            | Searches the attachments, the space documents, or both               | May show a paperclip and a library or document selector in the conversation                           |
 | Use tabular files    | Queries tabular files from libraries and attached CSV or Excel files | New CSV and Excel attachments are SQL-queryable; older Excel attachments may have only a text preview |
 | Summarize a document | Produces a document's summary                                        | Confirmation enabled by default; adjustable length                                                    |
-| Compare documents    | Finds the passages closest to a given passage                        | Works on team documents, never on an attachment                                                       |
+| Compare documents    | Finds the passages closest to a given passage                        | Works on space documents, never on an attachment                                                      |
 | Read document text   | Reads converted document text in portions                            | Conversion may lose details from the original file                                                    |
 | Extract information  | Collects information matching your request                           | May miss items; limits reported and confirmation enabled by default                                   |
 
@@ -63,9 +69,14 @@ files; the document reading tools are meant for text attachments.
 
 In **Simple**, turning off one pack keeps what the other one still uses;
 turning off both removes the **Documents** capability. In **Advanced**, the
-**Documents** card starts with the **Attachments** and **Team documents**
+**Documents** card starts with the **Attachments** and **Space documents**
 switches: turning off both turns the card off. Existing agents keep
 their settings until you change them.
+
+### Search the web
+
+In **Simple**, select **Search the web** to let the agent search public sources
+and read web pages.
 
 ### Access to the team wiki
 
@@ -84,40 +95,52 @@ the agent changes only the passages concerned; if its proposal changes or
 removes existing lines, they are shown right in the confirmation request. The
 wiki holds rules and notes written by the team; it does not replace the document corpus.
 
+**In a project** — an agent of the team, opened in one of its projects, reads
+both the project's wiki and the team's wiki. It proposes its changes to the
+project's wiki, and to the team's wiki only when you explicitly ask for it.
+
 **An example** — a team records its naming conventions in its wiki; the agent
 in charge of writing minutes applies them without being reminded every time.
 
 ### Memory
 
-**What it does** — the agent keeps short notes from one conversation to the
-next: a choice you made, a preference, a fact you confirmed to it. When it
+**What it does** — in its home space, the agent keeps short notes from one
+conversation to the next: a choice you made, a preference, a fact you confirmed. When it
 keeps something, it tells you, and a small **Remembered** card appears in the
 conversation. Click **Undo** on that card to remove the note right away. If
 you correct something it kept, it updates the note, and the **Memory updated**
 card lets you undo the change.
 
-**A shared memory** — the memory belongs to the agent, not to one
-conversation: every member of the space who chats with this agent benefits from
-it. It is for the team's work: the agent declines to keep personal information
+**A shared memory** — the memory belongs to the agent instance in its home
+space, not to one conversation: everyone who uses that instance benefits from
+it, including from projects that inherit the agent. It is for the team's work:
+the agent declines to keep personal information
 about a person (family, health, private life…). So do not entrust it with
 anything you would not share with the space.
 
-**Approved by the agent's editors** — if you can edit the agent, what it keeps
+**An inherited agent only reads it** — when you chat with a team agent from a
+project, it cannot change its memory or propose changes, even if you can edit
+that team agent. Open a conversation in its home space or manage its notes
+there to enrich it. For separate project notes, give a project agent the Memory
+capability. An agent called by another agent also only reads its memory.
+
+**Approved in the home space** — if you can edit the agent, what it keeps
 for you applies right away. Otherwise, the agent proposes the note, the edit or
 the removal: the card says **waiting for approval**, and the agent uses it only
 once someone who can edit the agent approves it. Click **Undo** on the card to
 withdraw your proposal.
 
-**Where to manage it** — people who can edit the agent find its notes in the
-**Memory** tab of its settings, once the agent is saved with Memory turned on:
+**Where to manage it** — in the agent's home space, people who can edit it find
+its notes in the **Memory** tab of its settings, once the agent is saved with Memory turned on:
 they approve or reject the members' proposals under **To review**, can add
 notes, edit them, remove them, and look at the **History** of removed or
 replaced notes (who changed them, and when).
 
 **See it during a conversation** — the **Memory** button, above **Full reasoning**
 on the side of the conversation, opens a panel showing the notes waiting for
-approval, then the notes the agent has kept. If you can
-edit the agent, you approve or reject proposals right there.
+approval, then the notes the agent has kept. In its home space, if you can
+edit the agent, you approve or reject proposals right there. In a project
+conversation with an inherited agent, the panel is read-only.
 
 **A confirmation in one specific case** — if the agent wants to keep or change a
 note right after consulting a document or another source, it asks for your
@@ -133,11 +156,6 @@ nothing was kept: turn on reasoning or choose a more capable model.
 **An example** — "For our minutes, always use the short format." The agent
 keeps it and applies it in the following conversations, including those of
 your colleagues.
-
-### Search the web
-
-In **Simple**, select **Search the web** to let the agent search public sources
-and read web pages.
 
 ## Document production
 
@@ -327,10 +345,13 @@ ranking.
 
 ### Asking other agents
 
-**What it does** — the agent can hand a task to other agents of the space,
-which answer with their own instructions, documents and connectors. A project
-agent can also ask the agents of its team; a team agent never asks a project's
-agents. In the agent's form, open the list of agents it can ask, pick them and,
+**What it does** — the agent can hand a task to other agents, which answer
+with their own instructions and connectors. It can ask the agents of its space
+and of every space containing it: a project agent asks the agents of the
+project, of its team and of the organization; a team agent never asks a
+project's agents. The other agent works in the conversation's space: it reads
+all of that space's documents, plus those of its own space, limited to the
+folders chosen in its settings. In the agent's form, open the list of agents it can ask, pick them and,
 for each one, choose how:
 **Autonomous** (the agent decides when to ask it) or **On request** (the agent
 can only ask it when the user mentions it with `@` in a message, see
@@ -344,7 +365,7 @@ consumption.
 
 **Its limits** — the other agent only receives the request the agent writes
 for it, never the conversation. It cannot ask you questions or run actions that
-need your approval.
+need your approval, and it cannot ask another agent in turn.
 
 **An example** — a sales assistant that asks the legal agent to check a clause
 before drafting its answer.

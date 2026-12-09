@@ -248,6 +248,7 @@ mod tests {
                 space,
                 person: "fixture".into(),
                 session: None,
+                session_space: None,
                 agent: None,
                 enabled: true,
                 editor: false,

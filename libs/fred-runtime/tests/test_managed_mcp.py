@@ -3,6 +3,7 @@
 """Managed MCP admission and per-turn execution. Local fakes, never real credentials."""
 
 import asyncio
+import json
 from types import SimpleNamespace
 from uuid import UUID
 
@@ -678,6 +679,35 @@ async def test_trusted_calls_preserve_authority_stops_and_curated_sql_failures()
         )()
     assert str(error.value) == "mcp_tool_unavailable"
     assert error.value.__context__ is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "tool", ["describe_tabular_documents", "search_tabular_values"]
+)
+async def test_unreadable_dataset_uid_is_a_tool_error_not_lost_authority(tool):
+    """A mistyped or out-of-scope document uid comes back as a 400 the model
+    corrects with list_tabular_documents; the run is not stopped."""
+    from fred_runtime.common.context_aware_tool import _build_tool_error_message
+
+    detail = (
+        "Not authorized to read datasets: d-1. These values are either not "
+        "readable by you or not valid document uids - call list_tabular_documents"
+    )
+    failure = RuntimeError(
+        f"Error calling {tool}. Status code: 400. Response: "
+        + json.dumps({"detail": detail})
+    )
+
+    async def wrong_uid(**_):
+        raise failure
+
+    with pytest.raises(RuntimeError) as error:
+        await managed_mcp._guard_call(wrong_uid, trusted_tool=tool)()
+    assert error.value is failure
+    assert _build_tool_error_message(error.value, None, tool_name=tool) == (
+        f"Error: {detail}"
+    )
 
 
 @pytest.fixture

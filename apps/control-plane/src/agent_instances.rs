@@ -135,6 +135,7 @@ pub(crate) async fn prepare_create(
         &template,
         &usable,
         body,
+        space_id,
     )
     .await?;
     let mut draft_id = if let Some(change) = &body.powerpoint {
@@ -332,29 +333,63 @@ pub async fn get_for_space<'e>(
     .await
 }
 
-/// The callee of a delegated call (#3799): an agent of the caller's space or of one
-/// of its ancestors, never of a child or sibling space, in a space the person reads
-/// and with a template the organization allows. The agent row stays share-locked
-/// until commit: agent deletion is a concurrent content mutation.
+/// An agent that runs in `caller`, a conversation's space: of that space or of one of
+/// its ancestors (a project's team, #3799), never of a child or sibling space, in a
+/// space the person reads (404 otherwise) and with a template the organization allows. Returns the
+/// agent's own space. The agent row stays share-locked until commit: agent deletion
+/// is a concurrent content mutation for the conversation being opened.
 pub(crate) async fn callable_instance(
     conn: &mut sqlx::PgConnection,
     subject: &str,
     caller: &Space,
     agent_instance_id: Uuid,
 ) -> AppResult<(Space, AgentInstance)> {
-    let callee_space: Uuid = sqlx::query_scalar(
+    find_callable(conn, subject, caller, agent_instance_id, true).await
+}
+
+/// The same check for a read-only admission snapshot, which cannot take row locks.
+pub(crate) async fn usable_instance(
+    conn: &mut sqlx::PgConnection,
+    subject: &str,
+    caller: &Space,
+    agent_instance_id: Uuid,
+) -> AppResult<(Space, AgentInstance)> {
+    find_callable(conn, subject, caller, agent_instance_id, false).await
+}
+
+async fn find_callable(
+    conn: &mut sqlx::PgConnection,
+    subject: &str,
+    caller: &Space,
+    agent_instance_id: Uuid,
+    lock: bool,
+) -> AppResult<(Space, AgentInstance)> {
+    let query = if lock {
         "select space_id from agent_instance
-         where agent_instance_id = $1 and space_id = any($2) for share",
-    )
-    .bind(agent_instance_id)
-    .bind(&caller.path)
-    .fetch_optional(&mut *conn)
-    .await?
-    .ok_or(AppError::NotFound)?;
+         where agent_instance_id = $1 and space_id = any($2) for share"
+    } else {
+        "select space_id from agent_instance
+         where agent_instance_id = $1 and space_id = any($2)"
+    };
+    // A disabled agent is found here too: `require_executable` then refuses it with
+    // the same 409 in its own space and in the spaces below, which tells the user why.
+    let callee_space: Uuid = sqlx::query_scalar(query)
+        .bind(agent_instance_id)
+        .bind(&caller.path)
+        .fetch_optional(&mut *conn)
+        .await?
+        .ok_or(AppError::NotFound)?;
     let space = if callee_space == caller.id {
         caller.clone()
     } else {
-        authorization::authorize(&mut *conn, subject, callee_space, Permission::Read).await?
+        // An ancestor's agent whose space the person cannot read is not callable
+        // for them: the same 404 as an unknown agent, which also hides its existence.
+        authorization::authorize(&mut *conn, subject, callee_space, Permission::Read)
+            .await
+            .map_err(|error| match error {
+                AppError::Forbidden => AppError::NotFound,
+                other => other,
+            })?
     };
     require_instance_space(space.kind)?;
     let instance = get_for_space(&mut *conn, space.id, agent_instance_id)
@@ -387,6 +422,29 @@ pub(super) async fn list_by_space<'e>(
     .bind(space.organization)
     .bind(after)
     .bind((PAGE_SIZE + 1) as i64)
+    .fetch_all(ex)
+    .await
+}
+
+/// Enabled instances of the given ancestor spaces, nearest ancestor first.
+/// Space kind is not filtered: any ancestor that owns agents cascades down.
+pub(super) async fn list_inherited<'e>(
+    ex: impl sqlx::PgExecutor<'e>,
+    ancestors: &[Uuid],
+    organization: Uuid,
+) -> sqlx::Result<Vec<AgentInstance>> {
+    sqlx::query_as(
+        "select a.agent_instance_id, a.space_id, a.template_id, a.source_runtime_id, a.source_agent_id,
+            a.logical_name, a.display_name, a.description, a.discoverable, a.enabled, a.created_by, a.updated_by,
+            a.tuning, a.configuration_revision, a.preparation_state, a.preparation_error, a.created_at, a.updated_at
+        from agent_instance a join agent_template_policy policy
+            on policy.template_id = a.template_id and policy.organization_id = $2
+        where a.space_id = any($1) and a.enabled
+        order by array_position($1, a.space_id) desc, a.logical_name limit $3",
+    )
+    .bind(ancestors)
+    .bind(organization)
+    .bind(PAGE_SIZE as i64)
     .fetch_all(ex)
     .await
 }

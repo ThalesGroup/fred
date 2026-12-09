@@ -46,7 +46,7 @@ export function MemoryNoteCard({ part }: UiPartRendererProps) {
 function MemoryChangeCard({ part: note, noteId }: { part: MemoryNotePartData; noteId: string }) {
   const { t } = useTranslation();
   const { showError } = useToast();
-  const { spaceId, agentInstanceId } = useChatAgentScope();
+  const { spaceId, agentInstanceId, readOnly } = useChatAgentScope();
   const remembered = note.action === "remembered";
   const edited = note.action === "edited";
   const previousContent = edited ? note.previous_content : null;
@@ -75,7 +75,7 @@ function MemoryChangeCard({ part: note, noteId }: { part: MemoryNotePartData; no
   }, [undone]);
 
   const undo = async () => {
-    if (!scope) return;
+    if (!scope || readOnly) return;
     try {
       const result = previousContent
         ? await editNote({
@@ -132,7 +132,7 @@ function MemoryChangeCard({ part: note, noteId }: { part: MemoryNotePartData; no
         <Icon category="outlined" type="neurology" />
       </span>
       <span className={styles.text}>{text()}</span>
-      {undoable && !inactive && stored && scope && (
+      {!readOnly && undoable && !inactive && stored && scope && (
         <Button
           color="primary"
           variant="text"

@@ -63,6 +63,16 @@ logger = logging.getLogger(__name__)
 _QUERY_TABULAR_DOCUMENTS_TOOL_NAME = "query_tabular_documents"
 _READ_QUERY_TOOL_NAME = "read_query"
 _SEARCH_TABULAR_VALUES_TOOL_NAME = "search_tabular_values"
+# Knowledge Flow curates the HTTP 400 detail of these tools (a SQL diagnostic,
+# or the uids that name no readable dataset): the model reads it to correct
+# its arguments.
+_CURATED_400_TOOL_NAMES = frozenset(
+    {
+        _QUERY_TABULAR_DOCUMENTS_TOOL_NAME,
+        "describe_tabular_documents",
+        _SEARCH_TABULAR_VALUES_TOOL_NAME,
+    }
+)
 
 
 def _tabular_document_uids(tool_name: str, payload: dict[str, object]) -> list[str]:
@@ -107,7 +117,7 @@ def _build_tool_error_message(
     """
     if inner is None:
         parsed = _parse_fastapi_mcp_http_error(exc, tool_name=tool_name)
-        if parsed is not None and tool_name == _QUERY_TABULAR_DOCUMENTS_TOOL_NAME:
+        if parsed is not None and tool_name in _CURATED_400_TOOL_NAMES:
             status_code, body = parsed
             detail = _envelope_detail(body)
             if status_code == 400 and detail:
@@ -115,7 +125,7 @@ def _build_tool_error_message(
         return scrub_grant_text(f"Error: {exc}")
     code = inner.response.status_code if inner.response is not None else "?"
     detail = _http_error_detail(inner)
-    if tool_name == _QUERY_TABULAR_DOCUMENTS_TOOL_NAME and code == 400:
+    if tool_name in _CURATED_400_TOOL_NAMES and code == 400:
         return scrub_grant_text(f"Error: {detail}")
     return scrub_grant_text(f"Error: HTTP {code}: {detail}")
 
@@ -253,15 +263,15 @@ def _build_tool_error_artifact(
     """Return Fred's trusted failure signal for one caught MCP exception.
 
     Raw provider text stays out of generic user-facing errors. Curated diagnostics
-    are Knowledge Flow's SQL 400 detail and native Control Plane's argument 422
-    message. Both are client-facing contracts owned by the configured service. The SQL remains
-    in the paired tool-call arguments; the frontend joins those two trusted
+    are Knowledge Flow's tabular 400 detail (a SQL diagnostic, or the uids naming
+    no readable dataset) and native Control Plane's argument 422 message. Both are
+    client-facing contracts owned by the configured service. For a query, the SQL
+    remains in the paired tool-call arguments; the frontend joins those two trusted
     fields only for its dedicated ``query_tabular_documents`` failure view.
     """
-    is_query_tabular_documents = (
-        tool_name == _QUERY_TABULAR_DOCUMENTS_TOOL_NAME
-        and isinstance(kwargs.get("sql"), str)
-        and bool(str(kwargs["sql"]).strip())
+    is_query_tabular_documents = tool_name in _CURATED_400_TOOL_NAMES and (
+        tool_name != _QUERY_TABULAR_DOCUMENTS_TOOL_NAME
+        or (isinstance(kwargs.get("sql"), str) and bool(str(kwargs["sql"]).strip()))
     )
     detail: str | None = None
     if is_query_tabular_documents and inner is not None and inner.response is not None:

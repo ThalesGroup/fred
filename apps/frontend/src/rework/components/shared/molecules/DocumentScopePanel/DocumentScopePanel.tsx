@@ -28,11 +28,18 @@ import IconButton from "@shared/atoms/IconButton/IconButton";
 import { Tooltip } from "@shared/atoms/Tooltip/Tooltip.tsx";
 import ChatSidePanel from "@shared/molecules/ChatSidePanel/ChatSidePanel.tsx";
 import { DocumentLibraryScopePicker } from "@shared/molecules/DocumentLibraryScopePicker/DocumentLibraryScopePicker";
+import styles from "./DocumentScopePanel.module.css";
 
 interface DocumentScopePanelProps {
   open: boolean;
   onClose: () => void;
   spaceId: string;
+  /** The agent's own space, which holds its configured folders: an agent of a
+   * parent space runs in `spaceId` but chose its folders in its own space. */
+  agentSpaceId: string;
+  /** Name of the agent's own space when it differs from `spaceId`: the configured
+   * folders then belong to that space, which the panel names. */
+  agentSpaceName?: string;
   showLibraries: boolean;
   showDocuments: boolean;
   /** Non-null when the agent binds specific libraries at creation — the library
@@ -51,6 +58,8 @@ export function DocumentScopePanel({
   open,
   onClose,
   spaceId,
+  agentSpaceId,
+  agentSpaceName,
   showLibraries,
   showDocuments,
   boundLibraryIds,
@@ -86,25 +95,31 @@ export function DocumentScopePanel({
         </Tooltip>
       }
     >
-      {!DOCUMENT_SELECTION_SUPPORTED && <p>{t("rework.weaverAgents.documentSelectionUnavailable")}</p>}
+      {!DOCUMENT_SELECTION_SUPPORTED && (
+        <span className={styles.caption}>{t("rework.weaverAgents.documentSelectionUnavailable")}</span>
+      )}
       {/* Mount the picker only while open so its directory queries don't
             fire for every chat that merely exposes the control. The InlineDrawer
             shell still animates; the body is briefly empty during the close
             transition, which is imperceptible. */}
-      {selection === null && <p>{t("chatbot.documentScopePanel.agentScope")}</p>}
+      {selection === null && <span className={styles.caption}>{t("chatbot.documentScopePanel.agentScope")}</span>}
       {open && configuredSelection !== null && (
         <>
-          <p>{t("chatbot.documentScopePanel.boundScope")}</p>
+          <span className={styles.caption}>
+            {agentSpaceName && agentSpaceId !== spaceId
+              ? t("chatbot.documentScopePanel.boundScopeIn", { space: agentSpaceName })
+              : t("chatbot.documentScopePanel.boundScope")}
+          </span>
           <DocumentLibraryScopePicker
             currentSpaceOnly
-            spaceId={spaceId}
+            spaceId={agentSpaceId}
             value={configuredSelection}
             onChange={() => {}}
             disabled
           />
         </>
       )}
-      {open && <p>{t("chatbot.documentScopePanel.turnScope")}</p>}
+      {open && <span className={styles.caption}>{t("chatbot.documentScopePanel.turnScope")}</span>}
       {open && (
         <DocumentLibraryScopePicker
           currentSpaceOnly

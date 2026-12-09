@@ -1134,7 +1134,7 @@ async def test_cancelled_capability_span_ends_and_restores_parent() -> None:
 @pytest.mark.parametrize(
     "status,artifact,error_type",
     [
-        ("error", None, "unexpected"),
+        ("error", None, "invalid_arguments"),
         (
             "success",
             {"tool_ref": "t", "failure": {"code": "rate_limited"}},
@@ -1531,3 +1531,53 @@ async def test_analytics_attempts_keep_human_pause_separate_from_errors() -> Non
         event for event in store.events if event.metric.name == "agent.tool_latency_ms"
     ]
     assert [event.dims["status"] for event in timers] == ["awaiting_human", "ok"]
+
+
+@pytest.mark.asyncio
+async def test_refused_calls_are_invalid_arguments_with_actionable_model_text(
+    caplog,
+) -> None:
+    """An unknown tool name or arguments failing the schema are the call's
+    fault: the model keeps LangChain's actionable text, the failure is typed
+    `invalid_arguments` (not `unexpected`), and the log names the cause."""
+    model = ToolFriendlyFakeChatModel(
+        responses=[
+            AIMessage(
+                content="",
+                tool_calls=[
+                    {"name": "read_document", "args": {"uid": "x"}, "id": "c1"},
+                    {
+                        "name": "native_capability_tool",
+                        "args": {"limit": 3},
+                        "id": "c2",
+                    },
+                ],
+            ),
+            AIMessage(content="finished"),
+        ]
+    )
+    agent = create_agent(
+        model=model,
+        tools=[],
+        middleware=[
+            ToolCarrierMiddleware([native_capability_tool], capability_id="test"),
+            ToolObservabilityMiddleware(kpi=None, binding=_binding()),
+        ],
+    )
+    with caplog.at_level(logging.WARNING):
+        result = await agent.ainvoke({"messages": [{"role": "user", "content": "x"}]})
+
+    by_id = {
+        m.tool_call_id: m for m in result["messages"] if isinstance(m, ToolMessage)
+    }
+    unknown, invalid = by_id["c1"], by_id["c2"]
+    assert "read_document is not a valid tool" in str(unknown.content)
+    assert "native_capability_tool" in str(unknown.content)
+    assert "question" in str(invalid.content)
+    for message in (unknown, invalid):
+        assert message.status == "error"
+        assert message.artifact.failure.code is ToolFailureCode.invalid_arguments
+    logged = caplog.text
+    assert "cause=unknown_tool" in logged
+    assert "cause=invalid_arguments" in logged
+    assert '"x"' not in logged and "'x'" not in logged

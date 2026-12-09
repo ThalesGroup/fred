@@ -497,7 +497,8 @@ async fn a_project_agent_calls_its_team_agents_never_downward_or_sideways() {
         .await;
     assert_eq!(status, 404);
 
-    // The callee is admitted in its own space, with the conversation's context chain.
+    // The team callee runs in the project, which holds its conversation: the project's
+    // context chain and corpus; only its own resources use the team (`agent_space_id`).
     for (id, text) in [
         (project.organization, "Organization context"),
         (team, "Team context"),
@@ -511,20 +512,19 @@ async fn a_project_agent_calls_its_team_agents_never_downward_or_sideways() {
     let (status, body) = f
         .get(
             &format!(
-                "/spaces/{team}/agent-instances/{}/runtime?conversation={child}",
-                f.callee
+                "/spaces/{}/agent-instances/{}/runtime?conversation={child}",
+                project.id, f.callee
             ),
             "alice",
         )
         .await;
     assert_eq!(status, 200, "{body}");
     assert_eq!(
-        (
-            body["space"]["id"].clone(),
-            body["conversation_space_id"].clone()
-        ),
-        (json!(team), json!(project.id))
+        (body["space"]["id"].clone(), body["agent_space_id"].clone()),
+        (json!(project.id), json!(team))
     );
+    // The callee's own home space, never the organization.
+    assert_eq!(body["authorized_space_ids"], json!([team, project.id]));
     assert_eq!(body["user_context"], "Alice profile");
     let contexts = body["space_contexts"].as_array().unwrap();
     assert_eq!(
@@ -535,11 +535,12 @@ async fn a_project_agent_calls_its_team_agents_never_downward_or_sideways() {
         vec![json!(project.organization), json!(team), json!(project.id)]
     );
     assert_eq!(contexts[2]["text"], "Project context");
+    // The conversation is the project's: it cannot be run from the team.
     let (status, _) = f
         .get(
             &format!(
-                "/spaces/{}/agent-instances/{}/runtime?conversation={child}",
-                project.id, f.callee
+                "/spaces/{team}/agent-instances/{}/runtime?conversation={child}",
+                f.callee
             ),
             "alice",
         )
@@ -680,4 +681,171 @@ async fn deleting_a_parent_retires_its_children_and_keeps_late_usage_in_the_proj
     .await
     .unwrap();
     assert_eq!(recorded, (project.id, "alice".into(), f.callee));
+}
+
+impl Fixture {
+    async fn user_post(&self, path: &str, person: &str, body: &Value) -> (u16, Value) {
+        let response = self
+            .app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(path)
+                    .header(
+                        "authorization",
+                        format!("Bearer {}", self._identity.token(person)),
+                    )
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let status = response.status().as_u16();
+        let bytes = to_bytes(response.into_body(), 65536).await.unwrap();
+        (
+            status,
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        )
+    }
+}
+
+// A person opens a project conversation with a team agent: the conversation is the
+// project's and the agent runs there, with the project's context and corpus. Someone
+// without a role on the team cannot use its agent from the project (404, as unknown).
+// Proves: I30
+#[tokio::test]
+#[ignore = "needs disposable Postgres: make test-integration"]
+async fn a_team_agent_opened_in_a_project_runs_in_the_project() {
+    let f = Fixture::new().await;
+    let team = f.space;
+    let project = spaces::create_space(
+        &f.pool,
+        "alice",
+        SpaceKind::Project,
+        team,
+        "P".into(),
+        "alice",
+    )
+    .await
+    .unwrap();
+    let counsel = f.agent(team, "counsel").await;
+    let session = Uuid::new_v4();
+    let open = json!({"session_id": session, "agent_instance_id": counsel,
+        "agent_configuration_revision": 1, "title": "Ask legal"});
+    let (status, body) = f
+        .user_post(&format!("/spaces/{}/sessions", project.id), "alice", &open)
+        .await;
+    assert_eq!(status, 201, "{body}");
+    assert_eq!(
+        (body["space_id"].clone(), body["agent_space_id"].clone()),
+        (json!(project.id), json!(team))
+    );
+    assert_eq!(body["agent_deleted"], false);
+    let (status, body) = f
+        .get(
+            &format!(
+                "/spaces/{}/agent-instances/{}/runtime?conversation={session}",
+                project.id, counsel
+            ),
+            "alice",
+        )
+        .await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(
+        (body["space"]["id"].clone(), body["agent_space_id"].clone()),
+        (json!(project.id), json!(team))
+    );
+    // The team agent reads the project and its own team, never the organization.
+    assert_eq!(body["authorized_space_ids"], json!([team, project.id]));
+    // Without any business context the chain still names every level: the turn
+    // labels its two wikis (the project's, the agent's team) from it.
+    let levels = body["space_contexts"].as_array().unwrap();
+    assert_eq!(
+        levels
+            .iter()
+            .map(|level| (
+                level["space_id"].clone(),
+                level["kind"].clone(),
+                level["text"].clone()
+            ))
+            .collect::<Vec<_>>(),
+        vec![
+            (
+                json!(project.organization),
+                json!("organization"),
+                Value::Null
+            ),
+            (json!(team), json!("team"), Value::Null),
+            (json!(project.id), json!("project"), Value::Null),
+        ]
+    );
+    assert_eq!(levels[2]["name"], "P");
+    // A project agent reads its project only; a team agent in its team, the team only.
+    let local = f.agent(project.id, "local").await;
+    for (space, agent, corpus) in [
+        (project.id, local, json!([project.id])),
+        (team, counsel, json!([team])),
+    ] {
+        let (status, body) = f
+            .get(
+                &format!("/spaces/{space}/agent-instances/{agent}/runtime"),
+                "alice",
+            )
+            .await;
+        assert_eq!(status, 200, "{body}");
+        assert_eq!(body["authorized_space_ids"], corpus);
+    }
+    // A project-only member reads no team agent: the team's Read check refuses it.
+    sqlx::query("insert into space_role_grant(space_id,subject,role) values($1,'bob','member')")
+        .bind(project.id)
+        .execute(&f.pool)
+        .await
+        .unwrap();
+    let mut other = open.clone();
+    other["session_id"] = json!(Uuid::new_v4());
+    let (status, _) = f
+        .user_post(&format!("/spaces/{}/sessions", project.id), "bob", &other)
+        .await;
+    // Refused as an unknown agent: its existence stays hidden too.
+    assert_eq!(status, 404);
+    let (status, _) = f
+        .get(
+            &format!("/spaces/{}/agent-instances/{counsel}/runtime", project.id),
+            "bob",
+        )
+        .await;
+    assert_eq!(status, 404);
+    // A disabled team agent is refused in its projects with the reason, as in its team.
+    sqlx::query("update agent_instance set enabled=false where agent_instance_id=$1")
+        .bind(counsel)
+        .execute(&f.pool)
+        .await
+        .unwrap();
+    other["session_id"] = json!(Uuid::new_v4());
+    let (status, body) = f
+        .user_post(&format!("/spaces/{}/sessions", project.id), "alice", &other)
+        .await;
+    assert_eq!(status, 409);
+    assert_eq!(body["code"], "agent_instance_disabled");
+    // SQL keeps a sibling project's agent out of this project's conversations.
+    let sibling = spaces::create_space(
+        &f.pool,
+        "alice",
+        SpaceKind::Project,
+        team,
+        "Q".into(),
+        "alice",
+    )
+    .await
+    .unwrap();
+    let stranger = f.agent(sibling.id, "stranger").await;
+    let refused = sqlx::query("insert into session_metadata(session_id,user_id,space_id,agent_instance_id,template_id,runtime_id,agent_display_name,agent_configuration_revision) select $1,'alice',$2,agent_instance_id,template_id,source_runtime_id,'stranger',1 from agent_instance where agent_instance_id=$3")
+        .bind(Uuid::new_v4()).bind(project.id).bind(stranger)
+        .execute(&f.pool).await.unwrap_err();
+    assert!(
+        refused.to_string().contains("association is inconsistent"),
+        "{refused}"
+    );
 }

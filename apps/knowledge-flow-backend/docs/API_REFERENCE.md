@@ -40,7 +40,7 @@ Operations: [`/documents`](#documents-routes) · [`/tabular`](#tabular-routes). 
 | POST | [/documents/search](#post-documentssearch) | Search documents using vectorization |
 | GET | [/documents/tree](#get-documentstree) | List visible corpus folders and documents |
 | GET | [/documents/{document_uid}/chunks](#get-documentsdocument_uidchunks) | Fetch a document's published chunks in index order |
-| POST | [/documents/{document_uid}/extract](#post-documentsdocument_uidextract) | Extract information from a document |
+| POST | [/documents/{document_uid}/extract](#post-documentsdocument_uidextract) | Extract requested information from document text |
 | GET | [/documents/{document_uid}/markdown](#get-documentsdocument_uidmarkdown) | Read a document's full published markdown |
 | POST | [/documents/{document_uid}/summarize](#post-documentsdocument_uidsummarize) | Summarize a document on demand |
 
@@ -181,7 +181,7 @@ Response 503 header `X-Fred-Denial-Cause`: `account_status_unavailable`. Present
 
 ### POST /documents/{document_uid}/extract
 
-Extract information from a document. Extracts items matching an instruction from authorized published markdown, using bounded map calls and deduplication. Input above 2,000,000 characters is reduced to its first and last 1,000,000 characters and flagged truncated. Individual model-call failures are logged and contribute no items; they do not set truncated or necessarily fail the HTTP request. A successful response is therefore not proof of exhaustive extraction. Use a verbatim read when the exact source text is required.
+Extract requested information from document text. Extracts information matching an instruction from an already-ingested document's converted text. Processes text windows and deduplicates matches; model extraction can omit items and does not preserve occurrence counts. A failed window fails the request after existing bounded retries. Input above the processing cap uses head and tail only (truncated=true).
 
 Operation `extract_document`.
 
@@ -338,13 +338,13 @@ Operation `list_tabular_documents`.
 | `x-fred-document-context` | header | [`DocumentAccessContext`](#documentaccesscontext) (`application/json`) | yes | One JSON object encoded directly as the header value (no base64 or URL encoding). Required after delegated authentication: absent -> 403; invalid -> 400. An explicit document_scope with no selections adds no filter to authorized published documents; one empty selection admits no corpus documents. Attachments require conversation_id and an explicit nonempty attachment_ids list; neither alone grants access. SQL verifies conversation owner, exact space, live state and each published retrievable document. Body and query cannot supply this context. No Fred-specific byte cap; server/proxy limits can reject the request before these handlers. |
 
 - 200: array of [`TabularDocumentListResponse`](#tabulardocumentlistresponse) — Successful Response
-- 400: [`KnowledgeFlowError`](#knowledgeflowerror) — Invalid JSON document context (invalid_document_context). Invalid tabular input, SQL, keyword, publication metadata, empty query/search selection, or configured dataset limit exceeded; detail explains the failure.
+- 400: [`KnowledgeFlowError`](#knowledgeflowerror) — Invalid JSON document context (invalid_document_context). Invalid tabular input, SQL or keyword, empty query/search selection, configured dataset limit exceeded, or a requested document/dataset uid that names no readable dataset (unknown and out-of-scope uids answer alike); detail explains the failure.
 - 401: [`KnowledgeFlowError`](#knowledgeflowerror) — Missing, invalid or expired bearer credentials. The caller must satisfy the existing workload delegation policy.
-- 403: [`KnowledgeFlowError`](#knowledgeflowerror) — Missing document context (document_context_required) or rejected delegation. A requested document/dataset is outside the authorized selection.
+- 403: [`KnowledgeFlowError`](#knowledgeflowerror) — Missing document context (document_context_required) or rejected delegation.
 - 404: [`KnowledgeFlowError`](#knowledgeflowerror) — Space not found (space_not_found). Required published dataset/catalog missing (dataset_not_found).
 - 409: [`KnowledgeFlowError`](#knowledgeflowerror) — Space pending deletion (space_pending_deletion).
 - 422: [`HTTPValidationError`](#httpvalidationerror) — Business body, query or path validation failed; detail is an array of validation errors. Context-header validation uses 400/403 instead.
-- 500: [`KnowledgeFlowError`](#knowledgeflowerror) — Unexpected server failure; detail is Internal server error. No internal credentials or exception trace are returned.
+- 500: [`KnowledgeFlowError`](#knowledgeflowerror) — Unexpected server failure; detail is Internal server error. No internal credentials or exception trace are returned. A published dataset whose stored metadata or artifacts are inconsistent answers published_dataset_unreadable; details are logged server-side only.
 - 503: [`KnowledgeFlowError`](#knowledgeflowerror) — A required data dependency is unavailable; this never grants access.
 
 Response 400 example `invalid_context` (`application/json`):
@@ -383,13 +383,13 @@ Operation `describe_tabular_documents`.
 | `x-fred-document-context` | header | [`DocumentAccessContext`](#documentaccesscontext) (`application/json`) | yes | One JSON object encoded directly as the header value (no base64 or URL encoding). Required after delegated authentication: absent -> 403; invalid -> 400. An explicit document_scope with no selections adds no filter to authorized published documents; one empty selection admits no corpus documents. Attachments require conversation_id and an explicit nonempty attachment_ids list; neither alone grants access. SQL verifies conversation owner, exact space, live state and each published retrievable document. Body and query cannot supply this context. No Fred-specific byte cap; server/proxy limits can reject the request before these handlers. |
 
 - 200: array of [`TabularDocumentDescriptionResponse`](#tabulardocumentdescriptionresponse) — Successful Response
-- 400: [`KnowledgeFlowError`](#knowledgeflowerror) — Invalid JSON document context (invalid_document_context). Invalid tabular input, SQL, keyword, publication metadata, empty query/search selection, or configured dataset limit exceeded; detail explains the failure.
+- 400: [`KnowledgeFlowError`](#knowledgeflowerror) — Invalid JSON document context (invalid_document_context). Invalid tabular input, SQL or keyword, empty query/search selection, configured dataset limit exceeded, or a requested document/dataset uid that names no readable dataset (unknown and out-of-scope uids answer alike); detail explains the failure.
 - 401: [`KnowledgeFlowError`](#knowledgeflowerror) — Missing, invalid or expired bearer credentials. The caller must satisfy the existing workload delegation policy.
-- 403: [`KnowledgeFlowError`](#knowledgeflowerror) — Missing document context (document_context_required) or rejected delegation. A requested document/dataset is outside the authorized selection.
+- 403: [`KnowledgeFlowError`](#knowledgeflowerror) — Missing document context (document_context_required) or rejected delegation.
 - 404: [`KnowledgeFlowError`](#knowledgeflowerror) — Space not found (space_not_found). Required published dataset/catalog missing (dataset_not_found).
 - 409: [`KnowledgeFlowError`](#knowledgeflowerror) — Space pending deletion (space_pending_deletion).
 - 422: [`HTTPValidationError`](#httpvalidationerror) — Business body, query or path validation failed; detail is an array of validation errors. Context-header validation uses 400/403 instead.
-- 500: [`KnowledgeFlowError`](#knowledgeflowerror) — Unexpected server failure; detail is Internal server error. No internal credentials or exception trace are returned.
+- 500: [`KnowledgeFlowError`](#knowledgeflowerror) — Unexpected server failure; detail is Internal server error. No internal credentials or exception trace are returned. A published dataset whose stored metadata or artifacts are inconsistent answers published_dataset_unreadable; details are logged server-side only.
 - 503: [`KnowledgeFlowError`](#knowledgeflowerror) — A required data dependency is unavailable; this never grants access. Tabular execution capacity or queue budget exhausted. Retry with bounded backoff; persistent refusal is not success.
 - 504: [`KnowledgeFlowError`](#knowledgeflowerror) — Tabular execution budget exceeded. Narrow datasets or query before retrying; cancellation of blocked I/O is best effort.
 
@@ -415,7 +415,7 @@ Response 503 header `X-Fred-Denial-Cause`: `account_status_unavailable`. Present
 
 ### POST /tabular/query
 
-Run one read-only DuckDB SELECT over discovered tables. Run one read-only DuckDB SELECT after describing every document it reads. Use exact query_alias values from describe_tabular_documents in FROM/JOIN. dataset_uids narrows the active selection; a workbook UID includes all its tables. SQL must reference at least one dataset. Execution, memory, row and dataset ceilings come from storage.tabular_store.query. Results stop at row_limit, without pagination; truncated=true means rows is partial. Compute totals and aggregates in SQL instead of inferring them from previews. rows=[] with error=null is a successful query with zero matching rows and an explicit success message. A zero count or null aggregate is still a row. Reuse successful results; inspect types and filters before changing an unexpectedly empty query instead of repeating it unchanged. HTTP 400 requires correcting SQL or arguments. Retry capacity 503 with bounded backoff; for 504 narrow the query. Sources are the union of the selected corpus and explicitly authorized conversation attachments, further narrowed by requested dataset/document IDs. Published Parquet artifacts do not require vector chunks. All sheets/tables keep their existing aliases; no dataset outside this union is mounted.
+Run one read-only DuckDB SELECT over discovered tables. Run one read-only DuckDB SELECT after describing every document it reads. Use exact query_alias values from describe_tabular_documents in FROM/JOIN. dataset_uids narrows the active selection; a workbook UID includes all its tables. SQL must reference at least one dataset. Execution, memory and dataset ceilings come from storage.tabular_store.query. Omit max_rows for the deployment default (500), pass JSON null for no tool-added row limit, or a positive integer. SQL LIMIT remains effective. The character budget (default 50,000) always applies and keeps complete rows. No pagination; truncated=true means matching rows were omitted. Compute totals in SQL. Returns sql_query, rows, truncated, row_limit, error, message and dataset references. error=null indicates success; inspect message to distinguish no matches from zero returned rows because the first row exceeds the character budget. A zero count or null aggregate is still a row. Reuse successful results; inspect types and filters before changing an unexpectedly empty query instead of repeating it unchanged. HTTP 400 requires correcting SQL or arguments. Retry capacity 503 with bounded backoff; for 504 narrow the query. Sources are the union of the selected corpus and explicitly authorized conversation attachments, further narrowed by requested dataset/document IDs. Published Parquet artifacts do not require vector chunks. All sheets/tables keep their existing aliases; no dataset outside this union is mounted.
 
 Operation `query_tabular_documents`.
 
@@ -429,13 +429,13 @@ Operation `query_tabular_documents`.
 Request: [`TabularQueryRequest`](#tabularqueryrequest).
 
 - 200: [`RawSQLResponse`](#rawsqlresponse) — Successful Response
-- 400: [`KnowledgeFlowError`](#knowledgeflowerror) — Invalid JSON document context (invalid_document_context). Invalid tabular input, SQL, keyword, publication metadata, empty query/search selection, or configured dataset limit exceeded; detail explains the failure.
+- 400: [`KnowledgeFlowError`](#knowledgeflowerror) — Invalid JSON document context (invalid_document_context). Invalid tabular input, SQL or keyword, empty query/search selection, configured dataset limit exceeded, or a requested document/dataset uid that names no readable dataset (unknown and out-of-scope uids answer alike); detail explains the failure.
 - 401: [`KnowledgeFlowError`](#knowledgeflowerror) — Missing, invalid or expired bearer credentials. The caller must satisfy the existing workload delegation policy.
-- 403: [`KnowledgeFlowError`](#knowledgeflowerror) — Missing document context (document_context_required) or rejected delegation. A requested document/dataset is outside the authorized selection.
+- 403: [`KnowledgeFlowError`](#knowledgeflowerror) — Missing document context (document_context_required) or rejected delegation.
 - 404: [`KnowledgeFlowError`](#knowledgeflowerror) — Space not found (space_not_found). Required published dataset/catalog missing (dataset_not_found).
 - 409: [`KnowledgeFlowError`](#knowledgeflowerror) — Space pending deletion (space_pending_deletion).
 - 422: [`HTTPValidationError`](#httpvalidationerror) — Business body, query or path validation failed; detail is an array of validation errors. Context-header validation uses 400/403 instead.
-- 500: [`KnowledgeFlowError`](#knowledgeflowerror) — Unexpected server failure; detail is Internal server error. No internal credentials or exception trace are returned.
+- 500: [`KnowledgeFlowError`](#knowledgeflowerror) — Unexpected server failure; detail is Internal server error. No internal credentials or exception trace are returned. A published dataset whose stored metadata or artifacts are inconsistent answers published_dataset_unreadable; details are logged server-side only.
 - 503: [`KnowledgeFlowError`](#knowledgeflowerror) — A required data dependency is unavailable; this never grants access. Tabular execution capacity or queue budget exhausted. Retry with bounded backoff; persistent refusal is not success.
 - 504: [`KnowledgeFlowError`](#knowledgeflowerror) — Tabular execution budget exceeded. Narrow datasets or query before retrying; cancellation of blocked I/O is best effort.
 
@@ -475,13 +475,13 @@ Operation `search_tabular_values`.
 Request: [`TabularSearchRequest`](#tabularsearchrequest).
 
 - 200: [`TabularSearchResponse`](#tabularsearchresponse) — Successful Response
-- 400: [`KnowledgeFlowError`](#knowledgeflowerror) — Invalid JSON document context (invalid_document_context). Invalid tabular input, SQL, keyword, publication metadata, empty query/search selection, or configured dataset limit exceeded; detail explains the failure.
+- 400: [`KnowledgeFlowError`](#knowledgeflowerror) — Invalid JSON document context (invalid_document_context). Invalid tabular input, SQL or keyword, empty query/search selection, configured dataset limit exceeded, or a requested document/dataset uid that names no readable dataset (unknown and out-of-scope uids answer alike); detail explains the failure.
 - 401: [`KnowledgeFlowError`](#knowledgeflowerror) — Missing, invalid or expired bearer credentials. The caller must satisfy the existing workload delegation policy.
-- 403: [`KnowledgeFlowError`](#knowledgeflowerror) — Missing document context (document_context_required) or rejected delegation. A requested document/dataset is outside the authorized selection.
+- 403: [`KnowledgeFlowError`](#knowledgeflowerror) — Missing document context (document_context_required) or rejected delegation.
 - 404: [`KnowledgeFlowError`](#knowledgeflowerror) — Space not found (space_not_found). Required published dataset/catalog missing (dataset_not_found).
 - 409: [`KnowledgeFlowError`](#knowledgeflowerror) — Space pending deletion (space_pending_deletion).
 - 422: [`HTTPValidationError`](#httpvalidationerror) — Business body, query or path validation failed; detail is an array of validation errors. Context-header validation uses 400/403 instead.
-- 500: [`KnowledgeFlowError`](#knowledgeflowerror) — Unexpected server failure; detail is Internal server error. No internal credentials or exception trace are returned.
+- 500: [`KnowledgeFlowError`](#knowledgeflowerror) — Unexpected server failure; detail is Internal server error. No internal credentials or exception trace are returned. A published dataset whose stored metadata or artifacts are inconsistent answers published_dataset_unreadable; details are logged server-side only.
 - 503: [`KnowledgeFlowError`](#knowledgeflowerror) — A required data dependency is unavailable; this never grants access. Tabular execution capacity or queue budget exhausted. Retry with bounded backoff; persistent refusal is not success.
 - 504: [`KnowledgeFlowError`](#knowledgeflowerror) — Tabular execution budget exceeded. Narrow datasets or query before retrying; cancellation of blocked I/O is best effort.
 
@@ -533,7 +533,8 @@ Union of direct folder contents and explicit documents, using Weaver IDs. No rec
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
-| `document_ids` | array of string (uuid) |  | Explicit document UUIDs, unioned with this clause's folder contents. Omitted means no explicit documents. A clause with neither selects nothing. Default: `[]`. |
+| `document_ids` | array of string (uuid) |  | Explicit document UUIDs, unioned with this clause's folder contents. Omitted means no explicit documents. Default: `[]`. |
+| `exempt_space_ids` | array of string (uuid) |  | Authorized spaces this clause leaves whole: their documents match it whatever their folder. An agent's folder selection, made in its own space, narrows only that space, not the space it runs in. A clause with no folders, documents or exempt spaces selects nothing. Default: `[]`. |
 | `folder_ids` | array of string (uuid) |  | Union of direct folder contents; not recursive. Omitted means no folders in this clause. Default: `[]`. |
 
 ### DocumentTreeDocument
@@ -624,12 +625,12 @@ Existing HTTP error envelope. Request-validation errors use HTTPValidationError 
 | --- | --- | --- | --- |
 | `dataset_uids` | array of string |  | Document UUIDs of the mounted tables. A workbook UUID may appear more than once. |
 | `error` | string or null |  | Null on this mounted success path; failures use HTTP error statuses, not a success response containing an error. |
-| `message` | string or null |  | Explicit success explanation when the query returned zero rows (not an error or a claim that the whole document has no relevant information) or when the result is truncated. |
+| `message` | string or null |  | Tool-owned success explanation after row data: character truncation, row truncation, or no matching rows. Partial results are not execution errors. |
 | `query_aliases` | array of string |  | Exact aliases of the mounted tables used by the query. |
 | `row_limit` | integer or null |  | Result-row limit applied to this query. |
-| `rows` | array of object |  | JSON objects keyed by selected SQL columns; values depend on the query. At most row_limit rows. |
+| `rows` | array of object |  | JSON objects keyed by selected SQL columns; values depend on the query. At most row_limit rows when non-null, also bounded by the character budget. |
 | `sql_query` | string | yes | Validated SQL before the server adds its outer result-row LIMIT. |
-| `truncated` | boolean |  | True when the query produced more rows than row_limit: rows is partial, so compute counts and totals with SQL aggregates. Default: `false`. |
+| `truncated` | boolean |  | True when matching rows were omitted by the row or character budget; compute counts and totals with SQL aggregates. Default: `false`. |
 
 ### SearchPolicyName
 
@@ -643,7 +644,7 @@ Search arguments; document authority comes from the authenticated header. Additi
 | --- | --- | --- | --- |
 | `min_score` | number or null |  | Keep hits whose original retrieval score (or 0.0 when absent) is at least this value, after optional reranking and its top_k limit. |
 | `question` | string | yes | Natural-language search query. This operation returns chunks, not a generated answer. |
-| `rerank` | boolean |  | Retrieve up to min(top_k * 5, 100) candidates and rerank visible, in-scope hits with the cross-encoder, keeping top_k. Retrieval scores are unchanged. Default: `false`. |
+| `rerank` | boolean |  | Retrieve up to min(top_k * 5, 100) candidates and rerank visible, in-scope hits with the organization's selected reranker or the local cross-encoder, keeping top_k. Retrieval scores are unchanged. Default: `false`. |
 | `search_policy` | [`SearchPolicyName`](#searchpolicyname) or null |  | Optional search policy preset. If omitted, defaults to 'hybrid'. |
 | `top_k` | integer, >= 1.0, <= 100.0 |  | Number of results to return. Default: `10`. |
 
@@ -714,12 +715,12 @@ Excel table identity exposed by the document-list endpoint.
 
 ### TabularQueryRequest
 
-One read-only DuckDB SELECT over authorized document tables. sql uses discovered table aliases; dataset_uids scopes exact document UUIDs. If omitted, SQL may reference any table in the active authorized scope; only referenced tables are mounted. An explicit empty list selects nothing. The query must read at least one table and respect the server's dataset limit. The trusted document scope is supplied by the runtime outside tool arguments. max_rows caps the returned preview; compute totals and statistics in SQL. Additional fields are rejected.
+One read-only DuckDB SELECT over authorized document tables. sql uses discovered table aliases; dataset_uids scopes exact document UUIDs. If omitted, SQL may reference any table in the active authorized scope; only referenced tables are mounted. An explicit empty list selects nothing. The query must read at least one table and respect the server's dataset limit. The trusted document scope is supplied by the runtime outside tool arguments. Omitted max_rows uses the configured default; explicit null disables the row limit. The character budget always applies; compute totals and statistics in SQL. Additional fields are rejected.
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
 | `dataset_uids` | array of string, max items 1000 or null |  | Document UUIDs copied exactly from authorized discovery, not filenames, SQL aliases or shortened identifiers. Omitted/null uses the authorized scope; [] selects nothing and query/search returns 400. Every requested UUID must be in scope; a workbook UUID selects all its tables. |
-| `max_rows` | integer, >= 1.0 or null |  | Requested result-row limit; omitted/null uses configured default_max_rows. Clamped to configured max_rows, not rejected when larger. No pagination; the response says when rows were cut. For totals or statistics, aggregate in SQL rather than counting this preview. |
+| `max_rows` | integer, >= 1.0 or null |  | Maximum result rows: omitted uses the deployment default (500); explicit JSON null (Python None) disables the tool row limit. Positive integers have no server row ceiling. The character budget still applies. SQL LIMIT is preserved; aggregate in SQL for totals. |
 | `sql` | string, min length 1 | yes | One read-only DuckDB SELECT/WITH using exact tables[].query_alias values from describe_tabular_documents. These aliases are SQL table names, not document UUIDs or filenames. Must reference an authorized dataset; SELECT 1, writes and external reads are refused. |
 
 ### TabularSearchRequest
@@ -772,6 +773,20 @@ Full schema for one queryable table (summary fields plus columns). Why this exis
 | `row_count` | integer or null |  |  |
 | `sheet` | string or null |  |  |
 | `title` | string or null |  |  |
+
+### TextCompletionAnswer
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `text` | string | yes |  |
+
+### TextCompletionRequest
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `preparation_id` | string (uuid) | yes |  |
+| `system` | string, min length 1, max length 16000 | yes |  |
+| `user` | string, min length 1, max length 64000 | yes |  |
 
 ### ValidationError
 

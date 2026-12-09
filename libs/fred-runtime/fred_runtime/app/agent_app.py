@@ -226,7 +226,11 @@ from starlette.datastructures import UploadFile as StarletteUploadFile
 from starlette.requests import ClientDisconnect
 from starlette.types import Message, Receive, Scope, Send
 
-from fred_runtime.app.authorization import is_allowed, require_permission
+from fred_runtime.app.authorization import (
+    callable_agents,
+    is_allowed,
+    require_permission,
+)
 from fred_runtime.app.content_policy_explanation import content_policy_guidance
 from fred_runtime.app.conversation_trace import note_stream_failure
 from fred_runtime.app.history_access import (
@@ -995,6 +999,17 @@ async def _current_person_token(context: RuntimeContext) -> str | None:
     return context.access_token
 
 
+def _running_space() -> tuple[UUID, ...]:
+    """The space an agent of another space runs in, left whole by its selections.
+
+    The admitted corpus is the running space plus the agent's own space. The
+    agent's folder choices are made in its own space, so they narrow only that one:
+    a team agent run in a project keeps the whole project.
+    """
+    admitted = current_turn().binding
+    return (admitted.space.id,) if admitted.agent_space_id else ()
+
+
 def _build_runtime_services(
     definition: ReActAgentDefinition | GraphAgentDefinition,
     binding: BoundRuntimeContext,
@@ -1073,16 +1088,17 @@ def _build_runtime_services(
             .model_dump()
         )
     if document_access_config is not None:
+        # Without space documents there is no corpus at all, wherever it runs.
         document_scope = document_scope.intersect(
             DocumentScope.from_ids(
                 document_access_config["library_tag_ids"]
                 if document_access_config["bind_libraries"]
                 else None,
                 document_access_config["document_uids"],
-            )
+            ).exempting(_running_space())
+            if document_access_config["team_documents"]
+            else DocumentScope.from_ids([], [])
         )
-        if not document_access_config["team_documents"]:
-            document_scope = document_scope.intersect(DocumentScope.from_ids([], []))
     options = (turn_options or {}).get("document_access", {})
     document_scope = document_scope.intersect(
         DocumentScope.from_ids(
@@ -1159,6 +1175,8 @@ def _build_runtime_services(
     )
     mcp_document_scope = document_scope
     if capability_registry is not None:
+        # Like the agent's document selection, bound folders narrow only the
+        # agent's own space: a team agent run in a project keeps the project's.
         mcp_document_scope = mcp_document_scope.intersect(
             DocumentScope.from_ids(
                 resolve_bound_library_ids(
@@ -1172,7 +1190,7 @@ def _build_runtime_services(
                     if effective_tuning
                     else {},
                 )
-            )
+            ).exempting(_running_space())
         )
     tool_provider = FredMcpToolProvider(
         binding=binding,
@@ -1924,14 +1942,9 @@ async def _resolve_agent_instance(
             status_code=422,
             detail="Legacy model profile requires explicit offer re-selection",
         )
-    # The conversation's own space: the admitted one, or the caller's for a
-    # delegated call to an agent of an ancestor space (#3799). Control Plane
-    # decides it; a client-supplied value never survives this point.
-    conversation_space = (
-        str(resolution.conversation_space_id)
-        if resolution.conversation_space_id is not None
-        else space_id
-    )
+    # The agent runs in the conversation's space, also when it belongs to an
+    # ancestor (a project's team). Control Plane decides its own space; a
+    # client-supplied value never survives this point.
     # Check conversation provenance before any history/checkpoint content is loaded.
     if conversation:
         checkpointer, history = runtime.checkpointer, runtime.history_store
@@ -1941,7 +1954,7 @@ async def _resolve_agent_instance(
             )
         association = {
             "subject_id": resolution.subject_id,
-            "space_id": conversation_space,
+            "space_id": space_id,
             "instance_id": instance_id,
             "runtime_id": resolution.agent.runtime_id,
             "template_id": str(resolution.agent.template_id),
@@ -1965,9 +1978,9 @@ async def _resolve_agent_instance(
     request.context = {
         **ctx,
         "space_id": space_id,
-        "conversation_space_id": None
-        if conversation_space == space_id
-        else conversation_space,
+        "agent_space_id": str(resolution.agent_space_id)
+        if resolution.agent_space_id is not None
+        else None,
         "agent_instance_id": instance_id,
         "template_agent_id": resolution.agent.template_key,
         "team_id": str(resolution.space.team_id) if resolution.space.team_id else None,
@@ -4753,12 +4766,12 @@ async def _run_delegated_callee(
         agent_id=None,
         agent_instance_id=request.agent_instance_id,
         message=request.message,
-        # The callee is admitted in its own space; Control Plane names the
-        # caller's space as the conversation's when they differ.
+        # The callee runs in the caller's space, which holds its conversation,
+        # even when it belongs to an ancestor (a project's team).
         context={
             "user_id": request.user_id,
             "session_id": request.session_id,
-            "space_id": request.agent_space_id or request.space_id,
+            "space_id": request.space_id,
             "language": request.language,
         },
     )
@@ -4781,7 +4794,7 @@ async def _run_delegated_callee(
             internal_req,
             request.session_id,
             request.user_id,
-            request.agent_space_id or request.space_id,
+            request.space_id,
             exchange_id,
         )
     except BaseException as exc:
@@ -5744,7 +5757,7 @@ async def _iterate_runtime_event_payloads_inner(
         portable_context=portable_context,
         platform_prompt=platform_prompt,
         is_resuming=request.resume_payload is not None,
-        conversation_space_id=ctx.get("conversation_space_id"),
+        agent_space_id=ctx.get("agent_space_id"),
     )
 
     current_turn().check_context(runtime_context, definition.agent_id)
@@ -6557,7 +6570,9 @@ def _build_agent_router(
         POST <base_url>/agents/capabilities/{capability_id}/validate-config
         Body: multipart/form-data —
         - `config`: JSON object string, the user's ConfigModel values
-        - `team_id`, `agent_instance_id`: optional identity fields
+        - `space_id`, `team_id`, `agent_instance_id`: optional identity fields
+        - `previous_config`: saved config JSON supplied by CP for edits; this
+          validation does not persist anything or grant resource access
         - any other field: file upload(s) for the `AssetSlot` whose key is the
           field name
 
@@ -6605,7 +6620,21 @@ def _build_agent_router(
                 detail="Field 'config' must be a JSON object.",
             )
 
-        scalar_fields = {"config", "team_id", "agent_instance_id"}
+        try:
+            previous_config = TypeAdapter(dict[str, Any]).validate_json(
+                str(form.get("previous_config") or "{}")
+            )
+        except ValidationError as exc:
+            raise HTTPException(
+                422, "Invalid previous capability configuration."
+            ) from exc
+        scalar_fields = {
+            "config",
+            "team_id",
+            "space_id",
+            "agent_instance_id",
+            "previous_config",
+        }
         uploads: dict[str, list[UploadedFile]] = {}
         for key in set(form.keys()) - scalar_fields:
             for value in form.getlist(key):
@@ -6642,14 +6671,21 @@ def _build_agent_router(
 
         form_team_id = form.get("team_id")
         form_instance_id = form.get("agent_instance_id")
-        if not form_team and (uploads or form_instance_id):
+        # Identity alone is validation input, not an asset grant. Without a team
+        # the asset adapter refuses access; uploads still require space authority.
+        if not form_team and uploads:
             await _require_space(http_request, None)
         team_id = form_team_id if isinstance(form_team_id, str) else None
         auth = http_request.headers.get("Authorization", "")
         access_token = auth.removeprefix("Bearer ").strip() or None
+        space_id = form.get("space_id")
+        space_id = space_id if isinstance(space_id, str) else None
         save_ctx = SaveContext(
+            previous_config=previous_config,
+            callable_agents=partial(callable_agents, auth, space_id),
             identity=CapabilityIdentity(
                 user_id=(caller.uid if caller is not None else None) or "anonymous",
+                space_id=space_id,
                 team_id=team_id or None,
                 agent_instance_id=(
                     form_instance_id if isinstance(form_instance_id, str) else None

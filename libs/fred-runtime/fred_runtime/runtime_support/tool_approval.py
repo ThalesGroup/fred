@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from fred_sdk.contracts.capability import CapabilityContext, HitlGateRequest, HitlSpec
-from fred_sdk.contracts.context import BoundRuntimeContext
+from fred_sdk.contracts.context import BoundRuntimeContext, JsonScalar
 from fred_sdk.contracts.models import ToolApprovalPolicy
 from fred_sdk.contracts.runtime import (
     HumanChoiceOption,
@@ -106,6 +106,8 @@ class GatedToolCall:
     tool_name: str
     tool_args: dict[str, object]
     question: str | None
+    # What the capability's card shows for this call (`HitlSpec.metadata`).
+    metadata: Mapping[str, JsonScalar] | None = None
 
 
 def _humanize_tool_name(name: str) -> str:
@@ -151,6 +153,8 @@ def build_tool_approval_request(
         for call in calls
     )
     own_question = calls[0].question if len(calls) == 1 else None
+    # One call's facts only: a batch has no single subject they could describe.
+    metadata = dict(calls[0].metadata or {}) if len(calls) == 1 else {}
     question = own_question or texts[f"question_{count}"].format(
         count=len(calls), names=_describe_batch(calls)
     )
@@ -175,6 +179,7 @@ def build_tool_approval_request(
         question=question,
         choices=choices,
         free_text=False,
+        metadata=metadata,
         pending_calls=pending_calls,
     )
 
@@ -194,9 +199,13 @@ class ToolApproval:
         *,
         approval_policy: ToolApprovalPolicy,
         capability_hitl: Mapping[str, CapabilityHitlBinding] | None = None,
+        waive_required: bool = True,
     ) -> None:
         self._approval_policy = approval_policy
         self.capability_hitl = dict(capability_hitl or {})
+        # False where nobody can approve (a delegated or native child): a
+        # required tool is then always stopped, whatever its predicate says.
+        self._waive_required = waive_required
 
     def requires_human_approval(self, tool_name: str) -> bool:
         return self._approval_policy.enabled and tool_name in set(
@@ -215,7 +224,11 @@ class ToolApproval:
             return self.requires_human_approval(tool_name), None
 
         needs = bound.spec.require
-        if not needs and bound.spec.when is not None:
+        # A declared predicate decides each call, even for a required tool:
+        # it can waive the gate for a call the tool refuses by itself.
+        if bound.spec.when is not None and (
+            self._waive_required or not bound.spec.require
+        ):
             request = HitlGateRequest(
                 tool_call=tool_call,
                 tool=bound.tool,
@@ -238,3 +251,33 @@ class ToolApproval:
         ):
             needs = True
         return needs, bound.spec.question
+
+    def metadata(
+        self,
+        tool_name: str,
+        tool_call: Mapping[str, Any],
+        *,
+        messages: Sequence[Any] = (),
+    ) -> dict[str, JsonScalar]:
+        """What the capability declares its approval card shows for this call.
+
+        Never decides anything: a raising hook leaves the card without these
+        facts, and the gate itself is unchanged.
+        """
+        bound = self.capability_hitl.get(tool_name)
+        if bound is None or bound.spec.metadata is None:
+            return {}
+        request = HitlGateRequest(
+            tool_call=tool_call,
+            tool=bound.tool,
+            context=bound.context,
+            messages=messages,
+        )
+        try:
+            return dict(bound.spec.metadata(request))
+        except Exception:
+            logger.exception(
+                "capability approval metadata for tool '%s' raised; omitted.",
+                tool_name,
+            )
+            return {}

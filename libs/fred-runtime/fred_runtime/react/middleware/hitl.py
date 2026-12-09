@@ -138,6 +138,7 @@ class FredHitlMiddleware(AgentMiddleware):
                         tool_name=name,
                         tool_args=args,
                         question=question,
+                        metadata=self._approval.metadata(name, tc, messages=messages),
                     )
                 )
 
@@ -218,6 +219,12 @@ class DeepChildHitlMiddleware(FredHitlMiddleware):
             approval_policy=approval_policy,
             available_tool_names=available_tool_names,
             capability_hitl=capability_hitl,
+        )
+        # Nobody can approve here: a required tool is never waived through.
+        self._approval = ToolApproval(
+            approval_policy=approval_policy,
+            capability_hitl=capability_hitl,
+            waive_required=False,
         )
         # Built inside the callee task, so this reads the run it gates.
         self._delegated = in_nested_run()

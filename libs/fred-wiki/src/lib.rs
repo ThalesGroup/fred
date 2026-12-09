@@ -56,6 +56,24 @@ pub struct Error {
     pub message: String,
 }
 
+/// The allowed native types, as a model or a person reads them in an error.
+pub fn native_type_list() -> String {
+    NATIVE_PAGE_TYPES.join(", ")
+}
+
+/// One error for several problems: the first problem's path, then every other
+/// problem as `path: message`, so the `path: message` display stays parseable.
+pub fn combine(problems: Vec<Error>) -> Result<(), Error> {
+    let mut problems = problems.into_iter();
+    let Some(mut first) = problems.next() else {
+        return Ok(());
+    };
+    for problem in problems {
+        first.message.push_str(&format!("; {problem}"));
+    }
+    Err(first)
+}
+
 fn invalid(path: &str, message: impl Into<String>) -> Error {
     Error {
         path: path.into(),
@@ -150,63 +168,105 @@ impl<'a> Page<'a> {
 
     /// Validate a native write, separately from tolerant reading/import handling.
     /// Missing type is allowed; agent-specific requirements belong to the caller.
+    /// The error keeps the first problem's path and lists every problem, so an
+    /// author fixes them in one pass instead of discovering them one by one.
     pub fn validate_native(&self) -> Result<(), Error> {
+        combine(self.native_problems())
+    }
+
+    /// Every native write problem, in header order of checks; empty when valid.
+    pub fn native_problems(&self) -> Vec<Error> {
+        let mut problems = Vec::new();
         let Some(header) = self
             .header
             .as_ref()
             .and_then(Document::root)
             .and_then(NodeRef::as_mapping)
         else {
-            return Ok(());
+            return problems;
+        };
+        let mut check = |result: Result<(), Error>| {
+            if let Err(error) = result {
+                problems.push(error);
+            }
         };
         for name in ["generated", "verified", "status", "superseded_by", "title"] {
             if header.get(name).is_some() {
-                return Err(invalid(name, "field is derived from the catalogue"));
+                check(Err(invalid(
+                    name,
+                    "field is derived from the catalogue, remove it",
+                )));
             }
         }
-        if let Some(kind) = string_field(header, "type", "type")?
-            && !NATIVE_PAGE_TYPES.contains(&kind.as_ref())
-        {
-            return Err(invalid("type", "unknown native page type"));
-        }
-        if let Some(description) = string_field(header, "description", "description")?
-            && (description.chars().count() > MAX_DESCRIPTION_CHARS
-                || description.contains(['\n', '\r', '\u{85}', '\u{2028}', '\u{2029}']))
-        {
-            return Err(invalid(
-                "description",
-                "must be one line of at most 300 Unicode scalar values",
-            ));
-        }
-        string_field(header, "x-fred-read-when", "x-fred-read-when")?;
+        check(
+            string_field(header, "type", "type").and_then(|kind| match kind {
+                Some(kind) if !NATIVE_PAGE_TYPES.contains(&kind.as_ref()) => Err(invalid(
+                    "type",
+                    format!(
+                        "unknown native page type, use one of {}",
+                        native_type_list()
+                    ),
+                )),
+                _ => Ok(()),
+            }),
+        );
+        check(
+            string_field(header, "description", "description").and_then(|description| {
+                match description {
+                    Some(description)
+                        if description.chars().count() > MAX_DESCRIPTION_CHARS
+                            || description
+                                .contains(['\n', '\r', '\u{85}', '\u{2028}', '\u{2029}']) =>
+                    {
+                        Err(invalid(
+                            "description",
+                            "must be one line of at most 300 Unicode scalar values",
+                        ))
+                    }
+                    _ => Ok(()),
+                }
+            }),
+        );
+        check(string_field(header, "x-fred-read-when", "x-fred-read-when").map(|_| ()));
         for name in ["tags", "x-fred-aliases"] {
             for (index, item) in items(present(header.get(name))).into_iter().enumerate() {
                 if item.as_str().is_none() {
-                    return Err(invalid(&format!("{name}[{index}]"), "must be a string"));
+                    // A bare number or date is YAML, not text: say how to keep it.
+                    check(Err(invalid(
+                        &format!("{name}[{index}]"),
+                        "must be a string; quote a number or a date, like \"2027\"",
+                    )));
                 }
             }
         }
-        timestamp_field(header, "stale_after", "stale_after")?;
+        check(timestamp_field(header, "stale_after", "stale_after"));
         for (index, item) in items(present(header.get("sources")))
             .into_iter()
             .enumerate()
         {
             let path = format!("sources[{index}]");
-            let fields = item
-                .as_mapping()
-                .ok_or_else(|| invalid(&path, "must be a mapping"))?;
-            if string_field(fields, "resource", &format!("{path}.resource"))?.is_none() {
-                return Err(invalid(
+            let Some(fields) = item.as_mapping() else {
+                check(Err(invalid(&path, "must be a mapping")));
+                continue;
+            };
+            match string_field(fields, "resource", &format!("{path}.resource")) {
+                Ok(Some(_)) => {}
+                Ok(None) => check(Err(invalid(
                     &format!("{path}.resource"),
                     "source resource is required",
-                ));
+                ))),
+                Err(error) => check(Err(error)),
             }
             for name in ["id", "title", "author"] {
-                string_field(fields, name, &format!("{path}.{name}"))?;
+                check(string_field(fields, name, &format!("{path}.{name}")).map(|_| ()));
             }
-            timestamp_field(fields, "last_modified", &format!("{path}.last_modified"))?;
+            check(timestamp_field(
+                fields,
+                "last_modified",
+                &format!("{path}.last_modified"),
+            ));
         }
-        Ok(())
+        problems
     }
 
     /// Edit the retained YAML syntax tree with the library's lossless editor.

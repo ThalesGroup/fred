@@ -348,13 +348,17 @@ The person submits with their own token; `Read` allows submission and `Write`
 allows publication. The admitted turn only reads the outcome.
 Agent memory is the one delegated mutation of instance state: the delegated
 agent must be the addressed instance, and every call names a live conversation
-of the asserted person, in that space, with that instance. The person's `Read`
-was checked at admission; each call checks their `Write` only to decide whether
-a change applies or is proposed. Outside a
-turn, notes are read with `Read` on the space. In a turn or not, a change by a person
-with `Write` applies directly; anyone else's change becomes a pending proposal,
-which the agent never reads. Only the person's own call with `Write` approves or
-rejects it, and only the proposer withdraws it. A person's own call ignores `session_id`.
+of the asserted person with that instance, in its owning space or a descendant
+space. A conversation outside the instance's owning space, or opened by another
+agent's call (a child conversation), reads the notes only: Control Plane refuses
+all changes and proposals (`409 agent_memory_read_only`), even for an editor of
+the owning space. This boundary uses the stored conversation space and parent.
+The person's `Read` was checked at admission. For a writable conversation in the
+owning space, `Write` there decides whether a change applies directly or becomes
+a pending proposal, which the agent never reads. Outside a turn, notes are
+managed in the owning space: `Read` allows reading and proposing; `Write` allows
+direct changes. Only the person's own call with `Write` approves or rejects a
+proposal, and only the proposer withdraws it. A person's own call ignores `session_id`.
 Identical pending changes are deduplicated only for the same proposer. Notes
 and proposals have distinct UUIDs; editing creates a successor note and preserves
 the previous version. Reads include all active notes and pending proposals, but

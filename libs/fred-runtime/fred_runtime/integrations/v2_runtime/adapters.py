@@ -83,6 +83,8 @@ from fred_sdk.contracts.context import (
     ToolInvocationResult,
 )
 from fred_sdk.contracts.runtime import (
+    WIKI_AGENT,
+    WIKI_CONVERSATION,
     AgentAssetPort,
     ChatModelFactoryPort,
     ConversationFileContent,
@@ -116,12 +118,14 @@ from fred_sdk.contracts.runtime import (
     ToolProviderPort,
     TracerPort,
     WikiFileUnreadableError,
+    WikiName,
     WikiPageContent,
     WikiPageRef,
     WikiPreparedPage,
     WikiProposalRef,
     WikiProposalStatus,
     WikiSearchResult,
+    WikiSpace,
     WorkspaceFsPort,
     unwrap_run_stop_error,
 )
@@ -169,6 +173,7 @@ from fred_runtime.runtime_support import (
     refresh_user_access_token_from_keycloak,
 )
 from fred_runtime.runtime_support.authority import AuthorityLostError
+from fred_runtime.runtime_support.run_scope import RunScope
 
 logger = logging.getLogger(__name__)
 
@@ -1386,9 +1391,12 @@ def _ensure_uid_in_turn_scope(
             "Attachment access is disabled for this turn", requested_uids=[document_uid]
         )
     for selection in context.document_scope.selections:
-        if not selection.folder_ids and document_uid not in {
-            str(id) for id in selection.document_ids
-        }:
+        # A selection with folders or exempt spaces needs placement: KF decides.
+        if (
+            not selection.folder_ids
+            and not selection.exempt_space_ids
+            and document_uid not in {str(id) for id in selection.document_ids}
+        ):
             raise DocumentScopeRefusedError(
                 "the requested document is outside the document selection",
                 requested_uids=[document_uid],
@@ -2221,9 +2229,8 @@ class FredWorkspaceFs(WorkspaceFsPort):
 
     def _base(self) -> str:
         context = self._binding.runtime_context
-        # Files belong to the conversation's space, which a delegated call to an
-        # ancestor space's agent keeps apart from the agent's own (#3799).
-        space_id = self._binding.conversation_space_id or context.space_id
+        # Files belong to the conversation's space, where the agent runs.
+        space_id = context.space_id
         if not context.session_id or not space_id:
             raise RuntimeError("Publishing requires a bound conversation")
         return (
@@ -3153,7 +3160,10 @@ class TeamWikiAdapter(TeamWikiPort):
     calls retain admission authority and check the live private conversation;
     the parent team id of a project never grants access to that team's Wiki.
 
-    `read_page` memoises one page's content per slug on this per-turn instance
+    Each call names its wiki (the conversation's, or the agent's own space's
+    for an ancestor-space agent); nothing selects a wiki between calls.
+
+    `read_page` memoises one page's content per (wiki, slug) on this per-turn instance
     (cleared on `rebind`, same doctrine as `DocumentMarkdownAdapter`), guarded
     by `_page_cache_lock` — a ReAct round can dispatch several tool calls from
     one model turn concurrently, and an unlocked check-then-fetch could still
@@ -3186,16 +3196,45 @@ class TeamWikiAdapter(TeamWikiPort):
 
     def rebind(self, binding: BoundRuntimeContext) -> None:
         self._binding = binding
-        self._page_cache: dict[str, dict[str, Any]] = {}
+        # Keyed by (wiki, slug): slugs name pages of one wiki.
+        self._page_cache: dict[tuple[WikiName, str], dict[str, Any]] = {}
         self._page_cache_lock = asyncio.Lock()
 
-    def _base(self) -> str:
+    def wikis(self) -> tuple[WikiName, ...]:
+        if self._binding.agent_space_id:
+            return (WIKI_CONVERSATION, WIKI_AGENT)
+        return (WIKI_CONVERSATION,)
+
+    def wiki_space(self, wiki: WikiName = WIKI_CONVERSATION) -> WikiSpace | None:
+        # Names come from the space chain admitted with the turn, which holds
+        # the conversation's space and every ancestor, the agent's own included.
+        if wiki not in self.wikis():
+            return None
+        space_id = self._space_id(wiki)
+        scope = RunScope.current()
+        if not space_id or scope is None or scope.turn_authority is None:
+            return None
+        for level in scope.turn_authority.binding.space_contexts:
+            if str(level.space_id) == space_id:
+                return WikiSpace(space_id=space_id, kind=level.kind, name=level.name)
+        return None
+
+    def _space_id(self, wiki: WikiName) -> str | None:
+        # The conversation's space, or on request the agent's own space (a
+        # project's team): Control Plane accepts only these two for this session.
+        if wiki not in self.wikis():
+            raise TeamWikiPortError(f"No {wiki!r} wiki in this conversation.")
+        if wiki == WIKI_AGENT:
+            return self._binding.agent_space_id
+        return self._binding.runtime_context.space_id
+
+    def _base(self, wiki: WikiName) -> str:
         if not self._control_plane_url:
             raise TeamWikiPortError(
                 "The team wiki is unavailable: this pod has no control-plane URL "
                 "configured."
             )
-        space_id = self._binding.runtime_context.space_id
+        space_id = self._space_id(wiki)
         if not space_id:
             raise TeamWikiPortError(
                 "The team wiki is unavailable: this conversation has no bound space."
@@ -3205,8 +3244,10 @@ class TeamWikiAdapter(TeamWikiPort):
             f"{quote(space_id, safe='')}/wiki"
         )
 
-    async def _prepare(self, path: str) -> tuple[Any, str, dict[str, Any], bool]:
-        url = f"{self._base()}{path}"
+    async def _prepare(
+        self, path: str, wiki: WikiName
+    ) -> tuple[Any, str, dict[str, Any], bool]:
+        url = f"{self._base(wiki)}{path}"
         client = self._http_client
         if client is None:
             raise TeamWikiPortError(
@@ -3229,8 +3270,9 @@ class TeamWikiAdapter(TeamWikiPort):
         *,
         idempotency_key: str | None = None,
         params: Mapping[str, str] | None = None,
+        wiki: WikiName = WIKI_CONVERSATION,
     ) -> Any:
-        client, url, request_kwargs, delegated = await self._prepare(path)
+        client, url, request_kwargs, delegated = await self._prepare(path, wiki)
         if params:
             request_kwargs["params"] = {**params, **request_kwargs["params"]}
         if json is not None:
@@ -3251,8 +3293,8 @@ class TeamWikiAdapter(TeamWikiPort):
             raise _wrap_team_wiki_error(exc) from exc
         return response.json() if response.content else None
 
-    async def _read_bytes(self, path: str, *, max_bytes: int) -> bytes:
-        client, url, request_kwargs, delegated = await self._prepare(path)
+    async def _read_bytes(self, path: str, *, max_bytes: int, wiki: WikiName) -> bytes:
+        client, url, request_kwargs, delegated = await self._prepare(path, wiki)
         content = bytearray()
         try:
             async with client.stream("GET", url, **request_kwargs) as response:
@@ -3269,8 +3311,8 @@ class TeamWikiAdapter(TeamWikiPort):
             raise _wrap_team_wiki_error(exc) from exc
         return bytes(content)
 
-    async def _get(self, path: str) -> Any:
-        return await self._request("GET", path)
+    async def _get(self, path: str, wiki: WikiName = WIKI_CONVERSATION) -> Any:
+        return await self._request("GET", path, wiki=wiki)
 
     async def search(
         self,
@@ -3279,17 +3321,22 @@ class TeamWikiAdapter(TeamWikiPort):
         page_type: str | None = None,
         tag: str | None = None,
         offset: int = 0,
+        wiki: WikiName = WIKI_CONVERSATION,
     ) -> WikiSearchResult:
         params = {"q": query, "limit": "10", "offset": str(offset)}
         if page_type:
             params["type"] = page_type
         if tag:
             params["tag"] = tag
-        payload = await self._request("GET", _wiki_route("search"), params=params)
+        payload = await self._request(
+            "GET", _wiki_route("search"), params=params, wiki=wiki
+        )
         return WikiSearchResult.model_validate(payload)
 
-    async def list_pages(self) -> tuple[WikiPageRef, ...]:
-        payload = await self._get(_wiki_route("pages"))
+    async def list_pages(
+        self, *, wiki: WikiName = WIKI_CONVERSATION
+    ) -> tuple[WikiPageRef, ...]:
+        payload = await self._get(_wiki_route("pages"), wiki)
         pages = payload.get("pages") or []
         # The API is flat and carries parent ids; the port speaks slugs, so the
         # capability never has to hold an id-to-slug map of its own.
@@ -3317,33 +3364,52 @@ class TeamWikiAdapter(TeamWikiPort):
         return tuple(_ordered_wiki_refs(refs))
 
     async def read_page(
-        self, slug: str, *, max_chars: int = 8_000, offset: int = 0
+        self,
+        slug: str,
+        *,
+        max_chars: int = 8_000,
+        offset: int = 0,
+        wiki: WikiName = WIKI_CONVERSATION,
     ) -> WikiPageContent:
         # Control-plane's own GET has no window parameters — it always returns
         # the page whole. Fetched once per slug per turn and memoised under a
         # lock (class docstring): unlocked, two concurrent first reads of the
         # same slug could each fetch and cache a different snapshot.
-        return await self._window(slug, max_chars=max_chars, offset=offset)
+        return await self._window(slug, max_chars=max_chars, offset=offset, wiki=wiki)
 
     async def read_file(
-        self, slug: str, *, max_chars: int = 8_000, offset: int = 0
+        self,
+        slug: str,
+        *,
+        max_chars: int = 8_000,
+        offset: int = 0,
+        wiki: WikiName = WIKI_CONVERSATION,
     ) -> WikiPageContent:
         return await self._window(
-            slug, max_chars=max_chars, offset=offset, as_file=True
+            slug, max_chars=max_chars, offset=offset, as_file=True, wiki=wiki
         )
 
     async def _window(
-        self, slug: str, *, max_chars: int, offset: int, as_file: bool = False
+        self,
+        slug: str,
+        *,
+        max_chars: int,
+        offset: int,
+        wiki: WikiName,
+        as_file: bool = False,
     ) -> WikiPageContent:
+        space_id = self._space_id(wiki)
         async with self._page_cache_lock:
-            cached = self._page_cache.get(slug)
+            cached = self._page_cache.get((wiki, slug))
             if cached is None or cached["as_file"] != as_file:
-                payload = await self._get(_wiki_route("page", slug=slug))
+                payload = await self._get(_wiki_route("page", slug=slug), wiki)
                 page = payload.get("page") or {}
                 title = page.get("title") or slug
                 content = payload.get("content_md") or ""
                 if as_file:
-                    content = await self._file_text(title, payload.get("revision_id"))
+                    content = await self._file_text(
+                        title, payload.get("revision_id"), wiki
+                    )
                 cached = {
                     "as_file": as_file,
                     "page_type": (payload.get("format") or {}).get("page_type") or "",
@@ -3353,7 +3419,7 @@ class TeamWikiAdapter(TeamWikiPort):
                     "updated_at": page.get("updated_at"),
                     "revision_id": payload.get("revision_id"),
                 }
-                self._page_cache[slug] = cached
+                self._page_cache[(wiki, slug)] = cached
         text, start, next_offset, total_chars = _slice_window(
             cached["content"], offset=offset, max_chars=max_chars
         )
@@ -3362,7 +3428,7 @@ class TeamWikiAdapter(TeamWikiPort):
             title=cached["title"],
             # The UI's legacy `team` route also addresses project spaces.
             href=(
-                f"/team/{quote(self._binding.runtime_context.space_id or '', safe='')}"
+                f"/team/{quote(space_id or '', safe='')}"
                 f"/wiki/{quote(cached['slug'], safe='')}"
             ),
             content_md=text,
@@ -3375,7 +3441,9 @@ class TeamWikiAdapter(TeamWikiPort):
             total_chars=total_chars,
         )
 
-    async def _file_text(self, title: str, revision_id: str | None) -> str:
+    async def _file_text(
+        self, title: str, revision_id: str | None, wiki: WikiName
+    ) -> str:
         """A text file's whole content, or `WikiFileUnreadableError`."""
 
         extension = title.rsplit(".", 1)[-1].lower() if "." in title else ""
@@ -3386,15 +3454,16 @@ class TeamWikiAdapter(TeamWikiPort):
         content = await self._read_bytes(
             _wiki_route("revision_content", revision_id=revision_id),
             max_bytes=WIKI_FILE_READ_MAX_BYTES,
+            wiki=wiki,
         )
         try:
             return content.decode("utf-8")
         except UnicodeDecodeError:
             raise WikiFileUnreadableError("This file is not UTF-8 text.") from None
 
-    async def read_rules(self) -> str:
+    async def read_rules(self, *, wiki: WikiName = WIKI_CONVERSATION) -> str:
         try:
-            payload = await self._get(_wiki_route("rules"))
+            payload = await self._get(_wiki_route("rules"), wiki)
         except TeamWikiPortError as exc:
             # A team that has not written rules is the normal state. Anything
             # else — a refusal, a transport failure — must still be raised: an
@@ -3417,11 +3486,16 @@ class TeamWikiAdapter(TeamWikiPort):
         body: dict[str, Any],
         *,
         verb: str,
+        wiki: WikiName,
         idempotency_key: str | None = None,
     ) -> WikiProposalRef:
         try:
             payload = await self._request(
-                "POST", _wiki_route(route), body, idempotency_key=idempotency_key
+                "POST",
+                _wiki_route(route),
+                body,
+                idempotency_key=idempotency_key,
+                wiki=wiki,
             )
         except TeamWikiPortError as exc:
             if exc.status_code == 409 and body.get("slug"):
@@ -3429,7 +3503,7 @@ class TeamWikiAdapter(TeamWikiPort):
                 # came from must not be replayed to a caller who re-reads this
                 # slug from the start to recover.
                 async with self._page_cache_lock:
-                    self._page_cache.pop(body["slug"], None)
+                    self._page_cache.pop((wiki, body["slug"]), None)
             raise
         title = payload.get("title") or ""
         return WikiProposalRef(
@@ -3440,18 +3514,24 @@ class TeamWikiAdapter(TeamWikiPort):
         )
 
     async def propose_page(
-        self, *, title: str, content_md: str, parent_slug: str | None = None
+        self,
+        *,
+        title: str,
+        content_md: str,
+        parent_slug: str | None = None,
+        wiki: WikiName = WIKI_CONVERSATION,
     ) -> WikiProposalRef:
         body = {"title": title, "content_md": content_md, "parent_slug": parent_slug}
-        return await self._propose("propose_page", body, verb="create")
+        return await self._propose("propose_page", body, verb="create", wiki=wiki)
 
     async def prepare_page(
-        self, *, content_md: str, page_type: str
+        self, *, content_md: str, page_type: str, wiki: WikiName = WIKI_CONVERSATION
     ) -> WikiPreparedPage:
         prepared = await self._request(
             "POST",
             _wiki_route("format"),
             {"content_md": content_md, "properties": {"page_type": page_type}},
+            wiki=wiki,
         )
         return WikiPreparedPage(
             frontmatter_prefix=prepared["frontmatter_prefix"],
@@ -3459,14 +3539,19 @@ class TeamWikiAdapter(TeamWikiPort):
         )
 
     async def propose_edit(
-        self, *, slug: str, content_md: str, base_revision_id: str
+        self,
+        *,
+        slug: str,
+        content_md: str,
+        base_revision_id: str,
+        wiki: WikiName = WIKI_CONVERSATION,
     ) -> WikiProposalRef:
         body = {
             "slug": slug,
             "content_md": content_md,
             "base_revision_id": base_revision_id,
         }
-        return await self._propose("propose_edit", body, verb="rewrite")
+        return await self._propose("propose_edit", body, verb="rewrite", wiki=wiki)
 
     async def propose_file(
         self,
@@ -3475,17 +3560,18 @@ class TeamWikiAdapter(TeamWikiPort):
         title: str | None = None,
         parent_slug: str | None = None,
         slug: str | None = None,
+        wiki: WikiName = WIKI_CONVERSATION,
     ) -> WikiProposalRef:
         # The Control Plane freezes the file's current content atomically.
         body: dict[str, Any] = {"document_id": document_id}
         if slug is not None:
             # A new version is anchored to the revision read this turn, else
             # to the current one.
-            cached = self._page_cache.get(slug)
+            cached = self._page_cache.get((wiki, slug))
             base = (
                 cached["revision_id"]
                 if cached
-                else (await self._get(_wiki_route("page", slug=slug))).get(
+                else (await self._get(_wiki_route("page", slug=slug), wiki)).get(
                     "revision_id"
                 )
             )
@@ -3496,24 +3582,33 @@ class TeamWikiAdapter(TeamWikiPort):
             "propose_file",
             {key: value for key, value in body.items() if value is not None},
             verb="propose the file",
+            wiki=wiki,
             idempotency_key=str(uuid4()),
         )
 
     async def proposal_status(self, proposal_id: str) -> WikiProposalStatus:
-        try:
-            payload = await self._get(_wiki_route("proposal", proposal_id=proposal_id))
-        except TeamWikiPortError as exc:
-            if exc.status_code == 404:
-                # Refused, withdrawn or declined: the row is gone (D11).
-                return WikiProposalStatus(proposal_id=proposal_id, status="closed")
-            raise
+        # Proposal ids are unique across wikis; a turn resumed after the
+        # person's decision only has the id, so look in each reachable wiki.
+        route = _wiki_route("proposal", proposal_id=proposal_id)
+        found: tuple[WikiName, Any] | None = None
+        for wiki in self.wikis():
+            try:
+                found = (wiki, await self._get(route, wiki))
+                break
+            except TeamWikiPortError as exc:
+                if exc.status_code != 404:
+                    raise
+        if found is None:
+            # Refused, withdrawn or declined: the row is gone (D11).
+            return WikiProposalStatus(proposal_id=proposal_id, status="closed")
+        wiki, payload = found
         slug = payload.get("slug")
         if payload.get("status") == "published":
             # Accepted: a same-turn re-read must see it, not a cached snapshot.
             async with self._page_cache_lock:
-                self._page_cache.pop(slug or "", None)
+                self._page_cache.pop((wiki, slug or ""), None)
         return WikiProposalStatus(
-            proposal_id=proposal_id, status=payload.get("status"), slug=slug
+            proposal_id=proposal_id, status=payload.get("status"), slug=slug, wiki=wiki
         )
 
 
@@ -3605,6 +3700,13 @@ class MemoryAdapter(MemoryPort):
     def rebind(self, binding: BoundRuntimeContext) -> None:
         self._binding = binding
 
+    @property
+    def read_only(self) -> bool:
+        return bool(
+            self._binding.agent_space_id
+            and self._binding.agent_space_id != self._binding.runtime_context.space_id
+        )
+
     def _base(self) -> str:
         if not self._control_plane_url:
             raise MemoryPortError(
@@ -3617,7 +3719,10 @@ class MemoryAdapter(MemoryPort):
                 "The memory is unavailable: this conversation has no bound agent "
                 "instance."
             )
-        space_id = quote(context.space_id, safe="")
+        # The memory belongs to the agent: an agent of a project's team keeps
+        # the team's memory when it runs in the project.
+        owner = self._binding.agent_space_id or context.space_id
+        space_id = quote(owner, safe="")
         instance_id = quote(context.agent_instance_id, safe="")
         return (
             f"{self._control_plane_url.rstrip('/')}/spaces/{space_id}"

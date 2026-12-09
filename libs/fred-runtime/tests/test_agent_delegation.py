@@ -791,7 +791,8 @@ async def test_the_runner_maps_admission_refusals_and_reads_the_callee_stream(
     )
     assert payloads == [{"kind": "final", "content": "ok"}]
 
-    # A callee of an ancestor space is admitted there, on the caller's conversation.
+    # A callee of an ancestor space runs in the caller's space, which holds its
+    # conversation: it is admitted there, not in its own team.
     admitted: dict[str, Any] = {}
 
     async def resolve_in(**kwargs: Any) -> Any:
@@ -806,7 +807,10 @@ async def test_the_runner_maps_admission_refusals_and_reads_the_callee_stream(
         registry={},
         capability_registry=None,
     )
-    assert (admitted["space_id"], admitted["session_id"]) == (team, "child")
+    assert (admitted["space_id"], admitted["session_id"]) == (
+        request.space_id,
+        "child",
+    )
 
 
 @pytest.mark.asyncio
@@ -930,6 +934,32 @@ def test_the_brief_names_documents_and_sends_the_callee_to_its_tools_first() -> 
     assert message.index("Request:") < message.index("Expected output:")
     assert "When your tools can find or check" in message
     assert "only after reading it" in message
+    # A callee has no delegate tool, whatever its own instructions say.
+    assert "You cannot call other agents in this conversation" in message
+    assert "which agent could provide it" in message
+
+
+@pytest.mark.parametrize(
+    ("category", "reason"),
+    [
+        ("http_429", "callee_rate_limited"),
+        ("timeout_or_connection", "callee_connection_failed"),
+        ("http_5xx", "callee_failed"),
+        (None, "callee_failed"),
+    ],
+)
+def test_a_transient_callee_failure_keeps_its_cause(category, reason) -> None:
+    payloads: list[dict[str, Any]] = [
+        {
+            "kind": "execution_error",
+            "message": "The model provider is busy.",
+            "trace_failure_category": category,
+        }
+    ]
+    result = agent_delegation.reduce_callee_payloads(
+        payloads, agent_instance_id=CALLEE, agent_name="Astra", session_id="c"
+    )
+    assert (result.status, result.reason) == ("failed", reason)
 
 
 def test_sources_are_only_the_documents_the_callee_read() -> None:

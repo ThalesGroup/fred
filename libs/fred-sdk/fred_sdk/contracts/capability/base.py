@@ -283,6 +283,22 @@ class AgentCapability(ABC, Generic[ConfigT, StoredT, TurnOptionsT]):
             return []
         return [ToolCarrierMiddleware(tools, capability_id=self.manifest.id)]
 
+    def subagent_middleware(
+        self, ctx: CapabilityContext[StoredT, TurnOptionsT]
+    ) -> Sequence["AgentMiddleware"]:
+        """
+        What a capability kept from subagents (`available_to_subagents=False`)
+        still gives the agent when it runs as a delegated child or callee:
+        read-only context, never tools. The memory capability puts the agent's
+        own notes in front of the model this way, without its write tools.
+        Ignored when the capability is available to subagents.
+
+        Default: nothing.
+        """
+
+        del ctx
+        return ()
+
 
 class ToolCarrierMiddleware(AgentMiddleware):
     """

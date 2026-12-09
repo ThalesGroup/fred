@@ -14,12 +14,42 @@
 
 import { useParams } from "react-router-dom";
 import { resolveAgentSpace } from "../../../components/pages/TeamAgentsPage/weaverAgents";
-import { useMySpacesQuery } from "../../../../slices/controlPlane/controlPlaneApiEnhancements";
+import { isAccessRefusal } from "../../../components/pages/ManagedChatPage/useConversationAvailability";
+import { useGetSessionQuery, useMySpacesQuery } from "../../../../slices/controlPlane/controlPlaneApiEnhancements";
+import { useMountSessionId, useOpenSessionId } from "../useOpenSessionId";
 
-/** The space and agent instance of the open chat, from its route
- * (`team/:teamId/managed-chat/:agentInstanceId`); undefined outside a chat. */
-export function useChatAgentScope(): { spaceId?: string; agentInstanceId?: string } {
+/** Memory stays in the session's recorded agent space even after the agent is disabled. */
+export function useChatAgentScope(draftAgentSpaceId?: string): {
+  spaceId?: string;
+  agentInstanceId?: string;
+  readOnly: boolean;
+  isError: boolean;
+  refetch: () => unknown;
+} {
   const { teamId, agentInstanceId } = useParams<{ teamId: string; agentInstanceId: string }>();
+  const sessionId = useMountSessionId();
+  const openSessionId = useOpenSessionId();
   const memberships = useMySpacesQuery();
-  return { spaceId: resolveAgentSpace(memberships.currentData, teamId)?.id, agentInstanceId };
+  const chatSpaceId = resolveAgentSpace(memberships.currentData, teamId)?.id;
+  // Share the chat's session cache without adding per-card refreshes.
+  const session = useGetSessionQuery(
+    { spaceId: chatSpaceId ?? "", sessionId },
+    { skip: !chatSpaceId || !agentInstanceId || !sessionId },
+  );
+  const data = session.currentData;
+  const matches = data?.space_id === chatSpaceId && data?.agent_instance_id === agentInstanceId;
+  // Before the first message, the chat already resolved the instance through Control Plane.
+  // An existing session never falls back to this draft scope, including on refusal.
+  const spaceId = !openSessionId
+    ? draftAgentSpaceId
+    : sessionId && matches && !isAccessRefusal(session.error)
+      ? data?.agent_space_id
+      : undefined;
+  return {
+    spaceId: spaceId ?? undefined,
+    agentInstanceId,
+    isError: Boolean(sessionId && session.isError),
+    refetch: session.refetch,
+    readOnly: !spaceId || spaceId !== chatSpaceId || Boolean(openSessionId && data?.parent_session_id),
+  };
 }

@@ -26,7 +26,7 @@ import asyncio
 import json
 import re
 from collections.abc import Awaitable, Callable
-from typing import Any
+from typing import Any, cast
 
 import httpx
 import pytest
@@ -53,6 +53,7 @@ from fred_sdk.contracts.capability import (
     CapabilityContext,
     CapabilityIdentity,
     EmptyModel,
+    HitlGateRequest,
 )
 from fred_sdk.contracts.context import (
     BoundRuntimeContext,
@@ -75,6 +76,7 @@ from fred_sdk.contracts.runtime import (
     WikiProposalStatus,
     WikiSearchHit,
     WikiSearchResult,
+    WikiSpace,
 )
 from langchain.agents.middleware.types import ModelRequest, ModelResponse
 from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
@@ -101,6 +103,8 @@ class _FakePort(TeamWikiPort):
             hits=(), next_offset=None, truncated=False
         )
         self.search_calls: list[tuple[Any, ...]] = []
+        # (method, wiki) of every call naming a wiki.
+        self.wiki_calls: list[tuple[str, str]] = []
         self.list_calls = 0
         self.rules_calls = 0
         self.proposed: list[tuple[str, str]] = []
@@ -130,14 +134,19 @@ class _FakePort(TeamWikiPort):
         page_type: str | None = None,
         tag: str | None = None,
         offset: int = 0,
+        wiki: str = "conversation",
     ) -> WikiSearchResult:
         if self._raises is not None:
             raise self._raises
+        self.wiki_calls.append(("search", wiki))
         self.search_calls.append((query, page_type, tag, offset))
         return self.search_result
 
-    async def list_pages(self) -> tuple[WikiPageRef, ...]:
+    async def list_pages(
+        self, *, wiki: str = "conversation"
+    ) -> tuple[WikiPageRef, ...]:
         self.list_calls += 1
+        self.wiki_calls.append(("list_pages", wiki))
         if self.raise_on_list is not None:
             raise self.raise_on_list
         if self._raises is not None:
@@ -157,10 +166,16 @@ class _FakePort(TeamWikiPort):
         self._revision_id = revision_id
 
     async def read_page(
-        self, slug: str, *, max_chars: int = 8_000, offset: int = 0
+        self,
+        slug: str,
+        *,
+        max_chars: int = 8_000,
+        offset: int = 0,
+        wiki: str = "conversation",
     ) -> WikiPageContent:
         if self._raises is not None:
             raise self._raises
+        self.wiki_calls.append(("read_page", wiki))
         total = len(self._content)
         start = max(offset, 0)
         end = min(start + max_chars, total)
@@ -178,24 +193,31 @@ class _FakePort(TeamWikiPort):
             total_chars=total,
         )
 
-    async def read_rules(self) -> str:
+    async def read_rules(self, *, wiki: str = "conversation") -> str:
         self.rules_calls += 1
+        self.wiki_calls.append(("read_rules", wiki))
         if self._raises is not None:
             raise self._raises
         return self._rules
 
     async def propose_page(
-        self, *, title: str, content_md: str, parent_slug: str | None = None
+        self,
+        *,
+        title: str,
+        content_md: str,
+        parent_slug: str | None = None,
+        wiki: str = "conversation",
     ) -> WikiProposalRef:
         if self._raises is not None:
             raise self._raises
+        self.wiki_calls.append(("propose_page", wiki))
         self.proposed.append((title, content_md))
         return WikiProposalRef(
             proposal_id="prop-1", title=title, summary=f"create “{title}”"
         )
 
     async def prepare_page(
-        self, *, content_md: str, page_type: str
+        self, *, content_md: str, page_type: str, wiki: str = "conversation"
     ) -> WikiPreparedPage:
         self.prepare_types.append(page_type)
         content = content_md if self.prepared_content is None else self.prepared_content
@@ -205,10 +227,16 @@ class _FakePort(TeamWikiPort):
         )
 
     async def propose_edit(
-        self, *, slug: str, content_md: str, base_revision_id: str
+        self,
+        *,
+        slug: str,
+        content_md: str,
+        base_revision_id: str,
+        wiki: str = "conversation",
     ) -> WikiProposalRef:
         if self._raises is not None:
             raise self._raises
+        self.wiki_calls.append(("propose_edit", wiki))
         if self.raise_on_propose_edit is not None:
             exc, self.raise_on_propose_edit = self.raise_on_propose_edit, None
             raise exc
@@ -219,11 +247,16 @@ class _FakePort(TeamWikiPort):
         )
 
     async def read_file(
-        self, slug: str, *, max_chars: int = 8_000, offset: int = 0
+        self,
+        slug: str,
+        *,
+        max_chars: int = 8_000,
+        offset: int = 0,
+        wiki: str = "conversation",
     ) -> WikiPageContent:
         if not slug.endswith(".csv"):
             raise WikiFileUnreadableError("not text")
-        return await self.read_page(slug, max_chars=max_chars, offset=offset)
+        return await self.read_page(slug, max_chars=max_chars, offset=offset, wiki=wiki)
 
     async def propose_file(
         self,
@@ -232,7 +265,9 @@ class _FakePort(TeamWikiPort):
         title: str | None = None,
         parent_slug: str | None = None,
         slug: str | None = None,
+        wiki: str = "conversation",
     ) -> WikiProposalRef:
+        self.wiki_calls.append(("propose_file", wiki))
         self.proposed_files.append((document_id, title, parent_slug, slug))
         return WikiProposalRef(
             proposal_id="prop-3", title=title or "f.csv", summary="add the file"
@@ -796,8 +831,8 @@ def test_the_rules_follow_the_agent_text_and_the_index_stays_in_tools() -> None:
         sent.index("<agent_instructions>") : sent.index("</agent_instructions>")
     ]
     assert "- Onboarding" in tools
-    assert "## Team wiki rules" not in tools
-    assert agent.index("AGENT-TEXT") < agent.index("## Team wiki rules")
+    assert "## Wiki rules" not in tools
+    assert agent.index("AGENT-TEXT") < agent.index("## Wiki rules")
     assert agent.endswith("\n\nR\n")
 
 
@@ -1335,7 +1370,7 @@ def test_the_write_mode_prompt_describes_the_two_steps() -> None:
     # Field evidence (#3767): asked to change the rules, a small model said
     # no rules page existed and offered to create one.
     assert "no agent can change" in block
-    assert '"Team wiki rules" section' in block
+    assert '"Wiki rules" section' in block
     assert "replace_page_content is the last resort" in block
     # The read-only wording must NOT survive into write mode: it would tell an
     # agent that can write that it cannot.
@@ -1870,6 +1905,33 @@ def test_an_insert_with_no_anchor_appends_at_the_end() -> None:
         == "a\nb\nc\n"
     )
     assert apply_page_edits("", [_change("insert_passage", "", "c")]) == "c\n"
+
+
+_FAQ = (
+    "---\ntype: hub\ndescription: Questions fréquentes\n---\n\n"
+    "## Assistants d'IA\n\nOui.\n"
+)
+
+
+def test_page_text_anchored_in_the_header_opens_the_body() -> None:
+    """The field case: anchored on the header's first lines, a FAQ section
+    went before the closing ---, where the published page hid it."""
+
+    section = "## Badge\n\n### Où récupérer mon badge ?\nÀ l'accueil (Source : Guide)"
+    for anchor in ("---\ntype: hub\ndescription: Questions fréquentes", "type: hub"):
+        result = apply_page_edits(_FAQ, [_change("insert_passage", anchor, section)])
+        assert result == _FAQ.replace("---\n\n", f"---\n{section}\n\n", 1)
+    closed_at_end = "---\ntype: hub\n---"
+    assert (
+        apply_page_edits(closed_at_end, [_change("insert_passage", "type", "Texte")])
+        == "---\ntype: hub\n---\nTexte\n"
+    )
+
+
+def test_header_fields_inserted_in_the_header_stay_there() -> None:
+    fields = "tags:\n  - onboarding\nx-fred-read-when: Premier jour"
+    result = apply_page_edits(_FAQ, [_change("insert_passage", "type: hub", fields)])
+    assert result == _FAQ.replace("type: hub\n", f"type: hub\n{fields}\n", 1)
 
 
 def test_a_replace_changes_only_its_passage_and_can_remove_it() -> None:
@@ -2568,3 +2630,559 @@ def test_file_identity_counts_toward_listing_pagination(
     second, end = _format_page_batch(pages, offset=next_offset)
     assert "document_id=copy-1" in second
     assert end is None
+
+
+class _TwoWikiPort(_FakePort):
+    """A team agent run in a project: its team's wiki is reachable too."""
+
+    def wikis(self) -> tuple[Any, ...]:
+        return ("conversation", "agent")
+
+
+def _tool_args(port: _FakePort, mode: str = "read") -> dict[str, set[str]]:
+    return {name: set(tool.args) for name, tool in _tools(port, mode).items()}
+
+
+def test_the_wiki_argument_is_offered_only_with_a_second_wiki() -> None:
+    for mode in ("read", "read_write"):
+        one = _tool_args(_FakePort(), mode)
+        two = _tool_args(_TwoWikiPort(), mode)
+        assert all("wiki" not in args for args in one.values())
+        named = {name for name, args in two.items() if "wiki" in args}
+        # Every tool naming a page names its wiki; submitting reads the
+        # proposal wherever it is.
+        assert named == set(two) - {"wiki_submit_proposal"}
+        assert "wiki_switch" not in two
+
+
+def test_each_call_acts_on_the_wiki_it_names() -> None:
+    port = _TwoWikiPort(pages=(_page("a", "Team page"),), content="Body")
+    args = {"path": "Team page", "wiki": "agent"}
+    text = _call(port, "wiki_read_page", args).content
+    assert "Body" in text
+    assert ("read_page", "agent") in port.wiki_calls
+    assert ("list_pages", "agent") in port.wiki_calls
+    port.wiki_calls.clear()
+    _call(port, "wiki_read_page", {"path": "Team page"})
+    # Nothing was remembered from the previous call.
+    assert ("read_page", "conversation") in port.wiki_calls
+    assert all(wiki == "conversation" for _, wiki in port.wiki_calls)
+
+
+def test_a_one_wiki_turn_reads_its_conversation_wiki() -> None:
+    port = _FakePort(pages=(_page("a", "Page"),), content="Body")
+    _call(port, "wiki_read_page", {"path": "Page"})
+    assert port.wiki_calls and all(w == "conversation" for _, w in port.wiki_calls)
+
+
+@pytest.mark.asyncio
+async def test_two_wikis_bring_both_rules_and_say_how_to_reach_the_other() -> None:
+    port = _TwoWikiPort(rules="Cite sources.")
+    middleware = _TeamWikiPromptMiddleware(port, can_write=True)
+    block, rules = await middleware._compose()
+    assert 'wiki="agent"' in block
+    assert "explicitly asks" in block
+    assert ("read_rules", "agent") in port.wiki_calls
+    assert rules.count("Cite sources.") == 2
+
+
+@pytest.mark.asyncio
+async def test_one_wiki_reads_only_its_own_rules() -> None:
+    port = _FakePort(rules="Cite sources.")
+    block, rules = await _TeamWikiPromptMiddleware(port, can_write=True)._compose()
+    assert 'wiki="agent"' not in block
+    assert rules.count("Cite sources.") == 1
+    assert sorted(port.wiki_calls) == [
+        ("list_pages", "conversation"),
+        ("read_rules", "conversation"),
+    ]
+
+
+class _NamedTwoWikiPort(_TwoWikiPort):
+    """Two wikis with their own pages, hits and spaces: a project's and its
+    team's."""
+
+    def __init__(self, **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self.pages_by_wiki: dict[str, tuple[WikiPageRef, ...]] = {
+            "conversation": (_page("roadmap", "Roadmap"),),
+            "agent": (_page("policy", "Policy"), _page("stacks", "Stacks", "policy")),
+        }
+        self.hits_by_wiki: dict[str, WikiSearchResult] = {
+            "conversation": _hits("roadmap", "Roadmap", next_offset=None),
+            "agent": _hits("stacks", "Stacks", next_offset=10),
+        }
+        self.failing_wiki: str | None = None
+
+    def wiki_space(self, wiki: Any = "conversation") -> WikiSpace | None:
+        if wiki == "agent":
+            return WikiSpace(space_id="team-9", kind="team", name="Tech  Board")
+        return WikiSpace(space_id="space-1", kind="project", name="Portal")
+
+    async def search(
+        self,
+        query: str,
+        *,
+        page_type: str | None = None,
+        tag: str | None = None,
+        offset: int = 0,
+        wiki: str = "conversation",
+    ) -> WikiSearchResult:
+        self.wiki_calls.append(("search", wiki))
+        if wiki == self.failing_wiki:
+            raise TeamWikiPortError("down", status_code=503)
+        return self.hits_by_wiki[wiki]
+
+    async def list_pages(
+        self, *, wiki: str = "conversation"
+    ) -> tuple[WikiPageRef, ...]:
+        self.wiki_calls.append(("list_pages", wiki))
+        return self.pages_by_wiki[wiki]
+
+
+def _hits(slug: str, title: str, *, next_offset: int | None) -> WikiSearchResult:
+    return WikiSearchResult(
+        hits=(
+            WikiSearchHit(
+                page_id=slug,
+                slug=slug,
+                title=title,
+                page_type="topic",
+                description="",
+                excerpt=f"{title} excerpt",
+            ),
+        ),
+        next_offset=next_offset,
+        truncated=False,
+    )
+
+
+def test_an_unnamed_search_covers_both_wikis_and_labels_each_hit() -> None:
+    port = _NamedTwoWikiPort()
+    text = _call(port, "wiki_search", {"query": "stack"}).content
+    assert sorted(c for c in port.wiki_calls if c[0] == "search") == [
+        ("search", "agent"),
+        ("search", "conversation"),
+    ]
+    assert '- wiki="conversation" (project "Portal") | Roadmap | type=topic' in text
+    # The team's page is found, with what a read of it has to name.
+    assert '- wiki="agent" (team "Tech Board") | Policy / Stacks | type=topic' in text
+    assert "passing the wiki its result names" in text
+    assert 'Call wiki_search with wiki="agent", offset=10' in text
+
+
+def test_a_named_search_keeps_the_one_wiki_output() -> None:
+    port = _NamedTwoWikiPort()
+    text = _call(port, "wiki_search", {"query": "stack", "wiki": "agent"}).content
+    assert [c for c in port.wiki_calls if c[0] == "search"] == [("search", "agent")]
+    assert "- Policy / Stacks | type=topic | Stacks excerpt" in text
+    assert "wiki=" not in text
+    assert "Call wiki_search with offset=10" in text
+
+
+def test_one_unreachable_wiki_leaves_the_other_results_usable() -> None:
+    port = _NamedTwoWikiPort()
+    port.failing_wiki = "conversation"
+    text = _call(port, "wiki_search", {"query": "stack"}).content
+    assert "Policy / Stacks" in text
+    assert 'Could not search wiki="conversation" (project "Portal")' in text
+
+
+def test_an_unnamed_listing_points_to_the_other_wiki() -> None:
+    port = _NamedTwoWikiPort()
+    text = _call(port, "wiki_list_pages", {}).content
+    assert "- Roadmap" in text and "Policy" not in text
+    assert 'wiki="agent" (team "Tech Board"), has entries of its own' in text
+    named = _call(port, "wiki_list_pages", {"wiki": "agent"}).content
+    assert "- Policy / Stacks" in named
+    assert "entries of its own" not in named
+
+
+def test_a_one_wiki_listing_has_no_pointer() -> None:
+    port = _FakePort(pages=(_page("a", "Page"),))
+    assert "entries of its own" not in _call(port, "wiki_list_pages", {}).content
+
+
+@pytest.mark.asyncio
+async def test_the_two_wiki_prompt_names_both_spaces() -> None:
+    port = _NamedTwoWikiPort()
+    block, _ = await _TeamWikiPromptMiddleware(port, can_write=True)._compose()
+    assert 'wiki="conversation" (project "Portal")' in block
+    assert 'wiki="agent" (team "Tech Board")' in block
+    assert "wiki_search without a wiki searches both" in block
+
+
+def _gate(port: TeamWikiPort, proposal_id: str, messages: list[Any]) -> dict[str, Any]:
+    spec = TeamWikiCapability().hitl_specs()[0]
+    assert spec.metadata is not None
+    return dict(
+        spec.metadata(
+            HitlGateRequest(
+                tool_call={
+                    "name": "wiki_submit_proposal",
+                    "args": {"proposal_id": proposal_id},
+                    "id": "c2",
+                },
+                tool=None,
+                context=_ctx(port, "read_write"),
+                messages=messages,
+            )
+        )
+    )
+
+
+def test_the_approval_names_the_team_wiki_receiving_a_proposal() -> None:
+    port = _NamedTwoWikiPort()
+    drafted = _call(
+        port,
+        "wiki_create_page",
+        {"title": "Exception", "content_md": _NEW_PAGE, "wiki": "agent"},
+    )
+    assert json.loads(drafted.content.split("\n", 1)[0])["wiki"] == "agent"
+    assert _gate(port, "prop-1", [drafted]) == {
+        "wiki": "agent",
+        "wiki_space_id": "team-9",
+        "wiki_space_kind": "team",
+        "wiki_space_name": "Tech  Board",
+    }
+    # A draft the gate cannot place leaves the card to find it by itself.
+    assert _gate(port, "other", [drafted]) == {}
+
+
+def test_the_approval_names_the_project_wiki_by_default() -> None:
+    port = _NamedTwoWikiPort()
+    drafted = _call(
+        port, "wiki_create_page", {"title": "Exception", "content_md": _NEW_PAGE}
+    )
+    assert _gate(port, "prop-1", [drafted])["wiki_space_id"] == "space-1"
+
+
+def test_a_one_wiki_approval_needs_no_history() -> None:
+    port = _FakePort()
+    drafted = _call(
+        port, "wiki_create_page", {"title": "Exception", "content_md": _NEW_PAGE}
+    )
+    # The single wiki is not named to the model.
+    assert "wiki" not in json.loads(drafted.content.split("\n", 1)[0])
+    # The base port knows no space: the wiki alone is named.
+    assert _gate(port, "prop-1", []) == {"wiki": "conversation"}
+
+
+class _SpacePort(_FakePort):
+    """One wiki, in a space of a given kind."""
+
+    def __init__(self, kind: str, name: str) -> None:
+        super().__init__()
+        self._space = WikiSpace(space_id="s", kind=cast(Any, kind), name=name)
+
+    def wiki_space(self, wiki: Any = "conversation") -> WikiSpace | None:
+        return self._space
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("kind", "name", "expected"),
+    [
+        ("team", "Service Desk", "the team wiki (Service Desk)"),
+        ("project", "Client Run", "the project wiki (Client Run)"),
+        ("personal", "Me", "the wiki of the user's personal space"),
+    ],
+)
+async def test_one_wiki_is_named_after_its_own_space(
+    kind: str, name: str, expected: str
+) -> None:
+    block, _ = await _TeamWikiPromptMiddleware(
+        _SpacePort(kind, name), can_write=True
+    )._compose()
+    assert block.startswith(f"This is {expected}:")
+    assert "The team's own knowledge base" not in block
+    assert 'wiki="agent"' not in block
+
+
+@pytest.mark.asyncio
+async def test_in_a_project_the_teams_knowledge_base_means_the_agent_wiki() -> None:
+    """Field evidence: 0 of 6 "add it to the team's knowledge base" requests
+    reached the team's wiki while the project's was called the team's."""
+
+    block, _ = await _TeamWikiPromptMiddleware(
+        _NamedTwoWikiPort(), can_write=True
+    )._compose()
+    assert block.startswith("This is the project wiki (Portal):")
+    assert (
+        "When users speak of the team's wiki or knowledge base, or name "
+        '"Tech Board", they mean wiki="agent"'
+    ) in block
+    assert "only when the user explicitly asks for the team wiki (Tech Board)" in block
+
+
+def test_the_prompt_fragments_do_not_call_every_wiki_a_team_wiki() -> None:
+    from langchain_core.messages import AIMessage, SystemMessage
+
+    port = _SpacePort("project", "Run")
+    port._rules = "R"
+    request = ModelRequest(
+        model=FakeMessagesListChatModel(responses=[]),
+        messages=[],
+        system_message=SystemMessage(
+            content="<tools>\nT\n</tools>\n\n<agent_instructions>\nA\n</agent_instructions>"
+        ),
+    )
+    seen: list[str] = []
+
+    async def _model(sent: ModelRequest) -> ModelResponse:
+        seen.append(sent.system_prompt or "")
+        return ModelResponse(result=[AIMessage(content="ok")])
+
+    asyncio.run(
+        _TeamWikiPromptMiddleware(port, can_write=False).awrap_model_call(
+            request, _model
+        )
+    )
+    (sent,) = seen
+    assert "## Wiki\n" in sent and "## Wiki rules" in sent
+    assert "Team wiki" not in sent
+    assert "the project wiki (Run)" in sent
+
+
+# --- N3: only a draft opens the approval -----------------------------------
+
+
+def _submit_message(proposal_id: str, note: dict[str, str] | None) -> Any:
+    from langchain_core.messages import AIMessage
+
+    return AIMessage(
+        content="",
+        tool_calls=[
+            {
+                "name": "wiki_submit_proposal",
+                "args": {"proposal_id": proposal_id},
+                "id": "c9",
+            }
+        ],
+        additional_kwargs=(
+            {"fred_wiki_submissions": {"c9": note}} if note is not None else {}
+        ),
+    )
+
+
+def _gate_request(port: TeamWikiPort, message: Any) -> HitlGateRequest:
+    return HitlGateRequest(
+        tool_call=message.tool_calls[0],
+        tool=None,
+        context=_ctx(port, "read_write"),
+        messages=[message],
+    )
+
+
+@pytest.mark.parametrize(
+    ("note", "gated"),
+    [
+        ({"status": "draft", "wiki": "agent"}, True),
+        ({"status": "published", "wiki": "conversation"}, False),
+        ({"status": "pending", "wiki": "conversation"}, False),
+        ({"status": "unknown"}, False),
+        # The status could not be read: the person is still asked.
+        (None, True),
+    ],
+)
+def test_only_a_draft_opens_the_approval(
+    note: dict[str, str] | None, gated: bool
+) -> None:
+    spec = TeamWikiCapability().hitl_specs()[0]
+    assert spec.when is not None and spec.require is True
+    assert spec.when(_gate_request(_FakePort(), _submit_message("p", note))) is gated
+
+
+def test_a_draft_from_an_earlier_turn_names_its_wiki_at_the_gate() -> None:
+    """No preparing result in this turn's history: the status read at the
+    model call says which wiki holds the draft."""
+
+    port = _NamedTwoWikiPort()
+    message = _submit_message("old", {"status": "draft", "wiki": "agent"})
+    spec = TeamWikiCapability().hitl_specs()[0]
+    assert spec.metadata is not None
+    assert spec.metadata(_gate_request(port, message)) == {
+        "wiki": "agent",
+        "wiki_space_id": "team-9",
+        "wiki_space_kind": "team",
+        "wiki_space_name": "Tech  Board",
+    }
+
+
+@pytest.mark.parametrize(
+    ("note", "expected"),
+    [
+        ({"status": "published", "wiki": "conversation"}, "already published"),
+        ({"status": "pending", "wiki": "agent"}, "already submitted"),
+        ({"status": "unknown"}, "not a draft of this conversation"),
+    ],
+)
+def test_submitting_a_non_draft_is_refused_with_what_to_do(
+    note: dict[str, str], expected: str
+) -> None:
+    from types import SimpleNamespace
+
+    port = _FakePort()
+    submit = _tools(port, "read_write")["wiki_submit_proposal"]
+    runtime = SimpleNamespace(
+        state={"messages": [_submit_message("page-1", note)]}, tool_call_id="c9"
+    )
+    text, result = asyncio.run(submit.coroutine(proposal_id="page-1", runtime=runtime))
+    assert expected in text
+    assert "prepare a draft first with wiki_edit_page or wiki_create_page" in text
+    assert result.failure.code == ToolFailureCode.invalid_arguments
+    # Nothing was read as if the person had decided.
+    assert port.published == []
+
+
+def _model_response(*messages: Any) -> ModelResponse:
+    return ModelResponse(result=list(messages))
+
+
+@pytest.mark.parametrize(
+    ("raises", "expected"),
+    [
+        (None, {"status": "published", "wiki": "conversation"}),
+        (TeamWikiPortError("bad id", status_code=422), {"status": "unknown"}),
+        (TeamWikiPortError("down", status_code=503), None),
+    ],
+)
+def test_the_model_call_records_what_each_submitted_id_is(
+    raises: Exception | None, expected: dict[str, str] | None
+) -> None:
+    port = _FakePort(raises=raises)
+    message = _submit_message("p", None)
+
+    async def handler(_: ModelRequest) -> ModelResponse:
+        return _model_response(message)
+
+    middleware = _TeamWikiPromptMiddleware(port, can_write=True)
+    middleware._block = ("", "")
+    request = ModelRequest(model=FakeMessagesListChatModel(responses=[]), messages=[])
+    asyncio.run(middleware.awrap_model_call(request, handler))
+    notes = message.additional_kwargs.get("fred_wiki_submissions", {})
+    assert notes.get("c9") == expected
+
+
+def test_a_read_only_turn_reads_no_status() -> None:
+    port = _FakePort()
+    message = _submit_message("p", None)
+
+    async def handler(_: ModelRequest) -> ModelResponse:
+        return _model_response(message)
+
+    middleware = _TeamWikiPromptMiddleware(port, can_write=False)
+    middleware._block = ("", "")
+    request = ModelRequest(model=FakeMessagesListChatModel(responses=[]), messages=[])
+    asyncio.run(middleware.awrap_model_call(request, handler))
+    assert port.published == []
+    assert "fred_wiki_submissions" not in message.additional_kwargs
+
+
+class _ScriptedModel(FakeMessagesListChatModel):
+    def bind_tools(self, tools: Any, **kwargs: Any) -> Any:
+        return self
+
+
+@pytest.mark.parametrize("status", ["published", "draft"])
+def test_the_compiled_agent_asks_only_for_a_draft(
+    status: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Through the real ReAct loop: the status read at the model call, the
+    gate and the tool's injected state agree, for a draft of an earlier turn
+    and for the id of something already published."""
+
+    from types import SimpleNamespace
+
+    from fred_runtime.react.react_tool_loop import build_tool_loop_compiled_react_agent
+    from fred_runtime.runtime_support import tool_execution
+    from fred_runtime.runtime_support.tool_approval import CapabilityHitlBinding
+    from fred_sdk.contracts.models import ToolApprovalPolicy
+    from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+    from langgraph.checkpoint.memory import InMemorySaver
+
+    # The admitted turn itself is not what this test is about.
+    monkeypatch.setattr(
+        tool_execution,
+        "current_turn",
+        lambda: SimpleNamespace(check_context=lambda *_: None),
+    )
+    port = _NamedTwoWikiPort()
+    port.status = status
+    ctx = _ctx(port, "read_write")
+    capability = TeamWikiCapability()
+    tools = list(capability.tools(ctx))
+    by_name = {t.name: t for t in tools}
+    model = _ScriptedModel(
+        responses=[
+            AIMessage(
+                content="",
+                tool_calls=[
+                    {
+                        "name": "wiki_submit_proposal",
+                        "args": {"proposal_id": "p-old"},
+                        "id": "c9",
+                    }
+                ],
+            ),
+            AIMessage(content="done"),
+        ]
+    )
+    binding = BoundRuntimeContext(
+        runtime_context=RuntimeContext(session_id="s", user_id="u", space_id="s-1"),
+        portable_context=PortableContext(
+            request_id="r",
+            correlation_id="c",
+            actor="u",
+            tenant="default",
+            environment=PortableEnvironment.DEV,
+        ),
+    )
+    agent: Any = build_tool_loop_compiled_react_agent(
+        model=model,
+        tools=tools,
+        system_prompt="S",
+        binding=binding,
+        approval_policy=ToolApprovalPolicy(enabled=False),
+        checkpointer=InMemorySaver(),
+        definition=cast(Any, type("D", (), {"agent_id": "a"})()),
+        available_tool_names=set(by_name),
+        capability_middleware=capability.middleware(ctx),
+        capability_hitl={
+            spec.tool: CapabilityHitlBinding(
+                spec=spec, context=ctx, tool=by_name[spec.tool]
+            )
+            for spec in capability.hitl_specs()
+        },
+    )
+
+    async def _run() -> list[Any]:
+        updates: list[Any] = []
+        async for mode, update in agent.astream(
+            {"messages": [HumanMessage("submit it")]},
+            config={"configurable": {"thread_id": status}},
+            stream_mode=["updates"],
+        ):
+            updates.append(update)
+        return updates
+
+    updates = asyncio.run(_run())
+    interrupts = [u["__interrupt__"] for u in updates if "__interrupt__" in u]
+    tool_messages = [
+        m
+        for u in updates
+        for value in u.values()
+        if isinstance(value, dict)
+        for m in value.get("messages", [])
+        if isinstance(m, ToolMessage)
+    ]
+    if status == "draft":
+        (raw,) = interrupts
+        payload = raw[0].value
+        # The default wiki holds it: the status read says so (no history).
+        assert payload["metadata"]["wiki_space_name"] == "Portal"
+        assert tool_messages == []
+    else:
+        assert interrupts == []
+        (refusal,) = tool_messages
+        assert "already published in the wiki, not a draft" in str(refusal.content)
