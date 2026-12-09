@@ -25,8 +25,8 @@ from _kpi_test_doubles import (
     USER,
     FakeKpiStore,
     Shape,
-    by_period,
     filters,
+    groups,
     period,
 )
 from control_plane_backend.kpi.counted_days import CountedDays
@@ -35,7 +35,7 @@ from control_plane_backend.kpi.presets.analytics_usage import (
     query_analytics_usage,
 )
 from fred_core.common import TeamId
-from fred_core.kpi.kpi_reader_structures import AggValue, KPIRow, TimeBucket
+from fred_core.kpi.kpi_reader_structures import AggValue, KPIQuery, KPIRow
 
 
 def _counts(field: str, *counts: int) -> list[KPIRow]:
@@ -50,24 +50,44 @@ def _period(active: dict[str, tuple[int, ...]], *, scale: int = 1) -> Shape:
     volumes: dict[str, AggValue] = {
         "conversations": 6 * scale,
         "messages": 10 * scale,
-        "active_users": 4,
+        "active_users": len(active),
+        "active_user_days": sum(map(len, active.values())),
     }
     return {
         (): [KPIRow(count=0, values=volumes)],
         ("dims.user_id",): _counts("dims.user_id", 1, 2, 3),
         ("dims.session_id",): _counts("dims.session_id", 1, 1, 3, 5),
-        ("dims.user_id", "@timestamp"): [
-            KPIRow(
-                key={
-                    "dims.user_id": user,
-                    "@timestamp": datetime(2026, 10, day, tzinfo=timezone.utc),
-                },
-                count=1,
-            )
-            for user, days in active.items()
-            for day in days
-        ],
     }
+
+
+def _usage_store(
+    current: dict[str, tuple[int, ...]], *, previous_scale: int = 1
+) -> FakeKpiStore:
+    def answer(query: KPIQuery) -> list[KPIRow]:
+        if period(query) == "previous":
+            return _period({}, scale=previous_scale).get(groups(query), [])
+        exclude_weekends = any(condition.none for condition in filters(query.where))
+        activity = {
+            user: tuple(
+                d
+                for d in days
+                if not exclude_weekends
+                or datetime(2026, 10, d, tzinfo=timezone.utc).weekday() < 5
+            )
+            for user, days in current.items()
+        }
+        if groups(query) == ("dims.user_id",) and query.select:
+            return [
+                KPIRow(
+                    key={"dims.user_id": user},
+                    count=len(days),
+                    values={"days": len(days)},
+                )
+                for user, days in activity.items()
+            ]
+        return _period(activity).get(groups(query), [])
+
+    return FakeKpiStore(answer)
 
 
 WEEKDAYS = CountedDays(exclude_weekends=True)
@@ -87,7 +107,7 @@ def test_counted_days_skip_weekends_in_the_zone() -> None:
 
 @pytest.mark.asyncio
 async def test_usage_reads_both_periods() -> None:
-    store = by_period(_period(ACTIVE_DAYS), _period({}, scale=2))
+    store = _usage_store(ACTIVE_DAYS, previous_scale=2)
     result = await query_analytics_usage(
         cast(Any, store),
         user=USER,
@@ -102,16 +122,23 @@ async def test_usage_reads_both_periods() -> None:
     assert (
         sorted(period(q) for q in store.queries) == ["current"] * 4 + ["previous"] * 4
     )
-    day = TimeBucket(unit="day", tz="UTC")
-    assert any(g.bucket == day for q in store.queries for g in q.group_by)
+    assert all(len(q.group_by) <= 1 for q in store.queries)
+    day_aggs = [agg for q in store.queries for agg in q.select if agg.alias == "days"]
+    assert len(day_aggs) == 2 and all(agg.local_day_tz == "UTC" for agg in day_aggs)
+    volume_reads = [q for q in store.queries if not q.group_by]
+    assert len(volume_reads) == 2
+    for query in volume_reads:
+        selected = {agg.alias: agg for agg in query.select}
+        assert selected["active_users"].op == "distinct"
+        assert selected["active_user_days"].op == "sum_daily_distinct"
     assert result.messages.current == 10 and result.messages.previous == 20
     assert result.conversations.current == 6
     # Saturday 3 Oct is skipped: (2 + 1 + 1 + 1) active users over 5 working days.
     assert result.active_users_per_workday.current == pytest.approx(1)
-    assert result.daily_usage_share.current == pytest.approx(0.25)
+    assert result.daily_usage_share.current == pytest.approx(0.5)
     assert result.active_users_per_workday.previous == 0
-    # One week: per-user distinct days 2 and 4.
-    assert result.days_per_week_median.current == 3
+    # One week: per-user distinct days 2 and 3.
+    assert result.days_per_week_median.current == 2.5
     assert result.conversations_per_user_median.current == 2
     assert result.messages_per_conversation_median.current == 2
     assert result.single_exchange_share.current == pytest.approx(0.5)
@@ -128,7 +155,7 @@ async def test_usage_reads_both_periods() -> None:
 
 @pytest.mark.asyncio
 async def test_per_day_denominators_follow_the_counted_days() -> None:
-    store = by_period(_period(ACTIVE_DAYS), _period({}))
+    store = _usage_store(ACTIVE_DAYS)
 
     async def read(days: CountedDays) -> Any:
         return await query_analytics_usage(
@@ -148,7 +175,7 @@ async def test_per_day_denominators_follow_the_counted_days() -> None:
     weekdays = await read(WEEKDAYS)
     assert weekdays.active_users_per_workday.current == pytest.approx(1)
     # Five counted weekdays make one week, so a daily user scores 5, not 3.6.
-    assert weekdays.days_per_week_median.current == 3
+    assert weekdays.days_per_week_median.current == 2.5
 
 
 @pytest.mark.asyncio

@@ -43,7 +43,9 @@ KPIField = Annotated[
 ]
 Alias = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]*$")]
 TimeUnit = Literal["second", "minute", "hour", "day", "week", "month"]
-AggOp = Literal["count", "sum", "min", "max", "distinct", "p95", "latest"]
+AggOp = Literal[
+    "count", "sum", "min", "max", "distinct", "sum_daily_distinct", "p95", "latest"
+]
 KeyValue = str | datetime | None
 AggValue = float | str | datetime | None
 
@@ -119,17 +121,27 @@ class GroupKey(BaseModel):
 class KPIAgg(BaseModel):
     """One value per group: `count` of events, `sum`/`min`/`max`, `distinct`
     values, `p95`, or the `latest` value of `field`, over the events matching
-    `where` when given. `min`/`max` of `@timestamp` are datetimes."""
+    `where` when given. `min`/`max` of `@timestamp` are datetimes.
+    With `local_day_tz`, distinct timestamps count local dates.
+    `sum_daily_distinct` sums distinct field values counted per local date."""
 
     alias: Alias
     op: AggOp
     field: KPIField | None = None
     where: KPIFilter | None = None
+    local_day_tz: str | None = None
 
     @model_validator(mode="after")
     def _field_matches_op(self) -> KPIAgg:
         if (self.op == "count") != (self.field is None):
             raise ValueError("count takes no field; every other op needs one")
+        if self.op == "sum_daily_distinct":
+            if self.local_day_tz is None:
+                raise ValueError("sum_daily_distinct needs local_day_tz")
+        elif self.local_day_tz is not None and (
+            self.op != "distinct" or self.field != TIMESTAMP
+        ):
+            raise ValueError("local_day_tz applies to distinct @timestamp only")
         return self
 
 
@@ -168,8 +180,12 @@ class KPIQuery(BaseModel):
         unknown = ordered - {"count", "key", *aliases}
         if unknown:
             raise ValueError(f"cannot order by {sorted(unknown)}")
-        if any(a.op in ("latest", "p95") for a in self.select if a.alias in ordered):
-            raise ValueError("cannot order by a latest or p95 value")
+        if any(
+            a.op in ("latest", "p95", "sum_daily_distinct")
+            for a in self.select
+            if a.alias in ordered
+        ):
+            raise ValueError("cannot order by latest, p95 or sum_daily_distinct")
         return self
 
 

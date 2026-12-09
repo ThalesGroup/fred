@@ -19,7 +19,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Sequence
 from dataclasses import replace
-from datetime import datetime
+from datetime import date, datetime, timezone
 
 from fastapi import Request
 from fred_core import KeycloakUser
@@ -27,7 +27,6 @@ from fred_core.common import TeamId
 from fred_core.kpi.base_kpi_store import BaseKPIStore
 from fred_core.kpi.kpi_reader_structures import (
     GroupKey,
-    KeyValue,
     KPIQuery,
     KPIRow,
     TimeBucket,
@@ -102,6 +101,11 @@ def point(
     )
 
 
+def _bucket_key(start: datetime, bucket: CalendarBucket) -> date | datetime:
+    # A repeated hour has two instants. A repeated midnight still starts one day.
+    return start.astimezone(timezone.utc) if bucket == "hour" else start.date()
+
+
 async def query_analytics_activity_over_time(
     store: BaseKPIStore,
     *,
@@ -140,10 +144,16 @@ async def query_analytics_activity_over_time(
             ),
         ),
     )
-    volumes_at = {row.key[by_time.name]: row for row in volumes.rows}
-    tokens_at: dict[KeyValue, list[KPIRow]] = {}
+    volumes_at = {
+        _bucket_key(start, resolved): row
+        for row in volumes.rows
+        if isinstance(start := row.key[by_time.name], datetime)
+    }
+    tokens_at: dict[date | datetime, list[KPIRow]] = {}
     for row in tokens.rows:
-        tokens_at.setdefault(row.key[by_time.name], []).append(row)
+        start = row.key[by_time.name]
+        if isinstance(start, datetime):
+            tokens_at.setdefault(_bucket_key(start, resolved), []).append(row)
     starts = bucket_starts(since, until, resolved, tz)
     if days.active and resolved in ("hour", "day"):
         # An excluded day is not a zero: its buckets leave the series.
@@ -155,8 +165,8 @@ async def query_analytics_activity_over_time(
             point(
                 s,
                 resolved,
-                volumes_at.get(s, KPIRow(count=0)),
-                rows_totals(tokens_at.get(s, [])),
+                volumes_at.get(_bucket_key(s, resolved), KPIRow(count=0)),
+                rows_totals(tokens_at.get(_bucket_key(s, resolved), [])),
             )
             for s in starts
         ],

@@ -27,6 +27,7 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy import (
     ColumnElement,
+    Date,
     Float,
     Select,
     Text,
@@ -37,6 +38,7 @@ from sqlalchemy import (
     or_,
     select,
     true,
+    tuple_,
     type_coerce,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, aggregate_order_by
@@ -108,7 +110,16 @@ def _aggregate(agg: KPIAgg) -> ColumnElement[Any]:
         column = field(path) if path == TIMESTAMP else _number(path)
         expression = getattr(func, agg.op)(column)
     elif agg.op == "distinct":
-        expression = func.count(distinct(field(path)))
+        column = field(path)
+        if agg.local_day_tz is not None:
+            column = func.timezone(agg.local_day_tz, column).cast(Date)
+        expression = func.count(distinct(column))
+    elif agg.op == "sum_daily_distinct":
+        column = field(path)
+        day = func.timezone(agg.local_day_tz, _T.occurred_at).cast(Date)
+        expression = func.count(distinct(tuple_(column, day))).filter(
+            column.is_not(None)
+        )
     elif agg.op == "p95":
         expression = func.percentile_cont(0.95).within_group(_number(path))
     else:  # latest: the value on the most recent event, absent or not
@@ -128,9 +139,10 @@ def _keys(q: KPIQuery) -> list[ColumnElement[Any]]:
     keys: list[ColumnElement[Any]] = []
     for key in q.group_by:
         if key.bucket is not None:
-            local = func.timezone(key.bucket.tz, _T.occurred_at)
-            truncated = func.date_trunc(key.bucket.unit, local)
-            keys.append(func.timezone(key.bucket.tz, truncated))
+            unit, tz = key.bucket.unit, key.bucket.tz
+            start = func.date_trunc(unit, _T.occurred_at, tz)
+            # At a fractional offset change, re-align to the previous valid hour.
+            keys.append(func.date_trunc(unit, start, tz) if unit == "hour" else start)
         elif key.missing is not None:
             keys.append(func.coalesce(field(key.name), key.missing))
         else:

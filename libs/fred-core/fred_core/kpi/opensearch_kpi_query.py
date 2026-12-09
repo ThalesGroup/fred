@@ -40,6 +40,10 @@ GROUPS = "groups"
 COMPOSITE_PAGE = 1000
 # Precision up to which OpenSearch counts distinct values exactly.
 CARDINALITY_PRECISION = 40000
+_LOCAL_DAY_SCRIPT = (
+    "doc['@timestamp'].value.withZoneSameInstant(ZoneId.of(params.tz))"
+    ".toLocalDate().toString()"
+)
 _CALENDAR_INTERVALS = {
     "second": "1s",
     "minute": "1m",
@@ -79,13 +83,32 @@ def _metric(agg: KPIAgg) -> dict[str, Any] | None:
     field = agg.field
     if agg.op in ("sum", "min", "max"):
         return {agg.op: {"field": field}}
-    if agg.op == "distinct":
-        return {
-            "cardinality": {
-                "field": field,
-                "precision_threshold": CARDINALITY_PRECISION,
-            }
+    if agg.op in ("distinct", "sum_daily_distinct"):
+        cardinality: dict[str, Any] = {
+            "field": field,
+            "precision_threshold": CARDINALITY_PRECISION,
         }
+        if agg.op == "sum_daily_distinct":
+            return {
+                "date_histogram": {
+                    "field": TIMESTAMP,
+                    "calendar_interval": "1d",
+                    "time_zone": agg.local_day_tz,
+                    "min_doc_count": 1,
+                },
+                "aggs": {"distinct_values": {"cardinality": cardinality}},
+            }
+        if agg.local_day_tz is not None:
+            return {
+                "cardinality": {
+                    "script": {
+                        "source": _LOCAL_DAY_SCRIPT,
+                        "lang": "painless",
+                        "params": {"tz": agg.local_day_tz},
+                    },
+                }
+            }
+        return {"cardinality": cardinality}
     if agg.op == "p95":
         return {"percentiles": {"field": field, "percents": [95]}}
     if agg.op == "latest":
@@ -137,7 +160,7 @@ def _source(key: GroupKey) -> dict[str, Any]:
 def search_body(q: KPIQuery, after: dict[str, Any] | None = None) -> dict[str, Any]:
     body: dict[str, Any] = {
         "size": 0,
-        "track_total_hits": True,
+        "track_total_hits": not q.group_by,
         "query": to_filter(q.where),
     }
     aggs = _aggs(q.select)
@@ -194,6 +217,14 @@ def _value(agg: KPIAgg, node: dict[str, Any]) -> AggValue:
         result = node.get(agg.alias, {})
     if agg.op == "p95":
         return result.get("values", {}).get("95.0")
+    if agg.op == "sum_daily_distinct":
+        return sum(
+            (
+                float(bucket["distinct_values"]["value"])
+                for bucket in result.get("buckets", [])
+            ),
+            0.0,
+        )
     if agg.op == "latest":
         hits = result.get("hits", {}).get("hits", [])
         found = _dig(hits[0].get("_source", {}), agg.field or "") if hits else None

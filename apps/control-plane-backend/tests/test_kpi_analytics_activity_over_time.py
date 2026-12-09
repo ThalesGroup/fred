@@ -17,6 +17,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from typing import Any, cast
 from unittest.mock import AsyncMock
+from zoneinfo import ZoneInfo
 
 import pytest
 from _kpi_test_doubles import SINCE, TEAMS, UNTIL, USER, FakeKpiStore, filters, groups
@@ -110,6 +111,75 @@ async def test_points_carry_every_series_per_bucket_with_empty_ones_filled() -> 
     assert point.values["kwh"] == footprint.kwh
     assert set(point.values) == set(result.series)
     assert set(result.points[1].values.values()) == {0}
+
+
+@pytest.mark.asyncio
+async def test_repeated_local_hour_keeps_each_instants_values() -> None:
+    zone = ZoneInfo("Europe/Paris")
+    since = datetime(2026, 10, 25, tzinfo=timezone.utc)
+
+    def answer(q: KPIQuery) -> list[KPIRow]:
+        rows = []
+        for hour, messages in enumerate((1, 3)):
+            start = (since + timedelta(hours=hour)).astimezone(zone)
+            if groups(q) == ("@timestamp",):
+                rows.append(
+                    KPIRow(
+                        key={"@timestamp": start},
+                        count=messages,
+                        values={"messages": messages},
+                    )
+                )
+            else:
+                rows.append(
+                    KPIRow(
+                        key={"@timestamp": start, "dims.model_name": "m"},
+                        count=messages,
+                        values={"input": messages * 10},
+                    )
+                )
+        return rows
+
+    result = await query_analytics_activity_over_time(
+        cast(Any, FakeKpiStore(answer)),
+        user=USER,
+        since=since,
+        until=since + timedelta(hours=2),
+        request=cast(Any, None),
+        bucket="hour",
+        tz="Europe/Paris",
+    )
+    assert [point.start for point in result.points[:2]] == ["2026-10-25T02:00"] * 2
+    assert [point.values["messages"] for point in result.points] == [1, 3, 0]
+    assert [point.values["input_tokens"] for point in result.points] == [10, 30, 0]
+
+
+@pytest.mark.asyncio
+async def test_daily_point_matches_a_bucket_starting_at_the_second_midnight() -> None:
+    zone = ZoneInfo("America/Havana")
+    since = datetime(2026, 11, 1, 4, tzinfo=timezone.utc)
+    later_midnight = (since + timedelta(hours=1)).astimezone(zone)
+
+    def answer(q: KPIQuery) -> list[KPIRow]:
+        if groups(q) == ("@timestamp",):
+            return [
+                KPIRow(
+                    key={"@timestamp": later_midnight}, count=2, values={"messages": 2}
+                )
+            ]
+        return []
+
+    result = await query_analytics_activity_over_time(
+        cast(Any, FakeKpiStore(answer)),
+        user=USER,
+        since=since,
+        until=since + timedelta(hours=2),
+        request=cast(Any, None),
+        bucket="day",
+        tz="America/Havana",
+    )
+    assert [point.start for point in result.points] == ["2026-11-01"]
+    assert result.points[0].values["messages"] == 2
 
 
 def _route(name: str) -> APIRoute:

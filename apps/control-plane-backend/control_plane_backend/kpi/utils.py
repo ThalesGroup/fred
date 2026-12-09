@@ -60,6 +60,34 @@ def _clock_floor(at: datetime, unit: TimeUnit) -> datetime:
     return at.replace(minute=0) if unit == "hour" else at
 
 
+def _local_hour_starts(
+    since: datetime, until: datetime, zone: ZoneInfo
+) -> list[datetime]:
+    local = since.astimezone(zone)
+    first = local.astimezone(timezone.utc) - (local - _clock_floor(local, "hour"))
+    # A fractional clock change can put the first truncation in the preceding hour.
+    local = first.astimezone(zone)
+    first -= local - _clock_floor(local, "hour")
+    end = until.astimezone(timezone.utc)
+
+    # UTC offsets are under a day, so this covers every possible wall-clock hour.
+    wall = (first - timedelta(days=1)).replace(
+        tzinfo=None, minute=0, second=0, microsecond=0
+    )
+    stop = (end + timedelta(days=1)).replace(tzinfo=None)
+    starts: set[datetime] = set()
+    while wall <= stop:
+        for fold in (0, 1):
+            candidate = wall.replace(tzinfo=zone, fold=fold).astimezone(timezone.utc)
+            if (
+                first <= candidate <= end
+                and candidate.astimezone(zone).replace(tzinfo=None) == wall
+            ):
+                starts.add(candidate)
+        wall += timedelta(hours=1)
+    return [at.astimezone(zone) for at in sorted(starts)]
+
+
 def _next_day(day: date, unit: TimeUnit) -> date:
     if unit == "month":
         return (day.replace(day=28) + timedelta(days=4)).replace(day=1)
@@ -72,6 +100,8 @@ def bucket_starts(
     """Start of every bucket touching [since, until] in `tz`, empty ones included:
     KPI stores return only the buckets holding events."""
     zone = ZoneInfo(tz)
+    if unit == "hour" and tz != "UTC":
+        return _local_hour_starts(since, until, zone)
     local = since.astimezone(zone)
     starts: list[datetime] = []
     if unit in _CLOCK_STEPS:

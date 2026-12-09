@@ -55,6 +55,20 @@ def test_local_hours_across_the_autumn_dst_change() -> None:
     ]
 
 
+def test_local_hours_across_fractional_dst_changes() -> None:
+    zone = "Australia/Lord_Howe"
+    winter = datetime(2026, 4, 4, 14, tzinfo=timezone.utc)
+    spring = datetime(2026, 10, 3, 14, tzinfo=timezone.utc)
+    assert [
+        start.strftime("%H:%M%z")
+        for start in bucket_starts(winter, winter + timedelta(hours=3), "hour", zone)
+    ] == ["01:00+1100", "02:00+1030", "03:00+1030"]
+    assert [
+        start.strftime("%H:%M%z")
+        for start in bucket_starts(spring, spring + timedelta(hours=3), "hour", zone)
+    ] == ["00:00+1030", "01:00+1030", "03:00+1100", "04:00+1100"]
+
+
 def test_local_days_last_23_hours_on_spring_dst_change() -> None:
     since = datetime(2026, 3, 28, 12, tzinfo=PARIS)
     until = datetime(2026, 3, 30, tzinfo=PARIS)

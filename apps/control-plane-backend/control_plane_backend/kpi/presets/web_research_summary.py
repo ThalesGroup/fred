@@ -20,7 +20,6 @@ returned while the capability is enabled for no team and no personal space.
 
 from __future__ import annotations
 
-import asyncio
 from collections.abc import Sequence
 from datetime import datetime
 
@@ -30,7 +29,6 @@ from fred_core.common import TeamId
 from fred_core.kpi import usd_to_eur
 from fred_core.kpi.base_kpi_store import BaseKPIStore
 from fred_core.kpi.kpi_reader_structures import (
-    GroupKey,
     KPIAgg,
     KPIQuery,
     all_of,
@@ -39,6 +37,7 @@ from fred_core.kpi.kpi_reader_structures import (
     exists,
 )
 from fred_core.security.rebac.capability_authz import CapabilityEnablementFacts
+from fred_sdk.contracts.web_research import WEB_RESEARCH_ERROR_CODES
 from pydantic import AwareDatetime, BaseModel
 
 from control_plane_backend.app.dependencies import get_application_container
@@ -138,46 +137,55 @@ async def query_web_research_summary(
         *days.where(since, until),
     )
     billable = exists("cost.usd")
-    summary, reasons_result, tools_result = await asyncio.gather(
-        read(
-            store,
-            KPIQuery(
-                where=where,
-                select=[
-                    KPIAgg(alias="users", op="distinct", field="dims.user_id"),
-                    KPIAgg(alias="p95", op="p95", field="metric.value"),
-                    KPIAgg(alias="billable", op="count", where=billable),
-                    KPIAgg(alias="usd", op="sum", field="cost.usd", where=billable),
+    error = eq("dims.status", "error")
+    # All counters use one snapshot so totals and their breakdown agree.
+    summary = await read(
+        store,
+        KPIQuery(
+            where=where,
+            select=[
+                KPIAgg(alias="users", op="distinct", field="dims.user_id"),
+                KPIAgg(alias="p95", op="p95", field="metric.value"),
+                KPIAgg(alias="billable", op="count", where=billable),
+                KPIAgg(alias="usd", op="sum", field="cost.usd", where=billable),
+                KPIAgg(alias="errors", op="count", where=error),
+                KPIAgg(
+                    alias="searches",
+                    op="count",
+                    where=eq("dims.tool_name", "web_search"),
+                ),
+                KPIAgg(
+                    alias="fetches", op="count", where=eq("dims.tool_name", "fetch_url")
+                ),
+                *(
                     KPIAgg(
-                        alias="errors", op="count", where=eq("dims.status", "error")
-                    ),
-                ],
-            ),
-        ),
-        read(
-            store,
-            KPIQuery(
-                where=where, group_by=[GroupKey(field="dims.error_code")], limit=20
-            ),
-        ),
-        read(
-            store,
-            KPIQuery(where=where, group_by=[GroupKey(field="dims.tool_name")], limit=5),
+                        alias=f"reason_{code}",
+                        op="count",
+                        where=all_of(error, eq("dims.error_code", code)),
+                    )
+                    for code in sorted(WEB_RESEARCH_ERROR_CODES)
+                ),
+            ],
         ),
     )
     row = total(summary.rows)
+    reason_counts = {
+        code: int(row.number(f"reason_{code}")) for code in WEB_RESEARCH_ERROR_CODES
+    }
     reasons = [
-        LabelValuePoint(label=r.text("dims.error_code") or "", value=r.count)
-        for r in reasons_result.rows
+        LabelValuePoint(label=code, value=count)
+        for code, count in sorted(
+            reason_counts.items(), key=lambda item: (-item[1], item[0])
+        )
+        if count
     ]
-    blocked = sum(r.value for r in reasons if r.label in BLOCKED_CODES)
-    saturated = sum(r.value for r in reasons if r.label == "busy")
+    blocked = sum(reason_counts[code] for code in BLOCKED_CODES)
+    saturated = reason_counts["busy"]
     p95 = row.values.get("p95")
-    by_tool = {r.text("dims.tool_name"): r.count for r in tools_result.rows}
     return WebResearchSummaryResponse(
         tool_calls=row.count,
-        searches=by_tool.get("web_search", 0),
-        fetches=by_tool.get("fetch_url", 0),
+        searches=int(row.number("searches")),
+        fetches=int(row.number("fetches")),
         billable_searches=int(row.number("billable")),
         estimated_cost_eur=round(usd_to_eur(row.number("usd")), 4),
         blocked=blocked,

@@ -297,6 +297,80 @@ def test_group_without_missing_leaves_events_lacking_the_field_out(
     ]
 
 
+def test_hourly_grouping_keeps_both_occurrences_of_the_repeated_hour(
+    store: PostgresKPIStore,
+) -> None:
+    first = datetime(2026, 10, 25, 0, 15, tzinfo=timezone.utc)
+    second = first + timedelta(hours=1)
+    store.bulk_index(
+        [_event("turn", first), _event("turn", second), _event("turn", second)]
+    )
+    result = store.query(
+        KPIQuery(group_by=[GroupKey(bucket=TimeBucket(unit="hour", tz="Europe/Paris"))])
+    )
+    assert [row.text("@timestamp") for row in result.rows] == [
+        "2026-10-25 02:00:00+02:00",
+        "2026-10-25 02:00:00+01:00",
+    ]
+    assert [row.count for row in result.rows] == [1, 2]
+
+
+def test_distinct_local_days_are_aggregated_per_user(store: PostgresKPIStore) -> None:
+    first = datetime(2026, 10, 1, 22, 30, tzinfo=timezone.utc)
+    store.bulk_index(
+        [
+            _event("turn", first - timedelta(hours=1), user_id="alice"),
+            _event("turn", first, user_id="alice"),
+            _event("turn", first + timedelta(hours=1), user_id="alice"),
+        ]
+    )
+    result = store.query(
+        KPIQuery(
+            group_by=[GroupKey(field="dims.user_id")],
+            select=[
+                KPIAgg(
+                    alias="days",
+                    op="distinct",
+                    field="@timestamp",
+                    local_day_tz="Europe/Paris",
+                )
+            ],
+        )
+    )
+    assert len(result.rows) == 1
+    assert result.rows[0].number("days") == 2
+
+
+def test_sum_of_daily_distinct_users_excludes_missing_users(
+    store: PostgresKPIStore,
+) -> None:
+    first = datetime(2026, 10, 1, 22, 30, tzinfo=timezone.utc)
+    store.bulk_index(
+        [
+            _event("turn", first - timedelta(hours=1), user_id="alice"),
+            _event("turn", first, user_id="alice"),
+            _event("turn", first + timedelta(hours=1), user_id="alice"),
+            _event("turn", first, user_id="bob"),
+            _event("turn", first),
+            _event("session", first, user_id="carol"),
+        ]
+    )
+    result = store.query(
+        KPIQuery(
+            select=[
+                KPIAgg(
+                    alias="user_days",
+                    op="sum_daily_distinct",
+                    field="dims.user_id",
+                    local_day_tz="Europe/Paris",
+                    where=eq("metric.name", "turn"),
+                )
+            ]
+        )
+    )
+    assert result.rows[0].number("user_days") == 3
+
+
 def test_anonymise_clears_columns_and_json_once(store: PostgresKPIStore) -> None:
     _seed(store)
 

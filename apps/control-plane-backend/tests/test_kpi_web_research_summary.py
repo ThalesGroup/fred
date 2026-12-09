@@ -21,7 +21,7 @@ from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
-from _kpi_test_doubles import TEAMS, QueryStore, filters, groups
+from _kpi_test_doubles import TEAMS, QueryStore, filters
 from control_plane_backend.capabilities import enablement
 from control_plane_backend.kpi.presets import web_research_summary as module
 from control_plane_backend.kpi.presets.web_research_summary import (
@@ -39,25 +39,25 @@ SINCE = datetime(2026, 10, 1, tzinfo=timezone.utc)
 UNTIL = SINCE + timedelta(days=7)
 
 
-def _rows(field: str, counts: dict[str, int]) -> list[KPIRow]:
-    return [KPIRow(key={field: k}, count=n) for k, n in counts.items()]
-
-
 def _answer(q: KPIQuery) -> list[KPIRow]:
-    if groups(q) == ("dims.tool_name",):
-        return _rows("dims.tool_name", {"web_search": 100, "fetch_url": 20})
-    if groups(q) == ("dims.error_code",):
-        return _rows(
-            "dims.error_code",
-            {
-                "unsafe_destination": 4,
-                "response_too_large": 1,
-                "busy": 3,
-                "provider_failed": 4,
-            },
+    summary = {
+        "users": 9,
+        "p95": 1834.6,
+        "billable": 100,
+        "usd": 0.5,
+        "errors": 12,
+        "searches": 100,
+        "fetches": 20,
+        "reason_unsafe_destination": 4,
+        "reason_response_too_large": 1,
+        "reason_busy": 3,
+        "reason_provider_failed": 4,
+    }
+    return [
+        KPIRow(
+            count=120, values={agg.alias: summary.get(agg.alias, 0) for agg in q.select}
         )
-    summary = {"users": 9, "p95": 1834.6, "billable": 100, "usd": 0.5, "errors": 12}
-    return [KPIRow(count=120, values=summary)]
+    ]
 
 
 @pytest.fixture
@@ -91,8 +91,15 @@ async def test_summary_splits_blocked_saturated_and_failed_and_scopes_team(
     assert result.estimated_cost_eur == pytest.approx(0.4464, abs=1e-4)
     assert (result.blocked, result.saturated, result.failed) == (5, 3, 4)
     assert (result.unique_users, result.p95_ms) == (9, 1835)
+    assert [(reason.label, reason.value) for reason in result.by_reason] == [
+        ("provider_failed", 4),
+        ("unsafe_destination", 4),
+        ("busy", 3),
+        ("response_too_large", 1),
+    ]
     teams = TEAMS.model_copy(update={"values": ["team-a", "team-b"]})
-    assert all(teams in filters(q.where) for q in store.queries)
+    assert len(store.queries) == 1
+    assert teams in filters(store.queries[0].where)
     # Observers see the Technical tab: no admin-only flag is left.
     assert not hasattr(WEB_RESEARCH_SUMMARY_PRESET, "platform_admin_only")
 
