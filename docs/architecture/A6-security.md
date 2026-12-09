@@ -348,7 +348,9 @@ The person submits with their own token; `Read` allows submission and `Write`
 allows publication. The admitted turn only reads the outcome.
 Agent memory is the one delegated mutation of instance state: the delegated
 agent must be the addressed instance, and every call names a live conversation
-of the asserted person, in that space, with that instance. The person's `Read`
+of the asserted person, in that space, with that instance. A conversation opened
+by another agent's call (a child conversation) reads the notes only: Control Plane
+refuses its changes (`409 agent_memory_read_only`). The person's `Read`
 was checked at admission; each call checks their `Write` only to decide whether
 a change applies or is proposed. Outside a
 turn, notes are read with `Read` on the space. In a turn or not, a change by a person

@@ -609,7 +609,8 @@ to the model instead of stopping the turn. Native sub-agents and managed
 delegated calls get no memory tool (the capability's `available_to_subagents`
 manifest flag); through the capability's `subagent_middleware` hook they still
 receive the active notes as a read-only overlay, so an agent called by another
-agent applies what its space taught it. See the [package](../../libs/capabilities/fred-capability-memory/README.md)
+agent applies what its space taught it. Control Plane also refuses a memory change
+bound to a child conversation (`409 agent_memory_read_only`). See the [package](../../libs/capabilities/fred-capability-memory/README.md)
 and the assembly boundary in [`agent_app.py`](../../libs/fred-runtime/fred_runtime/app/agent_app.py).
 In Deep agents, the native skills mechanism adds the skills catalogue (after the date)
 and a loaded-skill notice after the blocks.

@@ -364,10 +364,10 @@ _MEMORY_RULES = (
 
 _READ_ONLY_MEMORY_RULES = (
     "You have a memory: short notes kept for this agent across every "
-    "conversation of this space, shared by all its members. Another agent "
-    "called you for this task, so you cannot change your memory here: use "
-    "the notes below, and if something should be remembered, say so in your "
-    "answer. Never mention notes, note ids or how your memory is stored."
+    "conversation of this space, shared by all its members. You are working "
+    "on a sub-task here, so your memory is read-only: use the notes below, "
+    "and if something should be remembered, say so in your answer. Never "
+    "mention notes, note ids or how your memory is stored."
 )
 
 

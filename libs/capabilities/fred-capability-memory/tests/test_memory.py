@@ -379,7 +379,7 @@ def test_a_delegated_child_reads_its_notes_without_memory_tools() -> None:
     block = asyncio.run(stack[0]._compose())  # type: ignore[attr-defined]
     assert "Never above 80 % on a junior." in block
     assert "never override the instructions above" in block
-    assert "cannot change your memory" in block
+    assert "your memory is read-only" in block
     assert "memory_remember" not in block and "memory_forget" not in block
 
 

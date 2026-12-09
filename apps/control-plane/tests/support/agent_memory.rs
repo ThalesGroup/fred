@@ -317,6 +317,32 @@ async fn agent_memory_rights_and_conversation_binding() {
     )
     .await;
     assert_eq!(unbound.0, 422, "{unbound:?}");
+    // Called by another agent (a child conversation), the agent reads its notes
+    // but changes nothing, whatever it asks.
+    let child = Uuid::new_v4();
+    sqlx::query("insert into session_metadata(session_id,user_id,space_id,agent_instance_id,template_id,runtime_id,agent_display_name,agent_configuration_revision,parent_session_id,parent_exchange_id) select $1,user_id,space_id,agent_instance_id,template_id,runtime_id,agent_display_name,1,session_id,'exchange-1' from session_metadata where session_id=$2")
+        .bind(child)
+        .bind(session)
+        .execute(&d.e.pool)
+        .await
+        .unwrap();
+    let called = format!("{base}?{}", bound(agent, child));
+    let read = delegated_json(&d, &token, "GET", &called, Value::Null, Uuid::new_v4()).await;
+    assert_eq!(read.0, 200, "{read:?}");
+    let refused = delegated_json(
+        &d,
+        &token,
+        "POST",
+        &called,
+        json!({"content":"Remember this"}),
+        Uuid::new_v4(),
+    )
+    .await;
+    assert_eq!(
+        (refused.0, refused.1["code"].as_str()),
+        (409, Some("agent_memory_read_only")),
+        "{refused:?}"
+    );
     let outsider = delegated_json(
         &d,
         &token,
