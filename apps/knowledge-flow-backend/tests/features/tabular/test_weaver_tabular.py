@@ -280,8 +280,26 @@ async def test_table_must_belong_to_the_same_published_manifest(published):
     for row in published.facts:
         if row["id"] == D1 and row["path"] == "metadata.json":
             row.update(size=len(data), artifact_sha256=hashlib.sha256(data).hexdigest())
-    with pytest.raises(ValueError, match="artifact"):
+    with pytest.raises(module.PublishedTabularIntegrityError):
         await published.service(DocumentScope.from_ids(document_ids=[str(D1)])).list_documents(PERSON)
+
+
+@pytest.mark.asyncio
+async def test_unreadable_published_metadata_is_a_server_fault_quoting_no_stored_value(published, caplog):
+    """Broken stored metadata is not the caller's argument to fix: a generic error,
+    the pydantic detail (which can quote stored values) only in the server log."""
+
+    key = f"generation/{D1}/metadata.json"
+    data = json.dumps({"document_uid": "secret-stored-value"}).encode()
+    published.objects[key] = data
+    for row in published.facts:
+        if row["id"] == D1 and row["path"] == "metadata.json":
+            row.update(size=len(data), artifact_sha256=hashlib.sha256(data).hexdigest())
+    with pytest.raises(module.PublishedTabularIntegrityError) as raised:
+        await published.service(DocumentScope.from_ids(document_ids=[str(D1)])).list_documents(PERSON)
+    assert str(raised.value) == "published_dataset_unreadable"
+    assert "secret-stored-value" not in str(raised.value)
+    assert any(record.message == "tabular.published_dataset_unreadable" for record in caplog.records)
 
 
 @pytest.mark.asyncio
@@ -420,7 +438,7 @@ async def test_attachment_metadata_cannot_mount_an_artifact_from_an_old_revision
         if row["id"] == D1 and row["path"] == "metadata.json":
             row.update(size=len(data), artifact_sha256=hashlib.sha256(data).hexdigest())
     service = published.service(DocumentScope.from_ids([], []), conversation_id=CONVERSATION, attachments=(D1,))
-    with pytest.raises(ValueError, match="artifact"):
+    with pytest.raises(module.PublishedTabularIntegrityError):
         await service.list_documents(PERSON)
     assert all(not path.endswith(".parquet") for path in published.reads)
 

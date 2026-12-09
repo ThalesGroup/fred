@@ -72,6 +72,17 @@ class UnreadableDatasetsError(PermissionError):
         super().__init__(forbidden_datasets_message(document_uids))
 
 
+class PublishedTabularIntegrityError(RuntimeError):
+    """A published dataset's stored metadata or artifacts are inconsistent.
+
+    A server-side fault, never the caller's: its message names no stored value,
+    and the details stay in the server log.
+    """
+
+    def __init__(self) -> None:
+        super().__init__("published_dataset_unreadable")
+
+
 def forbidden_datasets_message(document_uids: Sequence[str]) -> str:
     """Explain ambiguous ReBAC denials without disclosing document existence."""
 
@@ -888,13 +899,22 @@ class TabularService:
             aliases = set()
             for dataset in resolved:
                 if dataset.query_alias in aliases:
-                    raise ValueError("Published tabular aliases collide")
+                    logger.error("tabular.published_alias_collision", extra={"document_uid": dataset.metadata.document_uid})
+                    raise PublishedTabularIntegrityError()
                 aliases.add(dataset.query_alias)
             return resolved
         except (SpaceNotFoundError, SpacePendingDeletionError) as exc:
             raise _space_error(exc) from None
 
     def _read_published_datasets(self, document) -> list[ResolvedDataset]:
+        try:
+            return self._read_published_document(document)
+        except ValueError as exc:  # pydantic's ValidationError included
+            # Its text can quote stored values: logged here, never returned.
+            logger.error("tabular.published_dataset_unreadable", extra={"document_uid": str(document.document_id), "error": str(exc)})
+            raise PublishedTabularIntegrityError() from None
+
+    def _read_published_document(self, document) -> list[ResolvedDataset]:
         manifest = document.artifacts
         metadata_artifact = manifest.get("metadata.json")
         if metadata_artifact is None or not 0 < metadata_artifact.size <= 2_097_152:

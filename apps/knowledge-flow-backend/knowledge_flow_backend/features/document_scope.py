@@ -34,7 +34,12 @@ def declare_document_context_openapi(app: FastAPI) -> None:
     )
     selection = schemas["DocumentSelection"]["properties"]
     selection["folder_ids"]["description"] = "Union of direct folder contents; not recursive. Omitted means no folders in this clause."
-    selection["document_ids"]["description"] = "Explicit document UUIDs, unioned with this clause's folder contents. Omitted means no explicit documents. A clause with neither selects nothing."
+    selection["document_ids"]["description"] = "Explicit document UUIDs, unioned with this clause's folder contents. Omitted means no explicit documents."
+    selection["exempt_space_ids"]["description"] = (
+        "Authorized spaces this clause leaves whole: their documents match it whatever their folder. "
+        "An agent's folder selection, made in its own space, narrows only that space, not the space it runs in. "
+        "A clause with no folders, documents or exempt spaces selects nothing."
+    )
     context_schema["description"] = (
         "Server-bound space, admitted corpus, selection and explicit conversation attachments, accepted only from an authenticated delegated caller. Never inferred from model arguments."
     )
@@ -110,9 +115,12 @@ def _describe_document_responses(operation: dict) -> None:
     if operation_id in {"search_documents", "get_document_chunks"}:
         descriptions["503"] += " The document index may also be unavailable (corpus_not_ready)."
     if tabular:
-        descriptions["400"] += " Invalid tabular input, SQL, keyword, publication metadata, empty query/search selection, or configured dataset limit exceeded; detail explains the failure."
-        descriptions["403"] += " A requested document/dataset is outside the authorized selection."
+        descriptions["400"] += (
+            " Invalid tabular input, SQL or keyword, empty query/search selection, configured dataset limit exceeded,"
+            " or a requested document/dataset uid that names no readable dataset (unknown and out-of-scope uids answer alike); detail explains the failure."
+        )
         descriptions["404"] += " Required published dataset/catalog missing (dataset_not_found)."
+        descriptions["500"] += " A published dataset whose stored metadata or artifacts are inconsistent answers published_dataset_unreadable; details are logged server-side only."
         if operation_id != "list_tabular_documents":
             descriptions["503"] += " Tabular execution capacity or queue budget exhausted. Retry with bounded backoff; persistent refusal is not success."
             descriptions["504"] = "Tabular execution budget exceeded. Narrow datasets or query before retrying; cancellation of blocked I/O is best effort."

@@ -303,6 +303,29 @@ async def test_describe_tabular_documents_400_keeps_the_curated_hint() -> None:
 
 
 @pytest.mark.asyncio
+async def test_describe_tabular_documents_500_is_a_generic_service_error() -> None:
+    """Inconsistent stored data is no argument to fix: the model gets the generic
+    service failure, never the curated invalid-arguments path."""
+    wrapper = context_aware_tool.ContextAwareTool(
+        base_tool=_FailingDescribeTool(
+            failure_message="Error calling describe_tabular_documents. Status code: 500. "
+            "Response: {}"
+        ),
+        context_provider=lambda: None,
+        agent_settings_provider=_FakeAgentSettings,
+    )
+
+    content, artifact = await wrapper._arun(
+        document_uids=["894c8941-a924-5125-80d1-5bbe86b13796"]
+    )
+
+    assert artifact is not None and artifact.is_error is True
+    assert artifact.failure is not None and artifact.failure.status == 500
+    assert artifact.blocks[0].text.startswith("SERVICE_ERROR:")
+    assert "argument" not in content.lower()
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     "failure_message",
     [
