@@ -15,6 +15,7 @@ WORKDIR /workspace
 COPY Cargo.toml Cargo.lock ./
 COPY libs/fred-rust-sdk ./libs/fred-rust-sdk
 COPY libs/fred-wiki ./libs/fred-wiki
+COPY libs/fred-business-process ./libs/fred-business-process
 COPY apps/monitor/Cargo.toml ./apps/monitor/Cargo.toml
 COPY apps/monitor/src ./apps/monitor/src
 COPY apps/control-plane/Cargo.toml ./apps/control-plane/Cargo.toml

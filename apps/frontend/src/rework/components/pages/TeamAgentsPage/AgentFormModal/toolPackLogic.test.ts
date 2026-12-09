@@ -78,7 +78,15 @@ describe("document pack registry", () => {
   it("offers Attachments and Team documents instead of one resource card", () => {
     const section = TOOL_PACK_SECTIONS.find((item) => item.id === "data_knowledge");
     const ids = section?.packs.map((pack) => pack.id);
-    expect(ids).toEqual(["attachments", "team_documents", CAP_TABULAR, "team_wiki", "web_research", "memory"]);
+    expect(ids).toEqual([
+      "attachments",
+      "team_documents",
+      CAP_TABULAR,
+      "team_wiki",
+      "business_process",
+      "web_research",
+      "memory",
+    ]);
     expect(ATTACHMENTS.documentSource).toBe("attachments");
     expect(TEAM_DOCUMENTS.documentSource).toBe("team_documents");
   });
@@ -371,5 +379,60 @@ describe("native Tabular selection", () => {
     expect(selected.selectedCapabilityIds).toEqual([CAP_TABULAR]);
     selected = applyPackToggle(tabular, false, selected, onlyTabular);
     expect(selected.selectedCapabilityIds).toEqual([]);
+  });
+});
+
+describe("workspace framework pack", () => {
+  const workspace = packById("business_process");
+  const available = new Set([...ALL_IDS, "business_process", CAP_TEAM_WIKI, "memory"]);
+
+  it("prepares both sources and Wiki proposals while preserving scoped libraries and optional memory", () => {
+    const state = {
+      selectedCapabilityIds: [CAP_DOCUMENT_ACCESS],
+      capabilityConfigValues: {
+        [CAP_DOCUMENT_ACCESS]: {
+          attachments: false,
+          team_documents: true,
+          bind_libraries: true,
+          library_tag_ids: ["source-library"],
+        },
+        [CAP_TEAM_WIKI]: { mode: "read" },
+      },
+    };
+    const selected = applyPackToggle(workspace, true, state, available);
+    expect(selected.capabilityConfigValues[CAP_DOCUMENT_ACCESS]).toEqual({
+      attachments: true,
+      team_documents: true,
+      bind_libraries: true,
+      library_tag_ids: ["source-library"],
+    });
+    expect(selected.capabilityConfigValues[CAP_TEAM_WIKI]).toEqual({ mode: "read_write" });
+    expect(selected.selectedCapabilityIds).not.toContain("memory");
+    expect(derivePackChecked(workspace, selected, available)).toBe(true);
+    const without = applyPackToggle(workspace, false, selected, available);
+    expect(without.selectedCapabilityIds).not.toContain("business_process");
+    expect(without.selectedCapabilityIds).toContain(CAP_TEAM_WIKI);
+    expect(without.selectedCapabilityIds).toContain(CAP_DOCUMENT_ACCESS);
+  });
+
+  it("keeps partial selection removable and never enables unavailable capabilities", () => {
+    const selected = applyPackToggle(workspace, true, empty(), available);
+    expect(
+      derivePackChecked(
+        workspace,
+        {
+          ...selected,
+          capabilityConfigValues: { ...selected.capabilityConfigValues, [CAP_TEAM_WIKI]: { mode: "read" } },
+        },
+        available,
+      ),
+    ).toBe(true);
+    const restricted = applyPackToggle(workspace, true, empty(), new Set(["business_process"]));
+    expect(restricted.selectedCapabilityIds).toEqual(["business_process"]);
+    expect(derivePackChecked(workspace, restricted, new Set(["business_process"]))).toBe(true);
+    expect(applyPackToggle(workspace, false, restricted, new Set(["business_process"])).selectedCapabilityIds).toEqual(
+      [],
+    );
+    expect(isPackSelectable(workspace, new Set([CAP_DOCUMENT_ACCESS, CAP_TEAM_WIKI]))).toBe(false);
   });
 });

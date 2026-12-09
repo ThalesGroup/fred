@@ -52,6 +52,7 @@ describe("Fred UI parity during manager reconstruction", () => {
       "home",
       "team/:teamId/agents",
       "team/:teamId/managed-chat/:agentInstanceId",
+      "team/:teamId/processes",
       "team/:teamId/projects",
       "team/:teamId/skills",
       "team/:teamId/prompts",

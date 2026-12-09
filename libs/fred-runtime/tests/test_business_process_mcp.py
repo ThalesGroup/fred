@@ -1,0 +1,76 @@
+# Copyright Thales 2026
+# SPDX-License-Identifier: Apache-2.0
+"""The native MCP carries only the current turn's admitted draft right."""
+
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+from urllib.parse import parse_qs, urlsplit
+
+import pytest
+from fred_runtime.common import business_process_mcp
+from fred_runtime.common.outbound_credentials import (
+    DelegationRuntime,
+    RunRecord,
+    static_person_provider,
+)
+from fred_sdk.contracts.weaver import WeaverRuntimeResolution
+from langchain_core.tools import StructuredTool
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("delegated", [False, True])
+@pytest.mark.parametrize("writable", [False, True])
+async def test_workspace_right_is_bound_only_to_trusted_delegation(
+    monkeypatch, delegated, writable
+):
+    transports = []
+
+    def transport(url, **kwargs):
+        transports.append(url)
+        return SimpleNamespace(url=url)
+
+    async def contribute() -> str:
+        """Propose a draft."""
+        return "ok"
+
+    tool = StructuredTool.from_function(coroutine=contribute)
+    candidate = SimpleNamespace(name="update_workspace")
+    inventory = SimpleNamespace(
+        next_cursor=None, tools=[candidate], model_dump_json=lambda: "{}"
+    )
+    client = AsyncMock()
+    client.__aenter__.return_value = client
+    client.list_tools_mcp.return_value = inventory
+    monkeypatch.setattr(business_process_mcp, "Client", lambda *a, **k: client)
+    monkeypatch.setattr(business_process_mcp, "StreamableHttpTransport", transport)
+    monkeypatch.setattr(
+        business_process_mcp, "as_langchain_tool", AsyncMock(return_value=tool)
+    )
+    runtime = DelegationRuntime()
+    runtime.records.admit(
+        RunRecord(run_id="turn", person_id="member", agent_id="agent")
+    )
+    credentials = (
+        runtime.provider_for(run_id="turn", agent_id="agent")
+        if delegated
+        else static_person_provider("person-token")
+    )
+    await business_process_mcp.load_business_process_tools(
+        control_plane_url="https://control-plane.invalid",
+        space_id="project",
+        session_id="conversation",
+        credentials=credentials,
+        can_update_workspace=writable,
+    )
+    query = parse_qs(urlsplit(transports[0]).query)
+    assert query["session_id"] == ["conversation"]
+    if delegated:
+        assert query["can_update_workspace"] == [str(writable).lower()]
+        assert query["run"] == ["turn"]
+    else:
+        assert "can_update_workspace" not in query
+        assert "person" not in query
+
+
+def test_runtime_resolution_without_workspace_right_denies_draft_contribution():
+    assert WeaverRuntimeResolution.model_fields["can_update_workspace"].default is False

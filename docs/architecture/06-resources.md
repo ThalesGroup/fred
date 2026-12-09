@@ -87,6 +87,30 @@ asked by a member without edit rights waits as a proposal for an editor.
 explains the journey; the [runtime reference](A1-manager-runtime.md#model-context-assembly)
 describes how notes reach the model.
 
+## Collaborative work organization (MVP)
+
+An assistant interprets the team's supplied process documents and proposes how to
+organize its work. People correct the proposal in conversation and confirm its
+publication through the existing Wiki controls. The saved definition contains the
+contexts, roles, document uses, questions and shared pages; Fred ships no business
+methodology. Generic UI components render this saved data rather than prescribing
+business stages or creating sample methods.
+
+In a project, human confirmation of an organization proposal publishes and adopts
+it atomically through the existing Wiki confirmation. A member's proposal still
+requires an Editor. Team publication only saves a reusable definition. PostgreSQL retains its
+exact definition and current shared facts. Later source edits do not silently
+change the project. Agent contributions remain proposals; only authenticated
+people confirm governed facts and record decisions. References grant no access.
+Members can consult the process with an assistant; contributing shared register
+drafts requires Editor rights admitted at the start of the turn. MCP contributions
+remain drafts regardless of the authentication mode. Decision scope labels come
+from the immutable decision snapshot, not from later process edits.
+The native capability reuses turn admission, delegation and Wiki publication; it
+is not an executable workflow or compliance certification.
+See the [component reference](../../apps/control-plane/README.md#business-process-work-organization-mvp)
+for the supported journey and limits.
+
 ## How instructions reach the model
 
 Each space can describe its work: goals, constraints, vocabulary and rules.

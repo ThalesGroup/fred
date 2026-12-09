@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { Fragment, useState } from "react";
+import { Fragment, useState, useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import Button from "@shared/atoms/Button/Button";
 import { DocumentViewer } from "@shared/organisms/DocumentViewer/DocumentViewer";
@@ -37,6 +37,7 @@ import UserAvatar from "@shared/atoms/UserAvatar/UserAvatar";
 import { resolveAgentIcon } from "@shared/utils/agentIcon";
 import { useFrontendProperties } from "../../../../hooks/useFrontendProperties";
 import styles from "./WikiArticle.module.css";
+import { WorkspaceProjection } from "../BusinessProcessesPage/WorkspaceProjection";
 import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
 
 interface WikiArticleProps {
@@ -177,6 +178,15 @@ export function WikiArticle({
       )}
     </div>
   );
+  const renderWorkspace = useCallback(
+    (code: string, language?: string) => {
+      if (language !== "fred-workspace") return null;
+      const view = code.trim();
+      if (view !== "case" && view !== "evidence" && view !== "decisions" && view !== "questions") return null;
+      return <WorkspaceProjection spaceId={spaceId} view={view} />;
+    },
+    [spaceId],
+  );
   const pageTitle = isRules ? t("rework.wiki.rules.title") : page.title;
 
   // Led by the wiki itself and closed by the page being read, so a root page
@@ -313,7 +323,7 @@ export function WikiArticle({
           <p className={styles.emptyBody}>{t(isRules ? "rework.wiki.rules.empty" : "rework.wiki.article.empty")}</p>
         ) : (
           <div className={styles.body}>
-            <MarkdownRenderer text={body} />
+            <MarkdownRenderer text={body} codeBlockRenderer={renderWorkspace} />
           </div>
         )}
         {!isFile && files.length > 0 && (

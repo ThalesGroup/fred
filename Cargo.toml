@@ -6,6 +6,7 @@ members = [
     "libs/fred-rust-agent",
     "libs/fred-rust-sdk",
     "libs/fred-wiki",
+    "libs/fred-business-process",
 ]
 default-members = ["apps/control-plane"]
 

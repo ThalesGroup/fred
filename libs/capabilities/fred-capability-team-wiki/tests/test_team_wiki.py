@@ -2515,3 +2515,56 @@ def test_a_markdown_rule_is_not_a_frontmatter_delimiter() -> None:
         apply_page_edits(page, [WikiPageEdit(kind="delete_passage", anchor="## A")])
         == "----\n## B\nKeep\n"
     )
+
+
+def test_published_file_listing_exposes_exact_source_identity_not_in_compact_index() -> (
+    None
+):
+    page = WikiPageRef(
+        page_id="file-page",
+        slug="source-pdf",
+        title="Reference.pdf",
+        kind="file",
+        document_id="published-copy",
+        sha256="a" * 64,
+    )
+    body, next_offset = _format_page_batch([page], offset=0)
+    assert "Reference.pdf (file)" in body
+    assert "document_id=published-copy" in body
+    assert f"sha256={'a' * 64}" in body
+    assert next_offset is None
+    assert cap_module._format_index([page]) == "- Reference.pdf (file)"
+
+
+def test_file_listing_does_not_invent_missing_published_identity() -> None:
+    pages = [
+        WikiPageRef(page_id="file", slug="file", title="Pending.pdf", kind="file"),
+        WikiPageRef(page_id="page", slug="page", title="Procedure"),
+    ]
+    body, _ = _format_page_batch(pages, offset=0)
+    assert "document_id=" not in body
+    assert "sha256=" not in body
+
+
+def test_file_identity_counts_toward_listing_pagination(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pages = [
+        WikiPageRef(
+            page_id=f"page-{index}",
+            slug=f"file-{index}",
+            title=f"Source {index}.pdf",
+            kind="file",
+            document_id=f"copy-{index}",
+            sha256=str(index) * 64,
+        )
+        for index in range(2)
+    ]
+    monkeypatch.setattr(cap_module, "LIST_PAGES_MAX_CHARS", 150)
+    first, next_offset = _format_page_batch(pages, offset=0)
+    assert "document_id=copy-0" in first
+    assert "copy-1" not in first
+    assert next_offset == 1
+    second, end = _format_page_batch(pages, offset=next_offset)
+    assert "document_id=copy-1" in second
+    assert end is None

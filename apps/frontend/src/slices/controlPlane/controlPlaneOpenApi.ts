@@ -1478,6 +1478,56 @@ const injectedRtkApi = api.injectEndpoints({
     spaceApplications: build.query<SpaceApplicationsApiResponse, SpaceApplicationsApiArg>({
       query: (queryArg) => ({ url: `/control-plane/v1/spaces/${queryArg.spaceId}/applications` }),
     }),
+    bpWorkspace: build.query<BpWorkspaceApiResponse, BpWorkspaceApiArg>({
+      query: (queryArg) => ({ url: `/control-plane/v1/spaces/${queryArg.spaceId}/business-process/workspace` }),
+    }),
+    bpUpdateWorkspace: build.mutation<BpUpdateWorkspaceApiResponse, BpUpdateWorkspaceApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/spaces/${queryArg.spaceId}/business-process/workspace`,
+        method: "PUT",
+        body: queryArg.updateWorkspace,
+      }),
+    }),
+    bpApplyWorkspace: build.mutation<BpApplyWorkspaceApiResponse, BpApplyWorkspaceApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/spaces/${queryArg.spaceId}/business-process/workspace`,
+        method: "POST",
+        body: queryArg.applyWorkspace,
+      }),
+    }),
+    bpResetWorkspace: build.mutation<BpResetWorkspaceApiResponse, BpResetWorkspaceApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/spaces/${queryArg.spaceId}/business-process/workspace`,
+        method: "DELETE",
+        body: queryArg.resetWorkspace,
+      }),
+    }),
+    bpRecordWorkspaceDecision: build.mutation<BpRecordWorkspaceDecisionApiResponse, BpRecordWorkspaceDecisionApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/spaces/${queryArg.spaceId}/business-process/workspace/decisions`,
+        method: "POST",
+        body: queryArg.recordWorkspaceDecision,
+      }),
+    }),
+    bpWorkspaceDefinitions: build.query<BpWorkspaceDefinitionsApiResponse, BpWorkspaceDefinitionsApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/spaces/${queryArg.spaceId}/business-process/workspace/definitions`,
+      }),
+    }),
+    bpPreviewWorkspace: build.mutation<BpPreviewWorkspaceApiResponse, BpPreviewWorkspaceApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/spaces/${queryArg.spaceId}/business-process/workspace/preview`,
+        method: "POST",
+        body: queryArg.workspaceDefinitionInput,
+      }),
+    }),
+    bpValidateWorkspace: build.mutation<BpValidateWorkspaceApiResponse, BpValidateWorkspaceApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/spaces/${queryArg.spaceId}/business-process/workspace/validate`,
+        method: "POST",
+        body: queryArg.workspaceDefinitionInput,
+      }),
+    }),
     spaceCapabilityPolicies: build.query<SpaceCapabilityPoliciesApiResponse, SpaceCapabilityPoliciesApiArg>({
       query: (queryArg) => ({ url: `/control-plane/v1/spaces/${queryArg.spaceId}/capability-policies` }),
     }),
@@ -3391,6 +3441,44 @@ export type SuggestStarterPromptsApiArg = {
 export type SpaceApplicationsApiResponse = /** status 200 undefined */ SpaceApplication[];
 export type SpaceApplicationsApiArg = {
   spaceId: string;
+};
+export type BpWorkspaceApiResponse = /** status 200 undefined */ WorkspaceDetail | null;
+export type BpWorkspaceApiArg = {
+  spaceId: string;
+};
+export type BpUpdateWorkspaceApiResponse = /** status 200 undefined */ WorkspaceDetail;
+export type BpUpdateWorkspaceApiArg = {
+  spaceId: string;
+  updateWorkspace: UpdateWorkspace;
+};
+export type BpApplyWorkspaceApiResponse = /** status 200 undefined */ WorkspaceDetail;
+export type BpApplyWorkspaceApiArg = {
+  spaceId: string;
+  applyWorkspace: ApplyWorkspace;
+};
+export type BpResetWorkspaceApiResponse = unknown;
+export type BpResetWorkspaceApiArg = {
+  spaceId: string;
+  resetWorkspace: ResetWorkspace;
+};
+export type BpRecordWorkspaceDecisionApiResponse = /** status 200 undefined */ WorkspaceDetail;
+export type BpRecordWorkspaceDecisionApiArg = {
+  spaceId: string;
+  recordWorkspaceDecision: RecordWorkspaceDecision;
+};
+export type BpWorkspaceDefinitionsApiResponse = /** status 200 undefined */ PublishedWorkspace[];
+export type BpWorkspaceDefinitionsApiArg = {
+  spaceId: string;
+};
+export type BpPreviewWorkspaceApiResponse = /** status 200 undefined */ WorkspacePreview;
+export type BpPreviewWorkspaceApiArg = {
+  spaceId: string;
+  workspaceDefinitionInput: WorkspaceDefinitionInput;
+};
+export type BpValidateWorkspaceApiResponse = /** status 200 undefined */ ValidationResult;
+export type BpValidateWorkspaceApiArg = {
+  spaceId: string;
+  workspaceDefinitionInput: WorkspaceDefinitionInput;
 };
 export type SpaceCapabilityPoliciesApiResponse = /** status 200 undefined */ SpaceCapabilityPolicy[];
 export type SpaceCapabilityPoliciesApiArg = {
@@ -6869,6 +6957,8 @@ export type RuntimeBinding = {
   attachments: RuntimeAttachment[];
   /** Readable corpus fixed at admission; document publication/lifecycle stays live. */
   authorized_space_ids: string[];
+  /** Workspace draft contribution right fixed at turn admission. */
+  can_update_workspace: boolean;
   conversation_id: string | null;
   /** Present only when the conversation lives in another space than `space`: a
     delegated call to an agent of an ancestor space (#3799) keeps its conversation,
@@ -6997,6 +7087,259 @@ export type SpaceApplication = ApplicationMetadata & {
   logical_name: string;
   source_id: string;
   ui_path: string;
+};
+export type WorkspaceEvidenceRef = {
+  document_id: string;
+  sha256: string;
+};
+export type WorkspaceDecision = {
+  actor_user_id: string;
+  comment: string;
+  /** Labels captured with the decision, independent of later method edits. */
+  context_titles: {
+    [key: string]: string;
+  };
+  contexts: string[];
+  decided_at: string;
+  evidence: WorkspaceEvidenceRef[];
+  id: string;
+  outcome: string;
+  request_id: string;
+  title: string;
+  workspace_revision: number;
+};
+export type WorkspaceOrigin = "source" | "proposal";
+export type WorkspaceReference = {
+  locator: string;
+  source: string;
+};
+export type WorkspaceCaseField = {
+  id: string;
+  /** Empty means free text. No option is selected by the definition. */
+  options: string[];
+  origin: WorkspaceOrigin;
+  prompt: string;
+  references: WorkspaceReference[];
+  title: string;
+};
+export type WorkspaceContext = {
+  id: string;
+  origin: WorkspaceOrigin;
+  purpose: string;
+  references: WorkspaceReference[];
+  title: string;
+};
+export type WorkspaceExpectation = "expected" | "conditional" | "to_confirm";
+export type WorkspaceDocumentUse = {
+  context: string;
+  expectation: WorkspaceExpectation;
+  note?: string;
+};
+export type WorkspaceDocument = {
+  folder: string;
+  guidance: string;
+  id: string;
+  origin: WorkspaceOrigin;
+  references: WorkspaceReference[];
+  title: string;
+  uses: WorkspaceDocumentUse[];
+};
+export type WorkspaceGuidance = {
+  id: string;
+  origin: WorkspaceOrigin;
+  references: WorkspaceReference[];
+  text: string;
+};
+export type WorkspaceQuestion = {
+  contexts: string[];
+  id: string;
+  origin: WorkspaceOrigin;
+  references: WorkspaceReference[];
+  text: string;
+};
+export type WorkspaceRole = {
+  /** A responsibility; assigning it never grants permissions. */
+  description: string;
+  id: string;
+  origin: WorkspaceOrigin;
+  references: WorkspaceReference[];
+  title: string;
+};
+export type WorkspaceSource = {
+  /** Required key, nullable for drafts. The core cannot verify access or content. */
+  document_id: string | null;
+  id: string;
+  sha256: string;
+  title: string;
+};
+export type WorkspaceFolder = {
+  id: string;
+  purpose: string;
+  title: string;
+};
+export type WorkspaceView = "case" | "evidence" | "decisions" | "questions";
+export type WorkspaceSection = {
+  id: string;
+  /** Exactly one of text or view must be supplied, checked by validate_workspace. */
+  text?: string;
+  title: string;
+  view?: WorkspaceView;
+};
+export type WorkspacePage = {
+  id: string;
+  sections: WorkspaceSection[];
+  title: string;
+};
+export type WorkspaceOrganization = {
+  folders: WorkspaceFolder[];
+  origin: WorkspaceOrigin;
+  pages: WorkspacePage[];
+  references: WorkspaceReference[];
+};
+export type WorkspaceDefinition = {
+  case_fields: WorkspaceCaseField[];
+  contexts: WorkspaceContext[];
+  documents: WorkspaceDocument[];
+  guidance: WorkspaceGuidance[];
+  id: string;
+  questions: WorkspaceQuestion[];
+  roles: WorkspaceRole[];
+  schema_version: number;
+  sources: WorkspaceSource[];
+  title: string;
+  version: number;
+  workspace: WorkspaceOrganization;
+};
+export type EvidenceDocument = {
+  id: string;
+  name: string;
+  space_id: string;
+  version: string;
+};
+export type WorkspaceFolderMapping = {
+  folder_id: string;
+  id: string;
+};
+export type WorkspaceSourceReference = {
+  page_id: string;
+  revision_id: string;
+  space_id: string;
+};
+export type Diagnostic = {
+  code: string;
+  message: string;
+  path: string;
+};
+export type WorkspacePageMapping = {
+  id: string;
+  page_id: string;
+};
+export type WorkspaceEvidenceStatus = "present" | "to_review" | "validated" | "not_applicable";
+export type WorkspaceEvidence = {
+  category_id: string;
+  context_id: string;
+  document_id: string;
+  note: string;
+  sha256: string;
+  status: WorkspaceEvidenceStatus;
+};
+export type WorkspaceValueStatus = "proposed" | "adopted";
+export type WorkspaceFieldValue = {
+  field_id: string;
+  status: WorkspaceValueStatus;
+  value: string;
+};
+export type WorkspaceQuestionStatus = "open" | "resolved";
+export type WorkspaceAnswer = {
+  answer: string;
+  question_id: string;
+  status: WorkspaceQuestionStatus;
+};
+export type WorkspaceRoleAssignment = {
+  role_id: string;
+  user_id: string;
+};
+export type WorkspaceState = {
+  contexts: string[];
+  evidence: WorkspaceEvidence[];
+  fields: WorkspaceFieldValue[];
+  questions: WorkspaceAnswer[];
+  roles: WorkspaceRoleAssignment[];
+};
+export type WorkspaceDetail = {
+  created_at: string;
+  created_by: string;
+  decisions: WorkspaceDecision[];
+  definition: WorkspaceDefinition;
+  evidence_documents: EvidenceDocument[];
+  folders: WorkspaceFolderMapping[];
+  framework_source: WorkspaceSourceReference;
+  instance_id: string;
+  issues: Diagnostic[];
+  pages: WorkspacePageMapping[];
+  revision: number;
+  source_content_md: string;
+  state: WorkspaceState;
+};
+export type UpdateWorkspace = {
+  expected_instance_id: string;
+  expected_revision: number;
+  state: WorkspaceState;
+};
+export type ApplyWorkspace = {
+  framework_source: WorkspaceSourceReference;
+  request_id: string;
+};
+export type ResetWorkspace = {
+  expected_instance_id: string;
+  expected_revision: number;
+};
+export type RecordWorkspaceDecision = {
+  comment: string;
+  contexts: string[];
+  evidence: WorkspaceEvidenceRef[];
+  expected_instance_id: string;
+  expected_revision: number;
+  outcome: string;
+  request_id: string;
+  title: string;
+};
+export type PublishedWorkspace = {
+  definition: WorkspaceDefinition;
+  page_id: string;
+  revision_id: string;
+  space_id: string;
+  title: string;
+};
+export type WorkspaceCounts = {
+  case_fields: number;
+  contexts: number;
+  document_uses: number;
+  documents: number;
+  editable_sections: number;
+  folders: number;
+  guidance: number;
+  pages: number;
+  projected_sections: number;
+  proposals: number;
+  roles: number;
+  sources: number;
+  unbound_sources: number;
+  unresolved_questions: number;
+};
+export type ValidationResult = {
+  errors: Diagnostic[];
+  valid: boolean;
+  warnings: Diagnostic[];
+};
+export type WorkspacePreview = {
+  counts: WorkspaceCounts;
+  definition: WorkspaceDefinition | null;
+  limitations: string[];
+  validation: ValidationResult;
+};
+export type WorkspaceDefinitionInput = {
+  definition: WorkspaceDefinition;
 };
 export type LocalOffer = {
   advertised: boolean;
@@ -7419,12 +7762,16 @@ export type WikiPageSummary = {
   author_name?: string | null;
   /** Author of the current revision, distinct from its publisher or last metadata editor. */
   author_user_id?: string | null;
+  /** Catalogue identity and digest of an available, currently published Wiki file copy.
+    Null for ordinary pages. Neither field grants access to the private original. */
+  document_id?: string | null;
   kind: string;
   /** A file entry's media type and size; null for pages. */
   mime?: string | null;
   page_id: string;
   parent_page_id?: string | null;
   position: number;
+  sha256?: string | null;
   size?: number | null;
   slug: string;
   title: string;
@@ -7504,6 +7851,8 @@ export type WikiProposal = {
   kind: string;
   /** The frozen copy of a file proposal; null for pages. */
   mime?: string | null;
+  /** Human confirmation also adopts this organization in the current project. */
+  organizes_project: boolean;
   /** The entry changed, or a sibling took the name, since the proposal: not acceptable. */
   outdated: boolean;
   parent_slug?: string | null;
@@ -7954,6 +8303,16 @@ export const {
   useSuggestStarterPromptsMutation,
   useSpaceApplicationsQuery,
   useLazySpaceApplicationsQuery,
+  useBpWorkspaceQuery,
+  useLazyBpWorkspaceQuery,
+  useBpUpdateWorkspaceMutation,
+  useBpApplyWorkspaceMutation,
+  useBpResetWorkspaceMutation,
+  useBpRecordWorkspaceDecisionMutation,
+  useBpWorkspaceDefinitionsQuery,
+  useLazyBpWorkspaceDefinitionsQuery,
+  useBpPreviewWorkspaceMutation,
+  useBpValidateWorkspaceMutation,
   useSpaceCapabilityPoliciesQuery,
   useLazySpaceCapabilityPoliciesQuery,
   useReplaceSpaceCapabilityPolicyMutation,

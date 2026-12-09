@@ -10,7 +10,7 @@ import Icon from "@shared/atoms/Icon/Icon.tsx";
 import { FOLDER_ICON, fileIconSpec } from "../../../../utils/fileIconSpec.ts";
 import Select from "@shared/molecules/Select/Select";
 import { useLazyEntriesQuery, useMySpacesQuery } from "../../../../../slices/controlPlane/controlPlaneApiEnhancements";
-import type { Directory, Entry, Folder } from "../../../../../slices/controlPlane/controlPlaneOpenApi";
+import type { Directory, Document, Entry, Folder } from "../../../../../slices/controlPlane/controlPlaneOpenApi";
 import type { DocumentLibrarySelection } from "./documentLibrarySelection";
 import styles from "./DocumentLibraryScopePicker.module.css";
 
@@ -20,6 +20,8 @@ interface DocumentLibraryScopePickerProps {
   value: DocumentLibrarySelection;
   /** Folder and document changes are committed together, including exclusions. */
   onChange: (value: DocumentLibrarySelection) => void;
+  /** Catalogue metadata of explicitly toggled documents, for consumers adopting a version. */
+  onDocumentMetadata?: (documents: Document[]) => void;
   disabled?: boolean;
   disableLibrarySelection?: boolean;
   showDocuments?: boolean;
@@ -67,6 +69,7 @@ function ScopePicker(props: DocumentLibraryScopePickerProps) {
         <Select
           size="small"
           compact
+          disabled={props.disabled}
           label={t("chatbot.documentScopePanel.space")}
           value={browsedSpace?.id ?? props.spaceId}
           options={spaces.map((space) => ({ key: space.id, value: space.id, label: space.name }))}
@@ -82,6 +85,7 @@ function SpacePicker({
   spaceId,
   value,
   onChange,
+  onDocumentMetadata,
   disabled = false,
   disableLibrarySelection = false,
   showDocuments = true,
@@ -104,7 +108,14 @@ function SpacePicker({
   // the selection. Track committed transitions as well as the current value so
   // changing A -> B -> A (or disabling then re-enabling) still cancels old work.
   const selectionKey = JSON.stringify([[...new Set(value.folderIds)].sort(), [...new Set(value.documentIds)].sort()]);
-  const current = useRef({ selectionKey, disabled, disableLibrarySelection, onChange, revision: 0 });
+  const current = useRef({
+    selectionKey,
+    disabled,
+    disableLibrarySelection,
+    onChange,
+    onDocumentMetadata,
+    revision: 0,
+  });
   useLayoutEffect(() => {
     const previous = current.current;
     const changed =
@@ -116,9 +127,10 @@ function SpacePicker({
       disabled,
       disableLibrarySelection,
       onChange,
+      onDocumentMetadata,
       revision: previous.revision + Number(changed),
     };
-  }, [selectionKey, disabled, disableLibrarySelection, onChange]);
+  }, [selectionKey, disabled, disableLibrarySelection, onChange, onDocumentMetadata]);
   const selecting = useRef(false);
   const loadingIds = useRef(new Set<string>());
   const requests = useRef(new Set<ReturnType<typeof browse>>());
@@ -230,7 +242,7 @@ function SpacePicker({
     return entries;
   };
 
-  const change = async (resolve: () => Promise<DocumentLibrarySelection>) => {
+  const change = async (resolve: () => Promise<DocumentLibrarySelection>, documents?: Document[]) => {
     if (disabled || selecting.current) return;
     const revision = current.current.revision;
     const isCurrent = () => mounted.current && revision === current.current.revision;
@@ -239,7 +251,10 @@ function SpacePicker({
     setSelectionError(false);
     try {
       const next = await resolve();
-      if (isCurrent()) current.current.onChange(next);
+      if (isCurrent()) {
+        if (documents) current.current.onDocumentMetadata?.(documents);
+        current.current.onChange(next);
+      }
     } catch {
       if (isCurrent()) setSelectionError(true);
     } finally {
@@ -281,7 +296,8 @@ function SpacePicker({
     });
   };
 
-  const toggleDocument = (id: string, parentId: string, checked: boolean) => {
+  const toggleDocument = (document: Document, parentId: string, checked: boolean) => {
+    const id = document.id;
     const covered = value.folderIds.includes(parentId);
     if (covered && disableLibrarySelection) return;
     void change(async () => {
@@ -296,7 +312,7 @@ function SpacePicker({
         folderIds: value.folderIds.filter((uid) => uid !== parentId),
         documentIds: [...new Set([...value.documentIds, ...siblings])].filter((uid) => uid !== id),
       };
-    });
+    }, [document]);
   };
 
   // A selected id is placed once a loaded directory lists it (or, for a folder, once
@@ -416,7 +432,7 @@ function SpacePicker({
                   aria-label={name}
                   checked={covered || value.documentIds.includes(id)}
                   disabled={disabled || (covered && disableLibrarySelection)}
-                  onChange={(event) => toggleDocument(id, parentId, event.target.checked)}
+                  onChange={(event) => toggleDocument(entry.data, parentId, event.target.checked)}
                 />
               )}
               <span className={styles.documentIcon} style={{ color: spec.color }} aria-hidden>

@@ -113,6 +113,20 @@ describe("applyRecommendedCapabilities", () => {
     for (const pack of documentPacks) expect(derivePackChecked(pack, next, available)).toBe(true);
   });
 
+  it("prepares the organization pack dependencies when applying an assistant recommendation", () => {
+    const available = new Set(["business_process", CAP_DOCUMENT_ACCESS, CAP_TEAM_WIKI]);
+    const next = applyRecommendedCapabilities(
+      ["business_process"],
+      { ...state, capabilityConfigValues: { [CAP_TEAM_WIKI]: { mode: "read" } } },
+      available,
+    );
+    expect(next.selectedCapabilityIds).toEqual(
+      expect.arrayContaining(["business_process", CAP_DOCUMENT_ACCESS, CAP_TEAM_WIKI]),
+    );
+    expect(next.capabilityConfigValues[CAP_DOCUMENT_ACCESS]).toMatchObject({ attachments: true, team_documents: true });
+    expect(next.capabilityConfigValues[CAP_TEAM_WIKI]).toMatchObject({ mode: "read_write" });
+  });
+
   it("leaves document access off when the team may not use it", () => {
     const next = applyRecommendedCapabilities([CAP_DOCUMENT_ACCESS], state, new Set([CAP_TEAM_WIKI]));
     expect(next.selectedCapabilityIds).toEqual([]);

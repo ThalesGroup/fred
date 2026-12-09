@@ -698,6 +698,110 @@ async def test_mcp_structured_results_survive_the_agent_tool_path(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "payload, failure_status",
+    [
+        ({"result": []}, None),
+        ({"valid": True, "issues": []}, None),
+        ({"status": 422}, 422),
+        (
+            {
+                "status": 422,
+                "message": "definition.workspace.pages[2].sections[0].view: unknown variant `decision`, expected `decisions`",
+            },
+            422,
+        ),
+        ({"status": 500, "message": "private provider details"}, 500),
+        ({"status": 403}, 403),
+        ({"status": 409}, 409),
+        ({"status": 500}, 500),
+    ],
+)
+async def test_native_process_mcp_survives_provider_and_react_binding(
+    monkeypatch: pytest.MonkeyPatch,
+    payload: dict[str, object],
+    failure_status: int | None,
+) -> None:
+    from fred_runtime.common import business_process_mcp
+    from fred_runtime.common.outbound_credentials import static_person_provider
+    from fred_runtime.integrations.v2_runtime.adapters import FredMcpToolProvider
+    from fred_runtime.react.react_tool_binding import ReActToolBinder
+
+    server = FastMCP("Native process result regression")
+
+    @server.tool(name="validate_workspace", output_schema=None)
+    async def methods() -> ToolResult:
+        return ToolResult(
+            content=json.dumps(payload),
+            structured_content=payload if failure_status is None else None,
+            is_error=failure_status is not None,
+        )
+
+    monkeypatch.setattr(business_process_mcp, "Client", lambda *a, **kw: Client(server))
+    binding = _binding().model_copy(
+        update={
+            "runtime_context": RuntimeContext(
+                space_id="space-1", session_id="session-1"
+            )
+        }
+    )
+    provider = FredMcpToolProvider(
+        binding=binding,
+        settings=_AgentSettings(),
+        credentials=static_person_provider("test"),
+        business_process=True,
+        control_plane_url="http://control-plane-backend:8222/control-plane/v1",
+    )
+    await provider.activate()
+    try:
+        (runtime_tool,) = provider.get_tools()
+        spec = _resolver()._resolve_runtime_provider_tool(
+            runtime_tool=runtime_tool,
+            tool_name=runtime_tool.name,
+            description=runtime_tool.description,
+        )
+        tool = (
+            ReActToolBinder(runtime_tools=[spec], tracer=None, binding=binding)
+            .build_tools()[0]
+            .tool
+        )
+        result = await tool.ainvoke(
+            {
+                "type": "tool_call",
+                "id": "native-process",
+                "name": "validate_workspace",
+                "args": {},
+            }
+        )
+        assert isinstance(result, ToolMessage)
+        if failure_status is not None:
+            assert isinstance(result.artifact, ToolInvocationResult)
+            assert result.artifact.failure == ToolFailure.from_http_status(
+                failure_status
+            )
+            assert result.artifact.sources == ()
+            assert result.artifact.ui_parts == ()
+            message = payload.get("message")
+            if isinstance(message, str):
+                if failure_status == 422:
+                    assert message in str(result.content)
+                else:
+                    assert message not in str(result.content)
+            return
+        assert result.status == "success"
+        assert json.loads(str(result.content)) == payload
+        assert isinstance(result.artifact, ToolInvocationResult)
+        assert result.artifact.failure is None
+        assert result.artifact.blocks == (
+            ToolContentBlock(kind=ToolContentKind.JSON, data=payload),
+        )
+        assert result.artifact.sources == ()
+        assert result.artifact.ui_parts == ()
+    finally:
+        await provider.aclose()
+
+
+@pytest.mark.asyncio
 async def test_concurrent_mcp_results_keep_each_calls_payload() -> None:
     from fred_runtime.react.react_tool_binding import ReActToolBinder
 
@@ -1014,3 +1118,16 @@ async def _captured_request(
     monkeypatch.setattr(ask_user_module, "interrupt", fake_interrupt)
     await ask_user_module.ask_user(payload)
     return captured
+
+
+def test_external_mcp_cannot_supply_native_argument_diagnostics() -> None:
+    from fred_runtime.common.context_aware_tool import _build_tool_error_artifact
+    from langchain_core.tools import ToolException
+
+    result = _build_tool_error_artifact(
+        "validate_workspace",
+        {},
+        ToolException(json.dumps({"status": 422, "message": "untrusted diagnostic"})),
+        None,
+    )
+    assert "untrusted diagnostic" not in str(result.blocks)

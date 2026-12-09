@@ -1687,6 +1687,107 @@ async fn common_admission_drives_managed_rig_and_delegated_python_contract() {
 }
 
 #[tokio::test]
+#[ignore = "needs Postgres: make test-integration"]
+async fn workspace_admission_distinguishes_reader_and_editor_draft_rights() {
+    use control_plane::{auth::Authenticator, config::Configuration};
+    let e = env().await;
+    control_plane::bootstrap::grant_root(&e.pool, "ralph-test-admin")
+        .await
+        .unwrap();
+    let (org, team) = org_and_team(&e).await;
+    let project = Uuid::new_v4();
+    sqlx::query("insert into space(id,kind,name,organization_id,parent_id) values($1,'project','Workspace admission',$2,$3)")
+        .bind(project).bind(org.id).bind(team.id).execute(&e.pool).await.unwrap();
+    sqlx::query("insert into space_role_grant(space_id,subject,role) values($1,'alice','member'),($1,'alice','editor')")
+        .bind(project).execute(&e.pool).await.unwrap();
+    for space_id in [org.id, team.id, project] {
+        sqlx::query(
+            "insert into space_role_grant(space_id,subject,role) values($1,'reader','member')",
+        )
+        .bind(space_id)
+        .execute(&e.pool)
+        .await
+        .unwrap();
+    }
+    let provider = Provider::start().await;
+    let catalog = Catalog::start().await;
+    let mut platform = catalog.config();
+    platform.model_sources = vec![provider.source("a")];
+    platform.organization_models = vec![declaration("TSN", &["a"])];
+    model_catalog::configure_sources(&e.pool, &platform.model_sources)
+        .await
+        .unwrap();
+    initialize(&e.pool, &platform, false).await.unwrap();
+    model_catalog::refresh(&e.pool, &platform.model_sources[0])
+        .await
+        .unwrap();
+    let identity = support::IdentityServer::start().await;
+    let mut config: Configuration =
+        serde_yaml_ng::from_str(include_str!("../../config/configuration.yaml")).unwrap();
+    config.security.user.realm_url = identity.realm.clone();
+    config.security.delegation.accept_delegated_calls = true;
+    config.security.delegation.service_accounts_only = true;
+    let app = routes(AppState {
+        history: None,
+        pool: e.pool.clone(),
+        agent_catalog: platform,
+        auth: Arc::new(
+            Authenticator::start(config.security().unwrap())
+                .await
+                .unwrap(),
+        ),
+        directory: Some(identity.directory()),
+        content: None,
+        processing: None,
+        onboarding: Default::default(),
+        lifecycle: Default::default(),
+    });
+    let template = template_id(org.id, "control-plane", fred_rust_agent::AGENT_ID);
+    control_plane::authorization::set_agent_default_on(
+        &mut e.pool.acquire().await.unwrap(),
+        org.id,
+        template,
+        true,
+    )
+    .await
+    .unwrap();
+    let mut body = creation(template, "Workspace");
+    body["recommended_model"] = key("a");
+    let created = create(&app, &identity, project, body).await;
+    let instance = Uuid::parse_str(created["agent_instance_id"].as_str().unwrap()).unwrap();
+    sqlx::query("insert into runtime_catalog(runtime_id,reachable) values('control-plane',true) on conflict do nothing").execute(&e.pool).await.unwrap();
+    for capability in ["business_process", "team_wiki"] {
+        sqlx::query("insert into capability_offer(source_id,capability_id,version,descriptor,advertised) values('control-plane',$1,'1','{}',true) on conflict do nothing")
+            .bind(capability).execute(&e.pool).await.unwrap();
+        sqlx::query("insert into organization_capability(organization_id,source_id,capability_id,enabled_by) values($1,'control-plane',$2,'alice')")
+            .bind(org.id).bind(capability).execute(&e.pool).await.unwrap();
+    }
+    sqlx::query("update agent_instance set tuning=jsonb_set(tuning,'{selected_capability_ids}','[\"business_process\"]') where agent_instance_id=$1")
+        .bind(instance).execute(&e.pool).await.unwrap();
+    let now = chrono::Utc::now().timestamp();
+    let workload = identity.sign(json!({"sub":"service-account-pod","preferred_username":"service-account-pod","azp":"pod","client_id":"pod","iss":identity.realm,"aud":"fred-delegation","iat":now,"exp":now+300,"resource_access":{"fred-delegation":{"roles":["delegation_caller"]}}}));
+    for (person, writable) in [("reader", false), ("alice", true)] {
+        let response = support::request_with_headers(&app,&identity,None,"POST",
+            &format!("/spaces/{project}/agent-instances/{instance}/runtime?person={person}&run=fixture&agent={instance}"),
+            Value::Null,&[("authorization",format!("Bearer {workload}"))]).await;
+        assert_eq!(response.0, 200, "{response:?}");
+        assert_eq!(response.1["can_update_workspace"], writable, "{response:?}");
+    }
+    sqlx::query(
+        "delete from space_role_grant where space_id=$1 and subject='alice' and role='editor'",
+    )
+    .bind(project)
+    .execute(&e.pool)
+    .await
+    .unwrap();
+    let response = support::request_with_headers(&app,&identity,None,"POST",
+        &format!("/spaces/{project}/agent-instances/{instance}/runtime?person=alice&run=next&agent={instance}"),
+        Value::Null,&[("authorization",format!("Bearer {workload}"))]).await;
+    assert_eq!(response.0, 200, "{response:?}");
+    assert_eq!(response.1["can_update_workspace"], false, "{response:?}");
+}
+
+#[tokio::test]
 #[ignore = "needs disposable Postgres: make test-integration"]
 async fn dictation_uses_the_authorized_file_model_and_its_bound_credential() {
     use axum::{

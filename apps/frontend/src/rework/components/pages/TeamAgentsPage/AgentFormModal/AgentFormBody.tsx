@@ -17,6 +17,7 @@ import type { ModelOfferKey } from "../../../../../slices/controlPlane/controlPl
 import { useAgentMemoryQuery } from "../../../../../slices/controlPlane/controlPlaneApiEnhancements";
 import TextArea from "@shared/atoms/TextArea/TextArea.tsx";
 import TextInput from "@shared/atoms/TextInput/TextInput.tsx";
+import Button from "@shared/atoms/Button/Button";
 import ButtonGroup from "@shared/atoms/ButtonGroup/ButtonGroup.tsx";
 import { SwitchRow } from "@shared/molecules/SwitchRow/SwitchRow";
 import Switch from "@shared/atoms/Switch/Switch.tsx";
@@ -40,10 +41,12 @@ import { StarterPromptsField } from "./StarterPromptsField/StarterPromptsField.t
 import { CapabilityCard, CapabilityConfigForm } from "./CapabilityCard/CapabilityCard.tsx";
 import StatusBadge from "@shared/atoms/StatusBadge/StatusBadge";
 import { SimpleCapabilitiesView } from "./SimpleCapabilitiesView/SimpleCapabilitiesView.tsx";
-import type { CapabilitySelectionState } from "./toolPackLogic.ts";
+import { applyPackToggle, isDocumentSourceSelected, type CapabilitySelectionState } from "./toolPackLogic.ts";
 import {
   BETA_CAPABILITY_IDS,
   CAP_DOCUMENT_ACCESS,
+  CAP_BUSINESS_PROCESS,
+  DOC_ACCESS_ATTACHMENTS,
   CAP_MEMORY,
   CAP_PPT_BUILDER,
   CAP_PPT_FILLER,
@@ -371,6 +374,33 @@ export function AgentFormBody({
   // Per-pack options for the Simple view, wired to the same capability state
   // as the Advanced view and offered only when the backing capability is available.
   const renderPackOptions = (pack: ToolPack) => {
+    if (pack.id === CAP_BUSINESS_PROCESS) {
+      const selection = { selectedCapabilityIds, capabilityConfigValues };
+      const ready =
+        isDocumentSourceSelected(selection, DOC_ACCESS_ATTACHMENTS) &&
+        isDocumentSourceSelected(selection, DOC_ACCESS_TEAM_DOCUMENTS) &&
+        selectedCapabilityIds.includes(CAP_TEAM_WIKI) &&
+        capabilityConfigValues[CAP_TEAM_WIKI]?.mode === "read_write";
+      if (ready) return undefined;
+      return (
+        <div>
+          <p role="status">{t("rework.workspace.incompletePack")}</p>
+          <Button
+            color="primary"
+            variant="text"
+            size="small"
+            disabled={
+              isSubmitting ||
+              !availableCapabilityIds.has(CAP_DOCUMENT_ACCESS) ||
+              !availableCapabilityIds.has(CAP_TEAM_WIKI)
+            }
+            onClick={() => onCapabilitySelectionReplace(applyPackToggle(pack, true, selection, availableCapabilityIds))}
+          >
+            {t("rework.workspace.prepareTools")}
+          </Button>
+        </div>
+      );
+    }
     // Library binding only narrows the team documents, so only that pack offers it.
     if (pack.documentSource === DOC_ACCESS_TEAM_DOCUMENTS && availableCapabilityIds.has(CAP_DOCUMENT_ACCESS)) {
       return (
