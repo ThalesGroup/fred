@@ -28,7 +28,6 @@ from importlib import import_module
 
 # Register admission tables on CoreBase before Alembic inspects ownership.
 # codeql[py/unused-import]
-import fred_core.kpi.kpi_event_models  # noqa: F401 — registers kpi_events with CoreBase
 import fred_core.security.platform_access.models  # noqa: F401
 import fred_core.session.stores.session_models  # noqa: F401 — registers session with CoreBase
 import fred_core.teams.team_metatada_models  # noqa: F401 — registers teammetadata with CoreBase
@@ -76,6 +75,7 @@ import_module("control_plane_backend.models.model_discovery_models")
 import_module("control_plane_backend.models.model_display_name_models")
 import_module("control_plane_backend.models.platform_skill_policy_models")
 import_module("control_plane_backend.models.users_preferences_models")
+import_module("fred_core.kpi.kpi_event_models")
 
 # CoreBase tables whose migrations this tree owns — explicit names, never
 # derived from CoreBase.metadata (that would claim every backend's tables).
