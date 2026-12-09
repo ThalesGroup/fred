@@ -19,8 +19,9 @@ Un **agent** est un assistant IA configuré pour un usage précis. La page
 
 Vous partez d'un **modèle** fourni par la plateforme — par exemple un modèle
 capable de chercher dans des documents. Vous obtenez votre propre agent, qui
-appartient à votre équipe et que vous réglez librement. C'est toujours à un
-agent de votre équipe que vous parlez.
+appartient à votre équipe et que vous réglez librement. Vous parlez aux agents
+de votre espace, et aussi à ceux des espaces qui le contiennent (voir
+ci-dessous).
 
 Cliquez sur **Créer un agent**. Si un seul modèle vous est accessible, le
 formulaire de configuration s'ouvre directement avec lui. Si plusieurs modèles

@@ -18,7 +18,8 @@ An **agent** is an AI assistant configured for a specific purpose. Your team's
 
 You start from a **template** the platform provides — for example one able to
 search documents. You get your own agent, belonging to your team, which you tune
-freely. You always talk to an agent of your own team.
+freely. You talk to the agents of your space, and also to those of the spaces
+that contain it (see below).
 
 Click **Create agent**. With one template available to you, the configuration
 form opens directly with it. With several templates, choose one first.

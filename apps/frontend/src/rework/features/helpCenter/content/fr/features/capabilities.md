@@ -96,6 +96,11 @@ si sa proposition modifie ou retire des lignes existantes, elles s'affichent
 directement dans la demande de confirmation. Le wiki est un espace de règles et
 de notes rédigées par l'équipe, pas un substitut au corpus documentaire.
 
+**Dans un projet** — un agent de l'équipe ouvert dans l'un de ses projets lit
+à la fois le wiki du projet et celui de l'équipe. Il propose ses modifications
+au wiki du projet, et à celui de l'équipe seulement si vous le lui demandez
+explicitement.
+
 **Un exemple** — une équipe consigne dans son wiki ses conventions de nommage ;
 l'agent chargé de rédiger des comptes rendus les applique sans qu'on les lui
 rappelle à chaque fois.
@@ -358,10 +363,14 @@ un classement.
 
 ### Solliciter d'autres agents
 
-**Ce qu'elle fait** — l'agent peut confier une tâche à d'autres agents de
-l'espace, qui répondent avec leurs propres instructions, documents et
-connecteurs. Un agent de projet peut aussi solliciter les agents de son équipe ;
-un agent d'équipe ne sollicite jamais ceux d'un projet. Dans le formulaire de
+**Ce qu'elle fait** — l'agent peut confier une tâche à d'autres agents, qui
+répondent avec leurs propres instructions et connecteurs. Il peut solliciter
+les agents de son espace et de chaque espace qui le contient : un agent de
+projet sollicite ceux du projet, de son équipe et de l'organisation ; un agent
+d'équipe ne sollicite jamais ceux d'un projet. L'autre agent travaille dans
+l'espace de la conversation : il lit tous les documents de cet espace, plus
+ceux de son propre espace, limités aux dossiers choisis dans ses réglages. Dans
+le formulaire de
 l'agent, ouvrez la liste des agents qu'il peut solliciter, choisissez-les et,
 pour chacun, indiquez comment : **Autonome** (l'agent décide quand le
 solliciter) ou **Sur demande** (il ne peut le solliciter que si l'utilisateur
@@ -376,7 +385,8 @@ paie cette consommation.
 
 **Ses limites** — l'autre agent ne reçoit que la demande que l'agent rédige
 pour lui, jamais la conversation. Il ne peut ni vous poser de questions ni
-lancer d'actions qui demandent votre accord.
+lancer d'actions qui demandent votre accord, et il ne peut pas solliciter à son
+tour un autre agent.
 
 **Un exemple** — un assistant commercial qui demande à l'agent juridique de
 vérifier une clause avant de rédiger sa réponse.

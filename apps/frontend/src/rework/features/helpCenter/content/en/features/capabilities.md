@@ -90,6 +90,10 @@ the agent changes only the passages concerned; if its proposal changes or
 removes existing lines, they are shown right in the confirmation request. The
 wiki holds rules and notes written by the team; it does not replace the document corpus.
 
+**In a project** — an agent of the team, opened in one of its projects, reads
+both the project's wiki and the team's wiki. It proposes its changes to the
+project's wiki, and to the team's wiki only when you explicitly ask for it.
+
 **An example** — a team records its naming conventions in its wiki; the agent
 in charge of writing minutes applies them without being reminded every time.
 
@@ -328,10 +332,13 @@ ranking.
 
 ### Asking other agents
 
-**What it does** — the agent can hand a task to other agents of the space,
-which answer with their own instructions, documents and connectors. A project
-agent can also ask the agents of its team; a team agent never asks a project's
-agents. In the agent's form, open the list of agents it can ask, pick them and,
+**What it does** — the agent can hand a task to other agents, which answer
+with their own instructions and connectors. It can ask the agents of its space
+and of every space containing it: a project agent asks the agents of the
+project, of its team and of the organization; a team agent never asks a
+project's agents. The other agent works in the conversation's space: it reads
+all of that space's documents, plus those of its own space, limited to the
+folders chosen in its settings. In the agent's form, open the list of agents it can ask, pick them and,
 for each one, choose how:
 **Autonomous** (the agent decides when to ask it) or **On request** (the agent
 can only ask it when the user mentions it with `@` in a message, see
@@ -345,7 +352,7 @@ consumption.
 
 **Its limits** — the other agent only receives the request the agent writes
 for it, never the conversation. It cannot ask you questions or run actions that
-need your approval.
+need your approval, and it cannot ask another agent in turn.
 
 **An example** — a sales assistant that asks the legal agent to check a clause
 before drafting its answer.
