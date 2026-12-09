@@ -21,7 +21,9 @@ from fred_capability_writable_document import router
 from fred_capability_writable_document.capability import WritableDocumentCapability
 from fred_capability_writable_document.store import (
     SqlWritableDocumentStore,
+    WritableDocumentContent,
     WritableDocumentDoc,
+    WritableDocumentRecord,
 )
 from fred_core import KeycloakUser, get_current_user
 from fred_core.history.history_schema import make_assistant_final
@@ -127,7 +129,8 @@ async def test_word_survives_forks_from_a_legacy_branch_and_keeps_checkpoint_edi
             "is_error": False,
         },
     )
-    table = cast(Table, WritableDocumentDoc.__table__)
+    store = SqlWritableDocumentStore(make_session_factory(engine))
+    registry.validate()
 
     async def record(
         session_id: str,
@@ -173,12 +176,20 @@ async def test_word_survives_forks_from_a_legacy_branch_and_keeps_checkpoint_edi
         )
 
     async def markdown(session_id: str, document_id: str = "word") -> str | None:
-        async with engine.connect() as connection:
-            return await connection.scalar(
-                select(table.c.content_md).where(
-                    table.c.session_id == session_id, table.c.document_id == document_id
-                )
+        document = await store.get(session_id, document_id)
+        return document.content_md if document else None
+
+    async def write(session_id: str, document_id: str, body: str) -> None:
+        await store.upsert(
+            WritableDocumentRecord(
+                session_id=session_id,
+                user_id="owner",
+                document_id=document_id,
+                title="Native Word",
+                content_md=body,
+                updated_by="user",
             )
+        )
 
     await record("original", "first", 0, {"configurable": {"thread_id": "original"}})
     await fork("original", "legacy", "first", legacy=True)
@@ -207,7 +218,6 @@ async def test_word_survives_forks_from_a_legacy_branch_and_keeps_checkpoint_edi
     app.dependency_overrides[get_current_user] = lambda: KeycloakUser(
         uid="owner", username="owner", roles=[]
     )
-    store = SqlWritableDocumentStore(make_session_factory(engine))
     monkeypatch.setattr(router, "get_writable_document_store", lambda: store)
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test"
@@ -255,23 +265,14 @@ async def test_word_survives_forks_from_a_legacy_branch_and_keeps_checkpoint_edi
             )
             return {EDITING_VERSIONS_KEY: versions}
 
-        async with engine.begin() as connection:
-            await connection.execute(
-                table.update()
-                .where(table.c.session_id == "recovered")
-                .values(content_md="# Manual edit", updated_by="user")
-            )
+        await write("recovered", "word", "# Manual edit")
+        await write("recovered", "word", "# Manual edit")
         root = await checkpointer.aget_tuple(
             {"configurable": {"thread_id": "recovered"}}
         )
         assert root is not None
         await record("recovered", "second", 1, root.config, capture)
-        async with engine.begin() as connection:
-            await connection.execute(
-                table.update()
-                .where(table.c.session_id == "recovered")
-                .values(content_md="# Later edit")
-            )
+        await write("recovered", "word", "# Later edit")
 
         await fork("recovered", "edited", "second")
         assert await markdown("edited") == "# Manual edit"
@@ -282,17 +283,29 @@ async def test_word_survives_forks_from_a_legacy_branch_and_keeps_checkpoint_edi
         assert "content_md" not in cards[0]
         assert await markdown("recovered") == "# Later edit"
 
-        async with engine.begin() as connection:
-            await connection.execute(
-                table.insert().values(
-                    session_id="legacy",
-                    user_id="owner",
-                    document_id="native",
-                    title="Native Word",
-                    content_md="# New native Word",
-                    updated_by="user",
+        async with engine.connect() as connection:
+            assert set(
+                await connection.scalars(
+                    select(WritableDocumentContent.content_md).where(
+                        WritableDocumentContent.session_id == "recovered"
+                    )
                 )
-            )
+            ) == {word["content_md"], "# Manual edit", "# Later edit"}
+        anchors = dict(await history.editing_version_anchors("edited", "owner"))
+        version_ids = anchors[1][EDITING_VERSIONS_KEY]
+        assert isinstance(version_ids, list)
+        (version_id,) = version_ids
+        assert isinstance(version_id, str)
+        snapshot = await history.editing_version("edited", "owner", version_id)
+        assert snapshot is not None
+        (row,) = snapshot.state[WritableDocumentDoc.__tablename__]
+        assert "content_sha256" in row
+        assert "content_md" not in row
+        await write("edited", "word", "# Fork edit")
+        assert await markdown("recovered") == "# Later edit"
+        await fork("edited", "grandchild", "second")
+        assert await markdown("grandchild") == "# Manual edit"
+        await write("legacy", "native", "# New native Word")
 
         async def capture_legacy(session: AsyncSession) -> dict[str, JsonValue]:
             versions: list[JsonValue] = list(
