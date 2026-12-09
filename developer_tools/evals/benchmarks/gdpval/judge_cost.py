@@ -1,0 +1,74 @@
+"""Estimate standard judge charges from the local Responses usage ledger."""
+
+import argparse
+import json
+from collections import Counter, defaultdict
+from pathlib import Path
+
+from runner.cost import JUDGE_RATES as RATES
+
+
+def tokens(row):
+    usage = row["usage"]
+    if (
+        row["model"] not in RATES
+        or row["tier"] != "default"
+        or not usage
+        or usage["input_tokens"] > 272000
+    ):
+        raise ValueError("Missing usage or unsupported pricing for " + row["id"])
+    detail = usage["input_tokens_details"]
+    writes = detail["cache_write_tokens_details"]
+    counts = dict(
+        input=usage["input_tokens"]
+        - detail["cached_tokens"]
+        - detail["cache_write_tokens"],
+        read=detail["cached_tokens"],
+        write_30m=writes["ttl_30m_tokens"],
+        write_12h=writes["ttl_12h_tokens"],
+        output=usage["output_tokens"],
+    )
+    if min(counts.values()) < 0 or sum(counts.values()) != usage["total_tokens"]:
+        raise ValueError("Inconsistent token accounting")
+    return counts
+
+
+def report(lines, model=None):
+    groups = defaultdict(Counter)
+    seen = set()
+    for line in lines:
+        row = json.loads(line)
+        if model is not None and row["model"] != model:
+            continue
+        if row["id"] in seen:
+            continue
+        seen.add(row["id"])
+        kind = row["label"].split()[-1]
+        counts = tokens(row)
+        rates = RATES[row["model"]]
+        cost = sum(counts[k] * rate for k, rate in rates.items()) / 1e6
+        category = kind if kind in ("gold", "rubric") else "comparisons"
+        for group in ("total", category, row["model"]):
+            groups[group].update(counts)
+            groups[group]["calls"] += 1
+            groups[group]["estimated_usd"] += cost
+    for counts in groups.values():
+        counts["estimated_usd"] = round(counts["estimated_usd"], 8)
+    return dict(groups)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "ledger", type=Path, nargs="?", default=Path("runs/quality/cache/usage.jsonl")
+    )
+    parser.add_argument(
+        "--model", choices=sorted(RATES), help="Only count calls for this judge"
+    )
+    args = parser.parse_args()
+    with args.ledger.open() as lines:
+        print(json.dumps(report(lines, args.model), indent=2))
+
+
+if __name__ == "__main__":
+    main()
