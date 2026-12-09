@@ -59,6 +59,89 @@
   font-variant-numeric: tabular-nums;
 }
 
+.distributionBars {
+  border-collapse: separate;
+  border-spacing: 0;
+  width: 100%;
+  font: var(--font-body-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.distributionBars :is(th, td) {
+  border-bottom: 1px solid var(--outline-muted);
+  padding: var(--spacing-2xs) var(--spacing-xs);
+  text-align: start;
+}
+
+.distributionBars thead {
+  color: var(--on-surface-retreat);
+  font: var(--font-label-medium);
+}
+
+.distributionBars :is(th, td):last-child {
+  text-align: end;
+}
+
+.distributionBars tbody th {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.distributionBars [data-p95] {
+  background: var(--surface-container-low);
+  color: var(--on-surface);
+}
+
+.distributionP95 {
+  display: inline-block;
+  margin-inline-start: var(--spacing-2xs);
+  border-radius: var(--radius-xs);
+  background: var(--primary-container);
+  padding-inline: var(--spacing-2xs);
+  color: var(--on-primary-container);
+  font: var(--font-label-small);
+}
+
+.distributionShare {
+  display: grid;
+  grid-template-columns: minmax(var(--spacing-m), 1fr) auto;
+  align-items: center;
+  gap: var(--spacing-xs);
+  color: var(--on-surface-retreat);
+  white-space: nowrap;
+}
+
+.distributionShare span {
+  min-inline-size: 6ch;
+  text-align: end;
+}
+
+.distributionShare progress {
+  appearance: none;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: var(--surface-container-highest);
+  width: 100%;
+  height: var(--spacing-xs);
+}
+
+.distributionShare progress::-webkit-progress-bar {
+  border-radius: var(--radius-full);
+  background: var(--surface-container-highest);
+}
+
+.distributionShare progress::-webkit-progress-value {
+  border-radius: var(--radius-full);
+  background: var(--primary);
+  min-inline-size: var(--spacing-3xs);
+}
+
+.distributionShare progress::-moz-progress-bar {
+  border-radius: var(--radius-full);
+  background: var(--primary);
+  min-inline-size: var(--spacing-3xs);
+}
+
 .timelineGrid {
   display: grid;
   grid-template-columns: fit-content(min(8rem, 42%)) minmax(0, 1fr);

@@ -5,7 +5,6 @@ import { skipToken } from "@reduxjs/toolkit/query";
 import { useRefetchOnWindowFocus } from "@core/hooks/crossSessionRefresh";
 import Button from "@shared/atoms/Button/Button";
 import { Dialog } from "@shared/molecules/Dialog/Dialog";
-import HistogramChart from "@shared/molecules/HistogramChart/HistogramChart";
 import { type KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { enhancedControlPlaneApi } from "../../../../../slices/controlPlane/controlPlaneApiEnhancements";
@@ -49,6 +48,7 @@ type TimedFrame = {
 const prefix = TRACE_TRANSLATION_PREFIX + ".sse";
 const trackSources = ["provider", "outgoing"] as const;
 const maxPlottedFrames = 512;
+const maxRelayBars = 20;
 const eventKinds: TraceSseKind[] = ["text", "reasoning", "tool", "status", "done", "error", "other"];
 const failureEndings = new Set<TraceSseLane["ending"]>([
   "failed",
@@ -150,20 +150,28 @@ function summarizeRelay(providerLanes: Lane[]) {
   return { p95: relayAtRank(ordered, Math.ceil(samples * 0.95)), counts: ordered, samples, pairs };
 }
 
-function relayHistogram(counts: [number, number][], numberFormat: Intl.NumberFormat) {
-  const minimum = counts[0][0];
-  const maximum = counts[counts.length - 1][0];
-  const width = Math.ceil((maximum - minimum + 1) / 8);
-  const buckets = Array.from({ length: Math.floor((maximum - minimum) / width) + 1 }, (_, index) => {
-    const from = minimum + index * width;
-    const to = Math.min(maximum, from + width - 1);
-    const label = from === to ? numberFormat.format(from) : `${numberFormat.format(from)}-${numberFormat.format(to)}`;
-    return { label, value: 0 };
+function groupRelayDelays(counts: [number, number][], limit: number) {
+  const size = Math.min(counts.length, limit);
+  return Array.from({ length: size }, (_, index) => {
+    const start = Math.floor((index * counts.length) / size);
+    const end = Math.floor(((index + 1) * counts.length) / size);
+    return {
+      from: counts[start][0],
+      to: counts[end - 1][0],
+      count: counts.slice(start, end).reduce((sum, [, count]) => sum + count, 0),
+    };
   });
-  for (const [ms, count] of counts) {
-    buckets[Math.floor((ms - minimum) / width)].value += count;
-  }
-  return buckets;
+}
+
+function relayBars(counts: [number, number][], p95: number) {
+  const tailStart = counts.findIndex(([ms]) => ms > p95);
+  if (counts.length <= maxRelayBars || tailStart < 0) return groupRelayDelays(counts, maxRelayBars);
+  // Give long delays their own ranges without flattening the measurements around P95.
+  const tailLimit = Math.min(counts.length - tailStart, Math.max(5, maxRelayBars - tailStart));
+  return [
+    ...groupRelayDelays(counts.slice(0, tailStart), maxRelayBars - tailLimit),
+    ...groupRelayDelays(counts.slice(tailStart), tailLimit),
+  ];
 }
 
 function RelayDistribution({
@@ -175,8 +183,11 @@ function RelayDistribution({
 }) {
   const { t, i18n } = useTranslation();
   const [open, setOpen] = useState(false);
-  const rows = open ? relayHistogram(relay.counts, new Intl.NumberFormat(i18n.language)) : [];
+  const rows = open ? relayBars(relay.counts, relay.p95) : [];
+  const maxCount = rows.reduce((largest, { count }) => Math.max(largest, count), 0);
+  const number = new Intl.NumberFormat(i18n.language);
   const ms = new Intl.NumberFormat(i18n.language, { style: "unit", unit: "millisecond", maximumFractionDigits: 1 });
+  const percent = new Intl.NumberFormat(i18n.language, { style: "percent", maximumFractionDigits: 1 });
   const middle = (relay.samples + 1) / 2;
   return (
     <>
@@ -220,22 +231,36 @@ function RelayDistribution({
                 </TraceFact>
               ))}
             </dl>
-            <div aria-hidden="true">
-              <HistogramChart
-                title={t(`${prefix}.relayBuckets`)}
-                rows={rows}
-                valueLabel={t(`${prefix}.relayPairCount`)}
-                flat
-                labelled
-                isLoading={false}
-                isError={false}
-              />
-            </div>
-            <ul className={sseStyles.srOnly} aria-label={t(`${prefix}.relayBuckets`)}>
-              {rows.map(({ label, value }) => (
-                <li key={label}>{t(`${prefix}.relayBucketSummary`, { range: label, count: value })}</li>
-              ))}
-            </ul>
+            <table className={sseStyles.distributionBars} aria-label={t(`${prefix}.relayBuckets`)}>
+              <thead>
+                <tr>
+                  <th scope="col">{t(`${prefix}.relayDelayColumn`)}</th>
+                  <th scope="col">{t(`${prefix}.relayShareColumn`)}</th>
+                  <th scope="col">{t(`${prefix}.relayPairCount`)}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map(({ from, to, count }) => {
+                  const atP95 = from <= relay.p95 && relay.p95 <= to;
+                  const share = count / relay.samples;
+                  return (
+                    <tr key={from} data-p95={atP95 || undefined}>
+                      <th scope="row">
+                        {from === to ? number.format(from) : `${number.format(from)}-${number.format(to)}`}
+                        {atP95 && <span className={sseStyles.distributionP95}>P95</span>}
+                      </th>
+                      <td>
+                        <div className={sseStyles.distributionShare}>
+                          <progress value={count} max={maxCount} aria-hidden="true" />
+                          <span>{share < 0.001 ? `< ${percent.format(0.001)}` : percent.format(share)}</span>
+                        </div>
+                      </td>
+                      <td>{number.format(count)}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
         )}
       </Dialog>

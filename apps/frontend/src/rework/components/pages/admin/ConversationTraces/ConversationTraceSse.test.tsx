@@ -27,12 +27,10 @@ const protectedHeader = "fictional-upstream-id";
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
-    t: (key: string, values?: { count?: number; total?: number; range?: string }) => {
-      if (key.endsWith(".relayBucketSummary")) return `${values?.range}:${values?.count}`;
-      return ["relaySamples", "relaySampled", "frameCount", "markerCount"].includes(key)
+    t: (key: string, values?: { count?: number; total?: number }) =>
+      ["relaySamples", "relaySampled", "frameCount", "markerCount"].includes(key)
         ? [key, values?.count, ...(values?.total == null ? [] : [values.total])].join(":")
-        : key;
-    },
+        : key,
     i18n: { language: "en" },
   }),
 }));
@@ -461,7 +459,7 @@ it("scopes outgoing markers to the selected attempt and navigates events along a
   });
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
-  const render = (attemptRef?: string) =>
+  const render = (attemptRef?: string, exchangeId = "exchange") =>
     act(async () => {
       root.render(
         <Provider store={store}>
@@ -470,7 +468,7 @@ it("scopes outgoing markers to the selected attempt and navigates events along a
             cutoffRank={2}
             attemptRef={attemptRef}
             turn={{
-              exchange_id: "exchange",
+              exchange_id: exchangeId,
               turn_number: 1,
               started_at: "2026-11-19T12:00:00Z",
               duration_ms: 35,
@@ -499,7 +497,9 @@ it("scopes outgoing markers to the selected attempt and navigates events along a
   const metric = () => host.querySelector(`.${sseStyles.metric}`)?.textContent;
   const distribution = () => host.querySelector<HTMLButtonElement>(`.${sseStyles.metricActions} button`);
   const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]');
-  const bucketLabels = () => [...(dialog()?.querySelectorAll("li") ?? [])].map((item) => item.textContent);
+  const plottedRows = () => [...(dialog()?.querySelectorAll<HTMLTableRowElement>("tbody tr") ?? [])];
+  const bucketLabels = () =>
+    plottedRows().map((row) => `${row.cells[0].firstChild?.textContent}:${row.cells[2].textContent}`);
   const press = (key: string) =>
     act(() => document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true })));
   try {
@@ -526,7 +526,8 @@ it("scopes outgoing markers to the selected attempt and navigates events along a
       "1 ms",
       "4 ms",
     ]);
-    expect(bucketLabels()).toEqual(["1:19", "2:0", "3:0", "4:1"]);
+    expect(bucketLabels()).toEqual(["1:19", "4:1"]);
+    expect(dialog()?.querySelector("tr[data-p95] progress")?.getAttribute("value")).toBe("19");
     expect(requests.pageCalls).toHaveLength(pageReads);
     expect(requests.frameCalls).toHaveLength(frameReads);
     await act(async () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true })));
@@ -572,18 +573,24 @@ it("scopes outgoing markers to the selected attempt and navigates events along a
     expect(metric()).toBe("relayP95 4 ms · relaySampled:22:24");
     await act(async () => distribution()?.click());
     expect(dialog()?.textContent).toContain("relaySampled:22:24");
-    expect(bucketLabels()).toEqual([
-      "0-6:21",
-      "7-13:0",
-      "14-20:0",
-      "21-27:0",
-      "28-34:0",
-      "35-41:0",
-      "42-48:0",
-      "49-50:1",
-    ]);
+    expect(bucketLabels()).toEqual(["0:1", "1:19", "4:1", "50:1"]);
     await act(async () => dialog()?.querySelector<HTMLButtonElement>("button")?.click());
     expect(dialog()).toBeNull();
+
+    const dense = {
+      ...lane("dense", 0, 10, []),
+      relay: {
+        counts_ms: { ...Object.fromEntries(Array.from({ length: 25 }, (_, index) => [index + 1, 4])), 2500: 1 },
+        pair_count: 101,
+      },
+    };
+    requests.segments = [{ observed_through_rank: 1, provider: [dense], outgoing: null }];
+    await render(dense.ref, "dense-exchange");
+    await vi.waitFor(() => expect(metric()).toBe("relayP95 24 ms · relaySamples:101"));
+    await act(async () => distribution()?.click());
+    expect(plottedRows()).toHaveLength(20);
+    expect(bucketLabels().slice(-3)).toEqual(["23-24:8", "25:4", "2,500:1"]);
+    expect(plottedRows().reduce((sum, row) => sum + row.querySelector("progress")!.value, 0)).toBe(101);
   } finally {
     act(() => root.unmount());
     store.dispatch(enhancedControlPlaneApi.util.resetApiState());
