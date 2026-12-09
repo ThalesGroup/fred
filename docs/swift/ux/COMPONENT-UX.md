@@ -4384,16 +4384,17 @@ _(none yet)_
 ### Technical diagram drawer
 
 A native diagram reply opens the right-hand drawer on its first live delivery.
-Tabs select diagrams and reply cards select exact revisions. Opening an
-earlier revision exposes a return to the latest one. Start a fork from the
-historical reply to edit from that point. The drawer remembers the selected
+The tab strip selects diagrams and reply cards select exact revisions. The
+icon toolbar below the tabs provides zoom, fit and download controls with
+tooltips. Opening an earlier revision exposes a return to the latest one.
+Start a fork from the historical reply to edit from that point. The drawer remembers the selected
 tab and revision in the browser when the user opens Attachments or returns
 to the conversation.
 
 The composer displays the selected diagram as a removable default target.
 A clear reference to a different diagram in the request takes priority.
-The read-only preview supports zoom, pan, fit and download of the same
-native .drawio file. Its renderer and supported shapes are served locally.
+The read-only preview can be panned and downloads use the native .drawio file.
+Its renderer and supported shapes are served locally.
 
 ### `WritableDocumentPane` (writable_document capability)
 

@@ -1,52 +1,99 @@
+/* Copyright Thales 2026
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
 .pane {
   display: flex;
   flex-direction: column;
-  gap: var(--spacing-m, 12px);
-  padding: var(--spacing-m, 12px);
+  box-sizing: border-box;
+  border: 1px solid var(--outline-muted);
+  border-radius: var(--radius-s);
+  background: var(--surface-main);
+  min-width: 0;
   height: 100%;
   min-height: 0;
-}
-
-.tabs,
-.tools {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-s, 8px);
+  overflow: hidden;
 }
 
 .tabs {
-  padding: 3px;
-  overflow: auto;
+  display: flex;
+  flex: 0 0 auto;
+  gap: var(--spacing-2xs);
+  border-bottom: 1px solid var(--outline-muted);
+  padding: var(--spacing-2xs) var(--spacing-xs) 0;
+  overflow-x: auto;
 }
 
-.tabs button {
+.tab {
+  flex: 0 0 auto;
+  appearance: none;
   cursor: pointer;
-  border: 1px solid var(--border-default, #8796a8);
-  border-radius: 6px;
+  border: 0;
+  border-bottom: 2px solid transparent;
   background: transparent;
-  padding: 6px 10px;
-  color: inherit;
+  padding: var(--spacing-xs) var(--spacing-s);
+  max-width: min(14rem, 100%);
+  overflow: hidden;
+  color: var(--on-surface-retreat);
+  font: var(--font-label-medium);
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.tabs button[aria-selected="true"] {
-  border-color: var(--color-action, #4a78ae);
-  background: var(--surface-raised);
-  font-weight: 600;
+.tab:hover {
+  background: var(--surface-container-low);
+}
+
+.tab:focus-visible {
+  outline: 2px solid var(--outline);
+  outline-offset: -2px;
+}
+
+.tab[aria-selected="true"] {
+  border-bottom-color: var(--primary);
+  color: var(--primary);
+}
+
+.panel {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.tools,
+.fileTools {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2xs);
 }
 
 .tools {
+  flex-shrink: 0;
   flex-wrap: wrap;
+  border-bottom: 1px solid var(--outline-muted);
+  padding: var(--spacing-2xs) var(--spacing-xs);
+}
+
+.fileTools {
+  margin-inline-start: auto;
+}
+
+.history {
+  color: var(--on-surface-retreat);
+  font: var(--font-label-small);
 }
 
 .preview {
   flex: 1;
-  border: 1px solid var(--border-default, #8796a8);
-  border-radius: 8px;
+  border: 0;
   width: 100%;
-  min-height: 220px;
+  min-height: 0;
 }
 
 .status {
   margin: 0;
+  padding: var(--spacing-s);
+  color: var(--on-surface-retreat);
+  font: var(--font-body-small);
 }

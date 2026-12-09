@@ -4,7 +4,6 @@ import { lazy, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { useDispatch, useSelector } from "react-redux";
 import Button from "@shared/atoms/Button/Button";
-import { TOUR_ANCHORS } from "../../onboarding/tourAnchors";
 import { requestSidePanelOpen } from "../sidePanelOpenRequestSlice";
 import type { CapabilityUiPlugin, UiPartRendererProps } from "../types";
 import { useMountSessionId, useOpenSessionId } from "../useOpenSessionId";
@@ -27,7 +26,6 @@ function DiagramCard({ part }: UiPartRendererProps) {
       color="primary"
       variant="outlined"
       size="small"
-      data-tour={TOUR_ANCHORS.diagramCard}
       onClick={() => {
         dispatch(selectDiagram({ sessionId, ref, historical: true }));
         dispatch(requestSidePanelOpen({ capabilityId: DIAGRAM_CAPABILITY, widget: DIAGRAM_CAPABILITY }));

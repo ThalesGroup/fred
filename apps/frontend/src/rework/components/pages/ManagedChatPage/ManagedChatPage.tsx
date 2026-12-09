@@ -860,7 +860,6 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
                 color="primary"
                 variant="outlined"
                 size="small"
-                data-tour={TOUR_ANCHORS.diagramTarget}
                 onClick={() => diagramDispatch(excludeDiagram(chat.sessionId!))}
                 aria-label={t("capability.technical_diagram.clearTarget", { title: chat.diagramTarget.title })}
               >

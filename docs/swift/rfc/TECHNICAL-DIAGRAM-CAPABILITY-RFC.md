@@ -154,5 +154,4 @@ input.
    explicit and implicit target overrides, tab changes during streaming,
    return from Attachments, history replay and preview with external network
    access blocked. Regenerate the capability client and update the Runtime
-   and UX contracts. Add the Discover tour in French and English, replay it
-   and run the tour checks.
+   and UX contracts.

@@ -1,12 +1,12 @@
 // Copyright Thales 2026
 // SPDX-License-Identifier: Apache-2.0
-import { useContext, useEffect, useRef } from "react";
+import { useContext, useEffect, useId, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { useDispatch, useSelector } from "react-redux";
-import Button from "@shared/atoms/Button/Button";
+import IconButton from "@shared/atoms/IconButton/IconButton";
+import { Tooltip } from "@shared/atoms/Tooltip/Tooltip";
 import type { CapabilityFetchArgs } from "../../../../common/capabilityBaseQuery";
 import { downloadFile } from "../../../../utils/downloadUtils";
-import { TOUR_ANCHORS } from "../../onboarding/tourAnchors";
 import { useOpenSessionId } from "../useOpenSessionId";
 import {
   DIAGRAM_CAPABILITY,
@@ -36,6 +36,12 @@ const { useGetTechnicalDiagramRevisionQuery, useListTechnicalDiagramsQuery } =
     },
   });
 
+const VIEW_ACTIONS = [
+  ["zoomOut", "zoom_out"],
+  ["zoomIn", "zoom_in"],
+  ["fit", "fullscreen"],
+] as const;
+
 export function DiagramPane() {
   const sessionId = useOpenSessionId();
   const dispatch = useDispatch();
@@ -57,6 +63,13 @@ export function DiagramPane() {
   const head = currentData?.find((item) => item.diagram_id === selection?.ref.diagram_id);
   const shown = selection?.ref ?? currentData?.[0];
   const tabs = head || !shown ? (currentData ?? []) : [...(currentData ?? []), shown];
+  const activeId = shown?.diagram_id;
+  const activeTab = useRef<HTMLButtonElement>(null);
+  const panelId = useId();
+  useEffect(() => {
+    if (activeId) activeTab.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [activeId]);
+
   useEffect(() => {
     if (shown && !selection) dispatch(selectDiagram({ sessionId, ref: shown }));
     if (shown && selection?.historical && head?.revision_id === shown.revision_id) {
@@ -78,91 +91,112 @@ export function DiagramPane() {
   });
   const message = (type: string, value: string) => frame.current?.contentWindow?.postMessage({ type, value }, "*");
   return (
-    <div className={styles.pane} data-tour={TOUR_ANCHORS.diagramPane}>
-      <div className={styles.tabs} role="tablist" aria-label={t("capability.technical_diagram.tabs")}>
-        {tabs.map((tab) => (
-          <button
-            key={tab.diagram_id}
-            type="button"
-            role="tab"
-            aria-selected={tab.diagram_id === shown?.diagram_id}
-            tabIndex={tab.diagram_id === shown?.diagram_id ? 0 : -1}
-            onKeyDown={(event) => {
-              const nextOffset = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
-              if (!nextOffset) return;
-              event.preventDefault();
-              const index = tabs.findIndex((item) => item.diagram_id === tab.diagram_id);
-              const next = (index + nextOffset + tabs.length) % tabs.length;
-              event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
-              dispatch(selectDiagram({ sessionId, ref: tabs[next] }));
-            }}
-            onClick={() => dispatch(selectDiagram({ sessionId, ref: tab }))}
-          >
-            {tab.title}
-          </button>
-        ))}
-      </div>
-      {head && shown?.revision_id !== head.revision_id && (
-        <div className={styles.tools}>
-          <span>{t("capability.technical_diagram.historical")}</span>
-          <Button
-            size="small"
-            variant="outlined"
-            color="primary"
-            onClick={() => dispatch(selectDiagram({ sessionId, ref: head }))}
-          >
-            {t("capability.technical_diagram.latest")}
-          </Button>
-        </div>
-      )}
-      {shown && (
-        <div className={styles.tools}>
-          {(["zoomIn", "zoomOut", "fit"] as const).map((action) => (
-            <Button
-              key={action}
-              size="small"
-              variant="outlined"
-              color="primary"
-              disabled={!xml}
-              onClick={() => message("fred-diagram-view", action)}
+    <div className={styles.pane}>
+      {tabs.length > 0 && (
+        <div className={styles.tabs} role="tablist" aria-label={t("capability.technical_diagram.tabs")}>
+          {tabs.map((tab) => (
+            <button
+              key={tab.diagram_id}
+              id={`${panelId}-${tab.diagram_id}`}
+              ref={tab.diagram_id === activeId ? activeTab : undefined}
+              className={styles.tab}
+              type="button"
+              role="tab"
+              aria-controls={panelId}
+              aria-selected={tab.diagram_id === activeId}
+              tabIndex={tab.diagram_id === activeId ? 0 : -1}
+              title={tab.title}
+              onKeyDown={(event) => {
+                const nextOffset = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
+                if (!nextOffset) return;
+                event.preventDefault();
+                const index = tabs.findIndex((item) => item.diagram_id === tab.diagram_id);
+                const next = (index + nextOffset + tabs.length) % tabs.length;
+                event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
+                dispatch(selectDiagram({ sessionId, ref: tabs[next] }));
+              }}
+              onClick={() => dispatch(selectDiagram({ sessionId, ref: tab }))}
             >
-              {t(`capability.technical_diagram.${action}`)}
-            </Button>
+              {tab.title}
+            </button>
           ))}
-          <Button
-            size="small"
-            variant="outlined"
-            color="primary"
-            disabled={!xml}
-            onClick={() => {
-              if (xml)
-                downloadFile(
-                  new Blob([xml], { type: "application/vnd.jgraph.mxfile" }),
-                  `${shown.title.replace(/[\\/:*?"<>|]/g, "_")}.drawio`,
-                );
-            }}
-          >
-            {t("capability.technical_diagram.download")}
-          </Button>
         </div>
       )}
-      {xml && shown ? (
-        <iframe
-          key={xmlKey}
-          ref={frame}
-          className={styles.preview}
-          sandbox="allow-scripts"
-          src={`${import.meta.env.BASE_URL}technical-diagram/frame.html`}
-          title={shown.title}
-          onLoad={() => message("fred-diagram-load", xml)}
-        />
-      ) : (
-        <p role="status" className={styles.status}>
-          {t(
-            `capability.technical_diagram.${isError || revisionError || historyUrl === null ? "unavailable" : "loading"}`,
-          )}
-        </p>
-      )}
+      <div
+        id={panelId}
+        className={styles.panel}
+        role={shown ? "tabpanel" : undefined}
+        aria-labelledby={shown ? `${panelId}-${shown.diagram_id}` : undefined}
+      >
+        {shown && (
+          <div className={styles.tools} role="group" aria-label={t("capability.technical_diagram.tools")}>
+            {VIEW_ACTIONS.map(([action, icon]) => {
+              const label = t(`capability.technical_diagram.${action}`);
+              return (
+                <Tooltip key={action} text={label}>
+                  <IconButton
+                    variant="icon"
+                    size="small"
+                    icon={{ category: "outlined", type: icon }}
+                    aria-label={label}
+                    disabled={!xml}
+                    onClick={() => message("fred-diagram-view", action)}
+                  />
+                </Tooltip>
+              );
+            })}
+            <div className={styles.fileTools}>
+              {head && shown.revision_id !== head.revision_id && (
+                <>
+                  <span className={styles.history}>{t("capability.technical_diagram.historical")}</span>
+                  <Tooltip text={t("capability.technical_diagram.latest")}>
+                    <IconButton
+                      variant="icon"
+                      size="small"
+                      icon={{ category: "outlined", type: "arrow_forward" }}
+                      aria-label={t("capability.technical_diagram.latest")}
+                      onClick={() => dispatch(selectDiagram({ sessionId, ref: head }))}
+                    />
+                  </Tooltip>
+                </>
+              )}
+              <Tooltip text={t("capability.technical_diagram.download")}>
+                <IconButton
+                  variant="icon"
+                  size="small"
+                  icon={{ category: "outlined", type: "download" }}
+                  aria-label={t("capability.technical_diagram.download")}
+                  disabled={!xml}
+                  onClick={() => {
+                    if (xml)
+                      downloadFile(
+                        new Blob([xml], { type: "application/vnd.jgraph.mxfile" }),
+                        `${shown.title.replace(/[\\/:*?"<>|]/g, "_")}.drawio`,
+                      );
+                  }}
+                />
+              </Tooltip>
+            </div>
+          </div>
+        )}
+        {xml && shown ? (
+          <iframe
+            key={xmlKey}
+            ref={frame}
+            className={styles.preview}
+            sandbox="allow-scripts"
+            src={`${import.meta.env.BASE_URL}technical-diagram/frame.html`}
+            title={shown.title}
+            onLoad={() => message("fred-diagram-load", xml)}
+          />
+        ) : (
+          <p role="status" className={styles.status}>
+            {t(
+              `capability.technical_diagram.${isError || revisionError || historyUrl === null ? "unavailable" : "loading"}`,
+            )}
+          </p>
+        )}
+      </div>
     </div>
   );
 }
