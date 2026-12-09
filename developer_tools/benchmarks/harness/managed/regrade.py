@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 
 from . import batch, contractnli, public_office, public_retrieval
-from .__main__ import grade_row, report, save, verdict
+from .__main__ import grade_row, report, runner_hashes, save, verdict
 from .download import digest, verified_reference
 
 GRADERS = {m.__name__: m for m in (batch, contractnli, public_office, public_retrieval)}
@@ -35,7 +35,7 @@ def replay(source: Path, destination: Path):
     destination.mkdir(parents=True, exist_ok=False)
     manifest.update(
         replayed_from=str(source.resolve()),
-        replay_hashes={p.name: digest(p) for p in Path(__file__).parent.glob("*.py")},
+        replay_hashes=runner_hashes(),
     )
     save(destination / "manifest.json", manifest)
     with (destination / "results.jsonl").open("x") as ledger:

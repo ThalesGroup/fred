@@ -148,7 +148,7 @@ def test_bad_evidence_does_not_erase_decisions_or_hide_duplicates(portfolio, tmp
 
 def test_cached_portfolios_round_trip(tmp_path):
     """Exercise all training and development annotations without a network dependency."""
-    root = Path(__file__).parent / "runs/data"
+    root = Path(__file__).parents[2] / "runs/data"
     if not (root / "contractnli/archive.zip").is_file():
         pytest.skip("Run the ContractNLI plan to cache the pinned archive")
     keys = ["contractnli-4", "contractnli-64", "contractnli-484-guided"]

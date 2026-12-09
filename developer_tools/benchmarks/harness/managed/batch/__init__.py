@@ -122,6 +122,7 @@ def prepare(root: Path) -> list[dict]:
                 inputs=[str(path)],
                 provenance=dict(
                     benchmark="Fred synthetic hotel display review",
+                    # Stable provenance ID used to compare previously saved runs.
                     source="managed/batch.py",
                     version=VERSION,
                     input_sha256=digest(path),

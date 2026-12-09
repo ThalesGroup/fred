@@ -6,11 +6,11 @@ From the harness directory, use the Fred Agents Python environment with
 ```sh
 python -m managed.public_retrieval --catalog > runs/retrieval-catalog.jsonl
 python -m managed.public_retrieval
-FRED_TEST_PUBLIC_RETRIEVAL=1 python -m pytest test_public_retrieval.py
+FRED_TEST_PUBLIC_RETRIEVAL=1 python -m pytest managed/public_retrieval/test_public_retrieval.py
 ```
 
 Create `runs/` first if needed. The catalog prints original IDs and questions.
-Add an ID to [public_retrieval.yaml](public_retrieval.yaml) or use
+Add an ID to [selection.yaml](selection.yaml) or use
 `--selection path.yaml`. For a new QASPER paper, download the corresponding
 version from `https://arxiv.org/pdf/<paper>v<version>`, check that it supports
 the annotations, and record its version and SHA-256 under `papers`. Prefer

@@ -1,6 +1,5 @@
 """Import original office tasks. Only paths in inputs may be sent to Fred."""
 
-import argparse
 import json
 import math
 from pathlib import Path
@@ -16,7 +15,7 @@ import yaml
 from managed.artifacts import final_files
 from managed.download import digest, download
 
-SELECTION = Path(__file__).with_suffix(".yaml")
+SELECTION = Path(__file__).with_name("selection.yaml")
 SHEET = "https://huggingface.co/datasets/KAKA22/SpreadsheetBench/resolve/ab0b742b0fc95b946f212d80ac7771b5531272e4"
 GDP = "https://huggingface.co/datasets/openai/gdpval/resolve/11e7900cdcac61bc4daf59e65feb238acda98fbf"
 GDP_INDEX_SHA256 = "f8422fab9b21d90c0ee5f0659842ab666d418cb8940842918f9f4b0df7ae0202"
@@ -197,38 +196,3 @@ def grade(case: dict, answer: str, outputs: Path) -> dict[str, bool | None]:
     if "rubric" in meta:
         return {"office_artifact": True, "review_official_rubric": None}
     return {"office_artifact": True, "target_values": compare(files[0], meta)}
-
-
-if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--root", type=Path, default=Path("runs/data"))
-    parser.add_argument("--selection", type=Path, default=SELECTION)
-    parser.add_argument("--catalog", action="store_true")
-    args = parser.parse_args()
-    if args.catalog:
-        _, sheets, gdp = indexes(args.root.resolve() / "office")
-        for key, row in sheets.items():
-            print(
-                json.dumps(
-                    dict(
-                        benchmark="spreadsheetbench",
-                        id=key,
-                        instruction=row["instruction"],
-                        target=row["answer_position"],
-                    )
-                )
-            )
-        for key, row in gdp.items():
-            print(
-                json.dumps(
-                    dict(
-                        benchmark="gdpval",
-                        id=key,
-                        prompt=row["prompt"],
-                        references=row["reference_files"],
-                        outputs=row["deliverable_files"],
-                    )
-                )
-            )
-    else:
-        print(json.dumps(prepare(args.root, args.selection), indent=2))

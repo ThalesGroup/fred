@@ -6,7 +6,7 @@ import re
 from collections import defaultdict
 from zipfile import ZipFile
 
-from .download import download
+from ..download import download
 
 URL = "https://stanfordnlp.github.io/contract-nli/resources/contract-nli.zip"
 SHA = "e03fc77bbf8b53e2976a250e81d8a294bc3d5e5fb014521e477dee9340d6287b"

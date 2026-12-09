@@ -1,4 +1,4 @@
-"""Grade saved GDPval artifacts without rerunning agents. See public_office.md."""
+"""Grade saved GDPval artifacts without rerunning agents. See public_office/README.md."""
 
 import argparse
 import json

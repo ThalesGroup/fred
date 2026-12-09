@@ -49,7 +49,7 @@ def test_formula_without_cached_result_needs_review(monkeypatch):
     reason="Requires public benchmark cache or network",
 )
 def test_real_records(tmp_path):
-    for case in office.prepare(Path(__file__).parent / "runs/data"):
+    for case in office.prepare(Path(__file__).parents[2] / "runs/data"):
         meta = case["metadata"]
         for source in case["inputs"]:
             assert Path(source).parent.name == "inputs"

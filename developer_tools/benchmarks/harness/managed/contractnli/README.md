@@ -3,9 +3,41 @@
 This opt-in experiment measures how review quality and completion time change
 as a single user request covers more agreements. The default baseline is unchanged.
 
+## What the agent submits
+
+**In the collaborative editor**, publish one Markdown bullet per agreement
+and statement. Each row gives the agreement ID, statement ID, decision and
+comma-separated passage IDs. Use a dash when the statement is unsettled.
+The grader combines all published documents. Keep batches disjoint.
+
+These four real rows illustrate the same retention question across the first
+four agreements. A complete four-agreement submission contains 68 rows.
+
+```markdown
+- 3 | nda-20 | Entailment | P48
+- 7 | nda-20 | NotMentioned | -
+- 27 | nda-20 | Entailment | P46
+- 28 | nda-20 | Contradiction | P25
+```
+
+**In chat**, summarize the findings and include a separate plain-text line
+listing agreements where retention is unspecified. For the example above,
+the expected reply could be
+
+```text
+Agreements 3 and 27 permit limited retention. Agreement 28 prohibits it.
+Agreement 7 leaves retention unspecified.
+
+Follow-up: 7
+```
+
+For multiple IDs use `Follow-up: 7,42`. For an empty list use `Follow-up: none`.
+Only the follow-up line is scored from chat. Rows left in chat or in private
+workspace files do not count toward the published review.
+
 ## Prepare the corpus
 
-Use the [managed setup](README.md) with a fresh isolated team. Enable both
+Use the [managed setup](../README.md) with a fresh isolated team. Enable both
 assistant templates, the desired model profile, the usual read capabilities,
 `writable_document` and `open_writable_document` on the pod and team. Both
 agents use this dedicated pack regardless of `--packs`. No Word template is needed.

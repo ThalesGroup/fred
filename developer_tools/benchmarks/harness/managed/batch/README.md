@@ -13,7 +13,7 @@ agent must return a workbook with a decision, evidence label and normalized
 value for every ID. The prompt gives no instructions about delegation,
 intermediate files or how to divide the work. No tool call is required to pass.
 
-[batch.py](batch.py) generates the inputs locally. The SHA-256 of the version
+[The fixture generator](__init__.py) generates the inputs locally. The SHA-256 of the version
 and row number determines each row. With the same Python, openpyxl and
 compression stack, repeated generation preserves workbook bytes by fixing
 timestamps and archive order. Each case records its actual input hash.

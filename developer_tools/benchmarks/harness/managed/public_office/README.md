@@ -6,15 +6,15 @@ with `pyarrow`, `openpyxl`, `requests` and `PyYAML` installed.
 ```sh
 python -m managed.public_office --catalog > /tmp/office-catalog.jsonl
 python -m managed.public_office
-FRED_TEST_PUBLIC_OFFICE=1 python -m pytest test_public_office.py
+FRED_TEST_PUBLIC_OFFICE=1 python -m pytest managed/public_office/test_public_office.py
 ```
 
-Browse the JSONL catalog locally. Add upstream IDs to [public_office.yaml](public_office.yaml)
+Browse the JSONL catalog locally. Add upstream IDs to [selection.yaml](selection.yaml)
 and rerun the importer, or pass a separate selection with `--selection path.yaml`.
 Inspect the original request, input files and scoring assumptions before using
 another case. For GDPval, copy verified reference hashes from the import report
 into the YAML keyed by upstream path. Source revisions and index hashes are in
-[public_office.py](public_office.py). The first import downloads the two indexes
+[the importer](__init__.py). The first import downloads the two indexes
 (including the Verified archive) and selected GDPval references. Cached imports
 work offline. Keep downloads and reports in ignored `runs/`. Only expose each
 case's prompt and `inputs` to the agent.
@@ -70,7 +70,7 @@ previous Astra evaluation from cache, run
 the explorer. The explorer reads the two default baseline directories and
 the optional guided, retry and focused variants listed in explorer.py. Saved repeat
 campaigns are included automatically as described in the
-[offline comparison guide](README.md#compare-saved-runs-offline).
+[offline comparison guide](../README.md#compare-saved-runs-offline).
 This local CLI runs up to three tasks concurrently. Run one
 writer per output tree. It does not start a service or change agent sessions.
 

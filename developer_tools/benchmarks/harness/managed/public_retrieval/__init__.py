@@ -1,6 +1,5 @@
 """Import QASPER and FinQA. Only upload inputs, never the cache or metadata."""
 
-import argparse
 from decimal import Decimal
 import json
 from pathlib import Path
@@ -11,7 +10,7 @@ import yaml
 
 from managed.download import digest, download
 
-SELECTION = Path(__file__).with_suffix(".yaml")
+SELECTION = Path(__file__).with_name("selection.yaml")
 QASPER = "https://qasper-dataset.s3.us-west-2.amazonaws.com/qasper-test-and-evaluator-v0.3.tgz"
 FINQA = "https://raw.githubusercontent.com/czyssrs/FinQA/0f16e2867befa6840783e58be38c9efb9229d742/dataset/dev.json"
 
@@ -146,29 +145,3 @@ def grade(case: dict, answer: str, outputs: Path) -> dict[str, bool | None]:
     )
     references = {normalized(v, millions=millions) for v in meta["references"]}
     return {"answer_exact": bool(value) and value in references}
-
-
-if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--root", type=Path, default=Path("runs/data"))
-    parser.add_argument("--selection", type=Path, default=SELECTION)
-    parser.add_argument("--catalog", action="store_true")
-    args = parser.parse_args()
-    if args.catalog:
-        questions, finance = indexes(args.root / "retrieval/cache")
-        for key, (paper, q) in questions.items():
-            print(
-                json.dumps(
-                    dict(
-                        benchmark="qasper", id=key, paper=paper, question=q["question"]
-                    )
-                )
-            )
-        for key, row in finance.items():
-            print(
-                json.dumps(
-                    dict(benchmark="finqa", id=key, question=row["qa"]["question"])
-                )
-            )
-    else:
-        print(json.dumps(prepare(args.root, args.selection), indent=2))

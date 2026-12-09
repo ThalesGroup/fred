@@ -48,7 +48,7 @@ def test_score_final_value_and_preserve_magnitude():
     reason="requires dataset cache or network",
 )
 def test_pinned_import():
-    cases = prepare(Path(__file__).parent / "runs/data")
+    cases = prepare(Path(__file__).parents[2] / "runs/data")
     assert len(cases) == len({c["id"] for c in cases}) == 5
     for case in cases:
         assert case["inputs"] == cases[0]["inputs"]

@@ -32,6 +32,15 @@ PROFILES = {"small": "chat.mistral.small", "sol": "chat.openai.gpt-6.2-sol"}
 DATA = Path("runs/data")
 
 
+def runner_hashes():
+    root = Path(__file__).parent
+    return {
+        path.relative_to(root).as_posix(): digest(path)
+        for path in root.rglob("*")
+        if path.suffix in {".py", ".yaml"} and not path.name.startswith("test_")
+    }
+
+
 def save(path, value):
     path.write_text(json.dumps(value, indent=2) + "\n")
 
@@ -213,9 +222,7 @@ def run(args, client, session, selected, send=None):
         dict(
             revision=git("rev-parse", "HEAD"),
             dirty=bool(git("status", "--porcelain")),
-            runner_hashes={
-                p.name: digest(p) for p in Path(__file__).parent.glob("*.py")
-            },
+            runner_hashes=runner_hashes(),
             team=args.team,
             profile=profile,
             libraries=libraries,

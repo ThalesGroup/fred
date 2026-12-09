@@ -1,4 +1,4 @@
-# IDs refer to the pinned source revisions in public_office.py.
+# IDs refer to the pinned source revisions in __init__.py.
 spreadsheetbench:
   - "178-22"  # Filter rows into a second sheet
   - "48257"   # Parse currencies

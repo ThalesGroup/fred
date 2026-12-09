@@ -25,7 +25,11 @@ sources = {
         "OpenAI GDPval",
         "https://huggingface.co/datasets/openai/gdpval",
     ),
-    "batch": ("Requirements review", "Fred synthetic tasks", "../managed/batch.md"),
+    "batch": (
+        "Requirements review",
+        "Fred synthetic tasks",
+        "../managed/batch/README.md",
+    ),
 }
 
 
@@ -43,7 +47,9 @@ def provenance(case, group):
     notes = []
     if group == "batch":
         notes += [
-            link("../" + source, "Local generator") + " / version " + str(p["version"]),
+            link("../managed/batch/__init__.py", "Local generator")
+            + " / version "
+            + str(p["version"]),
             "Created for this suite.",
         ]
     else:
