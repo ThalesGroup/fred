@@ -774,7 +774,7 @@ impl Fixture {
 
 // A person opens a project conversation with a team agent: the conversation is the
 // project's and the agent runs there, with the project's context and corpus. Someone
-// without a role on the team cannot use its agent from the project.
+// without a role on the team cannot use its agent from the project (404, as unknown).
 // Proves: I30
 #[tokio::test]
 #[ignore = "needs disposable Postgres: make test-integration"]
@@ -869,7 +869,15 @@ async fn a_team_agent_opened_in_a_project_runs_in_the_project() {
     let (status, _) = f
         .user_post(&format!("/spaces/{}/sessions", project.id), "bob", &other)
         .await;
-    assert_eq!(status, 403);
+    // Refused as an unknown agent: its existence stays hidden too.
+    assert_eq!(status, 404);
+    let (status, _) = f
+        .get(
+            &format!("/spaces/{}/agent-instances/{counsel}/runtime", project.id),
+            "bob",
+        )
+        .await;
+    assert_eq!(status, 404);
     // A disabled team agent is refused in its projects with the reason, as in its team.
     sqlx::query("update agent_instance set enabled=false where agent_instance_id=$1")
         .bind(counsel)

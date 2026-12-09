@@ -343,7 +343,7 @@ pub async fn get_for_space<'e>(
 
 /// An agent that runs in `caller`, a conversation's space: of that space or of one of
 /// its ancestors (a project's team, #3799), never of a child or sibling space, in a
-/// space the person reads and with a template the organization allows. Returns the
+/// space the person reads (404 otherwise) and with a template the organization allows. Returns the
 /// agent's own space. The agent row stays share-locked until commit: agent deletion
 /// is a concurrent content mutation for the conversation being opened.
 pub(crate) async fn callable_instance(
@@ -390,7 +390,14 @@ async fn find_callable(
     let space = if callee_space == caller.id {
         caller.clone()
     } else {
-        authorization::authorize(&mut *conn, subject, callee_space, Permission::Read).await?
+        // An ancestor's agent whose space the person cannot read is not callable
+        // for them: the same 404 as an unknown agent, which also hides its existence.
+        authorization::authorize(&mut *conn, subject, callee_space, Permission::Read)
+            .await
+            .map_err(|error| match error {
+                AppError::Forbidden => AppError::NotFound,
+                other => other,
+            })?
     };
     require_instance_space(space.kind)?;
     let instance = get_for_space(&mut *conn, space.id, agent_instance_id)

@@ -279,7 +279,8 @@ cannot reliably be reconstructed. These presentation snapshots grant no permissi
 An agent always runs in its conversation's space. That agent belongs to the space
 or is an enabled agent of a readable ancestor (a project's team), never of a child
 or sibling space: Control Plane resolves it from `Space.path`, like the search
-scope, and checks Read on both spaces at each admission; the session trigger
+scope, and checks Read on both spaces at each admission (an agent whose space
+the person cannot read answers 404, like an unknown one); the session trigger
 also bounds `agent_space_id` to the conversation's space, parent or organization. A person opens such a
 conversation directly, or an agent opens it as a delegated call. The session
 records the agent's owner as `agent_space_id`; the binding names it only when it
