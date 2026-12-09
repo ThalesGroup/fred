@@ -26,7 +26,7 @@ from fred_capability_memory.capability import (
     _MemoryPromptMiddleware,
     turn_read_external_content,
 )
-from fred_runtime.capabilities import CapabilityRegistry
+from fred_runtime.capabilities import CapabilityRegistry, build_capability_agent_block
 from fred_runtime.runtime_support.authority import AuthorityLostError
 from fred_sdk.contracts.capability import (
     CapabilityContext,
@@ -63,7 +63,9 @@ class _FakePort(MemoryPort):
         *,
         raises: Exception | None = None,
         proposes: bool = False,
+        read_only: bool = False,
     ) -> None:
+        self._read_only = read_only
         self.notes = list(notes or [])
         self.raises = raises
         # A person who cannot edit the agent: every change is proposed.
@@ -72,6 +74,10 @@ class _FakePort(MemoryPort):
         self.remembered: list[str] = []
         self.forgotten: list[str] = []
         self.edited: list[tuple[str, str]] = []
+
+    @property
+    def read_only(self) -> bool:
+        return self._read_only
 
     async def list_notes(self) -> list[MemoryNote]:
         self.list_calls += 1
@@ -364,6 +370,45 @@ def test_the_prompt_lists_notes_as_context_not_instructions() -> None:
     assert "call memory_edit with that note's id" in block
     assert "memory_forget with a note's id only when the user asks" in block
     assert "Only after memory_remember or memory_edit succeeded" in block
+
+
+@pytest.mark.parametrize("read_only", [False, True])
+def test_assembly_exposes_memory_tools_only_in_the_owning_space(
+    read_only: bool,
+) -> None:
+    port = _FakePort(
+        [MemoryNote(note_id="n-1", content="Answers in French.")],
+        read_only=read_only,
+    )
+    registry = CapabilityRegistry()
+    registry.register(MemoryCapability())
+    block = build_capability_agent_block(registry, {"memory": _ctx(port)})
+
+    expected = (
+        set() if read_only else {"memory_remember", "memory_edit", "memory_forget"}
+    )
+    assert {tool.name for tool in block.tools} == expected
+    assert {
+        tool.name for mw in block.middleware for tool in getattr(mw, "tools", ())
+    } == expected
+    prompt = next(
+        mw for mw in block.middleware if isinstance(mw, _MemoryPromptMiddleware)
+    )
+    text = asyncio.run(prompt._compose())
+    assert "Answers in French." in text
+    assert ("your memory is read-only" in text) is read_only
+    if read_only:
+        assert "propose changes" in text
+        assert "memory_remember" not in text
+    else:
+        assert "call memory_edit" in text
+
+    child = block.subagent_block
+    assert child is not None and child.tools == ()
+    child_prompt = next(
+        mw for mw in child.middleware if isinstance(mw, _MemoryPromptMiddleware)
+    )
+    assert "your memory is read-only" in asyncio.run(child_prompt._compose())
 
 
 def test_a_delegated_child_reads_its_notes_without_memory_tools() -> None:

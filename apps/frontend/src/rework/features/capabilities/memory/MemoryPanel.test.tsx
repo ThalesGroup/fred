@@ -25,9 +25,19 @@ const state = vi.hoisted(() => ({
   proposals: [] as unknown[],
   args: [] as unknown[],
   editor: false,
+  chatSpaceId: "space",
+  sessionId: "session",
+  ownerSpaceId: "space" as string | undefined,
   decide: vi.fn(),
+  sessionError: undefined as { status: number } | undefined,
+  refetchSession: vi.fn(),
+  refetchMemory: vi.fn(),
 }));
 
+vi.mock("react-router-dom", () => ({
+  useParams: () => ({ teamId: state.chatSpaceId, agentInstanceId: "agent" }),
+  useSearchParams: () => [new URLSearchParams(state.sessionId ? { session: state.sessionId } : {})],
+}));
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string, options?: { user?: string }) => `${key}${options?.user ?? ""}` }),
 }));
@@ -37,6 +47,19 @@ vi.mock("@shared/molecules/ChatSidePanel/ChatSidePanel", () => ({
 vi.mock("@core/hooks/useSpaceAccess", () => ({ useSpaceAccess: () => ({ offered: state.editor }) }));
 vi.mock("@shared/molecules/Toast/ToastProvider", () => ({ useToast: () => ({ showError: vi.fn() }) }));
 vi.mock("../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
+  useMySpacesQuery: () => ({ currentData: [{ id: state.chatSpaceId, kind: "project" }] }),
+  useGetSessionQuery: () => ({
+    currentData: state.ownerSpaceId
+      ? {
+          space_id: state.chatSpaceId,
+          agent_instance_id: "agent",
+          agent_space_id: state.ownerSpaceId,
+        }
+      : undefined,
+    error: state.sessionError,
+    isError: Boolean(state.sessionError),
+    refetch: state.refetchSession,
+  }),
   useDecideAgentMemoryProposalMutation: () => [state.decide],
   useAgentMemoryQuery: (...args: unknown[]) => {
     state.args = args;
@@ -44,7 +67,7 @@ vi.mock("../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
       currentData: { notes: state.notes, proposals: state.proposals },
       isLoading: false,
       isError: false,
-      refetch: vi.fn(),
+      refetch: state.refetchMemory,
     };
   },
 }));
@@ -65,10 +88,19 @@ const note = (id: string, content: string, forgottenAt: string | null = null) =>
   forgotten_at: forgottenAt,
 });
 
-const render = (open = true) =>
-  act(() => root.render(<MemoryPanel open={open} onClose={vi.fn()} spaceId="space" agentInstanceId="agent" />));
+const render = (open = true, draftAgentSpaceId?: string) =>
+  act(() => root.render(<MemoryPanel open={open} onClose={vi.fn()} draftAgentSpaceId={draftAgentSpaceId} />));
 
 beforeEach(() => {
+  state.chatSpaceId = "space";
+  state.sessionId = "session";
+  state.ownerSpaceId = "space";
+  state.editor = false;
+  state.proposals = [];
+  state.decide.mockReset();
+  state.sessionError = undefined;
+  state.refetchSession.mockReset();
+  state.refetchMemory.mockReset();
   container = document.createElement("div");
   root = createRoot(container);
 });
@@ -139,4 +171,65 @@ it("lets an editor approve or reject a proposal from the panel", async () => {
   });
   state.editor = false;
   state.proposals = [];
+});
+
+it("reads the inherited owner's memory without editor actions from the project", () => {
+  state.chatSpaceId = "project";
+  state.editor = true;
+  state.proposals = [pendingProposal];
+  state.notes = [note("n1", "Shared team fact")];
+  render();
+  expect(state.args[0]).toEqual({ spaceId: "space", agentInstanceId: "agent", includeForgotten: true });
+  expect(container.textContent).toContain("Shared team fact");
+  expect(container.textContent).toContain("capability.memory.readOnly");
+  expect(container.querySelector("button")).toBeNull();
+  expect(state.decide).not.toHaveBeenCalled();
+});
+
+it("waits for the canonical owner instead of fetching the conversation space", () => {
+  state.chatSpaceId = "project";
+  state.ownerSpaceId = undefined;
+  render();
+  expect(state.args[1]).toMatchObject({ skip: true });
+  expect(container.querySelector("button")).toBeNull();
+});
+
+it.each(["space", "project"])("opens memory before the first message from %s", (chatSpaceId) => {
+  state.sessionId = "";
+  state.chatSpaceId = chatSpaceId;
+  state.ownerSpaceId = undefined;
+  state.editor = true;
+  state.notes = [note("n1", "Shared team fact")];
+  state.proposals = [pendingProposal];
+  render(true, "space");
+  expect(state.args[0]).toEqual({ spaceId: "space", agentInstanceId: "agent", includeForgotten: true });
+  expect(state.args[1]).toMatchObject({ skip: false });
+  expect(container.textContent).toContain("Shared team fact");
+  expect(Boolean(container.querySelector("button"))).toBe(chatSpaceId === "space");
+});
+
+it.each([401, 403, 404])("shows a failed load after session refusal %s and retries the session", async (status) => {
+  state.notes = [note("n1", "Cached memory")];
+  render();
+  state.sessionError = { status };
+  render();
+  expect(state.args[1]).toMatchObject({ skip: true });
+  expect(container.textContent).toContain("capability.memory.manage.loadFailed");
+  expect(container.textContent).not.toContain("capability.memory.manage.loading");
+  expect(container.textContent).not.toContain("Cached memory");
+  expect(state.refetchSession).not.toHaveBeenCalled();
+  await act(async () => container.querySelector("button")!.click());
+  expect(state.refetchSession).toHaveBeenCalledOnce();
+  expect(state.refetchMemory).not.toHaveBeenCalled();
+});
+
+it("shows a failed load when the initial session request fails without cached data", async () => {
+  state.ownerSpaceId = undefined;
+  state.sessionError = { status: 500 };
+  render();
+  expect(container.textContent).toContain("capability.memory.manage.loadFailed");
+  expect(container.textContent).not.toContain("capability.memory.manage.loading");
+  await act(async () => container.querySelector("button")!.click());
+  expect(state.refetchSession).toHaveBeenCalledOnce();
+  expect(state.refetchMemory).not.toHaveBeenCalled();
 });

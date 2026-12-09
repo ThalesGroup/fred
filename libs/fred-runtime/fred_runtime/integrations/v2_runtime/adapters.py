@@ -3700,6 +3700,13 @@ class MemoryAdapter(MemoryPort):
     def rebind(self, binding: BoundRuntimeContext) -> None:
         self._binding = binding
 
+    @property
+    def read_only(self) -> bool:
+        return bool(
+            self._binding.agent_space_id
+            and self._binding.agent_space_id != self._binding.runtime_context.space_id
+        )
+
     def _base(self) -> str:
         if not self._control_plane_url:
             raise MemoryPortError(

@@ -1904,6 +1904,11 @@ class MemoryPort(ABC):
     call. The capability names a note's content or id and nothing else.
     """
 
+    @property
+    @abstractmethod
+    def read_only(self) -> bool:
+        """Whether this turn can only read the instance memory, without proposals."""
+
     @abstractmethod
     async def list_notes(self) -> list[MemoryNote]:
         """The active notes, oldest first."""

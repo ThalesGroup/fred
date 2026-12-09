@@ -99,35 +99,43 @@ in charge of writing minutes applies them without being reminded every time.
 
 ### Memory
 
-**What it does** — the agent keeps short notes from one conversation to the
-next: a choice you made, a preference, a fact you confirmed to it. When it
+**What it does** — in its home space, the agent keeps short notes from one
+conversation to the next: a choice you made, a preference, a fact you confirmed. When it
 keeps something, it tells you, and a small **Remembered** card appears in the
 conversation. Click **Undo** on that card to remove the note right away. If
 you correct something it kept, it updates the note, and the **Memory updated**
 card lets you undo the change.
 
-**A shared memory** — the memory belongs to the agent, not to one
-conversation: every member of the space who chats with this agent benefits from
-it. It is for the team's work: the agent declines to keep personal information
+**A shared memory** — the memory belongs to the agent instance in its home
+space, not to one conversation: everyone who uses that instance benefits from
+it, including from projects that inherit the agent. It is for the team's work:
+the agent declines to keep personal information
 about a person (family, health, private life…). So do not entrust it with
 anything you would not share with the space.
 
-**Approved by the agent's editors** — if you can edit the agent, what it keeps
+**An inherited agent only reads it** — when you chat with a team agent from a
+project, it cannot change its memory or propose changes, even if you can edit
+that team agent. Open a conversation in its home space or manage its notes
+there to enrich it. For separate project notes, give a project agent the Memory
+capability. An agent called by another agent also only reads its memory.
+
+**Approved in the home space** — if you can edit the agent, what it keeps
 for you applies right away. Otherwise, the agent proposes the note, the edit or
 the removal: the card says **waiting for approval**, and the agent uses it only
 once someone who can edit the agent approves it. Click **Undo** on the card to
 withdraw your proposal.
 
-**Where to manage it** — people who can edit the agent find its notes in the
-**Memory** tab of its settings, once the agent is saved with Memory turned on:
+**Where to manage it** — in the agent's home space, people who can edit it find
+its notes in the **Memory** tab of its settings, once the agent is saved with Memory turned on:
 they approve or reject the members' proposals under **To review**, can add
 notes, edit them, remove them, and look at the **History** of removed or
 replaced notes (who changed them, and when).
 
 **See it during a conversation** — the **Memory** button, above **Full reasoning**
 on the side of the conversation, opens a panel showing the notes waiting for
-approval, then the notes the agent has kept. If you can
-edit the agent, you approve or reject proposals right there.
+approval, then the notes the agent has kept. In its home space, if you can
+edit the agent, you approve or reject proposals right there. In a project
+conversation with an inherited agent, the panel is read-only.
 
 **A confirmation in one specific case** — if the agent wants to keep or change a
 note right after consulting a document or another source, it asks for your

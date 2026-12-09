@@ -946,6 +946,7 @@
       }
     },
     "memory": {
+      "readOnly": "This shared memory is read-only in this conversation. To enrich it, open the assistant in its owning space.",
       "name": "Memory",
       "description": "Lets the agent keep short notes from one conversation to the next: the choices, preferences and facts you confirm to it. Its memory is shared by every member of the space.",
       "fields": {

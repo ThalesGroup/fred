@@ -237,8 +237,8 @@ async fn open(
         // The conversation belongs to the person, with this instance, and runs in
         // the agent's space or in a space below it (agent_space_id records the former).
         let session = query.session_id;
-        let called: bool = sqlx::query_scalar(
-            "select parent_session_id is not null from session_metadata where session_id=$1
+        let read_only: bool = sqlx::query_scalar(
+            "select parent_session_id is not null or space_id <> $2 from session_metadata where session_id=$1
              and $2 in (space_id, agent_space_id) and user_id=$3 and agent_instance_id=$4 and deletion_id is null",
         )
         .bind(session)
@@ -248,13 +248,13 @@ async fn open(
         .fetch_optional(&mut *tx)
         .await?
         .ok_or(AppError::NotFound)?;
-        // An agent called by another one reads its notes but never changes them:
-        // the person did not ask it directly to remember or forget anything.
-        if called && mutation {
+        // Only a direct conversation in the owning space can change memory:
+        // inherited and called agents read the shared notes without proposals.
+        if read_only && mutation {
             return Err(AppError::problem(
                 StatusCode::CONFLICT,
                 "agent_memory_read_only",
-                "A called agent cannot change its memory.",
+                "This conversation can only read the agent memory.",
             ));
         }
         session

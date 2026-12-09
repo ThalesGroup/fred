@@ -605,12 +605,16 @@ With the Memory capability (ReAct only), each model call also appends the
 instance's memory rules and active notes (never pending proposals), each with its author and date, to the
 system prompt, marked as context that never overrides the blocks. Notes are
 read once per turn and again after a memory tool call; a failed read is stated
-to the model instead of stopping the turn. Native sub-agents and managed
-delegated calls get no memory tool (the capability's `available_to_subagents`
-manifest flag); through the capability's `subagent_middleware` hook they still
-receive the active notes as a read-only overlay, so an agent called by another
-agent applies what its space taught it. Control Plane also refuses a memory change
-bound to a child conversation (`409 agent_memory_read_only`). See the [package](../../libs/capabilities/fred-capability-memory/README.md)
+to the model instead of stopping the turn. When the conversation runs outside
+the instance's owning space, the notes remain readable but the runtime exposes
+no memory tools and tells the model it cannot change or propose changes to them.
+Reads still address the instance in its owning space.
+Native sub-agents and managed delegated calls also get no memory tool; through
+the capability's `subagent_middleware` hook they receive the active notes as
+read-only context. Control Plane refuses mutations bound to either an inherited
+or a child conversation (`409 agent_memory_read_only`), using the stored
+conversation space and parent rather than caller-supplied ownership. See the
+[package](../../libs/capabilities/fred-capability-memory/README.md)
 and the assembly boundary in [`agent_app.py`](../../libs/fred-runtime/fred_runtime/app/agent_app.py).
 In Deep agents, the native skills mechanism adds the skills catalogue (after the date)
 and a loaded-skill notice after the blocks.

@@ -946,6 +946,7 @@
       }
     },
     "memory": {
+      "readOnly": "Cette mémoire partagée est en lecture seule dans cette conversation. Pour l'enrichir, ouvrez l'assistant dans son espace propriétaire.",
       "name": "Mémoire",
       "description": "Permet à l'agent de retenir de courtes notes d'une conversation à l'autre : les choix, préférences et faits que vous lui confirmez. Sa mémoire est partagée par tous les membres de l'espace.",
       "fields": {

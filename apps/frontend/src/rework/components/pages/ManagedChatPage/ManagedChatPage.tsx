@@ -1370,10 +1370,10 @@ function ManagedChatContent({
           />
           {chat.capabilityIds.includes(MEMORY_CAPABILITY_ID) && (
             <MemoryPanel
+              key={chat.sessionId}
+              draftAgentSpaceId={!chat.sessionId ? chat.agentInstance?.space_id : undefined}
               open={activePushDrawer?.kind === "memory"}
               onClose={() => setActivePushDrawer((v) => (v?.kind === "memory" ? null : v))}
-              spaceId={teamId}
-              agentInstanceId={agentInstanceId}
             />
           )}
 

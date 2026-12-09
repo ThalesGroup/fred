@@ -19,6 +19,7 @@ import StatusBadge from "@shared/atoms/StatusBadge/StatusBadge";
 import ChatSidePanel from "@shared/molecules/ChatSidePanel/ChatSidePanel";
 import { useSpaceAccess } from "@core/hooks/useSpaceAccess";
 import { useAgentMemoryQuery } from "../../../../slices/controlPlane/controlPlaneApiEnhancements";
+import { useChatAgentScope } from "./useChatAgentScope";
 import { MemoryNoteTile } from "./MemoryNoteTile";
 import { MemoryProposalTile } from "./MemoryProposalTile";
 import { MemoryProposalDecisionButtons, useMemoryProposalDecision } from "./MemoryProposalDecision";
@@ -27,41 +28,54 @@ import styles from "./MemoryPanel.module.css";
 interface MemoryPanelProps {
   open: boolean;
   onClose: () => void;
-  spaceId: string;
-  agentInstanceId: string;
+  draftAgentSpaceId?: string;
 }
 
 /** The chat agent's memory: the changes members proposed, then the notes the
  * agent uses. Notes are read-only here (editors manage them in the agent
  * settings); an editor can approve or reject a proposal from here too. */
-export function MemoryPanel({ open, onClose, spaceId, agentInstanceId }: MemoryPanelProps) {
+export function MemoryPanel({ open, onClose, draftAgentSpaceId }: MemoryPanelProps) {
   const { t } = useTranslation();
+  const {
+    spaceId,
+    agentInstanceId,
+    readOnly,
+    isError: scopeError,
+    refetch: refetchScope,
+  } = useChatAgentScope(draftAgentSpaceId);
+  const scope = { spaceId: spaceId ?? "", agentInstanceId: agentInstanceId ?? "" };
   // Fetched once opened. Same cache entry as the chat cards, which refetch it
   // when the agent writes a note: the open panel follows.
   const { currentData, isLoading, isError, refetch } = useAgentMemoryQuery(
-    { spaceId, agentInstanceId, includeForgotten: true },
-    { skip: !open, refetchOnMountOrArgChange: true },
+    { ...scope, includeForgotten: true },
+    { skip: !open || !spaceId || !agentInstanceId, refetchOnMountOrArgChange: true },
   );
   // Shown to editors only; the server still decides.
-  const { offered: editor } = useSpaceAccess(open ? spaceId : undefined, "write");
-  const { decide, deciding } = useMemoryProposalDecision({ spaceId, agentInstanceId });
+  const { offered: editor } = useSpaceAccess(open && !readOnly ? spaceId : undefined, "write");
+  const { decide, deciding } = useMemoryProposalDecision(scope);
   const notes = currentData?.notes.filter((note) => !note.forgotten_at) ?? [];
   const pending = currentData?.proposals.filter((proposal) => !proposal.decision) ?? [];
   const noteText = (noteId: string | null) => currentData?.notes.find((note) => note.note_id === noteId)?.content;
 
   return (
     <ChatSidePanel open={open} onClose={onClose} title={t("capability.memory.name")} persistKey="memory-panel">
-      {isLoading ? (
-        <Spinner size={20} statusText={t("capability.memory.manage.loading")} />
-      ) : isError && !currentData ? (
+      {spaceId && readOnly && <span className={styles.empty}>{t("capability.memory.readOnly")}</span>}
+      {(!spaceId && scopeError) || (isError && !currentData) ? (
         <>
           <span className={styles.empty}>{t("capability.memory.manage.loadFailed")}</span>
           <div>
-            <Button color="primary" variant="text" size="small" onClick={() => void refetch()}>
+            <Button
+              color="primary"
+              variant="text"
+              size="small"
+              onClick={() => void (spaceId ? refetch() : refetchScope())}
+            >
               {t("capability.memory.manage.retry")}
             </Button>
           </div>
         </>
+      ) : !spaceId || isLoading ? (
+        <Spinner size={20} statusText={t("capability.memory.manage.loading")} />
       ) : (
         <div className={styles.sections}>
           {pending.length > 0 && (
@@ -74,7 +88,7 @@ export function MemoryPanel({ open, onClose, spaceId, agentInstanceId }: MemoryP
                     proposal={proposal}
                     target={noteText(proposal.note_id)}
                   >
-                    {editor ? (
+                    {!readOnly && editor ? (
                       <MemoryProposalDecisionButtons
                         proposal={proposal}
                         deciding={deciding}

@@ -134,6 +134,22 @@ async def test_a_team_agent_run_in_a_project_keeps_its_team_memory() -> None:
     )
 
 
+async def test_memory_read_only_follows_the_current_bound_space() -> None:
+    owner = _binding()
+    adapter = MemoryAdapter(
+        binding=owner,
+        control_plane_url="https://control-plane.internal",
+        http_client=None,
+    )
+    assert adapter.read_only is False
+    adapter.rebind(owner.model_copy(update={"agent_space_id": "team-1"}))
+    assert adapter.read_only is True
+    adapter.rebind(owner.model_copy(update={"agent_space_id": "space-1"}))
+    assert adapter.read_only is False
+    adapter.rebind(owner)
+    assert adapter.read_only is False
+
+
 async def test_remember_posts_the_content() -> None:
     note, seen = await _run(call="remember")
 

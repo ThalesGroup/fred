@@ -14,29 +14,42 @@
 
 import { useParams } from "react-router-dom";
 import { resolveAgentSpace } from "../../../components/pages/TeamAgentsPage/weaverAgents";
-import {
-  useListAgentInstancesQuery,
-  useListInheritedAgentInstancesQuery,
-  useMySpacesQuery,
-} from "../../../../slices/controlPlane/controlPlaneApiEnhancements";
+import { isAccessRefusal } from "../../../components/pages/ManagedChatPage/useConversationAvailability";
+import { useGetSessionQuery, useMySpacesQuery } from "../../../../slices/controlPlane/controlPlaneApiEnhancements";
+import { useMountSessionId, useOpenSessionId } from "../useOpenSessionId";
 
-/** The agent instance of the open chat (`team/:teamId/managed-chat/:agentInstanceId`)
- * and its own space, which holds its memory: the chat's space, or for an agent of a
- * parent space (a project's team) that parent. Undefined outside a chat, and while
- * the agent is not resolved yet. */
-export function useChatAgentScope(): { spaceId?: string; agentInstanceId?: string } {
+/** Memory stays in the session's recorded agent space even after the agent is disabled. */
+export function useChatAgentScope(draftAgentSpaceId?: string): {
+  spaceId?: string;
+  agentInstanceId?: string;
+  readOnly: boolean;
+  isError: boolean;
+  refetch: () => unknown;
+} {
   const { teamId, agentInstanceId } = useParams<{ teamId: string; agentInstanceId: string }>();
+  const sessionId = useMountSessionId();
+  const openSessionId = useOpenSessionId();
   const memberships = useMySpacesQuery();
   const chatSpaceId = resolveAgentSpace(memberships.currentData, teamId)?.id;
-  // The chat already loads both listings: these reads share its cache.
-  const own = useListAgentInstancesQuery({ spaceId: chatSpaceId ?? "" }, { skip: !chatSpaceId || !agentInstanceId });
-  const isOwn = own.currentData?.items.some((item) => item.agent_instance_id === agentInstanceId);
-  const inherited = useListInheritedAgentInstancesQuery(
-    { spaceId: chatSpaceId ?? "" },
-    { skip: !chatSpaceId || !own.currentData || isOwn !== false },
+  // Share the chat's session cache without adding per-card refreshes.
+  const session = useGetSessionQuery(
+    { spaceId: chatSpaceId ?? "", sessionId },
+    { skip: !chatSpaceId || !agentInstanceId || !sessionId },
   );
-  const spaceId = isOwn
-    ? chatSpaceId
-    : inherited.currentData?.items.find((item) => item.agent_instance_id === agentInstanceId)?.space_id;
-  return { spaceId, agentInstanceId };
+  const data = session.currentData;
+  const matches = data?.space_id === chatSpaceId && data?.agent_instance_id === agentInstanceId;
+  // Before the first message, the chat already resolved the instance through Control Plane.
+  // An existing session never falls back to this draft scope, including on refusal.
+  const spaceId = !openSessionId
+    ? draftAgentSpaceId
+    : sessionId && matches && !isAccessRefusal(session.error)
+      ? data?.agent_space_id
+      : undefined;
+  return {
+    spaceId: spaceId ?? undefined,
+    agentInstanceId,
+    isError: Boolean(sessionId && session.isError),
+    refetch: session.refetch,
+    readOnly: !spaceId || spaceId !== chatSpaceId || Boolean(openSessionId && data?.parent_session_id),
+  };
 }

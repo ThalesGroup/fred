@@ -22,6 +22,9 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { MemoryNotePartData } from "./types";
 
 const state = vi.hoisted(() => ({
+  agentDisabled: false,
+  chatSpaceId: "space",
+  memoryQuery: vi.fn(),
   notes: [] as { note_id: string; forgotten_at: string | null }[],
   proposals: [] as { proposal_id: string; decision: string | null; decided_by_name?: string }[],
   decide: vi.fn(),
@@ -34,9 +37,25 @@ vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string, options?: { content?: string }) => `${key}${options?.content ?? ""}` }),
 }));
 vi.mock("@shared/molecules/Toast/ToastProvider", () => ({ useToast: () => ({ showError: state.showError }) }));
-vi.mock("./useChatAgentScope", () => ({ useChatAgentScope: () => ({ spaceId: "space", agentInstanceId: "agent" }) }));
+vi.mock("react-router-dom", () => ({
+  useParams: () => ({ teamId: state.chatSpaceId, agentInstanceId: "agent" }),
+  useSearchParams: () => [new URLSearchParams({ session: "session" })],
+}));
 vi.mock("../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
-  useAgentMemoryQuery: () => ({ currentData: { notes: state.notes, proposals: state.proposals } }),
+  useMySpacesQuery: () => ({ currentData: [{ id: state.chatSpaceId, kind: "project" }] }),
+  useGetSessionQuery: () => ({
+    currentData: {
+      space_id: state.chatSpaceId,
+      agent_instance_id: "agent",
+      agent_space_id: "space",
+      agent_disabled: state.agentDisabled,
+    },
+    refetch: vi.fn(),
+  }),
+  useAgentMemoryQuery: (args: unknown, options: { skip: boolean }) => {
+    state.memoryQuery(args, options);
+    return { currentData: options.skip ? undefined : { notes: state.notes, proposals: state.proposals } };
+  },
   useDecideAgentMemoryProposalMutation: () => [state.decide, { isLoading: false }],
   useForgetAgentMemoryNoteMutation: () => [state.forget, { isLoading: false }],
   useEditAgentMemoryNoteMutation: () => [state.edit, { isLoading: false }],
@@ -62,6 +81,9 @@ const render = (note: MemoryNotePartData) =>
 beforeEach(() => {
   container = document.createElement("div");
   root = createRoot(container);
+  state.agentDisabled = false;
+  state.chatSpaceId = "space";
+  state.memoryQuery.mockClear();
   state.notes = [{ note_id: "n-1", forgotten_at: null }];
   state.proposals = [];
   state.decide.mockReset();
@@ -83,6 +105,37 @@ it("undoes a remembered note, then says it is removed and focuses that status", 
   expect(container.querySelector("button")).toBeNull();
   expect(document.activeElement).toBe(container.querySelector('[role="status"]'));
   container.remove();
+});
+
+it("keeps inherited memory visible without Undo after its agent is disabled", () => {
+  state.chatSpaceId = "project";
+  render(part("remembered"));
+  state.agentDisabled = true;
+  render(part("remembered"));
+  expect(state.memoryQuery).toHaveBeenLastCalledWith(
+    { spaceId: "space", agentInstanceId: "agent", includeForgotten: true },
+    expect.objectContaining({ skip: false }),
+  );
+  expect(container.textContent).toContain("capability.memory.card.rememberedshort format");
+  expect(container.querySelector("button")).toBeNull();
+  expect(state.forget).not.toHaveBeenCalled();
+});
+
+it("does not undo an inherited memory edit", () => {
+  state.chatSpaceId = "project";
+  render(part("edited", "long format"));
+  expect(container.textContent).toContain("capability.memory.card.editedshort format");
+  expect(container.querySelector("button")).toBeNull();
+  expect(state.edit).not.toHaveBeenCalled();
+});
+
+it("shows an inherited proposal without offering withdrawal", () => {
+  state.chatSpaceId = "project";
+  state.proposals = [{ proposal_id: "p-1", decision: null }];
+  render({ ...part("proposed"), proposal_id: "p-1", proposal_kind: "remember" });
+  expect(container.textContent).toContain("capability.memory.card.proposal.pending.remembershort format");
+  expect(container.querySelector("button")).toBeNull();
+  expect(state.decide).not.toHaveBeenCalled();
 });
 
 it("keeps the undo offered and reports a failed undo", async () => {

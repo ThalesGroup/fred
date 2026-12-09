@@ -364,9 +364,9 @@ _MEMORY_RULES = (
 
 _READ_ONLY_MEMORY_RULES = (
     "You have a memory: short notes kept for this agent across every "
-    "conversation of this space, shared by all its members. You are working "
-    "on a sub-task here, so your memory is read-only: use the notes below, "
-    "and if something should be remembered, say so in your answer. Never "
+    "conversation using this agent, shared by its owning space. In this "
+    "conversation your memory is read-only: use the notes below, but do not "
+    "change them or propose changes. Never "
     "mention notes, note ids or how your memory is stored."
 )
 
@@ -521,6 +521,8 @@ class MemoryCapability(AgentCapability[MemoryConfig, MemoryConfig, EmptyModel]):
         chooses: a note's text or its id."""
 
         services = ctx.services
+        if services.memory is not None and services.memory.read_only:
+            return []
 
         def _require_port() -> MemoryPort:
             port = services.memory
@@ -663,6 +665,8 @@ class MemoryCapability(AgentCapability[MemoryConfig, MemoryConfig, EmptyModel]):
     ) -> Sequence[AgentMiddleware]:
         """Only the prompt overlay: the assembler carries `tools()` itself."""
 
+        if ctx.services.memory is not None and ctx.services.memory.read_only:
+            return self.subagent_middleware(ctx)
         return [_MemoryPromptMiddleware(ctx.services.memory)]
 
     def subagent_middleware(

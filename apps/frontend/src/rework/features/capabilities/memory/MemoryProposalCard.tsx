@@ -39,7 +39,7 @@ export function MemoryProposalCard({
 }) {
   const { t } = useTranslation();
   const { showError } = useToast();
-  const { spaceId, agentInstanceId } = useChatAgentScope();
+  const { spaceId, agentInstanceId, readOnly } = useChatAgentScope();
   const scope = spaceId && agentInstanceId ? { spaceId, agentInstanceId } : undefined;
   // Same cache entry as the memory panel and the other cards.
   const { currentData } = useAgentMemoryQuery(
@@ -58,7 +58,7 @@ export function MemoryProposalCard({
   }, [withdrawn, focusStatus]);
 
   const withdraw = async () => {
-    if (!scope) return;
+    if (!scope || readOnly) return;
     try {
       await decide({ ...scope, proposalId, decideAgentMemoryProposalRequest: { decision: "withdrawn" } }).unwrap();
       setWithdrawn(true);
@@ -83,7 +83,7 @@ export function MemoryProposalCard({
             ? t(`capability.memory.card.proposal.pending.${kind}`, { content: part.content })
             : t("capability.memory.card.proposal.unavailable", { content: part.content })}
       </span>
-      {stored && !decision && scope && (
+      {!readOnly && stored && !decision && scope && (
         <Button color="primary" variant="text" size="small" disabled={withdrawing} onClick={() => void withdraw()}>
           {t("capability.memory.card.undo")}
         </Button>

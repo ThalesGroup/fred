@@ -37,7 +37,9 @@ Behavior changes:
   between or above. Usage is recorded on the project.
 - It reads the project and team Wikis, proposes to the project Wiki by default and to the
   team Wiki only on explicit request, if the person may write there.
-- A called agent reads its memory but cannot change it (`409 agent_memory_read_only`).
+- An inherited agent reads the shared memory of its owning space but cannot change it
+  or propose changes from a project, even for an editor of that space. Enrich it in
+  its owning space. Called agents also remain read-only (`409 agent_memory_read_only`).
 - Delegation: a disabled agent is refused with `409 agent_instance_disabled` from a project
   too, an agent whose space the person cannot read is unknown (`404`), and an agent cannot
   list itself (`422`).

@@ -107,38 +107,48 @@ rappelle à chaque fois.
 
 ### Mémoire
 
-**Ce qu'elle fait** — l'agent retient de courtes notes d'une conversation à
-l'autre : un choix que vous avez fait, une préférence, un fait que vous lui
-avez confirmé. Quand il retient quelque chose, il vous le dit, et une petite
+**Ce qu'elle fait** — dans son espace d'origine, l'agent retient de courtes
+notes d'une conversation à l'autre : un choix que vous avez fait, une préférence,
+un fait que vous lui avez confirmé. Quand il retient quelque chose, il vous le dit, et une petite
 carte **Mémorisé** apparaît dans la conversation. Cliquez sur **Annuler** sur
 cette carte pour retirer la note aussitôt. Si vous corrigez ce qu'il a
 retenu, il met la note à jour, et la carte **Mémoire modifiée** vous permet
 d'annuler la modification.
 
-**Une mémoire partagée** — la mémoire appartient à l'agent, pas à une
-conversation : tous les membres de l'espace qui discutent avec cet agent en
-profitent. Elle sert au travail de l'équipe : l'agent refuse de retenir des
+**Une mémoire partagée** — la mémoire appartient à l'instance de l'agent dans
+son espace d'origine, pas à une conversation : toutes les personnes qui utilisent
+cette instance en profitent, y compris depuis les projets qui héritent de l'agent.
+Elle sert au travail de l'équipe : l'agent refuse de retenir des
 informations personnelles sur une personne (famille, santé, vie privée…). Ne lui
 confiez donc rien que vous ne partageriez pas avec l'espace.
 
-**Validée par les éditeurs de l'agent** — si vous pouvez modifier l'agent, ce
+**Un agent hérité la lit seulement** — quand vous discutez avec un agent d'équipe
+depuis un projet, il ne peut ni modifier sa mémoire ni proposer de changements,
+même si vous pouvez modifier cet agent dans l'équipe. Pour l'enrichir, ouvrez une
+conversation ou gérez ses notes dans son espace d'origine. Pour des notes propres
+au projet, activez la capacité Mémoire sur un agent du projet. Un agent appelé
+par un autre agent consulte lui aussi sa mémoire en lecture seule.
+
+**Validée dans l'espace d'origine** — si vous pouvez modifier l'agent, ce
 qu'il retient pour vous s'applique tout de suite. Sinon, l'agent propose la
 note, la modification ou le retrait : la carte indique **en attente de
 validation**, et l'agent ne s'en sert qu'une fois validée par une personne qui
 peut modifier l'agent. Cliquez sur **Annuler** sur la carte pour retirer votre
 proposition.
 
-**Où la gérer** — les personnes qui peuvent modifier l'agent retrouvent ses
-notes dans l'onglet **Mémoire** de ses réglages, une fois l'agent enregistré
-avec la Mémoire activée : elles valident ou refusent les propositions des
+**Où la gérer** — dans l'espace d'origine de l'agent, les personnes qui peuvent
+le modifier retrouvent ses notes dans l'onglet **Mémoire** de ses réglages, une
+fois l'agent enregistré avec la Mémoire activée : elles valident ou refusent les propositions des
 membres dans **À valider**, peuvent ajouter des notes, les modifier, en retirer,
 et consulter l'**Historique** des notes retirées ou remplacées (qui les a
 changées, et quand).
 
 **La consulter pendant une conversation** — le bouton **Mémoire**, au-dessus de
 **Raisonnement complet** sur le côté de la conversation, ouvre un panneau qui affiche les
-notes en attente de validation, puis les notes que l'agent a retenues. Si vous
-pouvez modifier l'agent, vous y validez ou refusez directement les propositions.
+notes en attente de validation, puis les notes que l'agent a retenues. Dans son
+espace d'origine, si vous pouvez modifier l'agent, vous y validez ou refusez les
+propositions. Depuis une conversation de projet avec un agent hérité, ce panneau
+est en lecture seule.
 
 **Une confirmation dans un cas précis** — si l'agent veut retenir ou modifier une
 note juste après avoir consulté un document ou une autre source, il vous
