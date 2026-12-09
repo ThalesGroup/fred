@@ -325,7 +325,12 @@ async def test_fork_restores_the_selected_editing_version(
     from fred_capability_ppt_filler.builder.capability import PptBuilderCapability
     from fred_capability_ppt_filler.builder.deck_plans import DeckPlanRow
     from fred_capability_spreadsheet.capability import SpreadsheetCapability
-    from fred_capability_spreadsheet.store import WorkbookRow
+    from fred_capability_spreadsheet.store import (
+        SqlWorkbookSpecStore,
+        StoredWorkbook,
+        WorkbookRow,
+        WorkbookSpecRow,
+    )
     from fred_capability_word_template.capability import WordTemplateCapability
     from fred_capability_word_template.store import (
         WordTemplateAsset,
@@ -351,11 +356,13 @@ async def test_fork_restores_the_selected_editing_version(
         PptBuilderCapability(),
     ):
         registry.register(capability)
+    registry.validate()
     tables = editing_tables(registry, registry.ids())
     assert len(tables) == 3
 
     async with engine.begin() as conn:
         for model in (
+            WorkbookSpecRow,
             WorkbookRow,
             DeckPlanRow,
             WordTemplateAsset,
@@ -366,6 +373,7 @@ async def test_fork_restores_the_selected_editing_version(
         ):
             await conn.run_sync(cast(Table, model.__table__).create)
     rows = cast(Table, WorkbookRow.__table__)
+    workbooks = SqlWorkbookSpecStore(make_session_factory(engine))
     decks = cast(Table, DeckPlanRow.__table__)
     word = cast(Table, WordTemplateSession.__table__)
     images = cast(Table, WordTemplateImage.__table__)
@@ -379,24 +387,17 @@ async def test_fork_restores_the_selected_editing_version(
 
     configured: RunnableConfig = {"configurable": {"thread_id": source}}
     for version in (1, 2):
+        workbook = StoredWorkbook(
+            "workbook", version, "report", json.dumps({"version": version})
+        )
+        await workbooks.put(source, "agent", workbook)
+        await workbooks.put(source, "agent", workbook)
         async with engine.begin() as conn:
             now = datetime.now(UTC)
             label = str(version)
             if version == 2:
-                await conn.execute(rows.delete().where(rows.c.session_id == source))
                 await conn.execute(decks.delete().where(decks.c.session_id == source))
                 await conn.execute(word.delete().where(word.c.session_id == source))
-            await conn.execute(
-                rows.insert().values(
-                    session_id=source,
-                    agent_instance_id="agent",
-                    workbook_id="workbook",
-                    version=version,
-                    file_name="report",
-                    spec_json=json.dumps({"version": version}),
-                    updated_at=now,
-                )
-            )
             await conn.execute(
                 decks.insert().values(
                     session_id=source,
@@ -462,7 +463,32 @@ async def test_fork_restores_the_selected_editing_version(
         **owner,
     )
     assert receipt.composer_settings == {}
+    inherited_workbook = await workbooks.get(target, "agent")
+    assert inherited_workbook is not None
+    assert json.loads(inherited_workbook.spec_json) == {"version": 1}
+    anchors = dict(await history.editing_version_anchors(target, "owner"))
+    workbook_version = False
+    version_ids = anchors[0][EDITING_VERSIONS_KEY]
+    assert isinstance(version_ids, list)
+    for key in version_ids:
+        assert isinstance(key, str)
+        snapshot = await history.editing_version(target, "owner", key)
+        assert snapshot is not None
+        if WorkbookRow.__tablename__ in snapshot.state:
+            (row,) = snapshot.state[WorkbookRow.__tablename__]
+            assert "spec_sha256" in row
+            assert "spec_json" not in row
+            workbook_version = True
+    assert workbook_version
+
     async with engine.begin() as conn:
+        assert (
+            await conn.scalars(
+                select(WorkbookSpecRow.spec_json).where(
+                    WorkbookSpecRow.session_id == target
+                )
+            )
+        ).all() == [inherited_workbook.spec_json]
         assert (
             await conn.scalar(select(rows.c.version).where(rows.c.session_id == target))
             == 1
@@ -526,12 +552,20 @@ async def test_fork_restores_the_selected_editing_version(
         await erase_editing_state(session, target, registry)
 
     await history.delete_session(target, "owner", cleanup_editing_state=erase_target)
+    assert await workbooks.get(descendant, "agent") == inherited_workbook
+    edited_workbook = StoredWorkbook(
+        "workbook", 2, "report", json.dumps({"descendant": True})
+    )
+    await workbooks.put(descendant, "agent", edited_workbook)
+    assert await workbooks.get(descendant, "agent") == edited_workbook
+    assert await workbooks.get(source, "agent") is None
+    assert await workbooks.get(target, "agent") is None
     async with engine.connect() as conn:
         assert (
             await conn.scalar(
                 select(rows.c.version).where(rows.c.session_id == descendant)
             )
-            == 1
+            == 2
         )
         assert (
             await conn.scalar(
