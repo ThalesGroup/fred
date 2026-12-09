@@ -598,6 +598,41 @@ def test_validate_config_returns_versioned_envelope(tmp_path, monkeypatch) -> No
         client.__exit__(None, None, None)
 
 
+def test_validate_config_receives_saved_context(tmp_path, monkeypatch) -> None:
+    seen = []
+
+    async def inspect(self, config, uploads, ctx):
+        seen.append(ctx)
+        return config
+
+    monkeypatch.setattr(TracerEchoCapability, "validate_config", inspect)
+    client = _app_with_capabilities(tmp_path, monkeypatch, TracerEchoCapability())
+    try:
+        response = client.post(
+            "/pod/v1/agents/capabilities/tracer_echo/validate-config",
+            data={
+                "config": "{}",
+                "space_id": SPACE_ID,
+                "agent_instance_id": INSTANCE_ID,
+                "previous_config": json.dumps({"uppercase": True}),
+            },
+        )
+        assert response.status_code == 200
+        assert seen[0].identity.space_id == SPACE_ID
+        assert seen[0].identity.agent_instance_id == INSTANCE_ID
+        assert seen[0].previous_config == {"uppercase": True}
+        assert seen[0].callable_agents is not None
+        for invalid in ["[]", "null", "not-json"]:
+            response = client.post(
+                "/pod/v1/agents/capabilities/tracer_echo/validate-config",
+                data={"config": "{}", "previous_config": invalid},
+            )
+            assert response.status_code == 422
+        assert len(seen) == 1
+    finally:
+        client.__exit__(None, None, None)
+
+
 def test_validate_config_unknown_capability_is_404(tmp_path, monkeypatch) -> None:
     client = _app_with_capabilities(tmp_path, monkeypatch, TracerEchoCapability())
     try:

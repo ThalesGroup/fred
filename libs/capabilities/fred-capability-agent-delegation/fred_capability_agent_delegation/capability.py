@@ -536,6 +536,23 @@ class AgentDelegationCapability(
             for agent in config.callable_agents
         ):
             raise ValueError("An agent cannot delegate to itself.")
+        saved = AgentDelegationConfig.model_validate(ctx.previous_config)
+        saved_ids = {agent.agent_instance_id for agent in saved.callable_agents}
+        added = [
+            agent.agent_instance_id
+            for agent in config.callable_agents
+            if agent.agent_instance_id not in saved_ids
+        ]
+        if added:
+            if ctx.callable_agents is None:
+                raise ValueError("Callable agent validation is unavailable.")
+            callable_ids = await ctx.callable_agents(added)
+            refused = [agent for agent in added if agent not in callable_ids]
+            if refused:
+                raise ValueError(
+                    "These agents cannot be called from this space: "
+                    + ", ".join(refused)
+                )
         return config
 
     def tools(

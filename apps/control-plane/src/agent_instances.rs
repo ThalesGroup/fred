@@ -28,7 +28,6 @@ pub mod http;
 pub mod memory;
 pub(crate) mod preparation;
 mod runtime;
-pub use runtime::require_callable_delegates;
 pub(crate) use runtime::{
     RuntimeSpace, TitleAdmission, require_executable, resolve_person_runtime_binding,
 };
@@ -136,15 +135,7 @@ pub(crate) async fn prepare_create(
         &template,
         &usable,
         body,
-    )
-    .await?;
-    require_callable_delegates(
-        &s.pool,
-        &user.uid,
-        &space,
-        None,
-        None,
-        tuning.pointer("/capability_config/agent_delegation"),
+        space_id,
     )
     .await?;
     let mut draft_id = if let Some(change) = &body.powerpoint {

@@ -33,8 +33,9 @@ How to use:
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
-from typing import Generic, TypeVar
+from typing import Any, Generic, TypeVar
 
 from fred_pod.security.structure import KeycloakUser
 from pydantic import BaseModel, ConfigDict
@@ -96,6 +97,10 @@ class SaveContext:
     services: RuntimeServices
     copied_from_another_scope: bool = False
     notices: list[str] = field(default_factory=list)
+    # CP supplies the saved slice, opaque outside the owning capability.
+    previous_config: dict[str, Any] = field(default_factory=dict)
+    # Fresh CP callability for the requested IDs, only when validation needs it.
+    callable_agents: Callable[[Sequence[str]], Awaitable[Sequence[str]]] | None = None
 
 
 @dataclass(frozen=True)

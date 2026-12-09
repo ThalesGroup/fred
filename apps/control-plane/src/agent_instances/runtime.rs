@@ -301,57 +301,6 @@ pub(crate) async fn callable_profiles(
         .collect())
 }
 
-/// The agents listed by a saved `agent_delegation` envelope (`{schema_version, config}`).
-fn delegate_ids(delegation: Option<&Value>) -> Vec<Uuid> {
-    delegation
-        .and_then(|envelope| envelope.pointer("/config/callable_agents"))
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(|agent| agent.get("agent_instance_id")?.as_str()?.parse().ok())
-        .collect()
-}
-
-/// An agent newly listed in an `agent_delegation` config must be one the editor
-/// can pick now: an agent of this space or of a readable ancestor, enabled and
-/// ready (`callable_profiles`). Agents already saved stay listed: callability
-/// changes over time (disable, roles) and a turn drops those it cannot call.
-/// The edited agent itself (`own`, None on creation) is never callable by itself.
-pub async fn require_callable_delegates(
-    pool: &sqlx::PgPool,
-    subject: &str,
-    space: &crate::domain::Space,
-    own: Option<Uuid>,
-    saved: Option<&Value>,
-    delegation: Option<&Value>,
-) -> AppResult<()> {
-    let saved = delegate_ids(saved);
-    let added: Vec<Uuid> = delegate_ids(delegation)
-        .into_iter()
-        .filter(|id| !saved.contains(id))
-        .collect();
-    if added.is_empty() {
-        return Ok(());
-    }
-    let mut conn = pool.acquire().await?;
-    let callable = callable_profiles(&mut conn, subject, space, Some(&added), false).await?;
-    let refused: Vec<String> = added
-        .iter()
-        .filter(|id| {
-            Some(**id) == own || !callable.iter().any(|agent| agent.agent_instance_id == **id)
-        })
-        .map(Uuid::to_string)
-        .collect();
-    if refused.is_empty() {
-        return Ok(());
-    }
-    Err(AppError::Unprocessable(format!(
-        "These agents cannot be called from this space: {}. Choose agents from the callable \
-         agents list: another enabled agent of this space or of a parent space you can read.",
-        refused.join(", ")
-    )))
-}
-
 /// Current names and descriptions of the requested agents callable from a space,
 /// for a runtime acting for a person: only enabled, ready agents that person can use,
 /// of this space or a readable ancestor. Agent delegation (#3799) describes its

@@ -507,7 +507,7 @@ async fn update_agent_instance(
                 headers.get(header::AUTHORIZATION),
                 template,
                 &usable_capability_ids(&s.pool, &space, &template.source_runtime_id).await?,
-                &record.tuning.0,
+                &record,
                 &body,
             )
             .await?,
@@ -519,20 +519,6 @@ async fn update_agent_instance(
         }
         _ => None,
     };
-    if let Some(update) = &capabilities {
-        super::require_callable_delegates(
-            &s.pool,
-            &user.uid,
-            &space,
-            Some(agent_instance_id),
-            record
-                .tuning
-                .0
-                .pointer("/capability_config/agent_delegation"),
-            update.config.get("agent_delegation"),
-        )
-        .await?;
-    }
     if let Some(change) = &body.word_template {
         crate::documents::powerpoint::word::preflight(
             &s,

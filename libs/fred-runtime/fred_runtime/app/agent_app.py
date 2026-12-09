@@ -226,7 +226,11 @@ from starlette.datastructures import UploadFile as StarletteUploadFile
 from starlette.requests import ClientDisconnect
 from starlette.types import Message, Receive, Scope, Send
 
-from fred_runtime.app.authorization import is_allowed, require_permission
+from fred_runtime.app.authorization import (
+    callable_agents,
+    is_allowed,
+    require_permission,
+)
 from fred_runtime.app.content_policy_explanation import content_policy_guidance
 from fred_runtime.app.conversation_trace import note_stream_failure
 from fred_runtime.app.history_access import (
@@ -6566,7 +6570,9 @@ def _build_agent_router(
         POST <base_url>/agents/capabilities/{capability_id}/validate-config
         Body: multipart/form-data —
         - `config`: JSON object string, the user's ConfigModel values
-        - `team_id`, `agent_instance_id`: optional identity fields
+        - `space_id`, `team_id`, `agent_instance_id`: optional identity fields
+        - `previous_config`: saved config JSON supplied by CP for edits; this
+          validation does not persist anything or grant resource access
         - any other field: file upload(s) for the `AssetSlot` whose key is the
           field name
 
@@ -6614,7 +6620,21 @@ def _build_agent_router(
                 detail="Field 'config' must be a JSON object.",
             )
 
-        scalar_fields = {"config", "team_id", "agent_instance_id"}
+        try:
+            previous_config = TypeAdapter(dict[str, Any]).validate_json(
+                str(form.get("previous_config") or "{}")
+            )
+        except ValidationError as exc:
+            raise HTTPException(
+                422, "Invalid previous capability configuration."
+            ) from exc
+        scalar_fields = {
+            "config",
+            "team_id",
+            "space_id",
+            "agent_instance_id",
+            "previous_config",
+        }
         uploads: dict[str, list[UploadedFile]] = {}
         for key in set(form.keys()) - scalar_fields:
             for value in form.getlist(key):
@@ -6651,14 +6671,21 @@ def _build_agent_router(
 
         form_team_id = form.get("team_id")
         form_instance_id = form.get("agent_instance_id")
-        if not form_team and (uploads or form_instance_id):
+        # Identity alone is validation input, not an asset grant. Without a team
+        # the asset adapter refuses access; uploads still require space authority.
+        if not form_team and uploads:
             await _require_space(http_request, None)
         team_id = form_team_id if isinstance(form_team_id, str) else None
         auth = http_request.headers.get("Authorization", "")
         access_token = auth.removeprefix("Bearer ").strip() or None
+        space_id = form.get("space_id")
+        space_id = space_id if isinstance(space_id, str) else None
         save_ctx = SaveContext(
+            previous_config=previous_config,
+            callable_agents=partial(callable_agents, auth, space_id),
             identity=CapabilityIdentity(
                 user_id=(caller.uid if caller is not None else None) or "anonymous",
+                space_id=space_id,
                 team_id=team_id or None,
                 agent_instance_id=(
                     form_instance_id if isinstance(form_instance_id, str) else None

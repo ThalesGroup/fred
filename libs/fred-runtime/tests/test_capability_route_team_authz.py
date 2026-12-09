@@ -19,14 +19,17 @@ team permission control-plane checks for the same operation."""
 from __future__ import annotations
 
 import json
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import fred_core.security.oidc as oidc_module
+import httpx
 import pytest
 from _tracer_capability import TracerEchoCapability
 from fastapi import HTTPException
 from fred_core.security.structure import KeycloakUser
 from fred_runtime.app import agent_app as agent_app_module
+from fred_runtime.app import authorization as authorization_module
 from fred_sdk.contracts.capability import (
     CapabilityConfigCopyRequest,
     StoredCapabilityConfig,
@@ -162,7 +165,9 @@ def test_a_snapshot_import_checks_the_target_space_only(tmp_path, monkeypatch) -
 
 
 @pytest.mark.usefixtures("_pod_inbound_security")
-def test_resource_validation_requires_a_space(tmp_path, monkeypatch) -> None:
+def test_config_validation_identity_does_not_grant_resource_access(
+    tmp_path, monkeypatch
+) -> None:
     client, permission = _secured(tmp_path, monkeypatch, member=True)
     try:
         response = client.post(
@@ -170,8 +175,47 @@ def test_resource_validation_requires_a_space(tmp_path, monkeypatch) -> None:
             data={"config": "{}", "agent_instance_id": "foreign-agent"},
             headers=_HEADERS,
         )
-        assert response.status_code == 422
-        assert response.json()["detail"] == "space_id_required"
+        assert response.status_code == 200
         permission.assert_not_awaited()
     finally:
         client.__exit__(None, None, None)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", [200, 403, 503, "network", "malformed"])
+async def test_save_callability_uses_filtered_cp_profiles(monkeypatch, status):
+    space = "00000000-0000-0000-0000-000000000001"
+    agent = "00000000-0000-0000-0000-000000000002"
+
+    def respond(request):
+        assert request.url.path == f"/spaces/{space}/agent-instances/profiles"
+        assert request.headers["Authorization"] == _HEADERS["Authorization"]
+        assert not request.url.query
+        assert json.loads(request.content) == {"agent_instance_ids": [agent]}
+        if status == "network":
+            raise httpx.ConnectError("unavailable", request=request)
+        if status == "malformed":
+            return httpx.Response(200, json=[{"agent_instance_id": "invalid"}])
+        return httpx.Response(status, json=[{"agent_instance_id": agent}])
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+        runtime = SimpleNamespace(
+            config=SimpleNamespace(
+                control_plane_url="https://cp.invalid", control_plane_http_client=client
+            )
+        )
+        monkeypatch.setattr(
+            authorization_module, "get_runtime_context", lambda: runtime
+        )
+        if status == 200:
+            assert await authorization_module.callable_agents(
+                _HEADERS["Authorization"], space, [agent]
+            ) == [agent]
+        else:
+            with pytest.raises(HTTPException) as error:
+                await authorization_module.callable_agents(
+                    _HEADERS["Authorization"], space, [agent]
+                )
+            assert error.value.status_code == (
+                status if isinstance(status, int) else 503
+            )
