@@ -149,19 +149,11 @@ export const enhancedControlPlaneApi = api.enhanceEndpoints({
         error ? [] : [{ type: "ConversationTraceConsent", id: sessionId }, "ConversationTraceCatalog"];
     },
     listConversationTraces: {
-      providesTags: ["ConversationTraceCatalog"],
+      providesTags: (_result, _error, { selectionOnly }) => (selectionOnly ? [] : ["ConversationTraceCatalog"]),
+      keepUnusedDataFor: 10,
     },
-    deleteConversationTraces: {
-      invalidatesTags: (_result, error, { deleteConversationTracesRequest }) =>
-        error
-          ? []
-          : [
-              "ConversationTraceCatalog",
-              ...deleteConversationTracesRequest.session_ids.map((id) => ({
-                type: "ConversationTraceConsent" as const,
-                id,
-              })),
-            ],
+    listConversationTraceFailures: {
+      providesTags: (_result, _error, { sessionId }) => [{ type: "ConversationTraceConsent", id: sessionId }],
     },
     flushConversationTraceCaptures: {
       invalidatesTags: (_result, error) => (error ? [] : ["ConversationTraceCatalog", "ConversationTraceConsent"]),

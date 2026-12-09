@@ -49,6 +49,12 @@
   font: var(--font-body-medium);
 }
 
+.container[data-compact="true"] .triggerInner {
+  box-sizing: border-box;
+  padding-block: 0;
+  min-height: calc(2.25rem - 2px);
+}
+
 /* Sized to its content; the floor keeps the ‹ › arrows from jumping between short labels. */
 .label {
   min-width: 12ch;

@@ -5465,8 +5465,8 @@ availability come from Control Plane's catalog and runtime access checks.
 
 ### Catalog search, title authorization, and ordering
 
-The catalog UI defaults to shared conversations with a recorded terminal
-failure. The catalog returns all distinct recorded failure categories in
+The catalog UI defaults to shared conversations and all recorded outcomes.
+The catalog returns all distinct recorded terminal failure categories in
 `outcomes`, with the representative failure first. Filters and text search
 match every recorded failure. When no turn failed, `outcomes` contains the
 latest recorded state. An admitted first turn with no final outcome is
@@ -5479,13 +5479,33 @@ and recorded outcome categories. Clients can provide matching localized
 outcome categories via `query_outcomes`. An exact support error reference can
 match any recorded failed turn. `user_display_name` includes the first and last
 name when available, with the username or ID as a fallback. Existing exact
-owner, team, consent, and time filters remain supported. Keyset pages use the
+owner, team, consent, and time filters remain supported. The personal-spaces
+filter matches the personal team ID prefix and can be combined with named team
+IDs. The technical-failures filter excludes content policy blocks. Keyset pages use the
 selected sort and conversation ID. A cursor records the anchor's revision without including a title. A
 missing or changed anchor returns `409 stale_trace_cursor`, and the catalog
 restarts from the first page with the current filter and selection.
 Catalog rows expose `has_active_consent` independently of effective `access`.
 The consent sort groups rows by active grants, including in the loopback
 profile where effective access can be local.
+
+The catalog accepts up to 200 rows per page. When requested, the catalog
+returns the total and the page's zero-based position in the same SQL snapshot
+for current keyset cursors. The legacy timestamp cursor omits the position.
+Each row counts distinct recorded exchanges visible in Control Plane. The count
+depends on capture and retained diagnostic history. A selection-only read uses
+the same filters and returns conversation IDs and effective access for up to
+50,000 matches. A larger selection asks the operator to refine the filters.
+The operator-only failures endpoint projects recorded error categories, content
+blocks, turn numbers and confirmed HTTP statuses for one conversation. It
+includes technical HTTP and tool errors from captured evidence and omits
+message and tool payloads. The catalog's optional `last_error_at` is the
+recorded start of the latest failed, interrupted, or blocked turn. Reports
+without a capture use the start recorded in the report. The `last_error` sort
+orders the filtered catalog by this field before pagination and puts nulls
+last in both directions. The row's `has_diagnostics` flag includes recovered
+HTTP and tool errors on completed turns so those details can open from the
+result badge.
 
 The trace detail response includes the conversation's team name and signed
 uploaded image URL, agent instance ID, source template key, role and

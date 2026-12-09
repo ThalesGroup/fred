@@ -141,19 +141,24 @@ export function TraceOutcomeBadge({
   outcome,
   streamEnd,
   contentPolicyHttpStatus,
+  httpStatus,
 }: {
   outcome: OutcomeFilter;
   streamEnd?: ConversationTraceTurn["chat_stream_end"];
   contentPolicyHttpStatus?: ConversationTraceTurn["content_policy_http_status"];
+  httpStatus?: number | null;
 }) {
   const { t } = useTranslation(undefined, { keyPrefix: TRACE_TRANSLATION_PREFIX });
   const result = streamEnd ?? outcome;
   const displayedOutcome = result === "disconnected" ? "stream_interrupted" : result;
+  const policyStatus = contentPolicyHttpStatus ?? (httpStatus === 400 || httpStatus === 422 ? httpStatus : null);
   return (
     <span className={styles.outcome} data-outcome={displayedOutcome}>
-      {displayedOutcome === "content_policy_blocked" && contentPolicyHttpStatus
-        ? t("outcome.content_policy_blocked_http", { status: contentPolicyHttpStatus })
-        : t(`outcome.${displayedOutcome}`)}
+      {displayedOutcome === "content_policy_blocked" && policyStatus
+        ? t("outcome.content_policy_blocked_http", { status: policyStatus })
+        : httpStatus
+          ? `HTTP ${httpStatus}`
+          : t(`outcome.${displayedOutcome}`)}
     </span>
   );
 }

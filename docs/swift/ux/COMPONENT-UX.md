@@ -6484,9 +6484,13 @@ _(none)_
 
 ## Conversation traces in Admin (2026-11-19)
 
-The catalog opens with Failed and Shared selected by default. All, Done, and
-Failed share the same selection as the searchable outcome picker next to Consent.
+The catalog opens with All, Shared and All results selected by default. The
+state and consent filters work alongside the searchable result picker. The
+picker offers checkboxes to select all errors or all normal outcomes at once.
+Content blocks are grouped with normal outcomes.
 Table rows, filters, and the inspector use the same labeled badges.
+The Result column omits the Partial data label. The inspector still reports
+partial evidence on the affected turns.
 The catalog and inspector show **Content blocked 400** or **Content blocked 422**
 when the provider status is known. **Content blocked** covers unknown or other
 statuses, and the outcome picker groups all three labels under that category.
@@ -6494,12 +6498,31 @@ The Conversation traces tutorial explains these labels to trace readers.
 A conversation with a recorded failure keeps its latest failed badge even
 after a successful follow-up.
 The catalog reuses the Analytics team and time controls and fetches filtered
-and sorted pages from Control Plane. One search box covers users, agents,
+and sorted pages from Control Plane. The team filter includes Personal spaces
+and the calendar includes the last 24 hours. One search box covers users, agents,
 conversations, error references, and outcome categories. If a search with
 an outcome filter returns no rows, the catalog offers to search all
 outcomes with the same query.
 The catalog URL carries search text, filters, and sort order for sharing.
-Pagination is restored from the browser history entry.
+The browser remembers filters, sort, page size, column widths and the refresh
+interval for each user. Explicit URL values take precedence. Pagination is
+restored from the browser history entry.
+
+The table uses compact rows with a 40 px minimum height and allows rows to grow
+when their content wraps. It supports 20, 50, 100 or 200 conversations per page
+and shows the visible range and total below the rows. The header checkbox selects all matches
+across pages. Conversation displays the selected count beside its heading. Drag
+column boundaries to resize them. When refresh detects fewer matches, the
+catalog clears the selection and tells the operator. The Turns column counts
+recorded exchanges. Last recording and Last error show the local time with
+seconds above the date. Last error shows the start of the latest failed,
+interrupted, or blocked turn. Select its heading to sort all matching
+conversations, with undated rows at the end in both directions.
+Hover or focus an error or block badge to see these diagnostics per turn. The
+panel opens above the badge and aligns with the start of the Result column.
+The result badge also opens the panel for technical errors recovered within a
+completed turn. A conversation with only recovered errors displays None under
+Last error.
 
 An authorized title appears above the agent instance name on one line, with
 an ellipsis when needed and the full title on hover. When Control Plane
@@ -6509,7 +6532,8 @@ hover and to screen readers. Operators can filter by sharing consent. The
 table fills the available content area and scrolls its rows. The capture
 status badge appears beside the Capture settings button in both states. The
 user column shows the person's name when available. Evidence availability
-appears below the outcome.
+appears below the outcome. Partial evidence indicates that the recorded turn
+is unfinished or has incomplete diagnostic evidence.
 
 The inspector retains the main navigation rail. A compact card above the
 inspector columns puts the name allowed by title consent and conversation ID
@@ -6561,15 +6585,14 @@ saved messages and tool evidence when the reader opens a shared turn.
 The tree groups turns under shaded local date headings showing the weekday,
 day, and month, with the full year outside the current year. Numeric trace
 dates use dd/mm and add a two-digit year outside the current year. Times use
-a 24-hour clock in the browser's local timezone. The catalog shows hours and
-minutes. History-only turns offer saved history.
+a 24-hour clock in the browser's local timezone. History-only turns offer saved
+history.
 The catalog refreshes every five minutes by default. The interval
-selector follows Refresh now, with both controls grouped separately from
+selector sits to the left of Refresh now, with both controls grouped separately from
 export and delete.
-**Export all** in the page header downloads trace evidence for every
-conversation matching the current time range, search, team, outcome, and
-consent filters across all pages. The dialog offers the same **Masked
-export** and **Full export** choices as a selection export. Full export
+Use the table header checkbox and **Export selection** to download trace
+evidence for all conversations matching the current filters across pages. The
+dialog offers **Masked export** and **Full export**. Full export
 includes full evidence where consent covers it and masked evidence elsewhere.
 Control Plane checks consent before delivering each batch to the browser.
 Use **Failed** and **Masked export** to collect diagnostic evidence for failure
@@ -6578,9 +6601,8 @@ sharing status. The dialog reports progress and can cancel preparation. When
 multiple batches are needed, the download contains one ordinary trace ZIP per
 batch. If the combined batches exceed 128 MiB, use a shorter time range or
 more specific filters.
-The export reads the live catalog. Concurrent changes to its entries can
-affect the matches while the export finds them. If a catalog cursor becomes
-stale, refresh the list and retry.
+Export uses the selected conversation IDs. If the evidence or access changes
+during download preparation, refresh the list and retry.
 
 The call tree shows individual HTTP attempts under each turn. The evidence
 header shows the selected attempt's status and duration. The summary includes

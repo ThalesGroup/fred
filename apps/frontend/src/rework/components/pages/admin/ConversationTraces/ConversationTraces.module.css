@@ -11,6 +11,7 @@
 
 .catalogPage {
   flex: 1;
+  gap: var(--spacing-s);
   min-height: 0;
 }
 
@@ -28,14 +29,15 @@
 
 .filters {
   display: grid;
-  gap: var(--spacing-m);
+  gap: var(--spacing-s);
 }
 
 .primaryFilters {
+  --text-input-small-height: 2.25rem;
   display: grid;
   grid-template-columns: minmax(13rem, 1fr) auto auto;
   justify-content: start;
-  align-items: end;
+  align-items: start;
   gap: var(--spacing-s);
 }
 
@@ -49,10 +51,9 @@
 }
 
 .secondaryFilters {
-  align-items: flex-start;
+  align-items: end;
 }
 
-.bulkActions,
 .settingLine {
   justify-content: space-between;
   color: var(--on-surface);
@@ -510,7 +511,7 @@
   display: grid;
   justify-items: start;
   gap: var(--spacing-3xs);
-  padding-block: var(--spacing-xs);
+  padding-block: var(--spacing-2xs);
   min-width: 0;
 }
 
@@ -518,6 +519,101 @@
 .turnOutcome small {
   color: var(--on-surface-retreat);
   font: var(--font-label-small);
+}
+
+.catalogAgent {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-3xs);
+}
+
+.catalogAgent > span {
+  font-size: 0.875rem;
+}
+
+.catalogTimestamp {
+  display: grid;
+  white-space: nowrap;
+}
+
+.catalogTimestamp small {
+  color: var(--on-surface-retreat);
+  font: var(--font-label-small);
+}
+
+.selectionCount {
+  margin-inline-start: var(--spacing-2xs);
+  border-radius: var(--radius-xs);
+  background: var(--secondary-container);
+  padding: var(--spacing-3xs) var(--spacing-2xs);
+  color: var(--on-secondary-container);
+  font: var(--font-label-small);
+  white-space: nowrap;
+}
+
+.failureTrigger {
+  display: inline-flex;
+  cursor: pointer;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  padding: 0;
+  max-width: 100%;
+  color: inherit;
+  text-align: start;
+}
+
+.failureTrigger:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.failurePopup {
+  display: flex;
+  position: fixed;
+  flex-direction: column;
+  gap: var(--spacing-2xs);
+  visibility: hidden;
+  z-index: 20;
+  box-shadow: var(--shadow-m);
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--radius-s);
+  background: var(--surface-container);
+  padding: var(--spacing-xs) var(--spacing-s);
+  width: min(20rem, calc(100vw - 1rem));
+  max-height: min(20rem, var(--failure-popup-available-height, calc(100vh - 1rem)));
+  color: var(--on-surface);
+  font: var(--font-body-small);
+}
+
+.failurePopupHeader {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.failurePopupBody {
+  overflow: auto;
+  scrollbar-gutter: stable;
+}
+
+.failurePopupBody p {
+  margin: 0;
+}
+
+.failureTurn {
+  display: grid;
+  grid-template-columns: minmax(4rem, max-content) 1fr;
+  align-items: start;
+  gap: var(--spacing-xs);
+  border-top: 1px solid var(--outline-variant);
+  padding-block: var(--spacing-2xs);
+}
+
+.failureTurn > div {
+  display: grid;
+  justify-items: start;
+  gap: var(--spacing-3xs);
 }
 
 .turnOutcome {
@@ -725,8 +821,20 @@
 .catalogActions {
   display: flex;
   flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: center;
   gap: var(--spacing-xs) var(--spacing-m);
+  margin-inline-start: auto;
+}
+
+.catalogFooter {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--spacing-xs);
+  color: var(--on-surface-retreat);
+  font: var(--font-body-small);
 }
 
 .tabs {
