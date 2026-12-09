@@ -1041,10 +1041,14 @@ it("navigates the two modes and keeps technical tabs independent of the sidebar 
     await press(currentRow(), "Tab");
     expect(selectedMode()?.dataset.traceMode).toBe("details");
     expect(selectedTab()?.textContent).toBe("exchangeTab");
-    await press(selectedTab(), "CapsLock");
+    await press(currentRow(), "CapsLock");
     expect(selectedTab()?.textContent).toBe("sseTab");
     await press(selectedTab(), "ArrowLeft");
     expect(selectedTab()?.textContent).toBe("sseTab");
+    await press(document.body, "Unidentified", { code: "CapsLock" });
+    expect(selectedTab()?.textContent).toBe("infoTab");
+    await press(selectedTab(), "CapsLock");
+    expect(selectedTab()?.textContent).toBe("langchainTab");
 
     const currentHref = currentRow()?.href;
     await act(async () => {

@@ -61,7 +61,8 @@ export function useTraceInspectorNavigation(root: RefObject<HTMLDivElement | nul
       pending = direction && !altKey && !metaKey && !repeat ? { key, code, direction } : undefined;
       if (pending || ctrlKey || altKey || metaKey || (!isArrow(key) && repeat)) return;
       const fromPage = target === document.body;
-      if (!fromPage && !root.current.contains(target)) {
+      const capsLock = key === "CapsLock" || code === "CapsLock";
+      if (!capsLock && !fromPage && !root.current.contains(target)) {
         enteredContent = false;
         return;
       }
@@ -85,7 +86,7 @@ export function useTraceInspectorNavigation(root: RefObject<HTMLDivElement | nul
         next?.focus();
         return;
       }
-      if (shiftKey || fromPage) return;
+      if (shiftKey || (fromPage && !capsLock)) return;
       if (activeView.dataset.traceMode === "conversation") {
         const replay = panel.querySelector<HTMLElement>("[data-trace-scroll]");
         if (key === "Enter" && mode === activeView && replay) {
@@ -104,11 +105,14 @@ export function useTraceInspectorNavigation(root: RefObject<HTMLDivElement | nul
       }
 
       const tab = panel.querySelector<HTMLButtonElement>(selectedTab);
-      if (key === "CapsLock" && tab && panel.contains(target)) {
-        const tabs = [...(tab.parentElement?.querySelectorAll<HTMLButtonElement>("button") ?? [])];
+      if (capsLock) {
+        if (!tab || event.defaultPrevented) return;
+        const tabs = [...(tab.parentElement?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? [])];
         const next = tabs[(tabs.indexOf(tab) + 1) % tabs.length];
-        next?.click();
-        if (tab.contains(target)) next?.focus({ preventScroll: true });
+        if (!next || next === tab) return;
+        event.preventDefault();
+        next.click();
+        if (insidePanel || fromPage) next.focus({ preventScroll: true });
         return;
       }
       if (key === "Enter" && (mode === activeView || tab === target)) {

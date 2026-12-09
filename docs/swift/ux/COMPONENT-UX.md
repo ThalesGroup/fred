@@ -6591,8 +6591,9 @@ known evidence gaps.
 Tab switches between Details and Conversation from the inspector panel or
 a sidebar event. Enter moves into the active view and enables ordinary Tab
 navigation through its controls. Shift and Control
-on their own select the previous and next sidebar event. Caps Lock cycles
-through technical tabs. Arrow keys navigate chronology or SSE frames and
+on their own select the previous and next sidebar event. Caps Lock advances
+through the technical tabs from the page, the sidebar, or the evidence pane
+while Details is active. Arrow keys navigate chronology or SSE frames and
 scroll the evidence viewer.
 
 The turn Timeline shows the recorded start and end times of the turn,
