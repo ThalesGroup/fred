@@ -907,7 +907,7 @@ async def test_catalog_page_and_selection_share_scope_and_failure_details(
                 "failed",
                 "http_other_4xx",
                 True,
-                [{"status": 422, "model": "model"}],
+                [{"status": 400, "model": "model"}, {"status": 422, "model": "model"}],
                 [],
             ),
             ("retry", "healthy-followup", 3, "completed", None, False, [], []),
@@ -1040,10 +1040,10 @@ async def test_catalog_page_and_selection_share_scope_and_failure_details(
         filters.model_copy(update={"technical_failures_only": True})
     )
     assert [row.session_id for row in errors.conversations] == ["retry"]
-    assert [
+    assert {
         (item.turn_number, item.outcome, item.http_status)
         for item in await store.catalog_turn_failures("blocked")
-    ] == [(1, "content_policy_blocked", 422)]
+    } == {(1, "content_policy_blocked", 422), (1, "http_400", 400)}
     assert {
         (item.turn_number, item.outcome, item.http_status)
         for item in await store.catalog_turn_failures("retry")

@@ -704,12 +704,28 @@ def _http_diagnostics(*, postgres: bool):
         .correlate(Turn)
         .exists()
     )
+    # Keep a separate HTTP error when the terminal policy block has a confirmed, different code.
+    different_from_policy_status = case(
+        (
+            and_(status.in_((400, 422)), Turn.content_policy_blocked),
+            status
+            != content_policy_http_status(
+                Turn.failure_category,
+                Turn.http_attempts,
+                Turn.http_availability,
+                Turn.segment_receipts,
+                postgres=postgres,
+            ),
+        ),
+        else_=False,
+    )
     technical_status = and_(
         status_failure,
         or_(
             status.not_in((400, 422)),
             attempt["tool_ref"].as_string().is_not(None),
             ~(Turn.content_policy_blocked | reported_policy_blocked),
+            different_from_policy_status,
         ),
     )
     is_diagnostic = or_(
