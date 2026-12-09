@@ -323,7 +323,11 @@ async def test_fork_restores_the_selected_editing_version(
     import json
 
     from fred_capability_ppt_filler.builder.capability import PptBuilderCapability
-    from fred_capability_ppt_filler.builder.deck_plans import DeckPlanRow
+    from fred_capability_ppt_filler.builder.deck_plans import (
+        DeckPlanPayloadRow,
+        DeckPlanRow,
+        SqlDeckPlanStore,
+    )
     from fred_capability_spreadsheet.capability import SpreadsheetCapability
     from fred_capability_spreadsheet.store import (
         SqlWorkbookSpecStore,
@@ -364,6 +368,7 @@ async def test_fork_restores_the_selected_editing_version(
         for model in (
             WorkbookSpecRow,
             WorkbookRow,
+            DeckPlanPayloadRow,
             DeckPlanRow,
             WordTemplateAsset,
             WordTemplateSession,
@@ -374,7 +379,7 @@ async def test_fork_restores_the_selected_editing_version(
             await conn.run_sync(cast(Table, model.__table__).create)
     rows = cast(Table, WorkbookRow.__table__)
     workbooks = SqlWorkbookSpecStore(make_session_factory(engine))
-    decks = cast(Table, DeckPlanRow.__table__)
+    plans = SqlDeckPlanStore(make_session_factory(engine))
     word = cast(Table, WordTemplateSession.__table__)
     images = cast(Table, WordTemplateImage.__table__)
     assets = cast(Table, WordTemplateAsset.__table__)
@@ -392,20 +397,13 @@ async def test_fork_restores_the_selected_editing_version(
         )
         await workbooks.put(source, "agent", workbook)
         await workbooks.put(source, "agent", workbook)
+        await plans.put(source, "agent", str(version))
+        await plans.put(source, "agent", str(version))
         async with engine.begin() as conn:
             now = datetime.now(UTC)
             label = str(version)
             if version == 2:
-                await conn.execute(decks.delete().where(decks.c.session_id == source))
                 await conn.execute(word.delete().where(word.c.session_id == source))
-            await conn.execute(
-                decks.insert().values(
-                    session_id=source,
-                    agent_instance_id="agent",
-                    plan_json=label,
-                    updated_at=now,
-                )
-            )
             await conn.execute(
                 word.insert().values(
                     session_id=source,
@@ -466,20 +464,27 @@ async def test_fork_restores_the_selected_editing_version(
     inherited_workbook = await workbooks.get(target, "agent")
     assert inherited_workbook is not None
     assert json.loads(inherited_workbook.spec_json) == {"version": 1}
+    assert await plans.get(target, "agent") == "1"
+    assert await plans.get(source, "agent") == "2"
     anchors = dict(await history.editing_version_anchors(target, "owner"))
-    workbook_version = False
+    expected_refs = {
+        WorkbookRow.__tablename__: ("spec_sha256", "spec_json"),
+        DeckPlanRow.__tablename__: ("plan_sha256", "plan_json"),
+    }
     version_ids = anchors[0][EDITING_VERSIONS_KEY]
     assert isinstance(version_ids, list)
-    for key in version_ids:
-        assert isinstance(key, str)
-        snapshot = await history.editing_version(target, "owner", key)
+    actual_tables: set[str] = set()
+    for version_id in version_ids:
+        assert isinstance(version_id, str)
+        snapshot = await history.editing_version(target, "owner", version_id)
         assert snapshot is not None
-        if WorkbookRow.__tablename__ in snapshot.state:
-            (row,) = snapshot.state[WorkbookRow.__tablename__]
-            assert "spec_sha256" in row
-            assert "spec_json" not in row
-            workbook_version = True
-    assert workbook_version
+        for table_name, (reference, payload) in expected_refs.items():
+            if table_name in snapshot.state:
+                (row,) = snapshot.state[table_name]
+                assert reference in row
+                assert payload not in row
+                actual_tables.add(table_name)
+    assert actual_tables == set(expected_refs)
 
     async with engine.begin() as conn:
         assert (
@@ -498,11 +503,12 @@ async def test_fork_restores_the_selected_editing_version(
             == 2
         )
         assert (
-            await conn.scalar(
-                select(decks.c.plan_json).where(decks.c.session_id == target)
+            await conn.scalars(
+                select(DeckPlanPayloadRow.plan_json).where(
+                    DeckPlanPayloadRow.session_id == target
+                )
             )
-            == "1"
-        )
+        ).all() == ["1"]
 
         assert (
             await conn.scalar(
@@ -560,18 +566,17 @@ async def test_fork_restores_the_selected_editing_version(
     assert await workbooks.get(descendant, "agent") == edited_workbook
     assert await workbooks.get(source, "agent") is None
     assert await workbooks.get(target, "agent") is None
+    assert await plans.get(descendant, "agent") == "1"
+    await plans.put(descendant, "agent", "descendant only")
+    assert await plans.get(descendant, "agent") == "descendant only"
+    assert await plans.get(source, "agent") is None
+    assert await plans.get(target, "agent") is None
     async with engine.connect() as conn:
         assert (
             await conn.scalar(
                 select(rows.c.version).where(rows.c.session_id == descendant)
             )
             == 2
-        )
-        assert (
-            await conn.scalar(
-                select(decks.c.plan_json).where(decks.c.session_id == descendant)
-            )
-            == "1"
         )
         assert (
             await conn.scalar(
