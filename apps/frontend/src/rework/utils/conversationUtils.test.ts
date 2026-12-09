@@ -53,24 +53,43 @@ function hit(overrides: Partial<VectorSearchHit> = {}): VectorSearchHit {
 // ── hitToSource ───────────────────────────────────────────────────────────────
 
 describe("hitToSource", () => {
+  it.each(["table.csv", "workbook.xlsx"])("keeps the uploaded filename %s with its extension", (fileName) => {
+    const source = hitToSource(hit({ repository: "fred", file_name: fileName, title: "Data export" }), 0);
+    expect(source.title).toBe(fileName);
+  });
+
+  it("uses the stored title when a historical corpus hit has no filename", () => {
+    expect(hitToSource(hit({ repository: "fred", title: "Historical record" }), 0).title).toBe("Historical record");
+  });
+
+  it("keeps the title of a generated document segment with an internal preview filename", () => {
+    const segment = hit({ type: "document-segment", title: "Segment summary", file_name: "preview.md" });
+    expect(hitToSource(segment, 0).title).toBe("Segment summary");
+  });
+
   it("maps uid + index to a stable id", () => {
     const src = hitToSource(hit(), 0);
     expect(src.id).toBe("doc-1-0");
   });
 
-  it("prefers repository over file_path for domain", () => {
+  it("prefers repository over file_path for the subtitle", () => {
     const src = hitToSource(hit({ repository: "my-repo", file_path: "my-repo/file.txt" }), 0);
-    expect(src.domain).toBe("my-repo");
+    expect(src.subtitle).toBe("my-repo");
   });
 
   it("falls back to first path segment when repository is absent", () => {
     const src = hitToSource(hit({ repository: undefined, file_path: "org/project/file.md" }), 0);
-    expect(src.domain).toBe("org");
+    expect(src.subtitle).toBe("org");
   });
 
   it("falls back to 'document' when both repository and file_path are absent", () => {
     const src = hitToSource(hit({ repository: undefined, file_path: undefined }), 0);
-    expect(src.domain).toBe("document");
+    expect(src.subtitle).toBe("document");
+  });
+
+  it("omits a bare manual-import location when no folder was stored", () => {
+    const src = hitToSource(hit({ repository: "fred", file_path: "fred/file.md" }), 0);
+    expect(src.subtitle).toBeUndefined();
   });
 
   it("prefers citation_url over repo_url for url", () => {

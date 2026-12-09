@@ -75,7 +75,7 @@ async def test_svg_fast_extraction_uses_dedicated_workers(monkeypatch) -> None:
     processor = FastLiteImageProcessor()
     worker_names: list[str] = []
 
-    def extract(file_path: Path, options: FastTextOptions | None = None) -> FastTextResult:
+    def extract(file_path: Path, options: FastTextOptions | None = None, *, keep_preview: bool = False) -> FastTextResult:
         worker_names.append(threading.current_thread().name)
         return FastTextResult(document_name=file_path.name, page_count=1, total_chars=0, truncated=False, text="", extras={})
 
@@ -99,13 +99,14 @@ async def test_busy_svg_workers_index_markup_facts_without_vision(tmp_path: Path
         raise AssertionError("vision should not run when SVG admission expires")
 
     monkeypatch.setattr(controller, "_get_fast_text_processor", lambda _filename: processor)
-    monkeypatch.setattr(processor._image_description, "describe", unexpected_vision)
+    monkeypatch.setattr(processor._image_description, "prepare_png", unexpected_vision)
     monkeypatch.setattr("knowledge_flow_backend.features.ingestion.ingestion_controller._SVG_FAST_ADMISSION_TIMEOUT_S", 0.01)
 
-    result = await controller._extract_fast_text(path.name, path, FastTextOptions())
+    result = await controller._extract_fast_text(path.name, path, FastTextOptions(), keep_image_preview=True)
 
     assert "Texts: Floor plan" in result.text
     assert result.text.endswith(NO_DESCRIPTION)
+    assert result.preview_image is None
 
 
 @pytest.mark.asyncio
@@ -116,7 +117,7 @@ async def test_cancelled_svg_request_keeps_worker_slot_until_completion(monkeypa
     started = threading.Event()
     finish = threading.Event()
 
-    def extract(file_path: Path, options: FastTextOptions | None = None) -> FastTextResult:
+    def extract(file_path: Path, options: FastTextOptions | None = None, *, keep_preview: bool = False) -> FastTextResult:
         started.set()
         finish.wait(timeout=5)
         return FastTextResult(document_name=file_path.name, page_count=1, total_chars=0, truncated=False, text="", extras={})

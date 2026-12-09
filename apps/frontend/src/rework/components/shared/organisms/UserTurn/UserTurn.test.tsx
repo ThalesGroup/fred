@@ -554,7 +554,7 @@ describe("UserTurn copy affordance (#2359)", () => {
 });
 
 describe("UserTurn attachments", () => {
-  it("shows the turn's files as read-only chips in the bubble, above the message text", () => {
+  it("shows non-image files as read-only chips inside the bubble and images above it", () => {
     render(
       <UserTurn
         text="Summarise these"
@@ -566,13 +566,9 @@ describe("UserTurn attachments", () => {
     );
     const list = container.querySelector("ul[aria-label='chatbot.attachmentChip.ariaLabel']")!;
     const items = Array.from(list.querySelectorAll("li"));
-    expect(items.map((item) => item.querySelector("[title]")?.getAttribute("title"))).toEqual([
-      "brief.pdf",
-      "photo.png",
-    ]);
+    expect(items.map((item) => item.querySelector("[title]")?.getAttribute("title"))).toEqual(["brief.pdf"]);
     expect(items.map((item) => item.querySelector(".material-symbols-outlined")?.textContent)).toEqual([
       "picture_as_pdf",
-      "image",
     ]);
     expect(list.querySelector("button")).toBeNull();
     const text = Array.from(container.querySelectorAll("p, [data-skill-message]")).find((node) =>
@@ -581,9 +577,14 @@ describe("UserTurn attachments", () => {
     expect(list.compareDocumentPosition(text) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // Inside the bubble, beside its text, with the chip variant made for it.
     expect(list.parentElement!.contains(text)).toBe(true);
+    const imagePreview = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="chatbot.sentImageAttachments.open"]',
+    )!;
+    expect(imagePreview.title).toBe("photo.png");
+    expect(imagePreview.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(
       Array.from(list.querySelectorAll("[data-appearance]")).map((chip) => chip.getAttribute("data-appearance")),
-    ).toEqual(["tonal", "tonal"]);
+    ).toEqual(["tonal"]);
   });
 
   it("renders no chip row when the turn carries no attachments", () => {

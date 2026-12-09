@@ -27,6 +27,9 @@ from control_plane_backend.app.container import (
     initialize_shared_stores,
 )
 from control_plane_backend.config.loader import load_configuration
+from control_plane_backend.product.dependencies import (
+    build_product_service_dependencies,
+)
 from control_plane_backend.scheduler.dependencies import (
     build_lifecycle_action_dependencies,
 )
@@ -86,6 +89,9 @@ async def main() -> None:
             configuration.scheduler.temporal,
             build_lifecycle_action_dependencies(container),
             make_session_factory(container.get_pg_async_engine()),
+            fork_deps=build_product_service_dependencies(container)
+            if configuration.security.m2m.enabled
+            else None,
         )
     finally:
         await gc_diagnostics.stop()

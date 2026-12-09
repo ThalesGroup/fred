@@ -34,6 +34,7 @@ from dataclasses import dataclass
 from typing import Any, Dict, Optional, Sequence
 
 from fred_core.common import OwnerFilter
+from fred_core.history.history_schema import SESSION_BINDING_HEADER
 from pydantic import BaseModel
 
 from fred_runtime.common.kf_base_client import (
@@ -129,6 +130,10 @@ class KfDocumentClient(KfBaseClient):
             access_token=access_token,
             refresh_user_access_token=refresh_user_access_token,
         )
+        session_id = agent.runtime_context.session_id if agent is not None else None
+        self._attachment_scope_headers = (
+            {SESSION_BINDING_HEADER: session_id} if session_id else {}
+        )
         self._summarize_read_timeout = float(
             get_runtime_context().config.timeouts.summarize_read
         )
@@ -180,13 +185,7 @@ class KfDocumentClient(KfBaseClient):
             method="GET",
             path=f"/markdown/{document_uid}",
             phase_name="kf_document_markdown_fetch",
-            # Only a single document segment may opt in: model-supplied path
-            # syntax must not extend recovery to another endpoint.
-            recover_permission_refusal=(
-                bool(document_uid)
-                and document_uid not in (".", "..")
-                and not any(char in document_uid for char in "/\\?#%")
-            ),
+            headers=self._attachment_scope_headers,
         )
         r.raise_for_status()
         data = r.json()
@@ -296,6 +295,7 @@ class KfDocumentClient(KfBaseClient):
             method="POST",
             path=f"/documents/{document_uid}/summarize",
             phase_name="kf_document_summarize",
+            headers=self._attachment_scope_headers,
             json=payload,
             read_timeout=self._summarize_read_timeout,
         )
@@ -320,6 +320,7 @@ class KfDocumentClient(KfBaseClient):
             method="POST",
             path=f"/documents/{document_uid}/extract",
             phase_name="kf_document_extract",
+            headers=self._attachment_scope_headers,
             json={"instruction": instruction},
             read_timeout=self._summarize_read_timeout,
         )

@@ -79,11 +79,18 @@ edits. Enabling this capability for a team is also what gives its members a
 wiki.
 
 **Its limits** — no mode lets the agent delete, rename or move a page. A
-proposal is always submitted to you before it is written. The wiki holds rules
+proposal is always submitted to you before it is written. To add to a page,
+the agent changes only the passages concerned; if its proposal changes or
+removes existing lines, they are shown right in the approval request. The wiki holds rules
 and notes written by the team; it does not replace the document corpus.
 
 **An example** — a team records its naming conventions in its wiki; the agent
 in charge of writing minutes applies them without being reminded every time.
+
+### Search the web
+
+In **Simple**, select **Search the web** to let the agent search public sources
+and read web pages.
 
 ## Document production
 

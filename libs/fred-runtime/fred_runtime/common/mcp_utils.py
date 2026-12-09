@@ -38,7 +38,7 @@ from langchain.mcp import MCPAdapter
 from langchain_core.tools import BaseTool
 from mcp.client.caching import CacheConfig, InMemoryResponseCacheStore
 
-from fred_runtime.common.mcp_http_auth import MCPHTTPAuth
+from fred_runtime.common.mcp_http_auth import MCPHTTPAuth, mcp_tool_discovery
 from fred_runtime.common.outbound_credentials import (
     OutboundCredentialProvider,
     OutboundCredentials,
@@ -289,7 +289,8 @@ async def get_connected_mcp_client_for_agent(
                 )
             )
             started = time.perf_counter()
-            tools = await adapter.list_tools()
+            with mcp_tool_discovery():
+                tools = await adapter.list_tools()
             elapsed_ms = (time.perf_counter() - started) * 1000
             logger.info(
                 "[MCP] event=connection_validation outcome=succeeded tools=%d dur_ms=%.0f",

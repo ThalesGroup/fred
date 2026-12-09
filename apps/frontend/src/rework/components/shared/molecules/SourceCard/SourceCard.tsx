@@ -12,7 +12,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { useId } from "react";
+import { useTranslation } from "react-i18next";
 import { FaviconIcon } from "@shared/atoms/FaviconIcon/FaviconIcon.tsx";
+import { FilenameLabel } from "@shared/atoms/FilenameLabel/FilenameLabel";
 import { RestrictedBadge } from "@shared/atoms/RestrictedBadge/RestrictedBadge.tsx";
 import type { Source } from "@rework/types/conversation.ts";
 import styles from "./SourceCard.module.css";
@@ -24,6 +27,9 @@ interface SourceCardProps {
 }
 
 export function SourceCard({ source, index, onClick }: SourceCardProps) {
+  const { t } = useTranslation();
+  const subtitleId = useId();
+  const subtitle = source.isAttachment ? t("chatbot.sourceDetails.attachment") : source.subtitle;
   const inner = (
     <>
       <div className={styles.header}>
@@ -31,8 +37,14 @@ export function SourceCard({ source, index, onClick }: SourceCardProps) {
         {index !== undefined && <span className={styles.index}>{index}</span>}
         {source.restricted && <RestrictedBadge />}
       </div>
-      <p className={styles.title}>{source.title}</p>
-      <p className={styles.domain}>{source.domain}</p>
+      <p className={styles.title} title={source.title}>
+        {source.isFileName ? <FilenameLabel name={source.title} /> : source.title}
+      </p>
+      {subtitle && (
+        <p id={subtitleId} className={styles.subtitle} title={subtitle}>
+          {subtitle}
+        </p>
+      )}
     </>
   );
 
@@ -43,6 +55,7 @@ export function SourceCard({ source, index, onClick }: SourceCardProps) {
         className={`${styles.card} ${styles.clickable}`}
         onClick={() => onClick(source)}
         aria-label={source.title}
+        aria-describedby={subtitle ? subtitleId : undefined}
       >
         {inner}
       </button>

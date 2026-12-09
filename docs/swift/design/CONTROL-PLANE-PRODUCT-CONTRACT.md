@@ -833,6 +833,13 @@ without hard-coding MinIO, OpenSearch, or any other specific vendor service into
 contract. Browser-facing download references remain Fred/Knowledge Flow links represented
 as `LinkPart`; storage-provider URLs and credentials are implementation details.
 
+The attachment inventory includes active references by default. A conversation
+owner using their own credential can request `include_pending_cleanup=true`
+to see released items whose physical cleanup can still be retried. A pending
+item has its attachment ID, name and `cleanup_pending: true`, with an empty
+summary. The same attachment DELETE retries cleanup. Released references stay
+out of retrieval and fork inheritance while cleanup is pending.
+
 See `docs/swift/design/FILESYSTEM.md`.
 
 ---
@@ -5810,11 +5817,45 @@ when the one-time guidance is pending for an existing account that did not enter
 Getting started. The offer records the supplied tours as part of the account's
 initial Discover catalogue. On later automatic requests, the API grants
 `discover` for newly supplied, incomplete tours and records each ID at most
-once per account. Menu guidance and
-Discover announcements are stored separately from completion progress so replay
-does not restore them. `POST /control-plane/v1/users/me/onboarding/complete`
-atomically closes the pending starter. It grants `discover` on completion and
-closes the offer on skip. It merges any submitted `completed_tours` into the
-same preference row in that transaction, keeping the highest version per tour.
+once per account. The frontend shows the profile menu guidance with a new-tours
+message for this startup offer. Menu guidance and Discover announcements are
+stored separately from completion progress so replay does not restore them.
+`POST /control-plane/v1/users/me/onboarding/complete` atomically closes the
+pending starter. A `discover` response from completion opens the catalogue.
+Skipping closes the offer. Submitted `completed_tours` merge into the same
+preference row in that transaction, keeping the highest version per tour.
 A non-empty `completed_tours` preferences patch also merges by highest version
 to retain completions across tabs. An empty map or null resets progress.
+
+## 77. Contract Notes - managed conversation fork preparation (2026-12-02)
+
+For an owned, available managed conversation, `GET .../sessions/{id}/fork-anchors`
+returns eligible completed exchange IDs. `POST .../sessions/{id}/fork` accepts
+one exchange and a client-generated UUID creation key. It returns the same
+target for repeated requests with the same scope and key. The server reserves
+the target ID and copies the source title at creation.
+
+The owned session list and details expose `fork_status` as `preparing`,
+`ready`, or `failed`. Details also report source availability and expose the
+source ID only while it can be opened by the caller. A preparing or failed
+target cannot execute. Ready details contain the terminal copied rank and
+the historical composer settings. A selection is only a candidate: the chat
+uses the current team's visible corpus to restore library and document picks.
+Knowledge Flow still checks document-level access when the branch uses them.
+
+The reservation also records a pending workflow delivery. The Control Plane
+worker uses the due-fork index to submit it to a dedicated Temporal task queue
+with an idempotent workflow ID. Temporal retries the Runtime copy up to three
+times. The queue is the configured lifecycle task queue with `-forks` appended
+and has two concurrent activity slots per worker replica. Temporal receives
+the target ID and retry generation, with copy settings stored in PostgreSQL.
+This feature requires the Temporal scheduler and Control Plane workload
+credentials. Deployments without them offer no fork anchors.
+
+A reservation expires after five minutes, including when all workers are
+unavailable. The owner can retry a retryable failed target using
+`POST .../sessions/{id}/fork/retry`. A manual retry advances its generation so
+the previous workflow cannot publish readiness or overwrite the error.
+Deleting a fork closes its Runtime write fence before erasing the copied
+state. Runtime copy receipts support recovery after a commit with a lost
+response, including when the source has since been erased.

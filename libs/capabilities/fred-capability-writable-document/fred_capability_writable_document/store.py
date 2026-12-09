@@ -42,6 +42,9 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Literal
 
+from fred_core.history.history_models import SessionHistoryRow
+from fred_core.history.managed_session_erasure import open_managed_session_write_fence
+from fred_sdk.contracts.execution import is_managed_fork_session_id
 from sqlalchemy import DateTime, String, Text, select
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
@@ -192,6 +195,17 @@ class SqlWritableDocumentStore(WritableDocumentStore):
     async def upsert(self, record: WritableDocumentRecord) -> WritableDocumentRecord:
         async with self._sessionmaker() as session:
             async with session.begin():
+                if is_managed_fork_session_id(record.session_id):
+                    existing = select(SessionHistoryRow.rank).where(
+                        SessionHistoryRow.session_id == record.session_id,
+                        SessionHistoryRow.user_id == record.user_id,
+                    )
+                    if await session.scalar(existing.limit(1)) is None or not (
+                        await open_managed_session_write_fence(
+                            session, record.session_id
+                        )
+                    ):
+                        raise PermissionError("Conversation is unavailable")
                 row = await session.get(
                     WritableDocumentDoc, (record.session_id, record.document_id)
                 )
@@ -217,8 +231,8 @@ class SqlWritableDocumentStore(WritableDocumentStore):
                     row.updated_by = record.updated_by
                     row.agent_notified_at = record.agent_notified_at
                     row.updated_at = now
-            await session.refresh(row)
-            return _to_record(row)
+                await session.flush()
+                return _to_record(row)
 
     async def get(
         self, session_id: str, document_id: str

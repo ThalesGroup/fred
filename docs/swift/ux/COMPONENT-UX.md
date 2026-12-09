@@ -73,10 +73,12 @@ skipping it ends the automatic welcome. Existing accounts get a one-time guide
 after page load that highlights their profile, then **Discover**. The second
 click opens the guide on the **Discover** tab. The guide has no step counter
 and leaves tour progress unchanged. Tours already available when this guide is
-offered appear in its catalogue. A tour that becomes available later opens
-**Discover** once per account at the next page load. The dialog lists every
-available Discover tour and keeps the checks on completed tours. The profile
-menu's **Discover** entry always opens the guide with both tabs.
+offered appear in its catalogue. A tour that becomes available later prompts
+the same two-click guidance once per account at the next page load, with a
+message announcing the new tours. The second click opens **Discover** with every
+available tour and keeps the checks on completed tours. The dialog takes focus
+when it opens, and Tab moves to the selected tab. The profile menu's
+**Discover** entry always opens the guide with both tabs.
 A manually selected tour waits for its page
 and tells the user where to go. The dimmed page ignores clicks. Progress is
 `users_preferences.completed_tours` (id -> version).
@@ -163,6 +165,12 @@ query replaces KPI and per-team catalog requests. Loading, retryable failure,
 successful empty state and partial history failure have separate messages. A
 partial failure preserves suggestions. Reopening home refreshes permissions
 and ranking. Legacy conversations have no inferred activity date.
+
+Both home layouts show a short salutation. Two thirds of draws name the browser's local weekday.
+Other draws use a morning, afternoon or evening greeting, a neutral welcome, or a short
+salutation for Monday morning, Friday afternoon or the weekend.
+The selection stays fixed while home is open. Themes can customize the heading with the existing
+home greeting translation keys.
 
 ### Advanced home
 
@@ -1318,6 +1326,12 @@ The bundled Leaflet map follows the current light or dark UI mode. Its basemap,
 point markers, labels, popups, and controls change palette in an open chat map
 without resetting the map's center or zoom. The map remains available offline.
 
+When a user asks for a zone from a set of points, the map tool determines a
+closed contour through every distinct location. Markers keep their labels and
+details. The tool needs at least three distinct locations that form an area.
+The map uses the geographic projection if Web Mercator would make the
+contour cross itself.
+
 ### `ChatInputBar`
 
 **Location:** `src/rework/components/shared/molecules/ChatInputBar/ChatInputBar.tsx`
@@ -2196,6 +2210,15 @@ _(none yet)_
 **Location:** `src/rework/components/shared/molecules/SourcesPanel/`
 **Spec:** [`CHAT-COMPONENT-SPECS.md §7`](../design/CHAT-COMPONENT-SPECS.md)
 **Status:** `Functional`
+
+Each card under a chat answer represents one retrieved passage. For uploaded
+corpus files, the card and the details dialog use the recorded filename,
+including its extension, as their heading. A card under the answer shows the
+first available library folder path. The dialog lists all available paths,
+the file, and any recorded page or section. A distinct document title appears
+under Title. Author shows the recorded document author when supplied.
+References without a filename and generated document segments use their stored
+title. Passages from files attached to the chat show "Attachment" in both views.
 
 #### Open UX issues
 
@@ -3510,6 +3533,7 @@ browser; step 2 is a full-width `ButtonGroup` tab strip (`variant="radio"`,
 - **Général** — Nom, Rôle, Description, plus every tuning field whose `ui.group` is not `"Prompts"` (the pre-#2105 catch-all "Settings" tab content — `Settings`, `Credentials`, `Document reading`, `Mindmap`, `Grounding`, `Comparison`, `Fallback`, ... — verified against real `fred-agents` templates). No template-side (`ui.group`) changes; purely a frontend regrouping.
 - **Prompts** — every `ui.group == "Prompts"` field, unchanged content.
 - **Outils** - the Simple view offers two document packs, Attachments and Team documents, each turning on one `document_access` source (`attachments` / `team_documents`). Shared members (document access, tabular, summarize, verbatim, extract) stay while either pack is on; similarity belongs to Team documents only; turning off the last pack deselects document access. Library binding lives under Team documents. A pack reads on when document access is selected and its source is on; legacy configs are read through the source mapping on load, without rewriting the stored selection. In Advanced, the Documents card shows the two source switches first, hides the scope fields while Team documents is off (a hidden `visible_when` gate also hides its dependants), and turning off the last source deselects the card (both sources reset to on). Pack cards are compact for small screens: `radius-s`, 12px padding, a 32px icon, `title-small` / `body-small` text and 32px section headers. They have no switch: the card body is the pack's switch (`role="switch"`, pointer cursor, its own hover), and a separate full-height end segment with its own hover expands the included capabilities. The on state shows through the primary title and icon colors, and a missing admin-enabled capability shows as an error icon next to the title. Inactive pack and Advanced cards use `surface-container-low`, active ones `surface-container` with a 0.5px primary border at 70% (pack cards). Reasoning comes first; turning it on also ticks "on by default". The tab header reads "Activer des capacités pour votre agent" with a "En savoir plus" link to the Help Center Capabilities page; the info banner and the empty "Actions and integration" section are gone; Advanced switches are `small`. An agent without free selection (`supports_capabilities=false`, the Graph default) gets no capability packs: Simple lists its included capabilities under "Inclus avec cet agent" as `CapabilityCard`s with a neutral `StatusBadge` "Incluse" in place of the switch, each with its configuration (Documents keeps the Team documents library-binding control, others the `CapabilityConfigForm`); Advanced shows the same cards with the full config form; an agent that includes nothing shows one neutral empty-state line.
+  The **Search the web** pack under **Data and knowledge** selects the native web research capability.
 - **Agent form layout** - 720px max width; small section tabs (equal widths, 36rem) centered over a full-width 50% `outline-muted` divider at mid-height; Name (40%) and Role (60%) share one row. `SettingsModal` exposes `--settings-modal-max-width`, `--settings-modal-header-padding`, `--settings-modal-body-padding-inline` and `--settings-modal-body-padding-bottom`, and its header actions wrap under the title only when they no longer fit in the card.
 - **Engagement** — required "Cas d'usage" field (large `TextArea`, label + placeholder, no field-level hint text), persisted as `ManagedAgentInstanceSummary.usage_statement` (screens agent purpose for platform/org risk). A compliance-framing paragraph sits above the textarea ("Afin de garantir la conformité de votre agent aux normes et règlementations en vigueur...", i18n'd) explaining why the field is mandatory.
 
@@ -3887,12 +3911,17 @@ _(none yet)_
 **Location:** `src/rework/components/shared/molecules/SourceCard/SourceCard.tsx`
 **Status:** `Functional`
 
-`FaviconIcon` + optional index `NumberedChip` + optional `RestrictedBadge` + 2-line title + domain label. Clickable when `onClick` is provided. Renders `<button>` or `<div>` based on `onClick` presence.
+The card shows a favicon, an optional index and a restricted badge when applicable.
+For long filenames, the answer card and the search trace card shorten the stem
+and keep the extension visible. Hover over the filename or open the details
+dialog to read the full name. The optional
+subtitle shows one folder path, the attachment label, or a
+source location. It renders as a `<button>` when `onClick` is provided and as a
+`<div>` otherwise.
 
 #### Open UX issues
 
 - **Card width** — fixed `200px`. May be too narrow for long document titles and too wide for a compact sources row. Consider `min-content` / `max-content` constraints.
-- **Title clamping** — 2 lines clamped. On hover, confirm the full title is visible (tooltip?). No `title` attribute currently set.
 - **Active visual state** — when the corresponding source is active (`activeSourceIndex === i + 1` in `AssistantTurn`), the card has no visual change. Requires a CSS class or `data-active` attribute passed from the parent.
 
 #### Resolved
@@ -4088,6 +4117,18 @@ _(none — component not in active use)_
 Page-local composition that maps `ThreadMessage[]` to `UserTurn` / `AssistantTurn` / `HitlPrompt` inside `ChatMessagesArea`. Lives under `pages/` — may legally import shared organisms.
 `ThreadMessage` type lives in `src/rework/types/thread.ts`.
 
+Completed assistant replies with a durable checkpoint offer **Branch from this
+reply** in their action bar. The new session uses the source title. Its sidebar
+row shows a fork icon and an indeterminate spinner while the Control Plane
+reports preparation. The branch opens automatically if the user is still
+viewing the source when the reservation returns. The chat blocks sending until
+the branch is ready, shows retryable failures inline, and links to the source
+when it is available. Deleted or unavailable source labels are plain text.
+The copied transcript preserves prose and shared citations and hides file
+actions from the source session. While switching conversations, file cards
+and their panels use only the messages owned by the open conversation.
+The advanced chat tour points to the action when it is present.
+
 #### Open UX issues
 
 - **Loading skeleton** — `isLoading` state shows a `chatbot.loadingHistory` text hint while history fetches. A message skeleton (3 alternating user/assistant placeholder rows) would reduce layout shift on history load.
@@ -4142,6 +4183,27 @@ placement is iterated on); `leftSlot` holds the add/tune `ComposerActionsMenu` b
 policy, document scope, reasoning, library selection, when the agent exposes them). No
 `AgentOptionsPanel`, no `ConversationHeader`.
 
+The empty chat chooses a short invitation to start the conversation, with more weight on
+contextual prompts. The first of Home and empty chat to display the given name keeps it during
+in-app navigation until the next page load. Unnamed greetings leave the other screen free to
+use the name. When the last Home heading included the time of day, contextual chat prompts name
+the current weekday.
+Opening the chat directly, refreshing it, or coming from a neutral or calendar-based Home
+greeting favors the time of day. The time windows start at 05:00 (morning), 12:00 (lunch),
+13:00 (afternoon), 18:00 (evening) and 22:00 (night). Night prompts use "tonight" in English
+and "cette nuit" in French. General invitations to start or finish a task work at any hour.
+The prompt stays fixed while the welcome is on screen. Tab storage lets the next draw prefer
+a different prompt and skip the previous text when another line is available.
+
+When a conversation link's session lookup returns 404, the page shows
+"This conversation isn't available." and stops polling that session or checking
+it on window focus. While the lookup is cached, reopening the link during an
+outage keeps the same notice. A successful lookup restores the conversation.
+When the team agent list confirms the agent is available,
+**Start a new conversation** opens an empty chat with the
+same agent. Temporary lookup failures on other conversations retain their usual
+retry behavior.
+
 #### Open UX issues
 
 _(none — all prior issues resolved below)_
@@ -4157,6 +4219,28 @@ _(none — all prior issues resolved below)_
 
 ---
 
+### Images attached to a sent chat message (2026-12-07)
+
+Each image preview sits above the user bubble that sent it. For several images,
+up to three real thumbnails form a compact fan tucked behind the bubble, inset
+from its right edge. The fan spreads on hover or keyboard focus. The count
+covers the full set and moves with the front thumbnail.
+Selecting the thumbnail or fan opens the standard dialog and selects the first
+image with a preview reference when available. Its height stays fixed as users
+change images and is capped by the viewport. A scrollable thumbnail row and
+previous and next chevrons let users select other images. Clicking outside the
+dialog or pressing Escape closes it and returns focus to the trigger. The
+Advanced chat tutorial describes the controls when a fan or thumbnail is present.
+
+The thread matches the turn's attachment IDs to the current session inventory.
+Thumbnails fetch the existing authorized preview only when visible or open in
+the dialog. They release the image bytes when they leave view or the session
+changes. An image missing from the loaded inventory is marked as deleted.
+Deleted or unavailable thumbnails show a broken-image icon and keep the file
+name available in the tooltip and viewer. When every image on a message is
+deleted, the fan keeps its shape and count and shows a deletion label next to it.
+The bubble shows attachment chips for other file types.
+
 ### `SessionAttachmentsDrawer`
 
 Upload notices distinguish missing stored text from a shortened preview, using
@@ -4168,9 +4252,11 @@ for agent behavior and conversion limits.
 **Status:** `Functional`
 
 Right-side inline drawer for persisted conversation files. Shows one attachment per row
-with filename, mime/size/timestamp metadata, delete action, and a markdown preview pane
-backed by persisted `summary_md`. The drawer and its badge include ingested files waiting
-in the composer, including after reload; files still ingesting or failed are excluded.
+with filename, mime/size/timestamp metadata and a delete action. Opening an attachment
+shows its persisted `summary_md`. For images, the same authorized preview used in the
+chat appears above the description. If the image preview is unavailable, the description
+remains readable. The drawer and its badge include ingested files waiting in the composer,
+including after reload; files still ingesting or failed are excluded.
 
 #### Open UX issues
 

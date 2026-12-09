@@ -553,7 +553,7 @@ def test_response_models_match_the_entries_projection() -> None:
     assert response.models == _project_model_catalog_entries(catalog)
 
 
-def test_legacy_vision_declaration_is_accepted_but_not_projected() -> None:
+def test_vision_declaration_is_used_by_chat_without_public_projection() -> None:
     profile = ModelProfile.model_validate(
         {
             **_profile("chat.vision", name="gpt-4o").model_dump(),
@@ -562,6 +562,7 @@ def test_legacy_vision_declaration_is_accepted_but_not_projected() -> None:
     )
     catalog = _catalog((profile,))
 
+    assert profile.supports_vision is True
     assert "supports_vision" not in profile.model_dump()
     assert (
         "vision_profile_ids"

@@ -41,6 +41,9 @@ function proposalIdFrom(preview: string | undefined): string | null {
   return match ? match[1] : null;
 }
 
+/** Changed lines shown in the card itself; the dialog keeps the full diff. */
+const MAX_INLINE_LINES = 8;
+
 export function WikiProposalReview({ call }: CapabilityHitlRendererProps) {
   const { t } = useTranslation();
   const { teamId } = useSelectedTeam();
@@ -60,6 +63,13 @@ export function WikiProposalReview({ call }: CapabilityHitlRendererProps) {
     [proposal],
   );
   const stat = useMemo(() => diffStat(lines), [lines]);
+  // #3767: an edit that changes or removes existing text shows those lines
+  // right in the card. Folded behind "see changes", a rewritten line next to
+  // the one the user asked for went unnoticed and was approved.
+  const changedLines = useMemo(
+    () => (stat.removed > 0 ? lines.filter((line) => line.op !== "same").slice(0, MAX_INLINE_LINES) : []),
+    [lines, stat.removed],
+  );
 
   // No id in the preview, or the proposal is gone: the accept/reject buttons
   // still work, so say nothing rather than blocking the decision on a detail.
@@ -84,6 +94,18 @@ export function WikiProposalReview({ call }: CapabilityHitlRendererProps) {
         <Button color="primary" variant="text" size="small" onClick={() => setOpen(true)}>
           {t("rework.wiki.proposal.seeChanges")}
         </Button>
+      )}
+
+      {changedLines.length > 0 && (
+        <pre className={`${styles.diff} ${styles.inline}`}>
+          {changedLines.map((line, index) => (
+            <span key={index} className={styles[line.op]}>
+              {line.op === "added" ? "+ " : "- "}
+              {line.text || " "}
+              {"\n"}
+            </span>
+          ))}
+        </pre>
       )}
 
       <Dialog

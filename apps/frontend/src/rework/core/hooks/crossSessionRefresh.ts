@@ -23,6 +23,7 @@ import { useEffect } from "react";
  * to ask for itself: bounded polling plus an explicit focus refetch.
  */
 export const CROSS_SESSION_REFRESH_INTERVAL_MS = 60_000;
+export const FORK_REFRESH_INTERVAL_MS = 1500;
 
 /** Query options for a subscription that must survive a cross-session change. */
 export function crossSessionRefreshOptions(skip: boolean) {

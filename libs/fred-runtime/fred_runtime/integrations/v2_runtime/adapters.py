@@ -137,6 +137,11 @@ from fred_runtime.common.outbound_credentials import (
     attach_grant,
     resolve_credential_provider,
 )
+from fred_runtime.common.session_image_previews import (
+    SessionImage,
+    fetch_session_images,
+)
+from fred_runtime.common.session_vision import invoke_local_builtin
 from fred_runtime.common.structures import AgentSettingsLike
 from fred_runtime.common.table_hits import repair_table_hits
 from fred_runtime.react.react_tracing import RUNTIME_TOOL_SPAN_NAME
@@ -991,13 +996,30 @@ class FredKnowledgeSearchToolInvoker(ToolInvokerPort):
         if handler is not None:
             if tool_ref != request.tool_ref:
                 request = request.model_copy(update={"tool_ref": tool_ref})
-            result = handler(request)
-            if inspect.isawaitable(result):
-                return await result
-            return result
+            try:
+                result = handler(request)
+                return await result if inspect.isawaitable(result) else result
+            except (DocumentPortCallError, httpx.HTTPStatusError) as exc:
+                status = (
+                    exc.response.status_code
+                    if isinstance(exc, httpx.HTTPStatusError)
+                    else exc.status_code
+                )
+                if status != 403:
+                    raise
+                return ToolInvocationResult(
+                    tool_ref=tool_ref,
+                    is_error=True,
+                    blocks=(
+                        ToolContentBlock(
+                            kind=ToolContentKind.TEXT,
+                            text="Access to the requested resource was refused.",
+                        ),
+                    ),
+                )
         spec = get_builtin_tool_spec(request.tool_ref)
         if spec is not None and spec.backend == BuiltinToolBackend.LOCAL:
-            return spec.invoke_local(request.payload)
+            return await invoke_local_builtin(spec, request.payload, None)
         raise RuntimeError(f"Unsupported Fred tool ref: {request.tool_ref!r}")
 
     async def _invoke_knowledge_search(
@@ -1469,6 +1491,9 @@ class DocumentSearchAdapter(DocumentSearchPort):
                 include_corpus_scope=include_corpus_scope,
                 rerank=rerank,
             )
+            hits = await repair_table_hits(
+                list(hits), self._search_client.get_document_chunks
+            )
         except Exception as exc:
             # Same SDK-typed mapping the tree/summarize adapters already apply:
             # without it a raw httpx error reaches the capability, which reads
@@ -1476,9 +1501,6 @@ class DocumentSearchAdapter(DocumentSearchPort):
             # so a 401 degraded to "the service call failed" instead of naming
             # the status. The capability never imports the HTTP stack itself.
             raise _wrap_document_port_error(exc) from exc
-        hits = await repair_table_hits(
-            list(hits), self._search_client.get_document_chunks
-        )
         return DocumentSearchResult(hits=tuple(hits))
 
 
@@ -1670,13 +1692,22 @@ class DocumentContentAdapter(DocumentContentPort):
         credentials: OutboundCredentialProvider | None = None,
     ) -> None:
         self._credentials = credentials
-        self._client = KfDocumentClient(
-            agent=_VectorSearchAgentShim(
-                binding=binding,
-                settings=settings,
-                credentials=self._credentials,
-            )
+        self._agent = _VectorSearchAgentShim(
+            binding=binding,
+            settings=settings,
+            credentials=self._credentials,
         )
+        self._client = KfDocumentClient(agent=self._agent)
+
+    async def turn_session_images(self, limit: int) -> list[SessionImage]:
+        """Pixels of the images attached or explicitly selected for this turn."""
+        return await fetch_session_images(self._agent, limit=limit)
+
+    async def session_image(self, document_uid: str) -> SessionImage | None:
+        images = await fetch_session_images(
+            self._agent, limit=1, document_uid=document_uid
+        )
+        return images[0] if images else None
 
     async def fetch_raw(self, document_uid: str) -> DocumentRawContent:
         blob = await self._client.fetch_raw_content(document_uid=document_uid)
@@ -3027,7 +3058,7 @@ class TeamWikiAdapter(TeamWikiPort):
                 method, url, headers=headers, auth=auth, **request_kwargs
             )
             if credentials.delegated and (
-                response.status_code in (401, 403)
+                response.status_code == 401
                 or (
                     response.status_code == 503
                     and response.headers.get(DENIAL_CAUSE_HEADER)
@@ -3038,6 +3069,14 @@ class TeamWikiAdapter(TeamWikiPort):
                 raise AuthorityLostError()
             response.raise_for_status()
         except Exception as exc:
+            if (
+                credentials.delegated
+                and isinstance(exc, httpx.HTTPStatusError)
+                and exc.response.status_code == 403
+            ):
+                raise TeamWikiPortError(
+                    "Access to the requested resource was refused.", status_code=403
+                ) from None
             raise _wrap_team_wiki_error(exc) from exc
         return response.json() if response.content else None
 

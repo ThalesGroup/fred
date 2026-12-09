@@ -137,6 +137,7 @@ class ProductServiceDependencies:
         None
     )
     get_content_store: Callable[[], ContentStore] | None = None
+    get_service_bearer: Callable[[], Awaitable[str]] | None = None
 
 
 def build_product_service_dependencies(
@@ -192,6 +193,7 @@ def build_product_service_dependencies(
         get_task_service=container.get_task_service,
         get_platform_bootstrap_store=container.get_platform_bootstrap_store,
         get_runtime_http_client=container.get_runtime_http_client,
+        get_service_bearer=container.get_service_bearer,
         get_sql_session_factory=lambda: make_session_factory(
             container.get_pg_async_engine()
         ),

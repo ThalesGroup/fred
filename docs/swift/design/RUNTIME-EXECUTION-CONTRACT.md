@@ -500,9 +500,10 @@ fresh turns do not inherit selection intent. Graph agents and deployments with
 skills disabled reject selections. `/skill <name>` remains a legacy submit form.
 
 The optional `runtime_context.attachments: list[TurnAttachment]` (`attachment_id`,
-`name`, optional `mime`) lists only the files sent with this turn. It is display
-data: the runtime stores it on the user message as `metadata.extras.attachments`
-and the agent never reads it; model input stays `attachments_markdown`.
+`name`, optional `mime`) lists only the files sent with this turn. The runtime
+stores it on the user message as `metadata.extras.attachments` and uses its IDs
+to select new image previews. Attachment text for the model comes from
+`attachments_markdown`.
 
 ### 2.4 Pre-execution authorization gate — `_authorize_and_resolve`
 
@@ -7342,7 +7343,8 @@ client. The supported catalog transports remain `streamable_http` and `stdio`.
 For HTTP, the current person bearer or delegated workload bearer is read at
 each request; an expired person token or rejected workload lease gets one
 renewal attempt. A delegated grant stays in the server URL, outside model tool
-arguments. Redirects are refused, and receiver authority refusals end the run.
+arguments. Redirects are refused. An HTTP 403 during a tool call is returned as
+a failed tool result. The next call still requires authorization.
 No Fred-owned MCP-to-LangChain tool wrapper is used.
 
 Knowledge Flow projects its existing tagged FastAPI routes with
@@ -7427,8 +7429,8 @@ re-reads them at most every 30 s, so a background job holding the port stops usi
 revoked model. A platform binding is never accepted on this user-reachable request, so the
 save path routes to catalogue profiles only.
 
-The legacy `supports_vision` catalog property is tolerated during rollout but
-is not exposed by the runtime model catalog.
+The `supports_vision` profile setting is used internally for ReAct chat image
+attachments. The runtime model catalog API omits it.
 
 Capability routers can depend on `fred_sdk.contracts.runtime.capability_team_authorizer`.
 The pod binds it before every capability route. `require_agent_editor(team_id)` returns
@@ -7877,3 +7879,65 @@ The `word_template` content, edit and undo responses include
 uses the name from its latest content response. The DOCX route serves the
 current document, so an edit between the two requests can leave the name
 based on an earlier version.
+
+### Internal checkpoint link for completed managed replies
+
+The managed execute, streaming and evaluation routes can record a private
+checkpoint link on the final assistant history row after a completed runtime
+execution. The SQL checkpointer observes commits for the root of that invocation. History
+saves the link in the same fenced write as the final row. Paused, failed and
+incomplete executions leave the link empty. Earlier history is preserved with
+an empty link. A fork may select a linked reply with a retained checkpoint.
+Collaborative Word documents are copied as independent editable documents at
+that checkpoint. See the [conversation fork proposal](../rfc/CONVERSATION-FORK-RFC.md)
+and the [file inheritance guide](../ops/migrations/conversation-fork-file-inheritance.md).
+
+The private fork endpoints accept the authenticated Control Plane workload
+identified by `security.conversation_fork_client_id`. The Control Plane supplies a reserved
+target and the verified source owner, team, agent and selected exchange.
+The Runtime returns the copied terminal rank and composer choices. A private
+target receipt committed with the transcript and checkpoint supports retry
+after a successful copy even if the source disappears. A receipt-only request
+never creates the copy. One timeout includes cold SQL initialization.
+
+The private `POST /agents/internal/conversation-fork-anchors` returns the
+eligible exchange IDs on a scoped source without exposing checkpoint IDs.
+Managed streams include the server exchange ID in the final event so the
+chat can match the live reply to its eligible checkpoint before reloading.
+Managed fork targets use a server-assigned UUIDv5 prefixed with `fork-`.
+Native and OpenAI-compatible direct template execution share a resolver
+that refuses those targets. Managed execution looks up readiness and
+ownership through its existing Control Plane binding call.
+
+Fork turns bind Knowledge Flow text reads, summaries and extraction to the
+current attachment session through `X-Fred-Session-Id`. Corpus reads still
+use document permissions. The session fallback can reconstruct text only
+from chunks owned by the caller in that session. ReAct and Deep prompts ask
+the user to reattach a source file when the copied excerpts are insufficient.
+Upgrade all Knowledge Flow pods to accept the attachment session header
+before exposing the fork action in the chat.
+
+### Chat image previews (2026-12-06)
+
+For chat profiles declaring `supports_vision: true`, ReAct and the main Deep
+agent can append previews of up to five new or selected images to the current
+user message. Only attachments listed by UID in the turn's image context
+and found in the authorised session inventory are eligible. A live attachment
+reference lets its original uploader read the same preview from a branch.
+Automatic reads skip turns without new or explicitly selected images. Later
+turns can use `read_image` with an eligible UID. Only requested previews reach the model
+after a successful read in that turn.
+
+Deep subagents open images on demand. A Graph node can pass
+`image_document_uids`, open images with the local tool, or pass
+`include_turn_images=True` to a model call that needs the new or selected
+images. The image catalogue for vision models includes attachment order,
+file name, UID, a short description and the last opened image when known.
+
+The turn's credentials cover the inventory and the concurrent Knowledge Flow
+preview reads. The total fetch budget is five seconds. Pixels stay out of
+checkpoints. The history size trim reserves their estimated cost. When the
+budget or provider refuses the pixels, the runtime can proceed with image
+descriptions. When pixels are present, the corresponding descriptions are
+omitted. Text-only models use full descriptions or excerpts within the
+attachment text budget.

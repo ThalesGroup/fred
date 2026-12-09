@@ -177,14 +177,20 @@ def test_conflict_recovery_across_the_real_adapter_and_capability() -> None:
     assert "A" in first_read.content
 
     conflict = _call(
-        tools, "wiki_propose_page_text", {"path": "S", "content_md": "new-A"}
+        tools,
+        "wiki_edit_page",
+        {"path": "S", "edits": [{"kind": "replace_page_content", "text": "new-A"}]},
     )
     assert conflict.artifact.is_error is True
 
     second_read = _call(tools, "wiki_read_page", {"path": "S"})
     assert "B" in second_read.content
 
-    ok = _call(tools, "wiki_propose_page_text", {"path": "S", "content_md": "new-B"})
+    ok = _call(
+        tools,
+        "wiki_edit_page",
+        {"path": "S", "edits": [{"kind": "replace_page_content", "text": "new-B"}]},
+    )
     assert ok.artifact.is_error is False
 
     # The actual HTTP calls and the revisions that crossed the wire, not just

@@ -121,6 +121,8 @@ def _build_tool_error_message(
                 return scrub_grant_text(f"Error: {detail}")
         return scrub_grant_text(f"Error: {exc}")
     code = inner.response.status_code if inner.response is not None else "?"
+    if code == 403:
+        return "Error: HTTP 403: Access to the requested resource was refused."
     detail = _http_error_detail(inner)
     if tool_name == _READ_QUERY_TOOL_NAME and code == 400:
         return scrub_grant_text(f"Error: {detail}")
@@ -291,7 +293,7 @@ def _log_http_error(
 
     body_preview = ""
     try:
-        if resp is not None:
+        if resp is not None and code != 403:
             txt = resp.text
             # keep logs short; we only need a hint
             body_preview = scrub_grant_text(

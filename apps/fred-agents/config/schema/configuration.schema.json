@@ -1066,6 +1066,20 @@
         "user": {
           "$ref": "#/$defs/UserSecurity"
         },
+        "conversation_fork_client_id": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": "control-plane",
+          "description": "Authenticated Control Plane workload allowed to prepare conversation forks.",
+          "title": "Conversation Fork Client Id"
+        },
         "user_directory": {
           "default": "keycloak",
           "enum": [

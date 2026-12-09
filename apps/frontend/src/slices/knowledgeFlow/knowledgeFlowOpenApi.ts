@@ -525,6 +525,20 @@ const injectedRtkApi = api.injectEndpoints({
         },
       }),
     }),
+    getFastPreviewKnowledgeFlowV1FastPreviewDocumentUidGet: build.query<
+      GetFastPreviewKnowledgeFlowV1FastPreviewDocumentUidGetApiResponse,
+      GetFastPreviewKnowledgeFlowV1FastPreviewDocumentUidGetApiArg
+    >({
+      query: (queryArg) => ({
+        url: `/knowledge-flow/v1/fast/preview/${queryArg.documentUid}`,
+        params: {
+          session_id: queryArg.sessionId,
+          person: queryArg.person,
+          run: queryArg.run,
+          agent: queryArg.agent,
+        },
+      }),
+    }),
     deleteFastArtifactsKnowledgeFlowV1FastDeleteDocumentUidDelete: build.mutation<
       DeleteFastArtifactsKnowledgeFlowV1FastDeleteDocumentUidDeleteApiResponse,
       DeleteFastArtifactsKnowledgeFlowV1FastDeleteDocumentUidDeleteApiArg
@@ -621,6 +635,18 @@ const injectedRtkApi = api.injectEndpoints({
         url: `/knowledge-flow/v1/libraries/${queryArg.libraryId}/synchronized-by`,
         method: "PUT",
         body: queryArg.librarySynchronizedBy,
+        params: {
+          person: queryArg.person,
+          run: queryArg.run,
+          agent: queryArg.agent,
+        },
+      }),
+    }),
+    resolveDocumentScope: build.mutation<ResolveDocumentScopeApiResponse, ResolveDocumentScopeApiArg>({
+      query: (queryArg) => ({
+        url: `/knowledge-flow/v1/tags/resolve-document-scope`,
+        method: "POST",
+        body: queryArg.resolveDocumentScopeRequest,
         params: {
           person: queryArg.person,
           run: queryArg.run,
@@ -1876,6 +1902,16 @@ export type FastIngestKnowledgeFlowV1FastIngestPostApiArg = {
   agent?: string | null;
   bodyFastIngestKnowledgeFlowV1FastIngestPost: BodyFastIngestKnowledgeFlowV1FastIngestPost;
 };
+export type GetFastPreviewKnowledgeFlowV1FastPreviewDocumentUidGetApiResponse =
+  /** status 200 Successful Response */ Blob;
+export type GetFastPreviewKnowledgeFlowV1FastPreviewDocumentUidGetApiArg = {
+  documentUid: string;
+  /** Conversation the attachment belongs to */
+  sessionId: string;
+  person?: string | null;
+  run?: string | null;
+  agent?: string | null;
+};
 export type DeleteFastArtifactsKnowledgeFlowV1FastDeleteDocumentUidDeleteApiResponse =
   /** status 200 Successful Response */ any;
 export type DeleteFastArtifactsKnowledgeFlowV1FastDeleteDocumentUidDeleteApiArg = {
@@ -1942,6 +1978,13 @@ export type RecordSynchronizedByKnowledgeFlowV1LibrariesLibraryIdSynchronizedByP
   run?: string | null;
   agent?: string | null;
   librarySynchronizedBy: LibrarySynchronizedBy;
+};
+export type ResolveDocumentScopeApiResponse = /** status 200 Successful Response */ DocumentScopeSelection;
+export type ResolveDocumentScopeApiArg = {
+  person?: string | null;
+  run?: string | null;
+  agent?: string | null;
+  resolveDocumentScopeRequest: ResolveDocumentScopeRequest;
 };
 export type ListTagsApiResponse = /** status 200 Successful Response */ TagWithPermissions[];
 export type ListTagsApiArg = {
@@ -3048,6 +3091,15 @@ export type LibrarySynchronizedBy = {
   /** Qualified reference to the machine that fills this library, e.g. "knowledge_base:ab12". Opaque to Fred: only its presence is acted on. */
   synchronized_by: string;
 };
+export type DocumentScopeSelection = {
+  library_ids?: string[];
+  document_uids?: string[];
+};
+export type ResolveDocumentScopeRequest = {
+  library_ids?: string[];
+  document_uids?: string[];
+  team_id: string;
+};
 export type TagType = "document" | "prompt" | "template" | "chat-context";
 export type TagPermission = "read" | "update" | "delete" | "share" | "owner" | "editor" | "viewer";
 export type TagWithPermissions = {
@@ -3583,6 +3635,8 @@ export const {
   useImportNameCheckKnowledgeFlowV1DocumentsNameCheckPostMutation,
   useFastMarkdownKnowledgeFlowV1FastTextPostMutation,
   useFastIngestKnowledgeFlowV1FastIngestPostMutation,
+  useGetFastPreviewKnowledgeFlowV1FastPreviewDocumentUidGetQuery,
+  useLazyGetFastPreviewKnowledgeFlowV1FastPreviewDocumentUidGetQuery,
   useDeleteFastArtifactsKnowledgeFlowV1FastDeleteDocumentUidDeleteMutation,
   useWriteDocumentKnowledgeFlowV1LibrariesLibraryIdDocumentsPostMutation,
   useRemoveDocumentKnowledgeFlowV1LibrariesLibraryIdDocumentsDeleteMutation,
@@ -3592,6 +3646,7 @@ export const {
   useLazyReadSourceVersionKnowledgeFlowV1LibrariesLibraryIdSourceVersionGetQuery,
   useRecordSourceVersionKnowledgeFlowV1LibrariesLibraryIdSourceVersionPutMutation,
   useRecordSynchronizedByKnowledgeFlowV1LibrariesLibraryIdSynchronizedByPutMutation,
+  useResolveDocumentScopeMutation,
   useListTagsQuery,
   useLazyListTagsQuery,
   useCreateTagMutation,

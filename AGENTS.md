@@ -86,6 +86,8 @@ conditions, `data-tour` anchors, and French and English text aligned with the UI
 Before merging, replay the affected tours in the UI and run `tours.test.ts` to
 check translations and anchor references. See the [Guided tutorial
 instructions](docs/swift/ux/COMPONENT-UX.md#guided-tutorial-featuresonboarding---functional).
+Use the [add-guided-tour skill](.claude/skills/add-guided-tour/SKILL.md) to add
+or update a tour.
 
 ## Author review before readiness
 

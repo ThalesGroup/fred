@@ -50,6 +50,8 @@ from fred_sdk.contracts.models import FieldSpec, UIHints
 from langchain.agents.middleware import AgentMiddleware
 from langchain_core.tools import BaseTool
 from pydantic import ValidationError
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncConnection
 
 from fred_capability_word_template.analysis import analysis_messages, parse_analysis
 from fred_capability_word_template.config import (
@@ -64,6 +66,7 @@ from fred_capability_word_template.docmap import build_map, render_map, render_p
 from fred_capability_word_template.documents import (
     Documents,
 )
+from fred_capability_word_template.images import batch_image_ids
 from fred_capability_word_template.middleware import (
     PREFLIGHT,
     WordTemplateMiddleware,
@@ -99,6 +102,51 @@ class WordTemplateCapability(
     """Fill and write a configured Word template in chat. The use case - tone,
     sources, what to ask - lives in each agent's own system prompt, never
     here."""
+
+    conversation_state_tables = (
+        "cap_word_template_sessions",
+        "cap_word_template_batches",
+        "cap_word_template_images",
+    )
+    conversation_cleanup_tables = ("cap_word_template_snapshots",)
+    conversation_export = (
+        "document.docx",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    )
+
+    async def conversation_state_keys(
+        self, connection: AsyncConnection, session_id: str
+    ) -> Mapping[tuple[str, str], Sequence[str]]:
+        operations = await connection.scalars(
+            select(WordTemplateBatch.operations)
+            .where(WordTemplateBatch.session_id == session_id)
+            .limit(10001)
+        )
+        used = batch_image_ids(json.loads(batch) for batch in operations)
+        return {(WordTemplateImage.__tablename__, "image_id"): sorted(used)}
+
+    async def render_conversation_version(
+        self, state: Mapping[str, Any]
+    ) -> bytes | None:
+        from fred_capability_word_template.operations import replay
+
+        bases = state.get("cap_word_template_sessions", [])
+        raw = bases[0].get("base_content") if bases else None
+        if not raw:
+            return None
+        batches = sorted(
+            state.get("cap_word_template_batches", []), key=lambda row: row["seq"]
+        )
+        images = {
+            row["image_id"]: bytes.fromhex(row["content"][2:])
+            for row in state.get("cap_word_template_images", [])
+        }
+        return await asyncio.to_thread(
+            replay,
+            bytes.fromhex(raw[2:]),
+            [json.loads(row["operations"]) for row in batches],
+            images,
+        )
 
     manifest = CapabilityManifest(
         id=WORD_TEMPLATE_CAPABILITY_ID,

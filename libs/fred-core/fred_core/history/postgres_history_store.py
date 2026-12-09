@@ -43,16 +43,18 @@ Example:
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import time
 from collections.abc import Awaitable, Callable, Sequence
 from datetime import datetime, timezone
 from functools import partial
-from typing import TYPE_CHECKING, Any, List
+from typing import TYPE_CHECKING, Any, List, cast
 
 from pydantic import JsonValue, TypeAdapter, ValidationError
 from sqlalchemy import (
     MetaData,
+    Table,
     and_,
     case,
     delete,
@@ -70,6 +72,7 @@ from sqlalchemy.sql import Executable
 from fred_core.history.base_history_store import BaseHistoryStore
 from fred_core.history.history_models import (
     ManagedSessionWriteFenceRow,
+    SessionEditingVersionRow,
     SessionHistoryRow,
     SessionTraceIncidentRow,
 )
@@ -218,11 +221,26 @@ def _serialize_history_payload(
     return serialized_parts, serialized_metadata
 
 
+def _safe_fork_settings(
+    settings: dict[str, JsonValue] | None,
+) -> dict[str, JsonValue] | None:
+    if settings is None:
+        return None
+    try:
+        json.dumps(settings, ensure_ascii=False, allow_nan=False).encode("utf-8")
+    except (TypeError, ValueError):
+        return None
+    if len(json.dumps(settings)) > 64 * 1024 or _normalize_history_text(settings)[1]:
+        return None
+    return settings
+
+
 def history_metadata() -> MetaData:
     """Limit the test metadata to the tables owned by the runtime history store."""
     metadata = MetaData()
     SessionHistoryRow.__table__.to_metadata(metadata)  # type: ignore[attr-defined]
     SessionTraceIncidentRow.__table__.to_metadata(metadata)  # type: ignore[attr-defined]
+    cast(Table, SessionEditingVersionRow.__table__).to_metadata(metadata)
     ManagedSessionWriteFenceRow.__table__.to_metadata(metadata)  # type: ignore[attr-defined]
     return metadata
 
@@ -365,10 +383,19 @@ class PostgresHistoryStore(BaseHistoryStore):
         user_id: str,
         team_id: str | None,
         agent_instance_id: str | None,
+        *,
+        fork_checkpoint_id: str | None = None,
+        fork_settings: dict[str, JsonValue] | None = None,
     ) -> Executable:
         rows = []
         for msg in messages:
             parts, metadata = _serialize_history_payload(msg.parts or [], msg.metadata)
+            is_fork_anchor = (
+                fork_checkpoint_id is not None
+                and msg is messages[-1]
+                and msg.role == Role.assistant
+                and msg.channel == Channel.final
+            )
             rows.append(
                 {
                     "session_id": session_id,
@@ -384,20 +411,41 @@ class PostgresHistoryStore(BaseHistoryStore):
                     "agent_instance_id": agent_instance_id,
                     "parts_json": parts,
                     "metadata_json": metadata,
+                    "fork_checkpoint_id": fork_checkpoint_id
+                    if is_fork_anchor
+                    else None,
+                    "fork_settings_json": fork_settings if is_fork_anchor else None,
                 }
             )
         stmt = _dialect_insert(self._engine)(SessionHistoryRow).values(rows)
+        same_reply = and_(
+            SessionHistoryRow.exchange_id == stmt.excluded.exchange_id,
+            SessionHistoryRow.role == Role.assistant.value,
+            SessionHistoryRow.channel == Channel.final.value,
+        )
         return stmt.on_conflict_do_update(
             index_elements=["session_id", "user_id", "rank"],
             set_={
-                k: stmt.excluded[k]
-                for k in [
-                    "parts_json",
-                    "metadata_json",
-                    "timestamp",
-                    "team_id",
-                    "agent_instance_id",
-                ]
+                **{
+                    k: stmt.excluded[k]
+                    for k in [
+                        "parts_json",
+                        "metadata_json",
+                        "timestamp",
+                        "team_id",
+                        "agent_instance_id",
+                    ]
+                },
+                # Rank conflicts preserve the original message identity.
+                "fork_checkpoint_id": case(
+                    (same_reply, stmt.excluded.fork_checkpoint_id),
+                    else_=None,
+                ),
+                "fork_settings_json": case(
+                    (same_reply, stmt.excluded.fork_settings_json),
+                    else_=None,
+                ),
+                "fork_copy_source_session_id": None,
             },
         )
 
@@ -409,16 +457,46 @@ class PostgresHistoryStore(BaseHistoryStore):
         user_id: str,
         team_id: str | None,
         agent_instance_id: str,
+        fork_checkpoint_id: str | None = None,
+        fork_settings: dict[str, JsonValue] | None = None,
+        capture_fork_settings: Callable[[AsyncSession], Awaitable[dict[str, JsonValue]]]
+        | None = None,
     ) -> bool:
         """Store a managed result under the same fence as checkpoint writes."""
         if not messages:
             return True
         async with runtime_stage_timer(self._kpi, "history_terminal"):
-            upsert = self._prepare_history_upsert(
-                session_id, messages, user_id, team_id, agent_instance_id
-            )
             pool_wait_start = time.monotonic()
             async with self._sessions.begin() as session:
+                if fork_checkpoint_id and capture_fork_settings:
+                    if session.get_bind().dialect.name == "postgresql":
+                        await session.connection(
+                            execution_options={"isolation_level": "REPEATABLE READ"}
+                        )
+                    if not await managed_session_writes_allowed(
+                        session, managed_session_key(session_id)
+                    ):
+                        return False
+                    try:
+                        async with session.begin_nested(), asyncio.timeout(4):
+                            fork_settings = {
+                                **(fork_settings or {}),
+                                **await capture_fork_settings(session),
+                            }
+                    except Exception:
+                        logger.exception(
+                            "Conversation editing version could not be captured"
+                        )
+                        fork_checkpoint_id = None
+                upsert = self._prepare_history_upsert(
+                    session_id,
+                    messages,
+                    user_id,
+                    team_id,
+                    agent_instance_id,
+                    fork_checkpoint_id=fork_checkpoint_id,
+                    fork_settings=_safe_fork_settings(fork_settings),
+                )
                 return await self._execute_history_upsert(
                     session,
                     upsert,
@@ -499,6 +577,7 @@ class PostgresHistoryStore(BaseHistoryStore):
         session: AsyncSession | None = None,
         *,
         hidden_sessions: Callable[[list[str]], Awaitable[set[str]]] | None = None,
+        rank: int | None = None,
     ) -> List[ChatMessage]:
         """
         Retrieve messages for a session, ordered by rank ascending.
@@ -513,6 +592,8 @@ class PostgresHistoryStore(BaseHistoryStore):
             )
             if user_id is not None:
                 q = q.where(SessionHistoryRow.user_id == user_id)
+            if rank is not None:
+                q = q.where(SessionHistoryRow.rank == rank)
             rows = (
                 (await s.execute(q.order_by(SessionHistoryRow.rank.asc())))
                 .scalars()
@@ -948,6 +1029,8 @@ class PostgresHistoryStore(BaseHistoryStore):
         session_id: str,
         user_id: str | None = None,
         session: AsyncSession | None = None,
+        *,
+        cleanup_editing_state: Callable[[AsyncSession], Awaitable[None]] | None = None,
     ) -> int:
         """
         Permanently remove history rows for a session.
@@ -960,13 +1043,20 @@ class PostgresHistoryStore(BaseHistoryStore):
             where = [SessionHistoryRow.session_id == session_id]
             incident = SessionTraceIncidentRow
             incident_scope = [incident.session_id == session_id]
+            versions = SessionEditingVersionRow
+            editing_scope = [versions.session_id == session_id]
             if user_id is not None:
                 where.append(SessionHistoryRow.user_id == user_id)
                 incident_scope.append(incident.user_id == user_id)
+                editing_scope.append(versions.user_id == user_id)
             count_row = await s.execute(select(func.count()).where(*where))
             count: int = count_row.scalar() or 0
+            if cleanup_editing_state is not None and (count or user_id is None):
+                await close_managed_session_write_fence(s, session_id)
+                await cleanup_editing_state(s)
             await s.execute(delete(SessionHistoryRow).where(*where))
             await s.execute(delete(incident).where(*incident_scope))
+            await s.execute(delete(versions).where(*editing_scope))
             await s.commit()
             return count
 
@@ -985,6 +1075,131 @@ class PostgresHistoryStore(BaseHistoryStore):
                 )
             )
             return (result.scalar() or 0) > 0
+
+    async def editing_version_anchors(
+        self, session_id: str, user_id: str
+    ) -> list[tuple[int, dict]]:
+        async with self._sessions() as session:
+            h = SessionHistoryRow
+            rows = await session.execute(
+                select(h.rank, h.fork_settings_json)
+                .where(
+                    h.session_id == session_id,
+                    h.user_id == user_id,
+                    h.fork_settings_json.is_not(None),
+                )
+                .order_by(h.rank)
+            )
+            return [
+                (rank, settings)
+                for rank, settings in rows
+                if isinstance(settings, dict)
+            ]
+
+    async def editing_versions(self, session_id: str, user_id: str) -> dict[str, str]:
+        async with self._sessions() as session:
+            row = SessionEditingVersionRow
+            rows = await session.execute(
+                select(row.version_id, row.capability_id).where(
+                    row.session_id == session_id,
+                    row.user_id == user_id,
+                )
+            )
+            return {version: capability for version, capability in rows}
+
+    async def conversation_workspace_scope(
+        self, session_id: str, user_id: str
+    ) -> tuple[str, str] | None:
+        async with self._sessions() as session:
+            row = SessionHistoryRow
+            scopes = (
+                await session.execute(
+                    select(row.team_id, row.agent_instance_id)
+                    .where(
+                        row.session_id == session_id,
+                        row.user_id == user_id,
+                        row.team_id.is_not(None),
+                        row.agent_instance_id.is_not(None),
+                    )
+                    .distinct()
+                    .limit(2)
+                )
+            ).all()
+            if len(scopes) == 1:
+                return (scopes[0].team_id, scopes[0].agent_instance_id)
+            return None
+
+    async def inherited_final_rank(self, session_id: str, user_id: str) -> int | None:
+        async with self._sessions() as session:
+            row = SessionHistoryRow
+            return await session.scalar(
+                select(func.max(row.rank)).where(
+                    row.session_id == session_id,
+                    row.user_id == user_id,
+                    row.fork_copy_source_session_id.is_not(None),
+                )
+            )
+
+    async def editing_version(
+        self, session_id: str, user_id: str, version_id: str
+    ) -> SessionEditingVersionRow | None:
+        async with self._sessions() as session:
+            row = SessionEditingVersionRow
+            return await session.scalar(
+                select(row).where(
+                    row.session_id == session_id,
+                    row.user_id == user_id,
+                    row.version_id == version_id,
+                )
+            )
+
+    async def office_file_parts(
+        self, session_id: str, user_id: str, final_rank: int
+    ) -> list[dict]:
+        h = SessionHistoryRow
+        async with self._sessions() as session:
+            rows = await session.scalars(
+                select(h.metadata_json["ui_parts"]).where(
+                    h.session_id == session_id,
+                    h.user_id == user_id,
+                    h.rank <= final_rank,
+                    h.metadata_json.is_not(None),
+                )
+            )
+            return [
+                part
+                for parts in rows
+                if isinstance(parts, list)
+                for part in parts
+                if isinstance(part, dict)
+            ]
+
+    async def office_export_paths(
+        self, session_id: str, user_id: str
+    ) -> dict[str, str] | None:
+        row = await self.editing_version(session_id, user_id, "office_exports")
+        return row.state if row is not None else None
+
+    async def save_office_export_paths(
+        self, session_id: str, user_id: str, copies: dict[str, str]
+    ) -> None:
+        async with self._sessions.begin() as session:
+            if not await managed_session_writes_allowed(
+                session, managed_session_key(session_id)
+            ):
+                raise ValueError("target_erased")
+            table = SessionEditingVersionRow
+            await session.execute(
+                _dialect_insert(self._engine)(table)
+                .values(
+                    session_id=session_id,
+                    user_id=user_id,
+                    version_id="office_exports",
+                    capability_id="office_exports",
+                    state=copies,
+                )
+                .on_conflict_do_nothing()
+            )
 
     async def session_exists(
         self,

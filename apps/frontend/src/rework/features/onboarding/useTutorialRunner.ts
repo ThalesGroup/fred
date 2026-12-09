@@ -92,7 +92,7 @@ export function useTutorialRunner(onSuggestionsChange: (content: TourSuggestions
   const hasTerms = getGcuVersion() !== null;
   const initialized = useCurrentUserPreference("initialized", undefined);
   const completed = useCurrentUserPreference("completed_tours", NO_TOURS);
-  const [offer, setOffer] = useState<OnboardingResponse["offer"]>("none");
+  const [offer, setOffer] = useState<OnboardingResponse["offer"] | "discover-after-starter">("none");
   const [beginOnboarding] = useBeginOnboardingControlPlaneV1UsersMeOnboardingPostMutation();
   const [completeOnboarding] = useCompleteOnboardingControlPlaneV1UsersMeOnboardingCompletePostMutation();
   const startupOffer = useRef<Promise<OnboardingResponse> | null>(null);
@@ -100,7 +100,9 @@ export function useTutorialRunner(onSuggestionsChange: (content: TourSuggestions
   const visitRecorded = useRef(false);
   const finishingStarter = useRef(false);
   const pendingStarter = initialized === undefined ? undefined : nextTutorialTour(completed);
-  const offeredTour = offer === "tutorial-menu" ? TUTORIAL_MENU_HINT : offer === "starter" ? pendingStarter : undefined;
+  const newToursHint = offer === "discover";
+  const menuHint = newToursHint || offer === "tutorial-menu";
+  const offeredTour = menuHint ? TUTORIAL_MENU_HINT : offer === "starter" ? pendingStarter : undefined;
   const autoTour = dialogTab === null ? offeredTour : undefined;
   const tour = (requestedTourId ? findTour(requestedTourId) : undefined) ?? autoTour;
   const requested = tour !== undefined && tour.id === requestedTourId;
@@ -161,7 +163,7 @@ export function useTutorialRunner(onSuggestionsChange: (content: TourSuggestions
           if (skipped && getCurrentUserPreferences().completed_tours === progressAtFinish) {
             updateCurrentUserPreference({ completed_tours: completedTourProgress() });
           }
-          if (offer === "discover") setOffer(offer);
+          if (offer === "discover") setOffer("discover-after-starter");
         },
         () => undefined,
       );
@@ -170,18 +172,21 @@ export function useTutorialRunner(onSuggestionsChange: (content: TourSuggestions
   );
 
   useEffect(() => {
-    if (offer === "discover") {
+    if (offer === "discover-after-starter") {
       if (dialogTab === "discover") setOffer("none");
       else if (dialogTab === null && !requestedTourId) {
         openTutorialDialog("discover");
         setOffer("none");
       }
-    } else if (offer === "tutorial-menu" && (dialogTab !== null || requestedTourId)) {
+    } else if (
+      (newToursHint && dialogTab === "discover") ||
+      (offer === "tutorial-menu" && (dialogTab !== null || requestedTourId))
+    ) {
       setOffer("none");
     } else if (offer === "starter" && initialized !== undefined && !pendingStarter) {
       finishStarter(false);
     }
-  }, [dialogTab, finishStarter, initialized, offer, pendingStarter, requestedTourId]);
+  }, [dialogTab, finishStarter, initialized, newToursHint, offer, pendingStarter, requestedTourId]);
 
   useEffect(() => {
     if (!tour || isTourRunning(tour.id)) return;
@@ -201,6 +206,7 @@ export function useTutorialRunner(onSuggestionsChange: (content: TourSuggestions
       if (!ready) return;
       startTour(tour, {
         ...texts,
+        ...(tour === TUTORIAL_MENU_HINT && newToursHint && { values: { ...texts.values, context: "newTours" } }),
         onSuggestionsChange,
         onFinish: (done) => {
           if (requested) clearTourRequest();
@@ -226,7 +232,7 @@ export function useTutorialRunner(onSuggestionsChange: (content: TourSuggestions
       });
     }, POLL_MS);
     return () => window.clearInterval(timer);
-  }, [tour, requested, requestCount, pathname, texts, onSuggestionsChange, automatic, finishStarter]);
+  }, [tour, requested, requestCount, pathname, texts, onSuggestionsChange, automatic, finishStarter, newToursHint]);
 
   // Leaving the page ends a tour bound to it; a tour that guides across pages goes on.
   useEffect(() => {

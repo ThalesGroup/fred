@@ -19,6 +19,7 @@ TOOL_REF_SIMILARITY_SEARCH = "knowledge_similarity_search"
 TOOL_REF_TRACES_SUMMARIZE_CONVERSATION = "traces_summarize_conversation"
 TOOL_REF_GEO_RENDER_POINTS = "geo_render_points"
 TOOL_REF_CHART_RENDER = "chart_render"
+TOOL_REF_READ_IMAGE = "read_image"
 
 TOOL_REF_ASK_USER = "platform_ask_user"
 TOOL_REF_LOAD_SKILL = "platform_load_skill"

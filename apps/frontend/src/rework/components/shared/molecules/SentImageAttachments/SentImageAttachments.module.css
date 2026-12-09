@@ -1,0 +1,259 @@
+/*
+ * Copyright Thales 2026
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+.gallery {
+  max-width: 100%;
+}
+
+.gallery[data-deleted] {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-xs);
+}
+
+.deletedLabel {
+  min-width: 0;
+  color: var(--on-surface-retreat);
+  font: var(--font-label-medium);
+  text-align: end;
+  overflow-wrap: anywhere;
+}
+
+.trigger {
+  display: block;
+  position: relative;
+  cursor: pointer;
+  border: 0;
+  border-radius: var(--radius-s);
+  background: transparent;
+  isolation: isolate;
+  padding: 0;
+  max-width: 100%;
+  color: var(--on-surface);
+}
+
+.trigger:has(.fanPhoto) {
+  width: 6rem;
+  height: 4.25rem;
+}
+
+.trigger[data-fan]:has(.fanPhoto) {
+  margin-bottom: calc(-1 * var(--spacing-m));
+  margin-inline-end: var(--spacing-s);
+  width: calc(6rem + var(--spacing-l));
+  height: calc(4.25rem + var(--spacing-xs));
+}
+
+.gallery[data-deleted] > .trigger {
+  flex: none;
+}
+
+.fanPhoto {
+  display: block;
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  transform-origin: center bottom;
+  z-index: 3;
+  transition:
+    transform 160ms ease,
+    border-color 160ms ease;
+  box-shadow: var(--shadow-xs);
+  border: 2px solid var(--outline-variant);
+  border-radius: var(--radius-s);
+  background: var(--surface-container);
+  width: 6rem;
+  height: 4.25rem;
+  overflow: hidden;
+  color: var(--on-surface);
+}
+
+.gallery[data-deleted] .fanPhoto {
+  display: grid;
+  place-items: center;
+  color: var(--on-surface-retreat);
+}
+
+.fanPhoto > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.fanPhoto[data-position="1"] {
+  left: var(--spacing-xs);
+  transform: rotate(7deg);
+  z-index: 2;
+}
+
+.fanPhoto[data-position="2"] {
+  left: var(--spacing-m);
+  transform: rotate(13deg);
+  z-index: 1;
+}
+
+.trigger:is(:hover, :focus-visible) .fanPhoto {
+  border-color: var(--primary);
+}
+
+.trigger[data-fan]:is(:hover, :focus-visible) .fanPhoto[data-position="0"] {
+  transform: translateX(calc(-1 * var(--spacing-2xs))) rotate(-5deg);
+}
+
+.trigger[data-fan]:is(:hover, :focus-visible) .fanPhoto[data-position="1"] {
+  transform: translateX(var(--spacing-3xs)) rotate(10deg);
+}
+
+.trigger[data-fan]:is(:hover, :focus-visible) .fanPhoto[data-position="2"] {
+  transform: translateX(var(--spacing-2xs)) rotate(18deg);
+}
+
+.fallback {
+  display: block;
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--radius-full);
+  background: var(--surface-container);
+  padding: var(--spacing-2xs) var(--spacing-xs);
+  overflow: hidden;
+  color: var(--on-surface);
+  font: var(--font-label-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.trigger:has(.fanPhoto) .fallback,
+.fanPhoto:not(:first-child) .count {
+  display: none;
+}
+
+.count {
+  position: absolute;
+  top: var(--spacing-3xs);
+  left: var(--spacing-3xs);
+  border-radius: var(--radius-full);
+  background: var(--surface-floating);
+  padding: 1px var(--spacing-2xs);
+  color: var(--on-surface);
+  font: var(--font-label-small);
+}
+
+.previewDialog {
+  height: 42rem;
+}
+
+.stage {
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  flex: 1;
+  place-items: center;
+  min-height: 0;
+}
+
+.fullImage {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.fileName {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--on-surface-muted);
+  font: var(--font-label-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.filmstrip {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: var(--spacing-xs);
+}
+
+.filmstrip > button {
+  align-self: center;
+}
+
+.filmstrip > button[aria-disabled="true"] {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.thumbnails {
+  display: flex;
+  gap: var(--spacing-xs);
+  margin: 0;
+  padding: var(--spacing-3xs) var(--spacing-3xs) var(--spacing-xs);
+  overflow: auto hidden;
+  scroll-behavior: smooth;
+  scroll-snap-type: x proximity;
+  scrollbar-color: var(--outline) transparent;
+  scrollbar-width: thin;
+  list-style: none;
+}
+
+.thumbnails > li {
+  flex: none;
+  scroll-snap-align: start;
+}
+
+.stripThumbnail {
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  border: 2px solid var(--outline-variant);
+  border-radius: var(--radius-xs);
+  background: var(--surface-container);
+  padding: 0;
+  width: 4.5rem;
+  height: 3rem;
+  overflow: hidden;
+  color: var(--on-surface);
+  font: var(--font-label-small);
+}
+
+.stripThumbnail:is([aria-pressed="true"], :hover, :focus-visible) {
+  border-color: var(--primary);
+}
+
+.stripThumbnail > img {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  object-fit: cover;
+}
+
+.stripThumbnail > span {
+  color: var(--on-surface-retreat);
+}
+
+.gallery[data-deleted] .fanPhoto > :global(.material-symbols-outlined),
+.stripThumbnail[data-unavailable] > :global(.material-symbols-outlined) {
+  font-size: 1.1rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fanPhoto {
+    transition: none;
+  }
+  .thumbnails {
+    scroll-behavior: auto;
+  }
+}

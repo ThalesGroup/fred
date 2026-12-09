@@ -31,11 +31,23 @@ def user_identity_instruction(runtime_context: RuntimeContext | None) -> str | N
         return None
     name = runtime_context.user_name
     email = runtime_context.user_email
-    who = f"{name} ({email})" if name and email else name or email
-    if not who:
+    if name and email:
+        who = f"is {name} (email: {email})"
+        facts = "This is their real name and email: use them"
+    elif name:
+        who = f"is {name}"
+        facts = "This is their real name: use it"
+    elif email:
+        who = f"has the email {email}"
+        facts = "This is their real email: use it"
+    else:
         return None
-    return (
-        f"You are talking with {escape_reserved_prompt_tags(who)}, the "
-        "signed-in user. Use this identity when the user refers to themselves; "
-        "do not mention it unless it is useful."
+    # Plain facts about the person, never "account" or "identity": a small
+    # model read "the signed-in user's identity" as a generic account and
+    # "do not mention it" as a secret, and answered "I don't know your name".
+    return escape_reserved_prompt_tags(
+        f"The person you are talking with {who}, as given by their login. "
+        f"{facts} whenever they help, for example when the person asks who "
+        f'they are, says "me" or "my", or needs {"them" if name and email else "it"} '
+        "in a document. You do not need to greet them by name in every answer."
     )

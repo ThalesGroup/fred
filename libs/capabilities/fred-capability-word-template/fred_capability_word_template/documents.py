@@ -313,7 +313,7 @@ class Documents:
         return None
 
     async def _fetch_template(self, key: str) -> bytes:
-        if key.startswith("platform:") and self.session_id:
+        if self.session_id:
             saved = await get_word_template_store().get_base_content(
                 self.session_id, key
             )

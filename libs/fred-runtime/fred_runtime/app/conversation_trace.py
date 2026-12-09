@@ -119,10 +119,7 @@ from fred_runtime.app.conversation_trace_model import (
 )
 from fred_runtime.app.conversation_trace_sse import SsePageData, provider_kind
 from fred_runtime.app.conversation_trace_storage import TraceObjectIO, storage_deadline
-from fred_runtime.runtime_support.checkpoints import (
-    CheckpointWriteObservation,
-    active_checkpoint_write,
-)
+from fred_runtime.runtime_support.checkpoints import CheckpointWriteObservation
 from fred_runtime.runtime_support.llm_diagnostics import classify_error
 from fred_runtime.runtime_support.tool_capture import active_tool_buffer
 
@@ -1619,13 +1616,11 @@ class ManagedTurnCapture:
         while True:
             token = _ACTIVE_CAPTURE.set(self)
             tool_token = active_tool_buffer.set(self.http)
-            checkpoint_token = active_checkpoint_write.set(self.checkpoint_write)
             try:
                 payload = await anext(payloads)
             except StopAsyncIteration:
                 return
             finally:
-                active_checkpoint_write.reset(checkpoint_token)
                 active_tool_buffer.reset(tool_token)
                 _ACTIVE_CAPTURE.reset(token)
             yield payload

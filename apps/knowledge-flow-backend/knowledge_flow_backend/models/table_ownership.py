@@ -62,7 +62,7 @@ OWNED_TABLES: frozenset[str] = frozenset(Base.metadata.tables) | SHARED_CORE_TAB
 # (TeamMetadataStore in ingestion/metadata services). Their migrations belong
 # to control-plane's tree — listing them here only makes the startup guard
 # honest about what this component needs to serve traffic.
-REQUIRED_TABLES: frozenset[str] = OWNED_TABLES | frozenset({"users", "teammetadata"})
+REQUIRED_TABLES: frozenset[str] = OWNED_TABLES | frozenset({"users", "teammetadata", "session_attachments", "session_metadata", "session_attachment_ingestions"})
 
 # Consumed by alembic/env.py, main.py and main_worker.py — declared so
 # CodeQL's module-local unused-global query sees the export.

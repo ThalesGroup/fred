@@ -54,7 +54,11 @@ from fred_core.history.history_schema import (
     SESSION_BINDING_HEADER,
 )
 from fred_core.kpi import runtime_stage_timer
-from fred_core.security.oidc import decode_jwt
+from fred_core.security.oidc import (
+    decode_jwt,
+    is_conversation_fork_workload,
+    require_own_credential_or_service,
+)
 from fred_core.security.structure import LOCAL_DEV_CLIENT_ID, PrincipalContext
 from fred_sdk.contracts.agent_draft import (
     AgentDraftRequest,
@@ -91,6 +95,7 @@ from control_plane_backend.product.schemas import (
     BulkDeleteSessionsResponse,
     ContextPromptSummary,
     CreateAgentInstanceRequest,
+    CreateConversationForkRequest,
     CreatePromptCategoryRequest,
     CreatePromptRequest,
     CreateSessionAttachmentRequest,
@@ -173,6 +178,11 @@ from control_plane_backend.product.service import (
     update_session_activity,
 )
 from control_plane_backend.product.session_details import get_session
+from control_plane_backend.sessions.fork_preparation import (
+    list_conversation_fork_anchors,
+    reserve_conversation_fork,
+    retry_conversation_fork,
+)
 from control_plane_backend.teams.service import require_team_access
 
 router = APIRouter(tags=["Product"])
@@ -2048,6 +2058,32 @@ async def get_owner_hidden_sessions(
     return await store.owner_hidden_sessions(None, user.uid, session_ids)
 
 
+@router.get(
+    "/internal/sessions/{session_id}/fork-erasure",
+    include_in_schema=False,
+    status_code=204,
+)
+async def authorize_fork_erasure(
+    session_id: Annotated[str, Path(min_length=1, max_length=255)],
+    runtime_id: Annotated[str, Query(min_length=1, max_length=255)],
+    deps: ProductDependencies,
+    caller: KeycloakUser = Depends(require_own_credential_or_service),
+) -> Response:
+    if not is_conversation_fork_workload(
+        caller, deps.configuration.security.m2m.client_id
+    ):
+        raise HTTPException(403, "fork_service_required")
+    session = await deps.get_session_metadata_store().get(session_id)
+    if (
+        session is None
+        or session.fork is None
+        or not session.trace_erasing
+        or session.source_runtime_id != runtime_id
+    ):
+        raise HTTPException(404, "fork_erasure_unavailable")
+    return Response(status_code=204)
+
+
 @router.post(
     "/me/sessions/bulk-delete",
     response_model=BulkDeleteSessionsResponse,
@@ -2104,6 +2140,94 @@ async def get_team_session(
     return item
 
 
+@router.get(
+    "/teams/{team_id}/sessions/{session_id}/fork-anchors",
+    operation_id="list_conversation_fork_anchors",
+)
+async def get_conversation_fork_anchors(
+    team_id: Annotated[TeamId, Path()],
+    session_id: Annotated[str, Path(min_length=1, max_length=255)],
+    deps: ProductDependencies,
+    user: KeycloakUser = Depends(require_own_credential),
+) -> list[str]:
+    """List eligible completed exchange IDs without exposing checkpoints."""
+    team_id = await require_team_access(
+        user,
+        team_id,
+        deps.team_dependencies,
+        required_permissions=[
+            TeamPermission.CAN_READ_CONVERSATIONS,
+            TeamPermission.CAN_USE_TEAM_AGENTS,
+        ],
+    )
+    return await list_conversation_fork_anchors(
+        deps=deps, user_id=user.uid, team_id=team_id, source_session_id=session_id
+    )
+
+
+@router.post(
+    "/teams/{team_id}/sessions/{session_id}/fork",
+    response_model=SessionListItem,
+    response_model_exclude_none=True,
+    status_code=202,
+    operation_id="create_conversation_fork",
+)
+async def post_conversation_fork(
+    team_id: Annotated[TeamId, Path()],
+    session_id: Annotated[str, Path(min_length=1, max_length=255)],
+    body: CreateConversationForkRequest,
+    deps: ProductDependencies,
+    user: KeycloakUser = Depends(require_own_credential),
+) -> SessionListItem:
+    """Reserve a branch and return immediately while it is being prepared."""
+    team_id = await require_team_access(
+        user,
+        team_id,
+        deps.team_dependencies,
+        required_permissions=[
+            TeamPermission.CAN_READ_CONVERSATIONS,
+            TeamPermission.CAN_USE_TEAM_AGENTS,
+        ],
+    )
+    record = await reserve_conversation_fork(
+        deps=deps,
+        user_id=user.uid,
+        team_id=team_id,
+        source_session_id=session_id,
+        request=body,
+    )
+    return SessionListItem.model_validate(record, from_attributes=True)
+
+
+@router.post(
+    "/teams/{team_id}/sessions/{session_id}/fork/retry",
+    response_model=SessionListItem,
+    response_model_exclude_none=True,
+    status_code=202,
+    operation_id="retry_conversation_fork",
+)
+async def post_retry_conversation_fork(
+    team_id: Annotated[TeamId, Path()],
+    session_id: Annotated[str, Path(min_length=1, max_length=255)],
+    deps: ProductDependencies,
+    user: KeycloakUser = Depends(require_own_credential),
+) -> SessionListItem:
+    """Restart preparation of a failed branch with the same identity."""
+    team_id = await require_team_access(
+        user,
+        team_id,
+        deps.team_dependencies,
+        required_permissions=[
+            TeamPermission.CAN_READ_CONVERSATIONS,
+            TeamPermission.CAN_USE_TEAM_AGENTS,
+        ],
+    )
+    record = await retry_conversation_fork(
+        deps=deps, team_id=team_id, user_id=user.uid, session_id=session_id
+    )
+    return SessionListItem.model_validate(record, from_attributes=True)
+
+
 @router.patch(
     "/teams/{team_id}/sessions/{session_id}",
     response_model=SessionListItem,
@@ -2156,7 +2280,10 @@ async def get_team_session_attachments(
     team_id: Annotated[TeamId, Path()],
     session_id: Annotated[str, Path(min_length=1)],
     deps: ProductDependencies,
-    user: KeycloakUser = Depends(get_current_user),
+    include_pending_cleanup: Annotated[
+        bool, Query(description="Include items whose cleanup the owner can retry.")
+    ] = False,
+    user: KeycloakUser | AssertedUser = Depends(get_current_user),
 ) -> list[SessionAttachmentSummary]:
     """
     Return the persisted conversation-level attachments for one session.
@@ -2166,6 +2293,8 @@ async def get_team_session_attachments(
       transient composer chips used for the current turn
     """
 
+    if include_pending_cleanup:
+        await require_own_credential(user)
     team_id = await require_team_access(user, team_id, deps.team_dependencies)
     try:
         return await list_session_attachments(
@@ -2173,6 +2302,7 @@ async def get_team_session_attachments(
             session_id=session_id,
             user_id=user.uid,
             deps=deps,
+            include_pending_cleanup=include_pending_cleanup,
         )
     except SessionAttachmentRequestError as exc:
         raise HTTPException(status_code=exc.http_status, detail=str(exc)) from exc

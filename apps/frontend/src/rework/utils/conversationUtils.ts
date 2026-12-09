@@ -22,12 +22,37 @@ import { isFinalChannel, isTraceChannel, textOf } from "./traceUtils.ts";
 
 // ── Source mapping ────────────────────────────────────────────────────────────
 
+// Search tool traces can supply raw JSON for the same fields as typed chat sources.
+export function hasSourceText(value: unknown): value is string {
+  return typeof value === "string" && value.trim().length > 0;
+}
+
+export function getSourceProvenance(hit: VectorSearchHit) {
+  const folderPaths = Array.isArray(hit.tag_full_paths) ? hit.tag_full_paths.filter(hasSourceText) : [];
+  // Knowledge Flow exposes the attachment source marker through file_path.
+  const isAttachment =
+    folderPaths.length === 0 && hit.file_path === "fast_ingest" && !hit.repository && !hit.tag_ids?.length;
+  const repository = hit.repository === "fred" && !hit.pull_location && !hit.repo_url ? undefined : hit.repository;
+  return { folderPaths, isAttachment, repository };
+}
+
+export function sourceName(hit: VectorSearchHit): Pick<Source, "title" | "isFileName"> {
+  const title = typeof hit.title === "string" ? hit.title.trim() : "";
+  // Generated segments carry the filename of an internal preview.
+  if ((hit.type === "document-segment" && title) || !hasSourceText(hit.file_name)) {
+    return { title: title || "Untitled", isFileName: false };
+  }
+  return { title: hit.file_name, isFileName: true };
+}
+
 export function hitToSource(hit: VectorSearchHit, index: number): Source {
-  const domain = hit.repository ?? hit.file_path?.split("/")[0] ?? "document";
+  const { folderPaths, isAttachment, repository } = getSourceProvenance(hit);
+  const fallbackLocation = hit.repository ? undefined : (hit.file_path?.split("/", 1)[0] ?? "document");
   return {
     id: `${hit.uid}-${index}`,
-    title: hit.title,
-    domain,
+    ...sourceName(hit),
+    subtitle: isAttachment ? undefined : (folderPaths[0] ?? repository ?? fallbackLocation),
+    isAttachment,
     faviconUrl: undefined,
     url: hit.citation_url ?? hit.repo_url ?? undefined,
     restricted: hit.confidential ?? false,

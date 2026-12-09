@@ -904,6 +904,26 @@
     }
   },
   "chatbot": {
+    "sourceDetails": {
+      "title": "Title",
+      "folder_one": "Folder",
+      "folder_other": "Folders",
+      "source": "Source",
+      "attachment": "Attachment"
+    },
+    "fork": {
+      "action": "Branch from this reply",
+      "branch": "Conversation branch",
+      "preparing": "Preparing branch...",
+      "source": "Source conversation",
+      "sourceDeleted": "Source conversation deleted",
+      "sourceUnavailable": "Source conversation unavailable",
+      "retry": "Retry preparation",
+      "failed": "Branch preparation failed.",
+      "unavailable": "This branch could not be prepared from the selected reply.",
+      "scopeUnavailable": "The previous document selection is unavailable. Choose sources to search the corpus again.",
+      "startFailed": "Could not start preparing the branch."
+    },
     "artifactLinks": {
       "ariaLabel": "Generated files",
       "downloadAria": "Download {{name}}",
@@ -1146,13 +1166,32 @@
     "skipHitlQuestion": "Skip",
     "approveForConversation": "Approve for this conversation",
     "sendMessage": "Send message",
+    "sentImageAttachments": {
+      "label": "Attached images",
+      "openGallery": "View all {{count}} attached images",
+      "openDeletedGallery": "View the names of the {{count}} deleted images",
+      "open": "Preview {{name}}",
+      "previewTitle": "Image preview",
+      "previous": "Previous image",
+      "next": "Next image",
+      "select": "Select {{name}}",
+      "selectDeleted": "{{name}}, image deleted",
+      "selectUnavailable": "{{name}}, preview unavailable",
+      "loading": "Loading image preview...",
+      "deleted": "Image deleted.",
+      "allDeleted": "All images have been deleted.",
+      "unavailable": "Image preview unavailable."
+    },
     "sessionAttachments": {
       "uploadedSection": "Attachments",
+      "cleanupPending": "Cleanup pending",
       "deleteAria": "Delete {{name}}",
       "empty": "No documents in this conversation.",
       "filePreviewTitle": "Document preview",
       "loading": "Loading documents…",
       "noSummary": "_(No summary returned by Knowledge Flow)_",
+      "retryCleanup": "Retry cleanup",
+      "retryCleanupAria": "Retry cleanup for {{name}}",
       "title": "Conversation documents"
     },
     "sessionTitleEditor": {
@@ -1161,10 +1200,27 @@
       "inputAria": "New conversation name"
     },
     "startConversationHint": "Send a message to start the conversation.",
-    "startConversationVariantAnalyze": "What's on the agenda today, {{username}}?",
-    "startConversationVariantDraft": "What's on your mind today?",
-    "startConversationVariantExplore": "What are we tackling today?",
-    "startConversationVariantSearch": "What should we dive into today, {{username}}?",
+    "startConversationVariantAnalyze": "Anything you'd like to finish{{address}}?",
+    "startConversationVariantDraft": "What would you like to do?",
+    "startConversationVariantExplore": "Where would you like to start?",
+    "startConversationVariantSearch": "Have a priority in mind{{address}}?",
+    "welcome": {
+      "question": "{{prompt}} {{moment}}{{address}}?",
+      "address": ", {{username}}",
+      "prompts": {
+        "start": "What can we make progress on",
+        "explore": "What should we work on",
+        "prepare": "An idea you'd like to put into action"
+      },
+      "moments": {
+        "weekday": "this {{date, datetime(weekday: long)}}",
+        "morning": "this morning",
+        "lunch": "at lunchtime",
+        "afternoon": "this afternoon",
+        "evening": "this evening",
+        "night": "tonight"
+      }
+    },
     "stopRecording": "Stop recording",
     "stopResponse": "Stop response",
     "transcribingAudio": "Transcribing audio",
@@ -1193,6 +1249,8 @@
     "deletedAgentTooltip": "{{agentsNicknameSingular}} deleted - read-only conversation",
     "deletedAgentSuffix": "(deleted)",
     "historyUnavailable": "Conversation history is unavailable. Please try again later.",
+    "sessionNotFound": "This conversation isn't available.",
+    "startNewConversation": "Start a new conversation",
     "skipAllHitlQuestions": "Skip all",
     "hitlOtherAnswerHint": "write your answer…",
     "hitlQuestionState": {
@@ -1243,6 +1301,10 @@
         "graph": {
           "title": "Visualization",
           "description": "Create diagrams, data charts or tables suited to the question using available rendering tools."
+        },
+        "handoff": {
+          "title": "Handoff",
+          "description": "Prepare a concise handoff note so someone can resume the conversation's work in a new session."
         },
         "grill-me": {
           "title": "Challenge my thinking",
@@ -3707,6 +3769,8 @@
           "teamWiki": {
             "wiki_list_pages": "Listing wiki pages",
             "wiki_read_page": "Reading a wiki page",
+            "wiki_edit_page": "Editing a wiki page",
+            "wiki_create_page": "Creating a wiki page",
             "wiki_propose_page_text": "Preparing a wiki page edit",
             "wiki_propose_page": "Preparing a new wiki page",
             "wiki_publish_proposal": "Requesting approval for a wiki page"
@@ -3990,8 +4054,18 @@
       },
       "pageTitle": "Home",
       "pageSubtitle": "Select a space in the left panel to get started.",
-      "greeting": "Hello, what are we doing today?",
-      "greetingNamed": "Hello {{name}}, what are we doing today?",
+      "greeting": "{{salutation}}!",
+      "greetingNamed": "{{salutation}}, {{name}}!",
+      "salutations": {
+        "weekday": "Happy {{date, datetime(weekday: long)}}",
+        "morning": "Good morning",
+        "afternoon": "Good afternoon",
+        "evening": "Good evening",
+        "welcome": "Welcome",
+        "weekStart": "Welcome to a new week",
+        "weekEnd": "The weekend is almost here",
+        "weekend": "Welcome to the weekend"
+      },
       "subtitle": "Access any agent, team or prompt from here.",
       "tabs": {
         "aria": "Home sections",
@@ -6378,18 +6452,21 @@
       "gotIt": "Got it",
       "tutorial-menu": {
         "profile": {
-          "title": "The platform guide is available",
-          "body": "Open your profile to find the guided tours. More tours will be added soon."
+          "title": "Explore the platform",
+          "body": "Open your profile to find Discover. More tours will be added soon.",
+          "title_newTours": "Something new to explore",
+          "body_newTours": "New tours are available. Open your profile to find them under Discover."
         },
         "tutorial": {
-          "title": "Explore the guided tours",
-          "body": "Click Discover to see the available tours."
+          "title": "Choose what to explore",
+          "title_newTours": "Explore what's new",
+          "body": "Click Discover to choose a tour."
         }
       },
       "replay-hint": {
         "profile": {
-          "title": "Tour set aside",
-          "body": "Find the tours anytime in your profile under Discover."
+          "title": "Explore at your own pace",
+          "body": "You can return to Discover anytime from your profile."
         }
       },
       "close": "Close",
@@ -6401,7 +6478,7 @@
         "title": "What would you like to explore?",
         "close": "Close",
         "restart": "Start over",
-        "tabsAria": "Platform guide tours",
+        "tabsAria": "Sections to explore",
         "tabs": {
           "starter": "Getting started",
           "discover": "Discover"
@@ -6415,7 +6492,11 @@
         "summary": "Use a skill with /, files, tool settings, reasoning and the agent's trace.",
         "attachments": {
           "title": "Files and library",
-          "body": "When the Attachments capability is enabled for this agent, use + to attach files to the conversation, or drag and drop or paste them into the page. The agent can read those files to answer you. The library inserts an existing prompt from your team."
+          "body": "When the Attachments capability is enabled for this agent, use + to attach files to the conversation, or drag and drop or paste them into the page. The agent can read those files to answer you. You can ask follow-up questions about an attached image in the same conversation. A model that supports images can look at it again. The library inserts an existing prompt from your team."
+        },
+        "sentImages": {
+          "title": "View attached images",
+          "body": "After the tutorial, click the image or stack above a sent message to open the preview. If there are several images, select a thumbnail or use the arrows below the preview. In the Conversation documents panel on the right, open an image to see it with its description."
         },
         "tools": {
           "title": "Tool settings",
@@ -6424,6 +6505,10 @@
         "reasoning": {
           "title": "Model and reasoning",
           "body": "The model the agent uses. When available, set the reasoning effort to \"High\" for complex questions: the answer is slower but more thought through."
+        },
+        "fork": {
+          "title": "Branch from a reply",
+          "body": "Use Branch to continue from this reply in a new conversation. The branch keeps the context, available attachments sent by then, and eligible Office exports."
         },
         "trace": {
           "title": "How the agent worked",
@@ -6884,7 +6969,7 @@
         },
         "sources": {
           "title": "The sources",
-          "body": "Each card is a passage of the document the answer relies on. After the tour, click a card to read the exact passage and check the answer."
+          "body": "Each card names the file that contains the quoted passage. A folder path appears below the filename when available. After the tour, click a card to read the passage and inspect its details."
         },
         "trace": {
           "title": "The agent's search",

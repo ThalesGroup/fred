@@ -26,8 +26,8 @@ Doctrine summary:
   runtime never runs. The rules are not decoration: a Graph agent selecting
   this capability must fail loudly at assembly rather than answer without
   them. `execution_models=("react",)` is what makes that mechanical.
-- **Writes are two steps and gated** (WIKI-04). `wiki_propose_*` stores a
-  suggestion that changes nothing; `wiki_publish_proposal` is the call the
+- **Writes are two steps and gated** (WIKI-04). `wiki_edit_page` and
+  `wiki_create_page` store a proposal that changes nothing; `wiki_publish_proposal` is the call the
   platform's single approval gate pauses, because the gate runs BEFORE a tool
   and carries only a truncated argument preview — too little to diff a page
   against. There is no delete, rename or move tool, and the rules page is
@@ -35,18 +35,27 @@ Doctrine summary:
 - **A whole-page replacement requires a whole-page read.** A page can hold up
   to 100 000 chars and `wiki_read_page` returns `PAGE_READ_MAX_CHARS` at a
   time, so `tools()` tracks contiguous, revision-consistent coverage per slug
-  and `wiki_propose_page_text` — which REPLACES a page whole — refuses until
+  a `replace_page_content` edit — which REPLACES a page whole — is refused until
   a slug has been read start to end this turn (RUNTIME-EXECUTION-CONTRACT.md
   §8.75).
+- **An edit changes only what it names (#3767).** `wiki_edit_page` takes
+  passage edits (insert, replace, delete, move) anchored on exact, unique
+  passages, rebuilds the page
+  from the revision the model read and proposes it through `propose_edit`, so
+  every other line is kept as stored. One verb per step (create, edit,
+  publish) and one noun for what waits for the user (a proposal).
 """
 
 from __future__ import annotations
 
 import asyncio
+import difflib
 import logging
+import re
 import time
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
+from typing import Literal
 
 from fred_sdk.contracts.capability import (
     AgentCapability,
@@ -333,6 +342,291 @@ def _format_page_batch(
     return "\n".join(lines), next_offset
 
 
+# #3767: what wiki_edit_page takes. Only the passages named change; the
+# rest of the page is rebuilt from the stored revision byte for byte.
+class WikiPageEdit(BaseModel):
+    """One edit to the text inside a page — never to the page itself.
+
+    `insert_passage`: `text` is added as new line(s) right after the line
+    where the exact passage `anchor` ends; an empty `anchor` adds it at the
+    end. `replace_passage`: the exact passage `anchor` becomes `text`.
+    `delete_passage`: the exact passage `anchor` is removed.
+    `move_passage`: the exact passage `anchor` is moved, unchanged, right after
+    the line where the exact passage `after` ends (end of page if empty).
+    `replace_page_content`: `text` becomes the whole page; last resort.
+    """
+
+    kind: Literal[
+        "insert_passage",
+        "replace_passage",
+        "delete_passage",
+        "move_passage",
+        "replace_page_content",
+    ]
+    anchor: str = ""
+    text: str = ""
+    after: str = ""
+
+
+def _changed_lines(before: str, after: str) -> str:
+    """How many lines a whole-page replacement removes and adds."""
+
+    removed = added = 0
+    matcher = difflib.SequenceMatcher(
+        a=before.splitlines(), b=after.splitlines(), autojunk=False
+    )
+    for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+        if tag != "equal":
+            removed += i2 - i1
+            added += j2 - j1
+    return f"{removed} line(s) removed, {added} added"
+
+
+@dataclass(frozen=True)
+class _WholePage:
+    text: str
+    revision_id: str
+
+
+class _EditRefused(Exception):
+    """An edit that cannot be applied; the message is for the model."""
+
+
+def _locate(content: str, anchor: str, *, index: int) -> int:
+    """Start of the single occurrence of `anchor`, else a refusal."""
+
+    count = content.count(anchor)
+    if count == 1:
+        return content.index(anchor)
+    where = f"Edit {index}: the passage {anchor!r}"
+    if count == 0:
+        raise _EditRefused(
+            f"{where} is not in the page. Copy it exactly as wiki_read_page "
+            "showed it, or as it reads after your earlier edits."
+        )
+    raise _EditRefused(
+        f"{where} appears {count} times in the page. Quote a longer passage "
+        "that appears only once."
+    )
+
+
+_HEADING = re.compile(r"(#{1,6})\s")
+# A line left with nothing but a list marker once its text is gone.
+_BARE_MARKER = re.compile(r"[ \t]*(?:[-*+]|\d+[.)])?[ \t]*")
+
+
+def _line_bounds(content: str, start: int, end: int) -> tuple[int, int]:
+    """The whole lines `content[start:end]` touches, trailing break included."""
+
+    line_start = content.rfind("\n", 0, start) + 1
+    line_end = content.find("\n", max(end - 1, start))
+    return line_start, len(content) if line_end == -1 else line_end + 1
+
+
+def _heading_level(content: str, line_start: int) -> int | None:
+    match = _HEADING.match(content, line_start)
+    return len(match.group(1)) if match else None
+
+
+def _section_end(content: str, line_start: int, level: int) -> int:
+    """Where the section opened by the heading at `line_start` ends: the next
+    heading of the same or a higher level, or the end of the page."""
+
+    position = content.find("\n", line_start)
+    while position != -1:
+        next_level = _heading_level(content, position + 1)
+        if next_level is not None and next_level <= level:
+            return position + 1
+        position = content.find("\n", position + 1)
+    return len(content)
+
+
+def _block(content: str, anchor: str, *, index: int) -> tuple[int, int]:
+    """The lines a delete or move takes: the whole lines the anchor touches,
+    or the whole section when it starts on a heading. A model asked to move
+    "the Livrables section" quoted only its title, and the title moved alone."""
+
+    start = _locate(content, anchor, index=index)
+    block_start, block_end = _line_bounds(content, start, start + len(anchor))
+    level = _heading_level(content, block_start)
+    if level is not None:
+        block_end = max(block_end, _section_end(content, block_start, level))
+    return block_start, block_end
+
+
+def _remove_passage(content: str, anchor: str, *, index: int) -> str:
+    """Delete `anchor`: its section when it is a heading, its line when only a
+    list marker or nothing would be left of it, else the exact words."""
+
+    start = _locate(content, anchor, index=index)
+    line_start, line_end = _line_bounds(content, start, start + len(anchor))
+    if _heading_level(content, line_start) is not None and start == line_start:
+        block_start, block_end = _block(content, anchor, index=index)
+        return content[:block_start] + content[block_end:]
+    rest = content[line_start:start] + content[start + len(anchor) : line_end]
+    if _BARE_MARKER.fullmatch(rest.rstrip("\n")):
+        return content[:line_start] + content[line_end:]
+    return content[:start] + content[start + len(anchor) :]
+
+
+def _move_passage(content: str, anchor: str, after: str, *, index: int) -> str:
+    """Move the lines (or section) `anchor` names, unchanged. A section lands
+    after the whole section `after` opens; anything else lands right after
+    the line where `after` ends — inside that section."""
+
+    block_start, block_end = _block(content, anchor, index=index)
+    block = content[block_start:block_end]
+    if not block.endswith("\n"):
+        block += "\n"
+    rest = content[:block_start] + content[block_end:]
+    moving_section = _heading_level(block, 0) is not None
+    if not after:
+        kept = rest.rstrip("\n")
+        gap = "\n\n" if moving_section else "\n"
+        return f"{kept}{gap}{block}" if kept else block
+    target = _locate(rest, after, index=index)
+    _, insert_at = _line_bounds(rest, target, target + len(after))
+    after_line = rest.rfind("\n", 0, target) + 1
+    after_level = _heading_level(rest, after_line)
+    if moving_section and after_level is not None:
+        insert_at = _section_end(rest, after_line, after_level)
+    head = rest[:insert_at]
+    if not head.endswith("\n") and head:
+        head += "\n"
+    tail = rest[insert_at:]
+    if moving_section and head and not head.endswith("\n\n"):
+        head += "\n"
+    if moving_section and tail.strip() and not block.endswith("\n\n"):
+        block += "\n"
+    return head + block + tail
+
+
+def _insert_after_line(content: str, anchor: str, added: str, *, index: int) -> str:
+    """`added` as new line(s) after the line where `anchor` ends, or at the
+    end of the page when `anchor` is empty."""
+
+    if not anchor:
+        kept = content.rstrip("\n")
+        return f"{kept}\n{added}\n" if kept else f"{added}\n"
+    start = _locate(content, anchor, index=index)
+    line_end = content.find("\n", start + len(anchor))
+    if line_end == -1:
+        return f"{content}\n{added}"
+    return f"{content[:line_end]}\n{added}{content[line_end:]}"
+
+
+def _clip(line: str) -> str:
+    return line if len(line) <= 60 else line[:57] + "..."
+
+
+def _section_notes(before: str, edits: Sequence[WikiPageEdit]) -> str:
+    """Name the sections a heading anchor pulled in. Deleting a duplicate
+    title by its line would take everything down to the next heading of its
+    level; the model has to see that before publishing."""
+
+    notes: list[str] = []
+    for index, edit in enumerate(edits, start=1):
+        if edit.kind not in ("delete_passage", "move_passage"):
+            continue
+        if before.count(edit.anchor) != 1:
+            continue
+        start, end = _block(before, edit.anchor, index=index)
+        if _heading_level(before, start) is None:
+            continue
+        taken = [line for line in before[start:end].splitlines() if line.strip()]
+        quoted = [line for line in edit.anchor.splitlines() if line.strip()]
+        if len(taken) > len(quoted):
+            notes.append(
+                f"'{_clip(taken[0])}' took its whole section: {len(taken)} line(s)"
+            )
+    if not notes:
+        return ""
+    return (
+        ". A heading takes its section: "
+        + "; ".join(notes)
+        + ". To remove or move only a heading line, use replace_passage with "
+        "that line and an empty text"
+    )
+
+
+def _landing_notes(content: str, edits: Sequence[WikiPageEdit]) -> str:
+    """Where each inserted or moved passage ended up, so the model can compare
+    it with what the user asked before publishing. Live test (#3767): asked to
+    put a line "under Livrables", a small model gave the wrong `after` and the
+    line landed under Objectifs; nothing in the result said so."""
+
+    notes: list[str] = []
+    for edit in edits:
+        if edit.kind not in ("insert_passage", "move_passage"):
+            continue
+        source = edit.text if edit.kind == "insert_passage" else edit.anchor
+        first = next((line for line in source.splitlines() if line.strip()), "")
+        if not first or content.count(first) != 1:
+            continue
+        line_start = content.rfind("\n", 0, content.index(first)) + 1
+        before = content[:line_start].splitlines()
+        heading = next(
+            (line for line in reversed(before) if _HEADING.match(line)), None
+        )
+        previous = next((line for line in reversed(before) if line.strip()), None)
+        where = f"under '{_clip(heading)}'" if heading else "before any heading"
+        if previous and previous != heading:
+            where += f", after '{_clip(previous)}'"
+        notes.append(f"'{_clip(first.strip())}' now sits {where}")
+    if not notes:
+        return ""
+    return (
+        ". Check where it landed: "
+        + "; ".join(notes)
+        + ". If that is not what the user asked, prepare a new edit instead of "
+        "publishing this one"
+    )
+
+
+_EMPTIED = (
+    "This would empty the page. An agent may neither delete nor empty a page: "
+    "an editor does it from the Wiki screen. Tell the user so, and do not "
+    "offer to empty it."
+)
+
+
+def apply_page_edits(content: str, edits: Sequence[WikiPageEdit]) -> str:
+    """Apply `edits` in order, each to the text the previous one left.
+
+    All or nothing: raises `_EditRefused` on the first edit that cannot be
+    applied, and the page is then left untouched. A result that empties a page
+    that had text is refused too: emptying is how a model once tried to
+    "delete" a page it had no tool to delete.
+    """
+
+    if not edits:
+        raise _EditRefused("Give at least one edit.")
+    had_text = bool(content.strip())
+    for index, edit in enumerate(edits, start=1):
+        if edit.kind == "replace_page_content":
+            content = edit.text
+            continue
+        if not edit.anchor and edit.kind != "insert_passage":
+            raise _EditRefused(
+                f"Edit {index}: {edit.kind} needs the exact passage in `anchor`."
+            )
+        if edit.kind == "replace_passage":
+            start = _locate(content, edit.anchor, index=index)
+            content = content[:start] + edit.text + content[start + len(edit.anchor) :]
+        elif edit.kind == "delete_passage":
+            content = _remove_passage(content, edit.anchor, index=index)
+        elif edit.kind == "move_passage":
+            content = _move_passage(content, edit.anchor, edit.after, index=index)
+        else:
+            added = edit.text.strip("\n")
+            if not added:
+                raise _EditRefused(f"Edit {index}: an insert needs text to add.")
+            content = _insert_after_line(content, edit.anchor, added, index=index)
+    if had_text and not content.strip():
+        raise _EditRefused(_EMPTIED)
+    return content
+
+
 class _TeamWikiPromptMiddleware(AgentMiddleware):
     """Puts the team's rules and its page index in front of the model.
 
@@ -373,6 +667,15 @@ class _TeamWikiPromptMiddleware(AgentMiddleware):
             rules, pages = await asyncio.gather(rules_read, pages_read)
         except Exception as exc:
             run_stop = unwrap_run_stop_error(exc)
+            if run_stop is None:
+                outcomes = await asyncio.gather(
+                    rules_read, pages_read, return_exceptions=True
+                )
+                for outcome in outcomes:
+                    if isinstance(outcome, BaseException):
+                        run_stop = unwrap_run_stop_error(outcome)
+                        if run_stop is not None:
+                            break
             if run_stop is not None:
                 # The run ends here, so its other read must not outlive it.
                 for read in (rules_read, pages_read):
@@ -402,20 +705,32 @@ class _TeamWikiPromptMiddleware(AgentMiddleware):
         # model told it "has access to the wiki" will assume the rest.
         if self._can_write:
             parts.append(
-                "\nYou can read this wiki and propose changes to it. A proposal "
-                "changes nothing on its own: prepare it with wiki_propose_page_text "
-                "or wiki_propose_page, then call wiki_publish_proposal, which "
-                "asks the user to approve it. Read a page before proposing an "
-                "edit — your text replaces it whole, so it must be the complete "
-                "page as it should end up. A long page comes back in more than "
-                "one wiki_read_page call; keep reading to the end before "
-                "proposing, or the tool will refuse. Say a page was written "
+                "\nYou can read this wiki and propose changes to it, in two "
+                "steps. First prepare a proposal: wiki_edit_page changes the "
+                "text of an existing page, wiki_create_page prepares a new "
+                "page. A proposal publishes nothing. Then call "
+                "wiki_publish_proposal with its id right away: the platform "
+                "itself shows the user the change and asks for their approval, "
+                "so do not ask in the chat first. Read a page with "
+                "wiki_read_page before editing it. Change a page with passage "
+                "edits (insert_passage, replace_passage, delete_passage, "
+                "move_passage) on exact passages, all in one wiki_edit_page "
+                "call; everything else stays as it is. They act on text inside "
+                "one page, never on the page itself. replace_page_content is the last "
+                "resort: only when passage edits clearly cannot do what the "
+                "user asked, such as rewriting or restructuring the whole page "
+                "— never to fill fields, remove or move a passage, or empty a "
+                "page. If the page already says what the user asks, "
+                "tell them and change nothing. Say a page was written "
                 "only after a publish call has come back successful."
                 "\nContent is the ONLY thing you can change. You cannot move, "
                 "rename or delete a page, and editing its text will not move "
                 "it — if the user asks for any of those, say plainly that you "
-                "cannot and that an editor does it from the Wiki screen. You "
-                "can never change the rules page."
+                "cannot and that an editor does it from the Wiki screen. "
+                'The team\'s rules are the "Rules set by this team" section '
+                "below (absent when the team wrote none). They live on a rules "
+                "page that is not in the page list and that no agent can "
+                "change: an editor changes them from the Wiki screen."
                 "\nA new page can only sit under a page that already exists, "
                 "so to build a parent and its children, publish the parent "
                 "first and propose the children after — naming a parent you "
@@ -429,7 +744,11 @@ class _TeamWikiPromptMiddleware(AgentMiddleware):
                 "add or correct something, give them the text you would put "
                 "there and tell them an editor has to paste it into the page "
                 "from the Wiki screen. Never say a page has been updated, "
-                "created or saved — it has not."
+                "created or saved — it has not. "
+                'The team\'s rules are the "Rules set by this team" section '
+                "below (absent when the team wrote none). They live on a rules "
+                "page that is not in the page list and that no agent can "
+                "change: an editor changes them from the Wiki screen."
             )
         if rules.strip():
             parts.append(
@@ -476,7 +795,7 @@ class _SlugReadState:
     """One slug's read progress this turn — kept as one object, not three
     parallel dicts, because a revision change invalidates `revision`,
     `covered_to` and `complete` together; splitting them risks an update to
-    one without the other two (see `wiki_read_page`/`wiki_propose_page_text`).
+    one without the other two (see `wiki_read_page`/`wiki_edit_page`).
     """
 
     revision: str | None = None
@@ -519,7 +838,7 @@ class TeamWikiCapability(AgentCapability[TeamWikiConfig, TeamWikiConfig, EmptyMo
     def hitl_specs(self) -> Sequence[HitlSpec]:
         """Publishing is the one act a human must sign off on.
 
-        Not `wiki_propose_*`: a proposal changes nothing and gating it would
+        Not `wiki_edit_page`/`wiki_create_page`: a proposal changes nothing and gating it would
         ask the user to approve a draft they cannot see yet. The gate pauses a
         tool BEFORE it runs and carries only a truncated argument preview — too
         little to diff a page — so the proposal is stored first and its id is
@@ -548,7 +867,7 @@ class TeamWikiCapability(AgentCapability[TeamWikiConfig, TeamWikiConfig, EmptyMo
         # contiguous chain of reads has covered from offset 0 (a continuation
         # quoting an offset beyond this would skip unseen text), and whether
         # it was read start-to-finish at one consistent revision — the only
-        # grounds wiki_propose_page_text accepts for replacing a page whole.
+        # grounds a replace_page_content edit accepts for replacing a page whole.
         # One dict of one small object per slug, not three parallel ones: a
         # revision change invalidates all three together, and the 409 handler
         # below only has to drop one entry, not remember to clear three.
@@ -709,12 +1028,11 @@ class TeamWikiCapability(AgentCapability[TeamWikiConfig, TeamWikiConfig, EmptyMo
             keep calling until it says you have reached the end before you
             conclude you have seen the whole page — a segment that does not
             reach the end is NOT the whole page, even if it looks complete.
-            wiki_propose_page_text refuses to replace a page you have not read
-            all the way to the end this turn, so do not skip ahead. When the
+            A replace_page_content edit is refused for a page you have not read all the
+            way to the end this turn, so do not skip ahead. When the
             answer comes from a page, name that page so the user can check it.
 
-            This tool READS. There is no tool here that writes to the wiki, so
-            re-reading a page will never let you change it.
+            This tool only reads: re-reading a page never changes it.
             """
 
             port = _require_port()
@@ -806,68 +1124,163 @@ class TeamWikiCapability(AgentCapability[TeamWikiConfig, TeamWikiConfig, EmptyMo
 
         # --- the write half ------------------------------------------------
         #
-        # Two tools, two steps: proposing stores a suggestion that changes
-        # nothing; publishing is the call the platform's approval gate pauses.
-        # No delete, rename or move tool exists — that is the enforcement of
-        # the RFC's §5.4 invariant, an absence rather than a check.
+        # Two steps: wiki_create_page / wiki_edit_page store a proposal that
+        # changes nothing; wiki_publish_proposal is the call the platform's
+        # approval gate pauses. No delete, rename or move tool exists — that is
+        # the enforcement of the RFC's §5.4 invariant, an absence rather than a
+        # check.
+        #
+        # #3767 vocabulary: one verb per step (create, edit, publish) and one
+        # noun for what waits for the user (a proposal). Two near-synonyms
+        # for changing a page ("propose page text" and "propose page changes")
+        # left models and people unsure which did what.
 
-        _PREPARED = (
-            "Nothing is written yet — call wiki_publish_proposal with this id "
-            "to ask the user to approve it."
+        _NOT_YET = (
+            "Nothing is published yet. Call wiki_publish_proposal with this id "
+            "now: the platform shows the user the change and asks for their "
+            "approval, so do not ask in the chat first."
         )
 
-        # Named for its scope, not for "editing": a model asked to reorganise
-        # the wiki reads `wiki_propose_edit` as covering that, and in the field
-        # one used it to "move" two pages by republishing their own text.
-        @tool("wiki_propose_page_text", response_format="content_and_artifact")
-        async def wiki_propose_page_text(
-            path: str, content_md: str
+        def _prepared(proposal_id: str, what: str) -> tuple[str, ToolInvocationResult]:
+            text = f"Proposal {proposal_id} ready: {what}. {_NOT_YET}"
+            return text, ToolInvocationResult(
+                tool_ref=TEAM_WIKI_TOOL_REF,
+                blocks=(ToolContentBlock(kind=ToolContentKind.TEXT, text=text),),
+            )
+
+        async def _read_whole(
+            found: WikiPageRef, path: str, base_revision_id: str | None
+        ) -> _WholePage | tuple[str, ToolInvocationResult]:
+            """The page's full text and revision, or the result to hand back
+            instead. With `base_revision_id`, the page must still be at the
+            revision the model read; without, the first segment pins it."""
+
+            segments: list[str] = []
+            offset: int | None = 0
+            started = time.monotonic()
+            try:
+                while offset is not None:
+                    page = await _require_port().read_page(
+                        found.slug, max_chars=PAGE_READ_MAX_CHARS, offset=offset
+                    )
+                    if base_revision_id is None:
+                        base_revision_id = page.revision_id
+                    if page.revision_id != base_revision_id:
+                        async with read_state_lock:
+                            read_state.pop(found.slug, None)
+                        return _resolution_failure(
+                            f"'{path}' changed since you read it. Read it again "
+                            "with wiki_read_page, then make your edits."
+                        )
+                    segments.append(page.content_md)
+                    offset = page.next_offset
+            except Exception as exc:
+                return _wiki_tool_failure(
+                    action=f"edit '{path}'",
+                    exc=exc,
+                    elapsed_s=time.monotonic() - started,
+                )
+            if base_revision_id is None:
+                return _resolution_failure(
+                    f"'{path}' cannot be edited: the wiki gave no revision for it."
+                )
+            return _WholePage(text="".join(segments), revision_id=base_revision_id)
+
+        # Named for its scope: a model asked to reorganise the wiki once read
+        # `wiki_propose_edit` as covering that and "moved" two pages by
+        # republishing their text — hence "page" in the name and the explicit
+        # "cannot move, rename or delete" below.
+        @tool("wiki_edit_page", response_format="content_and_artifact")
+        async def wiki_edit_page(
+            path: str, edits: list[WikiPageEdit]
         ) -> tuple[str, ToolInvocationResult]:
-            """Suggest new TEXT for an existing wiki page, by its path.
+            """Prepare changes to the TEXT of an existing wiki page, by its path.
 
-            This changes what the page says and nothing else. It cannot move,
-            rename or delete a page — no tool here can.
+            These edits act on TEXT inside this one page. None of them deletes,
+            moves or renames a page — no tool here can.
 
-            A path is the page's titles from the top joined by " / ", the same
-            address wiki_read_page takes.
+            Each edit is one of:
+            - To ADD text:
+              {"kind": "insert_passage", "anchor": <exact passage>, "text": <new text>}
+              adds `text` as new line(s) right after the line where `anchor`
+              ends; an empty anchor adds it at the end of the page. Put only
+              the new text in `text` — never repeat existing lines.
+            - To CHANGE words that already exist:
+              {"kind": "replace_passage", "anchor": <exact passage>, "text": <new text>}
+              Quote only the passage that changes, not the lines around it.
+            - To REMOVE text (words, a line, a section):
+              {"kind": "delete_passage", "anchor": <exact passage to remove>}
+              A section's heading line as anchor removes the whole section; to
+              remove only a heading line, use replace_passage with an empty text.
+            - To MOVE lines or a section elsewhere in the page:
+              {"kind": "move_passage", "anchor": <exact passage to move>,
+               "after": <exact passage it goes after>}
+              Whole lines move, unchanged; a section's heading line as anchor
+              moves the whole section. A moved section lands after the whole
+              section `after` names; moved lines land right after the line
+              `after` names (e.g. under a heading). An empty `after` moves to
+              the end of the page.
+            - LAST RESORT: {"kind": "replace_page_content", "text": <whole new page>}
+              replaces the entire page. Use it only when the edits above
+              clearly cannot do what the user asked, such as rewriting or
+              restructuring the whole page — never to fill fields, remove or
+              move a passage, or empty a page. Alone in `edits`, and only after
+              reading the page to its end.
 
-            Read the page with wiki_read_page THIS TURN first, all the way to
-            its end — required, not just advice: `content_md` REPLACES it
-            whole, so it must be the complete page as you want it to end up,
-            not just your addition, and this is refused until wiki_read_page
-            has told you that you reached the end. Keep what was already
-            there unless the user asked to remove it.
+            If the page already says what the user asks, do not call this:
+            tell the user.
 
-            This stores a suggestion and changes nothing in the wiki.
+            Read the page with wiki_read_page before editing it. `anchor` must be
+            copied exactly from the page and appear in it only once — quote a
+            longer passage if it is not unique. Edits apply in order, each to
+            the text the previous one left; if one cannot be applied, none is.
+            Everything you do not name stays exactly as it is.
+
+            It prepares a proposal and publishes nothing.
             """
 
-            port = _require_port()
-            found = await _resolve(path, action=f"propose an edit to '{path}'")
+            _require_port()
+            found = await _resolve(path, action=f"edit '{path}'")
             if not isinstance(found, WikiPageRef):
                 return found
             async with read_state_lock:
                 state = read_state.get(found.slug)
                 is_complete = state is not None and state.complete
                 base_revision_id = state.revision if state is not None else None
-            if not is_complete:
+            rewrites = [e for e in edits if e.kind == "replace_page_content"]
+            if rewrites and len(edits) > 1:
                 return _resolution_failure(
-                    f"You have not read all of '{path}' this turn — it is "
-                    "longer than one wiki_read_page call returns, and "
-                    "content_md would replace text you have not seen. Call "
-                    "wiki_read_page again with the offset it gave you until "
-                    "it says you have reached the end, then propose your edit."
+                    "Nothing was prepared: replace_page_content replaces the whole page, "
+                    "so send it alone, or use passage edits instead."
                 )
-            if base_revision_id is None:
+            # Passage edits need no read this turn: the tool reads the page
+            # itself, and an anchor that no longer matches it is refused. Only
+            # replace_page_content resends the whole page, so only it must rest on a
+            # complete read of the revision it replaces.
+            if rewrites and not is_complete:
                 return _resolution_failure(
-                    f"Read '{path}' with wiki_read_page in this turn before "
-                    "proposing an edit to it — a proposal must be anchored to "
-                    "the exact text you read, and a change to the page since "
-                    "your last read of it (in an earlier turn, or by someone "
-                    "else) makes that anchor stale."
+                    f"You have not read all of '{path}' this turn, and "
+                    "replace_page_content would replace text you have not seen. Call "
+                    "wiki_read_page again with the offset it gave you until it "
+                    "says you have reached the end, or use passage edits."
+                )
+            whole = await _read_whole(
+                found, path, base_revision_id if rewrites else None
+            )
+            if not isinstance(whole, _WholePage):
+                return whole
+            current, base_revision_id = whole.text, whole.revision_id
+            try:
+                content_md = apply_page_edits(current, edits)
+            except _EditRefused as refused:
+                return _resolution_failure(f"Nothing was prepared. {refused}")
+            if content_md == current:
+                return _resolution_failure(
+                    "Nothing was prepared: these edits leave the page as it is."
                 )
             started = time.monotonic()
             try:
-                proposal = await port.propose_edit(
+                proposal = await _require_port().propose_edit(
                     slug=found.slug,
                     content_md=content_md,
                     base_revision_id=base_revision_id,
@@ -875,27 +1288,32 @@ class TeamWikiCapability(AgentCapability[TeamWikiConfig, TeamWikiConfig, EmptyMo
             except Exception as exc:
                 if getattr(exc, "status_code", None) == 409:
                     # base_revision_id is already stale server-side. Drop this
-                    # slug's "read to the end" state so it cannot authorize
-                    # another proposal before a fresh wiki_read_page — an
-                    # unread retry must be refused, not just this one.
+                    # slug's read state so it cannot authorize another edit
+                    # before a fresh wiki_read_page — an unread retry must be
+                    # refused, not just this one.
                     async with read_state_lock:
                         read_state.pop(found.slug, None)
                 return _wiki_tool_failure(
-                    action=f"propose an edit to '{path}'",
+                    action=f"edit '{path}'",
                     exc=exc,
                     elapsed_s=time.monotonic() - started,
                 )
-            text = f"Proposal {proposal.proposal_id} prepared ({proposal.summary}). {_PREPARED}"
-            return text, ToolInvocationResult(
-                tool_ref=TEAM_WIKI_TOOL_REF,
-                blocks=(ToolContentBlock(kind=ToolContentKind.TEXT, text=text),),
+            what = (
+                f"the whole text of '{path}' replaced "
+                f"({_changed_lines(current, content_md)} — check that each "
+                "change was asked for)"
+                if rewrites
+                else f"{len(edits)} edit(s) to '{path}', the rest of the page "
+                f"is kept as it is{_section_notes(current, edits)}"
+                f"{_landing_notes(content_md, edits)}"
             )
+            return _prepared(proposal.proposal_id, what)
 
-        @tool("wiki_propose_page", response_format="content_and_artifact")
-        async def wiki_propose_page(
+        @tool("wiki_create_page", response_format="content_and_artifact")
+        async def wiki_create_page(
             title: str, content_md: str, parent_path: str | None = None
         ) -> tuple[str, ToolInvocationResult]:
-            """Suggest a NEW wiki page. Use wiki_propose_page_text for one that exists.
+            """Prepare a NEW wiki page. Use wiki_edit_page for one that exists.
 
             `parent_path` nests it under an existing page, addressed the way
             wiki_read_page addresses one; omit it for a top-level page. Check
@@ -903,15 +1321,13 @@ class TeamWikiCapability(AgentCapability[TeamWikiConfig, TeamWikiConfig, EmptyMo
             is worse than a longer one. Two pages under the same parent cannot
             share a title, so pick one that is not already in that branch.
 
-            This stores a suggestion and changes nothing in the wiki.
+            This prepares a proposal and publishes nothing.
             """
 
             port = _require_port()
             parent_slug: str | None = None
             if parent_path:
-                found = await _resolve(
-                    parent_path, action=f"propose the page '{title}'"
-                )
+                found = await _resolve(parent_path, action=f"create the page '{title}'")
                 if not isinstance(found, WikiPageRef):
                     return found
                 parent_slug = found.slug
@@ -922,25 +1338,23 @@ class TeamWikiCapability(AgentCapability[TeamWikiConfig, TeamWikiConfig, EmptyMo
                 )
             except Exception as exc:
                 return _wiki_tool_failure(
-                    action=f"propose the page '{title}'",
+                    action=f"create the page '{title}'",
                     exc=exc,
                     elapsed_s=time.monotonic() - started,
                 )
-            text = f"Proposal {proposal.proposal_id} prepared ({proposal.summary}). {_PREPARED}"
-            return text, ToolInvocationResult(
-                tool_ref=TEAM_WIKI_TOOL_REF,
-                blocks=(ToolContentBlock(kind=ToolContentKind.TEXT, text=text),),
-            )
+            return _prepared(proposal.proposal_id, f"new page '{title}'")
 
         @tool("wiki_publish_proposal", response_format="content_and_artifact")
         async def wiki_publish_proposal(
             proposal_id: str,
         ) -> tuple[str, ToolInvocationResult]:
-            """Submit a prepared proposal for the user's approval.
+            """Publish a proposal, after the user approves it.
 
-            The user is shown what would change and decides. Call it only with
-            an id a propose tool just gave you, and only once — if the user
-            declines, do not call it again with the same id.
+            Call it right after wiki_edit_page or wiki_create_page: the
+            platform pauses, shows the user what would change and asks them —
+            do not ask in the chat first. Call it only with an id one of those
+            tools just gave you, and only once — if the user declines, do not
+            call it again with the same id.
             """
 
             nonlocal tree
@@ -995,13 +1409,12 @@ class TeamWikiCapability(AgentCapability[TeamWikiConfig, TeamWikiConfig, EmptyMo
             # hierarchy that did not exist, and only a literal address gives
             # that belief something specific to contradict.
             did = (
-                f"Its text was replaced. It is still at{where} — publishing "
-                "new text never moves a page."
+                f"the page at{where} was updated (editing never moves a page)"
                 if slug in before
-                else f"The page was created at{where}."
+                else f"the page was created at{where}"
             )
             text = (
-                f"Published. {did} It carries the review mark every "
+                f"Published: {did}. It carries the review mark every "
                 "agent-written page gets until an editor clears it."
             )
             return text, ToolInvocationResult(
@@ -1012,8 +1425,8 @@ class TeamWikiCapability(AgentCapability[TeamWikiConfig, TeamWikiConfig, EmptyMo
         return [
             wiki_list_pages,
             wiki_read_page,
-            wiki_propose_page_text,
-            wiki_propose_page,
+            wiki_edit_page,
+            wiki_create_page,
             wiki_publish_proposal,
         ]
 

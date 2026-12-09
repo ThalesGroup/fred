@@ -104,3 +104,12 @@
   color: var(--on-surface-retreat);
   font: var(--font-body-medium);
 }
+
+.previewImage {
+  display: block;
+  margin: 0 auto var(--spacing-l);
+  border-radius: var(--radius-xs);
+  max-width: min(100%, var(--content-prose-max-width));
+  max-height: min(50dvh, 36rem);
+  object-fit: contain;
+}

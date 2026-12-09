@@ -16,13 +16,17 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterator, Sequence
 
 import httpx
 import pytest
 from conftest import MockIdentityProvider, admitted_provider
 from fred_runtime.common.outbound_credentials import DelegatedCredentialProvider
-from fred_runtime.integrations.v2_runtime.adapters import DocumentMarkdownAdapter
+from fred_runtime.integrations.v2_runtime.adapters import (
+    DocumentMarkdownAdapter,
+    DocumentSimilarityAdapter,
+)
 from fred_runtime.runtime_context import RuntimeConfig, set_runtime_context
 from fred_runtime.runtime_context import RuntimeContext as FredRuntimeContext
 from fred_runtime.runtime_support.authority import AuthorityLostError
@@ -56,23 +60,26 @@ def _runtime_context() -> Iterator[None]:
     set_runtime_context(None)
 
 
-def _reader(provider: DelegatedCredentialProvider) -> DocumentMarkdownAdapter:
-    """Use the real adapter and HTTP client with one admitted person's grant."""
-    return DocumentMarkdownAdapter(
-        binding=BoundRuntimeContext(
-            runtime_context=RuntimeContext(
-                user_id="alice", session_id="s-1", team_id="team-1"
-            ),
-            portable_context=PortableContext(
-                request_id="r-1",
-                correlation_id="c-1",
-                actor="alice",
-                tenant="team-1",
-                environment=PortableEnvironment.DEV,
-            ),
+def _binding(session_id: str = "s-1") -> BoundRuntimeContext:
+    return BoundRuntimeContext(
+        runtime_context=RuntimeContext(
+            user_id="alice", session_id=session_id, team_id="team-1"
         ),
-        settings=_Settings(),
-        credentials=provider,
+        portable_context=PortableContext(
+            request_id="r-1",
+            correlation_id="c-1",
+            actor="alice",
+            tenant="team-1",
+            environment=PortableEnvironment.DEV,
+        ),
+    )
+
+
+def _reader(
+    provider: DelegatedCredentialProvider, session_id: str = "s-1"
+) -> DocumentMarkdownAdapter:
+    return DocumentMarkdownAdapter(
+        binding=_binding(session_id), settings=_Settings(), credentials=provider
     )
 
 
@@ -115,14 +122,36 @@ async def test_wrong_name_can_be_corrected_without_token_renewal(
 
 
 @pytest.mark.asyncio
+async def test_fork_document_requests_keep_the_attachment_session_scope(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    iam = MockIdentityProvider(monkeypatch)
+    session_id = "fork-8990d456-8fd5-5818-882c-79ab6a187b6c"
+    reader = _reader(admitted_provider(iam.provider), session_id)
+    seen: list[httpx.Request] = []
+
+    def receive(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(404)
+
+    document_client = reader._client
+    async with httpx.AsyncClient(transport=httpx.MockTransport(receive)) as client:
+        document_client.client = client
+        for read in (
+            document_client.fetch_markdown(document_uid=UID),
+            document_client.summarize(document_uid=UID),
+            document_client.extract(document_uid=UID, instruction="Find the date"),
+        ):
+            with pytest.raises(httpx.HTTPStatusError):
+                await read
+    assert len(seen) == 3
+    assert all(request.headers["X-Fred-Session-Id"] == session_id for request in seen)
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("status", "cause", "requests"),
     [
-        (403, None, 1),
-        (403, "unknown", 1),
-        (403, "permission_refused, account_suspended", 1),
-        (403, "account_suspended", 1),
-        (403, "delegation_not_allowed", 1),
         (503, "account_status_unavailable", 1),
         (401, "permission_refused", 2),
     ],
@@ -166,7 +195,7 @@ async def test_document_reader_preserves_terminal_authority_refusals(
         "",
     ],
 )
-async def test_path_shaped_identifiers_do_not_extend_recovery(
+async def test_document_403_is_an_ordinary_failure_regardless_of_identifier(
     monkeypatch: pytest.MonkeyPatch, document_uid: str
 ) -> None:
     iam = MockIdentityProvider(monkeypatch)
@@ -183,13 +212,14 @@ async def test_path_shaped_identifiers_do_not_extend_recovery(
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(receive)) as client:
         reader._client.client = client
-        with pytest.raises(AuthorityLostError):
+        with pytest.raises(DocumentPortCallError) as failure:
             await reader.fetch_markdown(document_uid)
+    assert failure.value.status_code == 403
     assert len(seen) == 1
 
 
 @pytest.mark.asyncio
-async def test_other_document_operations_keep_permission_refusals_terminal(
+async def test_raw_content_403_stays_an_http_error(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     iam = MockIdentityProvider(monkeypatch)
@@ -204,5 +234,47 @@ async def test_other_document_operations_keep_permission_refusals_terminal(
         )
     ) as client:
         reader._client.client = client
-        with pytest.raises(AuthorityLostError):
+        with pytest.raises(httpx.HTTPStatusError) as failure:
             await reader._client.fetch_raw_content(document_uid=UID)
+    assert failure.value.response.status_code == 403
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "cause", ["permission_refused", "account_suspended", "delegation_not_allowed", None]
+)
+async def test_similarity_search_403_allows_the_next_tool_call(
+    monkeypatch: pytest.MonkeyPatch, cause: str | None
+) -> None:
+    iam = MockIdentityProvider(monkeypatch)
+    adapter = DocumentSimilarityAdapter(
+        binding=_binding(),
+        settings=_Settings(),
+        credentials=admitted_provider(iam.provider),
+    )
+    requests: list[httpx.Request] = []
+
+    def receive(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        if len(requests) == 1:
+            return httpx.Response(
+                403,
+                headers={"X-Fred-Denial-Cause": cause} if cause else {},
+                text=MARKER,
+            )
+        return httpx.Response(200, json=[])
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(receive)) as client:
+        adapter._search_client.client = client
+        with pytest.raises(DocumentPortCallError) as failure:
+            await adapter.find_similar("query", document_uids=[UID])
+        assert failure.value.status_code == 403
+        assert MARKER not in str(failure.value)
+        assert len(requests) == 1
+        assert (
+            await adapter.find_similar("query", document_uids=["available-document"])
+        ).hits == ()
+        assert [json.loads(request.content)["run"] for request in requests] == [
+            "run-7",
+            "run-7",
+        ]

@@ -17,13 +17,6 @@ export type ChatAttachmentStatus = "uploading" | "ready" | "ingesting" | "error"
 /** Composer entry point a file came from. */
 export type AttachmentSource = "picker" | "drop" | "paste";
 
-export interface ChatImageContext {
-  name: string;
-  mime: string;
-  size: number;
-  dataUrl: string;
-}
-
 export interface ChatAttachment {
   id: string;
   /** The conversation the file was dropped in. */
@@ -34,7 +27,6 @@ export interface ChatAttachment {
   status: ChatAttachmentStatus;
   isImage: boolean;
   documentUid?: string;
-  imageContext?: ChatImageContext;
   taskIds: string[];
   error?: string;
 }
@@ -49,3 +41,7 @@ export interface SessionAttachment {
   createdAt?: string;
   updatedAt?: string;
 }
+
+/** Some browsers and stores supply a generic MIME type for a supported image. */
+export const isImageAttachment = ({ mime, name }: { mime?: string | null; name: string }) =>
+  (mime?.startsWith("image/") ?? false) || /\.(png|jpe?g|gif|bmp|svg|webp|ico)$/i.test(name);

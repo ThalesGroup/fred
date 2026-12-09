@@ -1,0 +1,84 @@
+// @vitest-environment happy-dom
+// Copyright Thales 2026
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+declare global {
+  // eslint-disable-next-line no-var
+  var IS_REACT_ACT_ENVIRONMENT: boolean;
+}
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+
+const h = vi.hoisted(() => ({
+  proposal: undefined as { kind: string; title: string; current_content_md: string; content_md: string } | undefined,
+}));
+
+vi.mock("react-i18next", () => ({
+  useTranslation: () => ({ t: (key: string) => key }),
+}));
+
+vi.mock("../../../../hooks/useSelectedTeam", () => ({
+  useSelectedTeam: () => ({ teamId: "team-1" }),
+}));
+
+vi.mock("../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
+  useWikiProposalQuery: () => ({ data: h.proposal, isFetching: false }),
+}));
+
+import { WikiProposalReview } from "./WikiProposalReview";
+
+let root: Root | null = null;
+let container: HTMLDivElement | null = null;
+
+function render(before: string, after: string): HTMLDivElement {
+  h.proposal = { kind: "edit", title: "AI FIRST", current_content_md: before, content_md: after };
+  container = document.createElement("div");
+  document.body.appendChild(container);
+  root = createRoot(container);
+  act(() => {
+    root!.render(
+      <WikiProposalReview
+        call={{ tool_name: "wiki_publish_proposal", tool_call_id: "c1", args_preview: '{"proposal_id": "p1"}' }}
+      />,
+    );
+  });
+  return container;
+}
+
+afterEach(() => {
+  act(() => root?.unmount());
+  container?.remove();
+  root = null;
+  container = null;
+});
+
+describe("WikiProposalReview", () => {
+  it("shows a changed existing line in the card, without opening the dialog", () => {
+    const card = render("* AI SHIFT\n * Marine\n", "* AI SHIFT\n * Next: X\n * Référent : Marine\n");
+
+    const inline = card.querySelector("pre");
+    expect(inline?.textContent).toContain("-  * Marine");
+    expect(inline?.textContent).toContain("+  * Référent : Marine");
+    expect(inline?.textContent).not.toContain("AI SHIFT");
+  });
+
+  it("keeps an addition-only proposal folded behind the button", () => {
+    const card = render("* AI SHIFT\n", "* AI SHIFT\n * Next: X\n");
+
+    expect(card.querySelector("pre")).toBeNull();
+  });
+});

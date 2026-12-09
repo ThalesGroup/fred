@@ -32,7 +32,7 @@
 //   actually clears composer input/attachments, so a later prepare-execution
 //   failure can never wipe text/attachments the user still needs to retry.
 
-import { act, useEffect, useState } from "react";
+import { act, useEffect, useLayoutEffect, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { assemblePromptTurn } from "@rework/utils/skillInvocation";
@@ -65,6 +65,7 @@ vi.mock("react-i18next", () => ({
 // something `startNewConversation()`/`handleSend()` alone can't simulate,
 // since both only ever mint a brand-new sid, never rebind to an existing one.
 let postponeNavigation = false;
+let renderedSearchParams: URLSearchParams;
 let commitNavigation: (() => void) | undefined;
 let capturedSetSearchParams:
   | ((updater: URLSearchParams | ((prev: URLSearchParams) => URLSearchParams)) => void)
@@ -72,6 +73,7 @@ let capturedSetSearchParams:
 vi.mock("react-router-dom", () => ({
   useSearchParams: () => {
     const [params, setParams] = useState(new URLSearchParams());
+    renderedSearchParams = params;
     const setSearchParams = (
       updater: URLSearchParams | ((prev: URLSearchParams) => URLSearchParams),
       _opts?: unknown,
@@ -207,6 +209,7 @@ vi.mock("./useSessionHistory", () => ({
 const chatAttachmentsValue = {
   attachments: [] as unknown[],
   persistedAttachments: [] as unknown[],
+  pendingAttachmentCleanup: [],
   isHydratingAttachments: false,
   hasUploadingAttachments: false,
   addFiles: vi.fn(),
@@ -238,6 +241,10 @@ let sessionData:
     }
   | undefined;
 let sessionQueryUnresolved = false;
+let sessionQueryError: { status: number } | undefined;
+let teamAgents: { agent_instance_id: string; status: string; suspension_reason?: string }[] = [];
+let teamAgentsError: { status: number } | undefined;
+let agentListRefetching = false;
 const refetchSessionMock = vi.fn();
 // True only for the regression test below modeling RTK Query's data/
 // currentData divergence during a session switch (`data` reuses the last
@@ -270,18 +277,38 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
+vi.mock("../../../../slices/knowledgeFlow/knowledgeFlowOpenApi", () => ({
+  useResolveDocumentScopeMutation: () => [vi.fn(), {}],
+}));
+
 vi.mock("../../../../slices/controlPlane/controlPlaneOpenApi", () => ({
   useGetContextPromptsEarlyControlPlaneV1TeamsTeamIdPromptsContextGetQuery: () => ({ data: [] }),
-  useGetTeamAgentInstancesControlPlaneV1TeamsTeamIdAgentInstancesGetQuery: () => ({ data: [] }),
-  useGetTeamSessionControlPlaneV1TeamsTeamIdSessionsSessionIdGetQuery: () => ({
-    data: sessionData,
-    currentData:
-      sessionQueryUnresolved || sessionDataIsStaleForCurrentArgs
-        ? undefined
-        : { agent_instance_id: "agent-1", agent_deleted: false, messages_url: "/runtime/messages", ...sessionData },
-    refetch: refetchSessionMock,
-    isError: false,
+  useGetTeamAgentInstancesControlPlaneV1TeamsTeamIdAgentInstancesGetQuery: () => ({
+    currentData: teamAgents,
+    isSuccess: !teamAgentsError || agentListRefetching,
+    error: teamAgentsError,
   }),
+  controlPlaneApi: {
+    endpoints: {
+      getTeamSessionControlPlaneV1TeamsTeamIdSessionsSessionIdGet: {
+        useQueryState: (_args: unknown, { skip }: { skip: boolean }) => ({
+          data: sessionData,
+          currentData:
+            skip || sessionQueryUnresolved || sessionDataIsStaleForCurrentArgs
+              ? undefined
+              : {
+                  agent_instance_id: "agent-1",
+                  agent_deleted: false,
+                  messages_url: "/runtime/messages",
+                  ...sessionData,
+                },
+          error: skip ? undefined : sessionQueryError,
+          isError: !skip && !!sessionQueryError,
+        }),
+        useQuerySubscription: () => ({ refetch: refetchSessionMock }),
+      },
+    },
+  },
   usePatchTeamSessionControlPlaneV1TeamsTeamIdSessionsSessionIdPatchMutation: () => [
     (args: unknown) => {
       patchSessionCalls.push(args);
@@ -300,12 +327,24 @@ vi.mock("../../../../slices/controlPlane/controlPlaneOpenApi", () => ({
 
 import { useManagedChat } from "./useManagedChat";
 import { abortTurn } from "@core/hooks/backgroundTurns";
-import { clearSessionHistoryCache, getCachedSessionHistory } from "./sessionHistoryCache";
+import {
+  clearSessionHistoryCache,
+  dropInMemorySessionHistoryForTests,
+  getCachedSessionHistory,
+} from "./sessionHistoryCache";
 import { hasToolApprovalGrants, rememberToolApprovalGrants } from "@core/utils/toolApprovalGrants";
 
-function TestHost({ onRender }: { onRender: (hook: ReturnType<typeof useManagedChat>) => void }) {
-  const hook = useManagedChat({ teamId: "team-1", agentInstanceId: "agent-1", effectiveChatModel: hostEffectiveModel });
-  onRender(hook);
+function TestHost({
+  onCommit,
+  teamId = "team-1",
+}: {
+  onCommit: (hook: ReturnType<typeof useManagedChat>) => void;
+  teamId?: string;
+}) {
+  const hook = useManagedChat({ teamId, agentInstanceId: "agent-1", effectiveChatModel: hostEffectiveModel });
+  useLayoutEffect(() => {
+    onCommit(hook);
+  });
   return null;
 }
 
@@ -314,18 +353,22 @@ describe("useManagedChat — session write reliability", () => {
   let root: Root;
   let latest: ReturnType<typeof useManagedChat>;
 
+  const capture = (hook: ReturnType<typeof useManagedChat>) => {
+    latest = hook;
+  };
+
   const mount = () => {
     container = document.createElement("div");
     document.body.appendChild(container);
     root = createRoot(container);
     act(() => {
-      root.render(<TestHost onRender={(h) => (latest = h)} />);
+      root.render(<TestHost onCommit={capture} />);
     });
   };
 
-  const rerender = () => {
+  const rerender = (teamId?: string, onCommit = capture) => {
     act(() => {
-      root.render(<TestHost onRender={(h) => (latest = h)} />);
+      root.render(<TestHost onCommit={onCommit} teamId={teamId} />);
     });
   };
 
@@ -363,12 +406,17 @@ describe("useManagedChat — session write reliability", () => {
     chatSseMessages = [];
     chatSseWaitResponse = false;
     chatSseMaxChatInputChars = undefined;
+    chatAttachmentsValue.persistedAttachments = [];
     registerSessionImpl = async () => ({});
     patchSessionImpl = async () => ({});
     registerSessionCalls.length = 0;
     patchSessionCalls.length = 0;
     sessionData = undefined;
     sessionQueryUnresolved = false;
+    sessionQueryError = undefined;
+    teamAgents = [];
+    teamAgentsError = undefined;
+    agentListRefetching = false;
     refetchSessionMock.mockClear();
     sessionDataIsStaleForCurrentArgs = false;
     // `mockReset`, not `mockClear`: `mockClear` empties the call history and
@@ -494,6 +542,44 @@ describe("useManagedChat — session write reliability", () => {
     expect(capturedIsTurnCurrent?.(latest.sessionId!)).toBe(true);
   });
 
+  it.each(["send", "attachment", "context"])("binds the %s session URL while creation is pending", async (entry) => {
+    sessionQueryUnresolved = true;
+    const creation = deferred<unknown>();
+    registerSessionImpl = () => creation.promise;
+    mount();
+    act(() => capturedSetSearchParams?.(new URLSearchParams("view=chat")));
+    act(() => latest.setInput("first turn"));
+    let send: Promise<unknown> | undefined;
+    act(() => {
+      if (entry === "send") send = latest.handleSend();
+      else if (entry === "attachment") latest.handleAddAttachments([], "picker");
+      else latest.setContextPrompts(["prompt"]);
+    });
+    await tick();
+    expect(registerSessionCalls).toHaveLength(1);
+    const sid = latest.sessionId!;
+    expect(registerSessionCalls[0]).toMatchObject({ createSessionRequest: { session_id: sid } });
+    expect(renderedSearchParams.get("session")).toBe(sid);
+    await act(async () => {
+      creation.resolve({});
+      await capturedFlushPendingWrites?.(sid);
+      await send;
+    });
+    expect(renderedSearchParams.get("session")).toBe(sid);
+    expect(renderedSearchParams.get("view")).toBe("chat");
+  });
+
+  it("can start a conversation from an empty session parameter", async () => {
+    mount();
+    act(() => capturedSetSearchParams?.(new URLSearchParams("session=")));
+    act(() => latest.setInput("first turn"));
+    await act(async () => {
+      await latest.handleSend();
+    });
+    expect(sendMock).toHaveBeenCalledOnce();
+    expect(renderedSearchParams.get("session")).toBeTruthy();
+  });
+
   it("keeps the effective first-turn identity when preparation precedes router binding", async () => {
     sessionQueryUnresolved = true;
     mount();
@@ -508,8 +594,12 @@ describe("useManagedChat — session write reliability", () => {
       await latest.handleSend();
     });
     expect(latest.sessionId).toBeNull();
+    expect(renderedSearchParams.has("session")).toBe(false);
     expect(latest.input).toBe("");
     act(() => commitNavigation?.());
+    expect(registerSessionCalls[0]).toMatchObject({
+      createSessionRequest: { session_id: renderedSearchParams.get("session") },
+    });
     expect(latest.executionDisabled).toBe(false);
     expect(sendMock).toHaveBeenCalledOnce();
   });
@@ -1102,15 +1192,7 @@ describe("useManagedChat — session write reliability", () => {
     mount();
     expect(latest.contextPromptIds).toEqual([]);
 
-    // Bind a session without making any local context-prompt mutation —
-    // e.g. dropping an attachment, or (in the real app) simply loading a
-    // page that already carries `?session=...` in the URL. Rehydration must
-    // still apply normally in this case: no local mutation has happened yet.
-    act(() => {
-      latest.handleAddAttachments([], "picker");
-    });
-    rerender();
-    expect(latest.sessionId).not.toBeNull();
+    act(() => capturedSetSearchParams?.(new URLSearchParams("session=saved")));
 
     // Simulate a reload: the session query now resolves with the
     // previously-saved selection.
@@ -1556,10 +1638,7 @@ describe("useManagedChat — session write reliability", () => {
     mount();
 
     // Bind a session with no local mutation yet, so initial rehydration applies.
-    act(() => {
-      latest.handleAddAttachments([], "picker");
-    });
-    rerender();
+    act(() => capturedSetSearchParams?.(new URLSearchParams("session=saved")));
     const sid = latest.sessionId;
     expect(sid).not.toBeNull();
 
@@ -1608,7 +1687,7 @@ describe("useManagedChat — session write reliability", () => {
     act(() => {
       latest.handleAddAttachments([], "picker");
     });
-    rerender();
+    await flush(latest.sessionId);
     const sidB = latest.sessionId;
     expect(sidB).not.toBeNull();
 
@@ -1628,10 +1707,7 @@ describe("useManagedChat — session write reliability", () => {
     mount();
 
     // Bind and enter session A.
-    act(() => {
-      latest.handleAddAttachments([], "picker");
-    });
-    rerender();
+    act(() => capturedSetSearchParams?.(new URLSearchParams("session=saved")));
     const sidA = latest.sessionId;
     expect(sidA).not.toBeNull();
 
@@ -1655,7 +1731,7 @@ describe("useManagedChat — session write reliability", () => {
     act(() => {
       latest.handleAddAttachments([], "picker");
     });
-    rerender();
+    await flush(latest.sessionId);
     const sidB = latest.sessionId;
     expect(sidB).not.toBeNull();
     expect(sidB).not.toBe(sidA);
@@ -1715,7 +1791,7 @@ describe("useManagedChat — session write reliability", () => {
     // The thread as displayed at departure time — streamed live into
     // useChatSse's state, so no history fetch ever saw it. Only the
     // departure snapshot can fold it into the cache.
-    const displayed = [{ id: "x:1" }];
+    const displayed = [{ id: "x:1", session_id: sidA }];
     chatSseMessages = displayed;
     rerender();
 
@@ -1734,11 +1810,113 @@ describe("useManagedChat — session write reliability", () => {
     expect(adoptBackgroundTurnMock).toHaveBeenCalledWith("session-1");
   });
 
+  it("only exposes the incoming fork's file cards, including on the first render after navigation", () => {
+    const source = "fork-source";
+    const target = "fork-target";
+    const firstReply: ChatMessage = {
+      session_id: source,
+      exchange_id: "checkpoint",
+      rank: 1,
+      timestamp: "2026-12-01T10:00:00Z",
+      role: "assistant",
+      channel: "final",
+      parts: [{ type: "text", text: "Draft ready" }],
+      metadata: { ui_parts: [{ type: "writable_document", document_id: "source-draft" }] },
+    };
+    const laterReply: ChatMessage = {
+      ...firstReply,
+      exchange_id: "after-checkpoint",
+      rank: 3,
+      parts: [{ type: "text", text: "Presentation ready" }],
+      metadata: { ui_parts: [{ type: "ppt_preview", preview_id: "after-checkpoint" }] },
+    };
+    const inheritedReply: ChatMessage = {
+      ...firstReply,
+      session_id: target,
+      metadata: { ui_parts: [{ type: "writable_document", document_id: "target-draft" }] },
+    };
+    const fileCards = (chat: ReturnType<typeof useManagedChat>) =>
+      chat.threadMessages.flatMap((message) => message.uiParts ?? []);
+
+    mount();
+    bindSession(source);
+    chatSseMessages = [firstReply, laterReply];
+    const incomingCards: ReturnType<typeof fileCards>[] = [];
+    rerender(undefined, (chat) => {
+      capture(chat);
+      if (chat.sessionId === target) incomingCards.push(fileCards(chat));
+    });
+    expect(fileCards(latest)).toEqual([
+      { type: "writable_document", document_id: "source-draft" },
+      { type: "ppt_preview", preview_id: "after-checkpoint" },
+    ]);
+
+    chatSseResetMock.mockImplementation(() => {
+      chatSseMessages = [];
+    });
+    replaceAllMessagesMock.mockImplementation((messages: ChatMessage[]) => {
+      chatSseMessages = messages;
+    });
+    historyToLoad = { sessionId: target, messages: [inheritedReply] };
+    bindSession(target);
+    expect(incomingCards[0]).toEqual([]);
+    rerender();
+    expect(fileCards(latest)).toEqual([{ type: "writable_document", document_id: "target-draft" }]);
+  });
+
+  it.each(["current view", "query cache"])("forgets the history of a missing session confirmed by the %s", (source) => {
+    mount();
+    const displayed = [{ id: "previous-message" }];
+    if (source === "current view") bindSession("erased");
+    capturedOnBackgroundTurnSettled?.("erased", displayed);
+    expect(getCachedSessionHistory("erased")).toBe(displayed);
+
+    sessionQueryError = { status: 404 };
+    sessionQueryUnresolved = source === "current view";
+    chatSseMessages = displayed;
+    bindSession("erased");
+    expect(latest.sessionNotFound).toBe(true);
+    expect(getCachedSessionHistory("erased")).toBeUndefined();
+
+    sessionQueryUnresolved = true;
+    bindSession("unknown");
+    capturedOnBackgroundTurnSettled?.("erased", displayed);
+    expect(getCachedSessionHistory("erased")).toBeUndefined();
+    capturedOnBackgroundTurnSettled?.("unknown", displayed);
+    expect(getCachedSessionHistory("unknown")).toBe(displayed);
+  });
+
   it("caches the full thread of a background turn that ended", () => {
     mount();
     const finished = [{ id: "done" }];
     capturedOnBackgroundTurnSettled?.("session-9", finished);
     expect(getCachedSessionHistory("session-9")).toBe(finished);
+  });
+
+  it("evicts persisted history after a wrong-team lookup and can cache it again in the owning team", () => {
+    const displayed = [{ id: "previous-message", session_id: "saved" }];
+    mount();
+    capturedOnBackgroundTurnSettled?.("saved", displayed);
+    dropInMemorySessionHistoryForTests();
+
+    sessionQueryUnresolved = true;
+    sessionQueryError = { status: 404 };
+    rerender("other-team");
+    act(() => capturedSetSearchParams?.(new URLSearchParams("session=saved")));
+    expect(latest.sessionNotFound).toBe(true);
+    expect(getCachedSessionHistory("saved")).toBeUndefined();
+    act(() => capturedSetSearchParams?.(new URLSearchParams()));
+    expect(getCachedSessionHistory("saved")).toBeUndefined();
+
+    sessionQueryUnresolved = false;
+    sessionQueryError = undefined;
+    rerender("team-1");
+    act(() => capturedSetSearchParams?.(new URLSearchParams("session=saved")));
+    expect(latest.executionDisabled).toBe(false);
+    chatSseMessages = displayed;
+    rerender();
+    act(() => capturedSetSearchParams?.(new URLSearchParams()));
+    expect(getCachedSessionHistory("saved")).toBe(displayed);
   });
 
   // handleHitlAnswer clears pendingHitl BEFORE awaiting the resume, so the
@@ -1965,9 +2143,11 @@ describe("useManagedChat — session write reliability", () => {
     expect(latest.input).toBe("try again");
   });
 
-  it("starts a persisted pending message as the next turn and retries the same identity", async () => {
+  it("starts a persisted pending message with sent attachments and retries the same identity", async () => {
     chatAttachmentsValue.isHydratingAttachments = true;
+    chatAttachmentsValue.persistedAttachments = [attachmentRow("sent"), attachmentRow("draft")];
     chatSseMessages = [
+      userTurnListing("sent"),
       {
         session_id: "session-1",
         exchange_id: "pending:m1",
@@ -1996,8 +2176,18 @@ describe("useManagedChat — session write reliability", () => {
       await act(async () => latest.retryPendingMessage("m1"));
       expect(sendMock).toHaveBeenCalledTimes(2);
       expect(sendMock.mock.calls[1][5]).toBe("m1");
+      for (const [, , context] of sendMock.mock.calls) {
+        expect(context).toMatchObject({
+          attachments: [],
+          attachments_markdown: expect.stringContaining("sent.pdf"),
+        });
+        expect(context).not.toMatchObject({
+          attachments_markdown: expect.stringContaining("draft.pdf"),
+        });
+      }
     } finally {
       chatAttachmentsValue.isHydratingAttachments = false;
+      chatAttachmentsValue.persistedAttachments = [];
     }
   });
 
@@ -2069,6 +2259,21 @@ describe("useManagedChat — session write reliability", () => {
   });
 
   it("continue on an interrupted run sends the interruption, not a HITL resume, and keeps the draft", async () => {
+    chatAttachmentsValue.persistedAttachments = [
+      { attachmentId: "paused", name: "paused.png", documentUid: "uid-paused", mime: "image/png" },
+    ];
+    chatSseMessages = [
+      {
+        session_id: "session-1",
+        exchange_id: interruptedEvent.exchange_id,
+        timestamp: "2026-10-09T00:00:00Z",
+        rank: 0,
+        role: "user",
+        channel: "final",
+        parts: [{ type: "text", text: "Check the image." }],
+        metadata: { extras: { attachments: [{ attachment_id: "paused" }], skill_invocations: [{ name: "scan" }] } },
+      },
+    ];
     mount();
     bindSession("session-1");
     act(() => latest.setInput("again"));
@@ -2081,10 +2286,14 @@ describe("useManagedChat — session write reliability", () => {
     });
 
     expect(sendHitlResumeMock).not.toHaveBeenCalled();
-    expect(sendMock).toHaveBeenCalledWith("", "session-1", expect.any(Object), undefined, {
-      action: "continue",
-      interruptionId: "int-1",
-    });
+    expect(sendMock).toHaveBeenCalledWith(
+      "",
+      "session-1",
+      expect.objectContaining({ attachments: [{ attachment_id: "paused", name: "paused.png", mime: "image/png" }] }),
+      undefined,
+      { action: "continue", interruptionId: "int-1" },
+    );
+    expect(sendMock.mock.calls[0]?.[2]).not.toHaveProperty("skills");
     expect(latest.pendingHitl).toBeNull();
     expect(latest.input).toBe("again");
   });
@@ -2851,6 +3060,40 @@ describe("useManagedChat — session write reliability", () => {
     expect(sendMock.mock.calls[0]?.[2]).not.toHaveProperty("skill");
   });
 
+  it("resumes with the surviving attachments of the interrupted exchange", async () => {
+    chatAttachmentsValue.persistedAttachments = [
+      { attachmentId: "older-image", name: "older.png", documentUid: "uid-older" },
+      { attachmentId: "paused-image", name: "paused.png", documentUid: "uid-paused", mime: "image/png" },
+      { attachmentId: "draft-image", name: "draft.png", documentUid: "uid-draft" },
+    ];
+    const userRow = (exchangeId: string, rank: number, ids: string[]): ChatMessage => ({
+      session_id: "session-1",
+      exchange_id: exchangeId,
+      timestamp: "2026-10-09T00:00:00Z",
+      rank,
+      role: "user",
+      channel: "final",
+      parts: [{ type: "text", text: "Confirm the attachment." }],
+      metadata: { extras: { attachments: ids.map((attachment_id) => ({ attachment_id })) } },
+    });
+    chatSseMessages = [
+      userRow("exch-older", 0, ["older-image"]),
+      userRow("exch-1", 1, ["paused-image", "deleted-image"]),
+    ];
+    mount();
+    bindSession("session-1");
+    act(() => capturedOnAwaitingHuman?.(awaitingHumanEvent));
+    rerender();
+
+    await act(async () => latest.handleHitlAnswer("proceed"));
+
+    expect(sendHitlResumeMock.mock.calls[0]?.[3]).toEqual(
+      expect.objectContaining({
+        attachments: [{ attachment_id: "paused-image", name: "paused.png", mime: "image/png" }],
+      }),
+    );
+  });
+
   it("sends a prompt with all skills and restores them only for its interrupted exchange", async () => {
     const skills = [{ name: "meeting-minutes" }, { name: "mermaid" }];
     const command = {
@@ -3345,8 +3588,10 @@ describe("useManagedChat — session write reliability", () => {
       await latest.handleSend();
     });
     const created = latest.sessionId!;
+    expect(renderedSearchParams.get("session")).toBe(created);
     sessionQueryUnresolved = false;
     rerender();
+    expect(renderedSearchParams.get("session")).toBe(created);
     await act(async () => {
       await latest.handleSend();
     });
@@ -3360,6 +3605,28 @@ describe("useManagedChat — session write reliability", () => {
       await latest.handleSend();
     });
     expect(sendMock).toHaveBeenCalledOnce();
+  });
+
+  it("keeps a confirmed 404 terminal when the original creation request later rejects", async () => {
+    const creation = deferred<unknown>();
+    registerSessionImpl = () => creation.promise;
+    sessionQueryUnresolved = true;
+    mount();
+    act(() => latest.handleAddAttachments([], "picker"));
+    await tick();
+    expect(registerSessionCalls).toHaveLength(1);
+    sessionQueryUnresolved = false;
+    rerender();
+    expect(latest.executionDisabled).toBe(false);
+    sessionQueryError = { status: 404 };
+    rerender();
+    expect(latest.sessionNotFound).toBe(true);
+
+    creation.reject(new Error("Creation response lost"));
+    await flush(latest.sessionId);
+    rerender();
+    expect(latest.sessionNotFound).toBe(true);
+    expect(latest.executionDisabled).toBe(true);
   });
 
   it("limits the local creation exemption to its first handoff and blocks a later unresolved visit", async () => {
@@ -3412,6 +3679,69 @@ describe("useManagedChat — session write reliability", () => {
       await latest.handleSend();
     });
     expect(sendMock).toHaveBeenCalledOnce();
+  });
+
+  it("leaves an unavailable conversation only when its agent can start a fresh chat", () => {
+    sessionQueryError = { status: 404 };
+    mount();
+    act(() => capturedSetSearchParams?.(new URLSearchParams("session=missing")));
+    expect(latest.executionDisabled).toBe(true);
+    expect(latest.canStartNewConversation).toBe(false);
+    act(() => latest.startNewConversation());
+    expect(latest.sessionId).toBe("missing");
+
+    teamAgents = [{ agent_instance_id: "agent-1", status: "enabled" }];
+    rerender();
+    expect(latest.executionDisabled).toBe(true);
+    expect(latest.canStartNewConversation).toBe(true);
+    act(() => latest.startNewConversation());
+    expect(latest.sessionId).toBeNull();
+    expect(latest.executionDisabled).toBe(false);
+    expect(registerSessionCalls).toHaveLength(0);
+    expect(patchSessionCalls).toHaveLength(0);
+  });
+
+  it("starts with an empty thread on the first render after leaving a missing conversation", () => {
+    teamAgents = [{ agent_instance_id: "agent-1", status: "enabled" }];
+    chatSseResetMock.mockImplementation(() => {
+      chatSseMessages = [];
+    });
+    mount();
+    bindSession("session-1");
+    chatSseMessages = [userTurnListing("sent")];
+    rerender();
+    expect(latest.threadMessages).toHaveLength(1);
+
+    sessionQueryError = { status: 404 };
+    const freshThreadSizes: number[] = [];
+    rerender(undefined, (chat) => {
+      capture(chat);
+      if (chat.sessionId === null) freshThreadSizes.push(chat.threadMessages.length);
+    });
+    expect(latest.sessionNotFound).toBe(true);
+    act(() => latest.startNewConversation());
+    expect(freshThreadSizes[0]).toBe(0);
+  });
+
+  it("withdraws recovery when the agent list denies access after a cached success", () => {
+    sessionQueryError = { status: 404 };
+    teamAgents = [{ agent_instance_id: "agent-1", status: "enabled" }];
+    mount();
+    act(() => capturedSetSearchParams?.(new URLSearchParams("session=missing")));
+    const start = latest.startNewConversation;
+    expect(latest.canStartNewConversation).toBe(true);
+
+    teamAgentsError = { status: 403 };
+    rerender();
+    expect(latest.canStartNewConversation).toBe(false);
+    agentListRefetching = true;
+    rerender();
+    expect(latest.canStartNewConversation).toBe(false);
+    act(start);
+    expect(latest.sessionId).toBe("missing");
+    teamAgentsError = undefined;
+    rerender();
+    expect(latest.canStartNewConversation).toBe(true);
   });
 
   it("does not interpret unresolved session metadata as a deleted agent", async () => {

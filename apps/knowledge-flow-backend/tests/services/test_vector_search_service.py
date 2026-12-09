@@ -33,6 +33,7 @@ from fred_core.security.delegation import DelegationConfig, initialize_delegatio
 from langchain_core.documents import Document
 
 from knowledge_flow_backend.core.stores.vector.base_vector_store import AnnHit
+from knowledge_flow_backend.features.ingestion import attachment_references
 from knowledge_flow_backend.features.metadata.service import MetadataService
 from knowledge_flow_backend.features.vector_search import vector_search_service
 from knowledge_flow_backend.features.vector_search.reranker import RerankerUnavailable
@@ -329,6 +330,7 @@ class SnapshotStore:
     def __init__(self):
         self.hits = []
         self.calls = []
+        self.attachment_uids = {"attachment", *(f"attach-{n}" for n in range(4))}
 
     def ann_search(self, query, *, k, search_filter):
         self.calls.append(search_filter)
@@ -393,6 +395,13 @@ def guarded_search(monkeypatch, test_user):
     metadata.rebac = current
     svc.vector_store, svc.metadata_service = store, metadata
     calls = []
+
+    async def session_attachment_uids(session_id, user_id, team_id):
+        assert (session_id, user_id) == ("session", test_user.uid)
+        assert team_id in {None, "team-a"}
+        return store.attachment_uids
+
+    monkeypatch.setattr(attachment_references, "session_attachment_uids", session_attachment_uids)
 
     async def authorized_tags(user, owner_filter, team_id):
         calls.append((owner_filter, team_id))
@@ -689,7 +698,7 @@ async def test_corpus_selection_keeps_only_current_users_session_attachments(gua
     current.tags = {"corpus": ["a"]}
     store.hits = [
         candidate("corpus", "a"),
-        candidate("attachment", scope="session", user_id=test_user.uid, session_id="session"),
+        candidate("attachment", scope="session", user_id=test_user.uid, session_id="source"),
         candidate("foreign", scope="session", user_id="other", session_id="session"),
         candidate("other-session", scope="session", user_id=test_user.uid, session_id="elsewhere"),
     ]

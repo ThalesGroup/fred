@@ -27,6 +27,7 @@ interface MarkdownPreviewModalProps {
   markdown?: string | null;
   emptyLabel?: string;
   meta?: ReactNode;
+  children?: ReactNode;
 }
 
 export function MarkdownPreviewModal({
@@ -37,13 +38,14 @@ export function MarkdownPreviewModal({
   markdown,
   emptyLabel,
   meta,
+  children,
 }: MarkdownPreviewModalProps) {
   const { t } = useTranslation();
   const resolvedEmptyLabel = emptyLabel ?? t("chatbot.markdownPreview.empty");
 
   return (
     <FullPageModal isOpen={open} onClose={onClose} id="markdown-preview-modal">
-      <div className={styles.overlay} onClick={onClose} aria-hidden="true">
+      <div className={styles.overlay} onClick={onClose}>
         <div className={styles.shell} onClick={(event) => event.stopPropagation()}>
           <header className={styles.header}>
             <div className={styles.headerText}>
@@ -64,6 +66,7 @@ export function MarkdownPreviewModal({
           {meta ? <div className={styles.meta}>{meta}</div> : null}
 
           <div className={styles.body}>
+            {children}
             {markdown ? (
               <MarkdownRenderer text={markdown} fullWidth />
             ) : (

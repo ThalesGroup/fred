@@ -227,6 +227,11 @@ RebacConfiguration = Annotated[Union[OpenFgaRebacConfig], Field(discriminator="t
 class SecurityConfiguration(BaseModel):
     m2m: M2MSecurity
     user: UserSecurity
+    conversation_fork_client_id: str | None = Field(
+        default="control-plane",
+        min_length=1,
+        description="Authenticated Control Plane workload allowed to prepare conversation forks.",
+    )
     user_directory: Literal["keycloak", "local"] = "keycloak"
     delegation: DelegationConfig = Field(default_factory=DelegationConfig)
     authorized_origins: List[AnyHttpUrl] = []

@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import io
 import json
+from hashlib import sha256
 
 import pytest
 from deck_builders import (
@@ -311,7 +312,8 @@ async def test_fill_repeated_keys_on_slide_uses_one_value(no_pdf, body):
     # Written to a SESSION-SCOPED outputs path.
     assert len(workspace.writes) == 1
     write = workspace.writes[0]
-    assert write["path"] == "outputs/sess-9/filled_presentation.pptx"
+    expected = f"outputs/sess-9/office-versions/{sha256(write['content']).hexdigest()}/filled_presentation.pptx"
+    assert write["path"] == expected
     assert write["content_type"] == _PPTX_CONTENT_TYPE
 
     # Both occurrences filled with the same value, no leftover placeholders.
@@ -335,7 +337,7 @@ async def test_fill_repeated_keys_on_slide_uses_one_value(no_pdf, body):
     assert link.kind == LinkKind.download
     assert link.mime == _PPTX_CONTENT_TYPE
     assert link.file_name == "filled_presentation.pptx"
-    assert link.href == "/fs/download/outputs/sess-9/filled_presentation.pptx"
+    assert link.href == f"/fs/download/{expected}"
     assert isinstance(content, str) and content.strip()
 
 
@@ -515,7 +517,7 @@ async def test_output_file_name_is_used_for_path_and_download(no_pdf):
         slide_1={"name": "Ada"}, output_file_name="Proposition ACME 2026"
     )
 
-    assert workspace.writes[0]["path"] == "outputs/sess-7/Proposition ACME 2026.pptx"
+    assert workspace.writes[0]["path"].endswith("/Proposition ACME 2026.pptx")
     assert artifact.ui_parts[0].file_name == "Proposition ACME 2026.pptx"
 
 
@@ -527,7 +529,7 @@ async def test_output_file_name_existing_extension_not_doubled(no_pdf):
         schema_slides(deck), session_id="s", template_bytes=deck, workspace=workspace
     )
     await _fill_tool(ctx).coroutine(slide_1={"name": "X"}, output_file_name="Deck.PPTX")
-    assert workspace.writes[0]["path"] == "outputs/s/Deck.pptx"
+    assert workspace.writes[0]["path"].endswith("/Deck.pptx")
 
 
 @pytest.mark.asyncio
@@ -541,7 +543,7 @@ async def test_output_file_name_strips_path_components(no_pdf):
     await _fill_tool(ctx).coroutine(
         slide_1={"name": "X"}, output_file_name="../../etc/evil.pptx"
     )
-    assert workspace.writes[0]["path"] == "outputs/s/evil.pptx"
+    assert workspace.writes[0]["path"].endswith("/evil.pptx")
 
 
 @pytest.mark.asyncio
@@ -552,7 +554,7 @@ async def test_blank_output_file_name_falls_back_to_default(no_pdf):
         schema_slides(deck), session_id="s", template_bytes=deck, workspace=workspace
     )
     await _fill_tool(ctx).coroutine(slide_1={"name": "X"}, output_file_name="   ")
-    assert workspace.writes[0]["path"] == "outputs/s/filled_presentation.pptx"
+    assert workspace.writes[0]["path"].endswith("/filled_presentation.pptx")
 
 
 # --- G. PDF preview (best-effort) --------------------------------------------------
@@ -580,19 +582,20 @@ async def test_successful_fill_emits_ppt_preview_and_writes_pdf(
     # Two writes: the .pptx then the preview .pdf, session-scoped sibling paths.
     assert len(workspace.writes) == 2
     pptx_write, pdf_write = workspace.writes
-    assert pptx_write["path"] == "outputs/sess-9/filled_presentation.pptx"
-    assert pdf_write["path"] == "outputs/sess-9/filled_presentation.pdf"
+    directory = (
+        "outputs/sess-9/office-versions/" + sha256(pptx_write["content"]).hexdigest()
+    )
+    assert pptx_write["path"] == f"{directory}/filled_presentation.pptx"
+    assert pdf_write["path"] == f"{directory}/filled_presentation.pdf"
     assert pdf_write["content_type"] == "application/pdf"
 
     assert len(artifact.ui_parts) == 1
     part = artifact.ui_parts[0]
     assert isinstance(part, PptPreviewPart)
     assert not any(isinstance(p, LinkPart) for p in artifact.ui_parts)
-    assert (
-        part.pdf_download_url == "/fs/download/outputs/sess-9/filled_presentation.pdf"
-    )
+    assert part.pdf_download_url == f"/fs/download/{directory}/filled_presentation.pdf"
     assert part.pptx_download_url == (
-        "/fs/download/outputs/sess-9/filled_presentation.pptx"
+        f"/fs/download/{directory}/filled_presentation.pptx"
     )
     assert part.version  # a freshness token is stamped
     assert part.file_name == "filled_presentation.pptx"

@@ -16,6 +16,9 @@
 
 from __future__ import annotations
 
+from fractions import Fraction
+from math import inf
+
 from fred_sdk.contracts.context import (
     GeoPart,
     ToolContentBlock,
@@ -24,6 +27,36 @@ from fred_sdk.contracts.context import (
 )
 
 from .catalog import TOOL_REF_GEO_RENDER_POINTS, GeoRenderPointsToolArgs
+
+
+def _zone_ring(coordinates: set[tuple[float, float]]) -> list[list[float]] | None:
+    """Order the vertices around an interior point, or return None for a line."""
+    points = sorted(coordinates)
+    if points[0][0] == points[-1][0]:
+        return None
+
+    # Exact decimal degrees keep collinearity and equal directions stable.
+    exact = [(Fraction(str(lon)), Fraction(str(lat))) for lon, lat in points]
+    center_lon = sum((lon for lon, _ in exact), Fraction()) / len(exact)
+    center_lat = sum((lat for _, lat in exact), Fraction()) / len(exact)
+    if (center_lon, center_lat) in exact:
+        # Move within the hull to a longitude strictly between two vertices.
+        next_lon, next_lat = next(point for point in exact if point[0] > center_lon)
+        center_lon = (center_lon + next_lon) / 2
+        center_lat = (center_lat + next_lat) / 2
+
+    def direction(point: tuple[Fraction, Fraction]) -> tuple[int, Fraction | float]:
+        """Sort counterclockwise by slope within each half-plane."""
+        dx, dy = point[0] - center_lon, point[1] - center_lat
+        if dx == 0:
+            return (0 if dy > 0 else 1), inf
+        return (0 if dx > 0 else 1), dy / dx
+
+    directions = [direction(point) for point in exact]
+    if len(set(directions)) < 3:
+        return None
+    ring = [list(point) for _, point in sorted(zip(directions, points, strict=True))]
+    return [*ring, ring[0]]
 
 
 def render_geo_points(payload: dict[str, object]) -> ToolInvocationResult:
@@ -55,9 +88,18 @@ def render_geo_points(payload: dict[str, object]) -> ToolInvocationResult:
         )
 
     if args.connect_as_zone:
-        ring = [[point.longitude, point.latitude] for point in args.points]
-        if ring[-1] != ring[0]:
-            ring.append(ring[0])
+        ring = _zone_ring({(point.longitude, point.latitude) for point in args.points})
+        if ring is None:
+            return ToolInvocationResult(
+                tool_ref=TOOL_REF_GEO_RENDER_POINTS,
+                blocks=(
+                    ToolContentBlock(
+                        kind=ToolContentKind.TEXT,
+                        text="A zone requires non-collinear GPS coordinates.",
+                    ),
+                ),
+                is_error=True,
+            )
         features.append(
             {
                 "type": "Feature",

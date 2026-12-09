@@ -35,7 +35,10 @@ from dataclasses import dataclass, replace
 from typing import Any, cast
 
 from fred_core.history.history_schema import coerce_finish_reason
-from fred_sdk.contracts.builtin_tool_refs import canonical_builtin_tool_ref
+from fred_sdk.contracts.builtin_tool_refs import (
+    TOOL_REF_READ_IMAGE,
+    canonical_builtin_tool_ref,
+)
 from fred_sdk.contracts.context import (
     AgentInvocationRequest,
     AgentInvocationResult,
@@ -61,6 +64,7 @@ from fred_sdk.contracts.runtime import (
     RuntimeEventBase,
     RuntimeServices,
     ToolResultRuntimeEvent,
+    unwrap_run_stop_error,
 )
 from fred_sdk.graph.runtime import (
     GraphExecutionOutput,
@@ -81,6 +85,7 @@ from langgraph.types import Command
 from pydantic import BaseModel, TypeAdapter
 from pydantic_core import to_jsonable_python
 
+from fred_runtime.common.session_vision import SessionImageSource, SessionVision
 from fred_runtime.graph.node_context import (
     NodeContext,
     _graph_phase_timer,
@@ -90,7 +95,10 @@ from fred_runtime.react.react_stream_adapter import (
     extract_interrupt_request,
     split_stream_event_mode,
 )
-from fred_runtime.runtime_support.checkpoints import graph_thread_id
+from fred_runtime.runtime_support.checkpoints import (
+    active_checkpoint_write,
+    graph_thread_id,
+)
 from fred_runtime.runtime_support.content_policy import notice_from_exception
 from fred_runtime.runtime_support.hitl_batch import parse_batched_human_answers
 from fred_runtime.runtime_support.model_metadata import sum_token_usage
@@ -227,6 +235,7 @@ class _TurnRecorder:
     model_name: str | None = None
     token_usage: dict[str, int] | None = None
     finish_reason: str | None = None
+    vision: SessionVision | None = None
 
     def absorb(self, context: NodeContext) -> None:
         model_name, token_usage, finish_reason = context.last_model_metadata
@@ -283,6 +292,7 @@ class GraphExecutor(Executor[BaseModel, BaseModel]):
         checkpointer: BaseCheckpointSaver,
         checkpoint_ns: str,
         tool_approval: ToolApproval | None = None,
+        session_images: SessionImageSource | None = None,
     ) -> None:
         self._definition = definition
         self._tool_approval = tool_approval
@@ -296,6 +306,7 @@ class GraphExecutor(Executor[BaseModel, BaseModel]):
             else services
         )
         self._model = model
+        self._session_images = session_images
         self._runtime_tools = {tool.name: tool for tool in runtime_tools}
         self._graph = definition.build_graph()
         self._handlers = _validated_handlers(definition=definition, graph=self._graph)
@@ -310,6 +321,7 @@ class GraphExecutor(Executor[BaseModel, BaseModel]):
             spec.tool_ref
             for spec in list_builtin_tool_specs()
             if spec.backend == BuiltinToolBackend.LOCAL
+            and (spec.tool_ref != TOOL_REF_READ_IMAGE or session_images is not None)
         )
         self._allowed_tool_refs = frozenset(allowed_tool_refs)
         self._nodes_by_id = {node.node_id: node for node in self._graph.nodes}
@@ -357,6 +369,7 @@ class GraphExecutor(Executor[BaseModel, BaseModel]):
                 sink=writer,
                 tool_approval=self._tool_approval,
                 checkpoint_tools=True,
+                vision=recorder.vision,
             )
             span = _start_runtime_span(
                 services=self._services,
@@ -390,7 +403,11 @@ class GraphExecutor(Executor[BaseModel, BaseModel]):
                 except Exception as exc:
                     if span is not None:
                         span.set_attribute("status", "error")
-                    if on_error is None or notice_from_exception(exc) is not None:
+                    if (
+                        on_error is None
+                        or unwrap_run_stop_error(exc) is not None
+                        or notice_from_exception(exc) is not None
+                    ):
                         raise
                     # Caught here rather than via add_node(error_handler=...):
                     # LangGraph 1.2.12 still re-raises a handled error under
@@ -462,6 +479,11 @@ class GraphExecutor(Executor[BaseModel, BaseModel]):
                 yield _resequence_event(event, sequence)
                 sequence += 1
         if outcome.error is not None:
+            observation = active_checkpoint_write.get()
+            if observation is not None and observation.thread_id == self.thread_id(
+                config
+            ):
+                observation.failed = True
             yield FinalRuntimeEvent(
                 sequence=sequence, content=f"An error occurred: {outcome.error}"
             )
@@ -501,7 +523,11 @@ class GraphExecutor(Executor[BaseModel, BaseModel]):
         if isinstance(graph_input, ExecutionInterruptedRuntimeEvent):
             yield graph_input
             return
-        recorder = _TurnRecorder()
+        recorder = _TurnRecorder(
+            vision=SessionVision.for_binding(self._session_images, self._binding)
+            if self._session_images is not None
+            else None
+        )
         completed: BaseModel | None = None
         tool_ui_parts: list[UiPart] = []
         run_config = cast(
@@ -550,6 +576,8 @@ class GraphExecutor(Executor[BaseModel, BaseModel]):
             )
             return
         except Exception as exc:
+            if (stop_error := unwrap_run_stop_error(exc)) is not None:
+                raise stop_error
             if notice_from_exception(exc) is None:
                 logger.exception(
                     "[V2][GRAPH] Unhandled exception in graph agent=%s",

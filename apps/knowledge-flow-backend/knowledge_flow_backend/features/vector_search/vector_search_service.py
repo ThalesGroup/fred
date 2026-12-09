@@ -639,6 +639,10 @@ class VectorSearchService:
                     await load_memberships(set(document_uids))
                     authorized_document_uids = {uid for uid in document_uids if memberships[uid]}
 
+            from knowledge_flow_backend.features.ingestion.attachment_references import session_attachment_uids
+
+            attachment_uids = await session_attachment_uids(session_id, user.uid, team_id) if include_session_scope and session_id else set()
+
             # Search function dispatch
             policy_key = policy_name or SearchPolicyName.hybrid
             logger.debug(
@@ -668,7 +672,7 @@ class VectorSearchService:
                 for hit in candidates:
                     md = hit.document.metadata
                     if session_scope:
-                        if md.get("scope") != "session" or md.get("user_id") != user.uid or md.get("session_id") != session_id:
+                        if md.get("scope") != "session" or md.get("user_id") != user.uid or md.get("document_uid") not in attachment_uids:
                             continue
                         tags = []
                     else:
@@ -702,11 +706,10 @@ class VectorSearchService:
                 top_k,
             )
 
-            # Attachment/session-scope query (uses user_id/session_id metadata, no tag filtering)
-            if include_session_scope and session_id:
+            if attachment_uids:
                 attachment_metadata: dict[str, Any] = {
                     "user_id": [user.uid],
-                    "session_id": [session_id],
+                    "document_uid": sorted(attachment_uids),
                     "scope": ["session"],
                 }
                 logger.debug(

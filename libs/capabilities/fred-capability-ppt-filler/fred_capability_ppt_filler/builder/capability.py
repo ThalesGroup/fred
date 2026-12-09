@@ -1164,6 +1164,8 @@ class PptBuilderCapability(
 ):
     """Generate a presentation from a chat plan (see the module docstring)."""
 
+    conversation_state_tables = ("cap_ppt_builder_deck_plan",)
+
     manifest = CapabilityManifest(
         id=PPT_BUILDER_CAPABILITY_ID,
         version="0.1.3",

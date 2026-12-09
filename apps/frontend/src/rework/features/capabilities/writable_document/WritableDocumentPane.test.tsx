@@ -22,6 +22,9 @@ import type { WritableDocumentResponse } from "./api/writableDocumentCapabilityO
 
 const state = vi.hoisted(() => ({
   documents: [] as WritableDocumentResponse[],
+  isFetching: false,
+  selectedId: null as string | null,
+  dispatch: vi.fn(),
   methods: null as MDXEditorMethods | null,
   sanitize: vi.fn(),
   onChange: undefined as MDXEditorProps["onChange"],
@@ -58,15 +61,19 @@ vi.mock("@mdxeditor/editor", async (importOriginal) => {
 });
 
 vi.mock("react-redux", () => ({
-  useDispatch: () => () => undefined,
+  useDispatch: () => state.dispatch,
   useSelector: (selector: (value: unknown) => unknown) =>
     selector({
-      writableDocument: { sessionId: null, liveById: {}, selectedId: null },
+      writableDocument: { sessionId: null, liveById: {}, selectedId: state.selectedId },
       capabilityRouting: { baseUrls: { writable_document: "https://pod" } },
     }),
 }));
 vi.mock("./api/writableDocumentCapabilityOpenApi", () => ({
-  useListWritableDocumentsQuery: () => ({ currentData: state.documents, refetch: state.refetch }),
+  useListWritableDocumentsQuery: () => ({
+    currentData: state.documents,
+    isFetching: state.isFetching,
+    refetch: state.refetch,
+  }),
   useUpdateWritableDocumentMutation: () => [state.update],
 }));
 vi.mock("./WritableDocumentDownloadButton", () => ({
@@ -75,6 +82,9 @@ vi.mock("./WritableDocumentDownloadButton", () => ({
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 
 const { WritableDocumentPane } = await import("./WritableDocumentPane");
+const { WritableDocumentCardRenderer } = await import("./WritableDocumentCardRenderer");
+const { selectWritableDocument } = await import("./writableDocumentSlice");
+const { requestSidePanelOpen } = await import("../sidePanelOpenRequestSlice");
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 let container: HTMLDivElement;
@@ -90,11 +100,16 @@ const doc = (overrides: Partial<WritableDocumentResponse> = {}): WritableDocumen
   ...overrides,
 });
 
-async function render() {
+async function render({ withCard = false, withPane = true } = {}) {
   await act(async () => {
     root.render(
       <MemoryRouter initialEntries={["/?session=s1"]}>
-        <WritableDocumentPane capabilityId="writable_document" onClose={() => undefined} />
+        {withCard && (
+          <WritableDocumentCardRenderer
+            part={{ type: "writable_document", document_id: "d2", title: "Inherited Word", updated_by: "agent" }}
+          />
+        )}
+        {withPane && <WritableDocumentPane capabilityId="writable_document" onClose={() => undefined} />}
       </MemoryRouter>,
     );
   });
@@ -104,6 +119,8 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   vi.clearAllMocks();
   state.documents = [doc()];
+  state.isFetching = false;
+  state.selectedId = null;
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
@@ -116,6 +133,34 @@ afterEach(async () => {
 });
 
 describe("WritableDocumentPane Markdown import", () => {
+  it("opens an inherited reference with the chosen document body after loading", async () => {
+    await render({ withCard: true, withPane: false });
+    expect(container.textContent).toContain("Inherited Word");
+    expect(state.dispatch).not.toHaveBeenCalled();
+    const open = [...container.querySelectorAll("button")].find((button) =>
+      button.textContent?.includes("capability.writable_document.card.open"),
+    );
+    expect(open).toBeDefined();
+    await act(async () => open?.click());
+    expect(state.dispatch.mock.calls.flat()).toEqual([
+      selectWritableDocument("d2"),
+      requestSidePanelOpen({ capabilityId: "writable_document", widget: "writable_document_pane" }),
+    ]);
+
+    state.dispatch.mockClear();
+    state.selectedId = "d2";
+    state.isFetching = true;
+    state.documents = [];
+    await render({ withCard: true });
+    expect(state.dispatch).not.toHaveBeenCalled();
+    expect(container.querySelector('[contenteditable="true"]')).toBeNull();
+
+    state.isFetching = false;
+    state.documents = [doc({ document_id: "d2", content_md: "# From the checkpoint" }), doc()];
+    await render({ withCard: true });
+    expect(container.querySelector("h1")?.textContent).toBe("From the checkpoint");
+  });
+
   it("renders literal comparisons in the rich-text editor without saving initialization", async () => {
     await render();
     expect(container.querySelector("textarea")).toBeNull();

@@ -1428,6 +1428,20 @@
                       "type": "object",
                       "additionalProperties": false
                     },
+                    "conversation_fork_client_id": {
+                      "anyOf": [
+                        {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": "control-plane",
+                      "description": "Authenticated Control Plane workload allowed to prepare conversation forks.",
+                      "title": "Conversation Fork Client Id"
+                    },
                     "user_directory": {
                       "default": "keycloak",
                       "enum": [
@@ -4097,6 +4111,20 @@
                       "title": "UserSecurity",
                       "type": "object",
                       "additionalProperties": false
+                    },
+                    "conversation_fork_client_id": {
+                      "anyOf": [
+                        {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": "control-plane",
+                      "description": "Authenticated Control Plane workload allowed to prepare conversation forks.",
+                      "title": "Conversation Fork Client Id"
                     },
                     "user_directory": {
                       "default": "keycloak",
@@ -8251,6 +8279,20 @@
                       "title": "UserSecurity",
                       "type": "object",
                       "additionalProperties": false
+                    },
+                    "conversation_fork_client_id": {
+                      "anyOf": [
+                        {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": "control-plane",
+                      "description": "Authenticated Control Plane workload allowed to prepare conversation forks.",
+                      "title": "Conversation Fork Client Id"
                     },
                     "user_directory": {
                       "default": "keycloak",
@@ -13396,6 +13438,20 @@
                       "type": "object",
                       "additionalProperties": false
                     },
+                    "conversation_fork_client_id": {
+                      "anyOf": [
+                        {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": "control-plane",
+                      "description": "Authenticated Control Plane workload allowed to prepare conversation forks.",
+                      "title": "Conversation Fork Client Id"
+                    },
                     "user_directory": {
                       "default": "keycloak",
                       "enum": [
@@ -18521,6 +18577,20 @@
                       "type": "object",
                       "additionalProperties": false
                     },
+                    "conversation_fork_client_id": {
+                      "anyOf": [
+                        {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": "control-plane",
+                      "description": "Authenticated Control Plane workload allowed to prepare conversation forks.",
+                      "title": "Conversation Fork Client Id"
+                    },
                     "user_directory": {
                       "default": "keycloak",
                       "enum": [
@@ -23446,6 +23516,20 @@
                       "title": "UserSecurity",
                       "type": "object",
                       "additionalProperties": false
+                    },
+                    "conversation_fork_client_id": {
+                      "anyOf": [
+                        {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": "control-plane",
+                      "description": "Authenticated Control Plane workload allowed to prepare conversation forks.",
+                      "title": "Conversation Fork Client Id"
                     },
                     "user_directory": {
                       "default": "keycloak",
@@ -28373,6 +28457,20 @@
                       "type": "object",
                       "additionalProperties": false
                     },
+                    "conversation_fork_client_id": {
+                      "anyOf": [
+                        {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": "control-plane",
+                      "description": "Authenticated Control Plane workload allowed to prepare conversation forks.",
+                      "title": "Conversation Fork Client Id"
+                    },
                     "user_directory": {
                       "default": "keycloak",
                       "enum": [
@@ -33164,6 +33262,20 @@
                       "type": "object",
                       "additionalProperties": false
                     },
+                    "conversation_fork_client_id": {
+                      "anyOf": [
+                        {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": "control-plane",
+                      "description": "Authenticated Control Plane workload allowed to prepare conversation forks.",
+                      "title": "Conversation Fork Client Id"
+                    },
                     "user_directory": {
                       "default": "keycloak",
                       "enum": [
@@ -35689,6 +35801,20 @@
                       "title": "UserSecurity",
                       "type": "object",
                       "additionalProperties": false
+                    },
+                    "conversation_fork_client_id": {
+                      "anyOf": [
+                        {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": "control-plane",
+                      "description": "Authenticated Control Plane workload allowed to prepare conversation forks.",
+                      "title": "Conversation Fork Client Id"
                     },
                     "user_directory": {
                       "default": "keycloak",

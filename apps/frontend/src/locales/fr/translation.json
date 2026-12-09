@@ -904,6 +904,26 @@
     }
   },
   "chatbot": {
+    "sourceDetails": {
+      "title": "Titre",
+      "folder_one": "Dossier",
+      "folder_other": "Dossiers",
+      "source": "Source",
+      "attachment": "Pièce jointe"
+    },
+    "fork": {
+      "action": "Brancher à partir de cette réponse",
+      "branch": "Branche de conversation",
+      "preparing": "Préparation de la branche...",
+      "source": "Conversation source",
+      "sourceDeleted": "Conversation source supprimée",
+      "sourceUnavailable": "Conversation source inaccessible",
+      "retry": "Relancer la préparation",
+      "failed": "La préparation de la branche a échoué.",
+      "unavailable": "Cette branche n'a pas pu être préparée à partir de la réponse choisie.",
+      "scopeUnavailable": "La sélection de documents précédente est indisponible. Choisissez des sources pour relancer la recherche dans le corpus.",
+      "startFailed": "Impossible de lancer la préparation de la branche."
+    },
     "artifactLinks": {
       "ariaLabel": "Fichiers générés",
       "downloadAria": "Télécharger {{name}}",
@@ -1146,13 +1166,32 @@
     "skipHitlQuestion": "Passer",
     "approveForConversation": "Approuver pour toute la conversation",
     "sendMessage": "Envoyer le message",
+    "sentImageAttachments": {
+      "label": "Images jointes",
+      "openGallery": "Voir les {{count}} images jointes",
+      "openDeletedGallery": "Voir les noms des {{count}} images supprimées",
+      "open": "Afficher l'aperçu de {{name}}",
+      "previewTitle": "Aperçu de l'image",
+      "previous": "Image précédente",
+      "next": "Image suivante",
+      "select": "Sélectionner {{name}}",
+      "selectDeleted": "{{name}}, image supprimée",
+      "selectUnavailable": "{{name}}, aperçu indisponible",
+      "loading": "Chargement de l'aperçu...",
+      "deleted": "Image supprimée.",
+      "allDeleted": "Toutes les images ont été supprimées.",
+      "unavailable": "Aperçu de l'image indisponible."
+    },
     "sessionAttachments": {
       "uploadedSection": "Pièces jointes",
+      "cleanupPending": "Nettoyage en attente",
       "deleteAria": "Supprimer {{name}}",
       "empty": "Aucun document dans cette conversation.",
       "filePreviewTitle": "Aperçu du document",
       "loading": "Chargement des documents…",
       "noSummary": "_(Aucun résumé renvoyé par Knowledge Flow)_",
+      "retryCleanup": "Relancer le nettoyage",
+      "retryCleanupAria": "Relancer le nettoyage de {{name}}",
       "title": "Documents de la conversation"
     },
     "sessionTitleEditor": {
@@ -1161,10 +1200,27 @@
       "inputAria": "Nouveau nom de la conversation"
     },
     "startConversationHint": "Envoyez un message pour démarrer la conversation.",
-    "startConversationVariantAnalyze": "Quel est le programme aujourd'hui, {{username}} ?",
-    "startConversationVariantDraft": "Qu'avez-vous en tête aujourd'hui ?",
-    "startConversationVariantExplore": "Sur quoi travaillons-nous aujourd'hui ?",
-    "startConversationVariantSearch": "Dans quoi veut-on plonger aujourd'hui, {{username}} ?",
+    "startConversationVariantAnalyze": "Une tâche à terminer{{address}} ?",
+    "startConversationVariantDraft": "Qu'aimeriez-vous faire ?",
+    "startConversationVariantExplore": "Par quoi souhaitez-vous commencer ?",
+    "startConversationVariantSearch": "Une priorité en tête{{address}} ?",
+    "welcome": {
+      "question": "{{prompt}} {{moment}}{{address}} ?",
+      "address": ", {{username}}",
+      "prompts": {
+        "start": "Sur quoi pouvons-nous avancer",
+        "explore": "Un sujet à traiter",
+        "prepare": "Une idée à concrétiser"
+      },
+      "moments": {
+        "weekday": "ce {{date, datetime(weekday: long)}}",
+        "morning": "ce matin",
+        "lunch": "ce midi",
+        "afternoon": "cet après-midi",
+        "evening": "ce soir",
+        "night": "cette nuit"
+      }
+    },
     "stopRecording": "Arrêter l'enregistrement",
     "stopResponse": "Arrêter la réponse",
     "transcribingAudio": "Transcription de l'audio",
@@ -1193,6 +1249,8 @@
     "deletedAgentTooltip": "{{agentsNicknameSingular}} supprimé - conversation en lecture seule",
     "deletedAgentSuffix": "(supprimé)",
     "historyUnavailable": "L'historique de la conversation est indisponible. Réessayez plus tard.",
+    "sessionNotFound": "Cette conversation n'est pas disponible.",
+    "startNewConversation": "Démarrer une nouvelle conversation",
     "skipAllHitlQuestions": "Tout passer",
     "hitlOtherAnswerHint": "écrire votre réponse…",
     "hitlQuestionState": {
@@ -1243,6 +1301,10 @@
         "graph": {
           "title": "Visualisation",
           "description": "Créer des diagrammes, des graphiques de données ou des tableaux adaptés au besoin avec les outils de rendu disponibles."
+        },
+        "handoff": {
+          "title": "Note de reprise",
+          "description": "Préparer une note de reprise concise pour poursuivre le travail de cette conversation dans une nouvelle session."
         },
         "grill-me": {
           "title": "Mettre mon idée à l'épreuve",
@@ -3707,6 +3769,8 @@
           "teamWiki": {
             "wiki_list_pages": "Liste des pages du wiki",
             "wiki_read_page": "Lecture d'une page du wiki",
+            "wiki_edit_page": "Modification d'une page du wiki",
+            "wiki_create_page": "Création d'une page du wiki",
             "wiki_propose_page_text": "Préparation d'une modification du wiki",
             "wiki_propose_page": "Préparation d'une nouvelle page du wiki",
             "wiki_publish_proposal": "Demande de validation d'une page du wiki"
@@ -3990,8 +4054,18 @@
       },
       "pageTitle": "Accueil",
       "pageSubtitle": "Sélectionnez un espace dans le panneau de gauche pour commencer.",
-      "greeting": "Bonjour, que faisons-nous aujourd'hui ?",
-      "greetingNamed": "Bonjour {{name}}, que faisons-nous aujourd'hui ?",
+      "greeting": "{{salutation}} !",
+      "greetingNamed": "{{salutation}}, {{name}} !",
+      "salutations": {
+        "weekday": "Bon {{date, datetime(weekday: long)}}",
+        "morning": "Bonjour",
+        "afternoon": "Bon après-midi",
+        "evening": "Bonsoir",
+        "welcome": "Bienvenue",
+        "weekStart": "Bon début de semaine",
+        "weekEnd": "Bonne fin de semaine",
+        "weekend": "Bon week-end"
+      },
       "subtitle": "Accédez à n'importe quel agent, équipe ou prompt à partir d'ici.",
       "tabs": {
         "aria": "Sections de l'accueil",
@@ -6350,7 +6424,7 @@
         },
         "profile": {
           "title": "Votre profil",
-          "body": "Retrouvez vos réglages (langue, thème, photo), les nouveautés et les parcours de prise en main dans votre profil. Ouvrez ensuite un agent depuis l'accueil ou une équipe pour découvrir les conversations."
+          "body": "Retrouvez vos réglages (langue, thème, photo), les nouveautés et le menu Découvrir dans votre profil. Ouvrez ensuite un agent depuis l'accueil ou une équipe pour découvrir les conversations."
         },
         "label": "Découvrir la plateforme",
         "summary": "Équipes, accueil, marketplace et aide : se repérer en une minute."
@@ -6378,18 +6452,21 @@
       "gotIt": "Compris",
       "tutorial-menu": {
         "profile": {
-          "title": "Les parcours de prise en main sont disponibles",
-          "body": "Ouvrez votre profil pour découvrir les parcours guidés. De nouveaux parcours seront ajoutés prochainement."
+          "title": "Explorez la plateforme",
+          "body": "Ouvrez votre profil pour accéder à Découvrir. De nouveaux parcours y seront ajoutés prochainement.",
+          "title_newTours": "Du nouveau à explorer",
+          "body_newTours": "De nouveaux parcours sont disponibles. Ouvrez votre profil pour les retrouver dans Découvrir."
         },
         "tutorial": {
-          "title": "Découvrez les parcours",
-          "body": "Cliquez sur Découvrir pour voir les parcours disponibles."
+          "title": "Choisissez quoi explorer",
+          "title_newTours": "Explorez les nouveautés",
+          "body": "Cliquez sur Découvrir pour choisir un parcours."
         }
       },
       "replay-hint": {
         "profile": {
-          "title": "Parcours mis de côté",
-          "body": "Retrouvez les parcours à tout moment dans Découvrir, depuis votre profil."
+          "title": "Explorez à votre rythme",
+          "body": "Vous pouvez revenir à tout moment dans Découvrir, depuis votre profil."
         }
       },
       "close": "Fermer",
@@ -6401,7 +6478,7 @@
         "title": "Que voulez-vous explorer ?",
         "close": "Fermer",
         "restart": "Tout recommencer",
-        "tabsAria": "Parcours de prise en main",
+        "tabsAria": "Sections à explorer",
         "tabs": {
           "starter": "Démarrage",
           "discover": "À découvrir"
@@ -6415,7 +6492,11 @@
         "summary": "Utiliser un skill avec /, les fichiers, les réglages des outils, le raisonnement et la trace de l'agent.",
         "attachments": {
           "title": "Fichiers et bibliothèque",
-          "body": "Si la capacité Pièces jointes est activée pour cet agent, vous pouvez joindre des fichiers avec +, les glisser-déposer ou les coller directement dans la page. L'agent peut les lire pour vous répondre. La bibliothèque insère un prompt existant de votre équipe."
+          "body": "Si la capacité Pièces jointes est activée pour cet agent, vous pouvez joindre des fichiers avec +, les glisser-déposer ou les coller directement dans la page. L'agent peut les lire pour vous répondre. Vous pouvez poser d'autres questions sur une image jointe dans la même conversation. Un modèle qui accepte les images peut l'examiner à nouveau. La bibliothèque insère un prompt existant de votre équipe."
+        },
+        "sentImages": {
+          "title": "Voir les images jointes",
+          "body": "Après le tutoriel, cliquez sur l'image ou l'éventail au-dessus d'un message envoyé pour ouvrir l'aperçu. S'il y a plusieurs images, sélectionnez une miniature ou utilisez les flèches sous l'aperçu. Dans le panneau Documents de la conversation à droite, ouvrez un fichier image pour le voir avec sa description."
         },
         "tools": {
           "title": "Réglages des outils",
@@ -6424,6 +6505,10 @@
         "reasoning": {
           "title": "Modèle et raisonnement",
           "body": "Le modèle utilisé par l'agent. Quand c'est possible, passez l'effort de raisonnement à \"Élevé\" pour les questions complexes : la réponse est plus lente mais plus réfléchie."
+        },
+        "fork": {
+          "title": "Repartir d'une réponse",
+          "body": "Utilisez Brancher pour repartir de cette réponse dans une nouvelle conversation. La branche reprend le contexte, les pièces jointes envoyées jusque-là et encore disponibles, ainsi que les exports Office éligibles."
         },
         "trace": {
           "title": "Comment l'agent a travaillé",
@@ -6884,7 +6969,7 @@
         },
         "sources": {
           "title": "Les sources",
-          "body": "Chaque carte est un passage du document sur lequel la réponse s'appuie. Après le parcours, cliquez sur une carte pour lire le passage exact et vérifier la réponse."
+          "body": "Chaque carte affiche le nom du fichier qui contient le passage cité. Le chemin du dossier figure en dessous lorsqu'il est disponible. Après le parcours, cliquez sur une carte pour lire le passage et consulter ses détails."
         },
         "trace": {
           "title": "La recherche de l'agent",

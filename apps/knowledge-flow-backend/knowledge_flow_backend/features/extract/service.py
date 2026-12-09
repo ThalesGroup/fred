@@ -57,9 +57,9 @@ class ExtractService:
     def _build_extractor(self) -> DocumentExtractor:
         return DocumentExtractor()
 
-    async def extract_document(self, user: KeycloakUser, document_uid: str, request: ExtractDocumentRequest) -> ExtractDocumentResponse:
+    async def extract_document(self, user: KeycloakUser, document_uid: str, request: ExtractDocumentRequest, *, session_id: str | None = None) -> ExtractDocumentResponse:
         started = time.monotonic()
-        text = await self._content.get_markdown_preview(user, document_uid)
+        text = await self._content.get_markdown_preview(user, document_uid, session_id=session_id)
         extractor = self._build_extractor()
         result = await extractor.extract(text=text, instruction=request.instruction)
         logger.info(

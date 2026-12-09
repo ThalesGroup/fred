@@ -1263,6 +1263,8 @@ export type FinishReason = "stop" | "length" | "content_filter" | "tool_calls" |
 export type FinalRuntimeEvent = {
   content?: string;
   context_tokens?: number | null;
+  /** Server-assigned exchange ID of a managed reply. */
+  exchange_id?: string | null;
   finish_reason?: FinishReason | null;
   kind?: "final";
   model_name?: string | null;

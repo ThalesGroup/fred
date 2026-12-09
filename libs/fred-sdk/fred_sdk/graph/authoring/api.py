@@ -543,6 +543,7 @@ async def model_text_step(
     user_prompt: str,
     system_prompt: str | None = None,
     fallback_text: str = "",
+    include_turn_images: bool = False,
 ) -> str:
     """
     Invoke the bound chat model and return one stripped text payload.
@@ -556,6 +557,7 @@ async def model_text_step(
     How to use it:
     - pass the user and optional system prompt
     - provide `fallback_text` when the node should stay runnable without a model
+    - set `include_turn_images=True` for a step that inspects new or selected images
 
     Example:
     ```python
@@ -574,7 +576,11 @@ async def model_text_step(
     messages: list[BaseMessage] = [HumanMessage(content=user_prompt)]
     if system_prompt is not None:
         messages.insert(0, SystemMessage(content=system_prompt))
-    response = await context.invoke_model(messages)
+    response = (
+        await context.invoke_model(messages, include_turn_images=True)
+        if include_turn_images
+        else await context.invoke_model(messages)
+    )
     return str(getattr(response, "content", "")).strip() or fallback_text
 
 
@@ -585,6 +591,7 @@ async def structured_model_step(
     user_prompt: str,
     system_prompt: str | None = None,
     fallback_output: StructuredT | Mapping[str, object] | None = None,
+    include_turn_images: bool = False,
 ) -> StructuredT:
     """
     Invoke the bound model and return one validated structured result.
@@ -599,6 +606,7 @@ async def structured_model_step(
     - pass the Pydantic model that defines the decision or extraction schema
     - pass one user prompt and optionally one system prompt
     - provide `fallback_output` when the node should still run without a model
+    - set `include_turn_images=True` for a step that inspects new or selected images
 
     Example:
     ```python
@@ -623,7 +631,13 @@ async def structured_model_step(
             )
         return _validate_structured_output(output_model, fallback_output)
 
-    resolved = await context.invoke_structured_model(output_model, messages)
+    resolved = (
+        await context.invoke_structured_model(
+            output_model, messages, include_turn_images=True
+        )
+        if include_turn_images
+        else await context.invoke_structured_model(output_model, messages)
+    )
     return _validate_structured_output(output_model, resolved)
 
 
@@ -636,6 +650,7 @@ async def intent_router_step(
     fallback_output: StructuredT | Mapping[str, object] | None = None,
     route_field: str = "route",
     state_update_builder: Callable[[StructuredT], Mapping[str, object]] | None = None,
+    include_turn_images: bool = False,
 ) -> StepResult:
     """
     Run one structured routing decision and convert it to `StepResult`.
@@ -669,6 +684,7 @@ async def intent_router_step(
         user_prompt=user_prompt,
         system_prompt=system_prompt,
         fallback_output=fallback_output,
+        include_turn_images=include_turn_images,
     )
     route_value = getattr(decision, route_field, None)
     if not isinstance(route_value, str) or not route_value.strip():

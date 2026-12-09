@@ -12,9 +12,15 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import ButtonGroup from "@shared/atoms/ButtonGroup/ButtonGroup.tsx";
+import {
+  canUseWelcomeName,
+  localWelcomeTime,
+  rememberWelcomeName,
+  setHomeGreetingUsedTime,
+} from "@rework/utils/welcomeContext";
 import { KeyCloakService } from "../../../../security/KeycloakService";
 import HomeSearch from "./HomeSearch/HomeSearch.tsx";
 import ActivityKpis from "./ActivityKpis/ActivityKpis.tsx";
@@ -33,6 +39,16 @@ export type HomePeriod = 7 | 30 | 90;
 const PERIODS: HomePeriod[] = [7, 30, 90];
 type HomeTab = "quickAccess" | "activity" | "trending";
 
+function homeSalutation({ weekday, moment }: ReturnType<typeof localWelcomeTime>) {
+  const draw = Math.random();
+  if (draw < 2 / 3) return "weekday";
+  if (draw >= 5 / 6 && moment !== "lunch" && moment !== "night") return moment;
+  if (weekday === 1 && moment === "morning") return "weekStart";
+  if (weekday === 5 && moment === "afternoon") return "weekEnd";
+  if (weekday === 0 || weekday === 6) return "weekend";
+  return "welcome";
+}
+
 /**
  * Landing page behind the mainNavBar Home entry (`/home`, #2298). First pass of
  * the user dashboard: a "responsible AI" nudge panel and the top community
@@ -40,10 +56,18 @@ type HomeTab = "quickAccess" | "activity" | "trending";
  */
 export default function HomePage() {
   const { t } = useTranslation();
-  // Same source as the chat welcome: the `given_name` claim. The bootstrap
-  // payload has no first name and its `username` is an opaque identifier on
-  // real realms, so no name here means the unnamed greeting, never an id.
-  const firstName = KeyCloakService.GetUserGivenName() || undefined;
+  // The bootstrap username can be an opaque identifier.
+  const firstName = canUseWelcomeName("home") ? KeyCloakService.GetUserGivenName()?.trim() : undefined;
+  const [{ date, timeZone, moment, salutationKey }] = useState(() => {
+    const time = localWelcomeTime();
+    return { ...time, salutationKey: homeSalutation(time) };
+  });
+  const salutation = t(`rework.home.salutations.${salutationKey}`, { date, formatParams: { date: { timeZone } } });
+  const greetingKey = firstName ? "rework.home.greetingNamed" : "rework.home.greeting";
+  const greeting = t(greetingKey, { name: firstName, salutation });
+  // Themes can omit either variable from the visible heading.
+  const greetingUsesTime = salutationKey === moment && greeting !== t(greetingKey, { name: firstName, salutation: "" });
+  const greetingUsesName = Boolean(firstName) && greeting !== t(greetingKey, { name: "", salutation });
 
   // Default to 30 days (index 1 in PERIODS) — a fuller picture than 7 on landing.
   const [periodIndex, setPeriodIndex] = useState(1);
@@ -63,6 +87,12 @@ export default function HomePage() {
   // Refetched on each visit: agents may have changed since (no reload in a single-page app).
   const { data: home, isLoading: homeLoading } = useMyHomeQuery(undefined, { refetchOnMountOrArgChange: true });
   const advanced = home?.layout === "advanced";
+
+  useEffect(() => {
+    if (tab !== "quickAccess" || homeLoading) return;
+    setHomeGreetingUsedTime(greetingUsesTime);
+    if (greetingUsesName) rememberWelcomeName("home");
+  }, [greetingUsesName, greetingUsesTime, homeLoading, tab]);
 
   return (
     // Fills the shell card (no shell inset), so the scrollbar sits at the card's right edge.
@@ -110,16 +140,14 @@ export default function HomePage() {
             featured={home?.featured ?? []}
             askAgent={home?.ask_agent}
             askMaxChars={home?.ask_max_chat_input_chars}
-            firstName={firstName}
+            greeting={greeting}
           />
         )}
 
         {tab === "quickAccess" && !homeLoading && !advanced && (
           <div className={styles.quickAccessTab}>
             <div className={styles.headerText}>
-              <h1 className={styles.title}>
-                {firstName ? t("rework.home.greetingNamed", { name: firstName }) : t("rework.home.greeting")}
-              </h1>
+              <h1 className={styles.title}>{greeting}</h1>
               <p className={styles.subtitle}>{t("rework.home.subtitle")}</p>
             </div>
             <HomeSearch />

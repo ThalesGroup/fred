@@ -27,12 +27,24 @@ A deleted conversation is **hidden immediately**, then permanently erased at the
 end of the retention period the team sets. With no period set, erasure is
 immediate.
 
+## Branching from a reply
+
+Use **Branch from this reply** to start a separate conversation from a
+completed reply. The branch keeps the conversation through that reply and
+starts with the source title. Older replies may lack this action.
+
+While the branch is preparing, its row shows a spinner. You can send messages
+when the branch is ready. It inherits attachments sent by the selected reply
+that are still available, along with Office exports whose versions can be
+identified. You can resume editing in the chat when the reply captured the
+Word, PowerPoint Builder or Excel editing state. Files created by Deep agents
+stay with the source.
+
 ## Attaching a file
 
-You can attach a file to a message: the agent takes it into account **for the
-duration of that conversation**, and cannot reach it from another one. For a
-lasting, shared document, use the team's
-[resources](/help/en/features/resources).
+You can attach a file to a message. The agent can use it in that conversation
+and in branches that inherited it. To share a document with your team, use the
+team's [resources](/help/en/features/resources).
 
 Attaching a file assumes the agent has the **Attachments** pack; without it the
 paperclip does not appear.

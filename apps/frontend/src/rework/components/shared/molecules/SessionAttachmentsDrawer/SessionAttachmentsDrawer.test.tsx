@@ -20,6 +20,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { fetchAttachmentImagePreview } from "@core/utils/fetchAttachmentImagePreview";
 import type { SessionAttachment } from "@rework/types/attachments";
 
 declare global {
@@ -32,17 +33,13 @@ vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
 
-// Only the attachment list is under test: the drawer chrome and the warning
-// banner are reduced to their children, the preview modal to its open flag.
 vi.mock("../InlineDrawer/InlineDrawer", () => ({
   InlineDrawer: ({ children }: { children: React.ReactNode }) => <aside>{children}</aside>,
-}));
-vi.mock("../MarkdownPreviewModal/MarkdownPreviewModal", () => ({
-  MarkdownPreviewModal: ({ open }: { open: boolean }) => <div data-preview-open={open} />,
 }));
 vi.mock("@shared/molecules/UploadWarningBanner/UploadWarningBanner", () => ({
   default: () => null,
 }));
+vi.mock("@core/utils/fetchAttachmentImagePreview", () => ({ fetchAttachmentImagePreview: vi.fn() }));
 
 import { SessionAttachmentsDrawer } from "./SessionAttachmentsDrawer";
 
@@ -52,7 +49,16 @@ const attachment: SessionAttachment = {
   mime: "text/markdown",
   sizeBytes: 1024,
   summaryMd: "# summary",
+  documentUid: "doc-1",
 };
+const image: SessionAttachment = {
+  attachmentId: "att-image",
+  name: "screenshot.png",
+  mime: "application/octet-stream",
+  summaryMd: "Image description",
+  documentUid: "doc-image",
+};
+const fetchPreview = vi.mocked(fetchAttachmentImagePreview);
 
 let container: HTMLDivElement;
 let root: Root;
@@ -62,19 +68,28 @@ afterEach(() => {
     root.unmount();
   });
   container.remove();
+  vi.restoreAllMocks();
+  fetchPreview.mockReset();
 });
 
-function renderDrawer(onDelete = vi.fn(), readOnly = false) {
+function renderDrawer(
+  onDelete = vi.fn(),
+  readOnly = false,
+  attachments = [attachment],
+  pendingCleanup: Pick<SessionAttachment, "attachmentId" | "name">[] = [],
+) {
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
   act(() => {
     root.render(
       <SessionAttachmentsDrawer
+        sessionId="conversation"
         readOnly={readOnly}
         open
         onClose={() => {}}
-        attachments={[attachment]}
+        attachments={attachments}
+        pendingCleanup={pendingCleanup}
         onDelete={onDelete}
       />,
     );
@@ -88,9 +103,7 @@ function click(element: Element | null) {
   });
 }
 
-function previewOpen(): string | null | undefined {
-  return container.querySelector("[data-preview-open]")?.getAttribute("data-preview-open");
-}
+const preview = () => document.querySelector('[role="dialog"][aria-modal="true"]');
 
 describe("SessionAttachmentsDrawer - attachment row markup", () => {
   it("never nests the delete button inside the preview button", () => {
@@ -105,7 +118,8 @@ describe("SessionAttachmentsDrawer - attachment row markup", () => {
 
     click(container.querySelector("button"));
 
-    expect(previewOpen()).toBe("true");
+    expect(preview()?.textContent).toContain("summary");
+    expect(fetchPreview).not.toHaveBeenCalled();
   });
 
   it("deletes without opening the preview when the delete button is clicked", () => {
@@ -114,13 +128,60 @@ describe("SessionAttachmentsDrawer - attachment row markup", () => {
     click(container.querySelector('button[aria-label="chatbot.sessionAttachments.deleteAria"]'));
 
     expect(onDelete).toHaveBeenCalledWith("att-1");
-    expect(previewOpen()).toBe("false");
+    expect(preview()).toBeNull();
   });
   it("keeps the preview accessible without a delete action in a read-only conversation", () => {
     const onDelete = renderDrawer(vi.fn(), true);
     expect(container.querySelector('button[aria-label="chatbot.sessionAttachments.deleteAria"]')).toBeNull();
     click(container.querySelector("button"));
-    expect(previewOpen()).toBe("true");
+    expect(preview()).toBeTruthy();
     expect(onDelete).not.toHaveBeenCalled();
   });
+
+  it("retries cleanup without offering a preview of the removed file", () => {
+    const onDelete = renderDrawer(vi.fn(), true, [], [{ attachmentId: "removed", name: "photo.png" }]);
+    expect(container.textContent).toContain("photo.png");
+    expect(container.textContent).toContain("chatbot.sessionAttachments.cleanupPending");
+    expect(container.querySelectorAll("button")).toHaveLength(1);
+
+    click(container.querySelector('button[aria-label="chatbot.sessionAttachments.retryCleanupAria"]'));
+    expect(onDelete).toHaveBeenCalledWith("removed");
+    expect(preview()).toBeNull();
+    expect(fetchPreview).not.toHaveBeenCalled();
+  });
+});
+
+it("loads the image above its description on open and releases it on close", async () => {
+  vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:attachment");
+  const revokeObjectURL = vi.spyOn(URL, "revokeObjectURL");
+  fetchPreview.mockResolvedValue(new Blob());
+  renderDrawer(vi.fn(), false, [image]);
+  expect(fetchPreview).not.toHaveBeenCalled();
+
+  await act(async () => container.querySelector("button")?.click());
+
+  expect(fetchPreview).toHaveBeenCalledExactlyOnceWith(
+    { documentUid: "doc-image", sessionId: "conversation" },
+    expect.any(AbortSignal),
+  );
+  const displayedImage = preview()?.querySelector('img[alt="screenshot.png"]');
+  expect(displayedImage?.getAttribute("src")).toBe("blob:attachment");
+  expect(displayedImage?.nextElementSibling?.textContent).toContain("Image description");
+
+  click(preview()?.querySelector('button[aria-label="chatbot.markdownPreview.closeAria"]') ?? null);
+  expect(preview()).toBeNull();
+  expect(revokeObjectURL).toHaveBeenCalledWith("blob:attachment");
+});
+
+it("shows the image description when the preview cannot be loaded", async () => {
+  fetchPreview.mockRejectedValue(new Error("Preview unavailable"));
+  renderDrawer(vi.fn(), true, [image]);
+
+  await act(async () => container.querySelector("button")?.click());
+
+  expect(preview()?.querySelector('img[alt="screenshot.png"]')).toBeNull();
+  expect(preview()?.querySelector('[role="status"]')?.textContent).toContain(
+    "chatbot.sentImageAttachments.unavailable",
+  );
+  expect(preview()?.textContent).toContain("Image description");
 });

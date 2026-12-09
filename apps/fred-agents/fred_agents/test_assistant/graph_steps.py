@@ -1487,10 +1487,10 @@ async def geo_step(
     ]
     zone_points = [
         {"name": "West approach", "latitude": 43.107, "longitude": 5.900},
-        {"name": "Toulon harbor", "latitude": 43.127, "longitude": 5.935},
         {"name": "East approach", "latitude": 43.107, "longitude": 5.970},
-        {"name": "South-east buoy", "latitude": 43.076, "longitude": 5.952},
         {"name": "South-west buoy", "latitude": 43.076, "longitude": 5.915},
+        {"name": "Toulon harbor", "latitude": 43.127, "longitude": 5.935},
+        {"name": "South-east buoy", "latitude": 43.076, "longitude": 5.952},
     ]
     reply = (
         "**Two maps below, in order:**\n\n"

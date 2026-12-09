@@ -33,7 +33,7 @@ export interface DocumentNameCellProps {
 export default function DocumentNameCell({ doc }: DocumentNameCellProps) {
   const { t } = useTranslation();
   const spec = fileIconSpec(doc.file?.file_type);
-  const title = embeddedTitle(doc);
+  const title = embeddedTitle(doc.identity.document_name, doc.identity.title);
 
   return (
     <span className={styles.nameCell}>

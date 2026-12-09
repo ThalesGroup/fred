@@ -15,13 +15,14 @@
 // Page-local composition of organisms for ManagedChatPage.
 // Lives under pages/ so it may import from shared/organisms freely.
 
-import { Fragment, memo, type ReactNode, type RefObject } from "react";
+import { Fragment, memo, useMemo, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import type { RuntimeAwaitingHumanEvent } from "@hooks/useChatSse";
 import { useAssistantCopyInterception } from "@hooks/useAssistantCopyInterception";
 import type { CommandDescriptor } from "../../../../../slices/runtime/runtimeOpenApi";
 import type { ThreadMessage } from "@rework/types/thread";
-import type { SessionAttachment } from "@rework/types/attachments";
+import { isImageAttachment, type SessionAttachment } from "@rework/types/attachments";
+import type { AttachmentImagePreviewRequest } from "@core/utils/fetchAttachmentImagePreview";
 import { isInlineHttpFailure } from "@rework/utils/traceUtils";
 import { HitlPrompt, type HitlQuestionState } from "@shared/molecules/HitlPrompt/HitlPrompt.tsx";
 import { HitlAnswerSummary } from "@shared/molecules/HitlAnswerSummary/HitlAnswerSummary";
@@ -39,7 +40,9 @@ interface ConversationThreadProps {
   onRetryHitlAvailability?: () => void;
   onRetryPendingMessage?: (messageId: string) => void;
   messages: ThreadMessage[];
+  sessionId?: string | null;
   sessionAttachments?: readonly SessionAttachment[];
+  hasAttachmentInventory?: boolean;
   pendingHitl: RuntimeAwaitingHumanEvent | null;
   pendingHitlTabs?: RuntimeAwaitingHumanEvent[];
   onSelectHitlTab?: (event: RuntimeAwaitingHumanEvent) => void;
@@ -53,6 +56,9 @@ interface ConversationThreadProps {
   isLoading: boolean;
   isStreaming: boolean;
   emptyState?: ReactNode;
+  forkAnchors?: ReadonlySet<string>;
+  forkBusy?: boolean;
+  onFork?: (exchangeId: string) => void;
   scrollContainerRef: RefObject<HTMLDivElement>;
   onHitlAnswer: (
     answer: string | boolean | undefined,
@@ -80,7 +86,9 @@ export const ConversationThread = memo(function ConversationThread({
   onRetryHitlAvailability,
   onRetryPendingMessage,
   messages,
+  sessionId,
   sessionAttachments,
+  hasAttachmentInventory = false,
   pendingHitl,
   pendingHitlTabs = [],
   onSelectHitlTab,
@@ -94,6 +102,9 @@ export const ConversationThread = memo(function ConversationThread({
   isLoading,
   isStreaming,
   emptyState,
+  forkAnchors,
+  forkBusy,
+  onFork,
   scrollContainerRef,
   onHitlAnswer,
   onOpenCommandPrompt,
@@ -105,6 +116,18 @@ export const ConversationThread = memo(function ConversationThread({
 }: ConversationThreadProps) {
   const { t } = useTranslation();
   useAssistantCopyInterception(scrollContainerRef);
+  const { imagePreviews, sessionAttachmentIds } = useMemo(() => {
+    if (!sessionId || !sessionAttachments) return {};
+    const previews = new Map<string, AttachmentImagePreviewRequest>();
+    const ids = hasAttachmentInventory ? new Set<string>() : undefined;
+    for (const attachment of sessionAttachments) {
+      ids?.add(attachment.attachmentId);
+      if (attachment.documentUid && isImageAttachment(attachment)) {
+        previews.set(attachment.attachmentId, { documentUid: attachment.documentUid, sessionId });
+      }
+    }
+    return { imagePreviews: previews, sessionAttachmentIds: ids };
+  }, [sessionId, sessionAttachments, hasAttachmentInventory]);
   // The pending tool call(s) this HITL prompt gates, if the runtime reported
   // any (see build_tool_approval_request's HumanInputRequest.pending_calls —
   // #2177: one prompt can batch several calls at once) — lets the trace row
@@ -135,7 +158,7 @@ export const ConversationThread = memo(function ConversationThread({
           // anyone navigates back to.
           return (
             <UserTurn
-              key={msg.id}
+              key={`${sessionId ?? ""}/${msg.id}`}
               turnId={msg.role === "user" ? msg.id : undefined}
               text={key ? t(key) : msg.text}
               steeringState={msg.steeringState}
@@ -153,6 +176,8 @@ export const ConversationThread = memo(function ConversationThread({
               onOpenSkill={onOpenSkill}
               onOpenCommand={onOpenCommandPrompt}
               attachments={msg.attachments}
+              imagePreviews={msg.attachments?.length ? imagePreviews : undefined}
+              sessionAttachmentIds={msg.attachments?.length ? sessionAttachmentIds : undefined}
             />
           );
         }
@@ -185,6 +210,12 @@ export const ConversationThread = memo(function ConversationThread({
         return (
           <Fragment key={msg.id}>
             <AssistantTurn
+              inheritedLocalDocuments={msg.inheritedLocalDocuments}
+              forkExchangeId={
+                !readOnly && msg.forkExchangeId && forkAnchors?.has(msg.forkExchangeId) ? msg.forkExchangeId : undefined
+              }
+              forkBusy={forkBusy}
+              onFork={onFork}
               text={msg.text}
               traceMessages={
                 policyError ? msg.traceMessages.filter((message) => message !== policyError) : msg.traceMessages

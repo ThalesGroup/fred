@@ -27,6 +27,7 @@ from collections.abc import Sequence
 from typing import Any, cast
 
 import fred_runtime.integrations.v2_runtime.adapters as adapters_module
+import httpx
 import pytest
 from fred_core.store.vector_search import VectorSearchHit
 from fred_runtime.react.react_tool_rendering import render_tool_result
@@ -39,7 +40,10 @@ from fred_sdk.contracts.context import (
     ToolInvocationResult,
 )
 from fred_sdk.contracts.models import AgentTuning, MCPServerRef
-from fred_sdk.support.builtins.catalog import TOOL_REF_SIMILARITY_SEARCH
+from fred_sdk.support.builtins.catalog import (
+    TOOL_REF_KNOWLEDGE_SEARCH,
+    TOOL_REF_SIMILARITY_SEARCH,
+)
 
 
 class _FakeSettings:
@@ -82,6 +86,42 @@ def _binding(selected_document_uids: list[str] | None = None) -> BoundRuntimeCon
             environment=PortableEnvironment.DEV,
         ),
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("tool_ref", "payload"),
+    [
+        (TOOL_REF_KNOWLEDGE_SEARCH, {"query": "alpha"}),
+        (TOOL_REF_SIMILARITY_SEARCH, {"anchor": "alpha", "document_uids": ["d1"]}),
+    ],
+)
+async def test_builtin_searches_report_403_as_a_failed_tool_result(
+    monkeypatch, tool_ref, payload
+):
+    class RefusedSearchClient(_FakeSimilarityClient):
+        async def search(self, **kwargs: Any) -> list[VectorSearchHit]:
+            request = httpx.Request("POST", "http://knowledge-flow/private")
+            response = httpx.Response(403, request=request)
+            raise httpx.HTTPStatusError(
+                "Access refused.", request=request, response=response
+            )
+
+        similarity_search = search
+
+    monkeypatch.setattr(adapters_module, "VectorSearchClient", RefusedSearchClient)
+    binding = _binding()
+    invoker = adapters_module.FredKnowledgeSearchToolInvoker(
+        binding=binding, settings=_FakeSettings()
+    )
+    result = await invoker.invoke(
+        ToolInvocationRequest(
+            tool_ref=tool_ref, payload=payload, context=binding.portable_context
+        )
+    )
+    assert result.is_error
+    assert not result.sources
+    assert "knowledge-flow/private" not in render_tool_result(result)
 
 
 @pytest.mark.asyncio

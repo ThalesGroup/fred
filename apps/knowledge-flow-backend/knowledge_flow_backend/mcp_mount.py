@@ -193,7 +193,13 @@ class _ToolErrorPolicy(Middleware):
                     return ToolResult(content="Tool request failed.", is_error=True)
             response = http_error.response
             status = response.status_code
-            if status in (401, 403) or (status == 503 and response.headers.get(DENIAL_CAUSE_HEADER) == ACCOUNT_STATUS_UNAVAILABLE_CAUSE):
+            denial_cause = response.headers.get(DENIAL_CAUSE_HEADER)
+            if status == 403:
+                return ToolResult(
+                    content=f'Error calling {context.message.name}. Status code: 403. Response: {{"detail":"Access to the requested resource was refused."}}',
+                    is_error=True,
+                )
+            if status == 401 or (status == 503 and denial_cause == ACCOUNT_STATUS_UNAVAILABLE_CAUSE):
                 return ToolResult(
                     content="Tool access was refused.",
                     structured_content={"cause": "authority_lost"},

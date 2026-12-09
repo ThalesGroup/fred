@@ -134,7 +134,7 @@ export const CHAT_TOUR: TourDefinition = {
 
 export const ADVANCED_CHAT_TOUR: TourDefinition = {
   id: "advanced-chat",
-  version: 3,
+  version: 4,
   group: "discover",
   icon: "auto_awesome",
   page: TOUR_ANCHORS.chatComposer,
@@ -166,9 +166,11 @@ export const ADVANCED_CHAT_TOUR: TourDefinition = {
     },
     { key: "send", anchor: TOUR_ANCHORS.chatComposer, side: "top", keepFocus: true },
     { key: "attachments", anchor: TOUR_ANCHORS.chatActions, side: "top" },
+    { key: "sentImages", anchor: TOUR_ANCHORS.chatSentImages, side: "bottom", lazy: true, lookOnly: true },
     { key: "tools", anchor: TOUR_ANCHORS.chatTools, side: "top" },
     { key: "reasoning", anchor: TOUR_ANCHORS.chatReasoning, side: "top" },
     { key: "trace", anchor: TOUR_ANCHORS.chatTrace, side: "bottom", helpPage: "features/chat" },
+    { key: "fork", anchor: TOUR_ANCHORS.chatFork, side: "bottom", lazy: true },
     {
       key: "title",
       anchor: TOUR_ANCHORS.chatTitle,

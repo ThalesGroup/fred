@@ -15,6 +15,7 @@
 import { platformAccessDenied } from "./platformAccess";
 import { combineReducers, configureStore, createReducer, isFulfilled, isPending, isRejected } from "@reduxjs/toolkit";
 import { controlPlaneApi } from "../slices/controlPlane/controlPlaneApi.ts";
+import { reduceControlPlaneQueries } from "../slices/controlPlane/sessionDetailsReducer";
 import { knowledgeFlowApi } from "../slices/knowledgeFlow/knowledgeFlowApi.ts";
 import { taskSlice } from "../rework/features/tasks/taskSlice.ts";
 import { capabilityRoutingSlice } from "./capabilityRoutingSlice.ts";
@@ -54,7 +55,7 @@ const combinedReducer = combineReducers({
       .addCase("decrementIgnoredRefresh", (state) => state - 1),
   ),
   [knowledgeFlowApi.reducerPath]: knowledgeFlowApi.reducer,
-  [controlPlaneApi.reducerPath]: controlPlaneApi.reducer,
+  [controlPlaneApi.reducerPath]: reduceControlPlaneQueries,
   tasks: taskSlice.reducer,
   capabilityRouting: capabilityRoutingSlice.reducer,
   [writableDocumentCapabilityApi.reducerPath]: writableDocumentCapabilityApi.reducer,

@@ -16,6 +16,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from datetime import timedelta
+from typing import TYPE_CHECKING
 
 from fred_core.common import TemporalSchedulerConfig
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -24,6 +26,7 @@ from temporalio.contrib.pydantic import pydantic_data_converter
 from temporalio.worker import Worker
 
 from control_plane_backend.capability_preparations.dispatcher import run_dispatcher
+from control_plane_backend.product.service import purge_released_attachment
 from control_plane_backend.scheduler.dependencies import LifecycleActionDependencies
 from control_plane_backend.scheduler.temporal.activities import (
     LifecycleActivities,
@@ -33,6 +36,12 @@ from control_plane_backend.scheduler.temporal.schedule_manager import (
 )
 from control_plane_backend.scheduler.temporal.structures import LifecycleManagerInput
 from control_plane_backend.scheduler.temporal.workflow import LifecycleManagerWorkflow
+from control_plane_backend.sessions.fork_dispatcher import run_fork_dispatcher
+from control_plane_backend.sessions.fork_preparation import ForkActivities
+from control_plane_backend.sessions.fork_workflow import ConversationForkWorkflow
+
+if TYPE_CHECKING:
+    from control_plane_backend.product.dependencies import ProductServiceDependencies
 
 logger = logging.getLogger(__name__)
 
@@ -41,6 +50,8 @@ async def run_worker(
     config: TemporalSchedulerConfig,
     lifecycle_deps: LifecycleActionDependencies,
     preparation_sessions: async_sessionmaker[AsyncSession] | None = None,
+    *,
+    fork_deps: ProductServiceDependencies | None = None,
 ) -> None:
     """
     Connect to Temporal and run the control-plane lifecycle worker.
@@ -92,13 +103,60 @@ async def run_worker(
     )
 
     logger.info("[TEMPORAL] Control-plane Temporal worker running.")
-    if preparation_sessions is None:
-        await worker.run()
-        return
     stop = asyncio.Event()
-    dispatcher = asyncio.create_task(run_dispatcher(client, preparation_sessions, stop))
-    try:
-        await worker.run()
-    finally:
-        stop.set()
-        await dispatcher
+    async with asyncio.TaskGroup() as tasks:
+        fork_tasks: list[asyncio.Task[None]] = []
+        if preparation_sessions is not None:
+            tasks.create_task(run_dispatcher(client, preparation_sessions, stop))
+        if fork_deps is not None and fork_deps.get_sql_session_factory is not None:
+            queue = f"{config.task_queue}-forks"
+            forks = ForkActivities(fork_deps)
+            fork_worker = Worker(
+                client=client,
+                task_queue=queue,
+                workflows=[ConversationForkWorkflow],
+                activities=[forks.prepare, forks.fail],
+                max_concurrent_activities=2,
+                graceful_shutdown_timeout=timedelta(seconds=30),
+            )
+            logger.info(
+                "[TEMPORAL] Registering conversation fork worker on queue '%s'", queue
+            )
+            fork_tasks = [
+                tasks.create_task(fork_worker.run()),
+                tasks.create_task(
+                    run_fork_dispatcher(
+                        client, fork_deps.get_sql_session_factory(), queue
+                    )
+                ),
+                tasks.create_task(_retry_attachment_releases(fork_deps)),
+            ]
+        try:
+            await worker.run()
+        finally:
+            stop.set()
+            for task in fork_tasks:
+                task.cancel()
+
+
+async def _retry_attachment_releases(deps: ProductServiceDependencies) -> None:
+    if deps.get_service_bearer is None:
+        return
+    while True:
+        try:
+            store = deps.get_session_attachment_store()
+            pending = await store.pending_releases()
+            if pending:
+                bearer = await deps.get_service_bearer()
+                for attachment in pending:
+                    try:
+                        await purge_released_attachment(deps, attachment, bearer)
+                    except Exception:
+                        await store.defer_release(attachment)
+                        logger.warning(
+                            "Conversation attachment cleanup will be retried",
+                            exc_info=True,
+                        )
+        except Exception:
+            logger.exception("Conversation attachment cleanup pass failed")
+        await asyncio.sleep(15)

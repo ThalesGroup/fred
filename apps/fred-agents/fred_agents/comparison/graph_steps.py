@@ -72,6 +72,11 @@ instruction plus précise, ou vérifiez que les documents sélectionnés sont bi
 """,
 }
 
+_SEARCH_FAILURE_MESSAGE = {
+    "en": "The document search failed. Check that the selected documents are accessible and try again.",
+    "fr": "La recherche a échoué. Vérifiez que les documents sélectionnés sont accessibles, puis réessayez.",
+}
+
 #: User-visible labels of the deterministic report, per language.
 _REPORT_STRINGS: dict[str, dict[str, str]] = {
     "en": {
@@ -258,7 +263,7 @@ async def _similarity_search(
     anchor: str,
     document_uid: str,
     pool: int,
-) -> list[dict[str, object]]:
+) -> list[dict[str, object]] | None:
     """Return the best passages of one document for the anchor, best-first.
 
     We pass ``document_uids=[document_uid]`` as a hint, but the runtime's
@@ -278,7 +283,18 @@ async def _similarity_search(
             "rerank": True,
         },
     )
+    if isinstance(raw, dict) and raw.get("is_error") is True:
+        return None
     return [hit for hit in _normalize_hits(raw) if hit.get("uid") == document_uid]
+
+
+def _search_failure(language: str) -> StepResult:
+    return StepResult(
+        state_update={
+            "final_text": _SEARCH_FAILURE_MESSAGE[language],
+            "done_reason": "search_failed",
+        }
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -359,6 +375,8 @@ async def pull_anchors_step(
         document_uid=state.doc_a_uid,
         pool=max(anchor_count * 3, 12),
     )
+    if hits is None:
+        return _search_failure(language)
     if not hits:
         return StepResult(
             state_update={
@@ -381,12 +399,11 @@ async def compare_pairs_step(
     """For each A-passage, find its closest passage in document B (top_k=1)."""
     if _is_final(state) or not state.doc_b_uid:
         return StepResult()
-    context.emit_status(
-        "compare_pairs", _STATUS_STRINGS[_state_language(state)]["compare"]
-    )
+    language = _state_language(state)
+    context.emit_status("compare_pairs", _STATUS_STRINGS[language]["compare"])
     doc_b_uid = state.doc_b_uid
 
-    async def _match(anchor: dict[str, object]) -> dict[str, object]:
+    async def _match(anchor: dict[str, object]) -> dict[str, object] | None:
         # Over-fetch so B passages survive the self-match to A, then take the best B.
         hits = await _similarity_search(
             context,
@@ -394,10 +411,15 @@ async def compare_pairs_step(
             document_uid=doc_b_uid,
             pool=10,
         )
+        if hits is None:
+            return None
         best = hits[0] if hits else None
         return {"anchor": anchor, "match": best}
 
-    pairs = await asyncio.gather(*[_match(anchor) for anchor in state.anchors])
+    results = await asyncio.gather(*[_match(anchor) for anchor in state.anchors])
+    pairs = [pair for pair in results if pair is not None]
+    if len(pairs) != len(results):
+        return _search_failure(language)
     matches = [pair["match"] for pair in pairs if isinstance(pair["match"], dict)]
     doc_b_name = _doc_label(matches[0], doc_b_uid) if matches else doc_b_uid
     return StepResult(

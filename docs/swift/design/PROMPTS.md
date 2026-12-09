@@ -212,6 +212,11 @@ catalog supplies a recalled prompt's owning library. An unavailable selection
 fails explicitly rather than becoming a homonym. Equal drafts with different
 selected identities remain separate recall entries.
 
+The packaged `/handoff` skill runs on request and returns a Markdown note for
+another conversation. Text alongside the command can focus the note on the next
+session's goal. The note records progress, decisions, open work, and where to
+resume, with references to shareable sources.
+
 Running a command sends the **prompt's text**, not the command, and the turn
 records a descriptor of what was run (`RuntimeContext.command`, and the stored
 turn's metadata) so the transcript can render it as its command. The runtime

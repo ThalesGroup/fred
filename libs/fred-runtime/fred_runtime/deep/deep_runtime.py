@@ -56,6 +56,7 @@ from fred_runtime.capabilities.assembly import (
     CapabilityAgentBlock,
     collect_available_tool_names,
 )
+from fred_runtime.common.session_vision import VISION_HISTORY_MAX_CHARS, SessionVision
 from fred_runtime.conversation_filesystem import ConversationFilesystemService
 from fred_runtime.deep.concat_files import ConcatFilesMiddleware
 from fred_runtime.deep.conversation_backend import ConversationNamespaceBackend
@@ -75,6 +76,7 @@ from fred_runtime.react.middleware.tool_observability import (
 )
 from fred_runtime.react.middleware.tracing_kpi import TracingKpiMiddleware
 from fred_runtime.react.middleware.user_identity import UserIdentityMiddleware
+from fred_runtime.react.middleware.vision_attachments import VisionAttachmentsMiddleware
 from fred_runtime.react.react_model_adapter import extract_model_name_from_object
 from fred_runtime.react.react_prompting import (
     compose_system_prompt as _compose_system_prompt,
@@ -92,6 +94,7 @@ from fred_runtime.react.react_runtime import (
 from fred_runtime.react.react_tool_binding import (
     BoundTool,
     ReActToolBinder,
+    read_image_tool_name,
 )
 from fred_runtime.react.react_tool_binding import (
     build_runtime_tool_prompt_suffix as _build_runtime_tool_prompt_suffix,
@@ -224,6 +227,7 @@ class DeepAgentRuntime(ReActRuntime):
         )
         services = replace(self.services, conversation_filesystem=filesystem)
 
+        vision = self._session_vision(binding)
         runtime_tools = ReActRuntimeToolResolver(
             declared_tool_refs=self.definition.declared_tool_refs,
             toolset_key=self._toolset_key(),
@@ -233,6 +237,7 @@ class DeepAgentRuntime(ReActRuntime):
             capability_tool_names=tuple(tool.name for tool in capability_block.tools)
             if capability_block is not None
             else (),
+            vision=vision,
         ).resolve_tools()
         bound_tools = ReActToolBinder(
             runtime_tools=runtime_tools,
@@ -291,6 +296,7 @@ class DeepAgentRuntime(ReActRuntime):
                     if part
                 ),
                 tabular_tools_available=_tabular_tools_bound(tools),
+                read_image_tool=read_image_tool_name(tools),
             )
 
         system_prompt = compose_prompt(
@@ -327,6 +333,7 @@ class DeepAgentRuntime(ReActRuntime):
                 capability_block=capability_block,
                 filesystem=filesystem,
                 skills=self.services.skills,
+                vision=vision,
             ),
             subagent_middleware=_build_deepagent_runtime_middleware(
                 tracer=self.services.tracer,
@@ -338,6 +345,7 @@ class DeepAgentRuntime(ReActRuntime):
                 filesystem=child_filesystem,
                 skills=self.services.skills,
                 child=True,
+                vision=vision,
             ),
             backend=backend,
             permissions=permissions,
@@ -610,6 +618,7 @@ def _build_deepagent_runtime_middleware(
     filesystem: ConversationFilesystemPort | None = None,
     child: bool = False,
     skills: SkillsPort | None = None,
+    vision: SessionVision | None = None,
 ) -> list[AgentMiddleware]:
     """Keep hygiene outermost and guard disabled tools before HITL runs.
 
@@ -628,6 +637,17 @@ def _build_deepagent_runtime_middleware(
             max_history_messages=None,
             binding=binding,
             kpi=kpi,
+        ),
+        *(
+            (
+                VisionAttachmentsMiddleware(
+                    vision=vision,
+                    max_history_chars=VISION_HISTORY_MAX_CHARS,
+                    include_turn_images=not child,
+                ),
+            )
+            if vision is not None
+            else ()
         ),
         *(
             (

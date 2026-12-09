@@ -14,7 +14,7 @@
 
 import { forwardRef, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import ReactMarkdown from "react-markdown";
+import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import remarkDirective from "remark-directive";
@@ -33,6 +33,8 @@ interface MarkdownRendererProps {
   text: string;
   /** Present local file references as labels instead of application routes. */
   localLinksAsText?: boolean;
+  hiddenCitations?: ReadonlySet<number>;
+  omitResource?: (url: string) => boolean;
   onSourceClick?: (index: number) => void;
   streaming?: boolean;
   /** Drop the prose reading-width cap so wide content (CSV tables) can fill the
@@ -197,6 +199,8 @@ export const MarkdownRenderer = forwardRef<HTMLDivElement, MarkdownRendererProps
     text,
     localLinksAsText = false,
     onSourceClick,
+    hiddenCitations,
+    omitResource,
     streaming = false,
     fullWidth = false,
     compact = false,
@@ -254,6 +258,7 @@ export const MarkdownRenderer = forwardRef<HTMLDivElement, MarkdownRendererProps
       // sup: citation badges injected by rehypeCitations → SourceBadge
       sup({ children, ...props }: React.HTMLAttributes<HTMLElement>) {
         const n = (props as Record<string, unknown>)["data-n"];
+        if (n !== undefined && hiddenCitations?.has(Number(n))) return null;
         if (n !== undefined && onSourceClick) {
           return <SourceBadge index={Number(n)} onClick={() => onSourceClick(Number(n))} />;
         }
@@ -282,8 +287,27 @@ export const MarkdownRenderer = forwardRef<HTMLDivElement, MarkdownRendererProps
             ),
           }
         : {}),
+      ...(omitResource
+        ? {
+            a: ({
+              node: _node,
+              href,
+              children,
+              ...props
+            }: React.AnchorHTMLAttributes<HTMLAnchorElement> & { node?: unknown }) =>
+              href ? (
+                <a {...props} href={href}>
+                  {children}
+                </a>
+              ) : (
+                <>{children}</>
+              ),
+            img: ({ node: _node, src, ...props }: React.ImgHTMLAttributes<HTMLImageElement> & { node?: unknown }) =>
+              src ? <img {...props} src={src} /> : null,
+          }
+        : {}),
     }),
-    [onSourceClick, headingAnchors, inline, linksInNewTab, localLinksAsText],
+    [onSourceClick, headingAnchors, inline, linksInNewTab, localLinksAsText, hiddenCitations, omitResource],
   );
 
   function pendingFenceLanguage(fence: PendingStreamingFence): string {
@@ -333,7 +357,12 @@ export const MarkdownRenderer = forwardRef<HTMLDivElement, MarkdownRendererProps
       data-copyable-content
     >
       {stableMarkdown ? (
-        <ReactMarkdown remarkPlugins={REMARK_PLUGINS} rehypePlugins={REHYPE_PLUGINS} components={components}>
+        <ReactMarkdown
+          remarkPlugins={REMARK_PLUGINS}
+          rehypePlugins={REHYPE_PLUGINS}
+          components={components}
+          urlTransform={omitResource ? (url) => (omitResource(url) ? "" : defaultUrlTransform(url)) : undefined}
+        >
           {stableMarkdown}
         </ReactMarkdown>
       ) : null}

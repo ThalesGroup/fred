@@ -53,15 +53,17 @@ from fred_core.documents.document_structures import (
     SourceType,
     Tagging,
 )
+from fred_core.documents.session_attachments import lock_attachment_documents
 from fred_core.kpi import KPIActor, KPIWriter
 from fred_core.kpi.kpi_writer import to_kpi_actor
 from fred_core.logs.context import bind_operation_context, operation_log_scope
 from fred_core.scheduler import SchedulerBackend
 from fred_core.security.delegation import holds_caller_role
-from fred_core.security.oidc import require_own_credential_or_service
+from fred_core.security.oidc import is_conversation_fork_workload, require_own_credential_or_service
 from fred_core.security.structure import is_service_agent
 from langchain_core.documents import Document
 from pydantic import BaseModel, Field
+from sqlalchemy import text
 
 from knowledge_flow_backend.application_context import ApplicationContext, get_kpi_writer, get_rebac_engine
 from knowledge_flow_backend.common.structures import (
@@ -110,6 +112,8 @@ from knowledge_flow_backend.core.stores.vector.base_vector_store import (
     CHUNK_ID_FIELD,
     BaseVectorStore,
 )
+from knowledge_flow_backend.features.ingestion.attachment_preview import PreviewBusyError, delete_preview, read_owned_preview, store_preview
+from knowledge_flow_backend.features.ingestion.attachment_references import attachment_sessions, register_attachment_ingestion
 from knowledge_flow_backend.features.ingestion.ingestion_service import get_ingestion_service
 from knowledge_flow_backend.features.scheduler.activities import output_process
 from knowledge_flow_backend.features.scheduler.push_files_activities import push_input_process
@@ -126,7 +130,15 @@ _SVG_FAST_EXECUTOR = ThreadPoolExecutor(max_workers=2, thread_name_prefix="svg-f
 _SVG_FAST_ADMISSION_TIMEOUT_S = 30
 
 
-async def _authorize_fast_ingest_delete(rebac: RebacEngine, user: KeycloakUser, document_uid: str, vector_store: BaseVectorStore) -> bool:
+async def _authorize_fast_ingest_delete(
+    rebac: RebacEngine,
+    user: KeycloakUser,
+    document_uid: str,
+    vector_store: BaseVectorStore,
+    *,
+    owner_id: str | None = None,
+    allow_platform_bypass: bool = True,
+) -> bool:
     """Authorize a fast-ingest artifact delete. Returns whether the caller was
     authorized via the platform-admin bypass rather than by owning the
     document — the caller must thread this into every subsequent per-document
@@ -146,7 +158,7 @@ async def _authorize_fast_ingest_delete(rebac: RebacEngine, user: KeycloakUser, 
     itself verify that association) is refused regardless of caller. Full
     rationale: DESIGN.md, "Session-Scoped Attachment Datasets".
     """
-    is_platform_admin = await rebac.has_user_permission(user, OrganizationPermission.CAN_MANAGE_PLATFORM, ORGANIZATION_ID)
+    is_platform_admin = allow_platform_bypass and await rebac.has_user_permission(user, OrganizationPermission.CAN_MANAGE_PLATFORM, ORGANIZATION_ID)
 
     def deny() -> AuthorizationError:
         return AuthorizationError(user.uid, DocumentPermission.DELETE.value, Resource.DOCUMENTS)
@@ -159,6 +171,8 @@ async def _authorize_fast_ingest_delete(rebac: RebacEngine, user: KeycloakUser, 
         raise deny()
 
     if metadata is not None and metadata.source_tag == FAST_INGEST_SOURCE_TAG and (read_tabular_artifact(metadata) is not None or read_tabular_multi_artifact(metadata) is not None):
+        if owner_id is not None and metadata.identity.uploaded_by != owner_id:
+            raise deny()
         if is_platform_admin:
             return True
         if metadata.identity.uploaded_by == user.uid:
@@ -171,7 +185,9 @@ async def _authorize_fast_ingest_delete(rebac: RebacEngine, user: KeycloakUser, 
         raise deny()
 
     if is_platform_admin:
-        if await asyncio.to_thread(vector_store.is_session_scoped_document, document_uid):
+        if await asyncio.to_thread(vector_store.is_session_scoped_document, document_uid) and (
+            owner_id is None or await asyncio.to_thread(vector_store.may_delete_session_document, document_uid, owner_id)
+        ):
             return True
         raise deny()
     if await asyncio.to_thread(vector_store.may_delete_session_document, document_uid, user.uid):
@@ -607,18 +623,22 @@ class IngestionController:
             self._fast_text_instances[class_path] = processor_class()
         return self._fast_text_instances[class_path]
 
-    async def _extract_fast_text(self, filename: str, raw_path: pathlib.Path, options: FastTextOptions) -> FastTextResult:
+    async def _extract_fast_text(self, filename: str, raw_path: pathlib.Path, options: FastTextOptions, *, keep_image_preview: bool = False) -> FastTextResult:
         processor = self._get_fast_text_processor(filename)
-        if pathlib.Path(filename).suffix.lower() == ".svg" and isinstance(processor, FastLiteImageProcessor):
+        if not isinstance(processor, FastLiteImageProcessor):
+            return await asyncio.to_thread(processor.extract, raw_path, options=options)
+
+        extract_image = partial(processor.extract, raw_path, options=options, keep_preview=keep_image_preview)
+        if pathlib.Path(filename).suffix.lower() == ".svg":
             try:
                 await asyncio.wait_for(self._svg_fast_slots.acquire(), timeout=_SVG_FAST_ADMISSION_TIMEOUT_S)
             except TimeoutError:
                 logger.warning("[IMAGE] SVG vision queue full for %s; indexing markup facts only", filename)
-                return await asyncio.to_thread(processor.extract, raw_path, options=options, use_vision=False)
+                return await asyncio.to_thread(extract_image, use_vision=False)
             # Keep SVG render waits out of the shared executor used by other uploads.
             try:
                 loop = asyncio.get_running_loop()
-                work = loop.run_in_executor(_SVG_FAST_EXECUTOR, partial(processor.extract, raw_path, options=options))
+                work = loop.run_in_executor(_SVG_FAST_EXECUTOR, extract_image)
                 try:
                     return await asyncio.shield(work)
                 except asyncio.CancelledError:
@@ -635,7 +655,7 @@ class IngestionController:
                     raise
             finally:
                 self._svg_fast_slots.release()
-        return await asyncio.to_thread(processor.extract, raw_path, options=options)
+        return await asyncio.to_thread(extract_image)
 
     def _preload_uploaded_files(self, files: List[UploadFile]) -> list[tuple[str, pathlib.Path]]:
         preloaded_files: list[tuple[str, pathlib.Path]] = []
@@ -891,8 +911,20 @@ class IngestionController:
 
         del storage_key
         backend = await self._delete_fast_vectors(document_uid=document_uid)
+        await asyncio.to_thread(delete_preview, ApplicationContext.get_instance().get_content_store(), document_uid)
         await self._delete_attachment_tabular_dataset(user=user, document_uid=document_uid, is_platform_bypass=is_platform_bypass)
         return backend
+
+    @staticmethod
+    async def _store_attachment_preview(*, document_uid: str, image: bytes) -> None:
+        # Best effort: without a preview the agent still answers from the description.
+        try:
+            if await asyncio.to_thread(store_preview, ApplicationContext.get_instance().get_content_store(), document_uid, image):
+                logger.info("[FAST TEXT][INGEST] Stored image preview doc_uid=%s bytes=%d", document_uid, len(image))
+            else:
+                logger.warning("[FAST TEXT][INGEST] Image preview not stored, over the size cap: doc_uid=%s bytes=%d", document_uid, len(image))
+        except Exception:
+            logger.warning("[FAST TEXT][INGEST] Could not store image preview doc_uid=%s", document_uid, exc_info=True)
 
     async def _delete_attachment_tabular_dataset(self, *, user: KeycloakUser, document_uid: str, is_platform_bypass: bool) -> None:
         """
@@ -1656,6 +1688,8 @@ class IngestionController:
                 if summary_max_chars is not None and len(summary_md) > summary_max_chars:
                     summary_md = summary_md[:summary_max_chars].rstrip() + "\n…"
                     summary_truncated = True
+                if session_id and scope == "session":
+                    await register_attachment_ingestion(document_uid, user.uid, session_id)
                 return FastIngestResponse(
                     document_uid=document_uid,
                     chunks=0,
@@ -1675,7 +1709,7 @@ class IngestionController:
                 # Extract fast text
                 result: FastTextResult
                 try:
-                    result = await self._extract_fast_text(filename, raw_path, opts)
+                    result = await self._extract_fast_text(filename, raw_path, opts, keep_image_preview=scope == "session" and bool(session_id))
                     logger.info(
                         "[FAST TEXT][INGEST] user=%s file=%s chars=%s pages=%s truncated=%s",
                         user.uid,
@@ -1774,6 +1808,8 @@ class IngestionController:
                     except Exception:
                         logger.exception("[FAST TEXT][INGEST] Failed to store vectors for %s", filename)
                         raise HTTPException(status_code=500, detail="Failed to store vectors")
+                    if result.preview_image:
+                        await self._store_attachment_preview(document_uid=document_uid, image=result.preview_image)
                 else:
                     logger.info(
                         "[FAST TEXT][INGEST] Skipped vector chunking for CSV doc_uid=%s user=%s file=%s (tabular dataset covers search and SQL)",
@@ -1818,6 +1854,15 @@ class IngestionController:
                     summary_md = summary_md[:summary_max_chars].rstrip() + "\n…"
                     summary_truncated = True
 
+            if session_id and scope == "session":
+                try:
+                    await register_attachment_ingestion(document_uid, user.uid, session_id)
+                except Exception:
+                    try:
+                        await self._delete_fast_ingest_artifacts(user=user, document_uid=document_uid, storage_key=None, is_platform_bypass=False)
+                    except Exception:
+                        logger.exception("Could not clean up attachment %s after registration failed", document_uid)
+                    raise
             logger.info("Attachment ingestion completed", extra={"outcome": "succeeded"})
             return FastIngestResponse(
                 document_uid=document_uid,
@@ -1830,6 +1875,35 @@ class IngestionController:
                 summary_truncated=summary_truncated,
                 tabular_available=tabular_available,
             )
+
+        @router.get(
+            "/fast/preview/{document_uid}",
+            tags=["Processing"],
+            summary="Read the image preview of a fast-ingested chat image",
+            description="Return the bounded PNG or JPEG kept for a chat image attachment, to its uploader only.",
+            response_class=Response,
+            responses={
+                200: {"content": {"image/png": {}, "image/jpeg": {}}},
+                404: {"description": "No preview readable by this caller"},
+                503: {"description": "Too many preview reads in progress, try later"},
+            },
+        )
+        async def get_fast_preview(
+            document_uid: str,
+            session_id: str = Query(..., description="Conversation the attachment belongs to"),
+            user: KeycloakUser = Depends(get_current_user),
+        ) -> Response:
+            # 404 for "not yours" too: a delegated caller reads any 403 as lost authority.
+            # A plain 503 (no denial cause) makes the runtime skip the image, nothing more.
+            try:
+                preview = await read_owned_preview(ApplicationContext.get_instance().get_content_store(), self.vector_store, document_uid, user.uid, session_id)
+            except PreviewBusyError:
+                logger.warning("[FAST TEXT][PREVIEW] Busy, preview not read: doc_uid=%s", document_uid)
+                raise HTTPException(status_code=503, detail="Preview temporarily unavailable")
+            if preview is None:
+                raise HTTPException(status_code=404, detail="Preview not found")
+            image, media_type = preview
+            return Response(content=image, media_type=media_type, headers={"Cache-Control": "private, no-store"})
 
         @router.delete(
             "/fast/delete/{document_uid}",
@@ -1846,23 +1920,71 @@ class IngestionController:
             ),
             user: KeycloakUser = Depends(require_own_credential_or_service),
         ):
-            is_platform_bypass = await _authorize_fast_ingest_delete(get_rebac_engine(), user, document_uid, self.vector_store)
             try:
-                logger.info(
-                    "[FAST TEXT][INGEST][DELETE] user=%s doc_uid=%s session=%s storage_key=%s backend=%s platform_bypass=%s",
-                    user.uid,
-                    document_uid,
-                    session_id,
-                    storage_key,
-                    self._scheduler_backend(),
-                    is_platform_bypass,
-                )
+                rebac = get_rebac_engine()
+                cleanup_workload = is_conversation_fork_workload(user, ApplicationContext.get_instance().get_config().security.conversation_fork_client_id)
+                is_platform_bypass = not cleanup_workload and await rebac.has_user_permission(user, OrganizationPermission.CAN_MANAGE_PLATFORM, ORGANIZATION_ID)
+                if is_service_agent(user) and not (cleanup_workload or is_platform_bypass):
+                    raise AuthorizationError(user.uid, DocumentPermission.DELETE.value, Resource.DOCUMENTS)
+                artifact_owner = user
+                async with attachment_sessions()() as session, session.begin():
+                    await lock_attachment_documents(session, [document_uid])
+                    live = await session.scalar(
+                        text("""
+                        SELECT 1 FROM session_attachments
+                        WHERE document_uid = :uid AND released_at IS NULL LIMIT 1
+                    """),
+                        {"uid": document_uid},
+                    )
+                    if live:
+                        raise HTTPException(status_code=409, detail="attachment_still_referenced")
+                    owner_id = await session.scalar(
+                        text("""
+                        SELECT s.user_id FROM session_attachments a JOIN session_metadata s USING (session_id)
+                        WHERE a.document_uid = :uid AND a.session_id = :session
+                          AND a.released_at IS NOT NULL LIMIT 1
+                    """),
+                        {"uid": document_uid, "session": session_id},
+                    )
+                    ingestion_owner = await session.scalar(
+                        text("""
+                        SELECT user_id FROM session_attachment_ingestions WHERE document_uid = :uid
+                    """),
+                        {"uid": document_uid},
+                    )
+                    if (cleanup_workload or (is_service_agent(user) and session_id)) and not owner_id:
+                        raise HTTPException(status_code=403, detail="attachment_release_missing")
+                    if cleanup_workload and owner_id:
+                        artifact_owner = KeycloakUser(uid=owner_id, username="", roles=[])
+                    if (owner_id and ingestion_owner and owner_id != ingestion_owner) or (ingestion_owner and not is_platform_bypass and ingestion_owner != artifact_owner.uid):
+                        raise HTTPException(status_code=403, detail="attachment_owner_mismatch")
+                    if ingestion_owner is None:
+                        is_platform_bypass = await _authorize_fast_ingest_delete(rebac, artifact_owner, document_uid, self.vector_store, owner_id=owner_id, allow_platform_bypass=not cleanup_workload)
+                        if owner_id:
+                            await session.execute(
+                                text("""
+                                INSERT INTO session_attachment_ingestions (document_uid, user_id, session_id, deleting)
+                                VALUES (:uid, :owner, :session, true)
+                                """),
+                                {"uid": document_uid, "owner": owner_id, "session": session_id},
+                            )
+                    else:
+                        await session.execute(
+                            text("UPDATE session_attachment_ingestions SET deleting = true WHERE document_uid = :uid"),
+                            {"uid": document_uid},
+                        )
                 await self._delete_fast_ingest_artifacts(
-                    user=user,
+                    user=artifact_owner,
                     document_uid=document_uid,
                     storage_key=storage_key,
                     is_platform_bypass=is_platform_bypass,
                 )
+                if owner_id is None and ingestion_owner is not None:
+                    async with attachment_sessions()() as session, session.begin():
+                        await session.execute(
+                            text("DELETE FROM session_attachment_ingestions WHERE document_uid = :uid AND deleting"),
+                            {"uid": document_uid},
+                        )
                 logger.info(
                     "[FAST TEXT][INGEST] Deleted artifacts for doc_uid=%s user=%s session=%s storage_key=%s",
                     document_uid,
@@ -1870,6 +1992,10 @@ class IngestionController:
                     session_id,
                     storage_key,
                 )
+            except HTTPException:
+                raise
+            except AuthorizationError:
+                raise
             except Exception:
                 logger.exception(
                     "[FAST TEXT][INGEST] Failed to delete artifacts for doc_uid=%s",

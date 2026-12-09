@@ -34,8 +34,11 @@ from fred_capability_team_wiki.wiki.capability import (
     PAGE_READ_MAX_CHARS,
     TeamWikiCapability,
     TeamWikiConfig,
+    WikiPageEdit,
+    _EditRefused,
     _format_page_batch,
     _TeamWikiPromptMiddleware,
+    apply_page_edits,
 )
 from fred_core.security.backend_to_backend_auth import M2MAuthConfig, M2MTokenProvider
 from fred_core.security.delegation import DelegationConfig
@@ -339,7 +342,7 @@ def test_a_publish_between_pagination_calls_does_not_hide_the_new_page() -> None
     assert match is not None, "the fixture should not fit in a single call"
     next_offset = int(match.group(1))
 
-    _call(port, "wiki_propose_page", {"title": "New Page", "content_md": "x"}, turn)
+    _call(port, "wiki_create_page", {"title": "New Page", "content_md": "x"}, turn)
     _call(port, "wiki_publish_proposal", {"proposal_id": "prop-1"}, turn)
 
     seen: list[str] = []
@@ -574,7 +577,10 @@ def test_a_revision_change_mid_read_is_detected_and_refused() -> None:
 
     # The half-read session is discarded — proposing must still be refused.
     refusal = _call(
-        port, "wiki_propose_page_text", {"path": "Big", "content_md": "new"}, turn
+        port,
+        "wiki_edit_page",
+        {"path": "Big", "edits": [{"kind": "replace_page_content", "text": "new"}]},
+        turn,
     )
     assert refusal.artifact.is_error is True
     assert port.proposed == []
@@ -616,7 +622,10 @@ def test_a_restart_on_a_new_revision_does_not_inherit_stale_coverage() -> None:
         turn,
     )
     ok = _call(
-        port, "wiki_propose_page_text", {"path": "Big", "content_md": "new"}, turn
+        port,
+        "wiki_edit_page",
+        {"path": "Big", "edits": [{"kind": "replace_page_content", "text": "new"}]},
+        turn,
     )
     assert ok.artifact.is_error is False
     assert port.propose_bases == ["rev-B"]
@@ -735,8 +744,8 @@ def test_read_write_mode_adds_proposing_and_publishing_only() -> None:
     assert names == {
         "wiki_list_pages",
         "wiki_read_page",
-        "wiki_propose_page_text",
-        "wiki_propose_page",
+        "wiki_edit_page",
+        "wiki_create_page",
         "wiki_publish_proposal",
     }
     assert not any("delete" in n or "rename" in n or "move" in n for n in names)
@@ -763,13 +772,18 @@ def test_publishing_an_edit_says_the_page_did_not_move() -> None:
     port.publish_slug = "s1"
     turn = _tools(port, "read_write")
     _call(port, "wiki_read_page", {"path": "S"}, turn)
-    _call(port, "wiki_propose_page_text", {"path": "S", "content_md": "new"}, turn)
+    _call(
+        port,
+        "wiki_edit_page",
+        {"path": "S", "edits": [{"kind": "replace_page_content", "text": "new"}]},
+        turn,
+    )
     message = _call(port, "wiki_publish_proposal", {"proposal_id": "prop-2"}, turn)
 
-    assert "text was replaced" in message.content
+    assert "was updated" in message.content
     # The page's real path, not a general assurance: a belief that the page
     # moved has to contradict a literal address to survive.
-    assert "still at 'S'" in message.content
+    assert "the page at 'S' was updated" in message.content
     assert "never moves a page" in message.content
 
 
@@ -777,11 +791,11 @@ def test_publishing_a_new_page_says_it_was_created() -> None:
     port = _FakePort(pages=(_page("s1", "S"),))
     port.publish_title = "T"
     turn = _tools(port, "read_write")
-    _call(port, "wiki_propose_page", {"title": "T", "content_md": "x"}, turn)
+    _call(port, "wiki_create_page", {"title": "T", "content_md": "x"}, turn)
     message = _call(port, "wiki_publish_proposal", {"proposal_id": "prop-1"}, turn)
 
     assert "created at 'T'" in message.content
-    assert "text was replaced" not in message.content
+    assert "was updated" not in message.content
 
 
 def test_publishing_tells_an_edit_from_a_creation_across_the_approval_gate() -> None:
@@ -798,11 +812,14 @@ def test_publishing_tells_an_edit_from_a_creation_across_the_approval_gate() -> 
     propose_turn = _tools(port, "read_write")
     _call(port, "wiki_read_page", {"path": "S"}, propose_turn)
     _call(
-        port, "wiki_propose_page_text", {"path": "S", "content_md": "new"}, propose_turn
+        port,
+        "wiki_edit_page",
+        {"path": "S", "edits": [{"kind": "replace_page_content", "text": "new"}]},
+        propose_turn,
     )
     message = _call(port, "wiki_publish_proposal", {"proposal_id": "prop-2"})
 
-    assert "text was replaced" in message.content
+    assert "was updated" in message.content
     assert "created" not in message.content
 
 
@@ -842,7 +859,12 @@ def test_a_failed_read_back_after_publishing_is_not_reported_as_a_failure() -> N
     port.publish_slug = "s1"
     turn = _tools(port, "read_write")
     _call(port, "wiki_read_page", {"path": "S"}, turn)
-    _call(port, "wiki_propose_page_text", {"path": "S", "content_md": "new"}, turn)
+    _call(
+        port,
+        "wiki_edit_page",
+        {"path": "S", "edits": [{"kind": "replace_page_content", "text": "new"}]},
+        turn,
+    )
     port.raise_on_list = TeamWikiPortError("down", status_code=503)
     message = _call(port, "wiki_publish_proposal", {"proposal_id": "prop-2"}, turn)
 
@@ -872,8 +894,11 @@ def test_the_text_tool_is_named_for_its_scope() -> None:
 
     names = set(_tools(_FakePort(), "read_write"))
 
-    assert "wiki_propose_page_text" in names
+    assert "wiki_edit_page" in names
     assert "wiki_propose_edit" not in names
+    # One tool per verb: two near-synonyms for changing a page left models
+    # and people unsure which did what (#3767).
+    assert "wiki_propose_page_text" not in names
 
 
 def test_the_write_prompt_refuses_moving_and_orders_parent_before_child() -> None:
@@ -895,13 +920,16 @@ def test_proposing_says_plainly_that_nothing_is_written_yet() -> None:
     turn = _tools(port, "read_write")
     _call(port, "wiki_read_page", {"path": "S"}, turn)
     message = _call(
-        port, "wiki_propose_page_text", {"path": "S", "content_md": "new"}, turn
+        port,
+        "wiki_edit_page",
+        {"path": "S", "edits": [{"kind": "replace_page_content", "text": "new"}]},
+        turn,
     )
 
     # Addressed by path; the port still receives the slug it has always taken.
     assert port.proposed == [("s1", "new")]
     assert port.published == []
-    assert "Nothing is written yet" in message.content
+    assert "Nothing is published yet" in message.content
     assert "wiki_publish_proposal" in message.content
 
 
@@ -912,7 +940,12 @@ def test_proposing_anchors_to_the_revision_just_read() -> None:
     port = _FakePort(pages=(_page("s1", "S"),), revision_id="rev-42")
     turn = _tools(port, "read_write")
     _call(port, "wiki_read_page", {"path": "S"}, turn)
-    _call(port, "wiki_propose_page_text", {"path": "S", "content_md": "new"}, turn)
+    _call(
+        port,
+        "wiki_edit_page",
+        {"path": "S", "edits": [{"kind": "replace_page_content", "text": "new"}]},
+        turn,
+    )
 
     assert port.propose_bases == ["rev-42"]
 
@@ -929,7 +962,10 @@ def test_proposing_after_only_a_partial_read_is_refused() -> None:
     _call(port, "wiki_read_page", {"path": "Big"}, turn)
 
     message = _call(
-        port, "wiki_propose_page_text", {"path": "Big", "content_md": "new"}, turn
+        port,
+        "wiki_edit_page",
+        {"path": "Big", "edits": [{"kind": "replace_page_content", "text": "new"}]},
+        turn,
     )
 
     assert message.artifact.is_error is True
@@ -948,7 +984,10 @@ def test_proposing_after_reading_to_the_end_across_segments_succeeds() -> None:
     _call(port, "wiki_read_page", {"path": "Big", "offset": PAGE_READ_MAX_CHARS}, turn)
 
     message = _call(
-        port, "wiki_propose_page_text", {"path": "Big", "content_md": "new"}, turn
+        port,
+        "wiki_edit_page",
+        {"path": "Big", "edits": [{"kind": "replace_page_content", "text": "new"}]},
+        turn,
     )
 
     assert message.artifact.is_error is False
@@ -967,7 +1006,10 @@ def test_a_conflict_on_propose_forces_a_fresh_read_before_a_retry() -> None:
     _call(port, "wiki_read_page", {"path": "S"}, turn)
 
     conflict = _call(
-        port, "wiki_propose_page_text", {"path": "S", "content_md": "new"}, turn
+        port,
+        "wiki_edit_page",
+        {"path": "S", "edits": [{"kind": "replace_page_content", "text": "new"}]},
+        turn,
     )
     assert conflict.artifact.is_error is True
     assert port.proposed == []
@@ -975,7 +1017,10 @@ def test_a_conflict_on_propose_forces_a_fresh_read_before_a_retry() -> None:
     # No re-read yet: retrying on the same (now-invalidated) session must be
     # refused locally, not sent to the port a second time.
     retry = _call(
-        port, "wiki_propose_page_text", {"path": "S", "content_md": "new"}, turn
+        port,
+        "wiki_edit_page",
+        {"path": "S", "edits": [{"kind": "replace_page_content", "text": "new"}]},
+        turn,
     )
     assert retry.artifact.is_error is True
     assert port.proposed == []
@@ -983,7 +1028,12 @@ def test_a_conflict_on_propose_forces_a_fresh_read_before_a_retry() -> None:
     # Only a fresh read of the new revision can authorize a proposal again.
     port.set_content("new-base", revision_id="rev-2")
     _call(port, "wiki_read_page", {"path": "S"}, turn)
-    ok = _call(port, "wiki_propose_page_text", {"path": "S", "content_md": "new"}, turn)
+    ok = _call(
+        port,
+        "wiki_edit_page",
+        {"path": "S", "edits": [{"kind": "replace_page_content", "text": "new"}]},
+        turn,
+    )
     assert ok.artifact.is_error is False
     assert port.propose_bases == ["rev-2"]
 
@@ -994,7 +1044,11 @@ def test_proposing_without_reading_first_is_refused_locally() -> None:
     proposal being silently created against "whatever is current"."""
 
     port = _FakePort(pages=(_page("s1", "S"),))
-    message = _call(port, "wiki_propose_page_text", {"path": "S", "content_md": "new"})
+    message = _call(
+        port,
+        "wiki_edit_page",
+        {"path": "S", "edits": [{"kind": "replace_page_content", "text": "new"}]},
+    )
 
     assert message.artifact.is_error is True
     assert "wiki_read_page" in message.content
@@ -1027,8 +1081,15 @@ def test_the_write_mode_prompt_describes_the_two_steps() -> None:
     block = asyncio.run(_TeamWikiPromptMiddleware(port, can_write=True)._compose())
 
     assert "wiki_publish_proposal" in block
-    assert "replaces it whole" in block
-    assert "never change the rules page" in block
+    assert "wiki_edit_page" in block
+    assert "publishes nothing" in block
+    # Field evidence (#3767): asked to change the rules, a small model said
+    # no rules page existed and offered to create one.
+    assert "no agent can change" in block
+    # A small model asked in the chat before publishing, then the approval
+    # card asked again.
+    assert "do not ask in the chat first" in block
+    assert "replace_page_content is the last resort" in block
     # The read-only wording must NOT survive into write mode: it would tell an
     # agent that can write that it cannot.
     assert "You cannot change it" not in block
@@ -1081,13 +1142,16 @@ def _proposing_text(port: _FakePort, error: Exception, _mp: pytest.MonkeyPatch) 
     _call(port, "wiki_read_page", {"path": "S"}, turn)
     port.raise_on_propose_edit = error
     return _call(
-        port, "wiki_propose_page_text", {"path": "S", "content_md": "new"}, turn
+        port,
+        "wiki_edit_page",
+        {"path": "S", "edits": [{"kind": "replace_page_content", "text": "new"}]},
+        turn,
     )
 
 
 def _proposing_page(port: _FakePort, error: Exception, mp: pytest.MonkeyPatch) -> Any:
     mp.setattr(port, "propose_page", _failing(error))
-    return _call(port, "wiki_propose_page", {"title": "T", "content_md": "x"})
+    return _call(port, "wiki_create_page", {"title": "T", "content_md": "x"})
 
 
 def _before_publishing(
@@ -1205,16 +1269,37 @@ def test_a_run_stop_in_prompt_composition_cancels_the_other_read(
 
 
 @pytest.mark.asyncio
+async def test_prompt_honors_a_run_stop_after_a_parallel_wiki_refusal(
+    monkeypatch,
+) -> None:
+    stop = AuthorityLostError()
+    port = _FakePort()
+
+    async def read_rules() -> str:
+        raise TeamWikiPortError("Access refused.", status_code=403)
+
+    async def list_pages() -> tuple[WikiPageRef, ...]:
+        await asyncio.sleep(0)
+        raise stop
+
+    monkeypatch.setattr(port, "read_rules", read_rules)
+    monkeypatch.setattr(port, "list_pages", list_pages)
+    with pytest.raises(AuthorityLostError) as raised:
+        await _TeamWikiPromptMiddleware(port, can_write=False)._compose()
+    assert raised.value is stop
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("token_status", "wiki_status", "stop_type"),
-    [(200, 403, AuthorityLostError), (503, 200, DelegationUnavailableError)],
+    [(200, 403, None), (503, 200, DelegationUnavailableError)],
     ids=["refused", "acquisition-failed"],
 )
-async def test_the_runtime_adapter_stop_ends_the_tool_call(
+async def test_the_runtime_adapter_handles_a_refused_call_and_a_credential_failure(
     monkeypatch: pytest.MonkeyPatch,
     token_status: int,
     wiki_status: int,
-    stop_type: type[RunStopError],
+    stop_type: type[RunStopError] | None,
 ) -> None:
     """The runtime's own adapter over a real delegated provider; only the
     identity provider and the control plane answer locally."""
@@ -1250,7 +1335,7 @@ async def test_the_runtime_adapter_stop_ends_the_tool_call(
 
     def _control_plane(request: httpx.Request) -> httpx.Response:
         received.append(request)
-        return httpx.Response(wiki_status, text=UPSTREAM_MARKER)
+        return httpx.Response(wiki_status, json={"detail": UPSTREAM_MARKER})
 
     async with httpx.AsyncClient(
         transport=httpx.MockTransport(_control_plane)
@@ -1262,10 +1347,476 @@ async def test_the_runtime_adapter_stop_ends_the_tool_call(
             credentials=runtime.provider_for(run_id="run-1", agent_id="a-1"),
         )
         tool = _tools(adapter)["wiki_list_pages"]
-        with pytest.raises(stop_type) as raised:
-            await tool.ainvoke(
-                {"type": "tool_call", "name": tool.name, "args": {}, "id": "c1"}
-            )
-
-    assert UPSTREAM_MARKER not in str(raised.value)
+        invocation = {"type": "tool_call", "name": tool.name, "args": {}, "id": "c1"}
+        if stop_type is None:
+            result = await tool.ainvoke(invocation)
+            assert result.artifact.is_error
+            assert UPSTREAM_MARKER not in str(result.content)
+        else:
+            with pytest.raises(stop_type) as raised:
+                await tool.ainvoke(invocation)
+            assert UPSTREAM_MARKER not in str(raised.value)
     assert len(received) == (1 if wiki_status == 403 else 0)
+
+
+# --- targeted changes (#3767) ------------------------------------------------
+
+_LIST_PAGE = (
+    "# AI FIRST\n\n"
+    "* AI SHIFT : use cases\n"
+    " * Référent : Maxime DARAGON\n"
+    "* AI PULSE : change management\n"
+    " * Marine MOINARD\n"
+)
+
+
+def _change(kind: str, anchor: str, text: str) -> WikiPageEdit:
+    return WikiPageEdit(kind=kind, anchor=anchor, text=text)  # type: ignore[arg-type]
+
+
+def test_an_insert_adds_lines_after_the_anchor_line_and_keeps_every_other() -> None:
+    """The field case: adding one line must not touch the others — a whole-page
+    rewrite turned "* Marine MOINARD" into "* Référent : Marine MOINARD"."""
+
+    result = apply_page_edits(
+        _LIST_PAGE,
+        [
+            _change(
+                "insert_passage", "Référent : Maxime", " * Prochaine action : séminaire"
+            )
+        ],
+    )
+
+    assert result == _LIST_PAGE.replace(
+        " * Référent : Maxime DARAGON\n",
+        " * Référent : Maxime DARAGON\n * Prochaine action : séminaire\n",
+    )
+
+
+def test_an_insert_with_no_anchor_appends_at_the_end() -> None:
+    assert (
+        apply_page_edits("a\nb\n\n", [_change("insert_passage", "", "c")])
+        == "a\nb\nc\n"
+    )
+    assert apply_page_edits("", [_change("insert_passage", "", "c")]) == "c\n"
+
+
+def test_a_replace_changes_only_its_passage_and_can_remove_it() -> None:
+    replaced = apply_page_edits(
+        _LIST_PAGE, [_change("replace_passage", "use cases", "IA")]
+    )
+    removed = apply_page_edits(
+        _LIST_PAGE, [_change("replace_passage", " * Marine MOINARD\n", "")]
+    )
+
+    assert replaced == _LIST_PAGE.replace("use cases", "IA")
+    assert removed == _LIST_PAGE.replace(" * Marine MOINARD\n", "")
+
+
+def test_changes_apply_in_order_on_the_text_the_previous_one_left() -> None:
+    result = apply_page_edits(
+        "x\n",
+        [_change("insert_passage", "x", "y"), _change("replace_passage", "y", "z")],
+    )
+
+    assert result == "x\nz\n"
+
+
+@pytest.mark.parametrize(
+    ("change", "reason"),
+    [
+        (("replace_passage", "absent", "z"), "is not in the page"),
+        (("replace_passage", "* AI", "z"), "appears 2 times"),
+        (("replace_passage", "", "z"), "needs the exact passage"),
+        (("insert_passage", "AI SHIFT", "\n"), "needs text to add"),
+    ],
+)
+def test_a_change_that_cannot_be_applied_is_refused_with_its_reason(
+    change: tuple[str, str, str], reason: str
+) -> None:
+    with pytest.raises(_EditRefused, match=reason):
+        apply_page_edits(_LIST_PAGE, [_change(*change)])
+
+
+def test_the_targeted_tool_proposes_the_page_with_only_the_change() -> None:
+    port = _FakePort(pages=(_page("ai-first", "AI FIRST"),), content=_LIST_PAGE)
+    turn = _tools(port, "read_write")
+    _call(port, "wiki_read_page", {"path": "AI FIRST"}, turn)
+    message = _call(
+        port,
+        "wiki_edit_page",
+        {
+            "path": "AI FIRST",
+            "edits": [
+                {
+                    "kind": "insert_passage",
+                    "anchor": "Maxime DARAGON",
+                    "text": " * Next: X",
+                }
+            ],
+        },
+        turn,
+    )
+
+    assert message.artifact.is_error is False
+    assert "Nothing is published yet" in message.content
+    assert port.proposed == [
+        (
+            "ai-first",
+            _LIST_PAGE.replace("DARAGON\n", "DARAGON\n * Next: X\n"),
+        )
+    ]
+    assert port.propose_bases == ["rev-1"]
+
+
+def test_an_insert_or_replace_needs_no_read_this_turn() -> None:
+    """The tool reads the page itself and an anchor that no longer matches is
+    refused, so a follow-up turn does not pay a re-read first (seen twice in
+    live tests: refused, re-read, same call again)."""
+
+    port = _FakePort(
+        pages=(_page("ai-first", "AI FIRST"),), content=_LIST_PAGE, revision_id="rev-7"
+    )
+    message = _call(
+        port,
+        "wiki_edit_page",
+        {
+            "path": "AI FIRST",
+            "edits": [
+                {"kind": "insert_passage", "anchor": "MOINARD", "text": " * Next: X"}
+            ],
+        },
+    )
+
+    assert message.artifact.is_error is False
+    assert port.proposed == [("ai-first", _LIST_PAGE + " * Next: X\n")]
+    assert port.propose_bases == ["rev-7"]
+
+
+def test_replace_page_content_still_needs_a_complete_read_this_turn() -> None:
+    port = _FakePort(pages=(_page("ai-first", "AI FIRST"),), content=_LIST_PAGE)
+    message = _call(
+        port,
+        "wiki_edit_page",
+        {
+            "path": "AI FIRST",
+            "edits": [{"kind": "replace_page_content", "text": "new"}],
+        },
+    )
+
+    assert message.artifact.is_error is True
+    assert "You have not read all of 'AI FIRST'" in message.content
+    assert port.proposed == []
+
+
+def test_the_targeted_tool_works_on_a_page_read_only_in_part() -> None:
+    """Unlike a whole-page replacement, a targeted change never resends text
+    the model has not seen, so the page's first segment is enough; the tool
+    rebuilds the rest from the same revision itself."""
+
+    long_page = "start\n" + ("x" * PAGE_READ_MAX_CHARS) + "\nend\n"
+    port = _FakePort(pages=(_page("s1", "S"),), content=long_page)
+    turn = _tools(port, "read_write")
+    _call(port, "wiki_read_page", {"path": "S"}, turn)
+    message = _call(
+        port,
+        "wiki_edit_page",
+        {
+            "path": "S",
+            "edits": [{"kind": "insert_passage", "anchor": "start", "text": "new"}],
+        },
+        turn,
+    )
+
+    assert message.artifact.is_error is False
+    assert port.proposed == [("s1", long_page.replace("start\n", "start\nnew\n"))]
+
+
+def test_replace_page_content_refuses_a_page_changed_since_it_was_read() -> None:
+    port = _FakePort(pages=(_page("s1", "S"),), content="a\n")
+    turn = _tools(port, "read_write")
+    _call(port, "wiki_read_page", {"path": "S"}, turn)
+    port.set_content("b\n", revision_id="rev-2")
+    message = _call(
+        port,
+        "wiki_edit_page",
+        {"path": "S", "edits": [{"kind": "replace_page_content", "text": "c"}]},
+        turn,
+    )
+
+    assert message.artifact.is_error is True
+    assert "changed since you read it" in message.content
+    assert port.proposed == []
+
+
+def test_one_failing_change_proposes_nothing() -> None:
+    port = _FakePort(pages=(_page("s1", "S"),), content="a\n")
+    turn = _tools(port, "read_write")
+    _call(port, "wiki_read_page", {"path": "S"}, turn)
+    message = _call(
+        port,
+        "wiki_edit_page",
+        {
+            "path": "S",
+            "edits": [
+                {"kind": "insert_passage", "anchor": "a", "text": "b"},
+                {"kind": "replace_passage", "anchor": "missing", "text": "c"},
+            ],
+        },
+        turn,
+    )
+
+    assert message.artifact.is_error is True
+    assert "Edit 2" in message.content
+    assert port.proposed == []
+
+
+def test_changes_that_leave_the_page_as_it_is_are_not_proposed() -> None:
+    port = _FakePort(pages=(_page("s1", "S"),), content="a\n")
+    turn = _tools(port, "read_write")
+    _call(port, "wiki_read_page", {"path": "S"}, turn)
+    message = _call(
+        port,
+        "wiki_edit_page",
+        {
+            "path": "S",
+            "edits": [{"kind": "replace_passage", "anchor": "a", "text": "a"}],
+        },
+        turn,
+    )
+
+    assert message.artifact.is_error is True
+    assert port.proposed == []
+
+
+def test_replace_page_content_must_come_alone() -> None:
+    """A whole-page replacement mixed with targeted edits would silently drop
+    them; the model is told to choose."""
+
+    port = _FakePort(pages=(_page("s1", "S"),), content="a\n")
+    turn = _tools(port, "read_write")
+    _call(port, "wiki_read_page", {"path": "S"}, turn)
+    message = _call(
+        port,
+        "wiki_edit_page",
+        {
+            "path": "S",
+            "edits": [
+                {"kind": "insert_passage", "anchor": "a", "text": "b"},
+                {"kind": "replace_page_content", "text": "c"},
+            ],
+        },
+        turn,
+    )
+
+    assert message.artifact.is_error is True
+    assert "send it alone" in message.content
+    assert port.proposed == []
+
+
+def test_a_whole_page_replacement_reports_how_many_lines_it_changes() -> None:
+    """A small model reached for replace_page_content to fill two fields and rewrote a
+    section nobody asked about; the count shows the scope of what it sent."""
+
+    port = _FakePort(pages=(_page("s1", "S"),), content="a\nb\nc\n")
+    turn = _tools(port, "read_write")
+    _call(port, "wiki_read_page", {"path": "S"}, turn)
+    message = _call(
+        port,
+        "wiki_edit_page",
+        {
+            "path": "S",
+            "edits": [{"kind": "replace_page_content", "text": "a\nB\nc\nd\n"}],
+        },
+        turn,
+    )
+
+    assert message.artifact.is_error is False
+    assert "1 line(s) removed, 2 added" in message.content
+
+
+def test_the_read_only_prompt_says_where_the_rules_are_changed() -> None:
+    port = _FakePort(pages=(_page("a", "A"),))
+    block = asyncio.run(_TeamWikiPromptMiddleware(port, can_write=False)._compose())
+
+    assert "no agent can change" in block
+
+
+def test_a_deleted_line_leaves_no_blank_line() -> None:
+    result = apply_page_edits(
+        _LIST_PAGE, [_change("delete_passage", " * Marine MOINARD\n", "")]
+    )
+    by_line = apply_page_edits(
+        _LIST_PAGE, [_change("delete_passage", " * Marine MOINARD", "")]
+    )
+
+    assert result == by_line == _LIST_PAGE.replace(" * Marine MOINARD\n", "")
+
+
+def test_a_moved_section_lands_unchanged_after_its_target() -> None:
+    page = "# T\n\n## A\n- a\n\n## B\n- b\n"
+    moved = WikiPageEdit(kind="move_passage", anchor="## B", after="## A")
+    first = WikiPageEdit(kind="move_passage", anchor="## B", after="# T")
+
+    # A section is not split: B lands after the whole A section, and moving it
+    # after the page title lands after the title's whole section — the page.
+    assert apply_page_edits(page, [moved]) == page
+    assert apply_page_edits(page, [first]) == page
+
+
+def test_a_move_to_an_empty_target_goes_to_the_end() -> None:
+    page = "x\ny\nz\n"
+    moved = WikiPageEdit(kind="move_passage", anchor="x")
+
+    assert apply_page_edits(page, [moved]) == "y\nz\nx\n"
+
+
+@pytest.mark.parametrize(
+    "edits",
+    [
+        [WikiPageEdit(kind="delete_passage", anchor="only line")],
+        [WikiPageEdit(kind="replace_page_content", text="  ")],
+        [WikiPageEdit(kind="replace_passage", anchor="only line", text="")],
+    ],
+)
+def test_no_edit_can_empty_a_page(edits: list[WikiPageEdit]) -> None:
+    """Field evidence (#3767): asked to delete a page, a small model tried to
+    empty it instead. Pages are deleted by an editor, never by emptying."""
+
+    with pytest.raises(_EditRefused, match="neither delete nor empty"):
+        apply_page_edits("only line\n", edits)
+
+
+def test_passage_edits_say_they_never_act_on_a_page() -> None:
+    description = _tools(_FakePort(), "read_write")["wiki_edit_page"].description
+
+    assert "None of them deletes" in description
+    assert "insert_passage" in description and "move_passage" in description
+
+
+_WORKSHOP = (
+    "# Atelier\n\n"
+    "## Animation\n- Marine : animation\n- Compte-rendu des ateliers\n\n"
+    "## Objectifs\n- Priorités\n\n"
+    "## Programme\n- Accueil\n\n"
+    "## Livrables\n- Synthèse\n"
+)
+
+
+def test_moving_words_moves_their_whole_line_under_a_heading() -> None:
+    """Live test (#3767): the model quoted "Compte-rendu…" without its "- ";
+    the words moved alone and left an empty bullet behind."""
+
+    moved = WikiPageEdit(
+        kind="move_passage", anchor="Compte-rendu des ateliers", after="## Livrables"
+    )
+
+    assert apply_page_edits(_WORKSHOP, [moved]) == (
+        "# Atelier\n\n"
+        "## Animation\n- Marine : animation\n\n"
+        "## Objectifs\n- Priorités\n\n"
+        "## Programme\n- Accueil\n\n"
+        "## Livrables\n- Compte-rendu des ateliers\n- Synthèse\n"
+    )
+
+
+def test_moving_a_heading_moves_its_section_after_the_target_section() -> None:
+    """Live test (#3767): asked to move a section after another, the model
+    quoted both titles; the title moved alone, into the target section."""
+
+    moved = WikiPageEdit(
+        kind="move_passage", anchor="## Livrables", after="## Objectifs"
+    )
+
+    assert apply_page_edits(_WORKSHOP, [moved]) == (
+        "# Atelier\n\n"
+        "## Animation\n- Marine : animation\n- Compte-rendu des ateliers\n\n"
+        "## Objectifs\n- Priorités\n\n"
+        "## Livrables\n- Synthèse\n\n"
+        "## Programme\n- Accueil\n\n"
+    )
+
+
+def test_deleting_a_heading_deletes_its_section() -> None:
+    removed = WikiPageEdit(kind="delete_passage", anchor="## Objectifs")
+
+    assert apply_page_edits(_WORKSHOP, [removed]) == _WORKSHOP.replace(
+        "## Objectifs\n- Priorités\n\n", ""
+    )
+
+
+def test_deleting_the_words_of_a_bullet_removes_the_bullet() -> None:
+    removed = WikiPageEdit(kind="delete_passage", anchor="Compte-rendu des ateliers")
+
+    assert apply_page_edits(_WORKSHOP, [removed]) == _WORKSHOP.replace(
+        "- Compte-rendu des ateliers\n", ""
+    )
+
+
+def test_deleting_words_inside_a_sentence_keeps_the_rest_of_it() -> None:
+    page = "Thales en Italie et en Espagne, basées sur des documents.\n"
+    removed = WikiPageEdit(kind="delete_passage", anchor=", basées sur des documents")
+
+    assert apply_page_edits(page, [removed]) == "Thales en Italie et en Espagne.\n"
+
+
+def test_an_insert_or_move_reports_where_it_landed() -> None:
+    page = "# A\n\n## Objectifs\n- Priorités\n\n## Livrables\n\nCompte-rendu des ateliers\n"
+    port = _FakePort(pages=(_page("a", "A"),), content=page)
+    message = _call(
+        port,
+        "wiki_edit_page",
+        {
+            "path": "A",
+            "edits": [
+                {
+                    "kind": "move_passage",
+                    "anchor": "Compte-rendu des ateliers",
+                    "after": "- Priorités",
+                }
+            ],
+        },
+    )
+
+    assert (
+        "'Compte-rendu des ateliers' now sits under '## Objectifs', after "
+        "'- Priorités'" in message.content
+    )
+    assert "prepare a new edit instead of publishing" in message.content
+
+
+def test_a_replace_reports_no_landing() -> None:
+    port = _FakePort(pages=(_page("a", "A"),), content="# A\nold\n")
+    message = _call(
+        port,
+        "wiki_edit_page",
+        {
+            "path": "A",
+            "edits": [{"kind": "replace_passage", "anchor": "old", "text": "new"}],
+        },
+    )
+
+    assert "now sits" not in message.content
+
+
+def test_a_heading_anchor_says_it_took_its_section() -> None:
+    """Review of #3767: deleting a duplicate title by its line removed the rest
+    of the page, and nothing in the result said so."""
+
+    page = "# T\n\nIntro.\n\n# Doublon\n\nTexte.\n\n## Sous-partie\n- a\n"
+    port = _FakePort(pages=(_page("t", "T"),), content=page)
+    message = _call(
+        port,
+        "wiki_edit_page",
+        {"path": "T", "edits": [{"kind": "delete_passage", "anchor": "# Doublon"}]},
+    )
+
+    assert "'# Doublon' took its whole section: 4 line(s)" in message.content
+    assert "use replace_passage with that line and an empty text" in message.content
+
+
+def test_a_heading_line_alone_can_be_removed_with_replace() -> None:
+    page = "# T\n\nIntro.\n\n# Doublon\n\nTexte.\n"
+    removed = WikiPageEdit(kind="replace_passage", anchor="# Doublon\n\n", text="")
+
+    assert apply_page_edits(page, [removed]) == "# T\n\nIntro.\n\nTexte.\n"

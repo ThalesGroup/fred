@@ -1028,12 +1028,35 @@ const injectedRtkApi = api.injectEndpoints({
         },
       }),
     }),
+    listConversationForkAnchors: build.query<ListConversationForkAnchorsApiResponse, ListConversationForkAnchorsApiArg>(
+      {
+        query: (queryArg) => ({
+          url: `/control-plane/v1/teams/${queryArg.teamId}/sessions/${queryArg.sessionId}/fork-anchors`,
+        }),
+      },
+    ),
+    createConversationFork: build.mutation<CreateConversationForkApiResponse, CreateConversationForkApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/teams/${queryArg.teamId}/sessions/${queryArg.sessionId}/fork`,
+        method: "POST",
+        body: queryArg.createConversationForkRequest,
+      }),
+    }),
+    retryConversationFork: build.mutation<RetryConversationForkApiResponse, RetryConversationForkApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/teams/${queryArg.teamId}/sessions/${queryArg.sessionId}/fork/retry`,
+        method: "POST",
+      }),
+    }),
     getTeamSessionAttachmentsControlPlaneV1TeamsTeamIdSessionsSessionIdAttachmentsGet: build.query<
       GetTeamSessionAttachmentsControlPlaneV1TeamsTeamIdSessionsSessionIdAttachmentsGetApiResponse,
       GetTeamSessionAttachmentsControlPlaneV1TeamsTeamIdSessionsSessionIdAttachmentsGetApiArg
     >({
       query: (queryArg) => ({
         url: `/control-plane/v1/teams/${queryArg.teamId}/sessions/${queryArg.sessionId}/attachments`,
+        params: {
+          include_pending_cleanup: queryArg.includePendingCleanup,
+        },
       }),
     }),
     postTeamSessionAttachmentControlPlaneV1TeamsTeamIdSessionsSessionIdAttachmentsPost: build.mutation<
@@ -3677,11 +3700,29 @@ export type DeleteTeamSessionControlPlaneV1TeamsTeamIdSessionsSessionIdDeleteApi
   /** The reviewed active trace consent grant ID, or `unshared`. */
   expectedTraceGrantId?: string | null;
 };
+export type ListConversationForkAnchorsApiResponse = /** status 200 Successful Response */ string[];
+export type ListConversationForkAnchorsApiArg = {
+  teamId: string;
+  sessionId: string;
+};
+export type CreateConversationForkApiResponse = /** status 202 Successful Response */ SessionListItem;
+export type CreateConversationForkApiArg = {
+  teamId: string;
+  sessionId: string;
+  createConversationForkRequest: CreateConversationForkRequest;
+};
+export type RetryConversationForkApiResponse = /** status 202 Successful Response */ SessionListItem;
+export type RetryConversationForkApiArg = {
+  teamId: string;
+  sessionId: string;
+};
 export type GetTeamSessionAttachmentsControlPlaneV1TeamsTeamIdSessionsSessionIdAttachmentsGetApiResponse =
   /** status 200 Successful Response */ SessionAttachmentSummary[];
 export type GetTeamSessionAttachmentsControlPlaneV1TeamsTeamIdSessionsSessionIdAttachmentsGetApiArg = {
   teamId: string;
   sessionId: string;
+  /** Include items whose cleanup the owner can retry. */
+  includePendingCleanup?: boolean;
 };
 export type PostTeamSessionAttachmentControlPlaneV1TeamsTeamIdSessionsSessionIdAttachmentsPostApiResponse =
   /** status 201 Successful Response */ SessionAttachmentSummary;
@@ -6452,6 +6493,7 @@ export type SessionListItem = {
   context_prompt_ids?: string[];
   created_at?: string | null;
   updated_at?: string | null;
+  fork_status?: ("preparing" | "ready" | "failed") | null;
 };
 export type CreateSessionRequest = {
   /** Frontend-generated UUID. Must not contain ':', which pods reserve to name graph threads. */
@@ -6507,9 +6549,18 @@ export type SessionDetails = {
   context_prompt_ids?: string[];
   created_at?: string | null;
   updated_at?: string | null;
+  fork_status?: ("preparing" | "ready" | "failed") | null;
   agent_deleted?: boolean;
   /** Browser-facing history URL, independent of agent execution availability. */
   messages_url?: string | null;
+  fork_source_status?: ("available" | "deleted" | "unavailable") | null;
+  fork_source_session_id?: string | null;
+  fork_error?: string | null;
+  fork_retryable?: boolean | null;
+  fork_final_rank?: number | null;
+  fork_composer_settings?: {
+    [key: string]: JsonValue;
+  } | null;
 };
 export type UpdateSessionRequest = {
   /** Frontend-observed last activity timestamp. Used only for control-plane session metadata freshness, not runtime message history. */
@@ -6518,6 +6569,10 @@ export type UpdateSessionRequest = {
   title?: string | null;
   /** Full ordered replacement set of prompt-library ids to attach as chat context (personal/team prompt UUIDs or 'default:{category}'). The server diffs against the current set: removed ids are detached, new ids attached, order rewritten. An empty list clears the context. Omit the field entirely to leave the context unchanged (e.g. on a freshness-only PATCH); a present null is treated as a clear. */
   context_prompt_ids?: string[] | null;
+};
+export type CreateConversationForkRequest = {
+  exchange_id: string;
+  creation_key: string;
 };
 export type SessionAttachmentSummary = {
   attachment_id: string;
@@ -6529,6 +6584,7 @@ export type SessionAttachmentSummary = {
   storage_key?: string | null;
   created_at?: string | null;
   updated_at?: string | null;
+  cleanup_pending?: true | null;
 };
 export type CreateSessionAttachmentRequest = {
   attachment_id: string;
@@ -8969,6 +9025,10 @@ export const {
   useLazyGetTeamSessionControlPlaneV1TeamsTeamIdSessionsSessionIdGetQuery,
   usePatchTeamSessionControlPlaneV1TeamsTeamIdSessionsSessionIdPatchMutation,
   useDeleteTeamSessionControlPlaneV1TeamsTeamIdSessionsSessionIdDeleteMutation,
+  useListConversationForkAnchorsQuery,
+  useLazyListConversationForkAnchorsQuery,
+  useCreateConversationForkMutation,
+  useRetryConversationForkMutation,
   useGetTeamSessionAttachmentsControlPlaneV1TeamsTeamIdSessionsSessionIdAttachmentsGetQuery,
   useLazyGetTeamSessionAttachmentsControlPlaneV1TeamsTeamIdSessionsSessionIdAttachmentsGetQuery,
   usePostTeamSessionAttachmentControlPlaneV1TeamsTeamIdSessionsSessionIdAttachmentsPostMutation,

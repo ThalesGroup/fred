@@ -54,7 +54,7 @@ vi.mock("@shared/molecules/ConfirmationDialog/ConfirmationDialogProvider", () =>
 }));
 vi.mock("../../../../../slices/controlPlane/controlPlaneOpenApi", () => ({
   useGetTeamSessionsControlPlaneV1TeamsTeamIdSessionsGetQuery: () => ({
-    data: sessions,
+    currentData: sessions,
     isLoading: false,
   }),
   useGetTeamAgentInstancesControlPlaneV1TeamsTeamIdAgentInstancesGetQuery: () => ({

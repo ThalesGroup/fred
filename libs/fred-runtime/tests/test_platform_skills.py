@@ -107,6 +107,7 @@ def test_package_discovery_and_read_only_reference() -> None:
         "graph",
         "grill-me",
         "grounded-research",
+        "handoff",
         "meeting-minutes",
         "summarize-document",
     ]

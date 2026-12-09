@@ -619,7 +619,7 @@ class RuntimeContext(BaseModel):
     language: Optional[str] = None
     attachments_markdown: Optional[str] = None
     # The files sent with this turn only, stored on the user message so the
-    # transcript can show them. The agent never sees this list.
+    # transcript can show them and the runtime can select this turn's visual inputs.
     attachments: Optional[list[TurnAttachment]] = None
     # Set when the turn was launched by a prompt command. Side data only: the
     # turn's text is still the full assembled text, and the agent never sees

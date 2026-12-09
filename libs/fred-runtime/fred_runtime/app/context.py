@@ -237,6 +237,7 @@ class PodApplicationContext:
         """
         from fred_core.history.history_models import (
             ManagedSessionWriteFenceRow,
+            SessionEditingVersionRow,
             SessionHistoryRow,
             SessionTraceIncidentRow,
         )
@@ -288,12 +289,20 @@ class PodApplicationContext:
                 engine,
                 [
                     ManagedSessionWriteFenceRow.__tablename__,
+                    SessionEditingVersionRow.__tablename__,
                     SessionHistoryRow.__tablename__,
                     SessionTraceIncidentRow.__tablename__,
                 ],
                 component="fred-runtime",
                 migrate_command=_MIGRATE_COMMAND,
                 version_table=_RUNTIME_VERSION_TABLE,
+                required_columns={
+                    SessionHistoryRow.__tablename__: (
+                        "fork_checkpoint_id",
+                        "fork_settings_json",
+                        "fork_copy_source_session_id",
+                    )
+                },
             )
         except Exception:
             # Same leak-on-failure reasoning as the ping path above.
