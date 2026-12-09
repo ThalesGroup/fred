@@ -69,14 +69,15 @@ fn chain_ids(space: &Space) -> Vec<Uuid> {
     ids
 }
 
-/// Every level, outermost first, when at least one has a context; otherwise
-/// empty. At most four primary-key lookups; no authorization: the caller
-/// already decided access to `space`.
+/// Every level, outermost first, even when none has a context: the turn also
+/// names its spaces from it (the conversation's, the agent's own), and readers
+/// render only the levels with text. At most four primary-key lookups; no
+/// authorization: the caller already decided access to `space`.
 pub async fn read_chain<'e>(
     ex: impl sqlx::PgExecutor<'e>,
     space: &Space,
 ) -> AppResult<Vec<SpaceContextSection>> {
-    let chain: Vec<SpaceContextSection> = sqlx::query_as(
+    Ok(sqlx::query_as(
         "select s.id as space_id, s.kind, s.name, c.text
          from unnest($1::uuid[]) with ordinality as p(id, ord)
          join space s on s.id = p.id
@@ -85,12 +86,7 @@ pub async fn read_chain<'e>(
     )
     .bind(chain_ids(space))
     .fetch_all(ex)
-    .await?;
-    Ok(if chain.iter().any(|level| level.text.is_some()) {
-        chain
-    } else {
-        Vec::new()
-    })
+    .await?)
 }
 
 /// Trimmed text to store, or None to clear.

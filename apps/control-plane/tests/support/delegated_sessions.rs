@@ -820,6 +820,29 @@ async fn a_team_agent_opened_in_a_project_runs_in_the_project() {
     );
     // The team agent reads the project and its own team, never the organization.
     assert_eq!(body["authorized_space_ids"], json!([team, project.id]));
+    // Without any business context the chain still names every level: the turn
+    // labels its two wikis (the project's, the agent's team) from it.
+    let levels = body["space_contexts"].as_array().unwrap();
+    assert_eq!(
+        levels
+            .iter()
+            .map(|level| (
+                level["space_id"].clone(),
+                level["kind"].clone(),
+                level["text"].clone()
+            ))
+            .collect::<Vec<_>>(),
+        vec![
+            (
+                json!(project.organization),
+                json!("organization"),
+                Value::Null
+            ),
+            (json!(team), json!("team"), Value::Null),
+            (json!(project.id), json!("project"), Value::Null),
+        ]
+    );
+    assert_eq!(levels[2]["name"], "P");
     // A project agent reads its project only; a team agent in its team, the team only.
     let local = f.agent(project.id, "local").await;
     for (space, agent, corpus) in [

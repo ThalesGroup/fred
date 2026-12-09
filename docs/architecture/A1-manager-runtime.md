@@ -554,7 +554,10 @@ or deleting its space. `Manage` writes it, except for a personal space's `Write`
 `Read` on the conversation space exposes the ordered chain, including ancestor
 contexts without requiring ancestor membership. Names are display labels, never
 lookup keys. The runtime binding reads that chain in its admission transaction,
-using the checked conversation association for delegated calls.
+using the checked conversation association for delegated calls. The chain always
+lists every level, with a null text where none is written: the prompt renders
+only written texts, and the turn also takes its space names from it (the labels
+of the conversation's and the agent's own wiki).
 
 [`user_context`](../../apps/control-plane/src/user_context.rs) owns one optional
 profile text per verified person subject (`user_id`), the same account key as

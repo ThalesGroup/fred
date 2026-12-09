@@ -702,8 +702,9 @@ async def test_each_wiki_is_named_after_its_space_in_the_admitted_chain() -> Non
     adapter = _two_wiki_adapter(client)
     # Outside a managed turn nothing is known; nothing is fetched either.
     assert adapter.wiki_space("agent") is None
+    # No level has a business context (the common case): the chain still names them.
     chain = tuple(
-        SimpleNamespace(space_id=space_id, kind=kind, name=name)
+        SimpleNamespace(space_id=space_id, kind=kind, name=name, text=None)
         for space_id, kind, name in (
             ("org-1", "organization", "Numeria"),
             ("team-9", "team", "Tech Board"),
