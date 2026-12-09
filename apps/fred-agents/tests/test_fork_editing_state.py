@@ -261,8 +261,8 @@ async def test_word_survives_forks_from_a_legacy_branch_and_keeps_checkpoint_edi
         async def capture(session: AsyncSession) -> dict[str, JsonValue]:
             nonlocal capture_attempts
             capture_attempts += 1
-            if capture_attempts == 1:
-                await write("recovered", "word", "# Manual edit")
+            if capture_attempts <= 2:
+                await write("recovered", "word", f"# Manual edit {capture_attempts}")
             versions: list[JsonValue] = list(
                 await capture_editing_versions(
                     session, "recovered", "owner", "agent", tables
@@ -277,11 +277,11 @@ async def test_word_survives_forks_from_a_legacy_branch_and_keeps_checkpoint_edi
         )
         assert root is not None
         await record("recovered", "second", 1, root.config, capture)
-        assert capture_attempts == 2
+        assert capture_attempts == 3
         await write("recovered", "word", "# Later edit")
 
         await fork("recovered", "edited", "second")
-        assert await markdown("edited") == "# Manual edit"
+        assert await markdown("edited") == "# Manual edit 2"
         cards = (await history.get("edited", "owner"))[-1].metadata.ui_parts
         assert [(part["document_id"], part["updated_by"]) for part in cards] == [
             ("word", "user")
@@ -296,7 +296,7 @@ async def test_word_survives_forks_from_a_legacy_branch_and_keeps_checkpoint_edi
                         WritableDocumentContent.session_id == "recovered"
                     )
                 )
-            ) == {"# Manual edit", "# Later edit"}
+            ) == {"# Manual edit 2", "# Later edit"}
         anchors = dict(await history.editing_version_anchors("edited", "owner"))
         version_ids = anchors[1][EDITING_VERSIONS_KEY]
         assert isinstance(version_ids, list)
@@ -310,7 +310,7 @@ async def test_word_survives_forks_from_a_legacy_branch_and_keeps_checkpoint_edi
         await write("edited", "word", "# Fork edit")
         assert await markdown("recovered") == "# Later edit"
         await fork("edited", "grandchild", "second")
-        assert await markdown("grandchild") == "# Manual edit"
+        assert await markdown("grandchild") == "# Manual edit 2"
         await write("legacy", "native", "# New native Word")
 
         async def capture_legacy(session: AsyncSession) -> dict[str, JsonValue]:

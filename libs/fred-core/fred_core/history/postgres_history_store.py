@@ -467,8 +467,10 @@ class PostgresHistoryStore(BaseHistoryStore):
             return True
         async with runtime_stage_timer(self._kpi, "history_terminal"):
             pool_wait_start = time.monotonic()
+            loop = asyncio.get_running_loop()
             capture_deadline = None
-            for attempt in range(2):
+            max_attempts = 3
+            for attempt in range(1, max_attempts + 1):
                 async with self._sessions.begin() as session:
                     if fork_checkpoint_id and capture_fork_settings:
                         if session.get_bind().dialect.name == "postgresql":
@@ -480,7 +482,7 @@ class PostgresHistoryStore(BaseHistoryStore):
                         ):
                             return False
                         if capture_deadline is None:
-                            capture_deadline = asyncio.get_running_loop().time() + 4
+                            capture_deadline = loop.time() + 4
                         try:
                             async with (
                                 session.begin_nested(),
@@ -495,7 +497,8 @@ class PostgresHistoryStore(BaseHistoryStore):
                             if (
                                 isinstance(exc, DBAPIError)
                                 and getattr(exc.orig, "sqlstate", None) == "40001"
-                                and attempt == 0
+                                and attempt < max_attempts
+                                and loop.time() < capture_deadline
                             ):
                                 continue
                             logger.exception(
