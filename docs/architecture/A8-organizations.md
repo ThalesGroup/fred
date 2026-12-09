@@ -25,8 +25,8 @@ For a team, visibility and the open mode address its organization's participants
 For a project they address the members of its parent team, never the
 organization: a visible project appears in `GET /spaces/{team_id}/projects` to
 callers with `Read` or `Manage` on the team, alongside the projects where the caller
-holds a direct role, at most 200 by name; its card and avatar follow the same
-audience. An open one lets a caller with `Read` on the team join as Member. Any other
+holds a direct role, at most 200 by name; its card, avatar and counts (agents,
+resource documents, wiki pages, last activity) follow the same audience. An open one lets a caller with `Read` on the team join as Member. Any other
 caller gets 404, including through a guessed ID. A project's resources enter the
 organization catalogue only when both the project and its team are visible.
 
@@ -84,9 +84,11 @@ there; they are reached from their team.
 uses the same memberships for its link up to the parent space; a team's "Projects" entry opens
 [TeamProjectsPage](../../apps/frontend/src/rework/components/pages/TeamProjectsPage/TeamProjectsPage.tsx)
 (`/team/<teamId>/projects`): the person's projects first, then the team's other visible
-projects. A card opens its space when the person is a member; otherwise it only offers
-the join action or explains why none exists. Team and project cards show the member
-count and the avatars of up to four owners, display data that grants nothing. It
+projects, as full-width rows. A row opens its space when the person is a member;
+otherwise it only offers the join action or explains why none exists. Team cards and
+project rows show the member count and the avatars of up to four owners; a project row
+also shows its counts, the last activity and the person's roles beyond membership,
+display data that grants nothing. It
 still hosts the organization's settings menu. These presentation rules add no inherited access;
 routes retain their permission checks. The shared
 [space landing](../../apps/frontend/src/rework/components/pages/TeamSettingsPage/TeamLandingPage.tsx)

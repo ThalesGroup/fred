@@ -3659,7 +3659,17 @@
       "subtitle": "The team projects you can open or join.",
       "empty": "No projects to display.",
       "mine": "Your projects",
-      "others": "Other team projects"
+      "others": "Other team projects",
+      "row": {
+        "agents_one": "{{count}} agent",
+        "agents_other": "{{count}} agents",
+        "documents_one": "{{count}} document",
+        "documents_other": "{{count}} documents",
+        "wikiPages_one": "{{count}} wiki page",
+        "wikiPages_other": "{{count}} wiki pages",
+        "lastActivity": "Active {{time}}",
+        "yourRoles": "Your roles in the project"
+      }
     },
     "teamUsage": {
       "projectPageTitle": "Project usage",

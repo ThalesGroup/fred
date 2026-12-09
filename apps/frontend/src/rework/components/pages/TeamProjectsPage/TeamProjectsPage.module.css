@@ -31,15 +31,9 @@
 
 .list {
   display: flex;
-  flex-wrap: wrap;
-  align-items: stretch;
-  gap: var(--spacing-m);
+  flex-direction: column;
+  gap: var(--spacing-xs);
   margin: 0;
   padding: 0;
   list-style: none;
-}
-
-/* The card stretches so a row's cards share one height. */
-.item {
-  display: flex;
 }

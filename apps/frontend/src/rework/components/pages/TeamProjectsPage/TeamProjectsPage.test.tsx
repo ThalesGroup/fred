@@ -32,7 +32,12 @@ vi.mock("./ProjectCreationModal", () => ({
   ),
 }));
 vi.mock("../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
-  useMySpacesQuery: () => ({ currentData: [{ id: "team-1", name: "Bid" }] }),
+  useMySpacesQuery: () => ({
+    currentData: [
+      { id: "team-1", name: "Bid" },
+      { id: "beta", name: "Beta", roles: ["member", "owner"] },
+    ],
+  }),
   useTeamProjectsQuery: (...args: unknown[]) => {
     h.query(...args);
     return {
@@ -54,10 +59,10 @@ vi.mock("@shared/molecules/PageHeader/PageHeader.tsx", () => ({
 vi.mock("@shared/molecules/PageEmptyState/PageEmptyState.tsx", () => ({
   default: ({ message }: { message: string }) => <span data-empty>{message}</span>,
 }));
-vi.mock("@shared/organisms/TeamCard/TeamCard", () => ({
-  default: ({ team, kind, onJoined }: { team: { name: string }; kind: string; onJoined: () => void }) => (
-    <button data-kind={kind} onClick={onJoined}>
-      {team.name}
+vi.mock("./ProjectRow", () => ({
+  default: ({ project, roles, onJoined }: { project: { name: string }; roles?: string[]; onJoined: () => void }) => (
+    <button data-roles={roles?.join(",") ?? ""} onClick={onJoined}>
+      {project.name}
     </button>
   ),
 }));
@@ -94,21 +99,21 @@ afterEach(async () => {
 });
 const render = async () => act(async () => root.render(<TeamProjectsPage />));
 
-it("lists the person's projects first, then the team's others, in server order, as cards that refresh after a join", async () => {
+it("lists the person's projects first, then the team's others, in server order, as rows with the person's roles that refresh after a join", async () => {
   h.projects = [project("atlas", "Atlas"), project("beta", "Beta", { is_member: true }), project("zeta", "Zeta")];
   await render();
   expect(h.query).toHaveBeenCalledWith({ id: "team-1" }, expect.objectContaining({ skip: false }));
   const sections = Array.from(container.querySelectorAll("section")).map((section) => [
     section.querySelector("h2")?.textContent,
-    Array.from(section.querySelectorAll("li button")).map((card) => [card.textContent, card.getAttribute("data-kind")]),
+    Array.from(section.querySelectorAll("li button")).map((row) => [row.textContent, row.getAttribute("data-roles")]),
   ]);
   expect(sections).toEqual([
-    ["rework.teamProjects.mine", [["Beta", "project"]]],
+    ["rework.teamProjects.mine", [["Beta", "member,owner"]]],
     [
       "rework.teamProjects.others",
       [
-        ["Atlas", "project"],
-        ["Zeta", "project"],
+        ["Atlas", ""],
+        ["Zeta", ""],
       ],
     ],
   ]);

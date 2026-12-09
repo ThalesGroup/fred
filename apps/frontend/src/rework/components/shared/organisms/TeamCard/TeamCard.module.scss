@@ -45,15 +45,6 @@
   gap: var(--spacing-s);
 }
 
-.teamAvatar {
-  flex-shrink: 0;
-  box-sizing: border-box;
-  border-radius: var(--radius-s);
-  width: 48px;
-  height: 48px;
-  object-fit: cover;
-}
-
 .teamCardHeaderText {
   display: flex;
   flex-direction: column;

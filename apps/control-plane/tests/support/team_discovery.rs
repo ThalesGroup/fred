@@ -983,12 +983,35 @@ async fn project_parameters_and_enrollment_follow_the_parent_team_audience() {
         .await
         .unwrap();
 
-    let ids = |cards: Vec<team_discovery::DiscoverableTeam>| {
+    let ids = |cards: Vec<team_discovery::ProjectCard>| {
         cards
             .into_iter()
-            .map(|c| (c.id, c.is_member, c.can_join))
+            .map(|c| (c.card.id, c.card.is_member, c.card.can_join))
             .collect::<Vec<_>>()
     };
+    // The list counts what each project holds; an untouched one reads as empty.
+    sqlx::query("insert into agent_instance(agent_instance_id,space_id,template_id,source_runtime_id,source_agent_id,display_name,tuning,created_by,logical_name) values(gen_random_uuid(),$1,gen_random_uuid(),'python','assistant','Fixture','{}','carol','fixture')")
+        .bind(shared.id).execute(&e.pool).await.unwrap();
+    sqlx::query("insert into wiki_page(page_id,space_id,slug,title,updated_by) values(gen_random_uuid(),$1,'charter','Charter','carol')")
+        .bind(shared.id).execute(&e.pool).await.unwrap();
+    let counts = team_discovery::projects(&e.pool, "carol", team.id)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|c| {
+            (
+                c.card.id,
+                c.agent_count,
+                c.document_count,
+                c.wiki_page_count,
+                c.last_activity_at.is_some(),
+            )
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        counts,
+        [(hidden.id, 0, 0, 0, false), (shared.id, 1, 0, 1, true)]
+    );
     assert_eq!(
         ids(team_discovery::projects(&e.pool, "carol", team.id)
             .await

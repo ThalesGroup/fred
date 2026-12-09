@@ -7,14 +7,15 @@ import { useTranslation } from "react-i18next";
 import Button from "@shared/atoms/Button/Button";
 import PageHeader from "@shared/molecules/PageHeader/PageHeader.tsx";
 import PageEmptyState from "@shared/molecules/PageEmptyState/PageEmptyState.tsx";
-import TeamCard from "@shared/organisms/TeamCard/TeamCard";
 import { useSpaceAccess } from "@core/hooks/useSpaceAccess";
 import { useMySpacesQuery, useTeamProjectsQuery } from "../../../../slices/controlPlane/controlPlaneApiEnhancements";
 import { sessionQueryArgs } from "../../../../slices/controlPlane/controlPlaneApi";
 import ProjectCreationModal from "./ProjectCreationModal";
+import ProjectRow from "./ProjectRow";
 import styles from "./TeamProjectsPage.module.css";
 
-/** The person's projects of the team, then its other visible ones: members open one, others join it when it is open.
+/** The person's projects of the team, then its other visible ones, as full-width rows: members
+ *  open one, others join it when it is open.
  *  The team's direct Owner also creates projects here. */
 export default function TeamProjectsPage() {
   const { teamId } = useParams();
@@ -24,7 +25,8 @@ export default function TeamProjectsPage() {
     refetchOnMountOrArgChange: true,
   });
   const access = useSpaceAccess(teamId ?? "", "manage");
-  const team = useMySpacesQuery().currentData?.find((space) => space.id === teamId);
+  const mySpaces = useMySpacesQuery().currentData;
+  const team = mySpaces?.find((space) => space.id === teamId);
   const [creating, setCreating] = useState(false);
   // currentData never carries a previous team's answer; a refetch keeps the cards in place.
   const projects = query.isError ? undefined : query.currentData;
@@ -71,8 +73,12 @@ export default function TeamProjectsPage() {
                 </h2>
                 <ul className={styles.list}>
                   {items.map((project) => (
-                    <li key={project.id} className={styles.item}>
-                      <TeamCard team={project} kind="project" onJoined={() => void query.refetch()} />
+                    <li key={project.id}>
+                      <ProjectRow
+                        project={project}
+                        roles={mySpaces?.find((space) => space.id === project.id)?.roles}
+                        onJoined={() => void query.refetch()}
+                      />
                     </li>
                   ))}
                 </ul>

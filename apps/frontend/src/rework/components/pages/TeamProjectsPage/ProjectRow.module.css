@@ -1,0 +1,127 @@
+/*
+ * Copyright Thales 2026
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/* Full width and short: a list of projects, not a gallery of cards. */
+.row {
+  display: flex;
+  position: relative;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-m);
+  border-radius: var(--radius-m);
+  background-color: var(--surface-container);
+  padding: var(--spacing-m);
+}
+
+.main {
+  display: flex;
+  flex: 1 1 280px;
+  flex-direction: column;
+  gap: var(--spacing-2xs);
+  min-width: 0;
+}
+
+.name {
+  overflow: hidden;
+  color: var(--on-surface);
+  font: var(--font-title-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.role {
+  flex-shrink: 0;
+  border-radius: var(--radius-s);
+  background-color: var(--secondary-container);
+  padding: var(--spacing-3xs) var(--spacing-xs);
+  color: var(--on-secondary-container);
+  font: var(--font-label-medium);
+}
+
+.description {
+  overflow: hidden;
+  color: var(--on-surface-retreat);
+  font: var(--font-body-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stats {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-2xs) var(--spacing-l);
+  margin-top: var(--spacing-2xs);
+  color: var(--on-surface);
+  font: var(--font-body-medium);
+}
+
+.stat {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-xs);
+}
+
+.stat > :first-child {
+  color: var(--on-surface-retreat);
+}
+
+/* Owners above the activity or the join offer, pinned to the row's end. */
+.side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--spacing-xs);
+  margin-left: auto;
+  max-width: 100%;
+}
+
+.owners {
+  min-width: 0;
+  overflow: hidden;
+}
+
+.note {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2xs);
+  color: var(--on-surface-muted);
+  font: var(--font-body-small);
+  text-align: end;
+  overflow-wrap: anywhere;
+}
+
+/* A member's row opens the project: state layer over the container on hover and press. */
+.link {
+  cursor: pointer;
+  color: inherit;
+  text-decoration: none;
+}
+
+/* Above every descendant so owner avatars are tinted with the row; pseudo-elements
+ * escape the global `*` rule, so restate the corner shape. */
+.link::before {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  corner-shape: inherit;
+  border-radius: inherit;
+  background: transparent;
+  pointer-events: none;
+  content: "";
+}
+
+.link:hover::before {
+  background: var(--state-on-surface-hover);
+}
+
+.link:active::before {
+  background: var(--state-on-surface-pressed);
+}
+
+.link:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
