@@ -133,13 +133,32 @@ class WordTemplateCapability(
         )
         if base is None:
             return None
+        batch_digests = set(
+            await connection.scalars(
+                select(WordTemplateBatch.operations_sha256)
+                .where(WordTemplateBatch.session_id == session_id)
+                .limit(10001)
+            )
+        )
+        digests = {base, *batch_digests}
+        batch_payloads = await connection.execute(
+            select(WordTemplateAsset.sha256, WordTemplateAsset.size).where(
+                WordTemplateAsset.session_id == session_id,
+                WordTemplateAsset.sha256.in_(batch_digests),
+            )
+        )
+        sizes = {digest: size for digest, size in batch_payloads}
+        if len(sizes) != len(batch_digests):
+            raise ValueError("editing_version_unavailable")
+        if sum(sizes.values()) > _MAX_VERSION_ASSET_BYTES:
+            raise ValueError("editing_version_limit")
         operations = await connection.scalars(
-            select(WordTemplateBatch.operations)
-            .where(WordTemplateBatch.session_id == session_id)
-            .limit(10001)
+            select(WordTemplateAsset.content).where(
+                WordTemplateAsset.session_id == session_id,
+                WordTemplateAsset.sha256.in_(batch_digests),
+            )
         )
         used = batch_image_ids(json.loads(batch) for batch in operations)
-        digests = {base}
         if used:
             image_digests = (
                 await connection.scalars(
@@ -184,12 +203,20 @@ class WordTemplateCapability(
             .table_valued(column("value", JSONB))
             .lateral()
         )
+        batches = (
+            func.jsonb_array_elements(states.c.state[WordTemplateBatch.__tablename__])
+            .table_valued(column("value", JSONB))
+            .lateral()
+        )
         required = (
             select(base.label("sha256"))
             .union(
                 select(images.c.value["sha256"].astext).select_from(
                     states.join(images, true())
-                )
+                ),
+                select(batches.c.value["operations_sha256"].astext).select_from(
+                    states.join(batches, true())
+                ),
             )
             .subquery()
         )
@@ -240,14 +267,17 @@ class WordTemplateCapability(
             row["image_id"]: row["sha256"]
             for row in state.get("cap_word_template_images", [])
         }
-        digests = {base, *image_digests.values()}
+        batch_digests = [row.get("operations_sha256") for row in batches]
+        if None in batch_digests:
+            return None
+        digests = {base, *image_digests.values(), *batch_digests}
         assets = await get_word_template_store().get_assets(session_id, digests)
         if len(assets) != len(digests):
             return None
         return await asyncio.to_thread(
             replay,
             assets[base],
-            [json.loads(row["operations"]) for row in batches],
+            [json.loads(assets[digest]) for digest in batch_digests],
             {image_id: assets[digest] for image_id, digest in image_digests.items()},
         )
 

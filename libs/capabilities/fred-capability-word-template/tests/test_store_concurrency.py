@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from hashlib import sha256
 import json
 import os
 from datetime import UTC, datetime
@@ -87,7 +88,10 @@ async def test_concurrent_session_mutations_recheck_under_the_row_lock() -> None
                     await asyncio.wait_for(asyncio.shield(undo), 0.1)
                 lock_session.add(
                     WordTemplateBatch(
-                        session_id="session", seq=2, operations="[]", author="model"
+                        session_id="session",
+                        seq=2,
+                        operations_sha256=sha256(b"[]").hexdigest(),
+                        author="model",
                     )
                 )
         with pytest.raises(BatchConflict):
@@ -115,20 +119,26 @@ async def test_concurrent_session_mutations_recheck_under_the_row_lock() -> None
                 )
                 with pytest.raises(TimeoutError):
                     await asyncio.wait_for(asyncio.shield(remove_image), 0.1)
-                lock_session.add(
-                    WordTemplateBatch(
-                        session_id="images",
-                        seq=1,
-                        operations=json.dumps(
-                            [
-                                {
-                                    "op": "write",
-                                    "markdown": f"![Chart](img:{image.image_id})",
-                                }
-                            ]
+                operations = json.dumps(
+                    [{"op": "write", "markdown": f"![Chart](img:{image.image_id})"}]
+                ).encode()
+                digest = sha256(operations).hexdigest()
+                lock_session.add_all(
+                    [
+                        WordTemplateAsset(
+                            session_id="images",
+                            sha256=digest,
+                            content=operations,
+                            size=len(operations),
+                            retained=True,
                         ),
-                        author="model",
-                    )
+                        WordTemplateBatch(
+                            session_id="images",
+                            seq=1,
+                            operations_sha256=digest,
+                            author="model",
+                        ),
+                    ]
                 )
         with pytest.raises(AssetInUse):
             await remove_image

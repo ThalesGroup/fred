@@ -108,7 +108,7 @@ class WordTemplateBatch(WordTemplateBase):
 
     session_id: Mapped[str] = mapped_column(String(128), primary_key=True)
     seq: Mapped[int] = mapped_column(Integer, primary_key=True)
-    operations: Mapped[str] = mapped_column(Text, nullable=False)
+    operations_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=_utcnow
     )
@@ -456,6 +456,24 @@ _IMAGE_INFO_COLUMNS = (
 )
 
 
+def batch_assets(session_id: str):
+    return (
+        select(
+            WordTemplateBatch.seq,
+            WordTemplateBatch.author,
+            WordTemplateBatch.operations_sha256,
+            WordTemplateAsset.content,
+        )
+        .join_from(
+            WordTemplateBatch,
+            WordTemplateAsset,
+            (WordTemplateAsset.session_id == WordTemplateBatch.session_id)
+            & (WordTemplateAsset.sha256 == WordTemplateBatch.operations_sha256),
+        )
+        .where(WordTemplateBatch.session_id == session_id)
+    )
+
+
 def _image_info(row: Any) -> ImageInfo:
     return ImageInfo(
         image_id=row.image_id,
@@ -660,11 +678,16 @@ class SqlWordTemplateStore(WordTemplateStore):
                 if int(last or 0) != expected_count:
                     raise BatchConflict(session_id)
                 seq = expected_count + 1
+                content = json.dumps(operations, ensure_ascii=False).encode()
+                digest = hashlib.sha256(content).hexdigest()
+                await self._store_asset(
+                    session, session_id, digest, content, retained=True
+                )
                 session.add(
                     WordTemplateBatch(
                         session_id=session_id,
                         seq=seq,
-                        operations=json.dumps(operations, ensure_ascii=False),
+                        operations_sha256=digest,
                         created_at=now,
                         author=author,
                     )
@@ -694,30 +717,22 @@ class SqlWordTemplateStore(WordTemplateStore):
     async def list_batches(self, session_id: str) -> list[Batch]:
         async with self._sessionmaker() as session:
             result = await session.execute(
-                select(WordTemplateBatch.operations)
-                .where(WordTemplateBatch.session_id == session_id)
-                .order_by(WordTemplateBatch.seq)
+                batch_assets(session_id).order_by(WordTemplateBatch.seq)
             )
-            return [json.loads(raw) for raw in result.scalars().all()]
+            return [json.loads(row.content) for row in result]
 
     async def list_batch_records(self, session_id: str) -> list[BatchRecord]:
         async with self._sessionmaker() as session:
             result = await session.execute(
-                select(
-                    WordTemplateBatch.seq,
-                    WordTemplateBatch.author,
-                    WordTemplateBatch.operations,
-                )
-                .where(WordTemplateBatch.session_id == session_id)
-                .order_by(WordTemplateBatch.seq)
+                batch_assets(session_id).order_by(WordTemplateBatch.seq)
             )
             return [
                 BatchRecord(
-                    seq=r.seq,
-                    author="collaborator" if r.author == "collaborator" else "model",
-                    operations=json.loads(r.operations),
+                    seq=row.seq,
+                    author="collaborator" if row.author == "collaborator" else "model",
+                    operations=json.loads(row.content),
                 )
-                for r in result.all()
+                for row in result
             ]
 
     async def drop_last_batch(
@@ -741,21 +756,16 @@ class SqlWordTemplateStore(WordTemplateStore):
                 if int(count or 0) != expected_count:
                     raise BatchConflict(session_id)
             last = (
-                (
-                    await session.execute(
-                        select(WordTemplateBatch)
-                        .where(WordTemplateBatch.session_id == session_id)
-                        .order_by(WordTemplateBatch.seq.desc())
-                        .limit(2)
-                    )
+                await session.execute(
+                    batch_assets(session_id)
+                    .order_by(WordTemplateBatch.seq.desc())
+                    .limit(2)
                 )
-                .scalars()
-                .all()
-            )
+            ).all()
             if not last:
                 return None
             dropped = last[0]
-            operations = json.loads(dropped.operations)
+            operations = json.loads(dropped.content)
             used = batch_image_ids((operations,))
             if used:
                 # A checkpoint may still see this batch after the undo commits.
@@ -856,14 +866,8 @@ class SqlWordTemplateStore(WordTemplateStore):
                 .where(WordTemplateSession.session_id == session_id)
                 .with_for_update()
             )
-            batches = (
-                await session.execute(
-                    select(WordTemplateBatch.operations).where(
-                        WordTemplateBatch.session_id == session_id
-                    )
-                )
-            ).scalars()
-            if image_id in batch_image_ids(json.loads(raw) for raw in batches):
+            batches = await session.execute(batch_assets(session_id))
+            if image_id in batch_image_ids(json.loads(row.content) for row in batches):
                 raise AssetInUse(image_id)
             digest = await session.scalar(
                 delete(WordTemplateImage)

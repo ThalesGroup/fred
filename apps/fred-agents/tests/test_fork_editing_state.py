@@ -611,6 +611,7 @@ async def test_fork_restores_the_selected_editing_version(
 async def test_word_forks_keep_the_right_logo_after_undo_and_source_erasure(
     checkpointer: FredSqlCheckpointer, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    import json
     from hashlib import sha256
     from io import BytesIO
     from zipfile import ZipFile
@@ -728,6 +729,13 @@ async def test_word_forks_keep_the_right_logo_after_undo_and_source_erasure(
     assert removed
 
     async def stored_assets(session_id: str) -> set[bytes]:
+        return {
+            content
+            for content in await all_assets(session_id)
+            if not content.startswith(b"[")
+        }
+
+    async def all_assets(session_id: str) -> set[bytes]:
         async with engine.connect() as conn:
             return set(
                 await conn.scalars(
@@ -748,6 +756,7 @@ async def test_word_forks_keep_the_right_logo_after_undo_and_source_erasure(
         **owner,
     )
     assert await stored_assets(fork) == {base_content, blue, green}
+    assert len(await all_assets(fork)) == 5
     green_id = image_ids["green"]
     assert await store.get_images(fork, [green_id]) == {green_id: green}
 
@@ -759,6 +768,12 @@ async def test_word_forks_keep_the_right_logo_after_undo_and_source_erasure(
         assert isinstance(version, str)
         snapshot = await history.editing_version(session_id, "owner", version)
         assert snapshot is not None
+        (batch,) = snapshot.state[word_store.WordTemplateBatch.__tablename__]
+        assert "operations" not in batch
+        digest = batch["operations_sha256"]
+        payloads = await store.get_assets(session_id, {digest})
+        assert list(payloads) == [digest]
+        assert len(json.loads(payloads[digest])) == 1
         rendered = await capability.render_conversation_version(
             session_id, snapshot.state
         )
@@ -785,7 +800,7 @@ async def test_word_forks_keep_the_right_logo_after_undo_and_source_erasure(
         await history.delete_session(session_id, "owner", cleanup_editing_state=cleanup)
 
     await erase(source)
-    assert await stored_assets(source) == set()
+    assert not await all_assets(source)
     with pytest.raises(PermissionError, match="Word session is unavailable"):
         await store.claim_session(source, "owner")
     assert await exported_logo(fork, 0) == {blue}
@@ -800,8 +815,9 @@ async def test_word_forks_keep_the_right_logo_after_undo_and_source_erasure(
         **owner,
     )
     await erase(fork)
-    assert await stored_assets(fork) == set()
+    assert not await all_assets(fork)
     assert await stored_assets(descendant) == {base_content, blue}
+    assert len(await all_assets(descendant)) == 3
     blue_id = image_ids["blue"]
     assert await store.get_images(descendant, [blue_id]) == {blue_id: blue}
     assert await exported_logo(descendant, 0) == {blue}
