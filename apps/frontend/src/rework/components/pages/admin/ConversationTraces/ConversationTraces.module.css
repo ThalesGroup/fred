@@ -1729,8 +1729,8 @@ button.frameRow {
 
 .inspectorAgentFacts {
   display: grid;
-  gap: var(--spacing-2xs);
-  padding: var(--spacing-2xs) var(--spacing-xs) var(--spacing-xs);
+  gap: var(--spacing-3xs);
+  padding: 0 var(--spacing-xs) var(--spacing-2xs);
   min-width: 0;
   color: var(--on-surface-retreat);
   font: var(--font-body-small);

@@ -6540,9 +6540,9 @@ conversation title in its compact header, beside the consent, export and
 delete actions. The labeled conversation ID and the chat link are copyable.
 The left column groups the user, team, and agent above Turns and calls.
 The agent's role stays visible. Expand the agent to see the description,
-template key and a shortened Agent ID. The copy button copies the full ID.
-The built-in Deep assistant template also displays the
-Deep label.
+a shortened Agent ID, and the template key in that order. The copy button
+copies the full ID. The built-in Deep assistant template also displays
+the Deep label.
 When the inspector regains focus, it refreshes the current evidence in the
 background. Loaded views stay mounted while requests complete. If the refresh
 removes access, the affected content is hidden or masked.
