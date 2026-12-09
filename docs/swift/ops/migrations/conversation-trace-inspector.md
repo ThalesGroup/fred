@@ -4,7 +4,7 @@ title: "Redesign the conversation trace inspector"
 impact: none
 configuration: none
 configuration_reason: "The inspector uses the existing capture settings and access checks."
-no_action_reason: "The frontend reads the existing conversation, trace, and stream APIs. Existing captures remain usable after a normal deployment."
+no_action_reason: "SSE relay data uses an optional field in the existing trace metadata. Existing captures remain usable after a normal deployment."
 ---
 ## Applicability
 
@@ -20,16 +20,17 @@ No configuration changes are required.
 
 ## Upgrade
 
-Deploy the frontend through the normal upgrade process.
+Deploy the runtime, control plane, and frontend through the normal upgrade process.
 
 ## Validation
 
 Open a conversation with a captured tool call and provider stream. Check the recorded conversation, the tool inputs and outputs, and the turn and SSE timelines.
+Run a newly captured OpenAI-compatible Chat Completions turn with streamed text and check the relay P95 and sample count.
 
 ## Rollback
 
-Use the normal frontend rollback procedure.
+Use the normal rollback procedure for the affected components.
 
 ## Limitations
 
-The display depends on recorded evidence and the existing content access rules. Calculating relay P95 requires a provider-to-client correlation that current captures do not record.
+The display depends on recorded evidence and the existing content access rules. Relay P95 requires a new managed ReAct or Deep capture with correlated OpenAI-compatible Chat Completions fragments.

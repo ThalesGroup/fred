@@ -32,6 +32,11 @@ from collections.abc import AsyncIterator
 from typing import Any
 
 import pytest
+from fred_core.model.sse_relay import (
+    RelayFrameOrigin,
+    get_relay_frame_origin,
+    set_relay_frame_origin,
+)
 from fred_runtime.react.react_message_codec import stringify_langchain_content
 from fred_runtime.react.react_runtime import (
     MAX_PREAMBLE_CHARS,
@@ -443,7 +448,7 @@ async def test_stream_promotes_mistral_reasoning_to_thought_events() -> None:
             {"type": "text", "text": "Hello world"},
         ]
     )
-    events = [
+    frames = [
         _stream_frame(
             [{"type": "thinking", "thinking": [{"type": "text", "text": "Plan: "}]}]
         ),
@@ -463,10 +468,14 @@ async def test_stream_promotes_mistral_reasoning_to_thought_events() -> None:
             ]
         ),
         _stream_frame("world"),
-        ("updates", {"agent": {"messages": [final_message]}}),
     ]
+    origins = [RelayFrameOrigin("attempt", index, 100 + index) for index in range(4)]
+    for frame, origin in zip(frames, origins, strict=True):
+        set_relay_frame_origin(frame[1][0], origin)
 
-    collected = await _run_stream(events)
+    collected = await _run_stream(
+        [*frames, ("updates", {"agent": {"messages": [final_message]}})]
+    )
 
     starts = [e for e in collected if isinstance(e, ThoughtStartEvent)]
     deltas = [e for e in collected if isinstance(e, ThoughtDeltaEvent)]
@@ -488,12 +497,15 @@ async def test_stream_promotes_mistral_reasoning_to_thought_events() -> None:
     # All reasoning fragments arrive as deltas of that block.
     assert "".join(d.delta for d in deltas) == "Plan: use no tools. Done."
     assert all(d.thought_id == starts[0].thought_id for d in deltas)
+    assert [get_relay_frame_origin(delta) for delta in deltas] == origins[:3]
 
     # Answer text is clean and complete; reasoning never leaks into it.
     assistant_text = "".join(a.delta for a in answer)
     assert assistant_text == "Hello world"
     assert "Plan:" not in assistant_text
     assert "thinking" not in assistant_text
+    assert [get_relay_frame_origin(delta) for delta in answer] == origins[2:]
+    assert all("relay" not in delta.model_dump_json() for delta in (*deltas, *answer))
 
     # Final answer is the clean text, with the reasoning block stripped.
     assert len(finals) == 1

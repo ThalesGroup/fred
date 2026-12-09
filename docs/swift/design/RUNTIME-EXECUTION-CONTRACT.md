@@ -7723,6 +7723,24 @@ The header read at
 same runtime binding, rank, and consent checks and works even when no frame
 was observed.
 
+#### SSE relay latency (2026-12-09)
+
+For new managed ReAct and Deep traces using OpenAI-compatible Chat
+Completions, including Azure, the transport carries the observed provider
+attempt reference, frame ordinal, and receipt time through the decoded
+model chunk. Fred retains this association for each directly relayed answer
+or model-native reasoning fragment until the serialized event is handed to
+ASGI. A provider frame may produce more than one such fragment. Events created
+by Fred and text buffered across frames by tool-call recovery leave no relay
+sample. The association is internal to the runtime. The measured interval
+ends at the server's ASGI send, before client network transit.
+
+The provider lane keeps an integer-millisecond histogram for the first 2048
+paired fragments across the execution segment, plus the total number of
+pairs for that lane. This uses the existing segment metadata write. A
+resumed execution produces its own segment on the same turn timeline. A
+capture without relay metadata remains readable.
+
 ### LangChain invocation and stream normalization (2026-11-19)
 
 For an admitted model call, LangChain callbacks record the invocation

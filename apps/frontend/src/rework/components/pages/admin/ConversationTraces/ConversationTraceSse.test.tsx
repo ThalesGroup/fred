@@ -26,7 +26,13 @@ const requests = vi.hoisted(() => ({
 const protectedHeader = "fictional-upstream-id";
 
 vi.mock("react-i18next", () => ({
-  useTranslation: () => ({ t: (key: string) => key, i18n: { language: "en" } }),
+  useTranslation: () => ({
+    t: (key: string, values?: { count?: number; total?: number }) =>
+      ["relaySamples", "relaySampled", "frameCount", "markerCount"].includes(key)
+        ? [key, values?.count, ...(values?.total == null ? [] : [values.total])].join(":")
+        : key,
+    i18n: { language: "en" },
+  }),
 }));
 vi.mock("../../../../../common/dynamicBaseQuery", () => ({
   createDynamicBaseQuery:
@@ -93,6 +99,7 @@ vi.mock("../../../../../common/dynamicBaseQuery", () => ({
 
 import { enhancedControlPlaneApi } from "../../../../../slices/controlPlane/controlPlaneApiEnhancements";
 import { ConversationTraceSse, TraceSseFramePayload } from "./ConversationTraceSse";
+import sseStyles from "./ConversationTraceSse.module.css";
 import styles from "./ConversationTraces.module.css";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -196,7 +203,7 @@ it("keeps open SSE headers during refresh but hides them on retries after denial
     });
     expect(host.querySelector(`[data-track="outgoing"] .${styles.headerMark}`)).toBeTruthy();
     expect(host.querySelector("[data-track] summary")).toBeNull();
-    expect(host.querySelector('[data-trace-navigation][tabindex]')?.textContent).toBe("streamHeaders");
+    expect(host.querySelector("[data-trace-navigation][tabindex]")?.textContent).toBe("streamHeaders");
     expect(requests.headers).toBe(0);
     const group = host.querySelector("details")!;
     await act(async () => {
@@ -438,9 +445,9 @@ it("scopes outgoing markers to the selected attempt and navigates events along a
       page_starts_ms: times.slice(0, 1),
     };
   }
-  const first = lane("first", 0, 10, [2, 5]);
-  const second = lane("second", 20, 30, [21, 25]);
-  const outer = lane("outer", 40, 80, [44, 75]);
+  const first = { ...lane("first", 0, 10, [2, 5]), relay: { counts_ms: { 1: 19, 4: 1 }, pair_count: 20 } };
+  const second = { ...lane("second", 20, 30, [21, 25]), relay: { counts_ms: { 0: 1, 50: 1 }, pair_count: 4 } };
+  const outer = { ...lane("outer", 40, 80, [44, 75]), relay: { counts_ms: {}, pair_count: 0 } };
   const inner = lane("inner", 50, 60, [53]);
   requests.segments = [
     { observed_through_rank: 1, provider: [first, second], outgoing: lane("outgoing", 0, 35, [3, 6, 22, 27, 35]) },
@@ -486,18 +493,30 @@ it("scopes outgoing markers to the selected attempt and navigates events along a
       expect(dots("outgoing")).toHaveLength(outgoing);
     });
   const selectedMarker = () => host.querySelector<HTMLButtonElement>('[data-sse-frame][aria-pressed="true"]');
+  const cursor = () => host.querySelector<HTMLElement>("[data-sse-cursor]");
+  const metric = () => host.querySelector(`.${sseStyles.metric}`)?.textContent;
   const press = (key: string) =>
     act(() => document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true })));
   try {
     await render(first.ref);
     await expectDots(2, 2);
+    const grid = host.querySelector(`.${sseStyles.timelineGrid}`);
+    const chart = grid?.querySelector(`.${sseStyles.chart}`);
+    const labels = [...(chart?.querySelectorAll(`.${sseStyles.trackLabel}`) ?? [])];
+    expect(labels.map((label) => label.firstElementChild?.textContent)).toEqual(["provider", "outgoing"]);
+    expect(labels.map((label) => label.lastElementChild?.textContent)).toEqual(["frameCount:2", "markerCount:2"]);
+    expect(chart?.querySelectorAll(`.${sseStyles.axis} span`)).toHaveLength(5);
+    expect(grid?.querySelector(`.${sseStyles.zoom} [role="slider"]`)).toBeTruthy();
+    expect(metric()).toBe("relayP95 1 ms · relaySamples:20");
     expect(selectedMarker()?.dataset.sseFrame).toBe("first-0");
-    expect(host.querySelector("[data-sse-cursor]")?.textContent).toBe("2 ms");
+    expect(cursor()?.textContent).toBe("2 ms");
+    expect(cursor()?.style.left).toBe(selectedMarker()?.style.left);
     act(() => dots("outgoing")[0].click());
     expect(selectedMarker()?.dataset.sseFrame).toBe("outgoing-0");
     expect(document.activeElement).toBe(host.querySelector('[data-trace-navigation="sse"]'));
     press("ArrowRight");
     expect(selectedMarker()?.dataset.sseFrame).toBe("outgoing-1");
+    expect(cursor()?.style.left).toBe(selectedMarker()?.style.left);
     press("ArrowUp");
     expect(selectedMarker()?.dataset.sseFrame).toBe("first-1");
     press("ArrowLeft");
@@ -506,6 +525,7 @@ it("scopes outgoing markers to the selected attempt and navigates events along a
     expect(selectedMarker()?.dataset.sseFrame).toBe("outgoing-0");
     await render(second.ref);
     await expectDots(2, 2);
+    expect(metric()).toBe("relayP95 50 ms · relaySampled:2:4");
     const zoomStart = host.querySelector('[role="slider"][aria-label="zoomStart"]');
     const zoomEnd = host.querySelector('[role="slider"][aria-label="zoomEnd"]');
     expect(zoomStart?.getAttribute("aria-valuemin")).toBe("20");
@@ -514,8 +534,14 @@ it("scopes outgoing markers to the selected attempt and navigates events along a
     expect(selectedMarker()?.dataset.sseFrame).toBe("second-0");
     await render(inner.ref);
     await expectDots(1, 0);
+    expect(metric()).toBe("relayP95 relayUnavailable");
+    await render(outer.ref);
+    await expectDots(2, 1);
+    expect(metric()).toBe("relayP95 relayUnavailable");
     await render();
     await expectDots(7, 9);
+    expect(host.querySelector('[data-track="outgoing"]')?.textContent).toContain("markerCount:9");
+    expect(metric()).toBe("relayP95 4 ms · relaySampled:22:24");
   } finally {
     act(() => root.unmount());
     store.dispatch(enhancedControlPlaneApi.util.resetApiState());

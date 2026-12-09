@@ -6689,8 +6689,11 @@ masked function tools and substitutes empty schemas for masked
 show the original masked projection.
 
 The SSE tab plots provider and interface events on one turn clock, with a
-legend, zoom range, lane counts, and a time cursor at the selected frame.
+legend, zoom range, and a time cursor at the selected frame. Each lane's
+count sits below its title to the left of the aligned plots.
 The legend keeps each color swatch aligned with its label when it wraps.
+Lane counts can wrap. The longest silence appears as a thin band centered on
+its lane.
 Fit data events sets the zoom around recorded activity. The zoom range can
 also be adjusted with the slider.
 The selected frame is displayed directly below the chart, with a raw view
@@ -6698,9 +6701,10 @@ in its toolbar. The selected frame marker indicates keyboard focus. Left
 and right move along the current lane. Up and down
 move between the provider and interface lanes at the nearest visible time.
 A marker can show when headers arrived before any frame. Recorded stream headers
-are available on demand below the chart. The existing SSE capture contains
-timestamps for each lane but cannot correlate individual frames across the
-lanes, so the relay P95 is unavailable.
+are available on demand below the chart. The relay P95 uses confirmed
+fragment pairs on the selected HTTP attempt or the whole turn. The sample
+count accompanies the value. Captures without confirmed pairs display
+the unavailable state.
 
 The LangChain tab shows the messages and tools handed to the model, the
 parsed or partial response, and any matching saved tool results in foldable

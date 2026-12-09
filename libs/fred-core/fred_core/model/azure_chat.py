@@ -2,9 +2,11 @@
 # Licensed under the Apache License, Version 2.0.
 """Preserve Azure's structured finish signal at the LangChain adapter."""
 
+from collections.abc import AsyncIterator
 from typing import Any
 
 import openai
+from fred_core.model.sse_relay import attach_provider_origin, observe_model_stream
 from langchain_core.outputs import ChatGenerationChunk, ChatResult
 from langchain_openai import AzureChatOpenAI
 
@@ -34,6 +36,13 @@ def _check_choices(choices: object) -> None:
 
 
 class FredAzureChatOpenAI(AzureChatOpenAI):
+    def _astream(self, *args: Any, **kwargs: Any) -> AsyncIterator[ChatGenerationChunk]:
+        return observe_model_stream(
+            super()._astream(*args, **kwargs),
+            structured_output="response_format" in kwargs
+            or "response_format" in self.model_kwargs,
+        )
+
     def _create_chat_result(
         self,
         response: dict[str, Any] | openai.BaseModel,
@@ -55,6 +64,9 @@ class FredAzureChatOpenAI(AzureChatOpenAI):
         if isinstance(provider_chunk, dict):
             _check_choices(provider_chunk.get("choices"))
             check_stream_refusal(provider_chunk.get("choices"))
-        return super()._convert_chunk_to_generation_chunk(
+        generation = super()._convert_chunk_to_generation_chunk(
             chunk, default_chunk_class, base_generation_info
         )
+        if generation is not None:
+            attach_provider_origin(generation.message)
+        return generation

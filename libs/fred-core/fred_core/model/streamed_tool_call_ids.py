@@ -16,6 +16,11 @@ from fred_core.model.http_capture import (
     observe_http_response,
     start_http_attempt,
 )
+from fred_core.model.sse_relay import (
+    RelayFrameHandoff,
+    RelayFrameOrigin,
+    active_relay_handoff,
+)
 from prometheus_client import Counter
 
 NORMALIZE_TOOL_CALL_IDS_SETTING = "normalize_streamed_tool_call_ids"
@@ -32,10 +37,15 @@ _CORRECTED_STREAMS = Counter(
 
 class _ToolCallEvents:
     def __init__(
-        self, attempt: HttpAttempt | None = None, *, normalize_tool_ids: bool = True
+        self,
+        attempt: HttpAttempt | None = None,
+        *,
+        normalize_tool_ids: bool = True,
+        relay: RelayFrameHandoff | None = None,
     ) -> None:
         self._attempt = attempt
         self._normalize_tool_ids = normalize_tool_ids
+        self._relay = relay
         self._known_calls: dict[tuple[int, int], str] = {}
         self._counted_correction = False
         self._frame = bytearray()
@@ -46,7 +56,7 @@ class _ToolCallEvents:
         self._frame_index = 0
         self._terminal_usage: dict[str, object] | None = None
 
-    def feed(self, chunk: bytes) -> Iterator[bytes]:
+    def feed(self, chunk: bytes, received_ms: int | None = None) -> Iterator[bytes]:
         if not chunk:
             return
         start = 0
@@ -54,6 +64,7 @@ class _ToolCallEvents:
             if self._line_has_data or self._frame:
                 yield from self._append(b"\n")
             else:
+                self._clear_origin()
                 yield b"\n"
             start = 1
         self._pending_lf = False
@@ -71,6 +82,14 @@ class _ToolCallEvents:
                 if self._frame:
                     frame = bytes(self._frame)
                     self._frame.clear()
+                    if self._relay is not None:
+                        self._relay.origin = (
+                            RelayFrameOrigin(
+                                self._attempt.ref, frame_index, received_ms
+                            )
+                            if self._attempt is not None and received_ms is not None
+                            else None
+                        )
                     yield self._normalize(frame, frame_index)
                 self._oversized = False
         if start < len(chunk):
@@ -78,6 +97,7 @@ class _ToolCallEvents:
             yield from self._append(chunk[start:])
 
     def finish(self) -> Iterator[bytes]:
+        self._clear_origin()
         if self._frame:
             yield bytes(self._frame)
             self._frame.clear()
@@ -93,8 +113,10 @@ class _ToolCallEvents:
 
     def _append(self, part: bytes) -> Iterator[bytes]:
         if self._oversized:
+            self._clear_origin()
             yield part
         elif len(self._frame) + len(part) > _MAX_EVENT_BYTES:
+            self._clear_origin()
             self._oversized = True
             self._known_calls.clear()
             if self._frame:
@@ -103,6 +125,10 @@ class _ToolCallEvents:
             yield part
         else:
             self._frame.extend(part)
+
+    def _clear_origin(self) -> None:
+        if self._relay is not None:
+            self._relay.origin = None
 
     def _normalize(self, frame: bytes, frame_index: int) -> bytes:
         first_frame = not self._started
@@ -131,6 +157,7 @@ class _ToolCallEvents:
             lines[index][5:].removeprefix(b" ").rstrip(b"\r\n") for index in data_lines
         )
         if data == b"[DONE]" and self._terminal_usage is not None:
+            self._clear_origin()
             return self._terminal_usage_frame() + frame
         try:
             event = json.loads(data)
@@ -346,8 +373,11 @@ class _AsyncNormalizedStream(httpx.AsyncByteStream):
         return self._iterator
 
     async def _iterate(self) -> AsyncIterator[bytes]:
+        relay = active_relay_handoff.get() if self._attempt is not None else None
         events = (
-            _ToolCallEvents(self._attempt, normalize_tool_ids=self._normalize)
+            _ToolCallEvents(
+                self._attempt, normalize_tool_ids=self._normalize, relay=relay
+            )
             if self._chat_completion
             else None
         )
@@ -355,12 +385,15 @@ class _AsyncNormalizedStream(httpx.AsyncByteStream):
             self._attempt.normalization_started(enabled=self._normalize)
         try:
             async for chunk in self._upstream.aiter_bytes():
-                if self._attempt is not None:
+                received_ms = (
                     self._attempt.sse_chunk(chunk)
+                    if self._attempt is not None
+                    else None
+                )
                 if events is None:
                     yield chunk
                 else:
-                    for frame in events.feed(chunk):
+                    for frame in events.feed(chunk, received_ms):
                         yield frame
             if events is not None:
                 for frame in events.finish():

@@ -19,23 +19,57 @@
   font-variant-numeric: tabular-nums;
 }
 
+.timelineGrid {
+  display: grid;
+  grid-template-columns: fit-content(min(8rem, 42%)) minmax(0, 1fr);
+  gap: var(--spacing-2xs) var(--spacing-xs);
+  padding-inline-end: 0.625rem;
+  min-width: 0;
+}
+
+.chart,
+.lanes,
+.track {
+  display: grid;
+  grid-template-columns: subgrid;
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+
+.chart {
+  row-gap: var(--spacing-xs);
+}
+
 .chart:focus-visible {
   outline: none;
 }
 
 .lanes {
-  display: grid;
   position: relative;
-  gap: var(--spacing-2xs);
-  min-width: 0;
+  row-gap: var(--spacing-2xs);
 }
 
 .lanes:has(.cursor) {
   padding-block-end: 1.15rem;
 }
 
-.track {
-  gap: 0;
+.trackLabel {
+  align-self: center;
+  min-width: 0;
+  font: var(--font-label-large);
+  overflow-wrap: anywhere;
+}
+
+.trackStats {
+  display: grid;
+  gap: var(--spacing-3xs);
+  color: var(--on-surface-retreat);
+  font: var(--font-label-medium);
+  font-variant-numeric: tabular-nums;
+}
+
+.trackCount {
+  max-inline-size: 14ch;
 }
 
 .plot {
@@ -46,8 +80,10 @@
 }
 
 .plot > span {
-  inset-block: var(--spacing-3xs);
+  translate: 0 -50%;
+  inset-block: 50% auto;
   border-radius: var(--radius-xs);
+  block-size: var(--spacing-m);
 }
 
 .plot .marker {
@@ -64,14 +100,20 @@
   outline-color: var(--on-surface);
 }
 
+.cursorLayer {
+  position: absolute;
+  grid-area: 1 / 2 / 3 / 3;
+  z-index: 1;
+  inset: 0;
+  pointer-events: none;
+}
+
 .cursor {
   position: absolute;
   transform: translateX(-50%);
-  z-index: 1;
-  inset-block: 0 1.15rem;
+  inset-block: 0;
   background: var(--primary);
   width: 1px;
-  pointer-events: none;
 }
 
 .cursorTime {
@@ -94,6 +136,40 @@
 
 .lanes:has(.cursor) .cursor[data-edge="end"] .cursorTime {
   transform: translateX(-100%);
+}
+
+.axis,
+.zoom {
+  grid-column: 2;
+  min-width: 0;
+}
+
+.axis {
+  position: relative;
+  min-block-size: 1lh;
+  color: var(--on-surface-retreat);
+  font: var(--font-label-medium);
+  font-variant-numeric: tabular-nums;
+}
+
+.axis span {
+  position: absolute;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+
+.axis span:first-child {
+  transform: none;
+}
+
+.axis span:last-child {
+  transform: translateX(-100%);
+}
+
+@container trace-evidence (max-width: 32rem) {
+  .axis span:nth-child(even) {
+    display: none;
+  }
 }
 
 .payload {

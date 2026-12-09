@@ -120,6 +120,29 @@ function pagesInLane({ stream, clip }: Lane) {
   );
 }
 
+function relayPercentile(providerLanes: Lane[]) {
+  const counts = new Map<number, number>();
+  let samples = 0;
+  let pairs = 0;
+  for (const { stream } of providerLanes) {
+    if (!stream.relay) continue;
+    pairs += stream.relay.pair_count;
+    for (const [duration, count] of Object.entries(stream.relay.counts_ms)) {
+      const ms = Number(duration);
+      if (!Number.isSafeInteger(ms) || ms < 0 || !Number.isSafeInteger(count) || count <= 0) continue;
+      counts.set(ms, (counts.get(ms) ?? 0) + count);
+      samples += count;
+    }
+  }
+  if (!samples) return;
+  const rank = Math.ceil(samples * 0.95);
+  let cumulative = 0;
+  for (const [ms, count] of [...counts].sort(([a], [b]) => a - b)) {
+    cumulative += count;
+    if (cumulative >= rank) return { p95: ms, samples, pairs };
+  }
+}
+
 export function TraceSseFramePayload({
   sessionId,
   exchangeId,
@@ -202,6 +225,7 @@ function SseTrack({
   source,
   lanes,
   events,
+  retainedCount,
   view,
   selected,
   select,
@@ -210,6 +234,7 @@ function SseTrack({
   source: TrackSource;
   lanes: Lane[];
   events: TimedFrame[];
+  retainedCount: number;
   view: SseRange;
   selected: string | undefined;
   select: (key: string) => void;
@@ -234,16 +259,19 @@ function SseTrack({
     ? "partial"
     : (last?.stream.availability ?? "unavailable");
   const plotted = plotFrames(events, view, selected);
-  const count =
-    source === "provider" ? lanes.reduce((total, { stream }) => total + stream.frame_count, 0) : plotted.length;
+  const count = lanes.some(({ clip }) => clip)
+    ? retainedCount
+    : lanes.reduce((total, { stream }) => total + stream.frame_count, 0);
   const failure =
     last && failureEndings.has(last.stream.ending) && withinLane(last, last.stream.end_ms) ? last : undefined;
   return (
-    <section className={`${styles.sseTrack} ${sseStyles.track}`} data-track={source} aria-label={t(source)}>
-      <div className={styles.trackHeader}>
+    <section className={sseStyles.track} data-track={source} aria-label={t(source)}>
+      <div className={sseStyles.trackLabel}>
         <strong>{t(source)}</strong>
-        <div className={styles.sseStats}>
-          <span>{t(source === "provider" ? "frameCount" : "markerCount", { count })}</span>
+        <div className={sseStyles.trackStats}>
+          <span className={sseStyles.trackCount}>
+            {t(source === "provider" ? "frameCount" : "markerCount", { count })}
+          </span>
           {last && (presence === "partial" || presence === "unavailable") && (
             <span>{t("availability." + presence)}</span>
           )}
@@ -548,49 +576,57 @@ function Timeline({
             {t("fit")}
           </Button>
         </div>
-        <div
-          className={`${styles.chartGroup} ${sseStyles.chart}`}
-          data-trace-navigation="sse"
-          role="group"
-          aria-label={t("turnTimeline")}
-          aria-describedby={active ? selectedLabelId : undefined}
-          aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown"
-          ref={chart}
-          tabIndex={active ? 0 : undefined}
-          onKeyDown={navigate}
-        >
-          <div className={sseStyles.lanes}>
-            {trackSources.map((source) => (
-              <SseTrack
-                key={source}
-                source={source}
-                lanes={lanes[source]}
-                events={visibleBySource[source]}
-                view={view}
-                selected={active?.key}
-                select={selectFrame}
-                elapsed={elapsed}
-              />
-            ))}
-            {active && (
-              <span
-                className={sseStyles.cursor}
-                data-sse-cursor
-                data-edge={cursor < 5 ? "start" : cursor > 95 ? "end" : undefined}
-                aria-hidden="true"
-                style={{ left: cursor + "%" }}
-              >
-                <span className={sseStyles.cursorTime}>{elapsed(active.frame.at_ms)}</span>
-              </span>
-            )}
+        <div className={sseStyles.timelineGrid}>
+          <div
+            className={sseStyles.chart}
+            data-trace-navigation="sse"
+            role="group"
+            aria-label={t("turnTimeline")}
+            aria-describedby={active ? selectedLabelId : undefined}
+            aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown"
+            ref={chart}
+            tabIndex={active ? 0 : undefined}
+            onKeyDown={navigate}
+          >
+            <div className={sseStyles.lanes}>
+              {trackSources.map((source) => (
+                <SseTrack
+                  key={source}
+                  source={source}
+                  lanes={lanes[source]}
+                  events={visibleBySource[source]}
+                  retainedCount={points[source].length}
+                  view={view}
+                  selected={active?.key}
+                  select={selectFrame}
+                  elapsed={elapsed}
+                />
+              ))}
+              {active && (
+                <div className={sseStyles.cursorLayer} aria-hidden="true">
+                  <span
+                    className={sseStyles.cursor}
+                    data-sse-cursor
+                    data-edge={cursor < 5 ? "start" : cursor > 95 ? "end" : undefined}
+                    style={{ left: cursor + "%" }}
+                  >
+                    <span className={sseStyles.cursorTime}>{elapsed(active.frame.at_ms)}</span>
+                  </span>
+                </div>
+              )}
+            </div>
+            <div className={sseStyles.axis} aria-hidden="true">
+              {[0, 1, 2, 3, 4].map((step) => (
+                <span key={step} style={{ left: step * 25 + "%" }}>
+                  {elapsed(view.start + ((view.end - view.start) * step) / 4)}
+                </span>
+              ))}
+            </div>
           </div>
-          <div className={styles.axis} aria-hidden="true">
-            {[0, 1, 2, 3, 4].map((step) => (
-              <span key={step}>{elapsed(view.start + ((view.end - view.start) * step) / 4)}</span>
-            ))}
+          <div className={sseStyles.zoom}>
+            <SseWindow value={view} extent={extent} onChange={setRange} elapsed={elapsed} />
           </div>
         </div>
-        <SseWindow value={view} extent={extent} onChange={setRange} elapsed={elapsed} />
       </div>
       {indexes.isLoading && <p role="status">{t("loading")}</p>}
       {indexes.hasError && <p role="status">{t("frameIndexUnavailable")}</p>}
@@ -630,7 +666,7 @@ export function ConversationTraceSse({
   attemptRef?: string | null;
   cutoffRank?: number;
 }) {
-  const { t } = useTranslation(undefined, { keyPrefix: prefix });
+  const { t, i18n } = useTranslation(undefined, { keyPrefix: prefix });
   const metadata = enhancedControlPlaneApi.useListConversationTraceSseSegmentsQuery(
     attemptRef === null ? skipToken : { sessionId, exchangeId: turn.exchange_id },
     { refetchOnMountOrArgChange: true },
@@ -663,12 +699,25 @@ export function ConversationTraceSse({
     }
     return result;
   }, [metadata.currentData, turn, cutoffRank, attemptRef]);
+  const relay = useMemo(
+    () => (metadata.error ? undefined : relayPercentile(lanes.provider)),
+    [metadata.error, lanes.provider],
+  );
+  const elapsed = traceElapsedFormatter(i18n.language);
   return (
     <section className={styles.sseTimeline} aria-label={t("title")}>
       <div className={styles.sectionHeading}>
         <h2>{t("title")}</h2>
-        <p className={sseStyles.metric} title={t("relayUnavailableReason")}>
-          {t("relayP95")} <strong>{t("relayUnavailable")}</strong>
+        <p className={sseStyles.metric} title={t(relay ? "relayMeasuredHint" : "relayUnavailableReason")}>
+          {t("relayP95")} <strong>{relay ? elapsed(relay.p95) : t("relayUnavailable")}</strong>
+          {relay && (
+            <span>
+              {" · "}
+              {relay.samples < relay.pairs
+                ? t("relaySampled", { count: relay.samples, total: relay.pairs })
+                : t("relaySamples", { count: relay.samples })}
+            </span>
+          )}
         </p>
       </div>
       {metadata.error ? (

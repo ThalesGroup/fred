@@ -7890,6 +7890,12 @@ export type TraceSseEnding =
   | "transport_error"
   | "http_rejected"
   | "not_sse";
+export type TraceSseRelay = {
+  counts_ms: {
+    [key: string]: number;
+  };
+  pair_count: number;
+};
 export type TraceSseLane = {
   ref: string;
   started_ms: number;
@@ -7902,6 +7908,7 @@ export type TraceSseLane = {
   ending: TraceSseEnding;
   frame_count: number;
   page_starts_ms?: number[];
+  relay?: TraceSseRelay | null;
 };
 export type TraceSseSegment = {
   observed_through_rank: number | null;

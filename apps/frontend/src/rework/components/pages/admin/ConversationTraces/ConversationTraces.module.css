@@ -1060,34 +1060,6 @@
   min-height: 2.5rem;
 }
 
-.chartGroup,
-.sseTrack {
-  display: grid;
-  gap: var(--spacing-xs);
-}
-
-.chartGroup {
-  margin-inline: 0.625rem;
-}
-
-.trackHeader {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--spacing-3xs) var(--spacing-s);
-  font: var(--font-label-large);
-}
-
-.sseStats {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--spacing-3xs) var(--spacing-xs);
-  color: var(--on-surface-retreat);
-  font: var(--font-label-medium);
-  font-variant-numeric: tabular-nums;
-}
-
 .sseGapLabel {
   border-radius: var(--radius-xs);
   background: var(--warning-container);
@@ -1177,19 +1149,6 @@ button.sseDot:hover,
   color: var(--on-error);
 }
 
-.axis {
-  display: flex;
-  justify-content: space-between;
-  gap: var(--spacing-xs);
-  color: var(--on-surface-retreat);
-  font: var(--font-label-medium);
-  font-variant-numeric: tabular-nums;
-}
-
-.axis span {
-  white-space: nowrap;
-}
-
 .windowControl {
   display: grid;
   gap: var(--spacing-xs);
@@ -1198,7 +1157,6 @@ button.sseDot:hover,
 
 .rangeRail {
   position: relative;
-  margin-inline: 0.625rem;
   border-radius: var(--radius-xs);
   background: var(--surface-container-high);
   height: 1.5rem;
@@ -1539,10 +1497,6 @@ button.frameRow {
 @container trace-evidence (max-width: 24rem) {
   .frameDetails {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .axis span:nth-child(even) {
-    display: none;
   }
 }
 
