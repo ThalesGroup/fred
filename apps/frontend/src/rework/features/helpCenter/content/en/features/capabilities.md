@@ -134,6 +134,11 @@ nothing was kept: turn on reasoning or choose a more capable model.
 keeps it and applies it in the following conversations, including those of
 your colleagues.
 
+### Search the web
+
+In **Simple**, select **Search the web** to let the agent search public sources
+and read web pages.
+
 ## Document production
 
 ### Generate a Word document
