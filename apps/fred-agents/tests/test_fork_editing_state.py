@@ -821,3 +821,113 @@ async def test_word_forks_keep_the_right_logo_after_undo_and_source_erasure(
     blue_id = image_ids["blue"]
     assert await store.get_images(descendant, [blue_id]) == {blue_id: blue}
     assert await exported_logo(descendant, 0) == {blue}
+
+    # Journal replay and base/image copying have separate byte budgets.
+    from fred_capability_word_template import capability as word_cap
+
+    (operation,) = await store.list_batches(descendant)
+    (serialized,) = [
+        data for data in await all_assets(descendant) if data.startswith(b"[")
+    ]
+    monkeypatch.setattr(
+        word_cap, "_MAX_VERSION_ASSET_BYTES", len(base_content) + len(blue)
+    )
+    monkeypatch.setattr(word_cap, "_MAX_VERSION_JOURNAL_BYTES", len(serialized))
+    async with engine.connect() as conn:
+        assert await capability.conversation_state_keys(conn, descendant)
+    await store.append_batch(descendant, base, operation, writer, expected_count=1)
+    assert len(await all_assets(descendant)) == 3
+    async with engine.connect() as conn:
+        with pytest.raises(ValueError, match="editing_version_limit"):
+            await capability.conversation_state_keys(conn, descendant)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("checkpointer", ["sqlite"], indirect=True)
+async def test_managed_sqlite_editing_writers_cannot_recreate_an_erased_conversation(
+    checkpointer: FredSqlCheckpointer,
+) -> None:
+    from fred_capability_ppt_filler.builder.capability import PptBuilderCapability
+    from fred_capability_ppt_filler.builder.deck_plans import SqlDeckPlanStore
+    from fred_capability_spreadsheet.capability import SpreadsheetCapability
+    from fred_capability_spreadsheet.store import SqlWorkbookSpecStore, StoredWorkbook
+    from fred_capability_word_template.capability import WordTemplateCapability
+    from fred_capability_word_template.store import (
+        BaseRef,
+        SqlWordTemplateStore,
+        Writer,
+    )
+    from fred_runtime.runtime_support.conversation_editing import erase_editing_state
+
+    engine = checkpointer.store.engine
+    history = PostgresHistoryStore(engine)
+    registry = CapabilityRegistry()
+    for capability in (
+        SpreadsheetCapability(),
+        PptBuilderCapability(),
+        WritableDocumentCapability(),
+        WordTemplateCapability(),
+    ):
+        registry.register(capability)
+    registry.validate()
+    async with engine.begin() as conn:
+        for cap_id in registry.ids():
+            for model in registry.capability(cap_id).manifest.tables:
+                await conn.run_sync(
+                    cast(Table, model.__table__).create, checkfirst=True
+                )
+
+    sid = "local-erased"
+    sessions = make_session_factory(engine)
+    workbook = SqlWorkbookSpecStore(sessions, managed=True)
+    plans = SqlDeckPlanStore(sessions, managed=True)
+    word = SqlWritableDocumentStore(sessions, managed=True)
+    template = SqlWordTemplateStore(sessions, managed=True)
+    writes = (
+        lambda: workbook.put(sid, "agent", StoredWorkbook("book", 1, "report", "{}")),
+        lambda: plans.put(sid, "agent", "{}"),
+        lambda: word.upsert(
+            WritableDocumentRecord(sid, "doc", "owner", "Report", "# Text")
+        ),
+        lambda: template.append_batch(
+            sid,
+            BaseRef("template", "library:report"),
+            [],
+            Writer("owner"),
+            expected_count=0,
+        ),
+    )
+    assert await history.save_managed_turn(
+        session_id=sid,
+        user_id="owner",
+        team_id="team",
+        agent_instance_id="agent",
+        messages=[make_assistant_final(sid, "start", 0, "Saved")],
+    )
+    for write in writes:
+        await write()
+
+    async def erase(session: AsyncSession) -> None:
+        await erase_editing_state(session, sid, registry)
+
+    await history.delete_session(sid, "owner", cleanup_editing_state=erase)
+    for write in writes:
+        with pytest.raises(PermissionError):
+            await write()
+
+    async with engine.connect() as conn:
+        for cap_id in registry.ids():
+            capability = registry.capability(cap_id)
+            erased = {
+                *capability.conversation_state_tables,
+                *capability.conversation_cleanup_tables,
+            }
+            for model in capability.manifest.tables:
+                table = cast(Table, model.__table__)
+                if table.name in erased:
+                    assert (
+                        await conn.scalar(
+                            select(table.c.session_id).where(table.c.session_id == sid)
+                        )
+                        is None
+                    )

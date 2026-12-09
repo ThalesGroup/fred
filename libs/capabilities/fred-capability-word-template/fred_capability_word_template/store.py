@@ -486,8 +486,11 @@ def _image_info(row: Any) -> ImageInfo:
 
 
 class SqlWordTemplateStore(WordTemplateStore):
-    def __init__(self, sessionmaker: async_sessionmaker[AsyncSession]) -> None:
+    def __init__(
+        self, sessionmaker: async_sessionmaker[AsyncSession], *, managed: bool = False
+    ) -> None:
         self._sessionmaker = sessionmaker
+        self._managed = managed
 
     async def _store_asset(
         self,
@@ -541,7 +544,7 @@ class SqlWordTemplateStore(WordTemplateStore):
                 history = history.where(SessionHistoryRow.user_id == user_id)
             if await session.scalar(history.limit(1)) is None:
                 raise PermissionError("Word session is unavailable")
-        elif session.get_bind().dialect.name != "postgresql":
+        elif not self._managed and session.get_bind().dialect.name != "postgresql":
             # Standalone SQLite stores do not install the Runtime fence.
             return
         if not await open_managed_session_write_fence(session, session_id):
@@ -1023,7 +1026,7 @@ def get_word_template_store() -> WordTemplateStore:
 
     if _provider is not None:
         return _provider()
-    return SqlWordTemplateStore(_default_sessionmaker())
+    return SqlWordTemplateStore(_default_sessionmaker(), managed=True)
 
 
 def set_store_provider(provider: Callable[[], WordTemplateStore]) -> None:

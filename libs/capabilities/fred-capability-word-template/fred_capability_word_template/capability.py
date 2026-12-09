@@ -95,6 +95,28 @@ from fred_capability_word_template.tools import (
 logger = logging.getLogger(__name__)
 
 _MAX_VERSION_ASSET_BYTES = 96 * 1024 * 1024
+_MAX_VERSION_JOURNAL_BYTES = 192 * 1024 * 1024
+_MAX_VERSION_BATCHES = 10000
+
+
+def _used_batch_images(operations: Sequence[bytes]) -> set[str]:
+    return batch_image_ids(json.loads(batch) for batch in operations)
+
+
+def _replay_checkpoint(
+    base: bytes,
+    batches: Sequence[str],
+    images: Mapping[str, str],
+    assets: Mapping[str, bytes],
+) -> bytes:
+    from fred_capability_word_template.operations import replay
+
+    decoded = {digest: json.loads(assets[digest]) for digest in set(batches)}
+    return replay(
+        base,
+        [decoded[digest] for digest in batches],
+        {image_id: assets[digest] for image_id, digest in images.items()},
+    )
 
 
 def _analysis_input(content: bytes) -> tuple[str, str]:
@@ -133,32 +155,35 @@ class WordTemplateCapability(
         )
         if base is None:
             return None
-        batch_digests = set(
-            await connection.scalars(
-                select(WordTemplateBatch.operations_sha256)
+        batches = (
+            await connection.execute(
+                select(WordTemplateBatch.operations_sha256, WordTemplateAsset.size)
+                .outerjoin_from(
+                    WordTemplateBatch,
+                    WordTemplateAsset,
+                    (WordTemplateAsset.session_id == WordTemplateBatch.session_id)
+                    & (WordTemplateAsset.sha256 == WordTemplateBatch.operations_sha256),
+                )
                 .where(WordTemplateBatch.session_id == session_id)
-                .limit(10001)
+                .limit(_MAX_VERSION_BATCHES + 1)
             )
-        )
-        digests = {base, *batch_digests}
-        batch_payloads = await connection.execute(
-            select(WordTemplateAsset.sha256, WordTemplateAsset.size).where(
-                WordTemplateAsset.session_id == session_id,
-                WordTemplateAsset.sha256.in_(batch_digests),
-            )
-        )
-        sizes = {digest: size for digest, size in batch_payloads}
-        if len(sizes) != len(batch_digests):
+        ).all()
+        if any(size is None for _, size in batches):
             raise ValueError("editing_version_unavailable")
-        if sum(sizes.values()) > _MAX_VERSION_ASSET_BYTES:
+        if (
+            len(batches) > _MAX_VERSION_BATCHES
+            or sum(size for _, size in batches) > _MAX_VERSION_JOURNAL_BYTES
+        ):
             raise ValueError("editing_version_limit")
+        batch_digests = {digest for digest, _ in batches}
+        digests = {base}
         operations = await connection.scalars(
             select(WordTemplateAsset.content).where(
                 WordTemplateAsset.session_id == session_id,
                 WordTemplateAsset.sha256.in_(batch_digests),
             )
         )
-        used = batch_image_ids(json.loads(batch) for batch in operations)
+        used = await asyncio.to_thread(_used_batch_images, operations.all())
         if used:
             image_digests = (
                 await connection.scalars(
@@ -254,8 +279,6 @@ class WordTemplateCapability(
     async def render_conversation_version(
         self, session_id: str, state: Mapping[str, Any]
     ) -> bytes | None:
-        from fred_capability_word_template.operations import replay
-
         bases = state.get("cap_word_template_sessions", [])
         base = bases[0].get("base_sha256") if bases else None
         if not base:
@@ -267,18 +290,23 @@ class WordTemplateCapability(
             row["image_id"]: row["sha256"]
             for row in state.get("cap_word_template_images", [])
         }
-        batch_digests = [row.get("operations_sha256") for row in batches]
-        if None in batch_digests:
-            return None
+        batch_digests: list[str] = []
+        for batch in batches:
+            digest = batch.get("operations_sha256")
+            if not isinstance(digest, str):
+                return None
+            batch_digests.append(digest)
         digests = {base, *image_digests.values(), *batch_digests}
         assets = await get_word_template_store().get_assets(session_id, digests)
         if len(assets) != len(digests):
             return None
+        if (
+            sum(len(assets[digest]) for digest in batch_digests)
+            > _MAX_VERSION_JOURNAL_BYTES
+        ):
+            return None
         return await asyncio.to_thread(
-            replay,
-            assets[base],
-            [json.loads(assets[digest]) for digest in batch_digests],
-            {image_id: assets[digest] for image_id, digest in image_digests.items()},
+            _replay_checkpoint, assets[base], batch_digests, image_digests, assets
         )
 
     manifest = CapabilityManifest(
