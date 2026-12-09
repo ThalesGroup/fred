@@ -371,6 +371,23 @@
         "plainText": "Plain text"
       }
     },
+    "technical_diagram": {
+      "name": "Technical diagrams",
+      "description": "Create and revise native draw.io diagrams in chat.",
+      "panel": { "technical_diagram": { "title": "Diagrams", "launcher": "Diagrams" } },
+      "open": "Open diagram: {{title}}",
+      "tabs": "Diagrams in this conversation",
+      "historical": "Earlier revision",
+      "latest": "Latest revision",
+      "zoomIn": "Zoom in",
+      "zoomOut": "Zoom out",
+      "fit": "Fit diagram",
+      "download": "Download .drawio",
+      "loading": "Loading diagram...",
+      "unavailable": "This diagram revision is unavailable.",
+      "target": "Diagram: {{title}} (rev. {{revision}})",
+      "clearTarget": "Remove {{title}} as the default diagram for this message"
+    },
     "spreadsheet": {
       "name": "Generate an Excel file",
       "description": "Ability to create a downloadable Excel workbook with typed columns and totals.",
@@ -6451,7 +6468,8 @@
       "close": "Close",
       "where": {
         "chat": "Open a conversation with an agent: this part will start automatically.",
-        "conversationTraces": "Open conversation traces in the technical console."
+        "conversationTraces": "Open conversation traces in the technical console.",
+        "technicalDiagrams": "Open a conversation with Technical diagrams enabled and generate a diagram."
       },
       "dialog": {
         "title": "What would you like to explore?",
@@ -6746,6 +6764,22 @@
         "submit": {
           "title": "Create your prompt",
           "body": "Click Create to save the prompt. If the button is unavailable or you need to change a field, click Previous to return to the form."
+        }
+      },
+      "technical-diagrams": {
+        "label": "Technical diagrams",
+        "summary": "Preview an editable draw.io diagram and revise it in chat.",
+        "open": {
+          "title": "Open a diagram",
+          "body": "Click the diagram card to open the revision delivered in this reply."
+        },
+        "preview": {
+          "title": "Inspect the diagram beside the chat",
+          "body": "Use the tabs to switch diagrams. Zoom and pan to inspect the shapes, or download the editable draw.io file."
+        },
+        "revise": {
+          "title": "Ask for a change",
+          "body": "Ask for a specific edit, such as adding a queue between two services. The displayed diagram is the default target. Name a different diagram to change it instead."
         }
       },
       "conversation-traces": {

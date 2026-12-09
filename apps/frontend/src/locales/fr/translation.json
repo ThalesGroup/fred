@@ -371,6 +371,23 @@
         "plainText": "Texte brut"
       }
     },
+    "technical_diagram": {
+      "name": "Diagrammes techniques",
+      "description": "Créez et retouchez des diagrammes draw.io natifs dans le chat.",
+      "panel": { "technical_diagram": { "title": "Diagrammes", "launcher": "Diagrammes" } },
+      "open": "Ouvrir le diagramme : {{title}}",
+      "tabs": "Diagrammes de cette conversation",
+      "historical": "Ancienne révision",
+      "latest": "Dernière révision",
+      "zoomIn": "Agrandir",
+      "zoomOut": "Réduire",
+      "fit": "Ajuster le diagramme",
+      "download": "Télécharger le .drawio",
+      "loading": "Chargement du diagramme...",
+      "unavailable": "Cette révision du diagramme est indisponible.",
+      "target": "Diagramme : {{title}} (rév. {{revision}})",
+      "clearTarget": "Retirer {{title}} comme diagramme par défaut pour ce message"
+    },
     "spreadsheet": {
       "name": "Générer un fichier Excel",
       "description": "Capacité de créer un classeur Excel téléchargeable, avec des colonnes typées et des totaux.",
@@ -6451,7 +6468,8 @@
       "close": "Fermer",
       "where": {
         "chat": "Ouvrez une conversation avec un agent : cette partie démarrera automatiquement.",
-        "conversationTraces": "Ouvrez les traces de conversation dans la console technique."
+        "conversationTraces": "Ouvrez les traces de conversation dans la console technique.",
+        "technicalDiagrams": "Ouvrez une conversation avec Diagrammes techniques activé et générez un diagramme."
       },
       "dialog": {
         "title": "Que voulez-vous explorer ?",
@@ -6746,6 +6764,22 @@
         "submit": {
           "title": "Créez votre prompt",
           "body": "Cliquez sur Créer pour enregistrer le prompt. Si le bouton est désactivé ou si vous souhaitez modifier un champ, cliquez sur Précédent pour revenir au formulaire."
+        }
+      },
+      "technical-diagrams": {
+        "label": "Diagrammes techniques",
+        "summary": "Visualisez un diagramme draw.io modifiable et retouchez-le dans le chat.",
+        "open": {
+          "title": "Ouvrir un diagramme",
+          "body": "Cliquez sur la carte du diagramme pour ouvrir la révision livrée dans cette réponse."
+        },
+        "preview": {
+          "title": "Examiner le diagramme à côté du chat",
+          "body": "Passez d'un diagramme à l'autre avec les onglets. Zoomez et déplacez la vue pour examiner les formes, ou téléchargez le fichier draw.io modifiable."
+        },
+        "revise": {
+          "title": "Demander une retouche",
+          "body": "Demandez une retouche précise, par exemple ajouter une file entre deux services. Le diagramme affiché est la cible par défaut. Nommez un autre diagramme pour le modifier."
         }
       },
       "conversation-traces": {

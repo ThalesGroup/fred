@@ -28,6 +28,8 @@ import { pptBuilderCapabilityApi } from "../rework/features/capabilities/ppt_bui
 import { webResearchCapabilityApi } from "../rework/features/capabilities/web_research/api/webResearchCapabilityApi.ts";
 import htmlArtifactReducer from "../rework/features/capabilities/html_artifact/htmlArtifactSlice.ts";
 import spreadsheetPreviewReducer from "../rework/features/capabilities/spreadsheet/spreadsheetPreviewSlice.ts";
+import technicalDiagramReducer from "../rework/features/capabilities/technical_diagram/diagramState.ts";
+import { technicalDiagramCapabilityApi } from "../rework/features/capabilities/technical_diagram/api/technicalDiagramCapabilityApi.ts";
 import { sidePanelOpenRequestSlice } from "../rework/features/capabilities/sidePanelOpenRequestSlice.ts";
 
 // Optional: Logging middleware for debugging
@@ -67,6 +69,8 @@ const combinedReducer = combineReducers({
   pptPreview: pptPreviewReducer,
   htmlArtifact: htmlArtifactReducer,
   spreadsheetPreview: spreadsheetPreviewReducer,
+  technicalDiagram: technicalDiagramReducer,
+  [technicalDiagramCapabilityApi.reducerPath]: technicalDiagramCapabilityApi.reducer,
   capabilitySidePanelOpenRequest: sidePanelOpenRequestSlice.reducer,
 });
 
@@ -82,6 +86,7 @@ export const store = configureStore({
       wordTemplateCapabilityApi.middleware,
       pptBuilderCapabilityApi.middleware,
       webResearchCapabilityApi.middleware,
+      technicalDiagramCapabilityApi.middleware,
       loggingMiddleware,
     ),
   devTools: true,

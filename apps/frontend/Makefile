@@ -269,6 +269,13 @@ update-word-template-capability-api: check-node node_modules ## Regenerate the w
 	@echo "🎯 Generating RTK Query hooks for word_template capability..."
 	npx --no-install @rtk-query/codegen-openapi src/rework/features/capabilities/word_template/api/wordTemplateCapabilityOpenApiConfig.json
 
+.PHONY: update-technical-diagram-capability-api
+update-technical-diagram-capability-api: check-node node_modules ## Regenerate the technical diagram capability client
+	cd ../fred-agents && $(MAKE) --no-print-directory dev >/dev/null && \
+		.venv/bin/python -m fred_runtime dump-openapi technical_diagram \
+		> ../frontend/src/rework/features/capabilities/technical_diagram/api/openapi.json
+	npx --no-install @rtk-query/codegen-openapi src/rework/features/capabilities/technical_diagram/api/technicalDiagramCapabilityOpenApiConfig.json
+
 # ppt_builder ships in the same package as ppt_filler; same pod environment.
 .PHONY: update-web-research-capability-api
 update-web-research-capability-api: check-node node_modules ## Regenerate the web_research capability client only

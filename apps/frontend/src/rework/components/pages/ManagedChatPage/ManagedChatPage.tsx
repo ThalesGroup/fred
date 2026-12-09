@@ -14,7 +14,7 @@
 
 import { DragEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { useSelector } from "react-redux";
+import { useDispatch, useSelector } from "react-redux";
 import { useTranslation } from "react-i18next";
 import { ConversationThread } from "./ConversationThread/ConversationThread";
 import { ManagedChatWelcome } from "./ManagedChatWelcome";
@@ -53,7 +53,21 @@ import { rememberPanelClosed, rememberPanelOpen } from "../../../features/capabi
 import { ComposerControlSlot } from "../../../features/capabilities/ComposerControlSlot";
 import { COMPOSER_CHIP_WIDGETS, ReasoningChip } from "../../../features/capabilities/ReasoningChip";
 import { ChatLauncherRail } from "../../../features/capabilities/ChatLauncherRail";
-import { selectSidePanelOpenRequest } from "../../../features/capabilities/sidePanelOpenRequestSlice";
+import {
+  requestSidePanelOpen,
+  selectSidePanelOpenRequest,
+} from "../../../features/capabilities/sidePanelOpenRequestSlice";
+import {
+  DIAGRAM_CAPABILITY,
+  DiagramHistoryUrlContext,
+  diagramPart,
+  excludeDiagram,
+  rememberDiagram,
+  rememberedDiagram,
+  selectDiagram,
+  selectDiagramSession,
+} from "../../../features/capabilities/technical_diagram/diagramState";
+import { useOpenSessionId } from "../../../features/capabilities/useOpenSessionId";
 import PromptSelectionChatPanel from "@shared/molecules/PromptSelectionChatPanel/PromptSelectionChatPanel.tsx";
 import type { CommandDescriptor } from "../../../../slices/runtime/runtimeOpenApi";
 import { conversationTokenTotals } from "./toThreadMessages";
@@ -213,7 +227,17 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
     void refetchEffectiveChatModel();
   }, [modelReadAt, refetchEffectiveChatModel]);
   useRefetchOnWindowFocus(refetchStaleModelRead, agentDeleted);
-  const chat = useManagedChat({ teamId, agentInstanceId, effectiveChatModel, modelReadFailed });
+  const diagramSessionId = useOpenSessionId();
+  const diagramSession = useSelector((state: Parameters<typeof selectDiagramSession>[0]) =>
+    selectDiagramSession(state, diagramSessionId),
+  );
+  const chat = useManagedChat({
+    teamId,
+    agentInstanceId,
+    effectiveChatModel,
+    modelReadFailed,
+    diagramSelection: diagramSession?.selection,
+  });
   const fork = useConversationFork(
     teamId,
     chat.sessionId,
@@ -227,6 +251,46 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
   const forkPanelsPending = forkPending || (chat.sessionId?.startsWith("fork-") && !chat.sessionData);
   const forkSourceId = chat.sessionData?.fork_source_session_id;
   const forkSourceStatus = chat.sessionData?.fork_source_status;
+  const diagramDispatch = useDispatch();
+  const selectedDiagram = diagramSession?.selection?.ref;
+  const knownDiagram = diagramSession?.known;
+  const panelCapabilityIds =
+    knownDiagram && !chat.capabilityIds.includes(DIAGRAM_CAPABILITY)
+      ? [...chat.capabilityIds, DIAGRAM_CAPABILITY]
+      : chat.capabilityIds;
+  const initializedDiagramSession = useRef<string | null>(null);
+  useEffect(() => {
+    const sessionId = chat.sessionId;
+    if (!sessionId || initializedDiagramSession.current === sessionId || forkPanelsPending || !chat.isHistorySettled)
+      return;
+    initializedDiagramSession.current = sessionId;
+    if (selectedDiagram) return;
+    const remembered = rememberedDiagram(sessionId);
+    if (remembered) {
+      diagramDispatch(selectDiagram({ sessionId, ref: remembered, historical: true }));
+    } else if (forkStatus === "ready") {
+      const inherited = chat.threadMessages
+        .flatMap((message) => message.uiParts)
+        .map(diagramPart)
+        .reverse()
+        .find((ref) => !!ref);
+      if (inherited) {
+        diagramDispatch(selectDiagram({ sessionId, ref: inherited }));
+        diagramDispatch(requestSidePanelOpen({ capabilityId: DIAGRAM_CAPABILITY, widget: DIAGRAM_CAPABILITY }));
+      }
+    }
+  }, [
+    chat.sessionId,
+    chat.isHistorySettled,
+    chat.threadMessages,
+    diagramDispatch,
+    forkPanelsPending,
+    forkStatus,
+    selectedDiagram,
+  ]);
+  useEffect(() => {
+    if (chat.sessionId && selectedDiagram) rememberDiagram(chat.sessionId, selectedDiagram);
+  }, [chat.sessionId, selectedDiagram]);
   // The chat hook needs the model read, so its verdict comes back through state.
   if (chat.isReadOnly !== agentDeleted) setAgentDeleted(chat.isReadOnly);
   const lastModelReadSessionId = useRef(chat.sessionId);
@@ -788,8 +852,25 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
         })),
       }}
       aboveTextSlot={
-        chat.attachments.length > 0 ? (
-          <AttachmentChips attachments={chat.attachments} onRemove={chat.removeAttachment} />
+        chat.attachments.length > 0 || chat.diagramTarget ? (
+          <>
+            <AttachmentChips attachments={chat.attachments} onRemove={chat.removeAttachment} />
+            {chat.diagramTarget && chat.sessionId && (
+              <Button
+                color="primary"
+                variant="outlined"
+                size="small"
+                data-tour={TOUR_ANCHORS.diagramTarget}
+                onClick={() => diagramDispatch(excludeDiagram(chat.sessionId!))}
+                aria-label={t("capability.technical_diagram.clearTarget", { title: chat.diagramTarget.title })}
+              >
+                {t("capability.technical_diagram.target", {
+                  title: chat.diagramTarget.title,
+                  revision: chat.diagramTarget.revision_id.slice(0, 7),
+                })}
+              </Button>
+            )}
+          </>
         ) : undefined
       }
       rightExtraSlot={
@@ -1131,11 +1212,15 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
             <>
               {/* Capability side-panel slot — sibling of the left stack: its push
             drawer reflows the chat card, header included. */}
-              <CapabilitySidePanelHost
-                capabilityIds={forkPanelsPending ? [] : chat.capabilityIds}
-                activeKey={activeCapabilityKey}
-                onActiveKeyChange={handleCapabilityPanelChange}
-              />
+              <DiagramHistoryUrlContext.Provider
+                value={chat.sessionData ? (chat.sessionData.messages_url ?? null) : undefined}
+              >
+                <CapabilitySidePanelHost
+                  capabilityIds={forkPanelsPending ? [] : panelCapabilityIds}
+                  activeKey={activeCapabilityKey}
+                  onActiveKeyChange={handleCapabilityPanelChange}
+                />
+              </DiagramHistoryUrlContext.Provider>
 
               <SkillDetailPanel
                 open={!!previewSkillName || activePushDrawer?.kind === "skill-file"}
@@ -1256,7 +1341,7 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
             {/* Launcher rail — page-root sibling of the body, outside the cards, at
             the far right. */}
             <ChatLauncherRail
-              capabilityIds={forkPanelsPending ? [] : chat.capabilityIds}
+              capabilityIds={forkPanelsPending ? [] : panelCapabilityIds}
               activeKey={activeCapabilityKey}
               onActiveKeyChange={handleCapabilityPanelChange}
               launchers={railLaunchers}

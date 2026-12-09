@@ -690,6 +690,21 @@ const CONVERSATION_TRACES_TOUR: TourDefinition = {
   steps: [{ key: "outcomes", anchor: TOUR_ANCHORS.conversationTraceResults, side: "top", lookOnly: true }],
 };
 
+const TECHNICAL_DIAGRAM_TOUR: TourDefinition = {
+  id: "technical-diagrams",
+  version: 1,
+  group: "discover",
+  icon: "hub",
+  page: TOUR_ANCHORS.diagramCard,
+  requiresFeature: "technical_diagram",
+  whereKey: "rework.onboarding.where.technicalDiagrams",
+  steps: [
+    { key: "open", anchor: TOUR_ANCHORS.diagramCard, side: "top", clickToContinue: true },
+    { key: "preview", anchor: TOUR_ANCHORS.diagramPane, side: "left", waitFor: true },
+    { key: "revise", anchor: TOUR_ANCHORS.chatComposer, side: "top" },
+  ],
+};
+
 const INITIAL_DISCOVER_TOURS: readonly TourDefinition[] = [
   ADVANCED_CHAT_TOUR,
   TEAM_TOUR,
@@ -701,7 +716,7 @@ const INITIAL_DISCOVER_TOURS: readonly TourDefinition[] = [
 ];
 
 /** Add subsequent tours here so existing accounts get a one-time Discover offer. */
-export const NEW_DISCOVER_TOURS: readonly TourDefinition[] = [CONVERSATION_TRACES_TOUR];
+export const NEW_DISCOVER_TOURS: readonly TourDefinition[] = [CONVERSATION_TRACES_TOUR, TECHNICAL_DIAGRAM_TOUR];
 
 export const DISCOVER_TOURS: readonly TourDefinition[] = [...INITIAL_DISCOVER_TOURS, ...NEW_DISCOVER_TOURS];
 

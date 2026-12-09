@@ -20,6 +20,12 @@ import { useTranslation } from "react-i18next";
 import { v4 as uuidv4 } from "uuid";
 
 import { setCapabilityBaseUrls } from "../../../common/capabilityRoutingSlice";
+import {
+  DIAGRAM_CAPABILITY,
+  deliverDiagrams,
+  diagramPart,
+} from "../../features/capabilities/technical_diagram/diagramState";
+import { requestSidePanelOpen } from "../../features/capabilities/sidePanelOpenRequestSlice";
 import { KeyCloakService } from "../../../security/KeycloakService";
 import { useRecordChatStreamStopMutation } from "../../../slices/controlPlane/controlPlaneApiEnhancements";
 import type { ChatControlDescriptor, ExecutionPreparation } from "../../../slices/controlPlane/controlPlaneOpenApi";
@@ -440,7 +446,9 @@ export function useChatSse(
       );
       // #1979: publish the instance-bound capability route base URLs so each
       // capability's generated RTK slice can reach its pod routes directly.
-      dispatch(setCapabilityBaseUrls(prep.capability_base_urls ?? {}));
+      if (prep.capability_base_urls) {
+        dispatch(setCapabilityBaseUrls(prep.capability_base_urls));
+      }
     },
     [dispatch],
   );
@@ -604,6 +612,19 @@ export function useChatSse(
 
         case "final": {
           turn.completed = true;
+          const diagrams = event.ui_parts?.flatMap((part) => {
+            const ref = diagramPart(part);
+            return ref ? [ref] : [];
+          });
+          if (diagrams?.length) {
+            const wasKnown = readTurnMessages(turn).some(
+              (message) => message.parts?.some(diagramPart) || message.metadata?.ui_parts?.some(diagramPart),
+            );
+            dispatch(deliverDiagrams({ sessionId, refs: diagrams }));
+            if (!wasKnown && turn.host) {
+              dispatch(requestSidePanelOpen({ capabilityId: DIAGRAM_CAPABILITY, widget: DIAGRAM_CAPABILITY }));
+            }
+          }
           // `final` is the only reliable end-of-turn signal on this stream (see
           // agent_app.py's `execute_stream` docstring) — the contract's
           // `turn_persisted` event is defined but never actually emitted, so the
@@ -1345,6 +1366,9 @@ export function useChatSse(
                 ? { skill_invocation: runtimeContext.skill }
                 : {}),
             ...(runtimeContext?.attachments ? { attachments: runtimeContext.attachments } : {}),
+            ...(turnOptions?.[DIAGRAM_CAPABILITY]
+              ? { conversation_target_options: { [DIAGRAM_CAPABILITY]: turnOptions[DIAGRAM_CAPABILITY] } }
+              : {}),
           },
           ...(runtimeContext?.command ? { command: runtimeContext.command } : {}),
         },
