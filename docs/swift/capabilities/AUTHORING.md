@@ -361,7 +361,7 @@ registration (`libs/fred-runtime/fred_runtime/capabilities/registry.py`,
 capability twice (entry point *and* manual `register`) — that trips the duplicate gate.
 
 Owns tables? Put them under the capability's **own** `DeclarativeBase`, name them
-`cap_<id>_*`, use no foreign keys into core, ship an Alembic tree beside the package, and
+`cap_<id>_*`, use no foreign keys, ship an Alembic tree beside the package, and
 return its path from `migrations_location()`. `python -m fred_runtime migrate` applies it
 under `cap_<id>_alembic_version` (RFC §7.1). `fred-capability-writable-document`
 is the pattern — `store.py` + `writable_document_migrations/`.

@@ -202,7 +202,7 @@ compatibility once the picker is shown; it does not make one appear.
   test, never both — duplicate ids fail boot (`DuplicateCapabilityIdError`).
 - Boot fails loudly (each a named error) on: duplicate id, duplicate chat-part
   discriminator, missing required env, and `default_on` + a required team-settings field.
-- Owns tables? Own `DeclarativeBase`, `cap_<id>_*` names, no core foreign keys, an Alembic
+- Owns tables? Own `DeclarativeBase`, `cap_<id>_*` names, no foreign keys, an Alembic
   tree beside the package, and `migrations_location()` returning its path. See
   `fred-capability-writable-document`: `store.py` + `writable_document_migrations/`.
 - The user or agent can resume editing in a later turn? Follow [Conversation
