@@ -34,7 +34,11 @@ from fred_capability_spreadsheet.capability import (
     SpreadsheetPreviewPart,
     _created_text,
 )
-from fred_capability_spreadsheet.store import MemoryWorkbookSpecStore, WorkbookRow
+from fred_capability_spreadsheet.store import (
+    MemoryWorkbookSpecStore,
+    WorkbookRow,
+    WorkbookSpecRow,
+)
 from fred_runtime.capabilities.assembly import build_capability_agent_block
 from fred_runtime.capabilities.registry import CapabilityRegistry
 from fred_sdk.contracts.capability import (
@@ -147,7 +151,7 @@ def test_manifest_is_admin_gated_graph_compatible_with_a_preview_pane():
     assert manifest.chat_parts == [SpreadsheetPreviewPart]
     assert [panel.widget for panel in manifest.side_panels] == ["spreadsheet_pane"]
     assert manifest.router is None
-    assert manifest.tables == [WorkbookRow]
+    assert manifest.tables == [WorkbookRow, WorkbookSpecRow]
     assert manifest.config_fields == []
     location = Path(SpreadsheetCapability.migrations_location())
     assert (location / "env.py").is_file() and (location / "versions").is_dir()

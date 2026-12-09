@@ -106,14 +106,14 @@ async def capture_editing_versions(
             criteria = [table.c.session_id == session_id, table.c.user_id == user_id]
             if "agent_instance_id" in table.c:
                 criteria.append(table.c.agent_instance_id == instance_id)
-            if "base_content" in table.c:
-                criteria.append(table.c.base_content.is_not(None))
             if not await conn.scalar(select(select(1).where(*criteria).exists())):
                 can_capture = False
                 break
         if not can_capture:
             continue
         allowed_keys = await state.capability.conversation_state_keys(conn, session_id)
+        if allowed_keys is None:
+            continue
         projections: list[Select] = []
         estimated_bytes = 0
         for table in state.tables:
@@ -219,6 +219,24 @@ async def copy_editing_versions(
         return
     if total > _MAX_BRANCH_VERSION_BYTES:
         raise ValueError("editing_version_limit")
+    if registry is not None:
+        capabilities = await conn.scalars(
+            select(table.c.capability_id).where(candidate).distinct()
+        )
+        remaining_bytes = _MAX_BRANCH_VERSION_BYTES - total
+        for capability_id in capabilities:
+            if capability_id in registry:
+                remaining_bytes -= await registry.capability(
+                    capability_id
+                ).copy_conversation_version_assets(
+                    conn,
+                    source,
+                    target,
+                    select(table.c.state).where(
+                        candidate, table.c.capability_id == capability_id
+                    ),
+                    remaining_bytes,
+                )
     await conn.execute(
         insert(table).from_select(
             [column.name for column in table.c],

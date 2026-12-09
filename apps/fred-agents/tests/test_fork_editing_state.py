@@ -21,7 +21,9 @@ from fred_capability_writable_document import router
 from fred_capability_writable_document.capability import WritableDocumentCapability
 from fred_capability_writable_document.store import (
     SqlWritableDocumentStore,
+    WritableDocumentContent,
     WritableDocumentDoc,
+    WritableDocumentRecord,
 )
 from fred_core import KeycloakUser, get_current_user
 from fred_core.history.history_schema import make_assistant_final
@@ -127,7 +129,8 @@ async def test_word_survives_forks_from_a_legacy_branch_and_keeps_checkpoint_edi
             "is_error": False,
         },
     )
-    table = cast(Table, WritableDocumentDoc.__table__)
+    store = SqlWritableDocumentStore(make_session_factory(engine))
+    registry.validate()
 
     async def record(
         session_id: str,
@@ -173,12 +176,20 @@ async def test_word_survives_forks_from_a_legacy_branch_and_keeps_checkpoint_edi
         )
 
     async def markdown(session_id: str, document_id: str = "word") -> str | None:
-        async with engine.connect() as connection:
-            return await connection.scalar(
-                select(table.c.content_md).where(
-                    table.c.session_id == session_id, table.c.document_id == document_id
-                )
+        document = await store.get(session_id, document_id)
+        return document.content_md if document else None
+
+    async def write(session_id: str, document_id: str, body: str) -> None:
+        await store.upsert(
+            WritableDocumentRecord(
+                session_id=session_id,
+                user_id="owner",
+                document_id=document_id,
+                title="Native Word",
+                content_md=body,
+                updated_by="user",
             )
+        )
 
     await record("original", "first", 0, {"configurable": {"thread_id": "original"}})
     await fork("original", "legacy", "first", legacy=True)
@@ -207,7 +218,6 @@ async def test_word_survives_forks_from_a_legacy_branch_and_keeps_checkpoint_edi
     app.dependency_overrides[get_current_user] = lambda: KeycloakUser(
         uid="owner", username="owner", roles=[]
     )
-    store = SqlWritableDocumentStore(make_session_factory(engine))
     monkeypatch.setattr(router, "get_writable_document_store", lambda: store)
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test"
@@ -246,8 +256,13 @@ async def test_word_survives_forks_from_a_legacy_branch_and_keeps_checkpoint_edi
     assert await markdown("recovered") == word["content_md"]
 
     if engine.dialect.name == "postgresql":
+        capture_attempts = 0
 
         async def capture(session: AsyncSession) -> dict[str, JsonValue]:
+            nonlocal capture_attempts
+            capture_attempts += 1
+            if capture_attempts <= 2:
+                await write("recovered", "word", f"# Manual edit {capture_attempts}")
             versions: list[JsonValue] = list(
                 await capture_editing_versions(
                     session, "recovered", "owner", "agent", tables
@@ -255,26 +270,18 @@ async def test_word_survives_forks_from_a_legacy_branch_and_keeps_checkpoint_edi
             )
             return {EDITING_VERSIONS_KEY: versions}
 
-        async with engine.begin() as connection:
-            await connection.execute(
-                table.update()
-                .where(table.c.session_id == "recovered")
-                .values(content_md="# Manual edit", updated_by="user")
-            )
+        await write("recovered", "word", "# Uncaptured draft")
+        await write("recovered", "word", "# Uncaptured draft")
         root = await checkpointer.aget_tuple(
             {"configurable": {"thread_id": "recovered"}}
         )
         assert root is not None
         await record("recovered", "second", 1, root.config, capture)
-        async with engine.begin() as connection:
-            await connection.execute(
-                table.update()
-                .where(table.c.session_id == "recovered")
-                .values(content_md="# Later edit")
-            )
+        assert capture_attempts == 3
+        await write("recovered", "word", "# Later edit")
 
         await fork("recovered", "edited", "second")
-        assert await markdown("edited") == "# Manual edit"
+        assert await markdown("edited") == "# Manual edit 2"
         cards = (await history.get("edited", "owner"))[-1].metadata.ui_parts
         assert [(part["document_id"], part["updated_by"]) for part in cards] == [
             ("word", "user")
@@ -282,17 +289,29 @@ async def test_word_survives_forks_from_a_legacy_branch_and_keeps_checkpoint_edi
         assert "content_md" not in cards[0]
         assert await markdown("recovered") == "# Later edit"
 
-        async with engine.begin() as connection:
-            await connection.execute(
-                table.insert().values(
-                    session_id="legacy",
-                    user_id="owner",
-                    document_id="native",
-                    title="Native Word",
-                    content_md="# New native Word",
-                    updated_by="user",
+        async with engine.connect() as connection:
+            assert set(
+                await connection.scalars(
+                    select(WritableDocumentContent.content_md).where(
+                        WritableDocumentContent.session_id == "recovered"
+                    )
                 )
-            )
+            ) == {"# Manual edit 2", "# Later edit"}
+        anchors = dict(await history.editing_version_anchors("edited", "owner"))
+        version_ids = anchors[1][EDITING_VERSIONS_KEY]
+        assert isinstance(version_ids, list)
+        (version_id,) = version_ids
+        assert isinstance(version_id, str)
+        snapshot = await history.editing_version("edited", "owner", version_id)
+        assert snapshot is not None
+        (row,) = snapshot.state[WritableDocumentDoc.__tablename__]
+        assert "content_sha256" in row
+        assert "content_md" not in row
+        await write("edited", "word", "# Fork edit")
+        assert await markdown("recovered") == "# Later edit"
+        await fork("edited", "grandchild", "second")
+        assert await markdown("grandchild") == "# Manual edit 2"
+        await write("legacy", "native", "# New native Word")
 
         async def capture_legacy(session: AsyncSession) -> dict[str, JsonValue]:
             versions: list[JsonValue] = list(
@@ -323,11 +342,21 @@ async def test_fork_restores_the_selected_editing_version(
     import json
 
     from fred_capability_ppt_filler.builder.capability import PptBuilderCapability
-    from fred_capability_ppt_filler.builder.deck_plans import DeckPlanRow
+    from fred_capability_ppt_filler.builder.deck_plans import (
+        DeckPlanPayloadRow,
+        DeckPlanRow,
+        SqlDeckPlanStore,
+    )
     from fred_capability_spreadsheet.capability import SpreadsheetCapability
-    from fred_capability_spreadsheet.store import WorkbookRow
+    from fred_capability_spreadsheet.store import (
+        SqlWorkbookSpecStore,
+        StoredWorkbook,
+        WorkbookRow,
+        WorkbookSpecRow,
+    )
     from fred_capability_word_template.capability import WordTemplateCapability
     from fred_capability_word_template.store import (
+        WordTemplateAsset,
         WordTemplateBatch,
         WordTemplateImage,
         WordTemplateSession,
@@ -350,13 +379,17 @@ async def test_fork_restores_the_selected_editing_version(
         PptBuilderCapability(),
     ):
         registry.register(capability)
+    registry.validate()
     tables = editing_tables(registry, registry.ids())
     assert len(tables) == 3
 
     async with engine.begin() as conn:
         for model in (
+            WorkbookSpecRow,
             WorkbookRow,
+            DeckPlanPayloadRow,
             DeckPlanRow,
+            WordTemplateAsset,
             WordTemplateSession,
             WordTemplateBatch,
             WordTemplateImage,
@@ -364,9 +397,11 @@ async def test_fork_restores_the_selected_editing_version(
         ):
             await conn.run_sync(cast(Table, model.__table__).create)
     rows = cast(Table, WorkbookRow.__table__)
-    decks = cast(Table, DeckPlanRow.__table__)
+    workbooks = SqlWorkbookSpecStore(make_session_factory(engine))
+    plans = SqlDeckPlanStore(make_session_factory(engine))
     word = cast(Table, WordTemplateSession.__table__)
     images = cast(Table, WordTemplateImage.__table__)
+    assets = cast(Table, WordTemplateAsset.__table__)
 
     async def capture(session: AsyncSession) -> dict[str, JsonValue]:
         versions: list[JsonValue] = list(
@@ -376,32 +411,18 @@ async def test_fork_restores_the_selected_editing_version(
 
     configured: RunnableConfig = {"configurable": {"thread_id": source}}
     for version in (1, 2):
+        workbook = StoredWorkbook(
+            "workbook", version, "report", json.dumps({"version": version})
+        )
+        await workbooks.put(source, "agent", workbook)
+        await workbooks.put(source, "agent", workbook)
+        await plans.put(source, "agent", str(version))
+        await plans.put(source, "agent", str(version))
         async with engine.begin() as conn:
             now = datetime.now(UTC)
             label = str(version)
             if version == 2:
-                await conn.execute(rows.delete().where(rows.c.session_id == source))
-                await conn.execute(decks.delete().where(decks.c.session_id == source))
                 await conn.execute(word.delete().where(word.c.session_id == source))
-            await conn.execute(
-                rows.insert().values(
-                    session_id=source,
-                    agent_instance_id="agent",
-                    workbook_id="workbook",
-                    version=version,
-                    file_name="report",
-                    spec_json=json.dumps({"version": version}),
-                    updated_at=now,
-                )
-            )
-            await conn.execute(
-                decks.insert().values(
-                    session_id=source,
-                    agent_instance_id="agent",
-                    plan_json=label,
-                    updated_at=now,
-                )
-            )
             await conn.execute(
                 word.insert().values(
                     session_id=source,
@@ -409,12 +430,22 @@ async def test_fork_restores_the_selected_editing_version(
                     user_id="owner",
                     team_id="team",
                     template_key="base",
-                    base_content=label.encode(),
+                    base_sha256=label,
                     pinned_at=now,
                     updated_at=now,
                 )
             )
+            await conn.execute(
+                assets.insert().values(
+                    session_id=source, sha256=label, content=label.encode(), size=1
+                )
+            )
             if version == 1:
+                await conn.execute(
+                    assets.insert().values(
+                        session_id=source, sha256="draft", content=b"draft", size=5
+                    )
+                )
                 await conn.execute(
                     images.insert().values(
                         session_id=source,
@@ -423,7 +454,6 @@ async def test_fork_restores_the_selected_editing_version(
                         content_type="image/png",
                         sha256="draft",
                         size=5,
-                        content=b"draft",
                         created_at=now,
                     )
                 )
@@ -450,7 +480,39 @@ async def test_fork_restores_the_selected_editing_version(
         **owner,
     )
     assert receipt.composer_settings == {}
+    inherited_workbook = await workbooks.get(target, "agent")
+    assert inherited_workbook is not None
+    assert json.loads(inherited_workbook.spec_json) == {"version": 1}
+    assert await plans.get(target, "agent") == "1"
+    assert await plans.get(source, "agent") == "2"
+    anchors = dict(await history.editing_version_anchors(target, "owner"))
+    expected_refs = {
+        WorkbookRow.__tablename__: ("spec_sha256", "spec_json"),
+        DeckPlanRow.__tablename__: ("plan_sha256", "plan_json"),
+    }
+    version_ids = anchors[0][EDITING_VERSIONS_KEY]
+    assert isinstance(version_ids, list)
+    actual_tables: set[str] = set()
+    for version_id in version_ids:
+        assert isinstance(version_id, str)
+        snapshot = await history.editing_version(target, "owner", version_id)
+        assert snapshot is not None
+        for table_name, (reference, payload) in expected_refs.items():
+            if table_name in snapshot.state:
+                (row,) = snapshot.state[table_name]
+                assert reference in row
+                assert payload not in row
+                actual_tables.add(table_name)
+    assert actual_tables == set(expected_refs)
+
     async with engine.begin() as conn:
+        assert (
+            await conn.scalars(
+                select(WorkbookSpecRow.spec_json).where(
+                    WorkbookSpecRow.session_id == target
+                )
+            )
+        ).all() == [inherited_workbook.spec_json]
         assert (
             await conn.scalar(select(rows.c.version).where(rows.c.session_id == target))
             == 1
@@ -460,17 +522,24 @@ async def test_fork_restores_the_selected_editing_version(
             == 2
         )
         assert (
+            await conn.scalars(
+                select(DeckPlanPayloadRow.plan_json).where(
+                    DeckPlanPayloadRow.session_id == target
+                )
+            )
+        ).all() == ["1"]
+
+        assert (
             await conn.scalar(
-                select(decks.c.plan_json).where(decks.c.session_id == target)
+                select(word.c.base_sha256).where(word.c.session_id == target)
             )
             == "1"
         )
         assert (
-            await conn.scalar(
-                select(word.c.base_content).where(word.c.session_id == target)
+            await conn.scalars(
+                select(assets.c.sha256).where(assets.c.session_id == target)
             )
-            == b"1"
-        )
+        ).all() == ["1"]
         assert (
             await conn.scalar(
                 select(images.c.image_id).where(images.c.session_id == target)
@@ -508,22 +577,364 @@ async def test_fork_restores_the_selected_editing_version(
         await erase_editing_state(session, target, registry)
 
     await history.delete_session(target, "owner", cleanup_editing_state=erase_target)
+    assert await workbooks.get(descendant, "agent") == inherited_workbook
+    edited_workbook = StoredWorkbook(
+        "workbook", 2, "report", json.dumps({"descendant": True})
+    )
+    await workbooks.put(descendant, "agent", edited_workbook)
+    assert await workbooks.get(descendant, "agent") == edited_workbook
+    assert await workbooks.get(source, "agent") is None
+    assert await workbooks.get(target, "agent") is None
+    assert await plans.get(descendant, "agent") == "1"
+    await plans.put(descendant, "agent", "descendant only")
+    assert await plans.get(descendant, "agent") == "descendant only"
+    assert await plans.get(source, "agent") is None
+    assert await plans.get(target, "agent") is None
     async with engine.connect() as conn:
         assert (
             await conn.scalar(
                 select(rows.c.version).where(rows.c.session_id == descendant)
             )
-            == 1
+            == 2
         )
         assert (
             await conn.scalar(
-                select(decks.c.plan_json).where(decks.c.session_id == descendant)
+                select(word.c.base_sha256).where(word.c.session_id == descendant)
             )
             == "1"
         )
-        assert (
-            await conn.scalar(
-                select(word.c.base_content).where(word.c.session_id == descendant)
-            )
-            == b"1"
+
+
+@pytest.mark.asyncio
+@pytest.mark.integration
+@pytest.mark.parametrize("checkpointer", ["postgres"], indirect=True)
+async def test_word_forks_keep_the_right_logo_after_undo_and_source_erasure(
+    checkpointer: FredSqlCheckpointer, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import json
+    from hashlib import sha256
+    from io import BytesIO
+    from zipfile import ZipFile
+
+    from docx import Document
+    from fred_capability_word_template.capability import WordTemplateCapability
+    from fred_capability_word_template.store import (
+        BaseRef,
+        SqlWordTemplateStore,
+        WordTemplateAsset,
+        WordTemplateBase,
+        WordTemplateBatch,
+        Writer,
+    )
+    from fred_runtime.runtime_support.conversation_editing import erase_editing_state
+    from PIL import Image
+
+    engine = checkpointer.store.engine
+    history = PostgresHistoryStore(engine)
+    owner: _ForkOwner = {
+        "user_id": "owner",
+        "team_id": "team",
+        "agent_instance_id": "agent",
+    }
+    source, fork, descendant = (
+        f"src-{uuid4().hex}",
+        f"fork-{uuid4().hex}",
+        f"fork-{uuid4().hex}",
+    )
+    capability = WordTemplateCapability()
+    registry = CapabilityRegistry()
+    registry.register(capability)
+    tables = editing_tables(registry, registry.ids())
+    store = SqlWordTemplateStore(make_session_factory(engine))
+    monkeypatch.setattr("fred_capability_word_template.store._provider", lambda: store)
+    async with engine.begin() as conn:
+        await conn.run_sync(WordTemplateBase.metadata.create_all)
+
+    docx = Document()
+    docx.add_paragraph("Report")
+    output = BytesIO()
+    docx.save(output)
+    base_content = output.getvalue()
+    base = BaseRef("template", "platform:1:report")
+    writer = Writer(**owner)
+
+    def png(color: str) -> bytes:
+        image = BytesIO()
+        Image.new("RGB", (4, 4), color).save(image, format="PNG")
+        return image.getvalue()
+
+    blue, green, draft, orphan = png("blue"), png("green"), png("red"), png("black")
+
+    async def put_logo(session_id: str, content: bytes) -> str:
+        image = await store.put_image(
+            session_id,
+            filename="logo.png",
+            content_type="image/png",
+            sha256=sha256(content).hexdigest(),
+            content=content,
         )
+        await store.append_batch(
+            session_id,
+            base,
+            [
+                {
+                    "op": "insert_after",
+                    "address": "P1",
+                    "markdown": f"![Logo](img:{image.image_id})",
+                }
+            ],
+            writer,
+            expected_count=0,
+            base_content=base_content,
+        )
+        return image.image_id
+
+    async def capture(session: AsyncSession) -> dict[str, JsonValue]:
+        versions: list[JsonValue] = list(
+            await capture_editing_versions(session, source, "owner", "agent", tables)
+        )
+        assert len(versions) == 1
+        return {EDITING_VERSIONS_KEY: versions}
+
+    await store.claim_session(source, "owner")
+    configured: RunnableConfig = {"configurable": {"thread_id": source}}
+    edits = (("blue", blue), ("orphan", orphan), ("green", green))
+    image_ids: dict[str, str] = {}
+    previous_image: str | None = None
+    for rank, (exchange, logo) in enumerate(edits):
+        if previous_image is not None:
+            await store.drop_last_batch(source, expected_count=1)
+            removed = await store.delete_image(source, previous_image)
+            assert removed
+        previous_image = await put_logo(source, logo)
+        image_ids[exchange] = previous_image
+        # A detached history link cannot bring its assets into the fork.
+        if exchange == "orphan":
+            checkpoint_id = str(uuid4())
+        else:
+            configured = await checkpointer.aput(configured, empty_checkpoint(), {}, {})
+            checkpoint_id = configured.get("configurable", {}).get("checkpoint_id")
+        assert isinstance(checkpoint_id, str)
+        saved = await history.save_managed_turn(
+            session_id=source,
+            **owner,
+            messages=[make_assistant_final(source, exchange, rank, "Edited")],
+            fork_checkpoint_id=checkpoint_id,
+            capture_fork_settings=capture,
+        )
+        assert saved
+    assert len(set(image_ids.values())) == len(edits)
+
+    unused = await store.put_image(
+        source,
+        filename="draft.png",
+        content_type="image/png",
+        sha256=sha256(draft).hexdigest(),
+        content=draft,
+    )
+    removed = await store.delete_image(source, unused.image_id)
+    assert removed
+
+    async def stored_assets(session_id: str) -> set[bytes]:
+        return {
+            content
+            for content in await all_assets(session_id)
+            if not content.startswith(b"[")
+        }
+
+    async def all_assets(session_id: str) -> set[bytes]:
+        async with engine.connect() as conn:
+            return set(
+                await conn.scalars(
+                    select(WordTemplateAsset.content).where(
+                        WordTemplateAsset.session_id == session_id
+                    )
+                )
+            )
+
+    assert await stored_assets(source) == {base_content, blue, green, orphan}
+    await copy_managed_runtime_fork(
+        checkpointer,
+        source=source,
+        target=fork,
+        exchange_id="green",
+        graph=False,
+        capability_registry=registry,
+        **owner,
+    )
+    assert await stored_assets(fork) == {base_content, blue, green}
+    assert len(await all_assets(fork)) == 5
+    green_id = image_ids["green"]
+    assert await store.get_images(fork, [green_id]) == {green_id: green}
+
+    async def exported_logo(session_id: str, rank: int) -> set[bytes]:
+        anchors = dict(await history.editing_version_anchors(session_id, "owner"))
+        version_ids = anchors[rank][EDITING_VERSIONS_KEY]
+        assert isinstance(version_ids, list) and len(version_ids) == 1
+        version = version_ids[0]
+        assert isinstance(version, str)
+        snapshot = await history.editing_version(session_id, "owner", version)
+        assert snapshot is not None
+        (batch,) = snapshot.state[WordTemplateBatch.__tablename__]
+        assert "operations" not in batch
+        digest = batch["operations_sha256"]
+        payloads = await store.get_assets(session_id, {digest})
+        assert list(payloads) == [digest]
+        assert len(json.loads(payloads[digest])) == 1
+        rendered = await capability.render_conversation_version(
+            session_id, snapshot.state
+        )
+        assert rendered is not None
+        with ZipFile(BytesIO(rendered)) as archive:
+            return {
+                archive.read(name)
+                for name in archive.namelist()
+                if name.startswith("word/media/")
+            }
+
+    await store.drop_last_batch(fork, expected_count=1)
+    removed = await store.delete_image(fork, green_id)
+    assert removed
+    fork_logo_id = await put_logo(fork, blue)
+    assert fork_logo_id != green_id
+    assert await store.get_images(source, [green_id]) == {green_id: green}
+    assert await store.get_images(fork, [fork_logo_id]) == {fork_logo_id: blue}
+
+    async def erase(session_id: str) -> None:
+        async def cleanup(session: AsyncSession) -> None:
+            await erase_editing_state(session, session_id, registry)
+
+        await history.delete_session(session_id, "owner", cleanup_editing_state=cleanup)
+
+    await erase(source)
+    assert not await all_assets(source)
+    with pytest.raises(PermissionError, match="Word session is unavailable"):
+        await store.claim_session(source, "owner")
+    assert await exported_logo(fork, 0) == {blue}
+    assert await exported_logo(fork, 2) == {green}
+    await copy_managed_runtime_fork(
+        checkpointer,
+        source=fork,
+        target=descendant,
+        exchange_id="blue",
+        graph=False,
+        capability_registry=registry,
+        **owner,
+    )
+    await erase(fork)
+    assert not await all_assets(fork)
+    assert await stored_assets(descendant) == {base_content, blue}
+    assert len(await all_assets(descendant)) == 3
+    blue_id = image_ids["blue"]
+    assert await store.get_images(descendant, [blue_id]) == {blue_id: blue}
+    assert await exported_logo(descendant, 0) == {blue}
+
+    # Journal replay and base/image copying have separate byte budgets.
+    from fred_capability_word_template import capability as word_cap
+
+    (operation,) = await store.list_batches(descendant)
+    (serialized,) = [
+        data for data in await all_assets(descendant) if data.startswith(b"[")
+    ]
+    monkeypatch.setattr(
+        word_cap, "_MAX_VERSION_ASSET_BYTES", len(base_content) + len(blue)
+    )
+    monkeypatch.setattr(word_cap, "_MAX_VERSION_JOURNAL_BYTES", len(serialized))
+    async with engine.connect() as conn:
+        assert await capability.conversation_state_keys(conn, descendant)
+    await store.append_batch(descendant, base, operation, writer, expected_count=1)
+    assert len(await all_assets(descendant)) == 3
+    async with engine.connect() as conn:
+        with pytest.raises(ValueError, match="editing_version_limit"):
+            await capability.conversation_state_keys(conn, descendant)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("checkpointer", ["sqlite"], indirect=True)
+async def test_managed_sqlite_editing_writers_cannot_recreate_an_erased_conversation(
+    checkpointer: FredSqlCheckpointer,
+) -> None:
+    from fred_capability_ppt_filler.builder.capability import PptBuilderCapability
+    from fred_capability_ppt_filler.builder.deck_plans import SqlDeckPlanStore
+    from fred_capability_spreadsheet.capability import SpreadsheetCapability
+    from fred_capability_spreadsheet.store import SqlWorkbookSpecStore, StoredWorkbook
+    from fred_capability_word_template.capability import WordTemplateCapability
+    from fred_capability_word_template.store import (
+        BaseRef,
+        SqlWordTemplateStore,
+        Writer,
+    )
+    from fred_runtime.runtime_support.conversation_editing import erase_editing_state
+
+    engine = checkpointer.store.engine
+    history = PostgresHistoryStore(engine)
+    registry = CapabilityRegistry()
+    for capability in (
+        SpreadsheetCapability(),
+        PptBuilderCapability(),
+        WritableDocumentCapability(),
+        WordTemplateCapability(),
+    ):
+        registry.register(capability)
+    registry.validate()
+    async with engine.begin() as conn:
+        for cap_id in registry.ids():
+            for model in registry.capability(cap_id).manifest.tables:
+                await conn.run_sync(
+                    cast(Table, model.__table__).create, checkfirst=True
+                )
+
+    sid = "local-erased"
+    sessions = make_session_factory(engine)
+    workbook = SqlWorkbookSpecStore(sessions, managed=True)
+    plans = SqlDeckPlanStore(sessions, managed=True)
+    word = SqlWritableDocumentStore(sessions, managed=True)
+    template = SqlWordTemplateStore(sessions, managed=True)
+    writes = (
+        lambda: workbook.put(sid, "agent", StoredWorkbook("book", 1, "report", "{}")),
+        lambda: plans.put(sid, "agent", "{}"),
+        lambda: word.upsert(
+            WritableDocumentRecord(sid, "doc", "owner", "Report", "# Text")
+        ),
+        lambda: template.append_batch(
+            sid,
+            BaseRef("template", "library:report"),
+            [],
+            Writer("owner"),
+            expected_count=0,
+        ),
+    )
+    assert await history.save_managed_turn(
+        session_id=sid,
+        user_id="owner",
+        team_id="team",
+        agent_instance_id="agent",
+        messages=[make_assistant_final(sid, "start", 0, "Saved")],
+    )
+    for write in writes:
+        await write()
+
+    async def erase(session: AsyncSession) -> None:
+        await erase_editing_state(session, sid, registry)
+
+    await history.delete_session(sid, "owner", cleanup_editing_state=erase)
+    for write in writes:
+        with pytest.raises(PermissionError):
+            await write()
+
+    async with engine.connect() as conn:
+        for cap_id in registry.ids():
+            capability = registry.capability(cap_id)
+            erased = {
+                *capability.conversation_state_tables,
+                *capability.conversation_cleanup_tables,
+            }
+            for model in capability.manifest.tables:
+                table = cast(Table, model.__table__)
+                if table.name in erased:
+                    assert (
+                        await conn.scalar(
+                            select(table.c.session_id).where(table.c.session_id == sid)
+                        )
+                        is None
+                    )

@@ -29,7 +29,7 @@ import json
 import logging
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from fred_sdk.contracts.capability import (
     AgentCapability,
@@ -50,8 +50,10 @@ from fred_sdk.contracts.models import FieldSpec, UIHints
 from langchain.agents.middleware import AgentMiddleware
 from langchain_core.tools import BaseTool
 from pydantic import ValidationError
-from sqlalchemy import select
+from sqlalchemy import Table, column, func, insert, literal, select, true
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncConnection
+from sqlalchemy.sql import Select
 
 from fred_capability_word_template.analysis import analysis_messages, parse_analysis
 from fred_capability_word_template.config import (
@@ -79,16 +81,42 @@ from fred_capability_word_template.router import build_router
 from fred_capability_word_template.store import (
     WORD_TEMPLATE_CAPABILITY_ID,
     WordTemplateAnalysis,
+    WordTemplateAsset,
     WordTemplateBatch,
     WordTemplateImage,
     WordTemplateSession,
     WordTemplateSnapshot,
+    get_word_template_store,
 )
 from fred_capability_word_template.tools import (
     build_tools,
 )
 
 logger = logging.getLogger(__name__)
+
+_MAX_VERSION_ASSET_BYTES = 96 * 1024 * 1024
+_MAX_VERSION_JOURNAL_BYTES = 192 * 1024 * 1024
+_MAX_VERSION_BATCHES = 10000
+
+
+def _used_batch_images(operations: Sequence[bytes]) -> set[str]:
+    return batch_image_ids(json.loads(batch) for batch in operations)
+
+
+def _replay_checkpoint(
+    base: bytes,
+    batches: Sequence[str],
+    images: Mapping[str, str],
+    assets: Mapping[str, bytes],
+) -> bytes:
+    from fred_capability_word_template.operations import replay
+
+    decoded = {digest: json.loads(assets[digest]) for digest in set(batches)}
+    return replay(
+        base,
+        [decoded[digest] for digest in batches],
+        {image_id: assets[digest] for image_id, digest in images.items()},
+    )
 
 
 def _analysis_input(content: bytes) -> tuple[str, str]:
@@ -108,7 +136,10 @@ class WordTemplateCapability(
         "cap_word_template_batches",
         "cap_word_template_images",
     )
-    conversation_cleanup_tables = ("cap_word_template_snapshots",)
+    conversation_cleanup_tables = (
+        "cap_word_template_snapshots",
+        "cap_word_template_assets",
+    )
     conversation_export = (
         "document.docx",
         "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -116,36 +147,166 @@ class WordTemplateCapability(
 
     async def conversation_state_keys(
         self, connection: AsyncConnection, session_id: str
-    ) -> Mapping[tuple[str, str], Sequence[str]]:
-        operations = await connection.scalars(
-            select(WordTemplateBatch.operations)
-            .where(WordTemplateBatch.session_id == session_id)
-            .limit(10001)
+    ) -> Mapping[tuple[str, str], Sequence[str]] | None:
+        base = await connection.scalar(
+            select(WordTemplateSession.base_sha256).where(
+                WordTemplateSession.session_id == session_id
+            )
         )
-        used = batch_image_ids(json.loads(batch) for batch in operations)
+        if base is None:
+            return None
+        batches = (
+            await connection.execute(
+                select(WordTemplateBatch.operations_sha256, WordTemplateAsset.size)
+                .outerjoin_from(
+                    WordTemplateBatch,
+                    WordTemplateAsset,
+                    (WordTemplateAsset.session_id == WordTemplateBatch.session_id)
+                    & (WordTemplateAsset.sha256 == WordTemplateBatch.operations_sha256),
+                )
+                .where(WordTemplateBatch.session_id == session_id)
+                .limit(_MAX_VERSION_BATCHES + 1)
+            )
+        ).all()
+        if any(size is None for _, size in batches):
+            raise ValueError("editing_version_unavailable")
+        if (
+            len(batches) > _MAX_VERSION_BATCHES
+            or sum(size for _, size in batches) > _MAX_VERSION_JOURNAL_BYTES
+        ):
+            raise ValueError("editing_version_limit")
+        batch_digests = {digest for digest, _ in batches}
+        digests = {base}
+        operations = await connection.scalars(
+            select(WordTemplateAsset.content).where(
+                WordTemplateAsset.session_id == session_id,
+                WordTemplateAsset.sha256.in_(batch_digests),
+            )
+        )
+        used = await asyncio.to_thread(_used_batch_images, operations.all())
+        if used:
+            image_digests = (
+                await connection.scalars(
+                    select(WordTemplateImage.sha256).where(
+                        WordTemplateImage.session_id == session_id,
+                        WordTemplateImage.image_id.in_(used),
+                    )
+                )
+            ).all()
+            if len(image_digests) != len(used):
+                raise ValueError("editing_version_unavailable")
+            digests.update(image_digests)
+        scope = (
+            WordTemplateAsset.session_id == session_id,
+            WordTemplateAsset.sha256.in_(digests),
+        )
+        count, size = (
+            await connection.execute(
+                select(func.count(), func.sum(WordTemplateAsset.size)).where(*scope)
+            )
+        ).one()
+        if count != len(digests):
+            raise ValueError("editing_version_unavailable")
+        if size > _MAX_VERSION_ASSET_BYTES:
+            raise ValueError("editing_version_limit")
         return {(WordTemplateImage.__tablename__, "image_id"): sorted(used)}
 
-    async def render_conversation_version(
-        self, state: Mapping[str, Any]
-    ) -> bytes | None:
-        from fred_capability_word_template.operations import replay
+    async def copy_conversation_version_assets(
+        self,
+        connection: AsyncConnection,
+        source_session_id: str,
+        target_session_id: str,
+        versions: Select[tuple[Any]],
+        max_bytes: int,
+    ) -> int:
+        states = versions.subquery()
+        base = states.c.state[WordTemplateSession.__tablename__][0][
+            "base_sha256"
+        ].astext
+        images = (
+            func.jsonb_array_elements(states.c.state[WordTemplateImage.__tablename__])
+            .table_valued(column("value", JSONB))
+            .lateral()
+        )
+        batches = (
+            func.jsonb_array_elements(states.c.state[WordTemplateBatch.__tablename__])
+            .table_valued(column("value", JSONB))
+            .lateral()
+        )
+        required = (
+            select(base.label("sha256"))
+            .union(
+                select(images.c.value["sha256"].astext).select_from(
+                    states.join(images, true())
+                ),
+                select(batches.c.value["operations_sha256"].astext).select_from(
+                    states.join(batches, true())
+                ),
+            )
+            .subquery()
+        )
+        scope = (
+            WordTemplateAsset.session_id == source_session_id,
+            WordTemplateAsset.sha256.in_(select(required.c.sha256)),
+        )
+        count, size = (
+            await connection.execute(
+                select(
+                    func.count(),
+                    func.coalesce(func.sum(WordTemplateAsset.size), 0),
+                ).where(*scope)
+            )
+        ).one()
+        if count != await connection.scalar(select(func.count()).select_from(required)):
+            raise ValueError("editing_version_unavailable")
+        if size > max_bytes:
+            raise ValueError("editing_version_limit")
+        table = cast(Table, WordTemplateAsset.__table__)
+        await connection.execute(
+            insert(table).from_select(
+                ["session_id", "sha256", "content", "size", "retained"],
+                select(
+                    literal(target_session_id),
+                    WordTemplateAsset.sha256,
+                    WordTemplateAsset.content,
+                    WordTemplateAsset.size,
+                    literal(True),
+                ).where(*scope),
+            )
+        )
+        return size
 
+    async def render_conversation_version(
+        self, session_id: str, state: Mapping[str, Any]
+    ) -> bytes | None:
         bases = state.get("cap_word_template_sessions", [])
-        raw = bases[0].get("base_content") if bases else None
-        if not raw:
+        base = bases[0].get("base_sha256") if bases else None
+        if not base:
             return None
         batches = sorted(
             state.get("cap_word_template_batches", []), key=lambda row: row["seq"]
         )
-        images = {
-            row["image_id"]: bytes.fromhex(row["content"][2:])
+        image_digests = {
+            row["image_id"]: row["sha256"]
             for row in state.get("cap_word_template_images", [])
         }
+        batch_digests: list[str] = []
+        for batch in batches:
+            digest = batch.get("operations_sha256")
+            if not isinstance(digest, str):
+                return None
+            batch_digests.append(digest)
+        digests = {base, *image_digests.values(), *batch_digests}
+        assets = await get_word_template_store().get_assets(session_id, digests)
+        if len(assets) != len(digests):
+            return None
+        if (
+            sum(len(assets[digest]) for digest in batch_digests)
+            > _MAX_VERSION_JOURNAL_BYTES
+        ):
+            return None
         return await asyncio.to_thread(
-            replay,
-            bytes.fromhex(raw[2:]),
-            [json.loads(row["operations"]) for row in batches],
-            images,
+            _replay_checkpoint, assets[base], batch_digests, image_digests, assets
         )
 
     manifest = CapabilityManifest(
@@ -198,6 +359,7 @@ class WordTemplateCapability(
             WordTemplateBatch,
             WordTemplateAnalysis,
             WordTemplateSnapshot,
+            WordTemplateAsset,
             WordTemplateImage,
         ],
     )

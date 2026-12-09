@@ -21,12 +21,26 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from collections.abc import Callable
 from datetime import datetime, timezone
-from typing import Dict, Optional, Tuple
+from hashlib import sha256
+from typing import Any, Dict, Optional, Tuple, cast
 
-from sqlalchemy import DateTime, String, Text, select, update
-from sqlalchemy.exc import IntegrityError
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from fred_core.history.managed_session_erasure import open_managed_session_write_fence
+from sqlalchemy import (
+    DateTime,
+    Integer,
+    String,
+    Table,
+    Text,
+    func,
+    insert,
+    literal,
+    select,
+)
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession, async_sessionmaker
 from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.sql import Select
 
 from fred_capability_ppt_filler.builder.analysis_job import (
     PptBuilderBase,
@@ -34,17 +48,64 @@ from fred_capability_ppt_filler.builder.analysis_job import (
 )
 
 
-class DeckPlanRow(PptBuilderBase):
-    """One row per conversation and agent instance; no foreign keys."""
-
-    __tablename__ = "cap_ppt_builder_deck_plan"
+class DeckPlanPayloadRow(PptBuilderBase):
+    __tablename__ = "cap_ppt_builder_deck_plan_payloads"
 
     session_id: Mapped[str] = mapped_column(String(128), primary_key=True)
-    agent_instance_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    sha256: Mapped[str] = mapped_column(String(64), primary_key=True)
     plan_json: Mapped[str] = mapped_column(Text, nullable=False)
+    size: Mapped[int] = mapped_column(Integer, nullable=False)
+
+
+class DeckPlanRow(PptBuilderBase):
+    """The current plan reference per conversation and agent instance."""
+
+    __tablename__ = "cap_ppt_builder_deck_plan"
+    session_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    agent_instance_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    plan_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False
     )
+
+
+async def copy_plan_payloads(
+    connection: AsyncConnection,
+    source: str,
+    target: str,
+    versions: Select[tuple[Any]],
+    max_bytes: int,
+) -> int:
+    retained = versions.subquery()
+    required = (
+        select(
+            retained.c.state[DeckPlanRow.__tablename__][0]["plan_sha256"].astext.label(
+                "sha256"
+            )
+        )
+        .distinct()
+        .subquery()
+    )
+    payload = DeckPlanPayloadRow
+    scope = payload.session_id == source, payload.sha256.in_(select(required.c.sha256))
+    count, size = (
+        await connection.execute(
+            select(func.count(), func.coalesce(func.sum(payload.size), 0)).where(*scope)
+        )
+    ).one()
+    if count != await connection.scalar(select(func.count()).select_from(required)):
+        raise ValueError("editing_version_unavailable")
+    if size > max_bytes:
+        raise ValueError("editing_version_limit")
+    await connection.execute(
+        insert(cast(Table, payload.__table__)).from_select(
+            ["session_id", "sha256", "plan_json", "size"],
+            select(
+                literal(target), payload.sha256, payload.plan_json, payload.size
+            ).where(*scope),
+        )
+    )
+    return size
 
 
 class DeckPlanStore(ABC):
@@ -57,48 +118,67 @@ class DeckPlanStore(ABC):
 
 
 class SqlDeckPlanStore(DeckPlanStore):
-    def __init__(self, sessionmaker: async_sessionmaker[AsyncSession]) -> None:
+    def __init__(
+        self, sessionmaker: async_sessionmaker[AsyncSession], *, managed: bool = False
+    ) -> None:
         self._sessionmaker = sessionmaker
-
-    def _key(self, session_id: str, instance_id: str):
-        return (
-            DeckPlanRow.session_id == session_id,
-            DeckPlanRow.agent_instance_id == instance_id,
-        )
+        self._managed = managed
 
     async def get(self, session_id: str, instance_id: str) -> Optional[str]:
         async with self._sessionmaker() as session:
             return (
                 await session.execute(
-                    select(DeckPlanRow.plan_json).where(
-                        *self._key(session_id, instance_id)
+                    select(DeckPlanPayloadRow.plan_json)
+                    .join_from(
+                        DeckPlanRow,
+                        DeckPlanPayloadRow,
+                        (DeckPlanRow.session_id == DeckPlanPayloadRow.session_id)
+                        & (DeckPlanRow.plan_sha256 == DeckPlanPayloadRow.sha256),
+                    )
+                    .where(
+                        DeckPlanRow.session_id == session_id,
+                        DeckPlanRow.agent_instance_id == instance_id,
                     )
                 )
             ).scalar_one_or_none()
 
     async def put(self, session_id: str, instance_id: str, plan_json: str) -> None:
-        values = {"plan_json": plan_json, "updated_at": datetime.now(timezone.utc)}
-        async with self._sessionmaker() as session:
-            async with session.begin():
-                result = await session.execute(
-                    update(DeckPlanRow)
-                    .where(*self._key(session_id, instance_id))
-                    .values(**values)
+        content = plan_json.encode()
+        digest = sha256(content).hexdigest()
+        async with self._sessionmaker.begin() as session:
+            postgres = session.get_bind().dialect.name == "postgresql"
+            if (
+                postgres or self._managed
+            ) and not await open_managed_session_write_fence(session, session_id):
+                raise PermissionError("Presentation session is unavailable")
+            upsert = pg_insert if postgres else sqlite_insert
+            await session.execute(
+                upsert(DeckPlanPayloadRow)
+                .values(
+                    session_id=session_id,
+                    sha256=digest,
+                    plan_json=plan_json,
+                    size=len(content),
                 )
-                if getattr(result, "rowcount", 0):
-                    return
-        try:
-            async with self._sessionmaker() as session:
-                async with session.begin():
-                    session.add(
-                        DeckPlanRow(
-                            session_id=session_id,
-                            agent_instance_id=instance_id,
-                            **values,
-                        )
-                    )
-        except IntegrityError:  # a concurrent call inserted it first
-            await self.put(session_id, instance_id, plan_json)
+                .on_conflict_do_nothing()
+            )
+            updated_at = datetime.now(timezone.utc)
+            await session.execute(
+                upsert(DeckPlanRow)
+                .values(
+                    session_id=session_id,
+                    agent_instance_id=instance_id,
+                    plan_sha256=digest,
+                    updated_at=updated_at,
+                )
+                .on_conflict_do_update(
+                    index_elements=[
+                        DeckPlanRow.session_id,
+                        DeckPlanRow.agent_instance_id,
+                    ],
+                    set_={"plan_sha256": digest, "updated_at": updated_at},
+                )
+            )
 
 
 class MemoryDeckPlanStore(DeckPlanStore):
@@ -120,7 +200,7 @@ _provider: Callable[[], DeckPlanStore] | None = None
 def get_deck_plan_store() -> DeckPlanStore:
     if _provider is not None:
         return _provider()
-    return SqlDeckPlanStore(default_sessionmaker())
+    return SqlDeckPlanStore(default_sessionmaker(), managed=True)
 
 
 def set_deck_plan_store_provider(provider: Callable[[], DeckPlanStore]) -> None:

@@ -472,7 +472,7 @@ def build_router() -> APIRouter:
     )
     async def upload_word_template_image(
         session_id: str,
-        _user: Owner,
+        user: Owner,
         file: Annotated[UploadFile, File()],
     ) -> WordTemplateImageResponse:
         """Called by the frontend for each image attached in a chat where
@@ -491,9 +491,14 @@ def build_router() -> APIRouter:
                 status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
                 detail="Only PNG, JPEG and GIF images can be placed in a document.",
             )
-        info = await store_image(
-            session_id, content, content_type, file.filename or "image"
-        )
+        try:
+            if not _security_enabled():
+                await get_word_template_store().claim_session(session_id, user.uid)
+            info = await store_image(
+                session_id, content, content_type, file.filename or "image"
+            )
+        except PermissionError as exc:
+            raise HTTPException(status.HTTP_403_FORBIDDEN, str(exc)) from exc
         logger.info(
             "[WORD_TEMPLATE] session=%s kept %s (%d bytes)",
             session_id,
