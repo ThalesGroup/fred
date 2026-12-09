@@ -248,9 +248,21 @@ function FailedToolDetail({ detail }: { detail: NonNullable<ReturnType<typeof to
 function ToolDetail({ entry, messages }: { entry: Extract<TraceEntry, { kind: "combo" }>; messages?: ChatMessage[] }) {
   const data = useMemo(() => (entry.result ? parseToolResultContent(entry.result) : null), [entry.result]);
   const sqlResult = useMemo(() => asSqlQueryResult(data), [data]);
+  const name = toolName(entry.call);
   const failure = toolFailureDetail(entry);
+  const code = name === "manipulate_data" ? toolArgs(entry.call).code : undefined;
+  if (typeof code === "string" && code.trim()) {
+    return (
+      <>
+        <div className={styles.detail}>
+          <CodeBlock code={code} language="python" />
+        </div>
+        {failure && <FailedToolDetail detail={failure} />}
+      </>
+    );
+  }
   if (failure) return <FailedToolDetail detail={failure} />;
-  if (toolName(entry.call) === "ask_user") {
+  if (name === "ask_user") {
     const summary = messages ? hitlAnswerSummaryForTool(messages, entry.call) : null;
     if (summary) return <HitlChoiceRecap summary={summary} />;
   }
@@ -297,7 +309,6 @@ function ToolDetail({ entry, messages }: { entry: Extract<TraceEntry, { kind: "c
   if (failedSqlResult) return <SqlToolDetail data={failedSqlResult} content={toolResultContent(entry.result)} />;
   const ragResult = asRagSearchResult(data);
   if (ragResult) return <RagToolDetail data={ragResult} />;
-  const name = toolName(entry.call);
   if (entry.result && isSummarizeDocumentTool(name)) {
     return <SummarizeDocumentDetail text={toolResultContent(entry.result)} />;
   }

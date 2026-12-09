@@ -975,12 +975,8 @@ how `ThoughtTrace` trims the rail when a reasoning row opens or closes the seque
   - SSE consumption) — a reasonable fast-follow, not required for the current fix since
     `content` already carries enough to render useful citations.
 
-- **Unrecognized-tool fallback still raw JSON** — two content shapes (SQL
-  `{sql_query, rows, error}`, RAG `{query, hits}`) plus two named first-party tools
-  (`summarize_document`, `list_document_tree`, see Resolved below) are recognized; any
-  other tool still falls back to the redacted `{action, status, latency}` JSON view.
-  Intentional (see Resolved below) but the list of recognized tools/shapes may need to
-  grow as more tools are added.
+- **Unrecognized-tool fallback** - The drawer uses the redacted
+  `{action, status, latency}` JSON view for tools without a curated detail view.
 
 #### Resolved
 
@@ -996,6 +992,10 @@ how `ThoughtTrace` trims the rail when a reasoning row opens or closes the seque
   render header + conclusion only — no "no reasoning text" placeholder.
 
 - **Close affordance** — `InlineDrawer` already uses the `Icon`-atom close button.
+
+- **Scripted operations (2026-12-09)** - The drawer displays the recorded `code`
+  field of `manipulate_data` in a copyable Python block. The header shows the call
+  status and execution time.
 
 - **Native web research view (2026-10-06)** — `web_search` and `fetch_url`
   get their own label, show the query or public URL on the row with

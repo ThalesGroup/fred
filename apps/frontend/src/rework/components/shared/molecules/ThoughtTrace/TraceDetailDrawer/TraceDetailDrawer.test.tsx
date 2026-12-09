@@ -134,6 +134,40 @@ describe("TraceDetailDrawer inactive HITL", () => {
   });
 });
 
+describe("TraceDetailDrawer scripted operations", () => {
+  it.each([
+    { ok: true, status: "success" },
+    { ok: false, status: "failure" },
+  ])("shows the recorded script on $status", ({ ok, status }) => {
+    const code = "total = 0\nfor value in data:\n    total += value\nresult = total";
+    const entry: TraceEntry = {
+      kind: "combo",
+      call: message({
+        channel: "tool_call",
+        parts: [
+          {
+            type: "tool_call",
+            call_id: "script",
+            name: "manipulate_data",
+            args: { code, data_json: '"input-only-marker"' },
+          },
+        ],
+      }),
+      result: message({
+        channel: "tool_result",
+        role: "tool",
+        parts: [{ type: "tool_result", call_id: "script", ok, content: ok ? "6" : "Execution timed out." }],
+      }),
+    };
+
+    const html = renderToStaticMarkup(<TraceDetailDrawer entry={entry} onClose={() => undefined} />);
+
+    expect(html).toContain(`<pre data-language="python">${code}</pre>`);
+    expect(html).toContain(`data-status="${status}"`);
+    expect(html).not.toContain("input-only-marker");
+  });
+});
+
 describe("TraceDetailDrawer read_query failure", () => {
   it("shows the submitted SQL and engine error without HTTP transport details", () => {
     const entry: TraceEntry = {
