@@ -276,6 +276,27 @@ def test_an_agent_selection_leaves_the_project_it_runs_in_whole() -> None:
     assert not DocumentScope.from_ids([]).exempting([PROJECT]).is_empty
 
 
+def test_a_folder_binding_with_no_folder_admits_nothing_of_the_agent_space() -> None:
+    """Folders bound but none chosen: nothing of the agent's own space. Run in a
+    project, the agent keeps the whole project; in its own space, it has nothing."""
+    team_doc = document(folder_id=uuid4())
+    project_doc = document(space_id=PROJECT, folder_id=uuid4())
+    rows = [team_doc, project_doc]
+    candidates = [Candidate(str(row["id"]), chunk(2)) for row in rows]
+    no_folder = DocumentScope.from_ids([])
+    in_project = SearchScope(
+        space_id=PROJECT,
+        space_ids=(TEAM, PROJECT),
+        document_scope=no_folder.exempting([PROJECT]),
+    )
+    assert filter_candidates(in_project, candidates, rows) == [candidates[1]]
+    in_team = SearchScope(
+        space_id=TEAM, space_ids=(TEAM,), document_scope=no_folder.exempting([])
+    )
+    assert in_team.document_scope.is_empty
+    assert filter_candidates(in_team, candidates[:1], rows[:1]) == []
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("empty", [False, True])
 async def test_known_id_cannot_bypass_published_artifact_selection(empty: bool) -> None:
