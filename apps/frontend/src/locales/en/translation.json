@@ -2012,6 +2012,7 @@
         "overviewTeam": "Team",
         "overviewAgent": "Agent",
         "agentInstanceId": "Agent instance ID",
+        "agentIdLabel": "Agent ID:",
         "overviewKind": "Agent kind {{kind}}",
         "userId": "User ID",
         "contact": {

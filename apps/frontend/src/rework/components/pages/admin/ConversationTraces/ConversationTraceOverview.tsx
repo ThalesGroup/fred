@@ -147,7 +147,12 @@ export function ConversationTraceOverview({ conversation }: { conversation: Conv
           <div className={styles.inspectorAgentFacts}>
             {description && description !== role && description !== agentName && <p>{description}</p>}
             {agentKind && <em>{agentKind === "fred.github.deep_assistant" ? `${agentKind} (Deep)` : agentKind}</em>}
-            {agentId && <TraceIdentifier label={t("agentInstanceId")} value={agentId} truncate />}
+            {agentId && (
+              <div className={styles.inspectorAgentId}>
+                <span>{t("agentIdLabel")}</span>
+                <TraceIdentifier label={t("agentInstanceId")} value={agentId} truncate />
+              </div>
+            )}
           </div>
         </details>
       ) : (

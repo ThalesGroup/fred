@@ -1741,6 +1741,19 @@ button.frameRow {
   margin: 0;
 }
 
+.inspectorAgentId {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2xs);
+  font: var(--font-label-small);
+}
+
+.inspectorAgentId .shortIdentifier {
+  max-inline-size: 15ch;
+  font: var(--font-label-small);
+  font-family: var(--font-family-mono);
+}
+
 .identifier {
   min-width: 0;
 }
