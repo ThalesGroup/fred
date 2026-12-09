@@ -110,7 +110,9 @@ export function TraceCatalogResult({ row, popup }: { row: ConversationTraceSumma
             : renderBadge(outcome),
         )}
       </div>
-      {row.availability !== "captured" && <small>{t(`evidence.${row.availability}`)}</small>}
+      {row.availability !== "captured" && row.availability !== "partial" && (
+        <small>{t(`evidence.${row.availability}`)}</small>
+      )}
     </div>
   );
 }

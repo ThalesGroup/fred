@@ -6403,6 +6403,8 @@ state and consent filters work alongside the searchable result picker. The
 picker offers checkboxes to select all errors or all normal outcomes at once.
 Content blocks are grouped with normal outcomes.
 Table rows, filters, and the inspector use the same labeled badges.
+The Result column omits the Partial data label. The inspector still reports
+partial evidence on the affected turns.
 The catalog and inspector show **Content blocked 400** or **Content blocked 422**
 when the provider status is known. **Content blocked** covers unknown or other
 statuses, and the outcome picker groups all three labels under that category.
@@ -6420,8 +6422,9 @@ The browser remembers filters, sort, page size, column widths and the refresh
 interval for each user. Explicit URL values take precedence. Pagination is
 restored from the browser history entry.
 
-The table supports 20, 50, 100 or 200 conversations per page and shows the
-visible range and total below the rows. The header checkbox selects all matches
+The table uses compact rows with a 40 px minimum height and allows rows to grow
+when their content wraps. It supports 20, 50, 100 or 200 conversations per page
+and shows the visible range and total below the rows. The header checkbox selects all matches
 across pages. Conversation displays the selected count beside its heading. Drag
 column boundaries to resize them. When refresh detects fewer matches, the
 catalog clears the selection and tells the operator. The Turns column counts

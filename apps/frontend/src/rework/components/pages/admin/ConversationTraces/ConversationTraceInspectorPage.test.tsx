@@ -117,6 +117,7 @@ vi.mock("../../../../../common/dynamicBaseQuery", () => ({
                   ...row,
                   session_id: "recovered",
                   outcome: "completed",
+                  availability: "partial",
                   failure_category: null,
                   content_policy_http_statuses: undefined,
                   last_error_at: null,
@@ -357,6 +358,7 @@ it("keeps a recovered incident in the popup for a completed turn with no last-er
     expect(host.textContent).toContain("noRecordedError");
     const badge = host.querySelector<HTMLButtonElement>('[data-catalog-badge="completed"]');
     expect(badge).toBeTruthy();
+    expect(badge?.closest('[class*="datatable-cell"]')?.textContent).toBe("outcome.completed");
     await act(async () => badge!.click());
     await act(async () => {
       await Promise.all(store.dispatch(enhancedControlPlaneApi.util.getRunningQueriesThunk()));

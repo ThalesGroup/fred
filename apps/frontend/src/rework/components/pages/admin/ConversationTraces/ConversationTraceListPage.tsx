@@ -652,7 +652,7 @@ export default function ConversationTraceListPage() {
         ) : rows.length > 0 ? (
           <div className={styles.listTable}>
             <LocalizedDataTable
-              size="medium"
+              size="small"
               data={rows}
               columns={columns}
               rowKey={(row) => row.session_id}
