@@ -2786,6 +2786,63 @@ async fn runtime_common_prompt_uses_canonical_organization_without_resource_inhe
     );
 }
 
+// A team agent's conversations held in a project count for the home's recent agents:
+// they record the agent's own space as `agent_space_id`.
+#[tokio::test]
+#[ignore = "needs disposable Postgres: make test-integration"]
+async fn organization_home_recents_count_project_conversations_with_a_team_agent() {
+    let e = env().await;
+    let (org, team) = org_and_team(&e).await;
+    grant(&e, team.id, Role::Editor, "alice").await;
+    let project = spaces::create_space(
+        &e.pool,
+        "alice",
+        SpaceKind::Project,
+        team.id,
+        "Project".into(),
+        "alice",
+    )
+    .await
+    .unwrap();
+    grant(&e, project.id, Role::Editor, "alice").await;
+    let identity = support::IdentityServer::start().await;
+    let catalog = Catalog::start().await;
+    let app = app(&e, &identity, &catalog).await;
+    let template = enable(&e, org.id, "custom", true).await;
+    let first = create(&app, &identity, team.id, creation(template, "Alpha")).await;
+    let used = create(&app, &identity, team.id, creation(template, "Beta")).await;
+    let used_id = Uuid::parse_str(used["agent_instance_id"].as_str().unwrap()).unwrap();
+    let home = format!("/spaces/{}/home", org.id);
+    let recent = |response: &Value| {
+        response["recent_agents"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|agent| agent["agent_instance_id"].clone())
+            .collect::<Vec<_>>()
+    };
+    let (status, response) =
+        request(&app, &identity, Some("alice"), "GET", &home, Value::Null).await;
+    assert_eq!(status, 200, "{response}");
+    let unused = recent(&response);
+    assert_eq!(unused.len(), 2, "{response}");
+    sqlx::query("insert into session_metadata(session_id,user_id,space_id,agent_instance_id,template_id,runtime_id,agent_display_name,agent_configuration_revision) select $1,'alice',$2,agent_instance_id,template_id,source_runtime_id,display_name,1 from agent_instance where agent_instance_id=$3")
+        .bind(Uuid::new_v4())
+        .bind(project.id)
+        .bind(used_id)
+        .execute(&e.pool)
+        .await
+        .unwrap();
+    let (_, response) = request(&app, &identity, Some("alice"), "GET", &home, Value::Null).await;
+    assert_eq!(
+        recent(&response),
+        vec![
+            used["agent_instance_id"].clone(),
+            first["agent_instance_id"].clone()
+        ]
+    );
+}
+
 #[tokio::test]
 #[ignore = "needs disposable Postgres: make test-integration"]
 async fn organization_home_keeps_selection_and_viewer_permissions_separate() {
