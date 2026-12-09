@@ -27,10 +27,14 @@ const catalogPath = "/control-plane/v1" + TRACE_LIST_PATH;
 const catalogRequest = vi.fn();
 let crossPageCount = 2;
 let crossPageSelectionCount = 2;
+let crossPageFirstId = "session";
+let holdCrossPageSelection: Promise<void> | undefined;
 beforeEach(() => {
   localStorage.clear();
   crossPageCount = 2;
   crossPageSelectionCount = 2;
+  crossPageFirstId = "session";
+  holdCrossPageSelection = undefined;
 });
 const focusFixture = {
   pending: undefined as Promise<void> | undefined,
@@ -82,20 +86,22 @@ vi.mock("../../../../../common/dynamicBaseQuery", () => ({
       if (url === catalogPath) {
         catalogRequest(params);
         if (params?.selection_only) {
+          const selectionCount = crossPageSelectionCount;
+          if (holdCrossPageSelection) await holdCrossPageSelection;
           return {
             data: {
               conversations: [],
               next_cursor: null,
-              total: crossPageSelectionCount,
+              total: selectionCount,
               selection: [
                 { session_id: "session", access: "local" },
                 { session_id: "second", access: "masked" },
-              ].slice(0, crossPageSelectionCount),
+              ].slice(0, selectionCount),
             },
           };
         }
         const row = {
-          session_id: params?.query === "cross-page" && params.cursor ? "second" : "session",
+          session_id: params?.query === "cross-page" ? (params.cursor ? "second" : crossPageFirstId) : "session",
           title: params?.cursor ? "Second page conversation" : "First page conversation",
           user_display_name: "Support user",
           team_name: "Team",
@@ -679,6 +685,40 @@ it("selects identifiers across pages and keeps the count next to the conversatio
     await settle();
     expect(header()?.indeterminate).toBe(false);
     expect(header()?.checked).toBe(false);
+    expect(host.textContent).toContain("selectionChanged");
+
+    crossPageCount = 2;
+    crossPageSelectionCount = 2;
+    await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="refresh"]')!.click());
+    await settle();
+    await act(async () => header()!.click());
+    await settle();
+    expect(header()?.checked).toBe(true);
+    expect(host.textContent).not.toContain("selectionChanged");
+
+    crossPageFirstId = "replacement";
+    await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="refresh"]')!.click());
+    await settle();
+    expect(header()?.checked).toBe(false);
+    expect(header()?.indeterminate).toBe(false);
+    expect(host.textContent).not.toContain("2 / 2");
+    expect(host.textContent).toContain("selectionChanged");
+
+    crossPageFirstId = "session";
+    let releaseSelection: () => void = () => undefined;
+    holdCrossPageSelection = new Promise((resolve) => {
+      releaseSelection = resolve;
+    });
+    await act(async () => header()!.click());
+    await settle();
+    crossPageCount = 1;
+    await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="refresh"]')!.click());
+    await settle();
+    await act(async () => releaseSelection());
+    await settle();
+    expect(header()?.checked).toBe(false);
+    expect(header()?.indeterminate).toBe(false);
+    expect(host.textContent).not.toContain("2 / 1");
     expect(host.textContent).toContain("selectionChanged");
   } finally {
     act(() => root.unmount());

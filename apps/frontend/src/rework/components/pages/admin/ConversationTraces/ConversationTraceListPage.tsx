@@ -219,22 +219,29 @@ export default function ConversationTraceListPage() {
     { ...catalogFilters, cursor, limit: pageSize, includeTotal: true },
     { refetchOnMountOrArgChange: true },
   );
-  const reportedTotal = !catalog.isFetching && !catalog.isError ? catalog.currentData?.total : undefined;
+  const settledCatalog = !catalog.isFetching && !catalog.isError ? catalog.currentData : undefined;
   const catalogReadAt = catalog.fulfilledTimeStamp;
   useEffect(() => {
+    const reportedTotal = settledCatalog?.total;
     if (reportedTotal == null) return;
     const pending = pendingSelectionTotal.current;
     const reconciledSelection = pending != null && pending.readAt !== catalogReadAt;
     if (reconciledSelection) pendingSelectionTotal.current = null;
     const lastTotal = previousTotal.current;
-    if (reportedTotal === lastTotal) return;
     previousTotal.current = reportedTotal;
     const selectionMatchesRefresh = reconciledSelection && pending.total === reportedTotal;
-    if (!selectionMatchesRefresh && selected.size > 0 && lastTotal != null && reportedTotal < lastTotal) {
+    const totalDropped = !selectionMatchesRefresh && lastTotal != null && reportedTotal < lastTotal;
+    const selectedSnapshotChanged =
+      (!pending || reconciledSelection) &&
+      selected.size === selectionSnapshot &&
+      (selected.size > reportedTotal ||
+        (selected.size === reportedTotal &&
+          settledCatalog.conversations.some(({ session_id }) => !selected.has(session_id))));
+    if ((totalDropped && (selected.size > 0 || selectionRequest.current)) || selectedSnapshotChanged) {
       discardSelection();
       setSelectionChanged(true);
     }
-  }, [catalogReadAt, discardSelection, reportedTotal, selected.size]);
+  }, [catalogReadAt, discardSelection, selected, selectionSnapshot, settledCatalog]);
   const staleCursor =
     Boolean(cursor) &&
     Boolean(
@@ -314,10 +321,9 @@ export default function ConversationTraceListPage() {
       if (!data.selection) throw new Error("Missing trace selection");
       setSelected(new Map(data.selection.map(({ session_id, access }) => [session_id, access !== "masked"])));
       setSelectionSnapshot(data.selection.length);
-      if (data.total != null && data.total !== total) {
-        pendingSelectionTotal.current = { total: data.total, readAt: catalogReadAt };
-        void refetch();
-      }
+      const selectionTotal = data.total ?? data.selection.length;
+      pendingSelectionTotal.current = { total: selectionTotal, readAt: catalogReadAt };
+      if (selectionTotal !== total) void refetch();
     } catch (error) {
       if (selectionRequest.current === request) {
         setSelectionError(
