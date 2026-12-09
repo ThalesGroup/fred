@@ -14,12 +14,29 @@
 
 import { useParams } from "react-router-dom";
 import { resolveAgentSpace } from "../../../components/pages/TeamAgentsPage/weaverAgents";
-import { useMySpacesQuery } from "../../../../slices/controlPlane/controlPlaneApiEnhancements";
+import {
+  useListAgentInstancesQuery,
+  useListInheritedAgentInstancesQuery,
+  useMySpacesQuery,
+} from "../../../../slices/controlPlane/controlPlaneApiEnhancements";
 
-/** The space and agent instance of the open chat, from its route
- * (`team/:teamId/managed-chat/:agentInstanceId`); undefined outside a chat. */
+/** The agent instance of the open chat (`team/:teamId/managed-chat/:agentInstanceId`)
+ * and its own space, which holds its memory: the chat's space, or for an agent of a
+ * parent space (a project's team) that parent. Undefined outside a chat, and while
+ * the agent is not resolved yet. */
 export function useChatAgentScope(): { spaceId?: string; agentInstanceId?: string } {
   const { teamId, agentInstanceId } = useParams<{ teamId: string; agentInstanceId: string }>();
   const memberships = useMySpacesQuery();
-  return { spaceId: resolveAgentSpace(memberships.currentData, teamId)?.id, agentInstanceId };
+  const chatSpaceId = resolveAgentSpace(memberships.currentData, teamId)?.id;
+  // The chat already loads both listings: these reads share its cache.
+  const own = useListAgentInstancesQuery({ spaceId: chatSpaceId ?? "" }, { skip: !chatSpaceId || !agentInstanceId });
+  const isOwn = own.currentData?.items.some((item) => item.agent_instance_id === agentInstanceId);
+  const inherited = useListInheritedAgentInstancesQuery(
+    { spaceId: chatSpaceId ?? "" },
+    { skip: !chatSpaceId || !own.currentData || isOwn !== false },
+  );
+  const spaceId = isOwn
+    ? chatSpaceId
+    : inherited.currentData?.items.find((item) => item.agent_instance_id === agentInstanceId)?.space_id;
+  return { spaceId, agentInstanceId };
 }
