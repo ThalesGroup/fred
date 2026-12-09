@@ -285,23 +285,27 @@ function traceLineLayout(
 }
 
 export default function TraceJson({
-  code,
+  code = "",
   label,
   copyText = code,
   modelRequest = false,
   showRoleMarkers = true,
   annotations,
+  toolbarLeading,
   toolbarActions,
   rawText,
+  placeholder,
 }: {
-  code: string;
+  code?: string;
   label: string;
   copyText?: string;
   modelRequest?: boolean | "input";
   showRoleMarkers?: boolean;
   annotations?: TraceMaskedField[];
+  toolbarLeading?: ReactNode;
   toolbarActions?: ReactNode;
   rawText?: string;
+  placeholder?: ReactNode;
 }) {
   const { t, i18n } = useTranslation();
   const host = useRef<HTMLDivElement>(null);
@@ -311,6 +315,7 @@ export default function TraceJson({
   const [showAnnotations, setShowAnnotations] = useState(true);
   const [wrapLines, setWrapLines] = useState(false);
   const isRaw = rawText !== undefined;
+  const hasPlaceholder = placeholder != null;
   // Match CodeMirror's line endings so syntax node offsets refer to the displayed document.
   const displayCode = useMemo(() => code.replace(/\r\n?/g, "\n"), [code]);
   const tree = useMemo(() => jsonLanguage.parser.parse(displayCode), [displayCode]);
@@ -318,7 +323,7 @@ export default function TraceJson({
   const unfoldLabel = t("rework.admin.conversationTraces.http.unfoldJson");
 
   useEffect(() => {
-    if (!host.current) return;
+    if (!host.current || hasPlaceholder) return;
     const view = new EditorView({
       parent: host.current,
       state: EditorState.create({
@@ -359,7 +364,18 @@ export default function TraceJson({
       editor.current = null;
       view.destroy();
     };
-  }, [displayCode, label, i18n.language, foldLabel, unfoldLabel, modelRequest, tree, annotationLayer, layoutLayer]);
+  }, [
+    displayCode,
+    label,
+    i18n.language,
+    foldLabel,
+    unfoldLabel,
+    modelRequest,
+    tree,
+    annotationLayer,
+    layoutLayer,
+    hasPlaceholder,
+  ]);
 
   useEffect(() => {
     const view = editor.current;
@@ -373,6 +389,7 @@ export default function TraceJson({
   }, [
     displayCode,
     foldLabel,
+    hasPlaceholder,
     i18n.language,
     label,
     layoutLayer,
@@ -408,6 +425,7 @@ export default function TraceJson({
     annotationLayer,
     displayCode,
     foldLabel,
+    hasPlaceholder,
     i18n.language,
     label,
     modelRequest,
@@ -421,7 +439,8 @@ export default function TraceJson({
     <TraceCodeViewer
       label={label}
       language={isRaw ? "text" : "json"}
-      copyText={rawText ?? copyText}
+      copyText={hasPlaceholder ? undefined : (rawText ?? copyText)}
+      toolbarLeading={toolbarLeading}
       toolbarActions={
         <>
           {toolbarActions}
@@ -450,8 +469,8 @@ export default function TraceJson({
         </>
       }
     >
-      <div ref={host} hidden={isRaw} />
-      {isRaw && <TraceTextContent code={rawText} label={label} />}
+      <div key={label} ref={host} hidden={isRaw || hasPlaceholder} />
+      {placeholder ?? (isRaw && <TraceTextContent code={rawText} label={label} />)}
     </TraceCodeViewer>
   );
 }

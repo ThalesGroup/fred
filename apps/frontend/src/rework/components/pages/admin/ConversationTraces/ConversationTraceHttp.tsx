@@ -340,13 +340,22 @@ function useHttpEvidence(
   } as const;
 }
 
-function McpRequestArguments({ exchange, label }: { exchange: TraceHttpEvidence; label: string }) {
-  const { t } = useTranslation(undefined, { keyPrefix: TRACE_TRANSLATION_PREFIX + ".tool" });
+export function useTraceMcpToolArguments(
+  sessionId: string,
+  turn: ConversationTraceTurn,
+  attempt: TraceHttpAttempt | undefined,
+  cutoffRank: number | undefined,
+) {
+  const evidence = useHttpEvidence(sessionId, turn, attempt, cutoffRank);
+  const exchange = evidence.status === "ready" && !evidence.isFetching ? evidence.exchange : undefined;
   const [parsed, setParsed] = useState<{ exchange: TraceHttpEvidence; code?: string }>();
-  const { request_body: body } = exchange;
-  const complete = body?.complete && !body.offset && body.next_offset == null && exchange.method === "POST";
+  const body = exchange?.request_body;
+  const complete = exchange?.method === "POST" && body?.complete && !body.offset && body.next_offset == null;
   useEffect(() => {
-    if (!complete) return;
+    if (!complete || !exchange || !body) {
+      setParsed(undefined);
+      return;
+    }
     const encoding = body.decoded ? undefined : exchange.request_headers["content-encoding"]?.trim().toLowerCase();
     let active = true;
     void previewText(body.data, encoding, false).then(
@@ -362,32 +371,13 @@ function McpRequestArguments({ exchange, label }: { exchange: TraceHttpEvidence;
     };
   }, [body, complete, exchange]);
 
-  if (!complete) return <p>{t("effectiveArgumentsUnavailable")}</p>;
-  if (parsed?.exchange !== exchange) return <p role="status">{t("loading")}</p>;
-  return parsed.code ? <TraceJson code={parsed.code} label={label} /> : <p>{t("effectiveArgumentsUnavailable")}</p>;
-}
-
-export function TraceMcpToolArguments({
-  sessionId,
-  turn,
-  attempt,
-  cutoffRank,
-  label,
-}: {
-  sessionId: string;
-  turn: ConversationTraceTurn;
-  attempt: TraceHttpAttempt;
-  cutoffRank?: number;
-  label: string;
-}) {
-  const { t } = useTranslation(undefined, { keyPrefix: TRACE_TRANSLATION_PREFIX + ".tool" });
-  const evidence = useHttpEvidence(sessionId, turn, attempt, cutoffRank);
-  if (evidence.status === "masked") return <p>{t("masked")}</p>;
+  if (evidence.status === "masked") return { status: "masked" } as const;
   if (evidence.status === "loading" || (evidence.status === "ready" && evidence.isFetching)) {
-    return <p role="status">{t("loading")}</p>;
+    return { status: "loading" } as const;
   }
-  if (evidence.status !== "ready") return <p>{t("effectiveArgumentsUnavailable")}</p>;
-  return <McpRequestArguments exchange={evidence.exchange} label={label} />;
+  if (!complete) return { status: "unavailable" } as const;
+  if (parsed?.exchange !== exchange) return { status: "loading" } as const;
+  return parsed?.code ? ({ status: "ready", code: parsed.code } as const) : ({ status: "unavailable" } as const);
 }
 
 function HttpEvidence({

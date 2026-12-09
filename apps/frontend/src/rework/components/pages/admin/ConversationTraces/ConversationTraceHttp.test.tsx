@@ -35,9 +35,6 @@ vi.mock("react-i18next", () => ({
   }),
 }));
 vi.mock("@rework/utils/clipboardUtils", () => ({ writeRichClipboard }));
-vi.mock("src/hooks/useFrontendProperties", () => ({
-  useFrontendProperties: () => ({ siteDisplayName: "Fred" }),
-}));
 vi.mock("../../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
   enhancedControlPlaneApi: {
     useGetConversationTraceHttpEvidenceQuery: httpEvidenceQuery,
@@ -49,7 +46,7 @@ vi.mock("../../../../../slices/controlPlane/controlPlaneApiEnhancements", () => 
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
-it("reveals arguments from the selected authorized MCP request alongside the original tool input", async () => {
+it("switches the same tool input viewer between the original and the selected authorized MCP request", async () => {
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
   const [first, second, outsideGrant] = [1, 2, 3].map(
@@ -125,31 +122,58 @@ it("reveals arguments from the selected authorized MCP request alongside the ori
         />,
       ),
     );
-  const toggle = () => host.querySelector<HTMLButtonElement>("button[aria-expanded]");
-  const argumentsPanel = () => host.querySelector('section[aria-label="effectiveArgumentsTitle"]');
+  const argumentsPanel = () => host.querySelector('section[aria-label="input"]');
+  const editor = () => argumentsPanel()?.querySelector(".cm-content");
+  const inputButton = (text: string) =>
+    [...(argumentsPanel()?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find(
+      (button) => button.textContent === text,
+    );
+  const clickSource = (source: "originalArguments" | "sentArguments") => act(async () => inputButton(source)?.click());
   const clickAttempt = (number: number) =>
     act(async () => {
-      const buttons = argumentsPanel()?.querySelectorAll<HTMLButtonElement>("button[aria-pressed]");
-      buttons?.[number - 1].click();
+      const buttons = [...(argumentsPanel()?.querySelectorAll<HTMLButtonElement>("button[aria-pressed]") ?? [])].filter(
+        (button) => button.textContent?.startsWith("attempt ·"),
+      );
+      buttons[number - 1].click();
     });
   try {
     await paint();
-    expect(host.querySelector('section[aria-label="input"] .cm-content')?.textContent).toBe("{}");
+    const panel = argumentsPanel();
+    expect(editor()?.textContent).toBe("{}");
+    expect(inputButton("originalArguments")?.getAttribute("aria-pressed")).toBe("true");
+    expect(panel?.querySelector("[data-trace-navigation][tabindex]")).toBe(inputButton("originalArguments"));
+    expect(httpEvidenceQuery.mock.calls.every(([args]) => args === skipToken)).toBe(true);
+
+    await clickSource("sentArguments");
+    expect(argumentsPanel()).toBe(panel);
+    expect(argumentsPanel()?.querySelectorAll(".cm-editor")).toHaveLength(1);
+    expect(editor()?.textContent).toContain('"owner_filter": "personal"');
+    expect(editor()?.textContent).toContain("9007199254740993");
+    expect(editor()?.textContent).not.toContain("tools/call");
+    writeRichClipboard.mockResolvedValue(true);
+    const copy = () => argumentsPanel()?.querySelector<HTMLButtonElement>('button[aria-label="common.copyCode"]');
+    await act(async () => copy()?.click());
+    expect(writeRichClipboard).toHaveBeenLastCalledWith("", expect.stringContaining("9007199254740993"));
+
+    await clickSource("originalArguments");
+    expect(editor()?.textContent).toBe("{}");
+    expect(httpEvidenceQuery).toHaveBeenLastCalledWith(skipToken, expect.anything());
+    await act(async () => copy()?.click());
+    expect(writeRichClipboard).toHaveBeenLastCalledWith("", "{}");
+
+    const output = host.querySelector('section[aria-label="output"]');
+    expect(output?.textContent).toContain("fixture result");
+    expect(output?.closest("details")).toBeNull();
     const modelResult = host.querySelector('section[aria-label="modelResult"]');
     expect(modelResult?.textContent).toContain('"role": "tool"');
     expect(modelResult?.querySelector("[data-message-role]")).toBeNull();
-    expect(argumentsPanel()).toBeNull();
-    expect(httpEvidenceQuery).not.toHaveBeenCalled();
-    await act(async () => toggle()?.click());
-    expect(argumentsPanel()?.textContent).toContain('"owner_filter": "personal"');
-    expect(argumentsPanel()?.textContent).toContain("9007199254740993");
-    expect(argumentsPanel()?.textContent).not.toContain("tools/call");
-    expect(host.querySelector('section[aria-label="input"] .cm-content')?.textContent).toBe("{}");
-    expect(host.querySelector('section[aria-label="output"]')?.textContent).toContain("fixture result");
 
+    await clickSource("sentArguments");
     await clickAttempt(2);
     expect(argumentsPanel()?.textContent).toContain("effectiveArgumentsUnavailable");
     expect(argumentsPanel()?.textContent).not.toContain("owner_filter");
+    expect(copy()?.disabled).toBe(true);
+    expect(panel?.querySelector("[data-trace-navigation][tabindex]")).toBe(inputButton("sentArguments"));
     await clickAttempt(3);
     expect(argumentsPanel()?.textContent).toContain("masked");
     expect(httpEvidenceQuery).toHaveBeenLastCalledWith(skipToken, expect.anything());

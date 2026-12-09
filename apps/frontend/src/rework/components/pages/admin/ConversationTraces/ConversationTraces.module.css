@@ -1474,6 +1474,27 @@ button.frameRow {
   gap: var(--spacing-xs);
 }
 
+.toolPayloads {
+  gap: var(--spacing-s);
+}
+
+.toolArgumentSources {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-3xs);
+}
+
+.toolArgumentSources > button[aria-pressed="true"] {
+  box-shadow: inset 0 calc(-1 * var(--spacing-3xs)) var(--outline);
+}
+
+.toolViewerNotice {
+  margin: 0;
+  padding: var(--spacing-xs);
+  color: var(--on-surface-retreat);
+}
+
 .httpPayload header {
   display: flex;
   flex-wrap: wrap;

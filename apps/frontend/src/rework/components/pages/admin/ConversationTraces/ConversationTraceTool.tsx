@@ -12,13 +12,12 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { type ReactNode, useState } from "react";
+import { useState } from "react";
 import { skipToken } from "@reduxjs/toolkit/query";
 import { useRefetchOnWindowFocus } from "@core/hooks/crossSessionRefresh";
 import { useTranslation } from "react-i18next";
 import Button from "@shared/atoms/Button/Button";
 import Icon from "@shared/atoms/Icon/Icon";
-import { useFrontendProperties } from "src/hooks/useFrontendProperties";
 import { enhancedControlPlaneApi } from "../../../../../slices/controlPlane/controlPlaneApiEnhancements";
 import type {
   ConversationTraceTurn,
@@ -29,7 +28,7 @@ import {
   TraceHttpAttemptEvidence,
   TraceHttpAttemptSummary,
   TraceHttpStatus,
-  TraceMcpToolArguments,
+  useTraceMcpToolArguments,
 } from "./ConversationTraceHttp";
 import TraceJson from "./TraceJson";
 import { formatLocalTime } from "@rework/utils/formatDateTime";
@@ -45,33 +44,6 @@ import styles from "./ConversationTraces.module.css";
 import { MaskedTracePayload } from "./MaskedTracePayload";
 
 const prefix = TRACE_TRANSLATION_PREFIX + ".tool";
-
-function Payload({
-  label,
-  data,
-  action,
-  showRoleMarkers,
-}: {
-  label: string;
-  data: unknown;
-  action?: ReactNode;
-  showRoleMarkers?: boolean;
-}) {
-  const { t } = useTranslation(undefined, { keyPrefix: prefix });
-  return (
-    <section className={styles.httpPayload} aria-label={label}>
-      <header>
-        <h4>{label}</h4>
-        {action}
-      </header>
-      {data == null ? (
-        <p>{t("unavailable")}</p>
-      ) : (
-        <TraceJson code={JSON.stringify(data, null, 2)} label={label} showRoleMarkers={showRoleMarkers} />
-      )}
-    </section>
-  );
-}
 
 function ToolHttpAttempts({
   attempts,
@@ -105,6 +77,103 @@ function ToolHttpAttempts({
   );
 }
 
+function ToolArguments({
+  input,
+  attempts,
+  sessionId,
+  turn,
+  cutoffRank,
+}: {
+  input: unknown;
+  attempts: TraceHttpAttempt[];
+  sessionId: string;
+  turn: ConversationTraceTurn;
+  cutoffRank?: number;
+}) {
+  const { t } = useTranslation(undefined, { keyPrefix: prefix });
+  const [source, setSource] = useState<"original" | "sent">("original");
+  const [selectedAttempt, setSelectedAttempt] = useState<string>();
+  const active = attempts.find((item) => item.ref === selectedAttempt) ?? attempts[0];
+  const sent = source === "sent" && active != null;
+  const request = useTraceMcpToolArguments(sessionId, turn, sent ? active : undefined, cutoffRank);
+  const originalCode = input == null ? undefined : JSON.stringify(input, null, 2);
+  const sentCode = request.status === "ready" ? request.code : undefined;
+  const code = sent ? sentCode : originalCode;
+  const label = t(sent ? "sentArguments" : "originalArguments");
+  const message = sent
+    ? t(
+        request.status === "loading"
+          ? "loading"
+          : request.status === "masked"
+            ? "masked"
+            : "effectiveArgumentsUnavailable",
+      )
+    : t("unavailable");
+
+  return (
+    <section className={styles.httpPayload} aria-label={t("input")}>
+      <header>
+        <h4>{t("input")}</h4>
+        {sent && <ToolHttpAttempts attempts={attempts} active={active} select={setSelectedAttempt} />}
+      </header>
+      <TraceJson
+        code={code}
+        label={label}
+        placeholder={
+          code === undefined ? (
+            <p className={styles.toolViewerNotice} role={sent && request.status === "loading" ? "status" : undefined}>
+              {message}
+            </p>
+          ) : undefined
+        }
+        toolbarLeading={
+          active && (
+            <div className={styles.toolArgumentSources} role="group" aria-label={t("input")}>
+              {(["original", "sent"] as const).map((value) => (
+                <Button
+                  key={value}
+                  type="button"
+                  size="2xs"
+                  variant="text"
+                  color="on-surface"
+                  aria-pressed={source === value}
+                  data-trace-navigation={source === value ? "tool-input" : undefined}
+                  tabIndex={source === value ? 0 : undefined}
+                  onClick={() => setSource(value)}
+                >
+                  {t(value === "original" ? "originalArguments" : "sentArguments")}
+                </Button>
+              ))}
+            </div>
+          )
+        }
+      />
+    </section>
+  );
+}
+
+function ToolOutput({ output, modelResult }: { output: unknown; modelResult: unknown }) {
+  const { t } = useTranslation(undefined, { keyPrefix: prefix });
+  return (
+    <>
+      <section className={styles.httpPayload} aria-label={t("output")}>
+        <h4>{t("output")}</h4>
+        {output == null ? (
+          <p>{t("unavailable")}</p>
+        ) : (
+          <TraceJson code={JSON.stringify(output, null, 2)} label={t("output")} />
+        )}
+      </section>
+      {modelResult != null && (
+        <section className={styles.httpPayload} aria-label={t("modelResult")}>
+          <h4>{t("modelResult")}</h4>
+          <TraceJson code={JSON.stringify(modelResult, null, 2)} label={t("modelResult")} showRoleMarkers={false} />
+        </section>
+      )}
+    </>
+  );
+}
+
 function ToolPayloads({
   sessionId,
   turn,
@@ -117,9 +186,6 @@ function ToolPayloads({
   cutoffRank?: number;
 }) {
   const { t } = useTranslation(undefined, { keyPrefix: prefix });
-  const { siteDisplayName } = useFrontendProperties();
-  const [showEffective, setShowEffective] = useState(false);
-  const [selected, setSelected] = useState<string>();
   const canRead = canReadTraceArtifact(turn, cutoffRank, tool.observed_through_rank);
   const args =
     canRead && tool.completeness !== "unavailable"
@@ -141,51 +207,18 @@ function ToolPayloads({
     tool.source === "mcp"
       ? (tool.http_attempts ?? []).filter((item) => item.request_bytes > 0 && item.completeness !== "unavailable")
       : [];
-  const active = attempts.find((item) => item.ref === selected) ?? attempts[0];
-  if (!evidence && !active) return <p>{t("unavailable")}</p>;
-  const effectiveLabel = t("effectiveArgumentsTitle", { siteDisplayName });
+  if (!evidence && !attempts.length) return <p>{t("unavailable")}</p>;
   return (
-    <div className={styles.httpContent}>
+    <div className={`${styles.httpContent} ${styles.toolPayloads}`}>
       {evidence?.partial && <p>{t("partial")}</p>}
-      <Payload
-        label={t("input")}
-        data={evidence?.input}
-        action={
-          active && (
-            <Button
-              type="button"
-              size="2xs"
-              variant="outlined"
-              color="on-surface"
-              aria-expanded={showEffective}
-              onClick={() => setShowEffective((visible) => !visible)}
-            >
-              {t("effectiveArguments")}
-            </Button>
-          )
-        }
+      <ToolArguments
+        input={evidence?.input}
+        attempts={attempts}
+        sessionId={sessionId}
+        turn={turn}
+        cutoffRank={cutoffRank}
       />
-      {active && showEffective && (
-        <section className={styles.httpPayload} aria-label={effectiveLabel}>
-          <header>
-            <h4>{effectiveLabel}</h4>
-            <ToolHttpAttempts attempts={attempts} active={active} select={setSelected} />
-          </header>
-          <TraceMcpToolArguments
-            sessionId={sessionId}
-            turn={turn}
-            attempt={active}
-            cutoffRank={cutoffRank}
-            label={effectiveLabel}
-          />
-        </section>
-      )}
-      {evidence && (
-        <>
-          <Payload label={t("output")} data={evidence.output} />
-          <Payload label={t("modelResult")} data={evidence.model_result} showRoleMarkers={false} />
-        </>
-      )}
+      {evidence && <ToolOutput output={evidence.output} modelResult={evidence.model_result} />}
     </div>
   );
 }

@@ -16,12 +16,14 @@ export function TraceCodeViewer({
   label,
   language,
   copyText,
+  toolbarLeading,
   toolbarActions,
   children,
 }: {
   label: string;
   language: "json" | "text";
-  copyText: string;
+  copyText?: string;
+  toolbarLeading?: ReactNode;
   toolbarActions?: ReactNode;
   children: ReactNode;
 }) {
@@ -76,7 +78,7 @@ export function TraceCodeViewer({
       {createPortal(
         <div className={styles.traceViewer}>
           <div className={styles.traceViewerToolbar}>
-            <span>{language === "json" ? "JSON" : t(`${fullscreenKey}.text`)}</span>
+            {toolbarLeading ?? <span>{language === "json" ? "JSON" : t(`${fullscreenKey}.text`)}</span>}
             <div className={styles.traceViewerActions}>
               {toolbarActions}
               <Button
@@ -85,11 +87,12 @@ export function TraceCodeViewer({
                 variant="text"
                 color="on-surface"
                 aria-label={t("common.copyCode")}
+                disabled={copyText === undefined}
                 onClick={async () => {
-                  if (await writeRichClipboard("", copyText)) setCopiedText(copyText);
+                  if (copyText !== undefined && (await writeRichClipboard("", copyText))) setCopiedText(copyText);
                 }}
               >
-                {copiedText === copyText ? t("common.copied") : t("common.copy")}
+                {copyText !== undefined && copiedText === copyText ? t("common.copied") : t("common.copy")}
               </Button>
               <IconButton
                 variant="icon"

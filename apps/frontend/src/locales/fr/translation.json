@@ -2116,8 +2116,8 @@
           "http": "HTTP",
           "tabs": "Onglets de diagnostic de l'outil",
           "input": "Entrée de l'outil",
-          "effectiveArguments": "Arguments enrichis",
-          "effectiveArgumentsTitle": "Arguments envoyés par {{siteDisplayName}}",
+          "originalArguments": "Arguments d'origine",
+          "sentArguments": "Arguments envoyés",
           "effectiveArgumentsUnavailable": "Les arguments ne peuvent pas être extraits de cette capture HTTP.",
           "output": "Sortie réelle de l'outil",
           "modelResult": "Résultat transmis au modèle",
@@ -6855,7 +6855,7 @@
         },
         "inspect": {
           "title": "Relire la conversation et examiner les appels",
-          "body": "Sélectionnez un tour, un appel LLM ou un outil à gauche. Passez de Conversation à Détails pour consulter les messages enregistrés, les délais ou les captures. Pour un outil MCP, ouvrez Arguments enrichis dans Entrée / sortie pour consulter les arguments envoyés lorsqu'ils sont disponibles."
+          "body": "Sélectionnez un tour, un appel LLM ou un outil à gauche. Passez de Conversation à Détails pour consulter les messages enregistrés, les délais ou les captures. Dans Entrée / sortie, passez des arguments d'origine aux arguments envoyés lorsqu'une capture MCP est disponible."
         }
       },
       "wiki": {
