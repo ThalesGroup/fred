@@ -317,12 +317,13 @@ async def test_http_uses_only_provider_key_and_refuses_redirect(
         seen.append(request)
         return httpx2.Response(307, headers={"Location": "https://other.invalid/mcp"})
 
-    original_client = httpx2.AsyncClient
+    # Keep the class intact: the common factory also imports its traced subclass.
+    original_init = httpx2.AsyncClient.__init__
     monkeypatch.setattr(
-        httpx2,
-        "AsyncClient",
-        lambda **kwargs: original_client(
-            **kwargs, transport=httpx2.MockTransport(receive), trust_env=False
+        httpx2.AsyncClient,
+        "__init__",
+        lambda self, **kwargs: original_init(
+            self, **kwargs, transport=httpx2.MockTransport(receive), trust_env=False
         ),
     )
     admitted = binding(auth=auth)

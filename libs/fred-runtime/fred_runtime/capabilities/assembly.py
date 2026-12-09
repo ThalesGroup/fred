@@ -371,6 +371,8 @@ class CapabilityAgentBlock:
     # never built a capability block.
     mcp_prompt_groups: tuple[McpPromptGroup, ...] = ()
     subagent_block: CapabilityAgentBlock | None = None
+    # Runtime-provided MCP tools must obey the same manifest scope as middleware.
+    parent_only_capability_ids: frozenset[str] = frozenset()
 
 
 def collect_available_tool_names(
@@ -438,11 +440,14 @@ def build_capability_agent_block(
     child_hitl: dict[str, CapabilityHitlBinding] = {}
     child_tools: list[BaseTool] = []
     child_mcp_prompt_groups: list[McpPromptGroup] = []
+    parent_only: set[str] = set()
     for cap_id in sorted(contexts):
         capability = registry.capability(cap_id)
         ctx = contexts[cap_id]
         middleware_start = len(middleware)
         child_enabled = capability.manifest.available_to_subagents
+        if not child_enabled:
+            parent_only.add(cap_id)
         capability_tools = tuple(capability.tools(ctx))
         if isinstance(capability, McpCapability):
             prompt_group = capability.prompt_group()
@@ -515,6 +520,7 @@ def build_capability_agent_block(
         hitl=hitl,
         tools=tuple(tools_by_name.values()),
         mcp_prompt_groups=tuple(mcp_prompt_groups),
+        parent_only_capability_ids=frozenset(parent_only),
         subagent_block=CapabilityAgentBlock(
             middleware=tuple(child_middleware),
             hitl=child_hitl,

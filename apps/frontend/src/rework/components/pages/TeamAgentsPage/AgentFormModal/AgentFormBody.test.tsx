@@ -198,3 +198,45 @@ it("toggles Marketplace visibility from anywhere on its card, once", () => {
   expect(onDiscoverableChange).toHaveBeenCalledTimes(2);
   act(() => root.unmount());
 });
+
+it("shows incomplete organization tools while keeping selected guidance removable", () => {
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const props = baseProps();
+  props.templates[0].available_capabilities = [
+    { id: "business_process", name: "Organization", description: "Workspaces", config_fields: [] },
+  ];
+  const replace = vi.fn();
+  act(() =>
+    root.render(
+      <MemoryRouter>
+        <AgentFormBody
+          {...props}
+          selectedCapabilityIds={["business_process"]}
+          onCapabilitySelectionReplace={replace}
+          capabilityConfigValues={{}}
+          onCapabilityConfigChange={vi.fn()}
+        />
+      </MemoryRouter>,
+    ),
+  );
+  const toggle = [...container.querySelectorAll<HTMLButtonElement>('[role="switch"]')].find((item) =>
+    item.textContent?.includes("capability.business_process.name"),
+  )!;
+  expect(toggle.getAttribute("aria-checked")).toBe("true");
+  expect(container.querySelector('[aria-label="Beta"]')).not.toBeNull();
+  expect(container.textContent).toContain("rework.workspace.incompletePack");
+  const prepare = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+    (item) => item.textContent === "rework.workspace.prepareTools",
+  )!;
+  expect(prepare.disabled).toBe(true);
+  act(() => toggle.click());
+  expect(replace).toHaveBeenCalledWith({ selectedCapabilityIds: [], capabilityConfigValues: {} });
+  act(() =>
+    container
+      .querySelector<HTMLInputElement>('input[aria-label="rework.teams.formAgent.capabilities.viewToggle.aria"]')!
+      .click(),
+  );
+  expect(container.querySelector('[aria-label="Beta"]')).not.toBeNull();
+  act(() => root.unmount());
+});

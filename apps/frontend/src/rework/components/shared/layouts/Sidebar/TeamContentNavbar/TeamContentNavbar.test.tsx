@@ -776,3 +776,5 @@ it("offers an authorized evaluation application to an analyst without content re
   expect(h.applications).toHaveBeenLastCalledWith("team-1", false);
   expect(html).toContain('href="/team/team-1/apps"');
 });
+
+vi.mock("../../../../pages/BusinessProcessesPage/WorkspacePanel", () => ({ ProjectOrganization: () => null }));

@@ -32,6 +32,7 @@ pub mod applications;
 pub use fred_rust_sdk::security::authentication as auth;
 pub mod authorization;
 pub mod bootstrap;
+pub mod business_process;
 pub mod config;
 pub mod db;
 pub mod documents;

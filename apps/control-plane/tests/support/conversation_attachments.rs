@@ -2049,6 +2049,12 @@ async fn wiki_file_copies_conversation_output_and_is_arbitrated_by_people() {
     assert_eq!(tree.1["pages"].as_array().unwrap().len(), 1);
     assert_eq!(tree.1["pages"][0]["kind"], "file", "{tree:?}");
     assert_eq!(tree.1["pages"][0]["size"], 5);
+    assert_eq!(tree.1["pages"][0]["document_id"], json!(id));
+    assert_eq!(
+        tree.1["pages"][0]["sha256"],
+        json!(format!("{:x}", Sha256::digest(b"first")))
+    );
+
     let published: i64 = sqlx::query_scalar(
         "select count(*) from wiki_page p join wiki_revision r
         on r.revision_id=p.current_revision_id and r.page_id=p.page_id

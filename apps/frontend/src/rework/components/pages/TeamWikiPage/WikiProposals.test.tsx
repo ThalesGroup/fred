@@ -30,6 +30,7 @@ const makeStore = () =>
     middleware: (defaults) => defaults().concat(controlPlaneApi.middleware),
   });
 const makeProposal = (id: string, kind = "page"): WikiProposal => ({
+  organizes_project: false,
   proposal_id: id,
   title: `Title ${id}`,
   kind,

@@ -357,6 +357,14 @@ Operations: [`/admin`](#admin-routes) · [`/agents`](#agents-routes) · [`/analy
 | POST | `/spaces/{space_id}/agent-templates/{template_id}/creation-assistant/runtime` | `admit_agent_draft` | Required |
 | POST | `/spaces/{space_id}/agent-templates/{template_id}/creation-assistant/starter-prompts` | `suggest_starter_prompts` | Required |
 | GET | `/spaces/{space_id}/applications` | `space_applications` | Required |
+| GET | `/spaces/{space_id}/business-process/workspace` | `bp_workspace` | Required |
+| POST | `/spaces/{space_id}/business-process/workspace` | `bp_apply_workspace` | Required |
+| PUT | `/spaces/{space_id}/business-process/workspace` | `bp_update_workspace` | Required |
+| DELETE | `/spaces/{space_id}/business-process/workspace` | `bp_reset_workspace` | Required |
+| POST | `/spaces/{space_id}/business-process/workspace/decisions` | `bp_record_workspace_decision` | Required |
+| GET | `/spaces/{space_id}/business-process/workspace/definitions` | `bp_workspace_definitions` | Required |
+| POST | `/spaces/{space_id}/business-process/workspace/preview` | `bp_preview_workspace` | Required |
+| POST | `/spaces/{space_id}/business-process/workspace/validate` | `bp_validate_workspace` | Required |
 | GET | `/spaces/{space_id}/capability-policies` | `space_capability_policies` | Required |
 | PUT | `/spaces/{space_id}/capability-policies/{source_id}` | `replace_space_capability_policy` | Required |
 | GET | `/spaces/{space_id}/context` | `get_space_context` | Required |

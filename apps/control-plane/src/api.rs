@@ -1256,7 +1256,11 @@ impl FromRef<AppState> for AdmissionState {
 }
 /// Every API route, without the base URL prefix, CORS or request logging.
 pub fn routes(state: AppState) -> Router {
-    registrations().with_state(state).split_for_parts().0
+    registrations()
+        .with_state(state.clone())
+        .split_for_parts()
+        .0
+        .merge(crate::business_process::mcp::routes(state))
 }
 
 /// One registration list serves both the runtime router and the OpenAPI contract.
@@ -1280,6 +1284,7 @@ fn registrations() -> OpenApiRouter<AppState> {
         .merge(crate::skills::http::routes())
         .merge(crate::marketplaces::routes())
         .merge(crate::wiki::http::routes())
+        .merge(crate::business_process::http::routes())
         .merge(crate::sessions::routes())
         .merge(crate::conversation_traces::routes())
         .merge(crate::analytics::routes())

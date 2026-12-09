@@ -410,8 +410,9 @@ def _format_index(pages: Sequence[WikiPageRef]) -> str:
     Titles only, deliberately: a page's slug is an opaque id, and a model that
     can see one will sooner or later print it to the user, who has no use for
     `6adb844e`. Asking it not to does not work — anything in the context can
-    come back out — so the identifier stays out of the context entirely and
-    pages are addressed by their path (`resolve_path`).
+    come back out — so the slug stays out and pages are addressed by their
+    path (`resolve_path`). Published-file source identities are available from
+    the full listing, not repeated in this compact preview.
     """
 
     if not pages:
@@ -462,6 +463,10 @@ def _format_page_batch(
     for page in pages[offset:]:
         mark = _FILE_MARK if page.kind == "file" else ""
         line = f"- {_page_path(pages, page, by_slug)}{mark}"
+        if page.kind == "file" and page.document_id and page.sha256:
+            # Published-copy identity is supplied by the Wiki owner. It is not
+            # proof that the agent has read the file; the compact index omits it.
+            line += f" [document_id={page.document_id} sha256={page.sha256}]"
         if lines and used + len(line) + 1 > LIST_PAGES_MAX_CHARS:
             break
         used += len(line) + 1
@@ -864,6 +869,9 @@ class _TeamWikiPromptMiddleware(AgentMiddleware):
             "pages by their content, optionally filtered by type or tag, then "
             "wiki_read_page on the returned path. Search excludes files and "
             "rules; wiki_list_pages browses all pages and files. "
+            "Published file copies may include document_id and sha256 in that "
+            "listing for exact source references; these identify bytes, not "
+            "evidence that you have read or understood them. "
             "Address a page by its path in the index below — its titles from "
             'the top joined by " / ", as the indentation shows them — and '
             "pass that to wiki_read_page. Entries marked (file) are files: "
@@ -1169,7 +1177,10 @@ class TeamWikiCapability(AgentCapability[TeamWikiConfig, TeamWikiConfig, EmptyMo
             tell the user you have listed every page after one call without
             checking for that line — the index already in your
             instructions is a compact preview, and this tool's own output
-            can also span more than one call.
+            can also span more than one call. Published file entries include
+            their document_id and sha256 when available. These identify the
+            published copy for source references; they do not prove reading or
+            make an unreadable format readable through wiki_read_file.
             """
 
             # Before the try: a missing port is a wiring fault and must stay

@@ -1179,6 +1179,9 @@ def _build_runtime_services(
         settings=settings,
         credentials=credential_provider,
         document_scope=mcp_document_scope,
+        business_process="business_process"
+        in _effective_capability_ids(effective_tuning, definition, capability_registry),
+        control_plane_url=runtime_config.control_plane_url,
     )
     workspace_fs = FredWorkspaceFs(binding=binding, credentials=credential_provider)
     handlers = (

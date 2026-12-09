@@ -598,3 +598,30 @@ async def test_prepare_page_exposes_canonical_body_without_interpreting_it(
         "content_md": body,
         "properties": {"page_type": "procedure"},
     }
+
+
+async def test_file_listing_keeps_the_published_copy_identity_and_hash() -> None:
+    digest = "a" * 64
+    client = _RecordingClient(
+        {
+            "pages": [
+                {"page_id": "page", "slug": "guide", "title": "Guide", "kind": "page"},
+                {
+                    "page_id": "file",
+                    "slug": "handbook",
+                    "title": "Handbook.pdf",
+                    "kind": "file",
+                    "parent_page_id": "page",
+                    "document_id": "published-copy",
+                    "sha256": digest,
+                },
+            ]
+        }
+    )
+    pages = await _adapter(client).list_pages()
+    by_id = {page.page_id: page for page in pages}
+    assert by_id["page"].document_id is None
+    assert by_id["page"].sha256 is None
+    assert by_id["file"].document_id == "published-copy"
+    assert by_id["file"].sha256 == digest
+    assert by_id["file"].parent_slug == "guide"

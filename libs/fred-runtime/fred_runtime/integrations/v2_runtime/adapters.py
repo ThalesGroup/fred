@@ -2102,14 +2102,7 @@ class DocumentExtractionAdapter(DocumentExtractionPort):
 
 
 class FredMcpToolProvider(ToolProviderPort):
-    """
-    Fred runtime bridge exposing UI-configured MCP tools to v2 ReAct agents.
-
-    Intent:
-    - keep the v2 agent definition generic
-    - reuse the existing MCP catalog and per-agent `mcp_servers` settings
-    - avoid pushing MCP wiring details into the author-facing SDK
-    """
+    """Expose configured MCPs and the selected, space-bound native process MCP."""
 
     def __init__(
         self,
@@ -2118,8 +2111,13 @@ class FredMcpToolProvider(ToolProviderPort):
         settings: AgentSettingsLike,
         credentials: OutboundCredentialProvider | None = None,
         document_scope: DocumentScope = DocumentScope(),
+        business_process: bool = False,
+        control_plane_url: str | None = None,
     ) -> None:
         self._settings = settings
+        self._business_process = business_process
+        self._control_plane_url = control_plane_url
+        self._process_tools: tuple[BaseTool, ...] | None = None
         self._agent = _McpRuntimeAgentShim(
             binding=binding,
             settings=settings,
@@ -2130,32 +2128,76 @@ class FredMcpToolProvider(ToolProviderPort):
 
     def bind(self, binding: BoundRuntimeContext) -> None:
         self._agent.rebind(binding)
+        self._process_tools = None
 
     async def activate(self) -> None:
-        if not self._has_configured_servers():
-            return
-        if self._mcp_runtime is None:
-            self._mcp_runtime = MCPRuntime(agent=self._agent)
-        await self._mcp_runtime.init()
+        if self._has_configured_servers():
+            if self._mcp_runtime is None:
+                self._mcp_runtime = MCPRuntime(agent=self._agent)
+            await self._mcp_runtime.init()
+        if self._business_process and self._process_tools is None:
+            from fred_runtime.common.business_process_mcp import (
+                load_business_process_tools,
+            )
+            from fred_runtime.common.context_aware_tool import ContextAwareTool
+
+            context = self._agent.runtime_context
+            if (
+                not self._control_plane_url
+                or not context.space_id
+                or not context.session_id
+            ):
+                raise RuntimeError(
+                    "Business processes require Control Plane and a bound conversation."
+                )
+            credentials = resolve_credential_provider(
+                explicit=self._agent.credential_provider,
+                person_token_getter=partial(_workspace_access_token, context),
+            )
+            process_tools = await load_business_process_tools(
+                control_plane_url=self._control_plane_url,
+                space_id=context.space_id,
+                session_id=context.session_id,
+                credentials=credentials,
+                can_update_workspace=(
+                    current_turn().binding.can_update_workspace
+                    if credentials.delegated
+                    else False
+                ),
+            )
+            # Use the same result/error boundary as other MCP tools: the raw
+            # LangChain MCP artifact is not a Fred ToolInvocationResult.
+            self._process_tools = tuple(
+                ContextAwareTool(
+                    tool,
+                    lambda: self._agent.runtime_context,
+                    lambda: self._settings,
+                )
+                for tool in process_tools
+            )
 
     def get_tools(self) -> tuple[BaseTool, ...]:
-        if not self._has_configured_servers():
-            return ()
-        if self._mcp_runtime is None:
+        if self._has_configured_servers() and self._mcp_runtime is None:
             raise RuntimeError(
-                "FredMcpToolProvider is not activated. Call activate() before requesting tools."
+                "FredMcpToolProvider must be activated before requesting tools."
             )
-        return tuple(self._mcp_runtime.get_tools())
+        if self._business_process and self._process_tools is None:
+            raise RuntimeError(
+                "Business-process MCP must be activated before requesting tools."
+            )
+        return (
+            tuple(self._mcp_runtime.get_tools())
+            if self._mcp_runtime is not None
+            else ()
+        ) + (self._process_tools or ())
 
     async def aclose(self) -> None:
-        if self._mcp_runtime is None:
-            return
-        await self._mcp_runtime.aclose()
-        self._mcp_runtime = None
+        if self._mcp_runtime is not None:
+            await self._mcp_runtime.aclose()
+            self._mcp_runtime = None
+        self._process_tools = None
 
     def _has_configured_servers(self) -> bool:
-        # #1978: the active MCP servers are on the settings, not the tuning
-        # payload — the MCP tuning trio was retired.
         return bool(
             getattr(self._settings, "active_mcp_servers", ())
             or getattr(self._settings, "managed_mcp_bindings", ())
@@ -3266,6 +3308,8 @@ class TeamWikiAdapter(TeamWikiPort):
                 kind="file" if page.get("kind") == "file" else "page",
                 mime=page.get("mime"),
                 size=page.get("size"),
+                document_id=page.get("document_id"),
+                sha256=page.get("sha256"),
             )
             for page in pages
             if page.get("kind") != "rules"

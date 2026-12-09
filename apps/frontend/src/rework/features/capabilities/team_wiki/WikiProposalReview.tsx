@@ -230,6 +230,9 @@ export function WikiProposalReview({ call, onDecide }: CapabilityHitlRendererPro
             t("rework.wiki.proposal.unavailable")
           )}
         </span>
+        {proposal?.organizes_project && space && (
+          <span className={styles.summary}>{t("rework.workspace.confirmProject")}</span>
+        )}
         {proposal && proposal.kind !== "file" && preview && <pre className={styles.preview}>{preview}</pre>}
         {proposal && proposal.kind !== "file" && metadataChanged && (
           <span className={styles.summary}>{t("rework.wiki.proposal.metadataChanged")}</span>

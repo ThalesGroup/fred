@@ -122,6 +122,7 @@ def test_discover_finds_installed_ppt_filler() -> None:
 # of silently shrinking an agent's tools.
 _SHIPPED_CAPABILITY_IDS = frozenset(
     {
+        "business_process",
         "mcp-knowledge-flow-mcp-tabular",
         "memory",
         "agent_delegation",

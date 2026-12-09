@@ -175,6 +175,7 @@ export function WikiProposals({ spaceId, canEdit, pages, onClose }: WikiProposal
             <>
               {metadata(proposal)}
               <p className={styles.metadata}>{t("rework.wiki.proposals.destination", { destination })}</p>
+              {proposal.organizes_project && <p>{t("rework.workspace.confirmProject")}</p>}
               {proposal.outdated && <p role="alert">{t("rework.wiki.proposal.outdated")}</p>}
               {!pending && <p role="status">{t("rework.wiki.proposals.noLongerPending")}</p>}
               {proposal.kind === "file" ? (

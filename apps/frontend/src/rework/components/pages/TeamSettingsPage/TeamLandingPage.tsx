@@ -17,8 +17,9 @@ export default function TeamLandingPage() {
     return <span role="alert">{t("rework.manager.unavailable")}</span>;
   if (!content.settled || (!spaces.currentData && !spaces.isError))
     return <span role="status">{t("common.loading")}</span>;
-  // A team opens on its projects, other spaces on their agents.
+  // Teams open their projects; project and personal spaces open their agents.
   const kind = spaces.currentData?.find((item) => item.id === teamId)?.kind;
-  if (content.allowed) return <Navigate to={`/team/${teamId}/${kind === "team" ? "projects" : "agents"}`} replace />;
+  const destination = kind === "team" ? "projects" : "agents";
+  if (content.allowed) return <Navigate to={`/team/${teamId}/${destination}`} replace />;
   return <span role="alert">{t("rework.spaceMembers.forbidden")}</span>;
 }
