@@ -54,17 +54,21 @@ def direct_threads(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_asset_migration_preserves_existing_word_documents() -> None:
+    from importlib import import_module
+
     from alembic.migration import MigrationContext
     from alembic.operations import Operations
-    from fred_capability_word_template.word_template_migrations.versions import (
-        bc31a0d4f7e9_deduplicate_word_template_assets as assets,
-    )
     from fred_capability_word_template.word_template_migrations.versions import (
         w7t4d5e6f7a8_create_word_template_tables as original,
     )
 
+    assets = import_module(
+        f"{original.__package__}.4f7bdce039a1_deduplicate_word_template_checkpoint_assets"
+    )
     template = b"existing Word base"
     logo = b"existing logo"
+    operations = '[{"op":"set_text","text":"Résumé"}]'
+    journal_digest = hashlib.sha256(operations.encode()).hexdigest()
     with create_engine("sqlite://").begin() as connection:
         with Operations.context(MigrationContext.configure(connection)):
             original.upgrade()
@@ -88,6 +92,15 @@ def test_asset_migration_preserves_existing_word_documents() -> None:
                     "logo": logo,
                 },
             )
+            connection.execute(
+                text("""
+                INSERT INTO cap_word_template_batches
+                    (session_id, seq, operations, created_at, author)
+                VALUES ('chat', 1, :operations, CURRENT_TIMESTAMP, 'model'),
+                       ('chat', 2, :operations, CURRENT_TIMESTAMP, 'collaborator')
+            """),
+                {"operations": operations},
+            )
 
             assets.upgrade()
             copied = connection.execute(
@@ -98,7 +111,17 @@ def test_asset_migration_preserves_existing_word_documents() -> None:
             assert {row.sha256: row.content for row in copied} == {
                 hashlib.sha256(template).hexdigest(): template,
                 hashlib.sha256(logo).hexdigest(): logo,
+                journal_digest: operations.encode(),
             }
+            assert connection.execute(
+                text("""
+                    SELECT seq, operations_sha256, author
+                    FROM cap_word_template_batches ORDER BY seq
+                """)
+            ).all() == [
+                (1, journal_digest, "model"),
+                (2, journal_digest, "collaborator"),
+            ]
             assert (
                 connection.scalar(
                     text("SELECT base_sha256 FROM cap_word_template_sessions")
@@ -123,6 +146,12 @@ def test_asset_migration_preserves_existing_word_documents() -> None:
                 connection.scalar(text("SELECT content FROM cap_word_template_images"))
                 == logo
             )
+            assert connection.execute(
+                text("""
+                    SELECT seq, operations, author
+                    FROM cap_word_template_batches ORDER BY seq
+                """)
+            ).all() == [(1, operations, "model"), (2, operations, "collaborator")]
 
 
 @pytest.mark.asyncio

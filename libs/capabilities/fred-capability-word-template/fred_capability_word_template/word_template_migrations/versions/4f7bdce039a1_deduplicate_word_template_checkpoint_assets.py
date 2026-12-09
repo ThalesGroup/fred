@@ -1,21 +1,23 @@
 # Copyright Thales 2026
 # SPDX-License-Identifier: Apache-2.0
 
-"""Move Word bases and images to conversation-owned immutable assets.
+"""Store Word bases, images, and edit batches as immutable assets.
 
-Revision ID: bc31a0d4f7e9
+Revision ID: 4f7bdce039a1
 Revises: w7t4d5e6f7a8
 """
 
-import hashlib
+from hashlib import sha256
 
 import sqlalchemy as sa
 from alembic import op
 
-revision = "bc31a0d4f7e9"  # pragma: allowlist secret
+revision = "4f7bdce039a1"  # pragma: allowlist secret
 down_revision = "w7t4d5e6f7a8"  # pragma: allowlist secret
 branch_labels = None
 depends_on = None
+
+BATCHES = "cap_word_template_batches"
 
 
 def upgrade() -> None:
@@ -66,7 +68,7 @@ def upgrade() -> None:
         """)
         ).yield_per(1)
         for session_id, content in rows:
-            digest = hashlib.sha256(content).hexdigest()
+            digest = sha256(content).hexdigest()
             bind.execute(
                 sa.text("""
                 UPDATE cap_word_template_sessions SET base_sha256 = :digest
@@ -96,8 +98,80 @@ def upgrade() -> None:
     op.drop_column("cap_word_template_sessions", "base_content")
     op.drop_column("cap_word_template_images", "content")
 
+    op.add_column(BATCHES, sa.Column("operations_sha256", sa.String(64)))
+    if bind.dialect.name == "postgresql":
+        op.execute("""
+            UPDATE cap_word_template_batches
+            SET operations_sha256 = encode(sha256(convert_to(operations, 'UTF8')), 'hex')
+        """)
+        op.execute("""
+            INSERT INTO cap_word_template_assets (session_id, sha256, content, size, retained)
+            SELECT DISTINCT session_id, operations_sha256, convert_to(operations, 'UTF8'),
+                octet_length(convert_to(operations, 'UTF8')), true
+            FROM cap_word_template_batches
+            ON CONFLICT (session_id, sha256) DO UPDATE SET retained = true
+        """)
+    else:
+        for sid, seq, operations in bind.execute(
+            sa.text("SELECT session_id, seq, operations FROM cap_word_template_batches")
+        ).yield_per(1):
+            content = operations.encode()
+            digest = sha256(content).hexdigest()
+            bind.execute(
+                sa.text("""
+                INSERT INTO cap_word_template_assets (session_id, sha256, content, size, retained)
+                VALUES (:sid, :digest, :content, :size, true)
+                ON CONFLICT (session_id, sha256) DO UPDATE SET retained = true
+            """),
+                dict(sid=sid, digest=digest, content=content, size=len(content)),
+            )
+            bind.execute(
+                sa.text("""
+                UPDATE cap_word_template_batches SET operations_sha256 = :digest
+                WHERE session_id = :sid AND seq = :seq
+            """),
+                dict(sid=sid, seq=seq, digest=digest),
+            )
+    with op.batch_alter_table(BATCHES) as batch:
+        batch.alter_column(
+            "operations_sha256", existing_type=sa.String(64), nullable=False
+        )
+        batch.drop_column("operations")
+
 
 def downgrade() -> None:
+    op.add_column(BATCHES, sa.Column("operations", sa.Text()))
+    batches = sa.table(
+        BATCHES,
+        sa.column("session_id"),
+        sa.column("operations_sha256"),
+        sa.column("operations"),
+    )
+    assets = sa.table(
+        "cap_word_template_assets",
+        sa.column("session_id"),
+        sa.column("sha256"),
+        sa.column("content"),
+    )
+    content = (
+        sa.func.convert_from(assets.c.content, "UTF8")
+        if op.get_bind().dialect.name == "postgresql"
+        else assets.c.content.cast(sa.Text())
+    )
+    op.execute(
+        batches.update().values(
+            operations=sa.select(content)
+            .where(
+                assets.c.session_id == batches.c.session_id,
+                assets.c.sha256 == batches.c.operations_sha256,
+            )
+            .scalar_subquery()
+        )
+    )
+    with op.batch_alter_table(BATCHES) as batch:
+        batch.alter_column("operations", existing_type=sa.Text(), nullable=False)
+        batch.drop_column("operations_sha256")
+
     op.add_column(
         "cap_word_template_sessions", sa.Column("base_content", sa.LargeBinary())
     )
