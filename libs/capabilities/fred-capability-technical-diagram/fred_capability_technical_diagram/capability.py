@@ -115,9 +115,16 @@ def _error(exc: Exception) -> tuple[str, ToolInvocationResult]:
 def _tools(ctx: CapabilityContext[EmptyModel, DiagramTurnOptions]) -> list[BaseTool]:
     @tool("create_technical_diagram", response_format="content_and_artifact")
     async def create_technical_diagram(
-        diagram: Diagram, tool_call_id: Annotated[str, InjectedToolCallId]
+        diagram: Diagram,
+        tool_call_id: Annotated[str, InjectedToolCallId],
+        new_tab: bool = False,
     ) -> tuple[str, ToolInvocationResult]:
-        """Build a native draw.io diagram from editable nodes, nested groups and named connectors."""
+        """Create a separate native draw.io diagram in a new tab.
+
+        When the conversation already has a diagram, set new_tab only if the user requests a
+        separate diagram or copy. Use edit_technical_diagram to change an
+        existing diagram, including its colors.
+        """
         try:
             session_id, _, exchange_id = _scope(ctx.identity)
             diagram_id = str(
@@ -129,7 +136,13 @@ def _tools(ctx: CapabilityContext[EmptyModel, DiagramTurnOptions]) -> list[BaseT
             data = await asyncio.to_thread(lambda: payload(position(diagram)))
             return _result(
                 await store.stage(
-                    ctx.identity, diagram_id, None, diagram.title, data, tool_call_id
+                    ctx.identity,
+                    diagram_id,
+                    None,
+                    diagram.title,
+                    data,
+                    tool_call_id,
+                    require_empty_conversation=not new_tab,
                 )
             )
         except _ERRORS as exc:
@@ -226,6 +239,8 @@ def _tools(ctx: CapabilityContext[EmptyModel, DiagramTurnOptions]) -> list[BaseT
         """Apply changes by element ID. Supply another diagram ID when the user identifies it.
 
         For a generic request, omit diagram_id to target the displayed diagram.
+        Use set_node_colors to change node or group colors by stable node ID.
+        Supply #RRGGBB values for fill_color, stroke_color or font_color.
         For a second edit in the same response, use the revision returned by the first.
         Only set relayout when the user requests or agrees to a global re-layout.
         """
@@ -288,6 +303,10 @@ def _tools(ctx: CapabilityContext[EmptyModel, DiagramTurnOptions]) -> list[BaseT
 
 def _apply(graph: PositionedDiagram, operations: Operations, relayout: bool):
     changed = patch(graph, operations, relayout=relayout)
+    if changed == graph:
+        raise DiagramError(
+            "The diagram is unchanged. For recoloring, use set_node_colors with explicit hex colors."
+        )
     return changed, payload(changed)
 
 

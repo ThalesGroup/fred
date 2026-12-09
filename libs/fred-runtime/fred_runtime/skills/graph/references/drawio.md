@@ -14,6 +14,8 @@ writes plain `mxfile` XML with editable vertices and connectors.
   `circle`, `square`, and `group`.
 
 Pass this shape to `create_technical_diagram` under `diagram`.
+When the conversation already has a diagram, pass `new_tab: true` only for an
+explicit request for an additional diagram or copy.
 
 ```json
 {
@@ -48,12 +50,25 @@ the connector `orders` with two connectors through a queue in the same group.
 ]
 ```
 
+For a color change, use `set_node_colors` on the existing node and group IDs.
+Specify at least one of `fill_color`, `stroke_color` or `font_color` with a
+`#RRGGBB` value. An explicit `null` restores the shape's default for that
+color. Omitted colors and positions are retained.
+
+```json
+[
+  {"op": "set_node_colors", "node_ids": ["platform"], "fill_color": "#eeeeee"},
+  {"op": "set_node_colors", "node_ids": ["api", "worker"], "fill_color": "#cccccc", "stroke_color": "#555555"}
+]
+```
+
 Put operations set the complete node or connector, including its existing
 properties. Preserve stable IDs. Include all link changes in the same call
 as a node removal. Use the returned revision ID as the base for a second
-edit in the same response. If validation fails, repair the reported issue.
+edit in the same response. If validation fails, correct the edit on the same
+diagram. Reserve creation for a requested new diagram.
 Ask before global re-layout or when restarting work from an old revision.
 
 The completed reply publishes the final revision of each changed diagram.
-Summarize what was created or changed in chat. The revision card and native
-download come from the tool.
+Summarize the changes confirmed by the tool. The revision card and native
+download come from the tool. Further changes are requested in chat.

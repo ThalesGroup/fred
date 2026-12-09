@@ -25,11 +25,10 @@ and labelled connectors.
   revision can keep that selection. Opening Attachments can take the same
   drawer slot. Reopening Diagrams restores the previous tab and revision
   for that conversation in the browser.
-- The composer shows the displayed diagram and revision in a removable chip.
-  Capture that selection at send. A name or clear reference in the message
-  takes priority. For a generic request such as "rename the title", use the
-  displayed diagram. Ask when a reference fits several diagrams or when an
-  edit has multiple possible targets and no selection.
+- Capture the selected tab and revision when sending a message. For a generic
+  request such as "rename the title", use that selection. A name or clear
+  reference in the message takes priority. Ask when a reference fits several
+  diagrams or when an edit has multiple possible targets and no selection.
 - A fork after `Architecture r1` and `Payment flow r1` but before
   `Architecture r2` restores both at `r1`. When the fork is ready, open the
   diagram delivered at its anchor, or the latest inherited diagram when
@@ -51,11 +50,11 @@ when the creation assistant proposes other tools.
 
 | Operation | Model-facing input and result |
 | --- | --- |
-| Create | Title, stable IDs for groups and nodes, shape kinds, plain-text labels and edges referencing their endpoints. Return the diagram ID and a short result. |
+| Create | Title, stable IDs for groups and nodes, shape kinds, plain-text labels and edges referencing their endpoints. In a conversation with a diagram, creating a separate tab requires `new_tab`. Return the diagram ID and a short result. |
 | Inspect | List scoped diagram titles and current revisions or read selected elements from a revision. Bound and page results so a local edit can load only the relevant subgraph. |
-| Edit | Resolved diagram ID, base revision and typed operations on stable element IDs. Return the new revision or a focused validation or conflict error. |
+| Edit | Resolved diagram ID, base revision and typed operations on stable element IDs. A color-only patch applies validated hex colors to nodes and groups at their existing positions. Return the new revision or a focused validation or conflict error. |
 
-Transmit the composer selection through
+Transmit the selected diagram through
 `turn_options.technical_diagram`. Resolve diagram and revision IDs within the
 authenticated conversation and keep the original selection across retries and
 resumes of that turn. A later selection applies to the next turn. Accept the
@@ -150,7 +149,7 @@ input.
    old-reply forks across two diagrams. Edit the fork, erase the source and
    fork again. Measure capture and copy with several concurrent conversations
    and check that work stays within the Runtime limits.
-3. Wire the drawer, composer selection and packaged reference. Exercise
+3. Wire the drawer, target selection and packaged reference. Exercise
    explicit and implicit target overrides, tab changes during streaming,
    return from Attachments, history replay and preview with external network
    access blocked. Regenerate the capability client and update the Runtime

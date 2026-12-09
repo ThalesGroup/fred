@@ -6,13 +6,16 @@ from typing import cast
 from xml.etree import ElementTree
 
 import pytest
+from fred_capability_technical_diagram.capability import _apply
 from fred_capability_technical_diagram.diagram import (
     Diagram,
+    DiagramError,
     Edge,
     Node,
     PutEdge,
     PutNode,
     Remove,
+    SetNodeColors,
     patch,
     position,
     to_drawio,
@@ -129,6 +132,46 @@ def test_single_page_fixture_has_large_native_shapes():
         assert positioned.boxes[cell_id].width >= 112
 
 
+def test_recolor_existing_nodes_preserves_layout_and_connectors():
+    original = position(
+        Diagram(
+            title="Architecture",
+            nodes=[
+                Node(id="system", label="System", kind="group"),
+                Node(id="api", label="API", parent="system"),
+                Node(id="db", label="Database", kind="database", parent="system"),
+            ],
+            edges=[Edge(id="reads", source="api", target="db")],
+        )
+    )
+    operation = SetNodeColors(
+        op="set_node_colors",
+        node_ids=["system", "db"],
+        fill_color="#DFDFDF",
+        stroke_color="#525252",
+    )
+    edited, (revision, graph, xml, _) = _apply(original, [operation], False)
+
+    assert revision != payload(original)[0]
+    assert edited.boxes == original.boxes
+    assert edited.diagram.edges == original.diagram.edges
+    assert '"fill_color":"#dfdfdf"' in graph
+    root = ElementTree.fromstring(xml)  # nosec B314
+    cells = {
+        cell.get("id"): cell
+        for cell in root.findall("./diagram/mxGraphModel/root/mxCell")
+    }
+    assert "fillColor=#dfdfdf;strokeColor=#525252;" in cells["n-system"].get(
+        "style", ""
+    )
+    assert "shape=cylinder3;" in cells["n-db"].get("style", "")
+    assert "fillColor=#dfdfdf;" in cells["n-db"].get("style", "")
+    assert "fillColor=#dae8fc;" in cells["n-api"].get("style", "")
+
+    with pytest.raises(DiagramError, match="unchanged"):
+        _apply(edited, [operation], False)
+
+
 @pytest.mark.asyncio
 async def test_publication_keeps_exact_revisions_and_fences_erasure(tmp_path):
     engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'diagrams.sqlite'}")
@@ -155,8 +198,23 @@ async def test_publication_keeps_exact_revisions_and_fences_erasure(tmp_path):
             }
         )
         draft = await writer.stage(
-            identity, "diagram", None, "Draft", payload(initial), "create"
+            identity,
+            "diagram",
+            None,
+            "Draft",
+            payload(initial),
+            "create",
+            require_empty_conversation=True,
         )
+        with pytest.raises(DiagramConflict, match="already has a diagram"):
+            await writer.stage(
+                identity,
+                "duplicate",
+                None,
+                "Draft",
+                payload(initial),
+                require_empty_conversation=True,
+            )
         assert (
             await writer.stage(
                 identity, "diagram", None, "Draft", payload(initial), "same"
@@ -204,6 +262,15 @@ async def test_publication_keeps_exact_revisions_and_fences_erasure(tmp_path):
         ) == to_drawio(changed)
 
         interrupted = identity.model_copy(update={"exchange_id": "turn-2"})
+        with pytest.raises(DiagramConflict, match="already has a diagram"):
+            await writer.stage(
+                interrupted,
+                "duplicate",
+                None,
+                "Copy",
+                payload(initial),
+                require_empty_conversation=True,
+            )
         await writer.stage(
             interrupted, "diagram", latest.revision_id, "Draft", payload(initial)
         )

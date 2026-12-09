@@ -27,7 +27,7 @@ export function diagramPart(value: unknown): DiagramRef | undefined {
   return undefined;
 }
 
-type Selection = { ref: DiagramRef; historical: boolean; excluded: boolean };
+type Selection = { ref: DiagramRef; historical: boolean };
 type DiagramSession = { known: boolean; selection?: Selection; deliveryCount: number };
 type DiagramState = Record<string, DiagramSession>;
 const initialState: DiagramState = {};
@@ -43,15 +43,17 @@ function readMemory(): Record<string, unknown> {
   }
 }
 
-export function rememberedDiagram(sessionId: string): DiagramRef | undefined {
-  return diagramPart(readMemory()[`diagram:${sessionId}`]);
+export function rememberedDiagram(sessionId: string): Selection | undefined {
+  const saved = readMemory()[`diagram:${sessionId}`];
+  const ref = diagramPart(saved);
+  return ref && { ref, historical: (saved as { historical?: boolean }).historical === true };
 }
 
-export function rememberDiagram(sessionId: string, ref: DiagramRef): void {
+export function rememberDiagram(sessionId: string, { ref, historical }: Selection): void {
   try {
     const memory = readMemory();
     delete memory[`diagram:${sessionId}`];
-    memory[`diagram:${sessionId}`] = { type: DIAGRAM_CAPABILITY, ...ref };
+    memory[`diagram:${sessionId}`] = { type: DIAGRAM_CAPABILITY, ...ref, historical };
     localStorage.setItem(memoryKey, JSON.stringify(Object.fromEntries(Object.entries(memory).slice(-retention))));
   } catch {
     // The in-memory selection still covers this visit when storage is disabled.
@@ -77,11 +79,7 @@ const slice = createSlice({
     selectDiagram(state, { payload }: PayloadAction<{ sessionId: string; ref: DiagramRef; historical?: boolean }>) {
       const current = session(state, payload.sessionId);
       current.known = true;
-      current.selection = { ref: payload.ref, historical: !!payload.historical, excluded: false };
-    },
-    excludeDiagram(state, { payload }: PayloadAction<string>) {
-      const selection = state[`diagram:${payload}`]?.selection;
-      if (selection) selection.excluded = true;
+      current.selection = { ref: payload.ref, historical: !!payload.historical };
     },
     markCurrentDiagram(state, { payload }: PayloadAction<string>) {
       const current = state[`diagram:${payload}`]?.selection;
@@ -96,12 +94,12 @@ const slice = createSlice({
       const next = selection
         ? payload.refs.find((ref) => ref.diagram_id === selection.ref.diagram_id)
         : payload.refs[payload.refs.length - 1];
-      if (next) current.selection = { ref: next, historical: false, excluded: selection?.excluded ?? false };
+      if (next) current.selection = { ref: next, historical: false };
     },
   },
 });
 
-export const { observeDiagram, selectDiagram, excludeDiagram, deliverDiagrams, markCurrentDiagram } = slice.actions;
+export const { observeDiagram, selectDiagram, deliverDiagrams, markCurrentDiagram } = slice.actions;
 export const selectDiagramSession = (state: { technicalDiagram?: DiagramState }, sessionId: string) =>
   state.technicalDiagram?.[`diagram:${sessionId}`];
 export default slice.reducer;

@@ -61,7 +61,6 @@ import {
   DIAGRAM_CAPABILITY,
   DiagramHistoryUrlContext,
   diagramPart,
-  excludeDiagram,
   rememberDiagram,
   rememberedDiagram,
   selectDiagram,
@@ -231,12 +230,14 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
   const diagramSession = useSelector((state: Parameters<typeof selectDiagramSession>[0]) =>
     selectDiagramSession(state, diagramSessionId),
   );
+  const diagramSelection = diagramSession?.selection;
+  const selectedDiagram = diagramSelection?.ref;
   const chat = useManagedChat({
     teamId,
     agentInstanceId,
     effectiveChatModel,
     modelReadFailed,
-    diagramSelection: diagramSession?.selection,
+    diagramSelection: selectedDiagram,
   });
   const fork = useConversationFork(
     teamId,
@@ -252,7 +253,6 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
   const forkSourceId = chat.sessionData?.fork_source_session_id;
   const forkSourceStatus = chat.sessionData?.fork_source_status;
   const diagramDispatch = useDispatch();
-  const selectedDiagram = diagramSession?.selection?.ref;
   const knownDiagram = diagramSession?.known;
   const panelCapabilityIds =
     knownDiagram && !chat.capabilityIds.includes(DIAGRAM_CAPABILITY)
@@ -267,7 +267,7 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
     if (selectedDiagram) return;
     const remembered = rememberedDiagram(sessionId);
     if (remembered) {
-      diagramDispatch(selectDiagram({ sessionId, ref: remembered, historical: true }));
+      diagramDispatch(selectDiagram({ sessionId, ...remembered }));
     } else if (forkStatus === "ready") {
       const inherited = chat.threadMessages
         .flatMap((message) => message.uiParts)
@@ -289,8 +289,8 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
     selectedDiagram,
   ]);
   useEffect(() => {
-    if (chat.sessionId && selectedDiagram) rememberDiagram(chat.sessionId, selectedDiagram);
-  }, [chat.sessionId, selectedDiagram]);
+    if (chat.sessionId && diagramSelection) rememberDiagram(chat.sessionId, diagramSelection);
+  }, [chat.sessionId, diagramSelection]);
   // The chat hook needs the model read, so its verdict comes back through state.
   if (chat.isReadOnly !== agentDeleted) setAgentDeleted(chat.isReadOnly);
   const lastModelReadSessionId = useRef(chat.sessionId);
@@ -852,24 +852,8 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
         })),
       }}
       aboveTextSlot={
-        chat.attachments.length > 0 || chat.diagramTarget ? (
-          <>
-            <AttachmentChips attachments={chat.attachments} onRemove={chat.removeAttachment} />
-            {chat.diagramTarget && chat.sessionId && (
-              <Button
-                color="primary"
-                variant="outlined"
-                size="small"
-                onClick={() => diagramDispatch(excludeDiagram(chat.sessionId!))}
-                aria-label={t("capability.technical_diagram.clearTarget", { title: chat.diagramTarget.title })}
-              >
-                {t("capability.technical_diagram.target", {
-                  title: chat.diagramTarget.title,
-                  revision: chat.diagramTarget.revision_id.slice(0, 7),
-                })}
-              </Button>
-            )}
-          </>
+        chat.attachments.length > 0 ? (
+          <AttachmentChips attachments={chat.attachments} onRemove={chat.removeAttachment} />
         ) : undefined
       }
       rightExtraSlot={

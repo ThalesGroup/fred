@@ -101,6 +101,7 @@ interface UseManagedChatParams {
   /** The agent's resolved model and the models a member may pick for it. */
   effectiveChatModel?: EffectiveChatModel;
   modelReadFailed?: boolean;
+  diagramSelection?: DiagramRef;
 }
 
 const EMPTY_MESSAGES: ChatMessage[] = [];
@@ -111,9 +112,7 @@ export function useManagedChat({
   effectiveChatModel,
   modelReadFailed,
   diagramSelection,
-}: UseManagedChatParams & {
-  diagramSelection?: { ref: DiagramRef; excluded: boolean };
-}) {
+}: UseManagedChatParams) {
   const [searchParams, setSearchParams] = useSearchParams();
   const { showError, showWarn } = useToast();
   const { notifyApiError } = useApiErrorToast();
@@ -288,8 +287,7 @@ export function useManagedChat({
   // Capabilities active in this session — drives the capability side-panel slot
   // (#1979, RFC §9 item 3). The host resolves each id against the plugin index.
   const capabilityIds = agentInstance?.selected_capability_ids ?? [];
-  const diagramTarget =
-    capabilityIds.includes(DIAGRAM_CAPABILITY) && !diagramSelection?.excluded ? diagramSelection?.ref : undefined;
+  const diagramTarget = capabilityIds.includes(DIAGRAM_CAPABILITY) ? diagramSelection : undefined;
 
   useEffect(() => {
     const attempt = sendAttemptRef.current;
@@ -1661,7 +1659,6 @@ export function useManagedChat({
     retryHitlAvailability,
     agentInstance,
     capabilityIds,
-    diagramTarget,
     chatControls,
     input,
     setInput: setComposerInput,

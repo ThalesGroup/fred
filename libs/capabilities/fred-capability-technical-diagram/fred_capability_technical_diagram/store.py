@@ -246,6 +246,8 @@ class DiagramStore:
         title: str,
         data: tuple[str, str, bytes, int],
         call_id: str | None = None,
+        *,
+        require_empty_conversation: bool = False,
     ) -> DiagramRef:
         session_id, exchange_id, instance_id = (
             identity.session_id,
@@ -309,6 +311,11 @@ class DiagramStore:
                         *_owner(identity), Head.exchange_id.in_((LIVE, exchange_id))
                     )
                 )
+                if count and require_empty_conversation:
+                    raise DiagramConflict(
+                        "This conversation already has a diagram. Use edit_technical_diagram to change it. "
+                        "Set new_tab=true only when the user asks for a separate diagram."
+                    )
                 if (count or 0) >= MAX_DIAGRAMS:
                     raise DiagramConflict(
                         "This conversation has reached the diagram limit."

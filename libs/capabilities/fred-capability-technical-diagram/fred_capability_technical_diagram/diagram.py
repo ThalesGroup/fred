@@ -19,6 +19,10 @@ _MAX_DEPTH = 8
 _MAX_EXTENT = 20_000
 
 ElementId = Annotated[str, StringConstraints(pattern=r"^[a-zA-Z][a-zA-Z0-9_-]{0,47}$")]
+HexColor = Annotated[
+    str, StringConstraints(pattern=r"^#[0-9a-fA-F]{6}$", to_lower=True)
+]
+_NODE_COLOR_FIELDS = {"fill_color", "stroke_color", "font_color"}
 Label = Annotated[
     str,
     StringConstraints(
@@ -50,6 +54,15 @@ class Node(BaseModel):
         "group",
     ] = "service"
     parent: ElementId | None = None
+    fill_color: HexColor | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    stroke_color: HexColor | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    font_color: HexColor | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
 
 class Edge(BaseModel):
@@ -99,6 +112,16 @@ class PutNode(BaseModel):
     node: Node
 
 
+class SetNodeColors(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    op: Literal["set_node_colors"]
+    node_ids: list[ElementId] = Field(min_length=1, max_length=MAX_NODES)
+    fill_color: HexColor | None = None
+    stroke_color: HexColor | None = None
+    font_color: HexColor | None = None
+
+
 class PutEdge(BaseModel):
     op: Literal["put_edge"]
     edge: Edge
@@ -114,7 +137,9 @@ class Rename(BaseModel):
     title: Title
 
 
-Operation = Annotated[PutNode | PutEdge | Remove | Rename, Field(discriminator="op")]
+Operation = Annotated[
+    PutNode | SetNodeColors | PutEdge | Remove | Rename, Field(discriminator="op")
+]
 Operations = Annotated[list[Operation], Field(max_length=MAX_NODES + MAX_EDGES)]
 
 
@@ -227,7 +252,26 @@ def patch(
     for operation in operations:
         match operation:
             case PutNode(node=node):
+                if before := nodes.get(node.id):
+                    node = node.model_copy(
+                        update={
+                            field: getattr(before, field)
+                            for field in _NODE_COLOR_FIELDS - node.model_fields_set
+                        }
+                    )
                 nodes[node.id] = node
+            case SetNodeColors(node_ids=node_ids):
+                colors = operation.model_dump(
+                    include=_NODE_COLOR_FIELDS, exclude_unset=True
+                )
+                if not colors:
+                    raise DiagramError("Specify at least one node color to change.")
+                for node_id in node_ids:
+                    if (node := nodes.get(node_id)) is None:
+                        raise DiagramError(
+                            f"Unknown node {node_id}. Inspect the current revision."
+                        )
+                    nodes[node_id] = node.model_copy(update=colors)
             case PutEdge(edge=edge):
                 edges[edge.id] = edge
             case Remove(op=kind, id=element_id):
@@ -247,6 +291,10 @@ def patch(
     )
     if relayout:
         return position(diagram)
+    if diagram == current.diagram or all(
+        isinstance(operation, SetNodeColors) for operation in operations
+    ):
+        return PositionedDiagram(diagram=diagram, boxes=current.boxes)
 
     previous = {node.id: node for node in current.diagram.nodes}
     children = _children(diagram)
@@ -376,14 +424,22 @@ def _find_slot(
 
 
 _STYLES = {
-    "group": "swimlane;startSize=32;rounded=1;fillColor=#eff6ff;strokeColor=#8ca5c3;fontColor=#172c46;",
-    "service": "rounded=1;fillColor=#dae8fc;strokeColor=#6384ac;",
-    "database": "shape=cylinder3;boundedLbl=1;backgroundOutline=1;size=14;fillColor=#d5e8d4;strokeColor=#6b956a;",
-    "queue": "rounded=1;fillColor=#fff2cc;strokeColor=#b79844;",
-    "external": "rounded=1;dashed=1;fillColor=#f3f4f6;strokeColor=#667085;",
-    "decision": "shape=rhombus;perimeter=rhombusPerimeter;fillColor=#fce5cd;strokeColor=#b57a43;",
-    "circle": "shape=ellipse;perimeter=ellipsePerimeter;aspect=fixed;fillColor=#dcf5ee;strokeColor=#3e8979;",
-    "square": "shape=rectangle;aspect=fixed;fillColor=#ece4f9;strokeColor=#8a6ca8;",
+    "group": ("swimlane;startSize=32;rounded=1;", "#eff6ff", "#8ca5c3"),
+    "service": ("rounded=1;", "#dae8fc", "#6384ac"),
+    "database": (
+        "shape=cylinder3;boundedLbl=1;backgroundOutline=1;size=14;",
+        "#d5e8d4",
+        "#6b956a",
+    ),
+    "queue": ("rounded=1;", "#fff2cc", "#b79844"),
+    "external": ("rounded=1;dashed=1;", "#f3f4f6", "#667085"),
+    "decision": ("shape=rhombus;perimeter=rhombusPerimeter;", "#fce5cd", "#b57a43"),
+    "circle": (
+        "shape=ellipse;perimeter=ellipsePerimeter;aspect=fixed;",
+        "#dcf5ee",
+        "#3e8979",
+    ),
+    "square": ("shape=rectangle;aspect=fixed;", "#ece4f9", "#8a6ca8"),
 }
 
 
@@ -461,6 +517,12 @@ def to_drawio(positioned: PositionedDiagram) -> bytes:
 
     def vertices(parent: str | None) -> None:
         for node in children[parent]:
+            shape, fill, stroke = _STYLES[node.kind]
+            style = (
+                f"{shape}fillColor={node.fill_color or fill};"
+                f"strokeColor={node.stroke_color or stroke};"
+                f"whiteSpace=wrap;html=0;fontSize=13;fontColor={node.font_color or '#14263a'};"
+            )
             cell = SubElement(
                 root,
                 "mxCell",
@@ -469,7 +531,7 @@ def to_drawio(positioned: PositionedDiagram) -> bytes:
                     "value": node.label,
                     "vertex": "1",
                     "parent": f"n-{node.parent}" if node.parent else "1",
-                    "style": f"{_STYLES[node.kind]}whiteSpace=wrap;html=0;fontSize=13;fontColor=#14263a;",
+                    "style": style,
                 },
             )
             box = positioned.boxes[node.id]

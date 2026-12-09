@@ -385,9 +385,7 @@
       "fit": "Ajuster le diagramme",
       "download": "Télécharger le .drawio",
       "loading": "Chargement du diagramme...",
-      "unavailable": "Cette révision du diagramme est indisponible.",
-      "target": "Diagramme : {{title}} (rév. {{revision}})",
-      "clearTarget": "Retirer {{title}} comme diagramme par défaut pour ce message"
+      "unavailable": "Cette révision du diagramme est indisponible."
     },
     "spreadsheet": {
       "name": "Générer un fichier Excel",

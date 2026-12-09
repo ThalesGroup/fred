@@ -4391,8 +4391,9 @@ Start a fork from the historical reply to edit from that point. The drawer remem
 tab and revision in the browser when the user opens Attachments or returns
 to the conversation.
 
-The composer displays the selected diagram as a removable default target.
+The selected tab and revision are the default target for chat edits.
 A clear reference to a different diagram in the request takes priority.
+Recoloring updates that diagram's revision and retains its placement.
 The read-only preview can be panned and downloads use the native .drawio file.
 Its renderer and supported shapes are served locally.
 

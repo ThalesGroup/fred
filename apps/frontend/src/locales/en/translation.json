@@ -385,9 +385,7 @@
       "fit": "Fit diagram",
       "download": "Download .drawio",
       "loading": "Loading diagram...",
-      "unavailable": "This diagram revision is unavailable.",
-      "target": "Diagram: {{title}} (rev. {{revision}})",
-      "clearTarget": "Remove {{title}} as the default diagram for this message"
+      "unavailable": "This diagram revision is unavailable."
     },
     "spreadsheet": {
       "name": "Generate an Excel file",
