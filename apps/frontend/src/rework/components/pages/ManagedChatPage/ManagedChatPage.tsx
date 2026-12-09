@@ -1451,6 +1451,7 @@ function ManagedChatContent({
               onClose={() => setActivePushDrawer((v) => (v?.kind === "document-scope" ? null : v))}
               spaceId={space.id}
               agentSpaceId={chat.agentInstance?.space_id ?? space.id}
+              agentSpaceName={contextChain.find((level) => level.space_id === chat.agentInstance?.space_id)?.name}
               showLibraries={documentScopeParams.libraries === true}
               showDocuments={documentScopeParams.documents === true}
               boundLibraryIds={documentScopeBoundLibraryIds}

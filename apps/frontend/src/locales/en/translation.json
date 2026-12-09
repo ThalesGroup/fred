@@ -1241,6 +1241,7 @@
     "documentScopePanel": {
       "agentScope": "Agent scope (no additional restriction)",
       "boundScope": "Agent restriction (read-only)",
+      "boundScopeIn": "Agent restriction in {{space}} (read-only)",
       "turnScope": "Turn selection, limited to the agent scope",
       "space": "Space",
       "clearSelection": "Clear selection",

@@ -1,0 +1,10 @@
+/* Copyright Thales 2026 */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* Each caption introduces the block below it, on its own line. */
+.caption {
+  display: block;
+  margin-block: var(--spacing-s);
+  color: var(--on-surface-variant);
+  font: var(--font-body-medium);
+}

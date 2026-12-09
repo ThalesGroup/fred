@@ -1241,6 +1241,7 @@
     "documentScopePanel": {
       "agentScope": "Périmètre de l'agent (aucune restriction supplémentaire)",
       "boundScope": "Restriction de l'agent (lecture seule)",
+      "boundScopeIn": "Restriction de l'agent dans {{space}} (lecture seule)",
       "turnScope": "Sélection du tour, limitée au périmètre de l'agent",
       "space": "Espace",
       "clearSelection": "Vider la sélection",
