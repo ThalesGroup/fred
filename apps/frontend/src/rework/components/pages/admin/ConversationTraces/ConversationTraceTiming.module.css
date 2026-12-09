@@ -138,7 +138,7 @@
 
 .transportLabel {
   flex: none;
-  margin-inline-start: var(--spacing-2xs);
+  margin-inline-start: auto;
   font: var(--font-label-small);
   white-space: nowrap;
 }

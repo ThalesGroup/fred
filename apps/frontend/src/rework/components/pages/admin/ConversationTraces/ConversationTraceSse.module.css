@@ -20,9 +20,7 @@
 }
 
 .chart:focus-visible {
-  outline: 1px solid var(--primary);
-  outline-offset: 2px;
-  border-radius: var(--radius-xs);
+  outline: none;
 }
 
 .lanes {
@@ -60,6 +58,10 @@
 .plot .marker:is(:hover, :focus-visible, [aria-pressed="true"]) {
   outline: 1px solid var(--primary);
   outline-offset: 3px;
+}
+
+.chart:focus-visible .plot .marker[aria-pressed="true"] {
+  outline-color: var(--on-surface);
 }
 
 .cursor {

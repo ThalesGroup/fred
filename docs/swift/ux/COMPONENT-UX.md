@@ -6599,9 +6599,10 @@ The turn Timeline shows the recorded start and end times of the turn,
 call durations and measured gaps. Each gap follows the call that starts the
 interval and appears above any intervening tool rows. Select the gap to see
 its start, duration and end. Model calls and tools appear in execution
-order. Rows show SSE or HTTP beside the call name when provider frames or an
-HTTP attempt were recorded. When provider indexes are available within the
-chart's load limit, blue segments distinguish waiting, reasoning and response. Markers
+order. Rows align SSE or HTTP to the right of the call-name column when
+provider frames or an HTTP attempt were recorded. When provider indexes are
+available within the chart's load limit, blue segments distinguish waiting,
+reasoning and response. Markers
 above and below the selected call's bar show the first text received and sent
 when they can be located in its captured interval. Their delays from the call
 start appear beside the call name. An event without a recorded position can
@@ -6689,8 +6690,10 @@ show the original masked projection.
 
 The SSE tab plots provider and interface events on one turn clock, with a
 legend, zoom range, lane counts, and a time cursor at the selected frame.
+The legend keeps each color swatch aligned with its label when it wraps.
 The selected frame is displayed directly below the chart, with a raw view
-in its toolbar. Left and right move along the current lane. Up and down
+in its toolbar. The selected frame marker indicates keyboard focus. Left
+and right move along the current lane. Up and down
 move between the provider and interface lanes at the nearest visible time.
 A marker can show when headers arrived before any frame. Recorded stream headers
 are available on demand below the chart. The existing SSE capture contains

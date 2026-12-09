@@ -1017,11 +1017,14 @@
   align-items: center;
 }
 
-.sseLegend span {
+.sseLegend {
+  gap: var(--spacing-2xs) var(--spacing-xs);
+}
+
+.sseLegend > span {
   display: inline-flex;
   align-items: center;
-  gap: var(--spacing-3xs);
-  margin-inline-end: var(--spacing-2xs);
+  gap: var(--spacing-2xs);
   color: var(--on-surface-retreat);
   font: var(--font-label-medium);
 }
@@ -1036,6 +1039,11 @@
   width: 0.6rem;
   height: 0.6rem;
   color: var(--on-surface);
+}
+
+.sseLegend i {
+  /* Match the visible center of the text within its line box. */
+  translate: 0 -1px;
 }
 
 .sseLegend .legendGap {
