@@ -1463,7 +1463,7 @@ async fn session_creation_rechecks_agent_after_concurrent_deletion() {
             loop {
                 let waiting: bool = sqlx::query_scalar(
                     "select exists(select 1 from pg_stat_activity where datname=current_database()
-                     and $1=any(pg_blocking_pids(pid)) and query like 'select agent_instance_id%for share')")
+                     and $1=any(pg_blocking_pids(pid)) and query like 'select space_id from agent_instance%for share')")
                     .bind(pid).fetch_one(&e.pool).await.unwrap();
                 if waiting { break; }
                 tokio::time::sleep(std::time::Duration::from_millis(10)).await;
@@ -2149,6 +2149,86 @@ async fn instances_logical_identity_and_authorized_catalog_pagination() {
 
 #[tokio::test]
 #[ignore = "needs disposable Postgres: make test-integration"]
+async fn inherited_listing_cascades_enabled_agents_of_readable_ancestors() {
+    let e = env().await;
+    let (org, team) = org_and_team(&e).await;
+    grant(&e, team.id, Role::Editor, "alice").await;
+    let project = spaces::create_space(
+        &e.pool,
+        "alice",
+        SpaceKind::Project,
+        team.id,
+        "Project".into(),
+        "alice",
+    )
+    .await
+    .unwrap();
+    grant(&e, project.id, Role::Editor, "alice").await;
+    let template = enable(&e, org.id, "custom", true).await;
+    let catalog = Catalog::start().await;
+    let identity = support::IdentityServer::start().await;
+    let app = app(&e, &identity, &catalog).await;
+    let shared = create(&app, &identity, team.id, creation(template, "Team agent")).await;
+    let off = create(
+        &app,
+        &identity,
+        team.id,
+        creation(template, "Disabled agent"),
+    )
+    .await;
+    create(&app, &identity, project.id, creation(template, "Own agent")).await;
+    let patched = request(
+        &app,
+        &identity,
+        Some("alice"),
+        "PATCH",
+        &item(team.id, &off),
+        json!({"status":"disabled"}),
+    )
+    .await;
+    assert_eq!(patched.0, 200, "{}", patched.1);
+    let inherited = |space: Uuid, user: &'static str| {
+        let app = app.clone();
+        let identity = &identity;
+        async move {
+            request(
+                &app,
+                identity,
+                Some(user),
+                "GET",
+                &format!("{}/inherited", collection(space)),
+                Value::Null,
+            )
+            .await
+        }
+    };
+    // Own agents stay on the regular listing; only enabled ancestor agents cascade.
+    let (status, body) = inherited(project.id, "alice").await;
+    assert_eq!(status, 200, "{body}");
+    let items = body["items"].as_array().unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0]["agent_instance_id"], shared["agent_instance_id"]);
+    assert_eq!(items[0]["space_id"], json!(team.id));
+    // A team has no instance-owning ancestor today, and a personal space has none at all.
+    assert_eq!(inherited(team.id, "alice").await.1, json!({"items":[]}));
+    let (personal, _) = spaces::create_personal_space(&e.pool, "alice", org.id)
+        .await
+        .unwrap();
+    assert_eq!(inherited(personal.id, "alice").await.1, json!({"items":[]}));
+    // Without a direct role on the parent team, its agents do not cascade.
+    grant(&e, org.id, Role::Member, "bob").await;
+    sqlx::query("insert into space_role_grant(space_id,subject,role) values($1,'bob','member')")
+        .bind(project.id)
+        .execute(&e.pool)
+        .await
+        .unwrap();
+    let (status, body) = inherited(project.id, "bob").await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body, json!({"items":[]}));
+}
+
+#[tokio::test]
+#[ignore = "needs disposable Postgres: make test-integration"]
 async fn manual_session_title_write_cancels_attempt_even_when_text_is_identical() {
     let e = env().await;
     let (org, team) = org_and_team(&e).await;
@@ -2545,6 +2625,7 @@ async fn marketplace_agents_install_frozen_configuration_with_current_offers() {
 #[path = "managed_mcp.rs"]
 mod managed_mcp;
 
+// Proves: I30
 #[tokio::test]
 #[ignore = "needs Postgres: make test-integration"]
 async fn runtime_corpus_uses_direct_read_roles_and_new_admissions_observe_revocation() {
@@ -2559,7 +2640,8 @@ async fn runtime_corpus_uses_direct_read_roles_and_new_admissions_observe_revoca
     let path = format!("{}/runtime", item(team.id, &instance));
     let admitted = request(&app, &identity, Some("alice"), "GET", &path, Value::Null).await;
     assert_eq!(admitted.0, 200, "{admitted:?}");
-    assert_eq!(admitted.1["authorized_space_ids"], json!([org.id, team.id]));
+    // A team agent run in its team reads the team, never the organization above it.
+    assert_eq!(admitted.1["authorized_space_ids"], json!([team.id]));
     // Alice leaves the team, which keeps another owner.
     grant(&e, org.id, Role::Member, "bob").await;
     grant(&e, team.id, Role::Owner, "bob").await;
@@ -2569,7 +2651,7 @@ async fn runtime_corpus_uses_direct_read_roles_and_new_admissions_observe_revoca
     let next = request(&app, &identity, Some("alice"), "GET", &path, Value::Null).await;
     assert_eq!(next.0, 403, "{next:?}");
     // The previous response is a snapshot, not a route to refresh its permissions.
-    assert_eq!(admitted.1["authorized_space_ids"], json!([org.id, team.id]));
+    assert_eq!(admitted.1["authorized_space_ids"], json!([team.id]));
 }
 
 #[tokio::test]
@@ -2701,6 +2783,63 @@ async fn runtime_common_prompt_uses_canonical_organization_without_resource_inhe
         control_plane::authorization::authorize(&e.pool, "bob", org.id, Permission::Read)
             .await
             .is_err()
+    );
+}
+
+// A team agent's conversations held in a project count for the home's recent agents:
+// they record the agent's own space as `agent_space_id`.
+#[tokio::test]
+#[ignore = "needs disposable Postgres: make test-integration"]
+async fn organization_home_recents_count_project_conversations_with_a_team_agent() {
+    let e = env().await;
+    let (org, team) = org_and_team(&e).await;
+    grant(&e, team.id, Role::Editor, "alice").await;
+    let project = spaces::create_space(
+        &e.pool,
+        "alice",
+        SpaceKind::Project,
+        team.id,
+        "Project".into(),
+        "alice",
+    )
+    .await
+    .unwrap();
+    grant(&e, project.id, Role::Editor, "alice").await;
+    let identity = support::IdentityServer::start().await;
+    let catalog = Catalog::start().await;
+    let app = app(&e, &identity, &catalog).await;
+    let template = enable(&e, org.id, "custom", true).await;
+    let first = create(&app, &identity, team.id, creation(template, "Alpha")).await;
+    let used = create(&app, &identity, team.id, creation(template, "Beta")).await;
+    let used_id = Uuid::parse_str(used["agent_instance_id"].as_str().unwrap()).unwrap();
+    let home = format!("/spaces/{}/home", org.id);
+    let recent = |response: &Value| {
+        response["recent_agents"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|agent| agent["agent_instance_id"].clone())
+            .collect::<Vec<_>>()
+    };
+    let (status, response) =
+        request(&app, &identity, Some("alice"), "GET", &home, Value::Null).await;
+    assert_eq!(status, 200, "{response}");
+    let unused = recent(&response);
+    assert_eq!(unused.len(), 2, "{response}");
+    sqlx::query("insert into session_metadata(session_id,user_id,space_id,agent_instance_id,template_id,runtime_id,agent_display_name,agent_configuration_revision) select $1,'alice',$2,agent_instance_id,template_id,source_runtime_id,display_name,1 from agent_instance where agent_instance_id=$3")
+        .bind(Uuid::new_v4())
+        .bind(project.id)
+        .bind(used_id)
+        .execute(&e.pool)
+        .await
+        .unwrap();
+    let (_, response) = request(&app, &identity, Some("alice"), "GET", &home, Value::Null).await;
+    assert_eq!(
+        recent(&response),
+        vec![
+            used["agent_instance_id"].clone(),
+            first["agent_instance_id"].clone()
+        ]
     );
 }
 

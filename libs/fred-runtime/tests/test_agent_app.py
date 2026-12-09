@@ -2762,7 +2762,7 @@ def test_execute_route_propagates_observability_context(monkeypatch, tmp_path) -
         "team_id": SPACE_ID,
         "space_id": SPACE_ID,
         # Always set by the runtime, so a client value never survives (#3799).
-        "conversation_space_id": None,
+        "agent_space_id": None,
         "agent_instance_id": INSTANCE_ID,
         "template_agent_id": "rags.sample.echo",
         "trace_id": "trace-1",
@@ -6433,6 +6433,102 @@ async def test_document_ceiling_is_shared_by_all_services_and_child_invoker(
     assert isinstance(builtin, agent_app_module.FredKnowledgeSearchToolInvoker)
     assert builtin._document_scope == expected
     assert builtin._bound_library_ids is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("empty_runtime_context")
+@pytest.mark.parametrize("team_documents", [True, False])
+async def test_agent_selection_leaves_the_running_project_whole(
+    team_documents: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A team agent run in a project: its own selection, and the folders bound to
+    its tabular tools, narrow only the team, never the project corpus. Without
+    space documents it reaches no corpus at all, the project included."""
+    from uuid import UUID
+
+    from fred_core.documents.selection import DocumentScope
+    from fred_sdk.contracts.models import AgentTuning, StoredCapabilityConfig
+    from pydantic import BaseModel
+    from weaver_fixtures import INSTANCE_ID, SPACE_ID
+
+    folder = "00000000-0000-0000-0000-000000000201"
+
+    class DocumentConfig(BaseModel):
+        attachments: bool = False
+        team_documents: bool = True
+        bind_libraries: bool = False
+        library_tag_ids: list[str] = []
+        document_uids: list[str] | None = None
+
+    class Registry:
+        def __contains__(self, capability_id: str) -> bool:
+            return capability_id == "document_access"
+
+        def capability(self, capability_id: str) -> Any:
+            return SimpleNamespace(ConfigModel=DocumentConfig)
+
+    definition = _EchoAgent()
+    tuning = AgentTuning(
+        role=definition.role,
+        description=definition.description,
+        capability_config={
+            "document_access": StoredCapabilityConfig(
+                schema_version="0.3.0",
+                config={
+                    "team_documents": team_documents,
+                    "bind_libraries": True,
+                    "library_tag_ids": [folder],
+                },
+            )
+        },
+    )
+    binding = BoundRuntimeContext(
+        runtime_context=RuntimeContext(
+            user_id="alice",
+            session_id="s",
+            space_id=SPACE_ID,
+            agent_instance_id=INSTANCE_ID,
+        ),
+        portable_context=PortableContext(
+            request_id="r",
+            correlation_id="c",
+            actor="alice",
+            tenant=SPACE_ID,
+            environment=PortableEnvironment.DEV,
+        ),
+    )
+    project = UUID(SPACE_ID)
+    tables = "00000000-0000-0000-0000-000000000202"
+    monkeypatch.setattr(
+        agent_app_module, "resolve_bound_library_ids", lambda *_, **__: [tables]
+    )
+    with active_turn(definition.agent_id, session="s") as authority:
+        authority.binding = authority.binding.model_copy(
+            update={"agent_space_id": UUID(int=7)}
+        )
+        services = agent_app_module._build_runtime_services(
+            definition,
+            binding,
+            tuning=tuning,
+            registry={definition.agent_id: definition},
+            capability_registry=cast(Any, Registry()),
+            turn_options={},
+        )
+    scope = getattr(services.document_search, "_document_scope")
+    assert scope == (
+        DocumentScope.from_ids([folder]).exempting([project])
+        if team_documents
+        else DocumentScope.from_ids([], [])
+    )
+    doc = UUID("00000000-0000-0000-0000-000000000301")
+    assert scope.covers(doc, None, project) is team_documents
+    assert not scope.covers(doc, None, UUID(int=7))
+    assert isinstance(services.tool_provider, agent_app_module.FredMcpToolProvider)
+    tabular = services.tool_provider._agent._document_scope
+    assert tabular == scope.intersect(
+        DocumentScope.from_ids([tables]).exempting([project])
+    )
+    assert tabular.covers(doc, None, project) is team_documents
 
 
 @pytest.mark.parametrize("kind", ["project", "personal"])

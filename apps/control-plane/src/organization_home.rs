@@ -139,7 +139,7 @@ async fn available<'e>(
         where s.organization_id=$3 and s.active and (s.kind in ('team','project') or ($8 and s.kind='personal' and exists(select 1 from organization_participants p where p.organization_id=s.organization_id))) and s.direct_roles && $4::text[]
         and a.enabled and a.preparation_state='ready' and a.source_runtime_id=any($5)
         and ($6::uuid[] is null or a.agent_instance_id=any($6)) and a.agent_instance_id > $7
-        order by case when $8 then (select max(sm.updated_at) from session_metadata sm where sm.space_id=a.space_id and sm.user_id=$1 and sm.agent_instance_id=a.agent_instance_id and sm.deletion_id is null and sm.parent_session_id is null) end desc nulls last,a.agent_instance_id limit case when $8 then 5 else 101 end"))
+        order by case when $8 then (select max(sm.updated_at) from session_metadata sm where sm.space_id in (select id from subject_spaces) and sm.agent_space_id=a.space_id and sm.user_id=$1 and sm.agent_instance_id=a.agent_instance_id and sm.deletion_id is null and sm.parent_session_id is null) end desc nulls last,a.agent_instance_id limit case when $8 then 5 else 101 end"))
         .bind(subject).bind(authorization::roles_granting(SpacePermission::CreatePersonalSpace)).bind(organization)
         .bind(authorization::roles_granting(SpacePermission::Read)).bind(runtimes).bind(ids).bind(after.unwrap_or(Uuid::nil())).bind(recent)
         .fetch_all(ex).await?)

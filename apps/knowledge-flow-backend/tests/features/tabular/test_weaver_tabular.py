@@ -6,7 +6,7 @@ import hashlib
 import json
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import duckdb
 import pytest
@@ -221,6 +221,20 @@ async def test_known_uuid_and_multi_dataset_cannot_escape_selection(published, o
 
 
 @pytest.mark.asyncio
+async def test_out_of_scope_and_unknown_uids_are_refused_alike(published):
+    """The refusal is a correctable argument error that discloses nothing:
+    an existing out-of-scope uid and an unknown uid look the same."""
+    service = published.service(DocumentScope.from_ids([str(A)]))
+    refusals = []
+    for uid in (D3, uuid4()):
+        with pytest.raises(module.UnreadableDatasetsError) as raised:
+            await service.describe_documents(PERSON, [str(uid)])
+        refusals.append(str(raised.value).replace(str(uid), "<uid>"))
+    assert refusals[0] == refusals[1]
+    assert "list_tabular_documents" in refusals[0]
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("inventory", ["list_documents", "list_datasets"])
 @pytest.mark.parametrize("field,value", [("visible", False), ("space_id", OTHER_SPACE), ("session_id", D3)])
 async def test_each_read_rechecks_publication_lifecycle_and_space(published, field, value, inventory):
@@ -266,8 +280,26 @@ async def test_table_must_belong_to_the_same_published_manifest(published):
     for row in published.facts:
         if row["id"] == D1 and row["path"] == "metadata.json":
             row.update(size=len(data), artifact_sha256=hashlib.sha256(data).hexdigest())
-    with pytest.raises(ValueError, match="artifact"):
+    with pytest.raises(module.PublishedTabularIntegrityError):
         await published.service(DocumentScope.from_ids(document_ids=[str(D1)])).list_documents(PERSON)
+
+
+@pytest.mark.asyncio
+async def test_unreadable_published_metadata_is_a_server_fault_quoting_no_stored_value(published, caplog):
+    """Broken stored metadata is not the caller's argument to fix: a generic error,
+    the pydantic detail (which can quote stored values) only in the server log."""
+
+    key = f"generation/{D1}/metadata.json"
+    data = json.dumps({"document_uid": "secret-stored-value"}).encode()
+    published.objects[key] = data
+    for row in published.facts:
+        if row["id"] == D1 and row["path"] == "metadata.json":
+            row.update(size=len(data), artifact_sha256=hashlib.sha256(data).hexdigest())
+    with pytest.raises(module.PublishedTabularIntegrityError) as raised:
+        await published.service(DocumentScope.from_ids(document_ids=[str(D1)])).list_documents(PERSON)
+    assert str(raised.value) == "published_dataset_unreadable"
+    assert "secret-stored-value" not in str(raised.value)
+    assert any(record.message == "tabular.published_dataset_unreadable" for record in caplog.records)
 
 
 @pytest.mark.asyncio
@@ -406,7 +438,7 @@ async def test_attachment_metadata_cannot_mount_an_artifact_from_an_old_revision
         if row["id"] == D1 and row["path"] == "metadata.json":
             row.update(size=len(data), artifact_sha256=hashlib.sha256(data).hexdigest())
     service = published.service(DocumentScope.from_ids([], []), conversation_id=CONVERSATION, attachments=(D1,))
-    with pytest.raises(ValueError, match="artifact"):
+    with pytest.raises(module.PublishedTabularIntegrityError):
         await service.list_documents(PERSON)
     assert all(not path.endswith(".parquet") for path in published.reads)
 
@@ -422,6 +454,31 @@ async def test_description_selects_tables_without_reading_the_others(published):
     assert selected.markdown == full.markdown
     with pytest.raises(ValueError, match="Unknown table name"):
         await service.describe_documents(PERSON, [str(D1)], table_names=["SALES_B"])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("categorical", [True, False])
+async def test_description_reads_every_table_on_one_connection(published, categorical):
+    """A single-row fetch left unfinished used to make the next table's mount
+    fail with DuckDB "Resource In Use" (non-categorical last query)."""
+    _publish_workbook(published)
+    key = f"generation/{D1}/metadata.json"
+    metadata = json.loads(published.objects[key])
+    for table in metadata["extensions"]["tabular_multi_v1"]["tables"]:
+        for column in table["columns"]:
+            if column["name"] == "city":
+                column["is_categorical"] = categorical
+    data = json.dumps(metadata).encode()
+    published.objects[key] = data
+    for row in published.facts:
+        if row["id"] == D1 and row["path"] == "metadata.json":
+            row.update(size=len(data), artifact_sha256=hashlib.sha256(data).hexdigest())
+    service = published.service(DocumentScope.from_ids(document_ids=[str(D1)]))
+    [description] = await service.describe_documents(PERSON, [str(D1)])
+    assert [table.query_alias for table in description.tables] == ["sales_a", "sales_b"]
+    for table in description.tables:
+        amount = next(column for column in table.columns if column.name == "amount")
+        assert (amount.min_value, amount.max_value) == (8, 12)
 
 
 @pytest.mark.asyncio

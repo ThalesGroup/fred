@@ -18,10 +18,31 @@ An **agent** is an AI assistant configured for a specific purpose. Your team's
 
 You start from a **template** the platform provides — for example one able to
 search documents. You get your own agent, belonging to your team, which you tune
-freely. You always talk to an agent of your own team.
+freely. You talk to the agents of your space, and also to those of the spaces
+that contain it (see below).
 
 Click **Create agent**. With one template available to you, the configuration
 form opens directly with it. With several templates, choose one first.
+
+## Agents from parent spaces
+
+In a project, the **Agents** page also shows the agents of the team that
+contains it and of its organization. In a team, it also shows the
+organization's agents. You only see enabled agents of spaces you are a member
+of.
+
+When the list mixes several origins, a label next to the information icon
+shows where each agent comes from: **Organization**, **Team** or **Project**.
+Agents from parent spaces are read-only: you cannot edit them from your space.
+**Chat** opens the conversation in your space: the agent works there with your
+space's context, documents and skills, and keeps its own memory. Folders
+chosen in the agent only narrow the documents of its home space: every document
+of your space stays searchable. It reads no other space. It reads your
+space's wiki and its home space's wiki, and proposes changes to your space's wiki, or to its home space's wiki
+when you ask it to.
+
+Above the list, a row of filters shows one origin at a time. **All** (selected
+by default) shows everything, with the count.
 
 ## The main settings
 
@@ -94,7 +115,7 @@ change everything.
 ## What an agent can do beyond answering
 
 The **Capabilities** tab decides what the agent is allowed to do: search the
-team's documents, use an attachment, write a Word document, fill a PowerPoint
+space's documents, use an attachment, write a Word document, fill a PowerPoint
 deck, produce a web page…
 
 Two ways to choose, via the **Advanced** switch at the top of the tab:
@@ -127,7 +148,7 @@ the whole document: it is slow and asks for confirmation before every use. On
 an agent that does not need it, it only ever gets triggered by mistake.
 
 **Functions change the conversation interface.** The **Attachments** pack adds
-a paperclip, document production opens a side panel, **Team documents** may
+a paperclip, document production opens a side panel, **Space documents** may
 show a library selector. An over-equipped agent presents its users with controls its purpose
 does not call for.
 

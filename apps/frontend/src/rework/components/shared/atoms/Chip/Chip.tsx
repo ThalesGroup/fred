@@ -47,6 +47,8 @@ export interface ChipProps {
   /** "tonal" drops the outline and tints the parent's color instead, for a chip
    *  sitting on a secondary-container surface such as a user message bubble. */
   appearance?: "outlined" | "tonal";
+  /** Fills the chip with a container role, e.g. to tell categories apart. */
+  color?: "primary" | "secondary" | "tertiary";
 }
 
 /**
@@ -69,6 +71,7 @@ export default function Chip({
   tone = "default",
   size = "medium",
   appearance = "outlined",
+  color,
 }: ChipProps) {
   const hint = title ?? label;
   const labelContent = onClick ? (
@@ -82,7 +85,7 @@ export default function Chip({
   );
 
   return (
-    <span className={styles.chip} data-tone={tone} data-size={size} data-appearance={appearance}>
+    <span className={styles.chip} data-tone={tone} data-size={size} data-appearance={appearance} data-color={color}>
       {leading && (
         <span className={styles.leading} aria-hidden>
           {leading}

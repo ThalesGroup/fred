@@ -60,6 +60,29 @@ from knowledge_flow_backend.security.weaver_admission import _space_error
 logger = logging.getLogger(__name__)
 
 
+class UnreadableDatasetsError(PermissionError):
+    """Requested document uids name no dataset readable in the active selection.
+
+    An unknown uid and an out-of-scope uid raise the same error with the same
+    message, so the caller learns nothing about documents outside its scope.
+    It is a wrong argument the caller can correct, not a loss of authority.
+    """
+
+    def __init__(self, document_uids: Sequence[str]) -> None:
+        super().__init__(forbidden_datasets_message(document_uids))
+
+
+class PublishedTabularIntegrityError(RuntimeError):
+    """A published dataset's stored metadata or artifacts are inconsistent.
+
+    A server-side fault, never the caller's: its message names no stored value,
+    and the details stay in the server log.
+    """
+
+    def __init__(self) -> None:
+        super().__init__("published_dataset_unreadable")
+
+
 def forbidden_datasets_message(document_uids: Sequence[str]) -> str:
     """Explain ambiguous ReBAC denials without disclosing document existence."""
 
@@ -322,7 +345,7 @@ class TabularService:
         How to use:
         - Call from `GET /tabular/documents/schemas` with document uids
           selected from `list_documents(...)`.
-        - Raises `PermissionError` when one requested uid is not readable and
+        - Raises `UnreadableDatasetsError` when one requested uid is not readable and
           `FileNotFoundError` when it carries no tabular artifact.
         """
 
@@ -341,7 +364,7 @@ class TabularService:
         datasets_by_uid = self._group_datasets_by_document(datasets)
         missing_uids = [document_uid for document_uid in requested_uids if document_uid not in datasets_by_uid]
         if missing_uids:
-            raise PermissionError(forbidden_datasets_message(missing_uids))
+            raise UnreadableDatasetsError(missing_uids)
 
         spreadsheet_uids = [document_uid for document_uid in requested_uids if self._document_kind(datasets_by_uid[document_uid]) == "spreadsheet"]
         read_limit = asyncio.Semaphore(8)
@@ -432,8 +455,11 @@ class TabularService:
                             for _, column in numeric:
                                 identifier = quote_identifier(column.name)
                                 aggregates.extend((f"MIN({identifier}) FILTER (WHERE isfinite({identifier}))", f"MAX({identifier}) FILTER (WHERE isfinite({identifier}))"))
-                            bounds = connection.execute(f"SELECT {', '.join(aggregates)} FROM tabular_description_table").fetchone()  # nosec B608 # quoted stored column names
-                            if bounds is not None:
+                            # fetchall, not fetchone: an unfinished result blocks the
+                            # next dataset's from_parquet on this connection.
+                            bounds_rows = connection.execute(f"SELECT {', '.join(aggregates)} FROM tabular_description_table").fetchall()  # nosec B608 # quoted stored column names
+                            if bounds_rows:
+                                bounds = bounds_rows[0]
                                 for position, (index, column) in enumerate(numeric):
                                     columns[index] = describe_numeric_column(column, bounds[2 * position], bounds[2 * position + 1])
                         for index, column in categorical:
@@ -444,7 +470,7 @@ class TabularService:
                             ).fetchall()
                             columns[index] = column.model_copy(update={"sample_values": sorted(str(row[0]) for row in rows) or None})
                         if not numeric and not categorical:
-                            connection.execute("SELECT COUNT(*) FROM tabular_description_table").fetchone()
+                            connection.execute("SELECT COUNT(*) FROM tabular_description_table").fetchall()
                     results.append([TabularColumnDescription.from_stored(column, values_read=True) for column in columns])
                 return results
             finally:
@@ -847,7 +873,7 @@ class TabularService:
         try:
             ids = [UUID(uid) for uid in document_uids] if document_uids is not None else None
         except ValueError:
-            raise PermissionError(forbidden_datasets_message(document_uids or [])) from None
+            raise UnreadableDatasetsError(document_uids or []) from None
         try:
             async with self.engine.connect() as conn:
                 scope = await resolve_scope(conn, self.context, user_id=user.uid)
@@ -873,13 +899,22 @@ class TabularService:
             aliases = set()
             for dataset in resolved:
                 if dataset.query_alias in aliases:
-                    raise ValueError("Published tabular aliases collide")
+                    logger.error("tabular.published_alias_collision", extra={"document_uid": dataset.metadata.document_uid})
+                    raise PublishedTabularIntegrityError()
                 aliases.add(dataset.query_alias)
             return resolved
         except (SpaceNotFoundError, SpacePendingDeletionError) as exc:
             raise _space_error(exc) from None
 
     def _read_published_datasets(self, document) -> list[ResolvedDataset]:
+        try:
+            return self._read_published_document(document)
+        except ValueError as exc:  # pydantic's ValidationError included
+            # Its text can quote stored values: logged here, never returned.
+            logger.error("tabular.published_dataset_unreadable", extra={"document_uid": str(document.document_id), "error": str(exc)})
+            raise PublishedTabularIntegrityError() from None
+
+    def _read_published_document(self, document) -> list[ResolvedDataset]:
         manifest = document.artifacts
         metadata_artifact = manifest.get("metadata.json")
         if metadata_artifact is None or not 0 < metadata_artifact.size <= 2_097_152:
@@ -927,7 +962,7 @@ class TabularService:
     async def _get_dataset_or_raise(self, *, user: AssertedUser, document_uid: str) -> ResolvedDataset:
         datasets = await self._resolve_authorized_datasets(user, document_uids=[document_uid])
         if not datasets:
-            raise PermissionError(forbidden_datasets_message([document_uid]))
+            raise UnreadableDatasetsError([document_uid])
         # Existing frame/preview contract: the first table of a workbook.
         return datasets[0]
 
@@ -937,7 +972,7 @@ class TabularService:
         grouped = self._group_datasets_by_document(available_datasets)
         missing = [uid for uid in requested_uids if uid not in grouped]
         if missing:
-            raise PermissionError(forbidden_datasets_message(missing))
+            raise UnreadableDatasetsError(missing)
         return [dataset for uid in dict.fromkeys(requested_uids) for dataset in grouped[uid]]
 
     def _datasets_to_mount(

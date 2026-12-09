@@ -4196,3 +4196,97 @@ mod wiki_search;
 
 #[path = "agent_memory.rs"]
 mod agent_memory;
+
+// A team agent run in a project proposes to the project's Wiki by default and to its
+// team's on request, from the project conversation's own files; never to another space.
+#[tokio::test]
+#[ignore = "needs disposable Postgres and S3"]
+async fn a_team_agent_in_a_project_proposes_to_the_project_and_team_wikis() {
+    let (d, team, _, agent, token) = delegated_outputs(Default::default()).await;
+    let project = control_plane::spaces::create_space(
+        &d.e.pool,
+        "owner",
+        control_plane::domain::SpaceKind::Project,
+        team,
+        "Tender".into(),
+        "owner",
+    )
+    .await
+    .unwrap();
+    sqlx::query("insert into space_role_grant(space_id,subject,role) values($1,'reader','member')")
+        .bind(project.id)
+        .execute(&d.e.pool)
+        .await
+        .unwrap();
+    let session = Uuid::new_v4();
+    sqlx::query("insert into session_metadata (session_id,user_id,space_id,agent_instance_id,template_id,runtime_id,agent_display_name,agent_configuration_revision)
+        select $1,'reader',$2,agent_instance_id,template_id,source_runtime_id,display_name,1 from agent_instance where agent_instance_id=$3")
+        .bind(session).bind(project.id).bind(agent).execute(&d.e.pool).await.unwrap();
+    let written = write(
+        &d,
+        &token,
+        &format!(
+            "/spaces/{}/sessions/{session}/files?person=reader&run=test-run&agent={agent}&path=notes/summary.md",
+            project.id
+        ),
+        b"summary",
+        Uuid::new_v4(),
+    )
+    .await;
+    assert_eq!(written.0, 200, "{written:?}");
+    let body = json!({"document_id": written.1["document_id"]});
+    let propose = |space: Uuid| {
+        format!(
+            "/spaces/{space}/wiki/proposals/file?person=reader&run=test-run&agent={agent}&session_id={session}"
+        )
+    };
+    for space in [project.id, team] {
+        let proposed = delegated_json(
+            &d,
+            &token,
+            "POST",
+            &propose(space),
+            body.clone(),
+            Uuid::new_v4(),
+        )
+        .await;
+        assert_eq!(proposed.0, 201, "{space}: {proposed:?}");
+    }
+    let rejected = delegated_json(
+        &d,
+        &token,
+        "POST",
+        &propose(project.organization),
+        body,
+        Uuid::new_v4(),
+    )
+    .await;
+    assert_eq!(rejected.0, 404, "{rejected:?}");
+    // The agent's notes stay in the team and remain reachable from this project
+    // conversation, but not through the project path.
+    let memory = |space: Uuid| {
+        format!(
+            "/spaces/{space}/agent-instances/{agent}/memory?person=reader&run=test-run&agent={agent}&session_id={session}"
+        )
+    };
+    let notes = delegated_json(
+        &d,
+        &token,
+        "GET",
+        &memory(team),
+        Value::Null,
+        Uuid::new_v4(),
+    )
+    .await;
+    assert_eq!(notes.0, 200, "{notes:?}");
+    let wrong = delegated_json(
+        &d,
+        &token,
+        "GET",
+        &memory(project.id),
+        Value::Null,
+        Uuid::new_v4(),
+    )
+    .await;
+    assert_eq!(wrong.0, 404, "{wrong:?}");
+}

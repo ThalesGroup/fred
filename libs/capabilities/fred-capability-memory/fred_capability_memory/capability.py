@@ -31,9 +31,11 @@ Doctrine summary:
   on). The person's own answers to `ask_user` are not external content.
 - **ReAct only.** The notes reach the model through a prompt overlay, a
   ReAct-loop hook the Graph runtime never runs.
-- **Not offered to delegated subagents.** A child receives its task as a
+- **Read-only for delegated subagents.** A child receives its task as a
   human message that can carry content its parent read, so the gate above
-  could not tell that content from the person's own words.
+  could not tell that content from the person's own words: a child gets no
+  memory tool. It still reads its agent's notes, so an agent called by
+  another agent applies what its space taught it.
 """
 
 from __future__ import annotations
@@ -360,6 +362,15 @@ _MEMORY_RULES = (
 )
 
 
+_READ_ONLY_MEMORY_RULES = (
+    "You have a memory: short notes kept for this agent across every "
+    "conversation using this agent, shared by its owning space. In this "
+    "conversation your memory is read-only: use the notes below, but do not "
+    "change them or propose changes. Never "
+    "mention notes, note ids or how your memory is stored."
+)
+
+
 class _MemoryPromptMiddleware(AgentMiddleware):
     """Puts the active notes and the memory rules in front of the model.
 
@@ -369,9 +380,11 @@ class _MemoryPromptMiddleware(AgentMiddleware):
     read rather than letting the model assume it is empty.
     """
 
-    def __init__(self, port: MemoryPort | None) -> None:
+    def __init__(self, port: MemoryPort | None, *, read_only: bool = False) -> None:
         super().__init__()
         self._port = port
+        self._read_only = read_only
+        self._rules = _READ_ONLY_MEMORY_RULES if read_only else _MEMORY_RULES
         self._block: str | None = None
         self._lock = asyncio.Lock()
 
@@ -395,10 +408,10 @@ class _MemoryPromptMiddleware(AgentMiddleware):
                 raise run_stop from None
             logger.warning("Memory prompt block unavailable: %s", exc)
             return (
-                f"\n\n# Memory\n\n{_MEMORY_RULES}\n\nYour memory could not be read "
+                f"\n\n# Memory\n\n{self._rules}\n\nYour memory could not be read "
                 "this turn. Do not state or imply what it contains."
             )
-        parts = [f"\n\n# Memory\n\n{_MEMORY_RULES}"]
+        parts = [f"\n\n# Memory\n\n{self._rules}"]
         if notes:
             parts.append(
                 "\n## Notes\n\n"
@@ -412,7 +425,7 @@ class _MemoryPromptMiddleware(AgentMiddleware):
                 "mention that documents or other sources had nothing on it."
                 f"\n\n{_format_notes(notes)}"
             )
-            if len(notes) >= MEMORY_MAX_ACTIVE_NOTES:
+            if len(notes) >= MEMORY_MAX_ACTIVE_NOTES and not self._read_only:
                 parts.append(
                     f"\nYour memory is full ({MEMORY_MAX_ACTIVE_NOTES} notes): "
                     "ask the user which note to forget before remembering another one."
@@ -508,6 +521,8 @@ class MemoryCapability(AgentCapability[MemoryConfig, MemoryConfig, EmptyModel]):
         chooses: a note's text or its id."""
 
         services = ctx.services
+        if services.memory is not None and services.memory.read_only:
+            return []
 
         def _require_port() -> MemoryPort:
             port = services.memory
@@ -650,4 +665,13 @@ class MemoryCapability(AgentCapability[MemoryConfig, MemoryConfig, EmptyModel]):
     ) -> Sequence[AgentMiddleware]:
         """Only the prompt overlay: the assembler carries `tools()` itself."""
 
+        if ctx.services.memory is not None and ctx.services.memory.read_only:
+            return self.subagent_middleware(ctx)
         return [_MemoryPromptMiddleware(ctx.services.memory)]
+
+    def subagent_middleware(
+        self, ctx: CapabilityContext[MemoryConfig, EmptyModel]
+    ) -> Sequence[AgentMiddleware]:
+        """The notes, read-only: a delegated child gets no memory tool."""
+
+        return [_MemoryPromptMiddleware(ctx.services.memory, read_only=True)]

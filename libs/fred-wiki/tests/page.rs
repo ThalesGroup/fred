@@ -286,6 +286,34 @@ fn native_validation_identifies_field_paths() {
 }
 
 #[test]
+fn a_bare_number_tag_is_refused_with_how_to_quote_it() {
+    let error = Page::parse(&document("tags: [plan, 2027]"))
+        .unwrap()
+        .validate_native()
+        .unwrap_err();
+    assert_eq!(error.path, "tags[1]");
+    assert!(error.to_string().contains("\"2027\""), "{error}");
+}
+
+#[test]
+fn native_validation_reports_every_problem_with_the_first_path() {
+    let text = document("title: Forged\ntype: memo\ntags: [ok, 1]\nsources: [{}]");
+    let page = Page::parse(&text).unwrap();
+    let paths: Vec<_> = page
+        .native_problems()
+        .into_iter()
+        .map(|problem| problem.path)
+        .collect();
+    assert_eq!(paths, ["title", "type", "tags[1]", "sources[0].resource"]);
+    let error = page.validate_native().unwrap_err();
+    assert_eq!(error.path, "title");
+    let shown = error.to_string();
+    assert!(shown.starts_with("title: field is derived from the catalogue"));
+    assert!(shown.contains("; type: unknown native page type, use one of topic, procedure,"));
+    assert!(shown.ends_with("; sources[0].resource: source resource is required"));
+}
+
+#[test]
 fn description_uses_unicode_scalars_and_one_line_not_sentence_detection() {
     for description in [
         "🦀".repeat(300),

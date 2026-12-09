@@ -14,6 +14,7 @@ use anyhow::Context;
 use axum::http::{HeaderValue, StatusCode, header};
 use serde::Deserialize;
 use serde_json::{Value, json};
+use uuid::Uuid;
 
 use crate::{
     agents::{AgentTemplateSummary, PlatformConfig, enablement},
@@ -132,6 +133,7 @@ pub(super) async fn enroll(
     template: &AgentTemplateSummary,
     usable: &BTreeSet<String>,
     body: &CreateAgentInstanceRequest,
+    space_id: Uuid,
 ) -> AppResult<Value> {
     let object = tuning
         .as_object_mut()
@@ -175,6 +177,10 @@ pub(super) async fn enroll(
         template,
         usable,
         body.capability_ids.as_deref(),
+        &SaveContext {
+            space_id,
+            agent: None,
+        },
         |id| {
             body.capability_config_values
                 .as_ref()
@@ -205,9 +211,10 @@ pub(super) async fn validate_capability_update(
     authorization: Option<&HeaderValue>,
     template: &AgentTemplateSummary,
     usable: &BTreeSet<String>,
-    saved: &Value,
+    agent: &AgentInstance,
     body: &UpdateAgentInstanceRequest,
 ) -> AppResult<CapabilityUpdate> {
+    let saved = &agent.tuning.0;
     let saved_ids: Option<Vec<String>> = serde_json::from_value(
         saved
             .get("selected_capability_ids")
@@ -226,6 +233,10 @@ pub(super) async fn validate_capability_update(
         template,
         usable,
         requested,
+        &SaveContext {
+            space_id: agent.space_id,
+            agent: Some(agent),
+        },
         |id| match &body.capability_config_values {
             Some(Some(values)) if values.contains_key(id) => json!(values[id]),
             Some(None) => json!({}),
@@ -251,6 +262,7 @@ async fn select_capabilities(
     template: &AgentTemplateSummary,
     usable: &BTreeSet<String>,
     requested: Option<&[String]>,
+    context: &SaveContext<'_>,
     config_for: impl Fn(&str) -> Value,
 ) -> AppResult<(Vec<String>, serde_json::Map<String, Value>)> {
     // Fixed templates retain their included defaults. A managed offer cannot be
@@ -288,6 +300,7 @@ async fn select_capabilities(
             authorization,
             id,
             config,
+            Some(context),
         )
     }))
     .await?;
@@ -341,12 +354,19 @@ pub(crate) fn require_inventory(
     Ok(())
 }
 
+/// Server-owned save identity and prior tuning; capability slices stay opaque here.
+pub(crate) struct SaveContext<'a> {
+    space_id: Uuid,
+    agent: Option<&'a AgentInstance>,
+}
+
 pub(crate) async fn validate_capability_config(
     platform: &PlatformConfig,
     runtime_id: &str,
     authorization: Option<&HeaderValue>,
     id: &str,
     config: Value,
+    context: Option<&SaveContext<'_>>,
 ) -> AppResult<Value> {
     if id.starts_with("managed-mcp:") {
         if config != json!({}) {
@@ -357,14 +377,29 @@ pub(crate) async fn validate_capability_config(
         return Ok(json!({"schema_version": "1", "config": {}}));
     }
     let unavailable = || AppError::Unavailable("Pod capability validation unavailable.".into());
-    // Weaver sends neither assets nor a team_id alias: the pod validates config alone.
+    // The pod owns config rules; these facts come from CP, never submitted values.
+    let mut form = vec![("config", config.to_string())];
+    if let Some(context) = context {
+        form.push(("space_id", context.space_id.to_string()));
+        if let Some(agent) = context.agent {
+            form.push(("agent_instance_id", agent.agent_instance_id.to_string()));
+            form.push((
+                "previous_config",
+                agent.tuning.0["capability_config"][id]
+                    .get("config")
+                    .cloned()
+                    .unwrap_or_else(|| json!({}))
+                    .to_string(),
+            ));
+        }
+    }
     let request = capability_request(
         platform,
         runtime_id,
         authorization,
         &format!("{id}/validate-config"),
     )?
-    .form(&[("config", config.to_string())]);
+    .form(&form);
     let mut response = request.send().await.map_err(|_| unavailable())?;
     match response.status() {
         StatusCode::OK => {}
@@ -686,6 +721,7 @@ mod tests {
             None,
             "document_access",
             json!({}),
+            None,
         )
         .await
         {
@@ -696,6 +732,84 @@ mod tests {
             }) => detail.into_owned(),
             other => panic!("unexpected result: {other:?}"),
         }
+    }
+
+    #[tokio::test]
+    async fn pod_validation_receives_server_identity_and_only_its_saved_slice() {
+        let agent = AgentInstance {
+            agent_instance_id: Uuid::new_v4(),
+            space_id: Uuid::new_v4(),
+            template_id: Uuid::new_v4(),
+            discoverable: false,
+            source_runtime_id: "pod".into(),
+            source_agent_id: "custom".into(),
+            logical_name: "test".into(),
+            display_name: "Test".into(),
+            description: None,
+            enabled: true,
+            created_by: "alice".into(),
+            updated_by: "alice".into(),
+            configuration_revision: 1,
+            preparation_state: "ready".into(),
+            preparation_error: None,
+            tuning: sqlx::types::Json(json!({"capability_config": {
+                "test": {"schema_version":"1", "config":{"saved":true}},
+                "other": {"schema_version":"1", "config":{"private":"other"}}
+            }})),
+            created_at: chrono::Utc::now(),
+            updated_at: chrono::Utc::now(),
+        };
+        let (space, instance) = (
+            agent.space_id.to_string(),
+            agent.agent_instance_id.to_string(),
+        );
+        let app = Router::new().route(
+            "/agents/capabilities/test/validate-config",
+            post(
+                move |axum::Form(form): axum::Form<BTreeMap<String, String>>| async move {
+                    assert_eq!(form.len(), 4);
+                    assert_eq!(form["space_id"], space);
+                    assert_eq!(form["agent_instance_id"], instance);
+                    assert_eq!(
+                        serde_json::from_str::<Value>(&form["previous_config"]).unwrap(),
+                        json!({"saved":true})
+                    );
+                    assert_eq!(
+                        serde_json::from_str::<Value>(&form["config"]).unwrap(),
+                        json!({"submitted":true})
+                    );
+                    axum::Json(json!({"schema_version":"1", "config":{"validated":true}}))
+                },
+            ),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let platform = PlatformConfig {
+            runtime_catalog_sources: vec![RuntimeCatalogSource {
+                runtime_id: "pod".into(),
+                base_url: format!("http://{}", listener.local_addr().unwrap()),
+                public_base_url: None,
+                enabled: true,
+            }],
+            ..Default::default()
+        };
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let stored = validate_capability_config(
+            &platform,
+            "pod",
+            None,
+            "test",
+            json!({"submitted":true}),
+            Some(&SaveContext {
+                space_id: agent.space_id,
+                agent: Some(&agent),
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            stored,
+            json!({"schema_version":"1", "config":{"validated":true}})
+        );
     }
 
     #[tokio::test]

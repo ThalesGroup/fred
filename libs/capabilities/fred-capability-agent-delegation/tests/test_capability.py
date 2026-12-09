@@ -2,8 +2,10 @@
 # SPDX-License-Identifier: Apache-2.0
 import json
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any, cast
+from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
 
 import pytest
@@ -175,6 +177,9 @@ async def test_a_stopped_callee_is_a_tool_failure_not_a_caller_error():
         ("busy", "pod_saturated", "service_busy", "was not started"),
         ("timed_out", "timeout", "timeout", "time limit"),
         ("failed", "something_new", "service_error", "could not complete"),
+        # A transient callee failure tells the caller it may call again.
+        ("failed", "callee_rate_limited", "rate_limited", "may call it again"),
+        ("failed", "callee_connection_failed", "service_busy", "may call it again"),
     ],
 )
 async def test_a_stop_states_its_actual_reason(status, reason, code, says):
@@ -295,6 +300,64 @@ async def test_configuration_rejects_self_and_duplicate_agents():
         AgentDelegationConfig.model_validate(
             {"callable_agents": [{"agent_instance_id": LEGAL}] * 2}
         )
+
+
+@pytest.mark.asyncio
+async def test_save_checks_only_new_agents_and_preserves_unavailable_saved_agents():
+    capability = AgentDelegationCapability()
+    lookup = AsyncMock(return_value=[LEGAL])
+    save = SaveContext(
+        identity=CapabilityIdentity(user_id="alice", agent_instance_id=str(uuid4())),
+        services=RuntimeServices(),
+        previous_config={"callable_agents": [{"agent_instance_id": LATER}]},
+        callable_agents=lookup,
+    )
+    selected = AgentDelegationConfig.model_validate(
+        {
+            "callable_agents": [
+                {"agent_instance_id": LATER},
+                {"agent_instance_id": LEGAL},
+            ]
+        }
+    )
+    assert await capability.validate_config(selected, {}, save) == selected
+    lookup.assert_awaited_once_with([LEGAL])
+    lookup.reset_mock()
+    assert (
+        await capability.validate_config(
+            selected, {}, replace(save, previous_config=selected.model_dump())
+        )
+        == selected
+    )
+    lookup.assert_not_awaited()
+    with pytest.raises(ValueError, match=LATER):
+        await capability.validate_config(
+            selected, {}, replace(save, previous_config={})
+        )
+    # A saved reference is no exception to the self-delegation invariant.
+    with pytest.raises(ValueError, match="itself"):
+        await capability.validate_config(
+            selected,
+            {},
+            replace(
+                save,
+                identity=CapabilityIdentity(user_id="alice", agent_instance_id=LATER),
+            ),
+        )
+
+
+@pytest.mark.asyncio
+async def test_save_without_callability_context_fails_closed_for_new_agents():
+    save = SaveContext(
+        identity=CapabilityIdentity(user_id="alice"), services=RuntimeServices()
+    )
+    capability = AgentDelegationCapability()
+    assert (
+        await capability.validate_config(AgentDelegationConfig(), {}, save)
+        == AgentDelegationConfig()
+    )
+    with pytest.raises(ValueError, match="unavailable"):
+        await capability.validate_config(config(), {}, save)
 
 
 async def described_request(

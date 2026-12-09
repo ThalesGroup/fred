@@ -8,7 +8,7 @@ import { configureStore } from "@reduxjs/toolkit";
 import { Provider } from "react-redux";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
-import type { ManagedAgentInstanceSummary } from "../../../../slices/controlPlane/controlPlaneOpenApi";
+import type { ManagedAgentInstanceSummary, MySpace } from "../../../../slices/controlPlane/controlPlaneOpenApi";
 import { INSTANCE, SPACE_A, SPACE_B, SPACES, TEMPLATE } from "./weaverAgentFixtures";
 
 vi.mock("../../../../hooks/useFrontendProperties", () => ({
@@ -78,10 +78,12 @@ let host: HTMLDivElement;
 let store: ReturnType<typeof makeStore>;
 let router: ReturnType<typeof createMemoryRouter>;
 let rows: ManagedAgentInstanceSummary[];
+let spaces: MySpace[];
 let writable: boolean;
 let catalogEmpty: boolean;
 let emptyContext: boolean;
 let failure: { target: "list" | "catalog" | "write" | "authorize" | "get"; status: number | "network" } | undefined;
+let inheritedFails: boolean;
 let blockedSpace: string | undefined;
 let releaseList: (() => void) | undefined;
 let blockedAgent: string | undefined;
@@ -98,10 +100,12 @@ const json = (data: unknown, status = 200) =>
 beforeEach(() => {
   formScopes.length = 0;
   rows = [structuredClone(INSTANCE)];
+  spaces = SPACES;
   writable = true;
   catalogEmpty = false;
   emptyContext = false;
   failure = undefined;
+  inheritedFails = false;
   calls = [];
   blockedSpace = undefined;
   releaseList = undefined;
@@ -168,11 +172,17 @@ beforeEach(() => {
             },
           },
         });
-      if (path.endsWith("/me/spaces")) return json(emptyContext ? [] : SPACES);
+      if (path.endsWith("/me/spaces")) return json(emptyContext ? [] : spaces);
       if (target === "authorize") return json({ allowed: writable });
       if (target === "catalog") return json(catalogEmpty ? [] : [TEMPLATE]);
       if (path.endsWith("/prompts") || path.endsWith("/prompt-categories"))
         return json({ items: [], next_cursor: null });
+      const inheritedFor = path.match(/\/spaces\/([^/]+)\/agent-instances\/inherited$/)?.[1];
+      if (inheritedFor) {
+        if (inheritedFails) return json({ detail: "Unavailable", code: "refused" }, 503);
+        const ancestors = spaces.find((space) => space.id === inheritedFor)?.path.slice(0, -1) ?? [];
+        return json({ items: rows.filter((row) => ancestors.includes(row.space_id)) });
+      }
       const match = path.match(/\/spaces\/([^/]+)\/agent-instances(?:\/([^/]+))?$/);
       if (!match) throw new Error(`Unexpected request ${path}`);
       const [, spaceId, id] = match;
@@ -236,7 +246,8 @@ afterEach(() => {
 });
 async function settle() {
   await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 40));
+    if (vi.isFakeTimers()) await vi.advanceTimersByTimeAsync(40);
+    else await new Promise((resolve) => setTimeout(resolve, 40));
   });
 }
 async function mount(id = SPACE_A) {
@@ -642,4 +653,93 @@ it.each([false, true])("offers the description reminder independently of an empt
   await mount();
   expect(document.querySelector(`a[href="/team/${SPACE_A}/settings/parameters"]`)).not.toBeNull();
   expect(calls.some((call) => call.body?.permission === "manage")).toBe(true);
+});
+
+describe("Agents inherited from readable ancestor spaces", () => {
+  const PROJECT = "00000000-0000-0000-0000-000000000003";
+  beforeEach(() => {
+    spaces = [
+      ...SPACES,
+      { ...SPACES[0], id: PROJECT, name: "Project", kind: "project", parent_id: SPACE_A, path: [SPACE_A, PROJECT] },
+    ];
+    rows = [
+      structuredClone(INSTANCE),
+      {
+        ...structuredClone(INSTANCE),
+        agent_instance_id: "own",
+        logical_name: "own",
+        display_name: "Own Agent",
+        space_id: PROJECT,
+      },
+    ];
+  });
+
+  it("lists ancestor agents read-only with their origin, filtered by origin chips", async () => {
+    await mount(PROJECT);
+    expect(host.textContent).toContain("Own Agent");
+    expect(host.textContent).toContain("Saved Agent");
+    expect(host.textContent?.match(/rework\.teams\.agents\.originKind\.team/g)).toHaveLength(2); // card + filter
+    expect(host.textContent?.match(/rework\.teams\.agents\.originKind\.project/g)).toHaveLength(2); // card + filter
+    // Only the own agent carries management actions; the inherited one runs in the project.
+    expect(document.querySelectorAll('[aria-label="rework.agentCard.moreMenu"]')).toHaveLength(1);
+    expect(
+      document.querySelector(`a[href="/team/${PROJECT}/managed-chat/${INSTANCE.agent_instance_id}"]`),
+    ).not.toBeNull();
+    expect(button("rework.teams.agents.originFilter.all").getAttribute("aria-pressed")).toBe("true");
+    await click("rework.teams.agents.originKind.team");
+    expect(host.textContent).toContain("Saved Agent");
+    expect(host.textContent).not.toContain("Own Agent");
+    await click("rework.teams.agents.originFilter.all");
+    expect(host.textContent).toContain("Own Agent");
+    expect(button("rework.teams.agents.originFilter.all").textContent).toContain("2");
+  });
+
+  it("lists only the team's agents in a project without its own, never its empty state", async () => {
+    rows = [structuredClone(INSTANCE)];
+    await mount(PROJECT);
+    expect(host.textContent).toContain("Saved Agent");
+    expect(host.textContent).not.toContain("rework.teams.agents.noAgent");
+    expect(document.querySelectorAll('[aria-label="rework.agentCard.moreMenu"]')).toHaveLength(0);
+  });
+
+  it.each(["ready", "failed"] as const)("refreshes an inherited pending agent until %s", async (terminal) => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    try {
+      rows[0] = { ...rows[0], preparation_state: "pending" };
+      await mount(PROJECT);
+      expect(host.textContent).toContain("capability.ppt_builder.preparing");
+      const inheritedCalls = () => calls.filter((call) => call.path.endsWith("/inherited")).length;
+      const initialCalls = inheritedCalls();
+      rows[0] = { ...rows[0], preparation_state: terminal };
+      await act(async () => vi.advanceTimersByTimeAsync(5000));
+      await act(async () => vi.advanceTimersByTimeAsync(100));
+      expect(inheritedCalls()).toBeGreaterThan(initialCalls);
+      expect(host.textContent).not.toContain("capability.ppt_builder.preparing");
+      if (terminal === "ready")
+        expect(
+          document.querySelector(`a[href="/team/${PROJECT}/managed-chat/${INSTANCE.agent_instance_id}"]`),
+        ).not.toBeNull();
+      else expect(host.textContent).toContain("capability.ppt_builder.form.failed");
+      const completedCalls = inheritedCalls();
+      await act(async () => vi.advanceTimersByTimeAsync(10_000));
+      expect(inheritedCalls()).toBe(completedCalls);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps the project's own agents and says so when its parents' agents are unavailable", async () => {
+    inheritedFails = true;
+    await mount(PROJECT);
+    expect(host.textContent).toContain("Own Agent");
+    expect(host.textContent).not.toContain("Saved Agent");
+    expect(host.textContent).toContain("rework.teams.agents.inheritedUnavailable");
+  });
+
+  it("asks for no inherited agents in a space without ancestors and hides the origin chips", async () => {
+    await mount(SPACE_A);
+    expect(calls.some((call) => call.path.endsWith("/inherited"))).toBe(false);
+    expect(button("rework.teams.agents.originFilter.all")).toBeUndefined();
+    expect(host.textContent).not.toContain("rework.teams.agents.originKind");
+  });
 });

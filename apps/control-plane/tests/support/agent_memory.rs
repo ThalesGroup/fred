@@ -317,6 +317,32 @@ async fn agent_memory_rights_and_conversation_binding() {
     )
     .await;
     assert_eq!(unbound.0, 422, "{unbound:?}");
+    // Called by another agent (a child conversation), the agent reads its notes
+    // but changes nothing, whatever it asks.
+    let child = Uuid::new_v4();
+    sqlx::query("insert into session_metadata(session_id,user_id,space_id,agent_instance_id,template_id,runtime_id,agent_display_name,agent_configuration_revision,parent_session_id,parent_exchange_id) select $1,user_id,space_id,agent_instance_id,template_id,runtime_id,agent_display_name,1,session_id,'exchange-1' from session_metadata where session_id=$2")
+        .bind(child)
+        .bind(session)
+        .execute(&d.e.pool)
+        .await
+        .unwrap();
+    let called = format!("{base}?{}", bound(agent, child));
+    let read = delegated_json(&d, &token, "GET", &called, Value::Null, Uuid::new_v4()).await;
+    assert_eq!(read.0, 200, "{read:?}");
+    let refused = delegated_json(
+        &d,
+        &token,
+        "POST",
+        &called,
+        json!({"content":"Remember this"}),
+        Uuid::new_v4(),
+    )
+    .await;
+    assert_eq!(
+        (refused.0, refused.1["code"].as_str()),
+        (409, Some("agent_memory_read_only")),
+        "{refused:?}"
+    );
     let outsider = delegated_json(
         &d,
         &token,
@@ -341,6 +367,82 @@ async fn agent_memory_rights_and_conversation_binding() {
     assert_eq!(status(&d, "stranger", "GET", &base).await, 403);
     let refused = person_json(&d, "stranger", "POST", &base, json!({"content":"x"})).await;
     assert_eq!(refused.0, 403, "{refused:?}");
+}
+
+/// Project conversations can read an inherited instance's memory but neither
+/// apply changes nor propose them, even for an editor of the owning team.
+#[tokio::test]
+#[ignore = "needs disposable Postgres and S3"]
+async fn agent_memory_inherited_conversations_are_read_only() {
+    let (d, team, _, agent, token) = delegated_outputs(Default::default()).await;
+    let project = control_plane::spaces::create_space(
+        &d.e.pool,
+        "owner",
+        control_plane::domain::SpaceKind::Project,
+        team,
+        "Tender".into(),
+        "owner",
+    )
+    .await
+    .unwrap();
+    let base = memory(team, agent);
+    let seeded = person_json(&d, "writer", "POST", &base, json!({"content":"Team fact"})).await;
+    assert_eq!(seeded.0, 201, "{seeded:?}");
+    let note = seeded.1["note_id"].as_str().unwrap();
+    for (person, owner_status) in [("reader", 202), ("writer", 201)] {
+        sqlx::query("insert into space_role_grant(space_id,subject,role) values($1,$2,'member')")
+            .bind(project.id)
+            .bind(person)
+            .execute(&d.e.pool)
+            .await
+            .unwrap();
+        let before = person_json(&d, "writer", "GET", &base, Value::Null).await;
+        let inherited_session = Uuid::new_v4();
+        let owner_session = Uuid::new_v4();
+        for (session, space) in [(inherited_session, project.id), (owner_session, team)] {
+            sqlx::query("insert into session_metadata(session_id,user_id,space_id,agent_instance_id,template_id,runtime_id,agent_display_name,agent_configuration_revision)
+                select $1,$2,$3,agent_instance_id,template_id,source_runtime_id,display_name,1 from agent_instance where agent_instance_id=$4")
+                .bind(session).bind(person).bind(space).bind(agent).execute(&d.e.pool).await.unwrap();
+        }
+        let binding =
+            format!("person={person}&run=test-run&agent={agent}&session_id={inherited_session}");
+        let inherited = format!("{base}?{binding}");
+        let read = delegated_json(&d, &token, "GET", &inherited, Value::Null, Uuid::new_v4()).await;
+        assert_eq!(read, before);
+        for (method, path, body) in [
+            ("POST", inherited.clone(), json!({"content":"Project fact"})),
+            (
+                "PATCH",
+                format!("{base}/{note}?{binding}"),
+                json!({"content":"Changed from project"}),
+            ),
+            ("DELETE", format!("{base}/{note}?{binding}"), Value::Null),
+        ] {
+            let refused = delegated_json(&d, &token, method, &path, body, Uuid::new_v4()).await;
+            assert_eq!(
+                (refused.0, refused.1["code"].as_str()),
+                (409, Some("agent_memory_read_only")),
+                "{person} {method}: {refused:?}"
+            );
+        }
+        assert_eq!(
+            person_json(&d, "writer", "GET", &base, Value::Null).await,
+            before
+        );
+        // The same person in the owning team still writes or proposes normally.
+        let own = delegated_json(
+            &d,
+            &token,
+            "POST",
+            &format!(
+                "{base}?person={person}&run=test-run&agent={agent}&session_id={owner_session}"
+            ),
+            json!({"content":format!("Team fact from {person}")}),
+            Uuid::new_v4(),
+        )
+        .await;
+        assert_eq!(own.0, owner_status, "{own:?}");
+    }
 }
 
 /// The active-note and pending-proposal caps hold for every path, approval included;

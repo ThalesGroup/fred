@@ -35,7 +35,7 @@ same file runs unchanged against the legacy graph and the `create_agent` loop.
 from __future__ import annotations
 
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, cast
 
 import pytest
@@ -452,6 +452,125 @@ def test_build_tool_approval_request_rejects_empty_calls() -> None:
 
     with pytest.raises(ValueError, match="at least one"):
         build_tool_approval_request(binding=_binding(), calls=[])
+
+
+def _metadata_gate(hook: Any) -> dict[str, Any]:
+    from fred_runtime.runtime_support.tool_approval import CapabilityHitlBinding
+    from fred_sdk.contracts.capability import (
+        CapabilityContext,
+        CapabilityIdentity,
+        EmptyModel,
+        HitlSpec,
+    )
+    from fred_sdk.contracts.runtime import RuntimeServices
+
+    context = CapabilityContext(
+        identity=CapabilityIdentity(user_id="u", session_id="s"),
+        config=EmptyModel(),
+        turn_options=EmptyModel(),
+        services=RuntimeServices(),
+    )
+    return {
+        "update_ticket": CapabilityHitlBinding(
+            spec=HitlSpec(tool="update_ticket", require=True, metadata=hook),
+            context=context,
+        )
+    }
+
+
+@pytest.mark.asyncio
+async def test_hitl_carries_the_capability_metadata_of_a_single_call() -> None:
+    """The card names what the call acts on (e.g. the wiki receiving a
+    proposal) from facts the capability declares, read at gate time."""
+
+    seen: list[Any] = []
+
+    def hook(request: Any) -> dict[str, str]:
+        seen.append(request)
+        return {"target": str(request.tool_call["args"]["ticket_id"])}
+
+    model = RecordingModel(script=_ticket_call_script())
+    agent = build_tool_loop_compiled_react_agent(
+        model=model,
+        tools=[update_ticket, get_info],
+        system_prompt="SYS-1972.",
+        binding=_binding(),
+        approval_policy=ToolApprovalPolicy(enabled=True),
+        checkpointer=cast(Checkpointer, InMemorySaver()),
+        definition=cast(ReActAgentDefinition, _FakeDefinition()),
+        available_tool_names={"update_ticket", "get_info"},
+        capability_hitl=_metadata_gate(hook),
+    )
+    updates = await _drive(agent, {"messages": [HumanMessage("go")]}, "t-meta")
+    payload = cast(dict[str, Any], _raw_interrupt_values(updates)[0])
+    assert payload["metadata"] == {"target": "INC-42"}
+    # The hook sees the conversation, where a capability finds its own results.
+    assert seen and seen[0].messages
+
+
+def test_a_required_tools_predicate_decides_each_call() -> None:
+    """A required tool stays hidden from delegated callees, but its predicate
+    may waive the gate for a call the tool refuses by itself."""
+
+    from fred_runtime.runtime_support.tool_approval import ToolApproval
+
+    bound = _metadata_gate(None)["update_ticket"]
+    call = {"name": "update_ticket", "args": {}, "id": "c-1"}
+
+    def broken(_: Any) -> bool:
+        raise RuntimeError("boom")
+
+    for when, expected in (
+        (lambda _: True, True),
+        (lambda _: False, False),
+        (broken, True),
+    ):
+        approval = ToolApproval(
+            approval_policy=ToolApprovalPolicy(enabled=False),
+            capability_hitl={
+                "update_ticket": replace(
+                    bound, spec=bound.spec.model_copy(update={"when": when})
+                )
+            },
+        )
+        assert approval.decision("update_ticket", call)[0] is expected
+
+
+def test_capability_metadata_is_kept_for_one_call_and_never_blocks_the_gate() -> None:
+    from fred_runtime.runtime_support.tool_approval import (
+        GatedToolCall,
+        ToolApproval,
+        build_tool_approval_request,
+    )
+
+    def call(call_id: str) -> GatedToolCall:
+        return GatedToolCall(
+            tool_call_id=call_id,
+            tool_name="update_ticket",
+            tool_args={},
+            question=None,
+            metadata={"target": call_id},
+        )
+
+    one = build_tool_approval_request(binding=_binding(), calls=[call("c-1")])
+    assert one.metadata == {"target": "c-1"}
+    # A batch has no single subject for these facts.
+    batch = build_tool_approval_request(
+        binding=_binding(), calls=[call("c-1"), call("c-2")]
+    )
+    assert batch.metadata == {}
+
+    def broken(_: Any) -> dict[str, str]:
+        raise RuntimeError("boom")
+
+    approval = ToolApproval(
+        approval_policy=ToolApprovalPolicy(enabled=True),
+        capability_hitl=_metadata_gate(broken),
+    )
+    tool_call = {"name": "update_ticket", "args": {}, "id": "c-1"}
+    assert approval.decision("update_ticket", tool_call)[0] is True
+    assert approval.metadata("update_ticket", tool_call) == {}
+    assert approval.metadata("get_info", tool_call) == {}
 
 
 @pytest.mark.asyncio

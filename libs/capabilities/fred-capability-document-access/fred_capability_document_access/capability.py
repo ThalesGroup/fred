@@ -52,13 +52,16 @@ Doctrine (RFC §3.5, §3.8, §10):
   identity reach the tools through the middleware closure, never the tool schema
 
 Scoping precedence (`turn_option ⊆ capability_config ⊆ session_binding`):
-- HERE both tools narrow their stored-config scope (`config.library_tag_ids` /
-  `config.document_uids`) by the per-turn `document_scope` selection
-  (`turn_options`), enforcing `turn_option ⊆ capability_config`; a library pick
-  and a document pick each narrow on their own, and UNION when both are made -
-  "that library, plus that file", the rule Knowledge Flow already applies to
-  search hits;
-- the runtime adapter then bounds the result by the session binding's own scope,
+- the runtime binds every document port to the stored-config scope
+  (`config.library_tag_ids` / `config.document_uids`, nothing when
+  `team_documents` is off). The admitted corpus is the space the agent runs in
+  plus its own space; the selection narrows only its own space, so a team agent
+  run in a project keeps its team selection and searches the whole project;
+- HERE both tools only add the per-turn `document_scope` selection
+  (`turn_options`); a library pick and a document pick each narrow on their
+  own, and UNION when both are made - "that library, plus that file", the
+  rule Knowledge Flow already applies to search hits;
+- the runtime adapter bounds the result by the session binding's own scope,
   enforcing `⊆ session_binding` (see `DocumentSearchAdapter`).
 
 The builtin `knowledge.search` (`TOOL_REF_KNOWLEDGE_SEARCH`) also exposes vector
@@ -668,8 +671,12 @@ class DocumentAccessCapability(
         turn = ctx.turn_options
         services = ctx.services
 
-        # Keep unions intact: only Knowledge Flow knows folder/document membership.
-        document_scope = config.document_scope.intersect(turn.document_scope)
+        # The runtime already bounds every document port by the agent's own
+        # selection, leaving whole the project a parent-space agent runs in;
+        # re-applying `config.document_scope` here would drop that exemption.
+        # Only the turn's pick narrows further. Unions stay intact: only
+        # Knowledge Flow knows folder/document membership.
+        document_scope = turn.document_scope
         default_top_k = config.default_top_k if config.default_top_k > 0 else 8
         # With the search-policy picker shown, the configured policy is only
         # the picker's DEFAULT: pass None so the adapter falls back to the
@@ -694,12 +701,13 @@ class DocumentAccessCapability(
             Skip purely conversational exchanges. The exception is identified
             text attachments, whose content can be read directly:
 
-            For identified text attachments, first use read_document from offset=0.
-            If evidence is insufficient and a next offset is returned, continue
-            reading at that offset instead of searching. Answer without search
-            once evidence is sufficient; exhaustive requests and global comparisons
-            require all relevant portions. Only search for further evidence after
-            completing that reading, or when a reading tool or execution limit
+            For identified text attachments, when read_document is available,
+            first use it from offset=0. If evidence is insufficient and a next
+            offset is returned, continue reading at that offset instead of
+            searching. Answer without search once evidence is sufficient;
+            exhaustive requests and global comparisons require all relevant
+            portions. Only search for further evidence after completing that
+            reading, or when no reading tool is available or an execution limit
             prevents continuation. Disclose any such limit; search cannot recover
             text discarded during ingestion. Use summarize_document for an overview
             or extract_from_document for matching items, when available.
@@ -711,8 +719,8 @@ class DocumentAccessCapability(
             to the tabular/SQL tool it names instead.
 
             Returns ranked passages with title, content and uid. Copy uid
-            unchanged into the document_uid argument of read_document or
-            summarize_document; file_name and title are display names, not
+            unchanged into the document_uid argument of a document reading tool,
+            when one is available; file_name and title are display names, not
             identifiers. Only use information actually present in the returned
             hits.
             """

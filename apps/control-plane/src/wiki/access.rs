@@ -32,6 +32,9 @@ pub(super) struct Access {
     pub person: String,
     /// The conversation a proposal comes from, once `own_session` checked it.
     pub session: Option<Uuid>,
+    /// That conversation's space, which holds its files: this Wiki's, or a child's
+    /// when the Wiki is the agent's own space's.
+    pub session_space: Option<Uuid>,
     pub agent: Option<(Uuid, String)>,
     pub enabled: bool,
     /// The person arbitrates: a delegated turn never does.
@@ -99,6 +102,7 @@ pub(super) async fn open(
         space,
         person,
         session: None,
+        session_space: None,
         agent: None,
         enabled,
         editor,
@@ -131,16 +135,17 @@ impl Access {
     }
 
     /// A proposal cannot name another user's conversation, nor change the bound
-    /// conversation of a delegated turn. The conversation's agent belongs to this space;
-    /// the conversation itself may be a project's child of a call to it (#3799). The share lock keeps the conversation, its
-    /// agent snapshot and its outputs fixed until commit.
+    /// conversation of a delegated turn. This Wiki is the conversation's space's, where
+    /// its agent runs, or the agent's own space's: a team agent run in a project reads
+    /// and proposes to the project's Wiki and to its team's. The share lock keeps the
+    /// conversation, its agent snapshot and its outputs fixed until commit.
     pub async fn own_session(&mut self, session: Uuid) -> Result<Uuid> {
         if self.session.is_some_and(|bound| bound != session) {
             return Err(AppError::NotFound.into());
         }
-        let (agent, name): (Uuid, String) = sqlx::query_as(
-            "select agent_instance_id,agent_display_name from session_metadata where session_id=$1
-             and agent_space_id=$2 and user_id=$3 and deletion_id is null for share",
+        let (agent, name, session_space): (Uuid, String, Uuid) = sqlx::query_as(
+            "select agent_instance_id,agent_display_name,space_id from session_metadata where session_id=$1
+             and $2 in (space_id, agent_space_id) and user_id=$3 and deletion_id is null for share",
         )
         .bind(session)
         .bind(self.space.id)
@@ -149,6 +154,7 @@ impl Access {
         .await?
         .ok_or(AppError::NotFound)?;
         self.session = Some(session);
+        self.session_space = Some(session_space);
         self.agent = Some((agent, name));
         Ok(agent)
     }

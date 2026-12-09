@@ -80,7 +80,7 @@ erDiagram
 "control_plane.wiki_page" }o--|| "control_plane.wiki_page" : "parent_page_id, space_id, parent_kind"
 "control_plane.wiki_revision" }o--|| "control_plane.space" : "space_id"
 "control_plane.wiki_revision" }o--o| "control_plane.document" : "document_id"
-"control_plane.wiki_revision" }o--|| "control_plane.session_metadata" : "session_id, space_id"
+"control_plane.wiki_revision" }o--o| "control_plane.session_metadata" : "session_id"
 "control_plane.wiki_revision" }o--|| "control_plane.wiki_page" : "page_id, space_id, entry_kind"
 "control_plane.wiki_revision" }o--|| "control_plane.wiki_page" : "proposed_parent_page_id, space_id, proposed_parent_kind"
 "control_plane.skill" }o--|| "control_plane.space" : "space_id"

@@ -240,9 +240,15 @@ The anchor must be accessible. Each included ancestor must independently be read
 children and siblings are excluded, and a personal space has no ancestors.
 `levels` only narrows the corpus. The explicit anchor remains available for separate
 conversation/attachment checks even when the corpus is empty.
-Managed turns receive this corpus in their runtime admission binding. The pod
-relays it to Knowledge Flow, which checks actual publication, lifecycle, generation
-and attachment provenance without refreshing admission rights; see
+This person-level scope is not an agent's. A managed turn's runtime admission
+binding carries the agent corpus (I30): the space the agent runs in, plus the
+agent's own space when it differs, each readable by the person; never a space
+in between or above. A project agent reads its project only, a team agent in its
+team the team only, a team agent opened in a project the project and its team.
+Knowledge sharing across levels goes through agents offered to child spaces, not
+through data visibility. The pod relays this corpus to Knowledge Flow, which
+checks actual publication, lifecycle, generation and attachment provenance
+without refreshing admission rights; see
 [document access within a turn](A6-security.md#document-search-within-a-turn).
 
 ## Agent delegation
@@ -270,20 +276,37 @@ currently callable; a matching name never substitutes another agent. Older
 messages without snapshots retain the current-name fallback; renamed mentions
 cannot reliably be reconstructed. These presentation snapshots grant no permission.
 
-A delegated call (#3799) opens one child of the caller's conversation, in the
-caller's space. The callee is an enabled agent of that space or of a readable
-ancestor (a project's team), never of a child or sibling space: Control Plane
-resolves it from `Space.path`, like the search scope. The child records the
-callee's space as `agent_space_id`, where the callee is admitted with that space's
-corpus, models and policy. Each admission checks Read on both spaces, and a child
-never delegates again.
+An agent always runs in its conversation's space. That agent belongs to the space
+or is an enabled agent of a readable ancestor (a project's team), never of a child
+or sibling space: Control Plane resolves it from `Space.path`, like the search
+scope, and checks Read on both spaces at each admission (an agent whose space
+the person cannot read answers 404, like an unknown one); the session trigger
+also bounds `agent_space_id` to the conversation's space, parent or organization. A person opens such a
+conversation directly, or an agent opens it as a delegated call. The session
+records the agent's owner as `agent_space_id`; the binding names it only when it
+differs, for the agent's own resources such as its memory and documents.
+Everything else is
+the running space's: business context chain, attachments, skills,
+capability policy, models, files, history, KPI dimensions and token consumption.
+A project pays for the team agents it runs, and a team's consumption already
+includes its projects'. Its Wiki capability works in the running space's Wiki by
+default; each Wiki tool also takes `wiki="agent"` to read the agent's own space's
+Wiki or, when the user explicitly asks, to propose a change there. Each call names
+its Wiki, so concurrent calls and a turn resumed after the person's decision never
+inherit another call's choice. Control Plane and the `wiki_revision` trigger accept
+no third space.
 
-The conversation, its files and its token consumption belong to the caller's
-space, which the binding names as `conversation_space_id` when it differs: a
-project pays for the team agents it calls, and a team's consumption already
-includes its projects'. The `space_id` of the callee's history rows and of its KPI
-dimensions is the agent's space. The callee's turns, marked `delegated` in
-`agent.turn_completed`, count as its activity, not as a conversation.
+The corpus is the running space plus the agent's own space (I30). A team agent
+configured with its own folders or documents keeps that choice for its team only:
+the runtime exempts the running space, named by `space` when `agent_space_id` is
+set, from that selection and binds it to every document port; the document tools
+add only the turn's own pick. Without space documents the agent reaches no corpus,
+wherever it runs.
+
+A delegated call (#3799) opens one child of the caller's conversation, in the
+caller's space, where the callee runs. A child never delegates again. The
+callee's turns, marked `delegated` in `agent.turn_completed`, count as its
+activity, not as a conversation.
 
 Children are hidden from conversation lists and retired with their parent.
 Control Plane allows at most three delegated calls per user message (parent
@@ -532,7 +555,10 @@ or deleting its space. `Manage` writes it, except for a personal space's `Write`
 `Read` on the conversation space exposes the ordered chain, including ancestor
 contexts without requiring ancestor membership. Names are display labels, never
 lookup keys. The runtime binding reads that chain in its admission transaction,
-using the checked conversation association for delegated calls.
+using the checked conversation association for delegated calls. The chain always
+lists every level, with a null text where none is written: the prompt renders
+only written texts, and the turn also takes its space names from it (the labels
+of the conversation's and the agent's own wiki).
 
 [`user_context`](../../apps/control-plane/src/user_context.rs) owns one optional
 profile text per verified person subject (`user_id`), the same account key as
@@ -579,10 +605,16 @@ With the Memory capability (ReAct only), each model call also appends the
 instance's memory rules and active notes (never pending proposals), each with its author and date, to the
 system prompt, marked as context that never overrides the blocks. Notes are
 read once per turn and again after a memory tool call; a failed read is stated
-to the model instead of stopping the turn. Memory is excluded from native
-sub-agents and managed delegated calls through the capability's
-`available_to_subagents` manifest flag; those runs receive neither its tools
-nor its prompt overlay. See the [package](../../libs/capabilities/fred-capability-memory/README.md)
+to the model instead of stopping the turn. When the conversation runs outside
+the instance's owning space, the notes remain readable but the runtime exposes
+no memory tools and tells the model it cannot change or propose changes to them.
+Reads still address the instance in its owning space.
+Native sub-agents and managed delegated calls also get no memory tool; through
+the capability's `subagent_middleware` hook they receive the active notes as
+read-only context. Control Plane refuses mutations bound to either an inherited
+or a child conversation (`409 agent_memory_read_only`), using the stored
+conversation space and parent rather than caller-supplied ownership. See the
+[package](../../libs/capabilities/fred-capability-memory/README.md)
 and the assembly boundary in [`agent_app.py`](../../libs/fred-runtime/fred_runtime/app/agent_app.py).
 In Deep agents, the native skills mechanism adds the skills catalogue (after the date)
 and a loaded-skill notice after the blocks.

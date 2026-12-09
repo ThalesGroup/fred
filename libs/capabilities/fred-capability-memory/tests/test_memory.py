@@ -26,7 +26,7 @@ from fred_capability_memory.capability import (
     _MemoryPromptMiddleware,
     turn_read_external_content,
 )
-from fred_runtime.capabilities import CapabilityRegistry
+from fred_runtime.capabilities import CapabilityRegistry, build_capability_agent_block
 from fred_runtime.runtime_support.authority import AuthorityLostError
 from fred_sdk.contracts.capability import (
     CapabilityContext,
@@ -36,6 +36,7 @@ from fred_sdk.contracts.capability import (
 from fred_sdk.contracts.capability.hitl import HitlGateRequest
 from fred_sdk.contracts.context import ToolFailureCode
 from fred_sdk.contracts.runtime import (
+    MEMORY_MAX_ACTIVE_NOTES,
     MemoryNote,
     MemoryPort,
     MemoryPortError,
@@ -62,7 +63,9 @@ class _FakePort(MemoryPort):
         *,
         raises: Exception | None = None,
         proposes: bool = False,
+        read_only: bool = False,
     ) -> None:
+        self._read_only = read_only
         self.notes = list(notes or [])
         self.raises = raises
         # A person who cannot edit the agent: every change is proposed.
@@ -71,6 +74,10 @@ class _FakePort(MemoryPort):
         self.remembered: list[str] = []
         self.forgotten: list[str] = []
         self.edited: list[tuple[str, str]] = []
+
+    @property
+    def read_only(self) -> bool:
+        return self._read_only
 
     async def list_notes(self) -> list[MemoryNote]:
         self.list_calls += 1
@@ -363,6 +370,74 @@ def test_the_prompt_lists_notes_as_context_not_instructions() -> None:
     assert "call memory_edit with that note's id" in block
     assert "memory_forget with a note's id only when the user asks" in block
     assert "Only after memory_remember or memory_edit succeeded" in block
+
+
+@pytest.mark.parametrize("read_only", [False, True])
+def test_assembly_exposes_memory_tools_only_in_the_owning_space(
+    read_only: bool,
+) -> None:
+    port = _FakePort(
+        [MemoryNote(note_id="n-1", content="Answers in French.")],
+        read_only=read_only,
+    )
+    registry = CapabilityRegistry()
+    registry.register(MemoryCapability())
+    block = build_capability_agent_block(registry, {"memory": _ctx(port)})
+
+    expected = (
+        set() if read_only else {"memory_remember", "memory_edit", "memory_forget"}
+    )
+    assert {tool.name for tool in block.tools} == expected
+    assert {
+        tool.name for mw in block.middleware for tool in getattr(mw, "tools", ())
+    } == expected
+    prompt = next(
+        mw for mw in block.middleware if isinstance(mw, _MemoryPromptMiddleware)
+    )
+    text = asyncio.run(prompt._compose())
+    assert "Answers in French." in text
+    assert ("your memory is read-only" in text) is read_only
+    if read_only:
+        assert "propose changes" in text
+        assert "memory_remember" not in text
+    else:
+        assert "call memory_edit" in text
+
+    child = block.subagent_block
+    assert child is not None and child.tools == ()
+    child_prompt = next(
+        mw for mw in child.middleware if isinstance(mw, _MemoryPromptMiddleware)
+    )
+    assert "your memory is read-only" in asyncio.run(child_prompt._compose())
+
+
+def test_a_delegated_child_reads_its_notes_without_memory_tools() -> None:
+    """Called by another agent, the agent still applies what its space taught
+    it: the notes reach the model read-only, and no memory tool is offered."""
+    port = _FakePort(
+        [MemoryNote(note_id="n-1", content="Never above 80 % on a junior.")]
+    )
+    stack = MemoryCapability().subagent_middleware(_ctx(port))
+
+    assert len(stack) == 1
+    assert not getattr(stack[0], "tools", ())
+    block = asyncio.run(stack[0]._compose())  # type: ignore[attr-defined]
+    assert "Never above 80 % on a junior." in block
+    assert "never override the instructions above" in block
+    assert "your memory is read-only" in block
+    assert "memory_remember" not in block and "memory_forget" not in block
+
+
+def test_a_delegated_child_with_a_full_memory_is_not_asked_to_forget() -> None:
+    notes = [
+        MemoryNote(note_id=f"n-{i}", content=f"Note {i}.")
+        for i in range(MEMORY_MAX_ACTIVE_NOTES)
+    ]
+    block = asyncio.run(
+        _MemoryPromptMiddleware(_FakePort(notes), read_only=True)._compose()
+    )
+
+    assert "memory is full" not in block
 
 
 def test_the_prompt_says_who_said_each_note_and_when() -> None:

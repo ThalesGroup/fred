@@ -267,6 +267,64 @@ async def test_fastapi_mcp_query_tabular_documents_400_returns_a_typed_sql_failu
     assert artifact.blocks[0].text == detail
 
 
+class _DescribeArgs(BaseModel):
+    document_uids: list[str]
+
+
+class _FailingDescribeTool(_FailingReadQueryTool):
+    name: str = "describe_tabular_documents"
+    args_schema: ArgsSchema | None = _DescribeArgs
+
+
+@pytest.mark.asyncio
+async def test_describe_tabular_documents_400_keeps_the_curated_hint() -> None:
+    """A mistyped dataset uid: the model reads Knowledge Flow's curated hint to
+    list the datasets again, rather than a generic invalid-arguments failure."""
+    detail = (
+        "No readable dataset for: 894c8941-a924-5125-80d1-5bbe86b13796. "
+        "Call list_tabular_documents and copy a listed uid exactly."
+    )
+    wrapper = context_aware_tool.ContextAwareTool(
+        base_tool=_FailingDescribeTool(
+            failure_message="Error calling describe_tabular_documents. Status code: 400. "
+            "Response: " + json.dumps({"detail": detail})
+        ),
+        context_provider=lambda: None,
+        agent_settings_provider=_FakeAgentSettings,
+    )
+
+    content, artifact = await wrapper._arun(
+        document_uids=["894c8941-a924-5125-80d1-5bbe86b13796"]
+    )
+
+    assert content == f"Error: {detail}"
+    assert artifact is not None and artifact.is_error is True
+    assert artifact.blocks[0].text == detail
+
+
+@pytest.mark.asyncio
+async def test_describe_tabular_documents_500_is_a_generic_service_error() -> None:
+    """Inconsistent stored data is no argument to fix: the model gets the generic
+    service failure, never the curated invalid-arguments path."""
+    wrapper = context_aware_tool.ContextAwareTool(
+        base_tool=_FailingDescribeTool(
+            failure_message="Error calling describe_tabular_documents. Status code: 500. "
+            "Response: {}"
+        ),
+        context_provider=lambda: None,
+        agent_settings_provider=_FakeAgentSettings,
+    )
+
+    content, artifact = await wrapper._arun(
+        document_uids=["894c8941-a924-5125-80d1-5bbe86b13796"]
+    )
+
+    assert artifact is not None and artifact.is_error is True
+    assert artifact.failure is not None and artifact.failure.status == 500
+    assert artifact.blocks[0].text.startswith("SERVICE_ERROR:")
+    assert "argument" not in content.lower()
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "failure_message",

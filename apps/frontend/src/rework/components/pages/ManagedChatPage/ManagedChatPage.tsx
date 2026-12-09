@@ -1370,10 +1370,10 @@ function ManagedChatContent({
           />
           {chat.capabilityIds.includes(MEMORY_CAPABILITY_ID) && (
             <MemoryPanel
+              key={chat.sessionId}
+              draftAgentSpaceId={!chat.sessionId ? chat.agentInstance?.space_id : undefined}
               open={activePushDrawer?.kind === "memory"}
               onClose={() => setActivePushDrawer((v) => (v?.kind === "memory" ? null : v))}
-              spaceId={teamId}
-              agentInstanceId={agentInstanceId}
             />
           )}
 
@@ -1450,6 +1450,8 @@ function ManagedChatContent({
               open={activePushDrawer?.kind === "document-scope"}
               onClose={() => setActivePushDrawer((v) => (v?.kind === "document-scope" ? null : v))}
               spaceId={space.id}
+              agentSpaceId={chat.agentInstance?.space_id ?? space.id}
+              agentSpaceName={contextChain.find((level) => level.space_id === chat.agentInstance?.space_id)?.name}
               showLibraries={documentScopeParams.libraries === true}
               showDocuments={documentScopeParams.documents === true}
               boundLibraryIds={documentScopeBoundLibraryIds}

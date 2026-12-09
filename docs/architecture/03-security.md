@@ -142,9 +142,11 @@ explains how the person's rights stay distinct from the pod's service identity.
 ## 3.6. Documents used by an assistant
 
 An assistant reads documents on behalf of the person in the conversation, never
-with broader rights. Using it requires membership of its space. Its search
-is limited to that space and the ancestors the person can read. From Research,
-Bob's assistant also searches Acme because Bob is a member of Acme.
+with broader rights. Using it requires membership of its space. Its search is
+limited to the space where it is used and its own space, both readable by the
+person, never a level in between or above. From Research, Bob's assistant searches
+Research, not Acme, although Bob is a member of Acme. A Research assistant opened
+in the Atlas project searches Atlas and the folders chosen for it in Research.
 
 The vector index is not an authorization source. Each result is checked against
 the document's current placement and publication before the model sees it.

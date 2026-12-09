@@ -40,7 +40,7 @@ paperclip does not appear.
 ## Choosing the answer sources
 
 **Documents only** asks the agent to answer from documents, without filling gaps
-from general knowledge. It includes conversation attachments and team documents
+from general knowledge. It includes conversation attachments and space documents
 when both sources are enabled. If the agent allows only one source, only that
 source is searched. When the documents do not contain the answer, the agent is
 instructed to say so.
@@ -79,8 +79,8 @@ even when it already contains text: see
 
 ## Mentioning an agent
 
-When the agent can ask other agents (of the space or, in a project, of its
-team), type `@` in the input field to list them, then pick one: its name
+When the agent can ask other agents (of the space or of the spaces containing
+it, such as a project's team and organization), type `@` in the input field to list them, then pick one: its name
 appears as a badge in your message. The mention tells the agent you want that
 agent's help; the agent decides whether to ask it. Remove the badge to cancel
 the mention. Hover the badge to see which space the agent comes from, useful

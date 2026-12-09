@@ -13,6 +13,7 @@
 // limitations under the License.
 
 import Button from "@shared/atoms/Button/Button.tsx";
+import Chip, { type ChipProps } from "@shared/atoms/Chip/Chip.tsx";
 import Icon from "@shared/atoms/Icon/Icon.tsx";
 import IconButtonMenu from "@shared/molecules/IconButtonMenu/IconButtonMenu.tsx";
 import { Tooltip } from "@shared/atoms/Tooltip/Tooltip.tsx";
@@ -47,8 +48,10 @@ export interface AgentCardProps {
   > & { logical_name?: string; preparation_state?: string; preparation_error?: string | null };
   templateDisplayName?: string;
   runtimeId?: string;
-  /** Needed to build the managed-chat route for the Chat button. */
+  /** Needed to build the managed-chat route for the Chat button: the space the chat runs in. */
   teamId?: string;
+  /** Kind of the space owning the agent (Team, Project…), shown when a list mixes origins. */
+  origin?: { label: string; hint?: string; color?: ChipProps["color"] };
   canManageAgents: boolean;
   offline?: boolean;
   unavailableActionsReason?: string;
@@ -82,6 +85,7 @@ export default function AgentCard({
   templateDisplayName,
   runtimeId,
   teamId,
+  origin,
   canManageAgents,
   offline = false,
   unavailableActionsReason,
@@ -289,11 +293,14 @@ export default function AgentCard({
         )}
         {isSuspended && <div className={styles.suspensionWarning}>{t("rework.agentCard.suspended")}</div>}
         <div className={styles.actions}>
-          <Tooltip content={infoTooltipContent}>
-            <span className={styles.infoIcon} tabIndex={0}>
-              <Icon category="outlined" type="info" accessibleName={t("rework.agentCard.tooltip.label")} />
-            </span>
-          </Tooltip>
+          <div className={styles.meta}>
+            <Tooltip content={infoTooltipContent}>
+              <span className={styles.infoIcon} tabIndex={0}>
+                <Icon category="outlined" type="info" accessibleName={t("rework.agentCard.tooltip.label")} />
+              </span>
+            </Tooltip>
+            {origin && <Chip label={origin.label} title={origin.hint} color={origin.color} />}
+          </div>
           {isEnabled && teamId && (!unavailableActionsReason || chatAvailable) ? (
             <Link to={`/team/${teamId}/managed-chat/${instance.agent_instance_id}`} className={styles.chatLink}>
               {chatButton}

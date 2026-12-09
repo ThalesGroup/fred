@@ -11,7 +11,7 @@ from fred_core.security.delegation import AssertedUser
 
 from knowledge_flow_backend.features.document_scope import document_access_context
 from knowledge_flow_backend.features.tabular.diagnostics import TabularDescriptionNotFound, log_description_failure
-from knowledge_flow_backend.features.tabular.service import TabularService
+from knowledge_flow_backend.features.tabular.service import PublishedTabularIntegrityError, TabularService, UnreadableDatasetsError
 from knowledge_flow_backend.features.tabular.structures import (
     RawSQLResponse,
     TabularDocumentDescriptionResponse,
@@ -32,13 +32,18 @@ def tabular_service(context: DocumentAccessContext = Depends(document_access_con
 def tabular_errors():
     try:
         yield
-    except PermissionError:
-        raise HTTPException(status_code=403, detail="Dataset access refused; call list_tabular_documents for available documents.") from None
+    except UnreadableDatasetsError as exc:
+        # A wrong uid is an argument the caller corrects, not a refusal of its
+        # authority: unknown and out-of-scope uids share this one answer.
+        raise HTTPException(status_code=400, detail=str(exc)) from None
     except TabularDescriptionNotFound as exc:
         log_description_failure(exc)
         raise HTTPException(status_code=404, detail="dataset_not_found") from None
     except FileNotFoundError:
         raise HTTPException(status_code=404, detail="dataset_not_found") from None
+    except PublishedTabularIntegrityError as exc:
+        # Stored data is inconsistent: a server fault the caller cannot correct.
+        raise HTTPException(status_code=500, detail=str(exc)) from None
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from None
     # Capacity/timeouts retain the shared 503/504 policy. Infrastructure errors

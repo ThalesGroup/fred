@@ -42,7 +42,7 @@ sinon le trombone n'apparaît pas.
 
 **Documents uniquement** demande à l'agent de répondre à partir des documents,
 sans compléter les informations manquantes par ses connaissances générales.
-Ce mode inclut les pièces jointes de la conversation et les documents de l'équipe
+Ce mode inclut les pièces jointes de la conversation et les documents de l'espace
 lorsque les deux sources sont activées. Si l'agent n'autorise qu'une source, seule
 celle-ci est recherchée. Si les documents ne contiennent pas la réponse, l'agent
 reçoit la consigne de le signaler.
@@ -84,8 +84,8 @@ champ de saisie, même s'il contient déjà du texte : voir
 
 ## Mentionner un agent
 
-Quand l'agent peut solliciter d'autres agents (de l'espace ou, dans un projet,
-de son équipe), tapez `@` dans le champ de saisie pour les lister, puis
+Quand l'agent peut solliciter d'autres agents (de l'espace ou des espaces qui
+le contiennent, comme l'équipe et l'organisation d'un projet), tapez `@` dans le champ de saisie pour les lister, puis
 choisissez-en un : son nom apparaît en badge dans votre message. La mention
 indique à l'agent que vous voulez l'aide de cet agent ; c'est lui qui décide de
 le solliciter. Supprimez le badge pour annuler la mention. Survolez le badge

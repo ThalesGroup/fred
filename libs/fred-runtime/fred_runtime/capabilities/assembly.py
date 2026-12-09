@@ -515,6 +515,9 @@ def build_capability_agent_block(
                 child_hitl[spec.tool] = hitl[spec.tool]
         if child_enabled:
             child_middleware.extend(middleware[middleware_start:])
+        else:
+            # Read-only context the agent keeps as a child: no tools, no HITL.
+            child_middleware.extend(capability.subagent_middleware(ctx))
     return CapabilityAgentBlock(
         middleware=tuple(middleware),
         hitl=hitl,

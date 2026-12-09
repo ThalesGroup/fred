@@ -234,20 +234,28 @@ async fn open(
     .await?
     .ok_or(AppError::NotFound)?;
     let session = if delegated {
-        // The conversation belongs to the person, in this space, with this instance.
+        // The conversation belongs to the person, with this instance, and runs in
+        // the agent's space or in a space below it (agent_space_id records the former).
         let session = query.session_id;
-        let owned: bool = sqlx::query_scalar(
-            "select exists(select 1 from session_metadata where session_id=$1 and space_id=$2
-             and user_id=$3 and agent_instance_id=$4 and deletion_id is null)",
+        let read_only: bool = sqlx::query_scalar(
+            "select parent_session_id is not null or space_id <> $2 from session_metadata where session_id=$1
+             and $2 in (space_id, agent_space_id) and user_id=$3 and agent_instance_id=$4 and deletion_id is null",
         )
         .bind(session)
         .bind(space_id)
         .bind(&person)
         .bind(agent_instance_id)
-        .fetch_one(&mut *tx)
-        .await?;
-        if !owned {
-            return Err(AppError::NotFound);
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(AppError::NotFound)?;
+        // Only a direct conversation in the owning space can change memory:
+        // inherited and called agents read the shared notes without proposals.
+        if read_only && mutation {
+            return Err(AppError::problem(
+                StatusCode::CONFLICT,
+                "agent_memory_read_only",
+                "This conversation can only read the agent memory.",
+            ));
         }
         session
     } else {
@@ -611,7 +619,7 @@ async fn agent_memory(
         (status = 401, body = crate::error::ErrorBody),
         (status = 403, body = crate::error::ErrorBody), (status = 404, body = crate::error::ErrorBody),
         (status = 409, body = crate::error::ErrorBody,
-            description = "memory_full: 20 active notes; memory_proposals_full: 20 pending proposals"),
+            description = "memory_full: 20 active notes; memory_proposals_full: 20 pending proposals; agent_memory_read_only: called by another agent"),
         (status = 422, body = crate::error::ErrorBody)))]
 async fn remember_agent_memory_note(
     State(s): State<AppState>,
@@ -674,7 +682,7 @@ async fn remember_agent_memory_note(
         (status = 401, body = crate::error::ErrorBody),
         (status = 403, body = crate::error::ErrorBody), (status = 404, body = crate::error::ErrorBody),
         (status = 409, body = crate::error::ErrorBody,
-            description = "memory_note_forgotten: the note was already forgotten or replaced; memory_proposals_full"),
+            description = "memory_note_forgotten: the note was already forgotten or replaced; memory_proposals_full; agent_memory_read_only: called by another agent"),
         (status = 422, body = crate::error::ErrorBody)))]
 async fn edit_agent_memory_note(
     State(s): State<AppState>,
@@ -739,7 +747,8 @@ async fn edit_agent_memory_note(
             description = "Anyone else's removal, waiting for an editor of the agent"),
         (status = 401, body = crate::error::ErrorBody), (status = 403, body = crate::error::ErrorBody),
         (status = 404, body = crate::error::ErrorBody),
-        (status = 409, body = crate::error::ErrorBody, description = "memory_proposals_full"),
+        (status = 409, body = crate::error::ErrorBody,
+            description = "memory_proposals_full; agent_memory_read_only: called by another agent"),
         (status = 422, body = crate::error::ErrorBody)))]
 async fn forget_agent_memory_note(
     State(s): State<AppState>,
@@ -791,7 +800,7 @@ async fn forget_agent_memory_note(
             description = "Approving and rejecting need Write; withdrawing is for the proposer"),
         (status = 404, body = crate::error::ErrorBody),
         (status = 409, body = crate::error::ErrorBody,
-            description = "memory_proposal_decided: decided otherwise; memory_full; memory_note_forgotten: the edited note changed meanwhile"),
+            description = "memory_proposal_decided: decided otherwise; memory_full; memory_note_forgotten: the edited note changed meanwhile; agent_memory_read_only: called by another agent"),
         (status = 422, body = crate::error::ErrorBody)))]
 async fn decide_agent_memory_proposal(
     State(s): State<AppState>,

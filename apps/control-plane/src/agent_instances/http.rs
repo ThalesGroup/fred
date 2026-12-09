@@ -225,6 +225,7 @@ pub fn routes() -> utoipa_axum::router::OpenApiRouter<AppState> {
     utoipa_axum::router::OpenApiRouter::new()
         .routes(utoipa_axum::routes!(create_agent_instance))
         .routes(utoipa_axum::routes!(list_agent_instances))
+        .routes(utoipa_axum::routes!(list_inherited_agent_instances))
         .routes(utoipa_axum::routes!(get_agent_instance))
         .routes(utoipa_axum::routes!(update_agent_instance))
         .routes(utoipa_axum::routes!(delete_agent_instance))
@@ -354,6 +355,54 @@ async fn list_agent_instances(
     Ok(Json(AgentInstancePage { items, next_cursor }))
 }
 
+#[derive(Serialize, ToSchema)]
+pub struct InheritedAgentInstances {
+    /// Enabled instances of readable ancestor spaces, nearest ancestor first; at most 100 rows.
+    #[schema(max_items = 100)]
+    pub items: Vec<ManagedAgentInstanceSummary>,
+}
+
+#[utoipa::path(
+    get, path = "/spaces/{space_id}/agent-instances/inherited",
+    params(("space_id" = Uuid, Path)),
+    responses(
+        (status = 200, body = InheritedAgentInstances),
+        (status = 400, body = crate::error::ErrorBody),
+        (status = 401, body = crate::error::ErrorBody),
+        (status = 403, body = crate::error::ErrorBody),
+        (status = 404, body = crate::error::ErrorBody),
+        (status = 500, body = crate::error::ErrorBody),
+        (status = 503, body = crate::error::ErrorBody)
+    )
+)]
+async fn list_inherited_agent_instances(
+    State(s): State<AppState>,
+    AdmittedUser(user): AdmittedUser,
+    ApiPath(space_id): ApiPath<Uuid>,
+) -> AppResult<Json<InheritedAgentInstances>> {
+    let space = authorization::authorize(&s.pool, &user.uid, space_id, Permission::Read).await?;
+    require_instance_space(space.kind)?;
+    // Path is ancestors then self; only ancestors the person can read cascade down.
+    let ancestors = &space.path[..space.path.len().saturating_sub(1)];
+    let readable = authorization::readable_path(&s.pool, &user.uid, ancestors, None).await?;
+    if readable.is_empty() {
+        return Ok(Json(InheritedAgentInstances { items: Vec::new() }));
+    }
+    let records = super::list_inherited(&s.pool, &readable, space.organization).await?;
+    let managed_offers = agents::catalog::capabilities(
+        &s.pool,
+        crate::mcp_connections::SOURCE_ID,
+        space.organization,
+    )
+    .await?;
+    let mut items = records
+        .into_iter()
+        .map(|record| record_to_summary(record, &managed_offers))
+        .collect::<AppResult<Vec<_>>>()?;
+    resolve_authors(&s, &mut items).await;
+    Ok(Json(InheritedAgentInstances { items }))
+}
+
 #[utoipa::path(
     get, path = "/spaces/{space_id}/agent-instances/{agent_instance_id}",
     params(("space_id" = Uuid, Path), ("agent_instance_id" = Uuid, Path)),
@@ -458,7 +507,7 @@ async fn update_agent_instance(
                 headers.get(header::AUTHORIZATION),
                 template,
                 &usable_capability_ids(&s.pool, &space, &template.source_runtime_id).await?,
-                &record.tuning.0,
+                &record,
                 &body,
             )
             .await?,

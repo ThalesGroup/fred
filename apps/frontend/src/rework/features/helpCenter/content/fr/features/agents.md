@@ -19,12 +19,35 @@ Un **agent** est un assistant IA configuré pour un usage précis. La page
 
 Vous partez d'un **modèle** fourni par la plateforme — par exemple un modèle
 capable de chercher dans des documents. Vous obtenez votre propre agent, qui
-appartient à votre équipe et que vous réglez librement. C'est toujours à un
-agent de votre équipe que vous parlez.
+appartient à votre équipe et que vous réglez librement. Vous parlez aux agents
+de votre espace, et aussi à ceux des espaces qui le contiennent (voir
+ci-dessous).
 
 Cliquez sur **Créer un agent**. Si un seul modèle vous est accessible, le
 formulaire de configuration s'ouvre directement avec lui. Si plusieurs modèles
 sont disponibles, choisissez-en un d'abord.
+
+## Les agents des espaces parents
+
+Dans un projet, la page **Agents** montre aussi les agents de l'équipe qui le
+contient et de son organisation. Dans une équipe, elle montre aussi ceux de
+l'organisation. Vous ne voyez que les agents activés des espaces dont vous
+êtes membre.
+
+Quand la liste mélange plusieurs provenances, une étiquette à côté de l'icône
+d'information indique d'où vient chaque agent : **Organisation**, **Équipe** ou
+**Projet**. Les agents des espaces parents sont en lecture seule : vous ne
+pouvez pas les modifier depuis votre espace. **Discuter** ouvre la conversation
+dans votre espace : l'agent y travaille avec le contexte, les documents et les
+skills de votre espace, et garde sa propre mémoire. Les dossiers choisis dans
+l'agent ne limitent que les documents de son espace d'origine : tous les
+documents de votre espace restent consultables. Il ne lit aucun autre espace.
+Il lit le wiki de votre espace et celui de son espace d'origine, et propose ses modifications au wiki de votre
+espace, ou à celui de son espace d'origine si vous le lui demandez.
+
+Au-dessus de la liste, une rangée de filtres permet de n'afficher qu'une
+provenance. **Tous** (sélectionné par défaut) affiche l'ensemble, avec leur
+nombre.
 
 ## Les principaux réglages
 
@@ -102,7 +125,7 @@ vous n'enregistrez pas l'agent : vous pouvez encore tout modifier.
 ## Ce qu'un agent sait faire en plus de répondre
 
 L'onglet **Capacités** décide de ce que l'agent a le droit de faire : chercher
-dans les documents de l'équipe, exploiter une pièce jointe, rédiger un document
+dans les documents de l'espace, exploiter une pièce jointe, rédiger un document
 Word, remplir une présentation PowerPoint, produire une page web…
 
 Deux façons de choisir, via l'interrupteur **Avancé** en haut de l'onglet :
@@ -139,7 +162,7 @@ par erreur.
 
 **Les fonctions modifient l'interface de conversation.** Le pack **Pièces
 jointes** ajoute un trombone, la production de documents ouvre un panneau
-latéral, **Documents de l'équipe** peut afficher un sélecteur de bibliothèque. Un agent
+latéral, **Documents de l'espace** peut afficher un sélecteur de bibliothèque. Un agent
 sur-équipé présente à ses utilisateurs des commandes qui ne servent pas à son
 usage.
 
