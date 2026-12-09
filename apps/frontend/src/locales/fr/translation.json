@@ -3660,6 +3660,11 @@
       "empty": "Aucun projet à afficher.",
       "mine": "Vos projets",
       "others": "Autres projets de l'équipe",
+      "sortLabel": "Trier les projets",
+      "sort": {
+        "name": "Alphabétique",
+        "activity": "Derniers actifs"
+      },
       "row": {
         "agents_one": "{{count}} agent",
         "agents_other": "{{count}} agents",

@@ -5,6 +5,7 @@ import { useState } from "react";
 import { useParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import Button from "@shared/atoms/Button/Button";
+import Select from "@shared/molecules/Select/Select";
 import PageHeader from "@shared/molecules/PageHeader/PageHeader.tsx";
 import PageEmptyState from "@shared/molecules/PageEmptyState/PageEmptyState.tsx";
 import { useSpaceAccess } from "@core/hooks/useSpaceAccess";
@@ -12,7 +13,19 @@ import { useMySpacesQuery, useTeamProjectsQuery } from "../../../../slices/contr
 import { sessionQueryArgs } from "../../../../slices/controlPlane/controlPlaneApi";
 import ProjectCreationModal from "./ProjectCreationModal";
 import ProjectRow from "./ProjectRow";
+import type { ProjectCard } from "../../../../slices/controlPlane/controlPlaneOpenApi";
 import styles from "./TeamProjectsPage.module.css";
+
+type ProjectSort = "name" | "activity";
+
+/** A new array: the list is RTK Query state, frozen in dev. Most recently active
+ *  first, untouched projects last; the server's name order breaks ties. */
+function sortProjects(projects: ProjectCard[], sort: ProjectSort): ProjectCard[] {
+  if (sort === "name") return projects;
+  const activity = (project: ProjectCard) =>
+    project.last_activity_at ? Date.parse(project.last_activity_at) : Number.NEGATIVE_INFINITY;
+  return [...projects].sort((a, b) => activity(b) - activity(a));
+}
 
 /** The person's projects of the team, then its other visible ones, as full-width rows: members
  *  open one, others join it when it is open.
@@ -28,8 +41,9 @@ export default function TeamProjectsPage() {
   const mySpaces = useMySpacesQuery().currentData;
   const team = mySpaces?.find((space) => space.id === teamId);
   const [creating, setCreating] = useState(false);
+  const [sort, setSort] = useState<ProjectSort>("name");
   // currentData never carries a previous team's answer; a refetch keeps the cards in place.
-  const projects = query.isError ? undefined : query.currentData;
+  const projects = query.isError ? undefined : query.currentData && sortProjects(query.currentData, sort);
 
   return (
     <div className={styles.page}>
@@ -37,17 +51,34 @@ export default function TeamProjectsPage() {
         title={t("rework.teamProjects.title")}
         subtitle={t("rework.teamProjects.subtitle")}
         actions={
-          access.offered && (
-            <Button
-              color="primary"
-              variant="filled"
-              size="small"
-              icon={{ category: "outlined", type: "add" }}
-              onClick={() => setCreating(true)}
-            >
-              {t("rework.create")}
-            </Button>
-          )
+          <>
+            {!!projects?.length && (
+              <div className={styles.sortSelect}>
+                <Select<ProjectSort>
+                  size="xs"
+                  compact
+                  value={sort}
+                  onChange={setSort}
+                  ariaLabel={t("rework.teamProjects.sortLabel")}
+                  options={[
+                    { value: "name", key: "name", label: t("rework.teamProjects.sort.name") },
+                    { value: "activity", key: "activity", label: t("rework.teamProjects.sort.activity") },
+                  ]}
+                />
+              </div>
+            )}
+            {access.offered && (
+              <Button
+                color="primary"
+                variant="filled"
+                size="small"
+                icon={{ category: "outlined", type: "add" }}
+                onClick={() => setCreating(true)}
+              >
+                {t("rework.create")}
+              </Button>
+            )}
+          </>
         }
       />
       {query.isError ? (

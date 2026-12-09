@@ -59,6 +59,23 @@ vi.mock("@shared/molecules/PageHeader/PageHeader.tsx", () => ({
 vi.mock("@shared/molecules/PageEmptyState/PageEmptyState.tsx", () => ({
   default: ({ message }: { message: string }) => <span data-empty>{message}</span>,
 }));
+vi.mock("@shared/molecules/Select/Select", () => ({
+  default: ({
+    value,
+    onChange,
+    options,
+  }: {
+    value: string;
+    onChange: (v: string) => void;
+    options: { value: string }[];
+  }) => (
+    <select data-sort value={value} onChange={(event) => onChange(event.target.value)}>
+      {options.map((option) => (
+        <option key={option.value} value={option.value} />
+      ))}
+    </select>
+  ),
+}));
 vi.mock("./ProjectRow", () => ({
   default: ({ project, roles, onJoined }: { project: { name: string }; roles?: string[]; onJoined: () => void }) => (
     <button data-roles={roles?.join(",") ?? ""} onClick={onJoined}>
@@ -119,6 +136,23 @@ it("lists the person's projects first, then the team's others, in server order, 
   ]);
   await act(async () => container.querySelector<HTMLButtonElement>("li button")!.click());
   expect(h.refetch).toHaveBeenCalledOnce();
+});
+
+it("sorts each section by name as served, or by latest activity with untouched projects last", async () => {
+  h.projects = [
+    project("atlas", "Atlas", { last_activity_at: "2026-12-01T10:00:00Z" }),
+    project("beta", "Beta"),
+    project("zeta", "Zeta", { last_activity_at: "2026-12-08T10:00:00Z" }),
+  ];
+  await render();
+  const names = () => Array.from(container.querySelectorAll("li button")).map((row) => row.textContent);
+  expect(names()).toEqual(["Atlas", "Beta", "Zeta"]);
+  const select = container.querySelector<HTMLSelectElement>("[data-sort]")!;
+  await act(async () => {
+    select.value = "activity";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  expect(names()).toEqual(["Zeta", "Atlas", "Beta"]);
 });
 
 it("hides an empty section", async () => {

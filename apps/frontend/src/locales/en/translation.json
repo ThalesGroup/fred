@@ -3660,6 +3660,11 @@
       "empty": "No projects to display.",
       "mine": "Your projects",
       "others": "Other team projects",
+      "sortLabel": "Sort projects",
+      "sort": {
+        "name": "Alphabetical",
+        "activity": "Recently active"
+      },
       "row": {
         "agents_one": "{{count}} agent",
         "agents_other": "{{count}} agents",
