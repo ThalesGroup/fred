@@ -134,10 +134,11 @@ describe("trace call timing", () => {
     );
 
     expect(timings).toMatchObject([
-      { ref: "first", clock: "stream", start: 10 },
+      { ref: "first", clock: "stream", start: 10, transport: "SSE" },
       { ref: "read", clock: "wall", start: 120 },
-      { ref: "second", clock: "stream", start: 160, llmGapMs: 50 },
+      { ref: "second", clock: "stream", start: 160, llmGapMs: 50, transport: "SSE" },
     ]);
+    expect(timings[1].transport).toBeUndefined();
     const partial = traceCallTimings(turn, [model("first"), tool, model("second")], [toolSpan], evidence);
     expect(partial.map(({ ref }) => ref)).toEqual(["first", "read", "second"]);
 
@@ -154,6 +155,38 @@ describe("trace call timing", () => {
         ]),
       ).map(({ ref }) => ref),
     ).toEqual(["second", "first", "read"]);
+  });
+
+  it("uses transport evidence independently of the clock used to position a call", () => {
+    const rejection = { ...lane("retry", 10), ending: "http_rejected", frame_count: 0 } as const;
+    const http = model("retry");
+    if (http.kind !== "llm" || !http.attempt) throw new Error("Missing HTTP attempt");
+    const remote: TraceCall = {
+      kind: "tool",
+      ref: "remote",
+      tool: {
+        ref: "remote",
+        call_id: "read",
+        tool_name: "read_query",
+        source: "mcp",
+        outcome: "success",
+        attempt: 1,
+        duration_ms: 20,
+        observed_through_rank: null,
+        completeness: "complete",
+        http_attempts: [{ ...http.attempt, ref: "remote-http", call_id: "read" }],
+      },
+    };
+
+    expect(
+      traceCallTimings(turn, [http, remote], undefined, {
+        lanes: new Map([[rejection.ref, rejection]]),
+        segments: [{ observed_through_rank: null, outgoing: null, provider: [rejection] }],
+      }),
+    ).toMatchObject([
+      { ref: "retry", clock: "stream", transport: "HTTP" },
+      { ref: "remote", transport: "HTTP" },
+    ]);
   });
 
   it("orders overlapping attempts by their stream timestamps when retries share one model span", () => {
@@ -203,10 +236,19 @@ it("places gaps above the intervening tools and selects rows in that order", asy
         <ConversationTraceTiming
           turn={turn}
           timings={[
-            { ref: "first", kind: "llm", clock: "stream", start: 0, end: 100, duration: 100 },
+            { ref: "first", kind: "llm", clock: "stream", transport: "SSE", start: 0, end: 100, duration: 100 },
             { ref: "read", kind: "tool", clock: "wall", start: 110, end: 140, duration: 30, name: "read_document" },
             { ref: "second", kind: "llm", clock: "stream", start: 150, end: 250, duration: 100, llmGapMs: 50 },
-            { ref: "third", kind: "llm", clock: "stream", start: 310, end: 410, duration: 100, llmGapMs: 60 },
+            {
+              ref: "third",
+              kind: "llm",
+              clock: "stream",
+              transport: "HTTP",
+              start: 310,
+              end: 410,
+              duration: 100,
+              llmGapMs: 60,
+            },
           ]}
           evidence={{ lanes: new Map(), segments: undefined, pages: undefined, hasError: false, isLoading: false }}
         />,
@@ -215,6 +257,9 @@ it("places gaps above the intervening tools and selects rows in that order", asy
     const rows = [...host.querySelectorAll<HTMLButtonElement>("[data-trace-timing-row]")];
     expect(rows.map((row) => row.dataset.traceTimingRow)).toEqual(["call", "gap", "call", "call", "gap", "call"]);
     const [first, gap, tool, second, laterGap] = rows;
+    expect(first.querySelector("small")?.textContent).toBe("SSE");
+    expect(rows[5].querySelector("small")?.textContent).toBe("HTTP");
+    expect(tool.querySelector("small")).toBeNull();
     expect(tool.textContent).toContain("read_document");
     const press = async (target: HTMLElement, key: string) =>
       await act(async () =>

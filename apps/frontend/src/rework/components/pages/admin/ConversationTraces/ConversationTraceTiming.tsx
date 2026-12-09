@@ -99,6 +99,7 @@ type CallTiming = {
   end?: number;
   llmGapMs?: number;
   clock?: "stream" | "wall";
+  transport?: "HTTP" | "SSE";
 };
 
 type Phase = { start: number; end: number; kind: "silence" | "reasoning" | "text" | "tool" };
@@ -210,6 +211,8 @@ export function traceCallTimings(
     const reported = call.kind === "tool" ? call.tool.duration_ms : call.attempt?.duration_ms;
     const duration =
       start != null && end != null ? end - start : reported != null && nonnegative(reported) ? reported : undefined;
+    const hasHttpAttempt = call.kind === "tool" ? !!call.tool.http_attempts?.length : !!call.attempt;
+    const transport = lane && lane.frame_count > 0 ? "SSE" : hasHttpAttempt ? "HTTP" : undefined;
     return {
       ref: call.ref,
       kind: call.kind,
@@ -218,6 +221,7 @@ export function traceCallTimings(
       end,
       duration,
       clock,
+      transport,
     };
   });
 
@@ -408,7 +412,7 @@ export function ConversationTraceTiming({
             </div>
             <span>{t("measure")}</span>
           </div>
-          {timings.map(({ ref, kind, name, start, end, clock: sourceClock, duration: length }) => {
+          {timings.map(({ ref, kind, name, start, end, clock: sourceClock, transport, duration: length }) => {
             const segments = phases.get(ref) ?? [];
             const followingGap = gapsAfter.get(ref);
             return (
@@ -423,14 +427,7 @@ export function ConversationTraceTiming({
                   <span className={styles.rowName}>
                     <b data-kind={kind}>{t(kind)}</b>
                     <span>{name || t("unavailable")}</span>
-                    {sourceClock && mixedClocks && (
-                      <small
-                        className={styles.clockLabel}
-                        title={t(sourceClock === "stream" ? "streamOrigin" : "turnOrigin")}
-                      >
-                        {t(sourceClock === "stream" ? "streamClockShort" : "wallClockShort")}
-                      </small>
-                    )}
+                    {transport && <small className={styles.transportLabel}>{transport}</small>}
                   </span>
                   <svg
                     className={styles.track}

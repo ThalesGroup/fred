@@ -6597,10 +6597,9 @@ The turn Timeline shows the recorded start and end times of the turn,
 call durations and measured gaps. Each gap follows the call that starts the
 interval and appears above any intervening tool rows. Select the gap to see
 its start, duration and end. Model calls and tools appear in execution
-order. Row labels identify the origin of the relative time when the diagram
-includes both runtime stream offsets and wall-clock spans. When provider
-indexes are available within the chart's
-load limit, blue segments distinguish waiting, reasoning and response. Markers
+order. Rows show SSE when provider frames were observed, or HTTP when an
+HTTP attempt was recorded. When provider indexes are available within the
+chart's load limit, blue segments distinguish waiting, reasoning and response. Markers
 above and below the selected call's bar show the first text received and sent
 when they can be located in its captured interval. Their delays from the call
 start appear beside the call name. An event without a recorded position can

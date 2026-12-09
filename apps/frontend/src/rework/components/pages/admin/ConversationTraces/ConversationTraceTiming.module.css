@@ -136,7 +136,7 @@
   white-space: nowrap;
 }
 
-.clockLabel {
+.transportLabel {
   flex: none;
   margin-inline-start: auto;
   font: var(--font-label-small);
