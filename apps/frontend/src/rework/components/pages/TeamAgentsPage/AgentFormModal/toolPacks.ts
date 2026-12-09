@@ -79,6 +79,7 @@ export const DOC_ACCESS_ATTACHMENTS = "attachments";
 export const DOC_ACCESS_TEAM_DOCUMENTS = "team_documents";
 export type DocumentSource = typeof DOC_ACCESS_ATTACHMENTS | typeof DOC_ACCESS_TEAM_DOCUMENTS;
 
+const CAP_WEB_RESEARCH = "web_research";
 const PACK_TEAM_WIKI = "team_wiki";
 
 const SHARED_DOCUMENT_INCLUDES: ToolPackIncludedCapability[] = [
@@ -129,6 +130,14 @@ export const TOOL_PACK_SECTIONS: ToolPackSection[] = [
         descriptionKey: "rework.teams.formAgent.capabilities.packs.teamWiki.description",
         includes: [{ capabilityId: CAP_TEAM_WIKI, labelKey: "capability.team_wiki.name" }],
         enablesCapabilityIds: [CAP_TEAM_WIKI],
+      },
+      {
+        id: CAP_WEB_RESEARCH,
+        icon: "travel_explore",
+        titleKey: "capability.web_research.name",
+        descriptionKey: "capability.web_research.description",
+        includes: [{ capabilityId: CAP_WEB_RESEARCH, labelKey: "capability.web_research.name" }],
+        enablesCapabilityIds: [CAP_WEB_RESEARCH],
       },
     ],
   },

@@ -69,6 +69,13 @@ const WORD_KEY = "rework.teams.formAgent.capabilities.packs.wordDocument.title";
 const PPT_KEY = "rework.teams.formAgent.capabilities.packs.powerpointDocument.title";
 
 describe("SimpleCapabilitiesView hides packs the team cannot use", () => {
+  it("offers a dedicated switch for web research in Simple", () => {
+    const html = render(new Set(["web_research"]), true);
+    expect(html).toContain(DATA_KNOWLEDGE_KEY);
+    expect(html).toContain('role="switch"');
+    expect(html).toContain("capability.web_research.name");
+  });
+
   it("keeps a pack with at least one admin-enabled capability", () => {
     expect(render(new Set(["writable_document"]), true)).toContain(WORD_KEY);
   });
