@@ -6571,8 +6571,10 @@ at the left edge of the conversation marks the selected item without resizing
 it. Details retains each compatible technical tab while
 browsing. Turn details offer Information, Saved history, Timeline and
 Turn SSE stream when available. Saved history loads when its tab opens and
-shows each message's category and stored local time. The time's tooltip gives
-the full date. The timestamp comes from the transcript row and can reflect
+shows each message's category and stored local time to the millisecond. The
+time's tooltip gives the full date. If all rows in a complete one-page
+transcript share the same millisecond, the date and time appear once above
+the list. The timestamp comes from the transcript row and can reflect
 batch persistence at the end of the turn.
 Turn information keeps call IDs in a collapsed list with model or tool names
 when they are available. Each ID can be copied in full.

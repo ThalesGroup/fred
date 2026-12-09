@@ -1390,11 +1390,19 @@ button.frameRow {
   font-size: 0.875rem;
 }
 
-.historyTimestamp {
-  margin-inline-start: var(--spacing-2xs);
+.historyTimestamp,
+.historySharedTimestamp {
   color: var(--on-surface-retreat);
   font: var(--font-label-medium);
   font-variant-numeric: tabular-nums;
+}
+
+.historyTimestamp {
+  margin-inline-start: var(--spacing-2xs);
+}
+
+.historySharedTimestamp {
+  margin: 0 0 var(--spacing-xs);
 }
 
 .historyMessages .traceViewer {

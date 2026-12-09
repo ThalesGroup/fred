@@ -46,7 +46,10 @@ export function ConversationTraceHistory({
   consentVersion?: string | null;
 }) {
   const { t, i18n } = useTranslation(undefined, { keyPrefix: TRACE_TRANSLATION_PREFIX });
-  const formatTimestamp = useMemo(() => traceCatalogTimestampFormatter(i18n.language), [i18n.language]);
+  const formatTimestamp = useMemo(
+    () => traceCatalogTimestampFormatter(i18n.language, { milliseconds: true }),
+    [i18n.language],
+  );
   const [pages, setPages] = useState<(number | undefined)[]>([undefined]);
   const canRead = turn.access === "shared" || turn.access === "local";
   // The transcript is scoped to the grant's saved rank. Include the scope in the cache key.
@@ -63,6 +66,18 @@ export function ConversationTraceHistory({
   });
   useRefetchOnWindowFocus(history.refetch, !canRead);
   const evidence = history.currentData;
+  const firstTimestamp = evidence?.messages[0]?.timestamp;
+  const firstInstant = firstTimestamp ? Date.parse(firstTimestamp) : NaN;
+  // Only fold repeated timestamps when the whole readable transcript fits on the first page.
+  const sharedTimestamp =
+    evidence &&
+    pages.length === 1 &&
+    evidence.next_rank == null &&
+    evidence.messages.length > 1 &&
+    evidence.messages.every(({ timestamp }) => Date.parse(timestamp) === firstInstant)
+      ? firstTimestamp
+      : undefined;
+  const sharedTime = sharedTimestamp ? formatTimestamp(sharedTimestamp) : undefined;
 
   return (
     <section className={styles.history} aria-label={t("savedHistory")}>
@@ -78,14 +93,22 @@ export function ConversationTraceHistory({
         <p>{t("historyUnavailable")}</p>
       ) : (
         <>
+          {sharedTime && (
+            <p className={styles.historySharedTimestamp}>
+              <time dateTime={sharedTimestamp}>
+                {t("historyRecordedAt", { date: sharedTime.day, time: sharedTime.clock })}
+              </time>
+            </p>
+          )}
           <ol className={styles.historyMessages}>
             {evidence.messages.map((message) => {
               const role =
                 message.channel === "tool_call" || message.channel === "tool_result" ? message.channel : message.role;
               const label = t(`historyRoles.${role}`);
-              const savedAt = Number.isFinite(Date.parse(message.timestamp))
-                ? formatTimestamp(message.timestamp)
-                : null;
+              const savedAt =
+                !sharedTime && Number.isFinite(Date.parse(message.timestamp))
+                  ? formatTimestamp(message.timestamp)
+                  : null;
               const savedAtLabel = savedAt
                 ? t("historyRecordedAt", { date: savedAt.day, time: savedAt.clock })
                 : undefined;

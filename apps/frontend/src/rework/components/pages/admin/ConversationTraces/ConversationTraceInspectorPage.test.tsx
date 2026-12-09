@@ -42,6 +42,8 @@ const focusFixture = {
   shared: true,
   text: "first saved message",
   timestamp: "2025-11-19T13:14:15.265Z",
+  secondTimestamp: undefined as string | undefined,
+  nextRank: null as number | null,
 };
 
 function span(id: number, parent: number, name: string, attribute: string, value: string) {
@@ -185,8 +187,14 @@ vi.mock("../../../../../common/dynamicBaseQuery", () => ({
                     timestamp: focusFixture.timestamp,
                     parts: [{ type: "text", text: focusFixture.text }],
                   },
-                  { rank: 2, role: "assistant", parts: [{ type: "text", text: "old fixture without timestamp" }] },
+                  {
+                    rank: 2,
+                    role: "assistant",
+                    timestamp: focusFixture.secondTimestamp,
+                    parts: [{ type: "text", text: "second saved message" }],
+                  },
                 ],
+                next_rank: focusFixture.nextRank,
               },
             }
           : { error: { status: 403 } };
@@ -464,7 +472,8 @@ it("keeps an open transcript mounted during focus refresh and hides it when cons
     expect(history).toBeTruthy();
     const savedTime = history?.querySelector("li:first-child summary time");
     expect(savedTime?.getAttribute("datetime")).toBe(focusFixture.timestamp);
-    expect(savedTime?.textContent).toBe(formatLocalTime(new Date(focusFixture.timestamp), true));
+    const clock = formatLocalTime(new Date(focusFixture.timestamp), true);
+    expect(savedTime?.textContent).toBe(`${clock}.265`);
     expect(history?.querySelector("li:nth-child(2) summary time")).toBeNull();
     const header = host.querySelector('article[aria-label="turnSummary"] > header');
     expect(header?.textContent).toContain("outcome.completed");
@@ -480,11 +489,27 @@ it("keeps an open transcript mounted during focus refresh and hides it when cons
     expect(code?.textContent).toBe("first saved message");
 
     focusFixture.text = "updated saved message";
+    focusFixture.secondTimestamp = "2025-11-19T13:14:15.673Z";
     finishRefresh();
     await settle();
     expect(section()).toBe(history);
     expect(section()?.querySelector("pre")).toBe(code);
     expect(code?.textContent).toBe(focusFixture.text);
+    expect([...history!.querySelectorAll("summary time")].map((time) => time.textContent)).toEqual([
+      `${clock}.265`,
+      `${clock}.673`,
+    ]);
+
+    focusFixture.secondTimestamp = "2025-11-19T13:14:15.265123Z";
+    await act(async () => window.dispatchEvent(new Event("focus")));
+    await settle();
+    expect(history?.querySelector("p time")?.getAttribute("datetime")).toBe(focusFixture.timestamp);
+    expect(history?.querySelectorAll("summary time")).toHaveLength(0);
+
+    focusFixture.nextRank = 2;
+    await act(async () => window.dispatchEvent(new Event("focus")));
+    await settle();
+    expect(history?.querySelectorAll("summary time")).toHaveLength(2);
 
     focusFixture.shared = false;
     await act(async () => window.dispatchEvent(new Event("focus")));
@@ -494,6 +519,8 @@ it("keeps an open transcript mounted during focus refresh and hides it when cons
   } finally {
     finishRefresh();
     focusFixture.pending = undefined;
+    focusFixture.secondTimestamp = undefined;
+    focusFixture.nextRank = null;
     act(() => root.unmount());
     store.dispatch(enhancedControlPlaneApi.util.resetApiState());
     host.remove();
