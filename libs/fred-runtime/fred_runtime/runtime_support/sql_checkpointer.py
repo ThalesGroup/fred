@@ -89,6 +89,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from sqlalchemy.sql import func
 
 from fred_runtime.runtime_support.checkpoints import (
+    TURN_BINDING_KEY,
     active_checkpoint_write,
     active_managed_checkpoint_session,
 )
@@ -605,6 +606,20 @@ class FredSqlCheckpointer(BaseCheckpointSaver[str]):
     ):  # type: ignore[override]
         raise _sync_checkpointer_error("put")
 
+    async def aget_turn_binding(self, thread_id: str) -> dict[str, Any]:
+        await self._ensure_tables()
+        checkpoints = self.checkpoints_table.c
+        async with self.store.begin() as conn:
+            metadata = await conn.scalar(
+                select(checkpoints.metadata_json)
+                .where(
+                    checkpoints.thread_id == thread_id, checkpoints.checkpoint_ns == ""
+                )
+                .order_by(desc(checkpoints.created_at), desc(checkpoints.checkpoint_id))
+                .limit(1)
+            )
+        return (metadata or {}).get(TURN_BINDING_KEY) or {}
+
     async def aput(
         self,
         config: RunnableConfig,
@@ -620,7 +635,18 @@ class FredSqlCheckpointer(BaseCheckpointSaver[str]):
             checkpoint_ns = str(configurable.get("checkpoint_ns", ""))
             checkpoint_id = str(checkpoint["id"])
             values = cast(dict[str, Any], c.pop("channel_values", {}))
-            metadata_json = get_checkpoint_metadata(config, metadata)
+            metadata_json = dict(get_checkpoint_metadata(config, metadata))
+            observation = active_checkpoint_write.get()
+            if (
+                observation is not None
+                and observation.thread_id == thread_id
+                and not checkpoint_ns
+                and observation.exchange_id is not None
+            ):
+                metadata_json[TURN_BINDING_KEY] = {
+                    "exchange_id": observation.exchange_id,
+                    "target_options": observation.target_options,
+                }
             pool_wait_start = time.monotonic()
             async with self.store.begin() as conn:
                 pool_wait_ms = (time.monotonic() - pool_wait_start) * 1000.0
@@ -672,7 +698,6 @@ class FredSqlCheckpointer(BaseCheckpointSaver[str]):
                     pool_wait_ms=pool_wait_ms,
                     sql_ms=(time.monotonic() - sql_start) * 1000.0,
                 )
-            observation = active_checkpoint_write.get()
             if (
                 observation is not None
                 and observation.thread_id == thread_id

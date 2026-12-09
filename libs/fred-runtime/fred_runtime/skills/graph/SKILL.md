@@ -32,6 +32,9 @@ when repairing a visual. Prefer a short list or table when it answers more clear
 
 ## Use an available output
 
+- For a native draw.io diagram, when the technical diagram tools are available,
+  read the [draw.io creation and editing reference](references/drawio.md).
+  Deliver the diagram with the tool so its revision opens beside the chat.
 - For Mermaid output, first read the [Mermaid syntax and delivery reference](references/mermaid.md).
   It covers the diagram families above and the chat's supported syntax. Return
   a complete fenced Mermaid block in chat using that guidance.

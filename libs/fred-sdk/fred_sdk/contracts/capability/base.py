@@ -129,6 +129,16 @@ class AgentCapability(ABC, Generic[ConfigT, StoredT, TurnOptionsT]):
     conversation_cleanup_tables: ClassVar[tuple[str, ...]] = ()
     conversation_export: ClassVar[tuple[str, str] | None] = None
     require_ready_fork_routes: ClassVar[bool] = False
+    conversation_publication_kind: ClassVar[str | None] = None
+
+    async def publish_conversation_parts(
+        self,
+        connection: AsyncConnection,
+        identity: CapabilityIdentity,
+        parts: list[dict[str, Any]],
+    ) -> list[dict[str, Any]]:
+        """Publish staged parts in the managed history transaction."""
+        return parts
 
     async def conversation_state_keys(
         self, connection: AsyncConnection, session_id: str

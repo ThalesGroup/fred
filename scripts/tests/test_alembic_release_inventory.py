@@ -45,6 +45,7 @@ class InventoryTests(unittest.TestCase):
                 "fred-runtime",
                 "fred-capability-ppt-filler",
                 "fred-capability-spreadsheet",
+                "fred-capability-technical-diagram",
                 "fred-capability-writable-document",
                 "fred-capability-word-template",
             },
@@ -67,7 +68,7 @@ class InventoryTests(unittest.TestCase):
         )
         self.assertIn("# Alembic heads - Fred v3.12.0", result.stdout)
         self.assertEqual(result.stdout.count("| `apps/"), 2)
-        self.assertEqual(result.stdout.count("| `libs/"), 5)
+        self.assertEqual(result.stdout.count("| `libs/"), 6)
 
     def test_new_component_is_discovered_and_output_is_stable(self):
         write_revision(self.tree, "root", description="Create records")

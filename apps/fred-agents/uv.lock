@@ -1,5 +1,5 @@
 version = 1
-revision = 5
+revision = 3
 requires-python = "==3.12.*"
 
 [[package]]
@@ -799,6 +799,7 @@ dependencies = [
     { name = "fred-capability-ppt-filler" },
     { name = "fred-capability-spreadsheet" },
     { name = "fred-capability-team-wiki" },
+    { name = "fred-capability-technical-diagram" },
     { name = "fred-capability-web-research" },
     { name = "fred-capability-word-template" },
     { name = "fred-capability-writable-document" },
@@ -849,6 +850,7 @@ requires-dist = [
     { name = "fred-capability-ppt-filler", editable = "../../libs/capabilities/fred-capability-ppt-filler" },
     { name = "fred-capability-spreadsheet", editable = "../../libs/capabilities/fred-capability-spreadsheet" },
     { name = "fred-capability-team-wiki", editable = "../../libs/capabilities/fred-capability-team-wiki" },
+    { name = "fred-capability-technical-diagram", editable = "../../libs/capabilities/fred-capability-technical-diagram" },
     { name = "fred-capability-web-research", editable = "../../libs/capabilities/fred-capability-web-research" },
     { name = "fred-capability-word-template", editable = "../../libs/capabilities/fred-capability-word-template" },
     { name = "fred-capability-writable-document", editable = "../../libs/capabilities/fred-capability-writable-document" },
@@ -1206,6 +1208,41 @@ dev = [
     { name = "pytest-cov", specifier = ">=6.2.1" },
     { name = "pytest-socket", specifier = ">=0.7.0" },
     { name = "ruff", specifier = ">=0.15.22,<0.16" },
+]
+
+[[package]]
+name = "fred-capability-technical-diagram"
+version = "0.1.0"
+source = { editable = "../../libs/capabilities/fred-capability-technical-diagram" }
+dependencies = [
+    { name = "fred-core" },
+    { name = "fred-runtime" },
+    { name = "fred-sdk", extra = ["agents"] },
+    { name = "langchain-core" },
+    { name = "pydantic" },
+    { name = "sqlalchemy" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "fred-core", editable = "../../libs/fred-core" },
+    { name = "fred-runtime", editable = "../../libs/fred-runtime" },
+    { name = "fred-sdk", extras = ["agents"], editable = "../../libs/fred-sdk" },
+    { name = "langchain-core", specifier = ">=0.3.0" },
+    { name = "pydantic", specifier = ">=2.7.0,<3.0.0" },
+    { name = "sqlalchemy", specifier = ">=2.0" },
+]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "bandit", specifier = ">=1.8.6" },
+    { name = "basedpyright", specifier = "==1.31.0" },
+    { name = "detect-secrets", specifier = ">=1.5.0" },
+    { name = "pytest", specifier = ">=8.4.2" },
+    { name = "pytest-asyncio", specifier = ">=0.26.0" },
+    { name = "pytest-cov", specifier = ">=6.2.1" },
+    { name = "pytest-socket", specifier = ">=0.7.0" },
+    { name = "ruff", specifier = ">=0.12.5" },
 ]
 
 [[package]]

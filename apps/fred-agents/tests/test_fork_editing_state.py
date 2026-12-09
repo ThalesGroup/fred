@@ -1,13 +1,14 @@
 # Copyright Thales 2026
 # SPDX-License-Identifier: Apache-2.0
 
+import asyncio
 import os
 from collections.abc import AsyncIterator, Awaitable, Callable
 from datetime import UTC, datetime
 from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
-from typing import TypedDict, cast
+from typing import Any, TypedDict, cast
 from unittest.mock import AsyncMock
 from uuid import uuid4
 from zipfile import ZipFile
@@ -847,6 +848,327 @@ async def test_word_forks_keep_the_right_logo_after_undo_and_source_erasure(
     async with engine.connect() as conn:
         with pytest.raises(ValueError, match="editing_version_limit"):
             await capability.conversation_state_keys(conn, descendant)
+
+
+@pytest.mark.asyncio
+async def test_diagram_continuation_keeps_the_checkpoint_exchange_and_target(
+    checkpointer: FredSqlCheckpointer, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from fred_runtime.app import agent_app
+    from fred_runtime.runtime_support.checkpoints import (
+        CheckpointWriteObservation,
+        active_checkpoint_write,
+        graph_thread_id,
+    )
+
+    history = PostgresHistoryStore(checkpointer.store.engine)
+    session_id, instance_id = "graph-session", "agent"
+    await history.save_managed_turn(
+        session_id=session_id,
+        messages=[make_assistant_final(session_id, "previous-turn", 0, text="Done")],
+        user_id="owner",
+        team_id="team",
+        agent_instance_id=instance_id,
+    )
+    targets = {
+        "technical_diagram": {"diagram_id": str(uuid4()), "revision_id": "a" * 64}
+    }
+    thread_id = graph_thread_id(session_id, instance_id)
+    observation = CheckpointWriteObservation(
+        thread_id=thread_id, exchange_id="interrupted-turn", target_options=targets
+    )
+    token = active_checkpoint_write.set(observation)
+    try:
+        await checkpointer.aput(
+            {"configurable": {"thread_id": thread_id}}, empty_checkpoint(), {}, {}
+        )
+    finally:
+        active_checkpoint_write.reset(token)
+    assert await history.latest_exchange_id(session_id) == "previous-turn"
+
+    other_pod = FredSqlCheckpointer(checkpointer.store.engine)
+    monkeypatch.setattr(
+        agent_app,
+        "get_runtime_context",
+        lambda: SimpleNamespace(config=SimpleNamespace(checkpointer=other_pod)),
+    )
+    continuation = agent_app._AgentExecuteRequest(
+        agent_instance_id=instance_id, interrupted_action="continue"
+    )
+    assert (
+        await agent_app._resolve_exchange_id(
+            resume_payload=None,
+            session_id=session_id,
+            history_store=history,
+            continuing=True,
+            graph_request=continuation,
+        )
+        == "interrupted-turn"
+    )
+    assert continuation._checkpoint_target_options == targets
+
+    answer = {"choice_id": "continue"}
+    resume = agent_app._AgentExecuteRequest(
+        agent_instance_id=instance_id,
+        resume_payload=answer,
+        interrupt_id="interrupt",
+        occurrence_id="occurrence",
+    )
+    assert (
+        await agent_app._resolve_exchange_id(
+            resume_payload=answer,
+            session_id=session_id,
+            history_store=history,
+            graph_request=resume,
+        )
+        == "interrupted-turn"
+    )
+    assert resume._checkpoint_target_options == targets
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("checkpointer", ["postgres"], indirect=True)
+async def test_diagram_cards_and_heads_survive_fork_and_source_erasure(
+    checkpointer: FredSqlCheckpointer,
+) -> None:
+    from fred_capability_technical_diagram.capability import TechnicalDiagramCapability
+    from fred_capability_technical_diagram.diagram import Diagram, Node, position
+    from fred_capability_technical_diagram.store import (
+        DiagramBase,
+        DiagramStore,
+        Revision,
+        payload,
+    )
+    from fred_runtime.app.agent_app import _write_turn_history
+    from fred_runtime.runtime_support.conversation_editing import erase_editing_state
+    from fred_sdk.contracts.capability.context import CapabilityIdentity
+
+    engine = checkpointer.store.engine
+    history = PostgresHistoryStore(engine)
+    store = DiagramStore(history.sessions)
+    registry = CapabilityRegistry()
+    registry.register(TechnicalDiagramCapability())
+    registry.validate()
+    tables = editing_tables(registry, registry.ids())
+    async with engine.begin() as conn:
+        await conn.run_sync(DiagramBase.metadata.create_all)
+
+    owner: _ForkOwner = {
+        "user_id": "owner",
+        "team_id": "team",
+        "agent_instance_id": "agent",
+    }
+    source, target = f"src-{uuid4().hex}", f"fork-{uuid4().hex}"
+    first, second = str(uuid4()), str(uuid4())
+
+    async def deliver(
+        session_id: str,
+        exchange_id: str,
+        diagram_id: str,
+        title: str,
+        thread: RunnableConfig,
+        base: str | None = None,
+        *,
+        resumed: bool = False,
+    ):
+        identity = CapabilityIdentity(
+            session_id=session_id, exchange_id=exchange_id, **owner
+        )
+        document = position(Diagram(title=title, nodes=[Node(id="api", label=title)]))
+        data = payload(document)
+        ref = await store.stage(identity, diagram_id, base, title, data)
+        thread = await checkpointer.aput(thread, empty_checkpoint(), {}, {})
+        parts = [{"type": "technical_diagram", **ref.model_dump()}]
+        event = {
+            "kind": "final",
+            "content": "" if resumed else "Diagram",
+            "ui_parts": [] if resumed else parts,
+        }
+        rank = await _write_turn_history(
+            session_id=session_id,
+            exchange_id=exchange_id,
+            request_message=None,
+            payloads=[event],
+            history_store=history,
+            observe_saved_rank=True,
+            fork_checkpoint_id=thread["configurable"]["checkpoint_id"],
+            fork_editing_tables=tables,
+            resume_payload={"answer": "Continue"} if resumed else None,
+            **owner,
+        )
+        assert rank is not None
+        assert event["ui_parts"] == parts
+        saved = (await history.get(session_id, "owner"))[-1]
+        assert saved.metadata.ui_parts == parts
+        assert saved.role == "assistant"
+        return thread, ref
+
+    thread: RunnableConfig = {"configurable": {"thread_id": source}}
+    thread, topology = await deliver(source, "old-topology", first, "Topology", thread)
+    thread, flow = await deliver(
+        source, "old-flow", second, "Flow", thread, resumed=True
+    )
+    _, latest = await deliver(
+        source, "edited", first, "New topology", thread, topology.revision_id
+    )
+    ordinary = make_assistant_final(source, "ordinary", 8, text="Existing response")
+    await history.save_managed_turn(session_id=source, messages=[ordinary], **owner)
+    conflicting = CapabilityIdentity(
+        session_id=source, exchange_id="competing", **owner
+    )
+    other = await store.stage(
+        conflicting,
+        str(uuid4()),
+        None,
+        "Competing",
+        payload(
+            position(
+                Diagram(title="Competing", nodes=[Node(id="repo", label="Repository")])
+            )
+        ),
+    )
+    for occupied_rank in (0, ordinary.rank):
+        conflict_event = {
+            "kind": "final",
+            "content": "Competing",
+            "ui_parts": [{"type": "technical_diagram", **other.model_dump()}],
+        }
+        assert (
+            await _write_turn_history(
+                session_id=source,
+                exchange_id="competing",
+                request_message=None,
+                base_rank=occupied_rank,
+                payloads=[conflict_event],
+                history_store=history,
+                fork_editing_tables=tables,
+                observe_saved_rank=True,
+                **owner,
+            )
+            is None
+        )
+        assert conflict_event["kind"] == "execution_error"
+    assert (await history.get(source, "owner"))[-1].parts == ordinary.parts
+    assert (
+        await store.read(
+            source, "owner", other.diagram_id, other.revision_id, field=Revision.xml
+        )
+        is None
+    )
+
+    await copy_managed_runtime_fork(
+        checkpointer,
+        source=source,
+        target=target,
+        exchange_id="old-flow",
+        graph=False,
+        capability_registry=registry,
+        **owner,
+    )
+    assert {ref.diagram_id: ref for ref in await store.list(target, "owner")} == {
+        first: topology,
+        second: flow,
+    }
+    assert (
+        await store.read(target, "owner", first, latest.revision_id, field=Revision.xml)
+        is None
+    )
+
+    async def erase(session: AsyncSession) -> None:
+        await erase_editing_state(session, source, registry)
+
+    await history.delete_session(source, "owner", cleanup_editing_state=erase)
+    assert not await store.list(source, "owner")
+    assert (
+        await store.read(
+            target, "owner", first, topology.revision_id, field=Revision.xml
+        )
+        is not None
+    )
+    assert (
+        await store.read(target, "owner", second, flow.revision_id, field=Revision.xml)
+        is not None
+    )
+    branch_thread: RunnableConfig = {"configurable": {"thread_id": target}}
+    _, edited = await deliver(
+        target,
+        "branch-edit",
+        first,
+        "Fork topology",
+        branch_thread,
+        topology.revision_id,
+    )
+    assert (
+        await store.read(
+            target, "owner", first, topology.revision_id, field=Revision.xml
+        )
+        is not None
+    )
+    assert (
+        await store.read(target, "owner", first, edited.revision_id, field=Revision.xml)
+        is not None
+    )
+    descendant = f"fork-{uuid4().hex}"
+    await copy_managed_runtime_fork(
+        checkpointer,
+        source=target,
+        target=descendant,
+        exchange_id="old-flow",
+        graph=False,
+        capability_registry=registry,
+        **owner,
+    )
+    assert (
+        await store.read(
+            descendant, "owner", first, topology.revision_id, field=Revision.xml
+        )
+        is not None
+    )
+
+    edits: list[tuple[str, dict[str, Any]]] = []
+    for title in ("Concurrent edit A", "Concurrent edit B"):
+        exchange_id = str(uuid4())
+        identity = CapabilityIdentity(
+            session_id=target, exchange_id=exchange_id, **owner
+        )
+        document = position(Diagram(title=title, nodes=[Node(id="api", label=title)]))
+        ref = await store.stage(
+            identity, first, edited.revision_id, title, payload(document)
+        )
+        edits.append(
+            (
+                exchange_id,
+                {
+                    "kind": "final",
+                    "content": title,
+                    "ui_parts": [{"type": "technical_diagram", **ref.model_dump()}],
+                },
+            )
+        )
+
+    base_rank = await history.next_rank(target)
+    await asyncio.gather(
+        *(
+            _write_turn_history(
+                session_id=target,
+                exchange_id=exchange_id,
+                request_message=None,
+                base_rank=base_rank,
+                payloads=[event],
+                history_store=PostgresHistoryStore(engine),
+                fork_editing_tables=tables,
+                **owner,
+            )
+            for exchange_id, event in edits
+        )
+    )
+    (published,) = [event for _, event in edits if event["kind"] == "final"]
+    assert (await history.get(target, "owner"))[-1].metadata.ui_parts == published[
+        "ui_parts"
+    ]
+    assert published["ui_parts"][0]["revision_id"] in {
+        ref.revision_id for ref in await store.list(target, "owner")
+    }
 
 
 @pytest.mark.asyncio
