@@ -65,7 +65,7 @@ from sqlalchemy import (
     text,
     update,
 )
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 from sqlalchemy.sql import Executable
 
@@ -467,42 +467,60 @@ class PostgresHistoryStore(BaseHistoryStore):
             return True
         async with runtime_stage_timer(self._kpi, "history_terminal"):
             pool_wait_start = time.monotonic()
-            async with self._sessions.begin() as session:
-                if fork_checkpoint_id and capture_fork_settings:
-                    if session.get_bind().dialect.name == "postgresql":
-                        await session.connection(
-                            execution_options={"isolation_level": "REPEATABLE READ"}
-                        )
-                    if not await managed_session_writes_allowed(
-                        session, managed_session_key(session_id)
-                    ):
-                        return False
-                    try:
-                        async with session.begin_nested(), asyncio.timeout(4):
-                            fork_settings = {
-                                **(fork_settings or {}),
-                                **await capture_fork_settings(session),
-                            }
-                    except Exception:
-                        logger.exception(
-                            "Conversation editing version could not be captured"
-                        )
-                        fork_checkpoint_id = None
-                upsert = self._prepare_history_upsert(
-                    session_id,
-                    messages,
-                    user_id,
-                    team_id,
-                    agent_instance_id,
-                    fork_checkpoint_id=fork_checkpoint_id,
-                    fork_settings=_safe_fork_settings(fork_settings),
-                )
-                return await self._execute_history_upsert(
-                    session,
-                    upsert,
-                    pool_wait_start,
-                    fence_key=managed_session_key(session_id),
-                )
+            loop = asyncio.get_running_loop()
+            capture_deadline = None
+            max_attempts = 3
+            for attempt in range(1, max_attempts + 1):
+                async with self._sessions.begin() as session:
+                    if fork_checkpoint_id and capture_fork_settings:
+                        if session.get_bind().dialect.name == "postgresql":
+                            await session.connection(
+                                execution_options={"isolation_level": "REPEATABLE READ"}
+                            )
+                        if not await managed_session_writes_allowed(
+                            session, managed_session_key(session_id)
+                        ):
+                            return False
+                        if capture_deadline is None:
+                            capture_deadline = loop.time() + 4
+                        try:
+                            async with (
+                                session.begin_nested(),
+                                asyncio.timeout_at(capture_deadline),
+                            ):
+                                fork_settings = {
+                                    **(fork_settings or {}),
+                                    **await capture_fork_settings(session),
+                                }
+                        except Exception as exc:
+                            # A concurrent editor can invalidate the capture's snapshot.
+                            if (
+                                isinstance(exc, DBAPIError)
+                                and getattr(exc.orig, "sqlstate", None) == "40001"
+                                and attempt < max_attempts
+                                and loop.time() < capture_deadline
+                            ):
+                                continue
+                            logger.exception(
+                                "Conversation editing version could not be captured"
+                            )
+                            fork_checkpoint_id = None
+                    upsert = self._prepare_history_upsert(
+                        session_id,
+                        messages,
+                        user_id,
+                        team_id,
+                        agent_instance_id,
+                        fork_checkpoint_id=fork_checkpoint_id,
+                        fork_settings=_safe_fork_settings(fork_settings),
+                    )
+                    return await self._execute_history_upsert(
+                        session,
+                        upsert,
+                        pool_wait_start,
+                        fence_key=managed_session_key(session_id),
+                    )
+        return False
 
     async def attach_content_policy_explanation(
         self,

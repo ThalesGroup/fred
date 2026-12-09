@@ -161,6 +161,16 @@ def test_image_upload_dedups_and_serves_the_bytes(http):
     assert missing.status_code == 404
 
 
+def test_first_image_claims_the_session_with_security_disabled(http, fake, monkeypatch):
+    monkeypatch.setattr(router_module, "_security_enabled", lambda: False)
+    assert fake.sessions == {}
+
+    response = _upload_image(http, DIAGRAM)
+
+    assert response.status_code == 201
+    assert fake.sessions["s-1"].user_id == "u-1"
+
+
 def test_image_upload_rejects_other_types_and_big_files(http, fake, monkeypatch):
     # Type by content, never by the declared name or MIME type.
     assert _upload_image(http, b"%PDF-1.7 not an image").status_code == 415

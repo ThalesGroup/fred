@@ -41,6 +41,7 @@ from fred_sdk.contracts.capability.preparation import (
 from fred_sdk.contracts.runtime import RuntimeServices
 from port_fakes import FakeWordTemplateStore
 from pydantic import JsonValue
+from sqlalchemy import create_engine, text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 
@@ -50,6 +51,107 @@ def direct_threads(monkeypatch: pytest.MonkeyPatch) -> None:
         return function(*args)
 
     monkeypatch.setattr(asyncio, "to_thread", direct)
+
+
+def test_asset_migration_preserves_existing_word_documents() -> None:
+    from importlib import import_module
+
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+    from fred_capability_word_template.word_template_migrations.versions import (
+        w7t4d5e6f7a8_create_word_template_tables as original,
+    )
+
+    assets = import_module(
+        f"{original.__package__}.4f7bdce039a1_deduplicate_word_template_checkpoint_assets"
+    )
+    template = b"existing Word base"
+    logo = b"existing logo"
+    operations = '[{"op":"set_text","text":"Résumé"}]'
+    journal_digest = hashlib.sha256(operations.encode()).hexdigest()
+    with create_engine("sqlite://").begin() as connection:
+        with Operations.context(MigrationContext.configure(connection)):
+            original.upgrade()
+            connection.execute(
+                text("""
+                INSERT INTO cap_word_template_sessions
+                    (session_id, user_id, updated_at, template_key, base_content)
+                VALUES ('chat', 'owner', CURRENT_TIMESTAMP, 'template', :template)
+            """),
+                {"template": template},
+            )
+            connection.execute(
+                text("""
+                INSERT INTO cap_word_template_images
+                    (session_id, image_id, filename, content_type, sha256, size, content, created_at)
+                VALUES ('chat', 'img7', 'logo.png', 'image/png', :digest, :size, :logo, CURRENT_TIMESTAMP)
+            """),
+                {
+                    "digest": hashlib.sha256(logo).hexdigest(),
+                    "size": len(logo),
+                    "logo": logo,
+                },
+            )
+            connection.execute(
+                text("""
+                INSERT INTO cap_word_template_batches
+                    (session_id, seq, operations, created_at, author)
+                VALUES ('chat', 1, :operations, CURRENT_TIMESTAMP, 'model'),
+                       ('chat', 2, :operations, CURRENT_TIMESTAMP, 'collaborator')
+            """),
+                {"operations": operations},
+            )
+
+            assets.upgrade()
+            copied = connection.execute(
+                text("""
+                SELECT sha256, content FROM cap_word_template_assets WHERE session_id = 'chat'
+            """)
+            )
+            assert {row.sha256: row.content for row in copied} == {
+                hashlib.sha256(template).hexdigest(): template,
+                hashlib.sha256(logo).hexdigest(): logo,
+                journal_digest: operations.encode(),
+            }
+            assert connection.execute(
+                text("""
+                    SELECT seq, operations_sha256, author
+                    FROM cap_word_template_batches ORDER BY seq
+                """)
+            ).all() == [
+                (1, journal_digest, "model"),
+                (2, journal_digest, "collaborator"),
+            ]
+            assert (
+                connection.scalar(
+                    text("SELECT base_sha256 FROM cap_word_template_sessions")
+                )
+                == hashlib.sha256(template).hexdigest()
+            )
+            assert (
+                connection.scalar(
+                    text("SELECT last_image_number FROM cap_word_template_sessions")
+                )
+                == 7
+            )
+
+            assets.downgrade()
+            assert (
+                connection.scalar(
+                    text("SELECT base_content FROM cap_word_template_sessions")
+                )
+                == template
+            )
+            assert (
+                connection.scalar(text("SELECT content FROM cap_word_template_images"))
+                == logo
+            )
+            assert connection.execute(
+                text("""
+                    SELECT seq, operations, author
+                    FROM cap_word_template_batches ORDER BY seq
+                """)
+            ).all() == [(1, operations, "model"), (2, operations, "collaborator")]
 
 
 @pytest.mark.asyncio
