@@ -2068,6 +2068,7 @@
         "historyLoading": "Chargement de l'historique enregistré...",
         "historyMore": "Afficher plus de messages",
         "historyUnavailable": "L'historique enregistré est indisponible.",
+        "historyRecordedAt": "Enregistré le {{date}} à {{time}}",
         "access": {
           "masked": "Masqué",
           "shared": "Partagé",

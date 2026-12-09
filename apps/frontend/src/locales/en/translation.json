@@ -2068,6 +2068,7 @@
         "historyLoading": "Loading saved history...",
         "historyMore": "Show more messages",
         "historyUnavailable": "Saved history is unavailable.",
+        "historyRecordedAt": "Recorded on {{date}} at {{time}}",
         "access": {
           "masked": "Masked",
           "shared": "Shared",

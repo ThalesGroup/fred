@@ -7,6 +7,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { Provider } from "react-redux";
 import { createMemoryRouter, MemoryRouter, Route, RouterProvider, Routes } from "react-router-dom";
+import { formatLocalTime } from "@rework/utils/formatDateTime";
 import { beforeEach, expect, it, vi } from "vitest";
 
 import { enhancedControlPlaneApi } from "../../../../../slices/controlPlane/controlPlaneApiEnhancements";
@@ -40,6 +41,7 @@ const focusFixture = {
   pending: undefined as Promise<void> | undefined,
   shared: true,
   text: "first saved message",
+  timestamp: "2025-11-19T13:14:15.265Z",
 };
 
 function span(id: number, parent: number, name: string, attribute: string, value: string) {
@@ -176,7 +178,15 @@ vi.mock("../../../../../common/dynamicBaseQuery", () => ({
           ? {
               data: {
                 available: true,
-                messages: [{ rank: 1, role: "user", parts: [{ type: "text", text: focusFixture.text }] }],
+                messages: [
+                  {
+                    rank: 1,
+                    role: "user",
+                    timestamp: focusFixture.timestamp,
+                    parts: [{ type: "text", text: focusFixture.text }],
+                  },
+                  { rank: 2, role: "assistant", parts: [{ type: "text", text: "old fixture without timestamp" }] },
+                ],
               },
             }
           : { error: { status: 403 } };
@@ -452,6 +462,10 @@ it("keeps an open transcript mounted during focus refresh and hides it when cons
     await settle();
     const history = section();
     expect(history).toBeTruthy();
+    const savedTime = history?.querySelector("li:first-child summary time");
+    expect(savedTime?.getAttribute("datetime")).toBe(focusFixture.timestamp);
+    expect(savedTime?.textContent).toBe(formatLocalTime(new Date(focusFixture.timestamp), true));
+    expect(history?.querySelector("li:nth-child(2) summary time")).toBeNull();
     const header = host.querySelector('article[aria-label="turnSummary"] > header');
     expect(header?.textContent).toContain("outcome.completed");
     expect(header?.querySelector("[data-tone]")).toBeNull();

@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { skipToken } from "@reduxjs/toolkit/query";
 import { useTranslation } from "react-i18next";
 import { useRefetchOnWindowFocus } from "@core/hooks/crossSessionRefresh";
@@ -21,6 +21,7 @@ import Icon from "@shared/atoms/Icon/Icon";
 import { useGetConversationTraceHistoryQuery } from "../../../../../slices/controlPlane/controlPlaneApiEnhancements";
 import type { ConversationTraceTurn } from "../../../../../slices/controlPlane/controlPlaneOpenApi";
 import { TRACE_TRANSLATION_PREFIX } from "./traceControls";
+import { traceCatalogTimestampFormatter } from "./traceDateTime";
 import { TraceText } from "./TraceCodeViewer";
 import styles from "./ConversationTraces.module.css";
 
@@ -44,7 +45,8 @@ export function ConversationTraceHistory({
   cutoffRank?: number;
   consentVersion?: string | null;
 }) {
-  const { t } = useTranslation(undefined, { keyPrefix: TRACE_TRANSLATION_PREFIX });
+  const { t, i18n } = useTranslation(undefined, { keyPrefix: TRACE_TRANSLATION_PREFIX });
+  const formatTimestamp = useMemo(() => traceCatalogTimestampFormatter(i18n.language), [i18n.language]);
   const [pages, setPages] = useState<(number | undefined)[]>([undefined]);
   const canRead = turn.access === "shared" || turn.access === "local";
   // The transcript is scoped to the grant's saved rank. Include the scope in the cache key.
@@ -81,6 +83,12 @@ export function ConversationTraceHistory({
               const role =
                 message.channel === "tool_call" || message.channel === "tool_result" ? message.channel : message.role;
               const label = t(`historyRoles.${role}`);
+              const savedAt = Number.isFinite(Date.parse(message.timestamp))
+                ? formatTimestamp(message.timestamp)
+                : null;
+              const savedAtLabel = savedAt
+                ? t("historyRecordedAt", { date: savedAt.day, time: savedAt.clock })
+                : undefined;
               return (
                 <li key={message.rank}>
                   <details open>
@@ -88,6 +96,16 @@ export function ConversationTraceHistory({
                       <span className={styles.historyRole}>
                         <Icon type={historyRoleIcons[role]} />
                         {label}
+                        {savedAt && (
+                          <time
+                            className={styles.historyTimestamp}
+                            dateTime={message.timestamp}
+                            title={savedAtLabel}
+                            aria-label={savedAtLabel}
+                          >
+                            {savedAt.clock}
+                          </time>
+                        )}
                       </span>
                     </summary>
                     {message.parts.map((part, index) =>
