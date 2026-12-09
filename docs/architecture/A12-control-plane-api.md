@@ -339,6 +339,7 @@ Operations: [`/admin`](#admin-routes) · [`/agents`](#agents-routes) · [`/analy
 | GET | `/spaces/{space_id}/agent-instances` | `list_agent_instances` | Required |
 | POST | `/spaces/{space_id}/agent-instances` | `create_agent_instance` | Required |
 | GET | `/spaces/{space_id}/agent-instances/callable` | `list_callable_agents` | Required |
+| GET | `/spaces/{space_id}/agent-instances/inherited` | `list_inherited_agent_instances` | Required |
 | POST | `/spaces/{space_id}/agent-instances/profiles` | `agent_profiles` | Required |
 | GET | `/spaces/{space_id}/agent-instances/{agent_instance_id}` | `get_agent_instance` | Required |
 | PATCH | `/spaces/{space_id}/agent-instances/{agent_instance_id}` | `update_agent_instance` | Required |
