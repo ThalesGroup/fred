@@ -21,6 +21,8 @@ through an overridable provider (`get_word_template_store`).
 
 from __future__ import annotations
 
+import asyncio
+import hashlib
 import json
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Collection, Mapping, Sequence
@@ -32,13 +34,16 @@ from fred_core.history.history_models import SessionHistoryRow
 from fred_core.history.managed_session_erasure import open_managed_session_write_fence
 from fred_sdk.contracts.execution import is_managed_fork_session_id
 from sqlalchemy import (
+    Boolean,
     DateTime,
     Integer,
     LargeBinary,
     String,
     Text,
     UniqueConstraint,
+    cast,
     delete,
+    false,
     func,
     select,
     text,
@@ -84,8 +89,9 @@ class WordTemplateSession(WordTemplateBase):
     team_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     agent_instance_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     template_key: Mapped[str | None] = mapped_column(String(255), nullable=True)
-    base_content: Mapped[bytes | None] = mapped_column(
-        LargeBinary, nullable=True, deferred=True
+    base_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    last_image_number: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default=text("0")
     )
     pinned_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
@@ -138,6 +144,20 @@ class WordTemplateSnapshot(WordTemplateBase):
     )
 
 
+class WordTemplateAsset(WordTemplateBase):
+    """Immutable bytes referenced by the live document and retained versions."""
+
+    __tablename__ = "cap_word_template_assets"
+
+    session_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    sha256: Mapped[str] = mapped_column(String(64), primary_key=True)
+    content: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    size: Mapped[int] = mapped_column(Integer, nullable=False)
+    retained: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=false()
+    )
+
+
 class WordTemplateImage(WordTemplateBase):
     """An image the model may place in the session's document, referenced
     as ``![caption](img:<image_id>)``. ``image_id`` is short ("img1") because
@@ -157,7 +177,6 @@ class WordTemplateImage(WordTemplateBase):
     content_type: Mapped[str] = mapped_column(String(64), nullable=False)
     size: Mapped[int] = mapped_column(Integer, nullable=False)
     context_text: Mapped[str | None] = mapped_column(Text, nullable=True)
-    content: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=_utcnow
     )
@@ -208,14 +227,6 @@ class ImageInfo:
     sha256: str
     size: int
     context_text: str | None = None
-
-
-def new_image_id(existing_ids: Collection[str]) -> str:
-    """The next short, per-session image id ("img1", "img2", ...)."""
-    n = len(existing_ids) + 1
-    while f"img{n}" in existing_ids:
-        n += 1
-    return f"img{n}"
 
 
 @dataclass(frozen=True)
@@ -378,6 +389,11 @@ class WordTemplateStore(ABC):
         id is absent."""
 
     @abstractmethod
+    async def get_assets(
+        self, session_id: str, digests: Collection[str]
+    ) -> dict[str, bytes]: ...
+
+    @abstractmethod
     async def get_snapshot(
         self, session_id: str
     ) -> Snapshot | None:  # pragma: no cover - interface
@@ -409,6 +425,11 @@ def _state(row: WordTemplateSession, batch_count: int) -> SessionState:
 
 def _set_base(row: WordTemplateSession, base: BaseRef) -> None:
     row.template_key = base.ref
+
+
+_IMAGE_ASSET_KEY = (WordTemplateAsset.session_id == WordTemplateImage.session_id) & (
+    WordTemplateAsset.sha256 == WordTemplateImage.sha256
+)
 
 
 def _selected_base(row: WordTemplateSession) -> BaseRef | None:
@@ -450,30 +471,73 @@ class SqlWordTemplateStore(WordTemplateStore):
     def __init__(self, sessionmaker: async_sessionmaker[AsyncSession]) -> None:
         self._sessionmaker = sessionmaker
 
-    async def _check_fork_write(
+    async def _store_asset(
+        self,
+        session: AsyncSession,
+        session_id: str,
+        digest: str,
+        content: bytes,
+        *,
+        retained: bool = False,
+    ) -> None:
+        await session.execute(
+            text(
+                "INSERT INTO cap_word_template_assets (session_id, sha256, content, size, retained) "
+                "VALUES (:session_id, :sha256, :content, :size, :retained) "
+                "ON CONFLICT (session_id, sha256) DO UPDATE SET retained = true "
+                "WHERE excluded.retained AND NOT cap_word_template_assets.retained"
+            ),
+            {
+                "session_id": session_id,
+                "sha256": digest,
+                "content": content,
+                "size": len(content),
+                "retained": retained,
+            },
+        )
+
+    async def _replace_base_content(
+        self, session: AsyncSession, row: WordTemplateSession, content: bytes | None
+    ) -> None:
+        digest = (
+            (await asyncio.to_thread(hashlib.sha256, content)).hexdigest()
+            if content is not None
+            else None
+        )
+        if row.base_sha256 == digest:
+            return
+        if content is not None and digest is not None:
+            await self._store_asset(
+                session, row.session_id, digest, content, retained=True
+            )
+        row.base_sha256 = digest
+
+    async def _check_session_write(
         self, session: AsyncSession, session_id: str, user_id: str | None = None
     ) -> None:
-        if not is_managed_fork_session_id(session_id):
+        if is_managed_fork_session_id(session_id):
+            history = select(SessionHistoryRow.rank).where(
+                SessionHistoryRow.session_id == session_id
+            )
+            if user_id is not None:
+                history = history.where(SessionHistoryRow.user_id == user_id)
+            if await session.scalar(history.limit(1)) is None:
+                raise PermissionError("Word session is unavailable")
+        elif session.get_bind().dialect.name != "postgresql":
+            # Standalone SQLite stores do not install the Runtime fence.
             return
-        history = select(SessionHistoryRow.rank).where(
-            SessionHistoryRow.session_id == session_id
-        )
-        if user_id is not None:
-            history = history.where(SessionHistoryRow.user_id == user_id)
-        if await session.scalar(
-            history.limit(1)
-        ) is None or not await open_managed_session_write_fence(session, session_id):
+        if not await open_managed_session_write_fence(session, session_id):
             raise PermissionError("Word session is unavailable")
 
     async def _session_row(
         self, session: AsyncSession, session_id: str, writer: Writer, now: datetime
     ) -> WordTemplateSession:
-        await self._check_fork_write(session, session_id, writer.user_id)
-        await session.execute(
+        await self._check_session_write(session, session_id, writer.user_id)
+        created = await session.scalar(
             text(
                 "INSERT INTO cap_word_template_sessions (session_id, user_id, updated_at) "
                 "VALUES (:session_id, :user_id, :updated_at) "
-                "ON CONFLICT (session_id) DO NOTHING"
+                "ON CONFLICT (session_id) DO NOTHING RETURNING session_id"
             ),
             {"session_id": session_id, "user_id": writer.user_id, "updated_at": now},
         )
@@ -485,6 +549,10 @@ class SqlWordTemplateStore(WordTemplateStore):
         assert row is not None
         if row.user_id != writer.user_id:
             raise BatchConflict(session_id)
+        if created is not None:
+            row.last_image_number = await self._existing_image_number(
+                session, session_id
+            )
         _stamp(row, writer, now)
         return row
 
@@ -503,11 +571,16 @@ class SqlWordTemplateStore(WordTemplateStore):
         for attempt in range(2):
             try:
                 async with self._sessionmaker() as session, session.begin():
-                    await self._check_fork_write(session, session_id, user_id)
+                    await self._check_session_write(session, session_id, user_id)
                     row = await session.get(WordTemplateSession, session_id)
                     if row is None:
                         row = WordTemplateSession(
-                            session_id=session_id, user_id=user_id, updated_at=_utcnow()
+                            session_id=session_id,
+                            user_id=user_id,
+                            updated_at=_utcnow(),
+                            last_image_number=await self._existing_image_number(
+                                session, session_id
+                            ),
                         )
                         session.add(row)
                     return row.user_id
@@ -515,6 +588,19 @@ class SqlWordTemplateStore(WordTemplateStore):
                 if attempt == 1:
                     raise
         raise AssertionError("unreachable")  # pragma: no cover
+
+    async def _existing_image_number(
+        self, session: AsyncSession, session_id: str
+    ) -> int:
+        # Local uploads in earlier builds could precede the session row.
+        return (
+            await session.scalar(
+                select(
+                    func.max(cast(func.substr(WordTemplateImage.image_id, 4), Integer))
+                ).where(WordTemplateImage.session_id == session_id)
+            )
+            or 0
+        )
 
     async def select_base(
         self,
@@ -538,7 +624,7 @@ class SqlWordTemplateStore(WordTemplateStore):
             if base.ref.startswith("platform:") and base_content is None:
                 raise ValueError("Platform Word base bytes are missing")
             _set_base(row, base)
-            row.base_content = base_content
+            await self._replace_base_content(session, row, base_content)
 
     async def append_batch(
         self,
@@ -562,17 +648,10 @@ class SqlWordTemplateStore(WordTemplateStore):
                     _set_base(row, base)
                     if base.ref.startswith("platform:") and base_content is None:
                         raise ValueError("Platform Word base bytes are missing")
-                    row.base_content = base_content
+                    await self._replace_base_content(session, row, base_content)
                     row.pinned_at = now
-                elif base_content is not None:
-                    await session.execute(
-                        update(WordTemplateSession)
-                        .where(
-                            WordTemplateSession.session_id == session_id,
-                            WordTemplateSession.base_content.is_(None),
-                        )
-                        .values(base_content=base_content)
-                    )
+                elif base_content is not None and row.base_sha256 is None:
+                    await self._replace_base_content(session, row, base_content)
                 last = await session.scalar(
                     select(func.max(WordTemplateBatch.seq)).where(
                         WordTemplateBatch.session_id == session_id
@@ -600,7 +679,13 @@ class SqlWordTemplateStore(WordTemplateStore):
     ) -> bytes | None:
         async with self._sessionmaker() as session:
             return await session.scalar(
-                select(WordTemplateSession.base_content).where(
+                select(WordTemplateAsset.content)
+                .join(
+                    WordTemplateSession,
+                    (WordTemplateAsset.session_id == WordTemplateSession.session_id)
+                    & (WordTemplateAsset.sha256 == WordTemplateSession.base_sha256),
+                )
+                .where(
                     WordTemplateSession.session_id == session_id,
                     WordTemplateSession.template_key == template_key,
                 )
@@ -638,8 +723,10 @@ class SqlWordTemplateStore(WordTemplateStore):
     async def drop_last_batch(
         self, session_id: str, *, expected_count: int | None = None
     ) -> Batch | None:
+        from fred_capability_word_template.images import batch_image_ids
+
         async with self._sessionmaker() as session, session.begin():
-            await self._check_fork_write(session, session_id)
+            await self._check_session_write(session, session_id)
             row = await session.scalar(
                 select(WordTemplateSession)
                 .where(WordTemplateSession.session_id == session_id)
@@ -668,6 +755,24 @@ class SqlWordTemplateStore(WordTemplateStore):
             if not last:
                 return None
             dropped = last[0]
+            operations = json.loads(dropped.operations)
+            used = batch_image_ids((operations,))
+            if used:
+                # A checkpoint may still see this batch after the undo commits.
+                await session.execute(
+                    update(WordTemplateAsset)
+                    .where(
+                        WordTemplateAsset.session_id == session_id,
+                        ~WordTemplateAsset.retained,
+                        WordTemplateAsset.sha256.in_(
+                            select(WordTemplateImage.sha256).where(
+                                WordTemplateImage.session_id == session_id,
+                                WordTemplateImage.image_id.in_(used),
+                            )
+                        ),
+                    )
+                    .values(retained=True)
+                )
             await session.execute(
                 delete(WordTemplateBatch).where(
                     WordTemplateBatch.session_id == session_id,
@@ -683,7 +788,7 @@ class SqlWordTemplateStore(WordTemplateStore):
                 if row is not None:
                     row.pinned_at = None
                     row.updated_at = _utcnow()
-            return json.loads(dropped.operations)
+            return operations
 
     async def get_analysis(self, content_sha256: str) -> str | None:
         async with self._sessionmaker() as session:
@@ -720,7 +825,7 @@ class SqlWordTemplateStore(WordTemplateStore):
     ) -> None:
         try:
             async with self._sessionmaker() as session, session.begin():
-                await self._check_fork_write(session, session_id)
+                await self._check_session_write(session, session_id)
                 row = await session.get(WordTemplateSnapshot, session_id)
                 if row is None:
                     session.add(
@@ -745,7 +850,7 @@ class SqlWordTemplateStore(WordTemplateStore):
         from fred_capability_word_template.images import batch_image_ids
 
         async with self._sessionmaker() as session, session.begin():
-            await self._check_fork_write(session, session_id)
+            await self._check_session_write(session, session_id)
             await session.scalar(
                 select(WordTemplateSession.session_id)
                 .where(WordTemplateSession.session_id == session_id)
@@ -760,25 +865,24 @@ class SqlWordTemplateStore(WordTemplateStore):
             ).scalars()
             if image_id in batch_image_ids(json.loads(raw) for raw in batches):
                 raise AssetInUse(image_id)
-            deleted = await session.execute(
-                delete(WordTemplateImage).where(
+            digest = await session.scalar(
+                delete(WordTemplateImage)
+                .where(
                     WordTemplateImage.session_id == session_id,
                     WordTemplateImage.image_id == image_id,
                 )
+                .returning(WordTemplateImage.sha256)
             )
-            return bool(getattr(deleted, "rowcount", 0))
-
-    async def _image_by_sha(self, session_id: str, sha256: str) -> ImageInfo | None:
-        async with self._sessionmaker() as session:
-            row = (
-                await session.execute(
-                    select(*_IMAGE_INFO_COLUMNS).where(
-                        WordTemplateImage.session_id == session_id,
-                        WordTemplateImage.sha256 == sha256,
-                    )
+            if digest is None:
+                return False
+            await session.execute(
+                delete(WordTemplateAsset).where(
+                    WordTemplateAsset.session_id == session_id,
+                    WordTemplateAsset.sha256 == digest,
+                    ~WordTemplateAsset.retained,
                 )
-            ).first()
-            return _image_info(row) if row is not None else None
+            )
+            return True
 
     async def put_image(
         self,
@@ -790,42 +894,38 @@ class SqlWordTemplateStore(WordTemplateStore):
         content: bytes,
         context_text: str | None = None,
     ) -> ImageInfo:
-        # Parallel uploads may pick the same short id; unique keys catch the
-        # race and a retry re-reads.
-        for attempt in range(5):
-            existing = await self._image_by_sha(session_id, sha256)
+        async with self._sessionmaker() as session, session.begin():
+            await self._check_session_write(session, session_id)
+            parent = await session.scalar(
+                select(WordTemplateSession)
+                .where(WordTemplateSession.session_id == session_id)
+                .with_for_update()
+            )
+            if parent is None:
+                raise PermissionError("Word session is unavailable")
+            existing = await session.scalar(
+                select(WordTemplateImage).where(
+                    WordTemplateImage.session_id == session_id,
+                    WordTemplateImage.sha256 == sha256,
+                )
+            )
             if existing is not None:
-                return existing
-            ids = {i.image_id for i in await self.list_images(session_id)}
-            info = ImageInfo(
-                image_id=new_image_id(ids),
+                return _image_info(existing)
+            # The replay cache uses image IDs, so a deleted ID cannot be assigned again.
+            parent.last_image_number += 1
+            await self._store_asset(session, session_id, sha256, content)
+            image = WordTemplateImage(
+                session_id=session_id,
+                image_id=f"img{parent.last_image_number}",
                 filename=filename,
                 content_type=content_type,
                 sha256=sha256,
                 size=len(content),
                 context_text=context_text,
+                created_at=_utcnow(),
             )
-            try:
-                async with self._sessionmaker() as session, session.begin():
-                    await self._check_fork_write(session, session_id)
-                    session.add(
-                        WordTemplateImage(
-                            session_id=session_id,
-                            image_id=info.image_id,
-                            sha256=sha256,
-                            filename=filename,
-                            content_type=content_type,
-                            size=len(content),
-                            context_text=context_text,
-                            content=content,
-                            created_at=_utcnow(),
-                        )
-                    )
-                return info
-            except IntegrityError:
-                if attempt == 4:
-                    raise
-        raise AssertionError("unreachable")  # pragma: no cover
+            session.add(image)
+            return _image_info(image)
 
     async def list_images(self, session_id: str) -> list[ImageInfo]:
         async with self._sessionmaker() as session:
@@ -840,10 +940,17 @@ class SqlWordTemplateStore(WordTemplateStore):
         self, session_id: str, image_id: str
     ) -> tuple[ImageInfo, bytes] | None:
         async with self._sessionmaker() as session:
-            row = await session.get(WordTemplateImage, (session_id, image_id))
-            if row is None:
-                return None
-            return _image_info(row), row.content
+            row = (
+                await session.execute(
+                    select(WordTemplateImage, WordTemplateAsset.content)
+                    .join(WordTemplateAsset, _IMAGE_ASSET_KEY)
+                    .where(
+                        WordTemplateImage.session_id == session_id,
+                        WordTemplateImage.image_id == image_id,
+                    )
+                )
+            ).one_or_none()
+            return (_image_info(row[0]), row[1]) if row is not None else None
 
     async def get_images(
         self, session_id: str, image_ids: Collection[str]
@@ -852,12 +959,28 @@ class SqlWordTemplateStore(WordTemplateStore):
             return {}
         async with self._sessionmaker() as session:
             result = await session.execute(
-                select(WordTemplateImage.image_id, WordTemplateImage.content).where(
+                select(WordTemplateImage.image_id, WordTemplateAsset.content)
+                .join(WordTemplateAsset, _IMAGE_ASSET_KEY)
+                .where(
                     WordTemplateImage.session_id == session_id,
                     WordTemplateImage.image_id.in_(list(image_ids)),
                 )
             )
             return {r.image_id: r.content for r in result.all()}
+
+    async def get_assets(
+        self, session_id: str, digests: Collection[str]
+    ) -> dict[str, bytes]:
+        if not digests:
+            return {}
+        async with self._sessionmaker() as session:
+            result = await session.execute(
+                select(WordTemplateAsset.sha256, WordTemplateAsset.content).where(
+                    WordTemplateAsset.session_id == session_id,
+                    WordTemplateAsset.sha256.in_(digests),
+                )
+            )
+            return {row.sha256: row.content for row in result.all()}
 
 
 # --- Overridable provider (services never bind at import time) ------------------

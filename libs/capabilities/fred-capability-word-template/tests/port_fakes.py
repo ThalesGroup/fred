@@ -32,7 +32,6 @@ from fred_capability_word_template.store import (
     Snapshot,
     WordTemplateStore,
     Writer,
-    new_image_id,
 )
 from fred_sdk.contracts.runtime import AgentAssetPort
 
@@ -51,6 +50,7 @@ class FakeWordTemplateStore(WordTemplateStore):
         self.snapshots: dict[str, Snapshot] = {}
         # session -> [(info, content)], oldest first
         self.images: dict[str, list[tuple[ImageInfo, bytes]]] = {}
+        self.last_image_number: dict[str, int] = {}
 
     def _row(self, session_id: str, writer: Writer) -> SessionState:
         row = self.sessions.get(session_id)
@@ -184,8 +184,10 @@ class FakeWordTemplateStore(WordTemplateStore):
         for info, _content in kept:
             if info.sha256 == sha256:
                 return info
+        number = self.last_image_number.get(session_id, 0) + 1
+        self.last_image_number[session_id] = number
         info = ImageInfo(
-            image_id=new_image_id({i.image_id for i, _ in kept}),
+            image_id=f"img{number}",
             filename=filename,
             content_type=content_type,
             sha256=sha256,
@@ -218,6 +220,21 @@ class FakeWordTemplateStore(WordTemplateStore):
             for info, content in self.images.get(session_id, [])
             if info.image_id in image_ids
         }
+
+    async def get_assets(
+        self, session_id: str, digests: Collection[str]
+    ) -> dict[str, bytes]:
+        from hashlib import sha256
+
+        assets = {
+            sha256(content).hexdigest(): content
+            for (owner, _), content in self.base_contents.items()
+            if owner == session_id
+        }
+        assets.update(
+            (info.sha256, content) for info, content in self.images.get(session_id, [])
+        )
+        return {key: assets[key] for key in digests if key in assets}
 
     async def get_snapshot(self, session_id: str) -> Snapshot | None:
         return self.snapshots.get(session_id)

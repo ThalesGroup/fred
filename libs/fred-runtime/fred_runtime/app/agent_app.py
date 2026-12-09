@@ -7853,7 +7853,7 @@ def _build_agent_router(
         export = capability.conversation_export
         if export is None:
             raise HTTPException(404)
-        data = await capability.render_conversation_version(snapshot.state)
+        data = await capability.render_conversation_version(session_id, snapshot.state)
         if data is None:
             raise HTTPException(404)
         return Response(

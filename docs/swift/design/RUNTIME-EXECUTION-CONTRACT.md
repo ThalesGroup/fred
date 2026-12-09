@@ -7892,6 +7892,15 @@ Collaborative Word documents are copied as independent editable documents at
 that checkpoint. See the [conversation fork proposal](../rfc/CONVERSATION-FORK-RFC.md)
 and the [file inheritance guide](../ops/migrations/conversation-fork-file-inheritance.md).
 
+Word with a template keeps each base and image by content hash within its
+conversation. The live document and captured edit states reference those bytes.
+A fork copies only the assets referenced by its retained versions, once each.
+An undo retains the images used by the reverted edit so a concurrent or
+earlier checkpoint can still restore it. Conversation erasure removes all its
+assets after fencing off further Word writes.
+Word allocates each new image ID in order, even after images are removed, so
+another Runtime replica cannot replay a cached image under a reused ID.
+
 The private fork endpoints accept the authenticated Control Plane workload
 identified by `security.conversation_fork_client_id`. The Control Plane supplies a reserved
 target and the verified source owner, team, agent and selected exchange.

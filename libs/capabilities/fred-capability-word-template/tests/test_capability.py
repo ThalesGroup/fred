@@ -151,6 +151,7 @@ def test_owned_tables_are_prefixed_without_foreign_keys():
     tables = [t.__table__ for t in WordTemplateCapability.manifest.tables]
     assert sorted(t.name for t in tables) == [
         "cap_word_template_analyses",
+        "cap_word_template_assets",
         "cap_word_template_batches",
         "cap_word_template_images",
         "cap_word_template_sessions",

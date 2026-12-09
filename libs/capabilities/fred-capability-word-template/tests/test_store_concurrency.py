@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+from datetime import UTC, datetime
 from uuid import uuid4
 
 import pytest
@@ -12,12 +13,16 @@ from fred_capability_word_template.store import (
     AssetInUse,
     BaseRef,
     BatchConflict,
+    ImageInfo,
     SqlWordTemplateStore,
+    WordTemplateAsset,
     WordTemplateBase,
     WordTemplateBatch,
+    WordTemplateImage,
     WordTemplateSession,
     Writer,
 )
+from fred_core.history.postgres_history_store import create_history_schema
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
@@ -38,6 +43,7 @@ async def test_concurrent_session_mutations_recheck_under_the_row_lock() -> None
         url, connect_args={"server_settings": {"search_path": schema}}
     )
     try:
+        await create_history_schema(engine)
         async with engine.begin() as connection:
             await connection.run_sync(WordTemplateBase.metadata.create_all)
         sessions = async_sessionmaker(engine, expire_on_commit=False)
@@ -127,6 +133,52 @@ async def test_concurrent_session_mutations_recheck_under_the_row_lock() -> None
         with pytest.raises(AssetInUse):
             await remove_image
         assert (await store.get_image("images", image.image_id)) is not None
+
+        # Older local uploads could exist before the Word session was claimed.
+        async with sessions() as session, session.begin():
+            session.add_all(
+                [
+                    WordTemplateAsset(
+                        session_id="local", sha256="a" * 64, content=b"old", size=3
+                    ),
+                    WordTemplateImage(
+                        session_id="local",
+                        image_id="img7",
+                        sha256="a" * 64,
+                        filename="old.png",
+                        content_type="image/png",
+                        size=3,
+                        created_at=datetime.now(UTC),
+                    ),
+                ]
+            )
+        await store.claim_session("local", "user")
+        await store.append_batch(
+            "local",
+            first,
+            [{"op": "write", "markdown": "![Old](img:img7)"}],
+            writer,
+            expected_count=0,
+        )
+        await store.drop_last_batch("local", expected_count=1)
+        removed = await store.delete_image("local", "img7")
+        assert removed
+
+        async def upload_logo(writer_store: SqlWordTemplateStore) -> ImageInfo:
+            return await writer_store.put_image(
+                "local",
+                filename="new.png",
+                content_type="image/png",
+                sha256="c" * 64,
+                content=b"new",
+            )
+
+        first_upload, second_upload = await asyncio.gather(
+            upload_logo(store),
+            upload_logo(SqlWordTemplateStore(sessions)),
+        )
+        assert first_upload.image_id == second_upload.image_id == "img8"
+        assert len(await store.list_images("local")) == 1
     finally:
         await engine.dispose()
         async with admin.begin() as connection:

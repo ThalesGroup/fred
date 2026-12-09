@@ -29,7 +29,7 @@ import json
 import logging
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from fred_sdk.contracts.capability import (
     AgentCapability,
@@ -50,8 +50,10 @@ from fred_sdk.contracts.models import FieldSpec, UIHints
 from langchain.agents.middleware import AgentMiddleware
 from langchain_core.tools import BaseTool
 from pydantic import ValidationError
-from sqlalchemy import select
+from sqlalchemy import Table, column, func, insert, literal, select, true
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncConnection
+from sqlalchemy.sql import Select
 
 from fred_capability_word_template.analysis import analysis_messages, parse_analysis
 from fred_capability_word_template.config import (
@@ -79,16 +81,20 @@ from fred_capability_word_template.router import build_router
 from fred_capability_word_template.store import (
     WORD_TEMPLATE_CAPABILITY_ID,
     WordTemplateAnalysis,
+    WordTemplateAsset,
     WordTemplateBatch,
     WordTemplateImage,
     WordTemplateSession,
     WordTemplateSnapshot,
+    get_word_template_store,
 )
 from fred_capability_word_template.tools import (
     build_tools,
 )
 
 logger = logging.getLogger(__name__)
+
+_MAX_VERSION_ASSET_BYTES = 96 * 1024 * 1024
 
 
 def _analysis_input(content: bytes) -> tuple[str, str]:
@@ -108,7 +114,10 @@ class WordTemplateCapability(
         "cap_word_template_batches",
         "cap_word_template_images",
     )
-    conversation_cleanup_tables = ("cap_word_template_snapshots",)
+    conversation_cleanup_tables = (
+        "cap_word_template_snapshots",
+        "cap_word_template_assets",
+    )
     conversation_export = (
         "document.docx",
         "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -116,36 +125,130 @@ class WordTemplateCapability(
 
     async def conversation_state_keys(
         self, connection: AsyncConnection, session_id: str
-    ) -> Mapping[tuple[str, str], Sequence[str]]:
+    ) -> Mapping[tuple[str, str], Sequence[str]] | None:
+        base = await connection.scalar(
+            select(WordTemplateSession.base_sha256).where(
+                WordTemplateSession.session_id == session_id
+            )
+        )
+        if base is None:
+            return None
         operations = await connection.scalars(
             select(WordTemplateBatch.operations)
             .where(WordTemplateBatch.session_id == session_id)
             .limit(10001)
         )
         used = batch_image_ids(json.loads(batch) for batch in operations)
+        digests = {base}
+        if used:
+            image_digests = (
+                await connection.scalars(
+                    select(WordTemplateImage.sha256).where(
+                        WordTemplateImage.session_id == session_id,
+                        WordTemplateImage.image_id.in_(used),
+                    )
+                )
+            ).all()
+            if len(image_digests) != len(used):
+                raise ValueError("editing_version_unavailable")
+            digests.update(image_digests)
+        scope = (
+            WordTemplateAsset.session_id == session_id,
+            WordTemplateAsset.sha256.in_(digests),
+        )
+        count, size = (
+            await connection.execute(
+                select(func.count(), func.sum(WordTemplateAsset.size)).where(*scope)
+            )
+        ).one()
+        if count != len(digests):
+            raise ValueError("editing_version_unavailable")
+        if size > _MAX_VERSION_ASSET_BYTES:
+            raise ValueError("editing_version_limit")
         return {(WordTemplateImage.__tablename__, "image_id"): sorted(used)}
 
+    async def copy_conversation_version_assets(
+        self,
+        connection: AsyncConnection,
+        source_session_id: str,
+        target_session_id: str,
+        versions: Select[tuple[Any]],
+        max_bytes: int,
+    ) -> int:
+        states = versions.subquery()
+        base = states.c.state[WordTemplateSession.__tablename__][0][
+            "base_sha256"
+        ].astext
+        images = (
+            func.jsonb_array_elements(states.c.state[WordTemplateImage.__tablename__])
+            .table_valued(column("value", JSONB))
+            .lateral()
+        )
+        required = (
+            select(base.label("sha256"))
+            .union(
+                select(images.c.value["sha256"].astext).select_from(
+                    states.join(images, true())
+                )
+            )
+            .subquery()
+        )
+        scope = (
+            WordTemplateAsset.session_id == source_session_id,
+            WordTemplateAsset.sha256.in_(select(required.c.sha256)),
+        )
+        count, size = (
+            await connection.execute(
+                select(
+                    func.count(),
+                    func.coalesce(func.sum(WordTemplateAsset.size), 0),
+                ).where(*scope)
+            )
+        ).one()
+        if count != await connection.scalar(select(func.count()).select_from(required)):
+            raise ValueError("editing_version_unavailable")
+        if size > max_bytes:
+            raise ValueError("editing_version_limit")
+        table = cast(Table, WordTemplateAsset.__table__)
+        await connection.execute(
+            insert(table).from_select(
+                ["session_id", "sha256", "content", "size", "retained"],
+                select(
+                    literal(target_session_id),
+                    WordTemplateAsset.sha256,
+                    WordTemplateAsset.content,
+                    WordTemplateAsset.size,
+                    literal(True),
+                ).where(*scope),
+            )
+        )
+        return size
+
     async def render_conversation_version(
-        self, state: Mapping[str, Any]
+        self, session_id: str, state: Mapping[str, Any]
     ) -> bytes | None:
         from fred_capability_word_template.operations import replay
 
         bases = state.get("cap_word_template_sessions", [])
-        raw = bases[0].get("base_content") if bases else None
-        if not raw:
+        base = bases[0].get("base_sha256") if bases else None
+        if not base:
             return None
         batches = sorted(
             state.get("cap_word_template_batches", []), key=lambda row: row["seq"]
         )
-        images = {
-            row["image_id"]: bytes.fromhex(row["content"][2:])
+        image_digests = {
+            row["image_id"]: row["sha256"]
             for row in state.get("cap_word_template_images", [])
         }
+        digests = {base, *image_digests.values()}
+        assets = await get_word_template_store().get_assets(session_id, digests)
+        if len(assets) != len(digests):
+            return None
         return await asyncio.to_thread(
             replay,
-            bytes.fromhex(raw[2:]),
+            assets[base],
             [json.loads(row["operations"]) for row in batches],
-            images,
+            {image_id: assets[digest] for image_id, digest in image_digests.items()},
         )
 
     manifest = CapabilityManifest(
@@ -198,6 +301,7 @@ class WordTemplateCapability(
             WordTemplateBatch,
             WordTemplateAnalysis,
             WordTemplateSnapshot,
+            WordTemplateAsset,
             WordTemplateImage,
         ],
     )

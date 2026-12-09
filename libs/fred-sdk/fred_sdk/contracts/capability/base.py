@@ -70,6 +70,7 @@ if TYPE_CHECKING:
     from langchain_core.messages import BaseMessage
     from langchain_core.tools import BaseTool
     from sqlalchemy.ext.asyncio import AsyncConnection
+    from sqlalchemy.sql import Select
 
 ConfigT = TypeVar("ConfigT", bound=BaseModel)
 StoredT = TypeVar("StoredT", bound=BaseModel)
@@ -131,11 +132,23 @@ class AgentCapability(ABC, Generic[ConfigT, StoredT, TurnOptionsT]):
 
     async def conversation_state_keys(
         self, connection: AsyncConnection, session_id: str
-    ) -> Mapping[tuple[str, str], Sequence[str]]:
+    ) -> Mapping[tuple[str, str], Sequence[str]] | None:
+        """Filter snapshot rows, or skip unavailable state."""
         return {}
 
+    async def copy_conversation_version_assets(
+        self,
+        connection: AsyncConnection,
+        source_session_id: str,
+        target_session_id: str,
+        versions: Select[tuple[Any]],
+        max_bytes: int,
+    ) -> int:
+        """Copy assets referenced by the retained states and return their total bytes."""
+        return 0
+
     async def render_conversation_version(
-        self, state: Mapping[str, Any]
+        self, session_id: str, state: Mapping[str, Any]
     ) -> bytes | None:
         return None
 

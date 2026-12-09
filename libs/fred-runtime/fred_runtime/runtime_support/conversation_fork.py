@@ -541,6 +541,10 @@ async def copy_managed_runtime_fork(
                 set(attachment_ids),
                 attachment_created_at or {},
             )
+        roots = await _copy_checkpoints(
+            conn, checkpointer, source_thread, target_thread, checkpoint_id
+        )
+        retained = h.fork_checkpoint_id.in_(roots)
         selected_versions = (composer_settings or {}).get(EDITING_VERSIONS_KEY)
         selected_versions = (
             [v for v in selected_versions if isinstance(v, str)]
@@ -560,7 +564,7 @@ async def copy_managed_runtime_fork(
                         else_=func.jsonb_build_array(),
                     )
                 )
-            ).where(prefix)
+            ).where(prefix, retained)
             try:
                 await copy_editing_versions(
                     conn,
@@ -573,9 +577,6 @@ async def copy_managed_runtime_fork(
                 )
             except ValueError as exc:
                 raise ConversationForkUnavailable(str(exc)) from exc
-        roots = await _copy_checkpoints(
-            conn, checkpointer, source_thread, target_thread, checkpoint_id
-        )
         restored_cards = []
         if active_editing:
             legacy_messages: Sequence[BaseMessage] | None = None
@@ -594,7 +595,6 @@ async def copy_managed_runtime_fork(
                         conn, target, user_id, checkpoint_messages
                     )
                 )
-        retained = h.fork_checkpoint_id.in_(roots)
         # Seal the selected reply together with its restored cards so the stale-link trigger keeps the anchor.
         copied_link = retained & (h.rank != rank) if restored_cards else retained
         await conn.execute(
