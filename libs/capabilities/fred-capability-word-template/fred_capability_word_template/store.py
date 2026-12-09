@@ -391,7 +391,8 @@ class WordTemplateStore(ABC):
     @abstractmethod
     async def get_assets(
         self, session_id: str, digests: Collection[str]
-    ) -> dict[str, bytes]: ...
+    ) -> dict[str, bytes]:  # pragma: no cover - interface
+        """The conversation's immutable assets, by digest."""
 
     @abstractmethod
     async def get_snapshot(

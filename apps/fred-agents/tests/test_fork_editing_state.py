@@ -616,9 +616,16 @@ async def test_word_forks_keep_the_right_logo_after_undo_and_source_erasure(
     from io import BytesIO
     from zipfile import ZipFile
 
-    import fred_capability_word_template.store as word_store
     from docx import Document
     from fred_capability_word_template.capability import WordTemplateCapability
+    from fred_capability_word_template.store import (
+        BaseRef,
+        SqlWordTemplateStore,
+        WordTemplateAsset,
+        WordTemplateBase,
+        WordTemplateBatch,
+        Writer,
+    )
     from fred_runtime.runtime_support.conversation_editing import erase_editing_state
     from PIL import Image
 
@@ -638,18 +645,18 @@ async def test_word_forks_keep_the_right_logo_after_undo_and_source_erasure(
     registry = CapabilityRegistry()
     registry.register(capability)
     tables = editing_tables(registry, registry.ids())
-    store = word_store.SqlWordTemplateStore(make_session_factory(engine))
-    monkeypatch.setattr(word_store, "_provider", lambda: store)
+    store = SqlWordTemplateStore(make_session_factory(engine))
+    monkeypatch.setattr("fred_capability_word_template.store._provider", lambda: store)
     async with engine.begin() as conn:
-        await conn.run_sync(word_store.WordTemplateBase.metadata.create_all)
+        await conn.run_sync(WordTemplateBase.metadata.create_all)
 
     docx = Document()
     docx.add_paragraph("Report")
     output = BytesIO()
     docx.save(output)
     base_content = output.getvalue()
-    base = word_store.BaseRef("template", "platform:1:report")
-    writer = word_store.Writer(**owner)
+    base = BaseRef("template", "platform:1:report")
+    writer = Writer(**owner)
 
     def png(color: str) -> bytes:
         image = BytesIO()
@@ -739,8 +746,8 @@ async def test_word_forks_keep_the_right_logo_after_undo_and_source_erasure(
         async with engine.connect() as conn:
             return set(
                 await conn.scalars(
-                    select(word_store.WordTemplateAsset.content).where(
-                        word_store.WordTemplateAsset.session_id == session_id
+                    select(WordTemplateAsset.content).where(
+                        WordTemplateAsset.session_id == session_id
                     )
                 )
             )
@@ -768,7 +775,7 @@ async def test_word_forks_keep_the_right_logo_after_undo_and_source_erasure(
         assert isinstance(version, str)
         snapshot = await history.editing_version(session_id, "owner", version)
         assert snapshot is not None
-        (batch,) = snapshot.state[word_store.WordTemplateBatch.__tablename__]
+        (batch,) = snapshot.state[WordTemplateBatch.__tablename__]
         assert "operations" not in batch
         digest = batch["operations_sha256"]
         payloads = await store.get_assets(session_id, {digest})
