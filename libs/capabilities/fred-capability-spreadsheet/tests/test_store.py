@@ -24,13 +24,17 @@ from fred_capability_spreadsheet.store import (
     SpreadsheetBase,
     SqlWorkbookSpecStore,
     StoredWorkbook,
+    WorkbookSpecRow,
     WorkbookSpecStore,
+    retain_workbook_specs,
 )
-from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
 
 
-async def _sql_store() -> SqlWorkbookSpecStore:
+async def _sql_sessions() -> async_sessionmaker[AsyncSession]:
+    """Create the capability tables on an isolated SQLite engine."""
     engine = create_async_engine(
         "sqlite+aiosqlite://",
         poolclass=StaticPool,
@@ -38,7 +42,7 @@ async def _sql_store() -> SqlWorkbookSpecStore:
     )
     async with engine.begin() as connection:
         await connection.run_sync(SpreadsheetBase.metadata.create_all)
-    return SqlWorkbookSpecStore(async_sessionmaker(engine, expire_on_commit=False))
+    return async_sessionmaker(engine, expire_on_commit=False)
 
 
 async def _exercise(store: WorkbookSpecStore) -> None:
@@ -58,7 +62,40 @@ async def _exercise(store: WorkbookSpecStore) -> None:
 @pytest.mark.parametrize("kind", ["sql", "memory"])
 def test_store_round_trip(kind):
     async def run() -> None:
-        store = await _sql_store() if kind == "sql" else MemoryWorkbookSpecStore()
+        store = (
+            SqlWorkbookSpecStore(await _sql_sessions())
+            if kind == "sql"
+            else MemoryWorkbookSpecStore()
+        )
         await _exercise(store)
 
     asyncio.run(run())
+
+
+@pytest.mark.asyncio
+async def test_spec_lifetime_follows_live_and_captured_references() -> None:
+    """Deduplicate shared content and prune specs with no live or captured use."""
+    sessions = await _sql_sessions()
+    store = SqlWorkbookSpecStore(sessions)
+    original = StoredWorkbook("w1", 1, "Budget", '{"sheets": ["é"]}')
+    unpublished = StoredWorkbook("w1", 3, "Budget", '{"sheets": ["draft"]}')
+
+    await store.put("source", "a", original)
+    await store.put("source", "b", StoredWorkbook("w2", 2, "Other", original.spec_json))
+    async with sessions.begin() as session:
+        rows = (await session.scalars(select(WorkbookSpecRow))).all()
+        assert [(row.spec_json, row.size) for row in rows] == [
+            (original.spec_json, len(original.spec_json.encode()))
+        ]
+        await retain_workbook_specs(await session.connection(), "source")
+
+    await store.put("source", "a", unpublished)
+    await store.put("source", "a", original)
+    assert await store.get("source", "a") == original
+    await store.clear("source", "a")
+    await store.clear("source", "b")
+    async with sessions.begin() as session:
+        rows = (await session.scalars(select(WorkbookSpecRow))).all()
+        assert [(row.spec_json, row.retained) for row in rows] == [
+            (original.spec_json, True)
+        ]

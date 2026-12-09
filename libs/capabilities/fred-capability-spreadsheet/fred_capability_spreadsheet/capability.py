@@ -26,7 +26,7 @@ import hashlib
 import json
 import logging
 import uuid
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from functools import wraps
 from pathlib import Path
@@ -50,6 +50,8 @@ from fred_sdk.contracts.context import (
 from fred_sdk.contracts.runtime import WorkspaceFsPort
 from langchain_core.tools import BaseTool, StructuredTool
 from pydantic import BaseModel, ValidationError
+from sqlalchemy.ext.asyncio import AsyncConnection
+from sqlalchemy.sql import Select
 
 from fred_capability_spreadsheet.revisions import (
     NO_BASE,
@@ -61,7 +63,10 @@ from fred_capability_spreadsheet.revisions import (
 from fred_capability_spreadsheet.store import (
     StoredWorkbook,
     WorkbookRow,
+    WorkbookSpecRow,
+    copy_workbook_specs,
     get_workbook_spec_store,
+    retain_workbook_specs,
 )
 from fred_capability_spreadsheet.workbook import (
     CreateSpreadsheetInput,
@@ -613,6 +618,7 @@ class SpreadsheetCapability(AgentCapability[EmptyModel, EmptyModel, EmptyModel])
     """Create downloadable Excel workbooks with a read-only preview pane."""
 
     conversation_state_tables = ("cap_spreadsheet_workbook",)
+    conversation_cleanup_tables = ("cap_spreadsheet_workbook_specs",)
 
     manifest = CapabilityManifest(
         id=SPREADSHEET_CAPABILITY_ID,
@@ -623,9 +629,31 @@ class SpreadsheetCapability(AgentCapability[EmptyModel, EmptyModel, EmptyModel])
         available_to_subagents=False,
         chat_parts=[SpreadsheetPreviewPart],
         side_panels=[SidePanelSpec(widget=PANE_WIDGET)],
-        tables=[WorkbookRow],
+        tables=[WorkbookRow, WorkbookSpecRow],
     )
     ConfigModel = EmptyModel
+
+    async def conversation_state_keys(
+        self, connection: AsyncConnection, session_id: str
+    ) -> Mapping[tuple[str, str], Sequence[str]] | None:
+        """Retain the specs referenced by the live rows being captured."""
+        digests = await retain_workbook_specs(connection, session_id)
+        return (
+            {(WorkbookRow.__tablename__, "spec_sha256"): digests} if digests else None
+        )
+
+    async def copy_conversation_version_assets(
+        self,
+        connection: AsyncConnection,
+        source_session_id: str,
+        target_session_id: str,
+        versions: Select[tuple[Any]],
+        max_bytes: int,
+    ) -> int:
+        """Give a fork independent copies of its retained workbook specs."""
+        return await copy_workbook_specs(
+            connection, source_session_id, target_session_id, versions, max_bytes
+        )
 
     @classmethod
     def migrations_location(cls) -> str:
