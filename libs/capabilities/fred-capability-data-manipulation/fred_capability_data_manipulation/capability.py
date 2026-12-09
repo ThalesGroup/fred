@@ -21,16 +21,25 @@ from fred_sdk.contracts.capability import (
     EmptyModel,
     TeamScopePolicy,
 )
+from fred_sdk.contracts.capability.preparation import PLATFORM_SETTINGS_SLOT
 from fred_sdk.contracts.context import (
     ToolContentBlock,
     ToolContentKind,
     ToolInvocationResult,
 )
+from fred_sdk.contracts.models import FieldSpec
 from langchain_core.tools import BaseTool, tool
 from pydantic import BaseModel, Field
 
-from .execution import DataManipulationError, manipulate_data
+from .execution import (
+    DEFAULT_EXECUTION_BUDGET_MS,
+    MAX_EXECUTION_BUDGET_MS,
+    MIN_EXECUTION_BUDGET_MS,
+    DataManipulationError,
+    manipulate_data,
+)
 
+CAPABILITY_ID = "data_manipulation"
 TOOL_NAME = "manipulate_data"
 _MAX_RUNS_PER_ACTIVATION = 3
 
@@ -55,16 +64,40 @@ def _response(text: str, *, is_error: bool = False) -> tuple[str, ToolInvocation
 class DataManipulationCapability(AgentCapability[EmptyModel, EmptyModel, EmptyModel]):
     ConfigModel = EmptyModel
     manifest = CapabilityManifest(
-        id="data_manipulation",
+        id=CAPABILITY_ID,
         version="0.1.0",
         name="capability.data_manipulation.name",
         description="capability.data_manipulation.description",
         icon="analytics",
         team_scope=TeamScopePolicy.ADMIN_GATED,
+        platform_settings_fields=[
+            FieldSpec(
+                key="execution_budget_ms",
+                type="integer",
+                default=DEFAULT_EXECUTION_BUDGET_MS,
+                min=MIN_EXECUTION_BUDGET_MS,
+                max=MAX_EXECUTION_BUDGET_MS,
+                title="capability.data_manipulation.execution_budget.title",
+                description="capability.data_manipulation.execution_budget.description",
+            )
+        ],
     )
 
     def tools(self, ctx: CapabilityContext[EmptyModel, EmptyModel]) -> list[BaseTool]:
         remaining_runs = _MAX_RUNS_PER_ACTIVATION
+        artifacts = ctx.services.preparation_artifacts
+        settings = (
+            artifacts.settings(f"{CAPABILITY_ID}:platform:{PLATFORM_SETTINGS_SLOT}")
+            if artifacts
+            else {}
+        )
+        budget = settings.get("execution_budget_ms")
+        execution_budget_ms = (
+            budget
+            if type(budget) is int
+            and MIN_EXECUTION_BUDGET_MS <= budget <= MAX_EXECUTION_BUDGET_MS
+            else DEFAULT_EXECUTION_BUDGET_MS
+        )
 
         @tool(
             TOOL_NAME,
@@ -88,7 +121,11 @@ class DataManipulationCapability(AgentCapability[EmptyModel, EmptyModel, EmptyMo
                 )
             remaining_runs -= 1
             try:
-                return _response(await manipulate_data(code, data_json))
+                return _response(
+                    await manipulate_data(
+                        code, data_json, execution_budget_ms=execution_budget_ms
+                    )
+                )
             except DataManipulationError as error:
                 return _response(str(error), is_error=True)
 

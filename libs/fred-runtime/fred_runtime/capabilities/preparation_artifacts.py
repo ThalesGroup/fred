@@ -12,7 +12,7 @@ from fred_core.filesystem.structures import BaseFilesystem
 class BoundPreparationArtifacts:
     def __init__(
         self,
-        filesystem: BaseFilesystem,
+        filesystem: BaseFilesystem | None,
         references: Mapping[str, str],
         settings: Mapping[str, Mapping[str, object]] | None = None,
     ) -> None:
@@ -21,21 +21,21 @@ class BoundPreparationArtifacts:
         self._settings = {key: dict(value) for key, value in (settings or {}).items()}
 
     def has_result(self, capability_id: str) -> bool:
-        return capability_id in self._references
+        return self._filesystem is not None and capability_id in self._references
 
     def settings(self, capability_id: str) -> Mapping[str, object]:
         return self._settings.get(capability_id, {})
 
     async def read_result(self, capability_id: str) -> bytes | None:
         reference = self._references.get(capability_id)
-        if reference is None:
+        if reference is None or self._filesystem is None:
             return None
         self._check_reference(reference)
         return await self._filesystem.read(reference)
 
     async def read_sibling(self, capability_id: str, filename: str) -> bytes | None:
         reference = self._references.get(capability_id)
-        if reference is None:
+        if reference is None or self._filesystem is None:
             return None
         self._check_reference(reference)
         if (

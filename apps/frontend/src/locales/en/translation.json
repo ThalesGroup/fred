@@ -373,7 +373,11 @@
     },
     "data_manipulation": {
       "name": "Scripted operations",
-      "description": "Runs a short program on the values passed to the tool and returns the result."
+      "description": "Runs a short program on the values passed to the tool and returns the result.",
+      "execution_budget": {
+        "title": "Execution budget per script (ms)",
+        "description": "Time allowed per script, from 1 to 500 ms. The setting applies to every agent that uses this capability."
+      }
     },
     "spreadsheet": {
       "name": "Generate an Excel file",
@@ -2551,7 +2555,12 @@
         "emptyKnowledgeBases": "No Knowledge Base definition has been published into this deployment yet.",
         "platformSettings": "Platform settings",
         "platformDrawer": {
-          "title": "{{name}}: platform settings"
+          "title": "{{name}}: platform settings",
+          "loading": "Loading settings...",
+          "loadError": "Could not load settings.",
+          "save": "Save",
+          "saved": "Settings saved.",
+          "saveError": "Could not save settings."
         }
       },
       "platformModelBindings": {

@@ -187,6 +187,10 @@ migrations described under "Registration, boot invariants, tables" below
 
 ---
 
+## Platform settings
+
+Declare non-secret `platform_settings_fields` to let a capability manager configure a capability across teams in Admin > Features. The capability must be advertised by one logical runtime, which can run multiple replicas. A managed turn reads the saved values through `ctx.services.preparation_artifacts.settings` using the key `<capability_id>:platform:_settings`. The `_settings` slot is reserved for these settings.
+
 ## Scope-private settings — what may leave the agent's scope
 
 An agent lives in a **scope**: today a team or a personal space. Projects and

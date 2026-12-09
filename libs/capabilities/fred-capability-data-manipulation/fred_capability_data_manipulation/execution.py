@@ -25,12 +25,13 @@ from typing import BinaryIO, Never
 MAX_CODE_BYTES = 4 * 1024
 MAX_DATA_BYTES = 16 * 1024
 MAX_RESULT_BYTES = 8 * 1024
+DEFAULT_EXECUTION_BUDGET_MS = 100
+MIN_EXECUTION_BUDGET_MS = 1
+MAX_EXECUTION_BUDGET_MS = 500
 
 _WALL_TIMEOUT_SECONDS = 1.0
 _OUTPUT_TOO_LARGE = "Output exceeded 8 KiB. Return a smaller result."
 _MONTY_ARGUMENTS = (
-    "--max-feed-duration",
-    "0.1",
     "--max-memory",
     "16777216",
     "--max-recursion-depth",
@@ -103,10 +104,14 @@ async def _read_output(stream: asyncio.StreamReader, limit: int) -> bytes:
     raise DataManipulationError(_OUTPUT_TOO_LARGE)
 
 
-async def _run_worker(program: bytes) -> tuple[int, bytes, bytes]:
+async def _run_worker(
+    program: bytes, execution_budget_ms: int
+) -> tuple[int, bytes, bytes]:
     with await asyncio.to_thread(_program_file, program) as source:
         worker = await asyncio.create_subprocess_exec(
             str(Path(sys.executable).with_name("monty")),
+            "--max-feed-duration",
+            str(execution_budget_ms / 1000),
             *_MONTY_ARGUMENTS,
             env={},
             stdin=source,
@@ -134,7 +139,9 @@ async def _run_worker(program: bytes) -> tuple[int, bytes, bytes]:
         raise
 
 
-async def manipulate_data(code: str, data_json: str) -> str:
+async def manipulate_data(
+    code: str, data_json: str, *, execution_budget_ms: int = DEFAULT_EXECUTION_BUDGET_MS
+) -> str:
     program = _prepare_program(code, data_json)
     if _workers.locked():
         raise DataManipulationError(
@@ -143,7 +150,7 @@ async def manipulate_data(code: str, data_json: str) -> str:
     async with _workers:
         try:
             async with asyncio.timeout(_WALL_TIMEOUT_SECONDS):
-                status, stdout, stderr = await _run_worker(program)
+                status, stdout, stderr = await _run_worker(program, execution_budget_ms)
         except TimeoutError:
             raise DataManipulationError(
                 "The program reached its deadline. Use fewer rows or simpler operations."
@@ -156,7 +163,7 @@ async def manipulate_data(code: str, data_json: str) -> str:
     if status != 0:
         if b"feed time limit exceeded" in stderr:
             raise DataManipulationError(
-                "The program exceeded 100 ms of execution time. Use fewer rows or simpler operations."
+                "The program exceeded its execution budget. Use fewer rows or simpler operations."
             )
         if b"MemoryError: memory limit exceeded:" in stderr:
             raise DataManipulationError(

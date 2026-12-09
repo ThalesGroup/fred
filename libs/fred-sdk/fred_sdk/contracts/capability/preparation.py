@@ -10,6 +10,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
 
+PLATFORM_SETTINGS_SLOT = "_settings"
+
 
 class PreparationSpec(BaseModel):
     """Manifest declaration for one capability's durable preparation."""

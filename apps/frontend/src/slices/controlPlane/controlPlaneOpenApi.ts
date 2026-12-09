@@ -5924,6 +5924,7 @@ export type CapabilityCatalogEntry = {
   icon: string;
   config_fields?: FieldSpec[];
   team_settings_fields?: FieldSpec[];
+  platform_settings_fields?: FieldSpec[];
   assets?: AssetSlot[];
   preparation?: PreparationSpec | null;
   team_scope?: TeamScopePolicy;
@@ -6719,6 +6720,7 @@ export type CapabilityEnablementItem = {
   personal_scope?: "enabled" | "disabled" | "default";
   /** The enable-with-settings form (rendered like config fields). */
   team_settings_fields?: FieldSpec[];
+  platform_settings_fields?: FieldSpec[];
   /** "tool": a pod-advertised capability. "agent": a control-plane-side projection of an agent template into this same catalog (CAPAB-01, RFC §8.6) — every team's access to every agent is an explicit admin grant, exactly like a tool. "model": a pod-advertised projection of one models_catalog.yaml (provider, name) pair (OBSERV-02 v3, RFC §8.7). "app": a control-plane projection of one installed Fred application. "knowledge_base": a control-plane projection of one published Knowledge Base definition — same enablement shape as an application, on its own ReBAC type so no capability or application grant can make one usable. */
   kind?: "tool" | "agent" | "model" | "app" | "knowledge_base";
   /** For a `kind="agent"` row: the template's default tool/MCP capability ids (RFC §8.6 `depends_on` gate, GitHub #2004 item 5). Enabling the agent for a team 409s unless each of these is already usable by that team - exposed so the admin UI can disable the grant up front and explain why (GitHub #2408). Always empty for `kind="tool"`/`"model"`. */

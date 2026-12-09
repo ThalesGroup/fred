@@ -2,6 +2,7 @@ import asyncio
 import json
 from pathlib import Path
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 from fred_capability_data_manipulation.capability import DataManipulationCapability
@@ -14,17 +15,17 @@ from fred_sdk.contracts.capability import (
     CapabilityIdentity,
     EmptyModel,
 )
-from fred_sdk.contracts.runtime import RuntimeServices
+from fred_sdk.contracts.runtime import PreparationArtifactsPort, RuntimeServices
 from langchain_core.messages import ToolMessage
 from langchain_core.tools import BaseTool
 
 
-def _tool() -> BaseTool:
+def _tool(artifacts: PreparationArtifactsPort | None = None) -> BaseTool:
     context = CapabilityContext(
         identity=CapabilityIdentity(user_id="test"),
         config=EmptyModel(),
         turn_options=EmptyModel(),
-        services=RuntimeServices(),
+        services=RuntimeServices(preparation_artifacts=artifacts),
     )
     (tool,) = DataManipulationCapability().tools(context)
     return tool
@@ -95,7 +96,7 @@ async def test_accepts_a_json_result_of_exactly_eight_kibibytes() -> None:
         (
             "total = 0\nfor value in range(10000000):\n    total += value\nresult = total",
             "null",
-            "100 ms",
+            "execution budget",
         ),
         ("result = len('x' * 24000000)", "null", "memory budget"),
     ],
@@ -118,6 +119,30 @@ async def test_concurrent_calls_are_admitted_up_to_the_worker_limit() -> None:
     assert len(rejected) == 10
     assert all("busy" in str(item) for item in rejected)
     assert await manipulate_data("result = 7", "null") == "7"
+
+
+@pytest.mark.parametrize(
+    ("configured", "duration"), [(27, "0.027"), (501, "0.1"), (True, "0.1")]
+)
+async def test_platform_budget_is_applied_by_the_worker(
+    monkeypatch: pytest.MonkeyPatch, configured: object, duration: str
+) -> None:
+    artifacts = Mock(spec=PreparationArtifactsPort)
+    artifacts.settings.return_value = {"execution_budget_ms": configured}
+    create_process = asyncio.create_subprocess_exec
+    arguments: list[str] = []
+
+    async def capture_worker(*args: str, **kwargs: Any) -> asyncio.subprocess.Process:
+        arguments.extend(args)
+        return await create_process(*args, **kwargs)
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", capture_worker)
+    tool = _tool(artifacts)
+    assert set(tool.args) == {"code", "data_json"}
+    assert (await _call(tool, "result = sum(data)", [1, 2])).content == "3"
+    artifacts.settings.assert_called_once_with("data_manipulation:platform:_settings")
+    offset = arguments.index("--max-feed-duration")
+    assert arguments[offset + 1] == duration
 
 
 async def test_cancellation_reaps_the_worker(monkeypatch: pytest.MonkeyPatch) -> None:

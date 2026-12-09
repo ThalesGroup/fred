@@ -373,7 +373,11 @@
     },
     "data_manipulation": {
       "name": "Traitements par script",
-      "description": "Exécute un court programme sur les valeurs transmises à l'outil et renvoie le résultat."
+      "description": "Exécute un court programme sur les valeurs transmises à l'outil et renvoie le résultat.",
+      "execution_budget": {
+        "title": "Budget d'exécution par script (ms)",
+        "description": "Durée accordée à chaque script, de 1 à 500 ms. Le réglage s'applique à tous les agents qui utilisent cette capability."
+      }
     },
     "spreadsheet": {
       "name": "Générer un fichier Excel",
@@ -2551,7 +2555,12 @@
         "emptyKnowledgeBases": "Aucune définition de base de connaissances n'a encore été publiée dans ce déploiement.",
         "platformSettings": "Réglages de la plateforme",
         "platformDrawer": {
-          "title": "{{name}} : réglages de la plateforme"
+          "title": "{{name}} : réglages de la plateforme",
+          "loading": "Chargement des réglages...",
+          "loadError": "Impossible de charger les réglages.",
+          "save": "Enregistrer",
+          "saved": "Réglages enregistrés.",
+          "saveError": "Impossible d'enregistrer les réglages."
         }
       },
       "platformModelBindings": {

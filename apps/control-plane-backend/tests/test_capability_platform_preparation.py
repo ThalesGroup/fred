@@ -35,8 +35,14 @@ from control_plane_backend.models.capability_preparation_models import (
     CapabilityPreparationAssetRow,
     CapabilityPreparationRow,
 )
+from control_plane_backend.product import service as product_service
 from fastapi import HTTPException, UploadFile
-from fred_sdk.contracts.capability.preparation import PreparationResult, PreparationSpec
+from fred_sdk.contracts.capability.preparation import (
+    PLATFORM_SETTINGS_SLOT,
+    PreparationResult,
+    PreparationSpec,
+)
+from fred_sdk.contracts.models import FieldSpec
 from sqlalchemy import create_engine, select, text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
@@ -139,6 +145,45 @@ async def test_platform_candidate_rejects_more_than_declared_slot_limit(
         )
     assert error.value.status_code == 422
     store.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_platform_settings_validate_catalog_bounds_without_preparation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source = SimpleNamespace(
+        runtime_id="r", enabled=True, preparation_enabled=False, base_url="http://r"
+    )
+    deps = SimpleNamespace(
+        configuration=SimpleNamespace(
+            platform=SimpleNamespace(runtime_catalog_sources=[source])
+        ),
+    )
+    entry = SimpleNamespace(
+        id="example",
+        platform_settings_fields=[
+            FieldSpec(key="budget_ms", type="integer", min=1, max=500, title="Budget")
+        ],
+    )
+    monkeypatch.setattr(
+        product_service,
+        "_available_capabilities_for_source",
+        AsyncMock(return_value=[entry]),
+    )
+    assert await preparation_api._validate_platform_settings(
+        deps, "r", "example", {"budget_ms": 125}
+    ) == {"budget_ms": 125}
+    for rejected in (
+        {"budget_ms": 0},
+        {"budget_ms": 501},
+        {"budget_ms": True},
+        {"extra": 1},
+    ):
+        with pytest.raises(HTTPException) as error:
+            await preparation_api._validate_platform_settings(
+                deps, "r", "example", rejected
+            )
+        assert error.value.status_code == 422
 
 
 @pytest.mark.asyncio
@@ -291,6 +336,31 @@ async def test_platform_candidate_promotion_and_reset_are_fenced() -> None:
             )
             assert references["example:platform:source"].endswith("/result.json")
             assert settings["example:platform:source"]["overrides"]
+        async with sessions.begin() as session:
+            await set_platform_selection_settings(
+                session,
+                runtime_id="r",
+                capability_id="example",
+                slot_key=PLATFORM_SETTINGS_SLOT,
+                settings={"budget_ms": 125},
+            )
+        async with sessions.begin() as session:
+            assert await current_platform_results(
+                session,
+                runtime_id="r",
+                include_preparations=False,
+                capability_ids=["example"],
+            ) == (
+                {},
+                {f"example:platform:{PLATFORM_SETTINGS_SLOT}": {"budget_ms": 125}},
+            )
+            await set_platform_selection_settings(
+                session,
+                runtime_id="r",
+                capability_id="example",
+                slot_key=PLATFORM_SETTINGS_SLOT,
+                settings={},
+            )
         async with sessions() as session:
             async with session.begin():
                 refreshed = await refresh_platform_candidate(

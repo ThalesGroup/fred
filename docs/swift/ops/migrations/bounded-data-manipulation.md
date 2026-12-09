@@ -11,11 +11,13 @@ Deployments that use the bundled `fred-agents` pod.
 
 ## Prerequisites
 
-Deploy the updated agent image, which includes the Monty runtime.
+Deploy the updated frontend, Control Plane, and `fred-agents` images. The agent image includes the Monty runtime.
 
 ## Configuration
 
-After all `fred-agents` replicas are running the updated image, grant feature access to the intended teams, then select Scripted operations under Tools > Advanced in the target agent's settings.
+After the rollout completes, grant feature access to the intended teams, then select Scripted operations under Tools > Advanced in the target agent's settings.
+
+To change the execution budget for all agents using Scripted operations, open its settings in Admin > Features. The capability manager can set an integer from 1 to 500 ms. The default is 100 ms. The bundled `fred-agents` runtime shares the setting across its teams and replicas. A change applies on the next managed chat turn.
 
 ## Upgrade
 
@@ -31,6 +33,6 @@ Remove the capability from the agents using it before reverting the image.
 
 ## Limitations
 
-Each execution receives up to 16 KiB of supplied JSON, with a 100 ms execution budget and a 16 MiB interpreter heap limit. File and corpus access use their own tools.
+Each execution receives up to 16 KiB of supplied JSON and has a 16 MiB interpreter heap limit. The worker has a one-second deadline that includes startup and output collection. File and corpus access use their own tools.
 
 Each runtime activation allows three calls. Resuming an execution starts a new activation and renews that budget.

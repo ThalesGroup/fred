@@ -4219,6 +4219,7 @@ async def get_runtime_binding_for_team(
             and source.preparation_enabled
             for source in runtime_sources
         )
+        selected_capabilities = instance.tuning.selected_capability_ids or []
         session_factory_provider = getattr(deps, "get_sql_session_factory", None)
         if session_factory_provider is not None:
             if session is None:
@@ -4228,12 +4229,15 @@ async def get_runtime_binding_for_team(
                         agent_instance_id=agent_instance_id,
                         team_id=str(team_id),
                     )
-                    if platform_preparation_enabled:
+                    if platform_preparation_enabled or selected_capabilities:
                         (
                             platform_results,
                             platform_settings,
                         ) = await current_platform_results(
-                            results_session, runtime_id=instance.source_runtime_id
+                            results_session,
+                            runtime_id=instance.source_runtime_id,
+                            include_preparations=platform_preparation_enabled,
+                            capability_ids=selected_capabilities,
                         )
                         results.update(platform_results)
             else:
@@ -4242,12 +4246,15 @@ async def get_runtime_binding_for_team(
                     agent_instance_id=agent_instance_id,
                     team_id=str(team_id),
                 )
-                if platform_preparation_enabled:
+                if platform_preparation_enabled or selected_capabilities:
                     (
                         platform_results,
                         platform_settings,
                     ) = await current_platform_results(
-                        session, runtime_id=instance.source_runtime_id
+                        session,
+                        runtime_id=instance.source_runtime_id,
+                        include_preparations=platform_preparation_enabled,
+                        capability_ids=selected_capabilities,
                     )
                     results.update(platform_results)
         return (

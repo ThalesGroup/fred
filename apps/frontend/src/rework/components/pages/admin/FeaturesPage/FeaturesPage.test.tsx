@@ -1025,6 +1025,25 @@ describe("FeaturesPage platform settings action", () => {
     ).toHaveLength(1);
     expect(rows[1].lastElementChild?.querySelector("button")).toBeNull();
   });
+
+  it("shows a gear for a capability that declares platform settings", () => {
+    h.list = {
+      data: {
+        items: [
+          cap({
+            id: "data_manipulation",
+            runtime_id: "fred-agents",
+            platform_settings_fields: [{ key: "execution_budget_ms", title: "Budget", type: "integer" }],
+          }),
+        ],
+      },
+      isLoading: false,
+      isError: false,
+    };
+    const table = document.createElement("div");
+    table.innerHTML = render();
+    expect(table.querySelectorAll('button[aria-label="rework.admin.capabilities.platformSettings"]')).toHaveLength(1);
+  });
 });
 
 it("opens the global Skills inventory without choosing a team or agent", async () => {

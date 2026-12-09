@@ -5,12 +5,17 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Sequence
 from datetime import timedelta
 from typing import Literal, cast
 from uuid import UUID, uuid4
 
 from fred_core.store.base_content_store import ContentStore
-from fred_sdk.contracts.capability.preparation import PreparationAsset, PreparationWork
+from fred_sdk.contracts.capability.preparation import (
+    PLATFORM_SETTINGS_SLOT,
+    PreparationAsset,
+    PreparationWork,
+)
 from pydantic import JsonValue
 from sqlalchemy import or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -265,36 +270,44 @@ async def current_agent_results(
 
 
 async def current_platform_results(
-    session: AsyncSession, *, runtime_id: str
+    session: AsyncSession,
+    *,
+    runtime_id: str,
+    include_preparations: bool = True,
+    capability_ids: Sequence[str] = (),
 ) -> tuple[dict[str, str], dict[str, dict[str, object]]]:
-    selections = (
-        (
-            await session.execute(
-                select(CapabilityPlatformSelectionRow).where(
-                    CapabilityPlatformSelectionRow.runtime_id == runtime_id
-                )
-            )
-        )
-        .scalars()
-        .all()
+    statement = select(CapabilityPlatformSelectionRow).where(
+        CapabilityPlatformSelectionRow.runtime_id == runtime_id
     )
+    if not include_preparations:
+        if not capability_ids:
+            return {}, {}
+        statement = statement.where(
+            CapabilityPlatformSelectionRow.slot_key == PLATFORM_SETTINGS_SLOT,
+            CapabilityPlatformSelectionRow.capability_id.in_(capability_ids),
+        )
+    selections = (await session.scalars(statement)).all()
     active_ids = [
         selection.active_preparation_id
         for selection in selections
-        if selection.active_preparation_id is not None
+        if include_preparations and selection.active_preparation_id is not None
     ]
-    active_rows = {
-        row.id: row
-        for row in (
-            await session.execute(
-                select(CapabilityPreparationRow).where(
-                    CapabilityPreparationRow.id.in_(active_ids),
-                    CapabilityPreparationRow.is_current.is_(True),
-                    CapabilityPreparationRow.state == "succeeded",
+    active_rows = (
+        {
+            row.id: row
+            for row in (
+                await session.execute(
+                    select(CapabilityPreparationRow).where(
+                        CapabilityPreparationRow.id.in_(active_ids),
+                        CapabilityPreparationRow.is_current.is_(True),
+                        CapabilityPreparationRow.state == "succeeded",
+                    )
                 )
-            )
-        ).scalars()
-    }
+            ).scalars()
+        }
+        if active_ids
+        else {}
+    )
     results = {}
     settings = {}
     for selection in selections:
