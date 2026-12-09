@@ -205,6 +205,13 @@ compatibility once the picker is shown; it does not make one appear.
 - Owns tables? Own `DeclarativeBase`, `cap_<id>_*` names, no core foreign keys, an Alembic
   tree beside the package, and `migrations_location()` returning its path. See
   `fred-capability-writable-document`: `store.py` + `writable_document_migrations/`.
+- The user or agent can resume editing in a later turn? Follow [Conversation
+  state and forks](../../../docs/swift/capabilities/AUTHORING.md#conversation-state-and-forks).
+  Classify temporary drafts, editable state, and published files. Persist resumable
+  state in shared, conversation-scoped storage. Register lightweight editing
+  references in `conversation_state_tables` and give retained payloads a
+  capability-owned copy and cleanup path. In the new conversation, both the
+  restored editor and inherited checkpoints must resolve their own payloads.
 - Team scope: `TeamScopePolicy.DEFAULT_ON` (no admin gate; incompatible with a *required*
   team-settings field) or `ADMIN_GATED` (default). MCP catalog servers use the same enum
   via `MCPServerConfiguration.team_scope` in `mcp_catalog.yaml` — default `admin_gated`.
@@ -246,8 +253,10 @@ settings port (None when disabled). See AUTHORING.md and `RUNTIME-EXECUTION-CONT
   the capability and call `registry.validate()` to prove it passes the boot invariant;
   exercise `validate_config`, `chat_controls`, and each tool with a stubbed
   `RuntimeServices` port. A missing port must **fail loud**, not silently return nothing.
-- Run `make test` + `make code-quality` in `libs/fred-runtime` (and `libs/fred-sdk` if you
-  touched the contract surface). Green before claiming done.
+- For resumable state, exercise the PostgreSQL fork path before and after a change,
+  edit both branches independently, fork again, and erase an ancestor. Check that
+  historical downloads still resolve and that released drafts and erased files are cleaned up.
+- Run the affected tests and `make code-quality` from the monorepo root.
 - Users interact with it? Add its discover tour (`requiresFeature: "<capability id>"`), as
   `docs/swift/capabilities/AUTHORING.md` "Ships something users see?" describes.
 

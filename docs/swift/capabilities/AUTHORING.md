@@ -389,6 +389,46 @@ fall back to a generic capability icon in the admin catalog.
 
 ---
 
+## Conversation state and forks
+
+Decide what the user should be able to resume from an earlier assistant reply.
+Keep scratch state that can be rebuilt in the current turn. Persist an unfinished
+draft only when another turn or worker needs it, and give it an owner and a cleanup
+condition. Publish downloadable files through the conversation filesystem.
+
+For an editable deliverable, join the Runtime's fork lifecycle through the SDK
+hooks in `fred_sdk/contracts/capability/base.py`:
+
+- Scope durable rows by `session_id` and declare them in `manifest.tables`.
+  List the live metadata and content references in `conversation_state_tables`.
+  Use `conversation_state_keys` to select the records needed at the checkpoint,
+  such as the images already placed in a document.
+- Store substantial contents as immutable payloads in the owning capability.
+  Reuse one payload per content digest within a conversation. Both the live
+  editor and the version index should reference it. Keep full documents,
+  file bytes, and edit journals out of `session_editing_versions.state`.
+  Keep payloads while a live row or a retained checkpoint needs them.
+  Release superseded drafts once they have no readers.
+- Implement `copy_conversation_version_assets` to resolve the payloads required
+  by the supplied retained states within `max_bytes`, and persist them under the
+  target conversation. Runtime restores the selected checkpoint as the target's
+  live state. The source and target can then evolve and be erased independently.
+  Register additional session-owned payload and cache tables in
+  `conversation_cleanup_tables` and use the Runtime's session write fence for
+  delayed writes that could recreate erased data.
+- For historical downloads, declare `conversation_export` and implement
+  `render_conversation_version` using the target session's stored references.
+  Use `restore_fork_documents` when restored documents need chat cards and
+  `require_ready_fork_routes` for conversation-scoped editor routes that need
+  the target to be ready.
+
+`spreadsheet` is the reference for a versioned workbook spec.
+`word_template` shows how to retain templates, images, and edit batches for
+historical rendering. Validate the checkpoint path on PostgreSQL using
+`apps/fred-agents/tests/test_fork_editing_state.py` as a starting point.
+
+---
+
 ## Ships a side panel? Declare its launcher (#2459)
 
 A side panel is declared in the capability's frontend plugin
@@ -506,8 +546,7 @@ register it and call `registry.validate()` to prove it passes the boot invariant
 (a bare harness may inject `None` — fail loud, as `document_access` does). Shipped a
 breaking config change (removed/renamed/retyped a field)? Add a `resolve_stored_config`
 round-trip test for the `upgrade_config` path too — see "Evolving a capability's config"
-above. Run `make test` + `make code-quality` in `libs/fred-runtime` (and `libs/fred-sdk`
-if you touched the contract surface) — green before you claim done.
+above. Run the affected tests and `make code-quality` from the monorepo root.
 
 ---
 
