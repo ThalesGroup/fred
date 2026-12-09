@@ -143,6 +143,8 @@ it("combines cursor pages to highlight saved activity and the answer and hides r
     await vi.waitFor(() =>
       expect(container.querySelector("[aria-current=true]")?.textContent).toContain("Recorded question"),
     );
+    expect(container.textContent).toContain("I need to read the document first.");
+    expect(container.querySelector('[data-tour="chat-trace"]')).toBeNull();
 
     await repaint({ kind: "tool", ref: "attempt", callId: "tool-id" });
     await vi.waitFor(() => {
@@ -162,6 +164,7 @@ it("combines cursor pages to highlight saved activity and the answer and hides r
       expect(container.querySelector("[aria-current=true] strong")?.textContent).toBe("recorded answer"),
     );
     expect(container.textContent).toContain("Recorded question");
+    expect(container.textContent).toContain("I need to read the document first.");
     const viewport = container.querySelector<HTMLElement>("[data-trace-scroll]")!;
     const scrolled = vi.spyOn(viewport, "getBoundingClientRect");
     await repaint({ kind: "llm", ref: "final", isTerminal: true, requestedToolCallIds: ["unavailable-tool"] });

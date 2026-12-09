@@ -180,11 +180,10 @@ function SavedThread({
         return (
           <div className={styles.reply} key={row.id}>
             <ThoughtTrace
-              key={activeEntry ? selection?.ref : row.id}
               messages={visibleTrace}
               done
               selectedEntryKey={activeEntry}
-              initiallyOpen={Boolean(activeEntry)}
+              alwaysExpanded
               hitlAnswerSummariesByCallId={row.hitlAnswerSummariesByCallId}
             />
             <div className={styles.answer} aria-current={index === activeAnswerIndex || undefined}>

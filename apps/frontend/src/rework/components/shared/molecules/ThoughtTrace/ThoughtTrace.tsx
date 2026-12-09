@@ -41,7 +41,7 @@ interface ThoughtTraceProps {
   pendingToolCallIds?: readonly string[] | null;
   hitlAnswerSummariesByCallId?: Record<string, HitlAnswerSummary>;
   selectedEntryKey?: string;
-  initiallyOpen?: boolean;
+  alwaysExpanded?: boolean;
 }
 
 /**
@@ -78,7 +78,7 @@ export function ThoughtTrace({
   pendingToolCallIds,
   hitlAnswerSummariesByCallId,
   selectedEntryKey,
-  initiallyOpen,
+  alwaysExpanded = false,
 }: ThoughtTraceProps) {
   const { t } = useTranslation();
   // Memoized: this fold runs on every streamed delta, and the page re-renders
@@ -94,7 +94,8 @@ export function ThoughtTrace({
   const initialSkills = useMemo(() => traceRows(entries.slice(0, initialSkillCount)), [entries, initialSkillCount]);
   const summary = useMemo(() => traceSummary(entries, pendingToolCallIds), [entries, pendingToolCallIds]);
   const label = useSummaryLabel(summary);
-  const { expanded, toggle } = useTraceExpansion(done, initiallyOpen);
+  const { expanded: userExpanded, toggle } = useTraceExpansion(done);
+  const expanded = alwaysExpanded || userExpanded;
   // Only when open. `toThreadMessages` rebuilds every exchange's traceMessages
   // array on each streamed frame, so this memo is invalidated for the WHOLE
   // conversation on every token — and traceRows flattens markdown. Behind the
@@ -106,6 +107,10 @@ export function ThoughtTrace({
   const hasActivities = entries.length > initialSkillCount;
 
   if (entries.length === 0) return null;
+
+  const summaryText = (
+    <span className={`${styles.summary} ${summary.running ? styles.summaryStreaming : ""}`}>{label}</span>
+  );
 
   return (
     <div className={styles.root} aria-label={t("rework.chatTrace.ariaLabel")}>
@@ -121,21 +126,24 @@ export function ThoughtTrace({
           ))}
         </div>
       )}
-      {hasActivities && (
-        <button
-          type="button"
-          className={styles.toggle}
-          onClick={toggle}
-          aria-expanded={expanded}
-          data-tour={TOUR_ANCHORS.chatTrace}
-          title={t(expanded ? "rework.chatTrace.hide" : "rework.chatTrace.show")}
-        >
-          <span className={styles.chevron} aria-hidden="true">
-            <Icon category="outlined" type={expanded ? "expand_less" : "expand_more"} />
-          </span>
-          <span className={`${styles.summary} ${summary.running ? styles.summaryStreaming : ""}`}>{label}</span>
-        </button>
-      )}
+      {hasActivities &&
+        (alwaysExpanded ? (
+          <div className={styles.header}>{summaryText}</div>
+        ) : (
+          <button
+            type="button"
+            className={`${styles.header} ${styles.toggle}`}
+            onClick={toggle}
+            aria-expanded={expanded}
+            data-tour={TOUR_ANCHORS.chatTrace}
+            title={t(expanded ? "rework.chatTrace.hide" : "rework.chatTrace.show")}
+          >
+            <span className={styles.chevron} aria-hidden="true">
+              <Icon category="outlined" type={expanded ? "expand_less" : "expand_more"} />
+            </span>
+            {summaryText}
+          </button>
+        ))}
 
       {/* One sequence, in the order the turn actually unfolded: reasoning and
           tool steps alternate rather than being stacked into two lanes. */}
