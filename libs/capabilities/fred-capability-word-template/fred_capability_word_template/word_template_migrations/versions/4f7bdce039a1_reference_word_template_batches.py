@@ -65,19 +65,33 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     op.add_column(BATCHES, sa.Column("operations", sa.Text()))
-    postgres = op.get_bind().dialect.name == "postgresql"
-    convert_content = (
-        "convert_from(asset.content, 'UTF8')"
-        if postgres
-        else "CAST(asset.content AS TEXT)"
+    batches = sa.table(
+        BATCHES,
+        sa.column("session_id"),
+        sa.column("operations_sha256"),
+        sa.column("operations"),
     )
-    op.execute(f"""
-        UPDATE cap_word_template_batches SET operations = (
-            SELECT {convert_content} FROM cap_word_template_assets AS asset
-            WHERE asset.session_id = cap_word_template_batches.session_id
-              AND asset.sha256 = cap_word_template_batches.operations_sha256
+    assets = sa.table(
+        "cap_word_template_assets",
+        sa.column("session_id"),
+        sa.column("sha256"),
+        sa.column("content"),
+    )
+    content = (
+        sa.func.convert_from(assets.c.content, "UTF8")
+        if op.get_bind().dialect.name == "postgresql"
+        else assets.c.content.cast(sa.Text())
+    )
+    op.execute(
+        batches.update().values(
+            operations=sa.select(content)
+            .where(
+                assets.c.session_id == batches.c.session_id,
+                assets.c.sha256 == batches.c.operations_sha256,
+            )
+            .scalar_subquery()
         )
-    """)
+    )
     op.execute("""
         DELETE FROM cap_word_template_assets AS asset WHERE EXISTS (
             SELECT 1 FROM cap_word_template_batches AS batch
