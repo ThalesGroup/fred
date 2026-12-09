@@ -41,12 +41,14 @@ def test_capability_registers_and_validates_clean():
     assert "writable_document" in registry.ids()
 
 
-def test_owned_table_is_prefixed_and_has_no_foreign_keys():
+def test_owned_tables_are_prefixed_and_have_no_foreign_keys():
     manifest = WritableDocumentCapability.manifest
-    assert [t.__tablename__ for t in manifest.tables] == ["cap_writable_document_docs"]
-    table = manifest.tables[0].__table__
-    assert table.name.startswith("cap_writable_document_")
-    assert not table.foreign_keys
+    assert {t.__tablename__ for t in manifest.tables} == {
+        "cap_writable_document_docs",
+        "cap_writable_document_contents",
+    }
+    for model in manifest.tables:
+        assert not model.__table__.foreign_keys
 
 
 def test_manifest_declares_chat_part_side_panel_and_router():

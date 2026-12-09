@@ -56,7 +56,8 @@ from sqlalchemy import (
     select,
     true,
 )
-from sqlalchemy.dialects.postgresql import JSONB, insert as pg_insert
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import (
     AsyncConnection,
@@ -285,8 +286,11 @@ class WritableDocumentStore(ABC):
 class SqlWritableDocumentStore(WritableDocumentStore):
     """Async SQLAlchemy-backed store over ``cap_writable_document_docs``."""
 
-    def __init__(self, sessionmaker: async_sessionmaker[AsyncSession]) -> None:
+    def __init__(
+        self, sessionmaker: async_sessionmaker[AsyncSession], *, managed: bool = False
+    ) -> None:
         self._sessionmaker = sessionmaker
+        self._managed = managed
 
     async def upsert(self, record: WritableDocumentRecord) -> WritableDocumentRecord:
         async with self._sessionmaker() as session:
@@ -299,7 +303,8 @@ class SqlWritableDocumentStore(WritableDocumentStore):
                     if await session.scalar(existing.limit(1)) is None:
                         raise PermissionError("Conversation is unavailable")
                 if (
-                    session.get_bind().dialect.name == "postgresql"
+                    self._managed
+                    or session.get_bind().dialect.name == "postgresql"
                     or is_managed_fork_session_id(record.session_id)
                 ) and not await open_managed_session_write_fence(
                     session, record.session_id
@@ -427,7 +432,7 @@ def get_writable_document_store() -> WritableDocumentStore:
 
     if _provider is not None:
         return _provider()
-    return SqlWritableDocumentStore(_default_sessionmaker())
+    return SqlWritableDocumentStore(_default_sessionmaker(), managed=True)
 
 
 def set_store_provider(provider: Callable[[], WritableDocumentStore]) -> None:
