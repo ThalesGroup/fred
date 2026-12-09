@@ -426,7 +426,16 @@ export function ConversationTraceTiming({
                 >
                   <span className={styles.rowName}>
                     <b data-kind={kind}>{t(kind)}</b>
-                    <span>{name || t("unavailable")}</span>
+                    <span
+                      onMouseEnter={({ currentTarget }) => {
+                        if (name && currentTarget.scrollWidth > currentTarget.clientWidth) {
+                          currentTarget.title = name;
+                        }
+                      }}
+                      onMouseLeave={({ currentTarget }) => currentTarget.removeAttribute("title")}
+                    >
+                      {name || t("unavailable")}
+                    </span>
                     {transport && <small className={styles.transportLabel}>{transport}</small>}
                   </span>
                   <svg

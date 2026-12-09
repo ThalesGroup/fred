@@ -6600,8 +6600,9 @@ The turn Timeline shows the recorded start and end times of the turn,
 call durations and measured gaps. Each gap follows the call that starts the
 interval and appears above any intervening tool rows. Select the gap to see
 its start, duration and end. Model calls and tools appear in execution
-order. Rows align SSE or HTTP to the right of the call-name column when
-provider frames or an HTTP attempt were recorded. When provider indexes are
+order. Hovering over a truncated tool or model name reveals the full name.
+Rows align SSE or HTTP to the right of the call-name column when provider
+frames or an HTTP attempt were recorded. When provider indexes are
 available within the chart's load limit, blue segments distinguish waiting,
 reasoning and response. Markers
 above and below the selected call's bar show the first text received and sent
