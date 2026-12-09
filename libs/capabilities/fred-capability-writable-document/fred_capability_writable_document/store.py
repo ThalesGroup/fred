@@ -45,16 +45,21 @@ from fred_core.history.managed_session_erasure import open_managed_session_write
 from fred_sdk.contracts.execution import is_managed_fork_session_id
 from sqlalchemy import (
     DateTime,
+    Index,
     Integer,
     String,
     Table,
     Text,
     column,
+    delete,
+    false,
     func,
     insert,
     literal,
     select,
+    text,
     true,
+    update,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -136,8 +141,48 @@ class WritableDocumentContent(WritableDocumentBase):
     content_md: Mapped[str] = mapped_column(Text, nullable=False)
     size: Mapped[int] = mapped_column(Integer, nullable=False)
 
+    retained: Mapped[bool] = mapped_column(nullable=False, server_default=false())
 
-async def retain_document_contents(
+
+Index(
+    "ix_cap_writable_document_contents_unretained",
+    WritableDocumentContent.session_id,
+    postgresql_where=~WritableDocumentContent.retained,
+    sqlite_where=~WritableDocumentContent.retained,
+)
+
+_LIVE_CONTENT = (
+    WritableDocumentDoc.session_id == WritableDocumentContent.session_id
+) & (WritableDocumentDoc.content_sha256 == WritableDocumentContent.sha256)
+
+
+async def pin_document_contents(
+    connection: AsyncConnection, session_id: str
+) -> list[str]:
+    digests = sorted(
+        set(
+            await connection.scalars(
+                select(WritableDocumentDoc.content_sha256)
+                .join_from(WritableDocumentDoc, WritableDocumentContent, _LIVE_CONTENT)
+                .where(WritableDocumentDoc.session_id == session_id)
+                .with_for_update(of=WritableDocumentDoc)
+            )
+        )
+    )
+    if digests:
+        await connection.execute(
+            update(WritableDocumentContent)
+            .where(
+                WritableDocumentContent.session_id == session_id,
+                ~WritableDocumentContent.retained,
+                WritableDocumentContent.sha256.in_(digests),
+            )
+            .values(retained=True)
+        )
+    return digests
+
+
+async def store_document_contents(
     connection: AsyncConnection, session_id: str, contents: Iterable[str]
 ) -> dict[str, str]:
     digests: dict[str, str] = {}
@@ -192,9 +237,13 @@ async def copy_document_contents(
         raise ValueError("editing_version_limit")
     await connection.execute(
         insert(cast(Table, content.__table__)).from_select(
-            ["session_id", "sha256", "content_md", "size"],
+            ["session_id", "sha256", "content_md", "size", "retained"],
             select(
-                literal(target), content.sha256, content.content_md, content.size
+                literal(target),
+                content.sha256,
+                content.content_md,
+                content.size,
+                true(),
             ).where(*scope),
         )
     )
@@ -205,8 +254,7 @@ def _documents():
     return select(WritableDocumentDoc, WritableDocumentContent.content_md).join_from(
         WritableDocumentDoc,
         WritableDocumentContent,
-        (WritableDocumentDoc.session_id == WritableDocumentContent.session_id)
-        & (WritableDocumentDoc.content_sha256 == WritableDocumentContent.sha256),
+        _LIVE_CONTENT,
     )
 
 
@@ -302,15 +350,23 @@ class SqlWritableDocumentStore(WritableDocumentStore):
                     )
                     if await session.scalar(existing.limit(1)) is None:
                         raise PermissionError("Conversation is unavailable")
+                postgres = session.get_bind().dialect.name == "postgresql"
+                if postgres:
+                    await session.execute(text("SET LOCAL lock_timeout = '1s'"))
+                    await session.execute(
+                        select(
+                            func.pg_advisory_xact_lock(func.hashtext(record.session_id))
+                        )
+                    )
                 if (
                     self._managed
-                    or session.get_bind().dialect.name == "postgresql"
+                    or postgres
                     or is_managed_fork_session_id(record.session_id)
                 ) and not await open_managed_session_write_fence(
                     session, record.session_id
                 ):
                     raise PermissionError("Conversation is unavailable")
-                digests = await retain_document_contents(
+                digests = await store_document_contents(
                     await session.connection(), record.session_id, [record.content_md]
                 )
                 digest = digests[record.content_md]
@@ -347,6 +403,16 @@ class SqlWritableDocumentStore(WritableDocumentStore):
                         .returning(WritableDocumentDoc)
                     )
                 ).one()
+                active = select(WritableDocumentDoc.content_sha256).where(
+                    WritableDocumentDoc.session_id == record.session_id
+                )
+                await session.execute(
+                    delete(WritableDocumentContent).where(
+                        WritableDocumentContent.session_id == record.session_id,
+                        ~WritableDocumentContent.retained,
+                        WritableDocumentContent.sha256.not_in(active),
+                    )
+                )
                 return _to_record(row, record.content_md)
 
     async def get(

@@ -41,5 +41,6 @@ formats and their matching schema.
 ## Limitations
 
 Use a fresh conversation when testing native snapshots from earlier fork
-drafts. Distinct Markdown revisions are retained until their conversation
-is erased.
+drafts. Keep in mind that a fork reads the entire prefix up to the selected
+checkpoint. Only the current content and Markdown revisions referenced by
+checkpoints are retained.

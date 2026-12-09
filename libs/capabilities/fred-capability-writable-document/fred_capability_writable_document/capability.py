@@ -45,7 +45,7 @@ replace:
 from __future__ import annotations
 
 import logging
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Literal, cast
@@ -80,7 +80,8 @@ from fred_capability_writable_document.store import (
     copy_document_contents,
     get_writable_document_store,
     new_document_id,
-    retain_document_contents,
+    pin_document_contents,
+    store_document_contents,
 )
 
 logger = logging.getLogger(__name__)
@@ -393,6 +394,16 @@ class WritableDocumentCapability(AgentCapability[EmptyModel, EmptyModel, EmptyMo
     conversation_cleanup_tables = (WritableDocumentContent.__tablename__,)
     require_ready_fork_routes = True
 
+    async def conversation_state_keys(
+        self, connection: AsyncConnection, session_id: str
+    ) -> Mapping[tuple[str, str], Sequence[str]] | None:
+        digests = await pin_document_contents(connection, session_id)
+        return (
+            {(WritableDocumentDoc.__tablename__, "content_sha256"): digests}
+            if digests
+            else None
+        )
+
     async def copy_conversation_version_assets(
         self,
         connection: AsyncConnection,
@@ -458,7 +469,7 @@ class WritableDocumentCapability(AgentCapability[EmptyModel, EmptyModel, EmptyMo
                 ):
                     documents[document.document_id] = document
         if documents:
-            digests = await retain_document_contents(
+            digests = await store_document_contents(
                 connection,
                 target_session_id,
                 (document.content_md for document in documents.values()),

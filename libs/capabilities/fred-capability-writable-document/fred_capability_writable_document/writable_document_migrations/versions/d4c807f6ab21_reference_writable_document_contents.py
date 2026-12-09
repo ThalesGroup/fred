@@ -28,6 +28,14 @@ def upgrade() -> None:
         sa.Column("sha256", sa.String(64), primary_key=True),
         sa.Column("content_md", sa.Text(), nullable=False),
         sa.Column("size", sa.Integer(), nullable=False),
+        sa.Column("retained", sa.Boolean(), nullable=False, server_default=sa.false()),
+    )
+    op.create_index(
+        "ix_cap_writable_document_contents_unretained",
+        PAYLOAD,
+        ["session_id"],
+        postgresql_where=sa.text("NOT retained"),
+        sqlite_where=sa.text("NOT retained"),
     )
     op.add_column(DOCS, sa.Column("content_sha256", sa.String(64)))
     bind = op.get_bind()

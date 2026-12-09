@@ -265,6 +265,7 @@ async def test_word_survives_forks_from_a_legacy_branch_and_keeps_checkpoint_edi
             )
             return {EDITING_VERSIONS_KEY: versions}
 
+        await write("recovered", "word", "# Uncaptured draft")
         await write("recovered", "word", "# Manual edit")
         await write("recovered", "word", "# Manual edit")
         root = await checkpointer.aget_tuple(
@@ -290,7 +291,7 @@ async def test_word_survives_forks_from_a_legacy_branch_and_keeps_checkpoint_edi
                         WritableDocumentContent.session_id == "recovered"
                     )
                 )
-            ) == {word["content_md"], "# Manual edit", "# Later edit"}
+            ) == {"# Manual edit", "# Later edit"}
         anchors = dict(await history.editing_version_anchors("edited", "owner"))
         version_ids = anchors[1][EDITING_VERSIONS_KEY]
         assert isinstance(version_ids, list)
