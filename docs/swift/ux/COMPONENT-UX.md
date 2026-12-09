@@ -6599,8 +6599,8 @@ The turn Timeline shows the recorded start and end times of the turn,
 call durations and measured gaps. Each gap follows the call that starts the
 interval and appears above any intervening tool rows. Select the gap to see
 its start, duration and end. Model calls and tools appear in execution
-order. Rows show SSE when provider frames were observed, or HTTP when an
-HTTP attempt was recorded. When provider indexes are available within the
+order. Rows show SSE or HTTP beside the call name when provider frames or an
+HTTP attempt were recorded. When provider indexes are available within the
 chart's load limit, blue segments distinguish waiting, reasoning and response. Markers
 above and below the selected call's bar show the first text received and sent
 when they can be located in its captured interval. Their delays from the call
@@ -6647,9 +6647,10 @@ Export uses the selected conversation IDs. If the evidence or access changes
 during download preparation, refresh the list and retry.
 
 The HTTP tab shows the method and URL with the request, and the status
-and headers with the response. Stream responses link to the SSE view and
-retain access to raw and downloadable evidence. Large captured bodies
-load in pages. The panels distinguish empty, unavailable and truncated bodies.
+and headers with the response. Stream responses place the link to the SSE
+view before the HTTP status, followed by the raw and download actions. Large
+captured bodies load in pages. The panels distinguish empty, unavailable and
+truncated bodies.
 
 JSON message blocks use a colored edge for system, user, assistant, and
 tool roles. Wrap lines shows plain multiline strings with their indentation.

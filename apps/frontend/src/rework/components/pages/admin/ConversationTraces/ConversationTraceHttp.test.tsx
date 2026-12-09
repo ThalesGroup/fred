@@ -445,6 +445,12 @@ it("copies the selected provider request in masked and shared views even when th
     expect(host.textContent).toContain("replay.paged");
     expect(host.textContent).not.toContain("early provider frame");
     expect(host.textContent).toContain("text/event-stream");
+    const streamActions = responseButton("openSse")?.parentElement;
+    expect([...streamActions!.children].slice(0, 3).map((child) => child.textContent)).toEqual([
+      "openSse",
+      "statusBadge",
+      "showRawStream",
+    ]);
     await act(async () => responseButton("openSse")!.click());
     expect(onView).toHaveBeenLastCalledWith("sse");
     await act(async () => responseButton("showRawStream")!.click());

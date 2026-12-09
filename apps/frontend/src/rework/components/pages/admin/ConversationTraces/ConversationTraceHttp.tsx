@@ -204,13 +204,13 @@ function HttpPayload({
       <header>
         <h4>{label}</h4>
         <div className={styles.httpPayloadActions}>
-          {status != null && <TraceHttpStatus status={status} />}
-          {replay?.status === "ready" && <HttpReplayCopyMenu request={replay.request} />}
           {streaming && (
             <Button type="button" size="2xs" variant="outlined" color="primary" onClick={streaming.openSse}>
               {t("openSse")}
             </Button>
           )}
+          {status != null && <TraceHttpStatus status={status} />}
+          {replay?.status === "ready" && <HttpReplayCopyMenu request={replay.request} />}
           {streaming && body && (
             <Button
               type="button"

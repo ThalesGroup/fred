@@ -138,7 +138,7 @@
 
 .transportLabel {
   flex: none;
-  margin-inline-start: auto;
+  margin-inline-start: var(--spacing-2xs);
   font: var(--font-label-small);
   white-space: nowrap;
 }
@@ -227,7 +227,7 @@
   justify-content: center;
   gap: var(--spacing-2xs) var(--spacing-m);
   margin: 0;
-  padding: var(--spacing-xs);
+  padding: var(--spacing-2xs) var(--spacing-xs);
   color: var(--on-surface-retreat);
   font: var(--font-label-medium);
   list-style: none;
@@ -251,7 +251,7 @@
 .readout {
   display: grid;
   gap: var(--spacing-2xs);
-  margin-top: var(--spacing-xs);
+  margin-top: var(--spacing-2xs);
   border-radius: var(--radius-s);
   background: var(--surface-container-high);
   padding: var(--spacing-xs);
@@ -304,6 +304,12 @@
   margin: 0;
   padding: var(--spacing-xs);
   color: var(--on-surface-retreat);
+}
+
+@container trace-evidence (min-width: 44rem) {
+  .timing {
+    --timing-columns: minmax(0, min(24%, 15rem)) minmax(0, 1fr) minmax(5rem, max-content);
+  }
 }
 
 @container trace-evidence (max-width: 28rem) {
