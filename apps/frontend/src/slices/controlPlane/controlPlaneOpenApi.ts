@@ -6270,6 +6270,7 @@ export type SpaceMembers = {
 };
 export type ProjectCard = DiscoverableTeam & {
   agent_count: number;
+  created_at: string;
   /** Resource documents: conversation files and outputs excluded. */
   document_count: number;
   /** Latest conversation, wiki or resource change; none for an untouched project. */

@@ -138,21 +138,25 @@ it("lists the person's projects first, then the team's others, in server order, 
   expect(h.refetch).toHaveBeenCalledOnce();
 });
 
-it("sorts each section by name as served, or by latest activity with untouched projects last", async () => {
+it("sorts each section by creation by default, by latest activity with untouched projects last, or by name as served", async () => {
   h.projects = [
-    project("atlas", "Atlas", { last_activity_at: "2026-12-01T10:00:00Z" }),
-    project("beta", "Beta"),
-    project("zeta", "Zeta", { last_activity_at: "2026-12-08T10:00:00Z" }),
+    project("atlas", "Atlas", { last_activity_at: "2026-12-01T10:00:00Z", created_at: "2026-10-01T10:00:00Z" }),
+    project("beta", "Beta", { created_at: "2026-12-05T10:00:00Z" }),
+    project("zeta", "Zeta", { last_activity_at: "2026-12-08T10:00:00Z", created_at: "2026-11-01T10:00:00Z" }),
   ];
   await render();
   const names = () => Array.from(container.querySelectorAll("li button")).map((row) => row.textContent);
-  expect(names()).toEqual(["Atlas", "Beta", "Zeta"]);
+  expect(names()).toEqual(["Beta", "Zeta", "Atlas"]);
   const select = container.querySelector<HTMLSelectElement>("[data-sort]")!;
-  await act(async () => {
-    select.value = "activity";
-    select.dispatchEvent(new Event("change", { bubbles: true }));
-  });
+  const pick = async (value: string) =>
+    act(async () => {
+      select.value = value;
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+  await pick("activity");
   expect(names()).toEqual(["Zeta", "Atlas", "Beta"]);
+  await pick("name");
+  expect(names()).toEqual(["Atlas", "Beta", "Zeta"]);
 });
 
 it("hides an empty section", async () => {

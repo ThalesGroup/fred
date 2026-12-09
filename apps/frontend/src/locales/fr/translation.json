@@ -3663,7 +3663,8 @@
       "sortLabel": "Trier les projets",
       "sort": {
         "name": "Alphabétique",
-        "activity": "Derniers actifs"
+        "activity": "Récemment actifs",
+        "created": "Récemment créés"
       },
       "row": {
         "agents_one": "{{count}} agent",

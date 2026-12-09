@@ -43,6 +43,7 @@ const base: ProjectCard = {
   agent_count: 3,
   document_count: 210,
   wiki_page_count: 0,
+  created_at: "2026-11-01T10:00:00Z",
   last_activity_at: null,
 };
 beforeEach(() => {

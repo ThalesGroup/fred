@@ -80,6 +80,7 @@ pub struct ProjectCard {
     pub document_count: i64,
     /// Wiki pages, without the rules page and attached files.
     pub wiki_page_count: i64,
+    pub created_at: chrono::DateTime<chrono::Utc>,
     /// Latest conversation, wiki or resource change; none for an untouched project.
     pub last_activity_at: Option<chrono::DateTime<chrono::Utc>>,
 }
@@ -416,7 +417,7 @@ pub async fn projects(pool: &PgPool, caller: &str, team: Uuid) -> AppResult<Vec<
     let mut items: Vec<ProjectCard> = sqlx::query_as(concat!(
         "select ",
         card!(),
-        ",(select count(*) from agent_instance a where a.space_id=s.id) as agent_count,
+        ",s.created_at,(select count(*) from agent_instance a where a.space_id=s.id) as agent_count,
         (select count(*) from document d where d.space_id=s.id and d.purpose='source'
             and d.session_id is null and d.deletion_id is null) as document_count,
         (select count(*) from wiki_page w where w.space_id=s.id and w.kind='page') as wiki_page_count,
