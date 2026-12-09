@@ -430,6 +430,7 @@ async fn a_delegation_config_newly_lists_only_callable_agents() {
                 &pool,
                 "alice",
                 &project,
+                None,
                 saved.as_ref(),
                 Some(&new),
             )
@@ -450,6 +451,22 @@ async fn a_delegation_config_newly_lists_only_callable_agents() {
     check(Some(delegation(&[other])), delegation(&[other, f.callee]))
         .await
         .unwrap();
+    // An agent never lists itself, although it is callable from its space.
+    let error = control_plane::agent_instances::require_callable_delegates(
+        &f.pool,
+        "alice",
+        &project,
+        Some(f.callee),
+        None,
+        Some(&delegation(&[f.callee])),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        matches!(&error, control_plane::error::AppError::Unprocessable(message)
+            if message.contains(&f.callee.to_string())),
+        "{error:?}"
+    );
 }
 
 // Strictly upward (#3799): a project agent calls its own and its team's agents; a team

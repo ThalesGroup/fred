@@ -143,6 +143,7 @@ pub(crate) async fn prepare_create(
         &user.uid,
         &space,
         None,
+        None,
         tuning.pointer("/capability_config/agent_delegation"),
     )
     .await?;

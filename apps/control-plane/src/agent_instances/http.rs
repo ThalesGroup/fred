@@ -524,6 +524,7 @@ async fn update_agent_instance(
             &s.pool,
             &user.uid,
             &space,
+            Some(agent_instance_id),
             record
                 .tuning
                 .0

@@ -316,10 +316,12 @@ fn delegate_ids(delegation: Option<&Value>) -> Vec<Uuid> {
 /// can pick now: an agent of this space or of a readable ancestor, enabled and
 /// ready (`callable_profiles`). Agents already saved stay listed: callability
 /// changes over time (disable, roles) and a turn drops those it cannot call.
+/// The edited agent itself (`own`, None on creation) is never callable by itself.
 pub async fn require_callable_delegates(
     pool: &sqlx::PgPool,
     subject: &str,
     space: &crate::domain::Space,
+    own: Option<Uuid>,
     saved: Option<&Value>,
     delegation: Option<&Value>,
 ) -> AppResult<()> {
@@ -335,7 +337,9 @@ pub async fn require_callable_delegates(
     let callable = callable_profiles(&mut conn, subject, space, Some(&added), false).await?;
     let refused: Vec<String> = added
         .iter()
-        .filter(|id| !callable.iter().any(|agent| agent.agent_instance_id == **id))
+        .filter(|id| {
+            Some(**id) == own || !callable.iter().any(|agent| agent.agent_instance_id == **id)
+        })
         .map(Uuid::to_string)
         .collect();
     if refused.is_empty() {
@@ -343,7 +347,7 @@ pub async fn require_callable_delegates(
     }
     Err(AppError::Unprocessable(format!(
         "These agents cannot be called from this space: {}. Choose agents from the callable \
-         agents list: an enabled agent of this space or of a parent space you can read.",
+         agents list: another enabled agent of this space or of a parent space you can read.",
         refused.join(", ")
     )))
 }
