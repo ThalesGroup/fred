@@ -14,125 +14,74 @@
 
 from __future__ import annotations
 
-import logging
 from datetime import datetime
-from typing import Any
 
 from fastapi import Request
 from fred_core import KeycloakUser
-from fred_core.kpi import estimate_green_cost, usd_to_eur
-from fred_core.kpi.opensearch_kpi_store import OpenSearchKPIStore
+from fred_core.kpi.base_kpi_store import BaseKPIStore
+from fred_core.kpi.kpi_reader_structures import (
+    GroupKey,
+    KPIQuery,
+    TimeBucket,
+    all_of,
+    between,
+    eq,
+)
 
 from control_plane_backend.kpi.presets.base import PresetDef
 from control_plane_backend.kpi.presets.common import (
-    TOKEN_USAGE_FILTER,
+    BY_MODEL,
+    TOKEN_SUMS,
+    TOKEN_USAGE,
     TimeSeriesPoint,
     TimeSeriesResponse,
+    TokenUsage,
+    read,
+    token_usage_by,
 )
-from control_plane_backend.kpi.utils import resolve_interval
-
-logger = logging.getLogger(__name__)
-
-_UNMODELED = "__unmodeled__"  # sentinel for turns with no recorded model_name
+from control_plane_backend.kpi.utils import (
+    INTERVAL_UNITS,
+    bucket_starts,
+    resolve_interval,
+)
 
 
 async def query_user_token_usage_over_time(
-    store: OpenSearchKPIStore,
+    store: BaseKPIStore,
     *,
     user: KeycloakUser,
     since: datetime,
     until: datetime,
     request: Request,
 ) -> TimeSeriesResponse:
-    # Self-scoped: any authenticated user can see their own consumption.
-    # No OpenFGA check needed (RFC KPI-ANALYTICS-RFC.md §2.4).
     interval, date_fmt = resolve_interval(since, until)
-
-    body: dict[str, Any] = {
-        "size": 0,
-        "query": {
-            "bool": {
-                "filter": [
-                    {
-                        "range": {
-                            "@timestamp": {
-                                "gte": since.isoformat(),
-                                "lte": until.isoformat(),
-                            }
-                        }
-                    },
-                    TOKEN_USAGE_FILTER,
-                    {"term": {"dims.user_id": user.uid}},
-                ]
-            }
-        },
-        "aggs": {
-            "by_time": {
-                "date_histogram": {
-                    "field": "@timestamp",
-                    "fixed_interval": interval,
-                    "min_doc_count": 0,
-                    "extended_bounds": {
-                        "min": since.isoformat(),
-                        "max": until.isoformat(),
-                    },
-                },
-                "aggs": {
-                    "sum_input": {"sum": {"field": "quantities.input_tokens"}},
-                    "sum_output": {"sum": {"field": "quantities.output_tokens"}},
-                    "by_model": {
-                        "terms": {
-                            "field": "dims.model_name",
-                            "size": 50,
-                            "missing": _UNMODELED,
-                        },
-                        "aggs": {
-                            "sum_input": {"sum": {"field": "quantities.input_tokens"}},
-                            "sum_output": {
-                                "sum": {"field": "quantities.output_tokens"}
-                            },
-                        },
-                    },
-                },
-            }
-        },
-    }
-
-    resp = store.client.search(index=store.index, body=body)
-    buckets = resp.get("aggregations", {}).get("by_time", {}).get("buckets", [])
-
+    unit = INTERVAL_UNITS[interval]
+    result = await read(
+        store,
+        KPIQuery(
+            where=all_of(
+                between(since, lte=until),
+                TOKEN_USAGE,
+                eq("dims.user_id", user.uid),
+            ),
+            group_by=[GroupKey(bucket=TimeBucket(unit=unit)), BY_MODEL],
+            select=TOKEN_SUMS,
+        ),
+    )
+    usage = token_usage_by(result.rows, "@timestamp")
     rows = []
-    for bucket in buckets:
-        co2e_grams = kwh = cost_usd = 0.0
-        for model_bucket in bucket["by_model"]["buckets"]:
-            model_name = model_bucket["key"]
-            estimate = estimate_green_cost(
-                None if model_name == _UNMODELED else str(model_name),
-                input_tokens=model_bucket["sum_input"]["value"],
-                output_tokens=model_bucket["sum_output"]["value"],
-            )
-            co2e_grams += estimate.co2e_grams
-            kwh += estimate.kwh
-            cost_usd += estimate.cost_usd
-
+    for start in bucket_starts(since, until, unit):
+        total = usage.get(start, TokenUsage())
         rows.append(
             TimeSeriesPoint(
-                date=datetime.fromisoformat(
-                    bucket["key_as_string"].replace("Z", "+00:00")
-                ).strftime(date_fmt),
-                value=bucket["sum_input"]["value"] + bucket["sum_output"]["value"],
-                co2e_grams=co2e_grams,
-                kwh=kwh,
-                cost_eur=usd_to_eur(cost_usd),
+                date=start.strftime(date_fmt),
+                value=total.tokens,
+                co2e_grams=total.co2e_grams,
+                kwh=total.kwh,
+                cost_eur=total.cost_eur,
             )
         )
-
-    return TimeSeriesResponse(
-        rows=rows,
-        since=since,
-        until=until,
-        interval=interval,
-    )
+    return TimeSeriesResponse(rows=rows, since=since, until=until, interval=interval)
 
 
 USER_TOKEN_USAGE_OVER_TIME_PRESET = PresetDef(

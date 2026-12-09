@@ -81,6 +81,9 @@ class KpiLogStore(BaseKPIStore):
         self._log(f"[KPI][LOG] query: {q.model_dump(exclude_none=True)}")
         return KPIQueryResult(rows=[])
 
+    def anonymise_for_session(self, session_id: str) -> int:
+        return 0  # keeps no events
+
     def _log(self, msg: str) -> None:
         if self.level == "debug":
             self.logger.debug(msg)

@@ -130,8 +130,9 @@ Phase 3a uses one control-plane-owned bootstrap payload:
   - `team_admin_charter_enabled`
     - whether `app.team_admin_charter_version` is configured; see §54
   - `kpi_analytics_available`
-    - true only when an OpenSearch KPI store backs the `/kpi` read routes;
-      without it, the frontend hides KPI analytics surfaces
+    - true only when a KPI event store (OpenSearch or PostgreSQL, see §77)
+      backs the `/kpi` read routes; without it, the frontend hides KPI
+      analytics surfaces
   - `feature_flags`
   - `permissions`
   - `upload_warning`
@@ -5866,3 +5867,16 @@ the previous workflow cannot publish readiness or overwrite the error.
 Deleting a fork closes its Runtime write fence before erasing the copied
 state. Runtime copy receipts support recovery after a commit with a lost
 response, including when the source has since been erased.
+
+## 78. Contract Notes - selectable KPI event store (2026-12-07)
+
+The KPI event store is OpenSearch (default) or PostgreSQL
+(`observability.kpi.postgres`), at most one per service. Presets read it through
+the engine-neutral `KPIQuery` (`fred_core/kpi/kpi_reader_structures.py`), so
+every `/kpi` preset and the KPI export answer on either store with unchanged
+request and response shapes. PostgreSQL rows live in the Control Plane's
+`kpi_events` table, migrated by its Alembic tree. Distinct counts and latency
+percentiles can differ between engines because OpenSearch uses estimates.
+The KPI backfill command writes to OpenSearch only. Keep both connections
+configured across a cutover or rollback while both retain identifiable events.
+Session erasure covers the retained history as well as the active store.

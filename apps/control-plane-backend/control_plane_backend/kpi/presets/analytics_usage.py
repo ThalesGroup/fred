@@ -16,47 +16,55 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Sequence
 from dataclasses import replace
-from datetime import date, datetime
-from typing import Any
+from datetime import datetime
 
 from fastapi import Request
 from fred_core import KeycloakUser
 from fred_core.common import TeamId
-from fred_core.kpi.opensearch_kpi_store import OpenSearchKPIStore
+from fred_core.kpi.base_kpi_store import BaseKPIStore
+from fred_core.kpi.kpi_reader_structures import (
+    TIMESTAMP,
+    GroupKey,
+    KPIAgg,
+    KPIQuery,
+    KPIRow,
+    all_of,
+    any_of,
+)
 from pydantic import AwareDatetime, BaseModel
 
 from control_plane_backend.kpi.counted_days import ALL_DAYS, CountedDays
 from control_plane_backend.kpi.presets.analytics_common import (
-    SESSIONS,
-    TURNS,
+    PERIODS,
+    SESSION_EVENTS,
     PeriodValue,
     Windows,
-    distinct,
-    doc_count,
-    per_period,
-    period_buckets,
+    both,
     ratio,
-    search_by_period,
-    sub_value,
+    read_periods,
+    total,
 )
+from control_plane_backend.kpi.presets.analytics_overview import VOLUMES
 from control_plane_backend.kpi.presets.base import PresetDef
-from control_plane_backend.kpi.presets.common import LabelValuePoint
+from control_plane_backend.kpi.presets.common import (
+    TURNS,
+    LabelValuePoint,
+    scope_where,
+)
 from control_plane_backend.kpi.presets.distribution_utils import (
     CONVERSATION_BUCKETS,
-    TERMS_SIZE,
     bucket_counts,
     median_of,
-    terms_counts,
     top_decile_share,
 )
 
-# Distinct local days of a user's turns: the KPI documents carry no day field.
-_LOCAL_DAY_SCRIPT = (
-    "doc['@timestamp'].value.withZoneSameInstant(ZoneId.of(params.tz))"
-    ".toLocalDate().toString()"
-)
+BY_USER = GroupKey(field="dims.user_id")
+BY_SESSION = GroupKey(field="dims.session_id")
+VOLUME_ALIASES = ("conversations", "messages", "active_users")
+TERMS_SIZE = 10_000
 
 
 class AnalyticsUsageResponse(BaseModel):
@@ -77,60 +85,14 @@ class AnalyticsUsageResponse(BaseModel):
     previous_since: AwareDatetime
 
 
-def usage_aggs(tz: str) -> dict[str, Any]:
-    return {
-        "sessions": {
-            "filter": SESSIONS,
-            "aggs": {
-                "by_user": {"terms": {"field": "dims.user_id", "size": TERMS_SIZE}}
-            },
-        },
-        "turns": {
-            "filter": TURNS,
-            "aggs": {
-                "users": distinct("dims.user_id"),
-                "by_session": {
-                    "terms": {"field": "dims.session_id", "size": TERMS_SIZE}
-                },
-                "by_day": {
-                    "date_histogram": {
-                        "field": "@timestamp",
-                        "calendar_interval": "1d",
-                        "time_zone": tz,
-                        "format": "yyyy-MM-dd",
-                    },
-                    "aggs": {"users": distinct("dims.user_id")},
-                },
-                "by_user": {
-                    "terms": {"field": "dims.user_id", "size": TERMS_SIZE},
-                    "aggs": {
-                        "days": {
-                            "cardinality": {
-                                "script": {
-                                    "source": _LOCAL_DAY_SCRIPT,
-                                    "lang": "painless",
-                                    "params": {"tz": tz},
-                                }
-                            }
-                        }
-                    },
-                },
-            },
-        },
-    }
+def counts(rows: Sequence[KPIRow]) -> list[int]:
+    return [row.count for row in rows]
 
 
-def mean_per_day(turns: dict[str, Any], days: list[date]) -> float | None:
-    """Mean daily active users over the counted days."""
-    if not days:
-        return None
-    wanted = {d.isoformat() for d in days}
-    total = sum(
-        float(b.get("users", {}).get("value") or 0)
-        for b in turns.get("by_day", {}).get("buckets", [])
-        if str(b.get("key_as_string")) in wanted
+def mean_per_day(rows: Sequence[KPIRow], counted_days: int) -> float | None:
+    return (
+        total(rows).number("active_user_days") / counted_days if counted_days else None
     )
-    return total / len(days)
 
 
 def weeks_of(days: CountedDays, counted: int) -> float:
@@ -138,21 +100,21 @@ def weeks_of(days: CountedDays, counted: int) -> float:
     return max(1.0, counted / (5 if days.exclude_weekends else 7))
 
 
-def days_per_week(turns: dict[str, Any], weeks: float) -> float | None:
-    per_user = [
-        float(b.get("days", {}).get("value") or 0) / weeks
-        for b in turns.get("by_user", {}).get("buckets", [])
-    ]
-    return median_of(per_user)
+def days_per_week(user_days: Sequence[KPIRow], weeks: float) -> float | None:
+    """Median, over users, of the local days they sent a message on, per week."""
+    return median_of([row.number("days") / weeks for row in user_days])
 
 
-def single_exchange(turns: dict[str, Any]) -> float | None:
-    counts = terms_counts(turns, "by_session")
-    return sum(1 for c in counts if c == 1) / len(counts) if counts else None
+def single_exchange(per_session: list[int]) -> float | None:
+    return (
+        sum(1 for c in per_session if c == 1) / len(per_session)
+        if per_session
+        else None
+    )
 
 
 async def query_analytics_usage(
-    store: OpenSearchKPIStore,
+    store: BaseKPIStore,
     *,
     user: KeycloakUser,
     since: datetime,
@@ -167,52 +129,85 @@ async def query_analytics_usage(
     del user, request
     days = replace(days, tz=tz)
     windows = Windows.of(since, until, days)
-    # Up to three 10 000-term aggs per period: one search per period.
-    response = await search_by_period(
-        store, windows, team_ids, [TURNS, SESSIONS], usage_aggs(tz), user_ids
+    scope = scope_where(team_ids, user_ids)
+    turns, sessions = all_of(TURNS, *scope), all_of(SESSION_EVENTS, *scope)
+    volumes, per_user, per_session, user_days = await asyncio.gather(
+        read_periods(
+            store,
+            windows,
+            KPIQuery(
+                where=all_of(any_of(TURNS, SESSION_EVENTS), *scope),
+                select=[
+                    *(v for v in VOLUMES if v.alias in VOLUME_ALIASES),
+                    KPIAgg(
+                        alias="active_user_days",
+                        op="sum_daily_distinct",
+                        field=BY_USER.name,
+                        local_day_tz=tz,
+                        where=TURNS,
+                    ),
+                ],
+            ),
+        ),
+        read_periods(
+            store,
+            windows,
+            KPIQuery(where=sessions, group_by=[BY_USER], limit=TERMS_SIZE),
+        ),
+        read_periods(
+            store,
+            windows,
+            KPIQuery(where=turns, group_by=[BY_SESSION], limit=TERMS_SIZE),
+        ),
+        read_periods(
+            store,
+            windows,
+            KPIQuery(
+                where=turns,
+                group_by=[BY_USER],
+                select=[
+                    KPIAgg(
+                        alias="days", op="distinct", field=TIMESTAMP, local_day_tz=tz
+                    )
+                ],
+                limit=TERMS_SIZE,
+            ),
+        ),
     )
-    current, previous = period_buckets(response)
+    counted = {p: len(days.days(*windows.bounds(p))) for p in PERIODS}
 
-    def both(read: Any) -> PeriodValue:
-        return PeriodValue(
-            current=read(current, since, until) if current else None,
-            previous=read(previous, windows.previous_since, since)
-            if previous
-            else None,
-        )
+    def volume(alias: str) -> PeriodValue:
+        return both(volumes, lambda rows: total(rows).number(alias))
 
-    active_users = per_period(response, sub_value("turns", "users"))
-    per_workday = both(
-        lambda b, start, end: mean_per_day(b.get("turns", {}), days.days(start, end))
+    active_users = volume("active_users")
+    per_workday = PeriodValue(
+        current=mean_per_day(volumes[0], counted["current"]),
+        previous=mean_per_day(volumes[1], counted["previous"]),
     )
     return AnalyticsUsageResponse(
-        conversations=per_period(response, doc_count("sessions")),
-        messages=per_period(response, doc_count("turns")),
+        conversations=volume("conversations"),
+        messages=volume("messages"),
         active_users=active_users,
         active_users_per_workday=per_workday,
         daily_usage_share=ratio(per_workday, active_users),
-        days_per_week_median=both(
-            lambda b, start, end: days_per_week(
-                b.get("turns", {}), weeks_of(days, len(days.days(start, end)))
-            )
+        days_per_week_median=PeriodValue(
+            current=days_per_week(user_days[0], weeks_of(days, counted["current"])),
+            previous=days_per_week(user_days[1], weeks_of(days, counted["previous"])),
         ),
-        conversations_per_user_median=per_period(
-            response,
-            lambda b: median_of(terms_counts(b.get("sessions", {}), "by_user")),
+        conversations_per_user_median=both(
+            per_user, lambda rows: median_of(counts(rows))
         ),
-        messages_per_conversation_median=per_period(
-            response,
-            lambda b: median_of(terms_counts(b.get("turns", {}), "by_session")),
+        messages_per_conversation_median=both(
+            per_session, lambda rows: median_of(counts(rows))
         ),
-        single_exchange_share=per_period(
-            response, lambda b: single_exchange(b.get("turns", {}))
+        single_exchange_share=both(
+            per_session, lambda rows: single_exchange(counts(rows))
         ),
-        top_decile_conversation_share=per_period(
-            response,
-            lambda b: top_decile_share(terms_counts(b.get("sessions", {}), "by_user")),
+        top_decile_conversation_share=both(
+            per_user, lambda rows: top_decile_share(counts(rows))
         ),
         conversation_distribution=bucket_counts(
-            terms_counts(current.get("sessions", {}), "by_user"), CONVERSATION_BUCKETS
+            counts(per_user[0]), CONVERSATION_BUCKETS
         ),
         since=since,
         until=until,

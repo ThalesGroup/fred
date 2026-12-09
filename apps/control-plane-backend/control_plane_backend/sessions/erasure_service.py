@@ -30,10 +30,12 @@ rows are *anonymised* (identifiers nulled), not deleted (RFC §3.3).
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
 
 import httpx
 from fred_core.common import TeamId
 from fred_core.history.managed_session_erasure import SESSION_ERASURE_HEADER
+from fred_core.kpi.base_kpi_store import BaseKPIStore
 from fred_core.security.backend_to_backend_auth import (
     M2MBearerAuth,
     RefreshableTokenProvider,
@@ -403,26 +405,29 @@ class ConversationErasureService:
         return source.base_url, None
 
     async def _anonymise_kpi(self, session_id: str) -> StoreErasureResult:
-        """Anonymise the session's KPI rows (RFC §3.3 default: anonymise, not delete).
+        """Remove identifiers from every retained KPI history before deleting metadata."""
 
-        KPI is an analytics aggregate — the identifiers are nulled so counts stay
-        intact but the link to a person is severed; `deleted_count` reports the
-        number of rows anonymised. The KPI store is optional (no OpenSearch in
-        some deployments): an absent store is a no-op ok entry (nothing to
-        anonymise), not an error. Like every store the call is isolated — a
-        failure records ok=false and never aborts the fan-out. The store call is
-        synchronous (OpenSearch client), so it runs off the event loop.
-        """
-        store = self._deps.get_kpi_store()
-        if store is None:
-            return StoreErasureResult(store=STORE_KPI, deleted_count=0, ok=True)
-        try:
-            updated = await asyncio.to_thread(store.anonymise_for_session, session_id)
-            return StoreErasureResult(store=STORE_KPI, deleted_count=updated, ok=True)
-        except Exception as exc:
-            return StoreErasureResult(
-                store=STORE_KPI, ok=False, error=f"kpi anonymise failed: {exc}"
+        async def erase(load_store: Callable[[], BaseKPIStore | None]) -> int:
+            store = load_store()
+            return (
+                await asyncio.to_thread(store.anonymise_for_session, session_id)
+                if store
+                else 0
             )
+
+        results = await asyncio.gather(
+            *(erase(load) for load in self._deps.get_kpi_stores_for_erasure()),
+            return_exceptions=True,
+        )
+        errors = [
+            str(result) for result in results if isinstance(result, BaseException)
+        ]
+        return StoreErasureResult(
+            store=STORE_KPI,
+            deleted_count=sum(result for result in results if isinstance(result, int)),
+            ok=not errors,
+            error="kpi anonymise failed: " + ", ".join(errors) if errors else None,
+        )
 
     async def _erase_runtime_checkpoint(
         self,

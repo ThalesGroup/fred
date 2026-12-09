@@ -598,7 +598,7 @@ async def test_erasing_a_preparing_fork_fences_the_runtime_before_metadata_remov
             _dependencies(api_engine, client),
             _dependencies(worker_engine, client),
         )
-        monkeypatch.setattr(api, "get_kpi_store", lambda: None, raising=False)
+        monkeypatch.setattr(api, "get_kpi_stores_for_erasure", tuple, raising=False)
         monkeypatch.setattr(
             api,
             "get_session_attachment_store",
