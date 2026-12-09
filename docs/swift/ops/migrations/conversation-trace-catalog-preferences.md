@@ -10,6 +10,14 @@ no_action_reason: "No operator data or configuration migration is required."
 
 Deployments with access to the conversation trace catalog.
 
+## Prerequisites
+
+Use the normal release artifacts for Control Plane and the frontend.
+
+## Configuration
+
+Existing trace capture settings and catalog permissions apply.
+
 ## Upgrade
 
 Roll out Control Plane before the frontend so the new catalog queries and turn
@@ -31,3 +39,8 @@ saved filter and page size.
 
 Deploy the previous frontend before rolling back Control Plane. The previous
 catalog continues to use its original API and defaults.
+
+## Limitations
+
+Turn details depend on the diagnostics already recorded for each conversation.
+Browser-local preferences follow the user in the same browser.
