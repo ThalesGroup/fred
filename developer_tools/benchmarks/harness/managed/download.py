@@ -5,6 +5,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import requests
+import yaml
 
 
 def digest(path: Path) -> str:
@@ -35,3 +36,10 @@ def verified_reference(case, field):
     if digest(path) != case["provenance"][field + "_sha256"]:
         raise ValueError("Changed reference file for " + case["id"])
     return path
+
+
+def read_selection(path: Path) -> dict:
+    choices = yaml.safe_load(path.read_text())
+    if not isinstance(choices, dict):
+        raise ValueError(f"Expected a benchmark selection mapping in {path}")
+    return choices

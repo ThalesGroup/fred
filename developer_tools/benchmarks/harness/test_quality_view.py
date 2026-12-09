@@ -2,7 +2,7 @@ import json
 from pathlib import Path
 
 import pytest
-from managed import quality_view as view
+from managed.dashboard import quality_view as view
 
 
 def test_suite_shows_signed_criteria_and_private_files(tmp_path, monkeypatch):
@@ -51,7 +51,7 @@ def test_changed_submission_cannot_inherit_a_score(tmp_path, monkeypatch):
 def test_explorer_preserves_failed_attempts_and_rejects_mixed_judges(
     tmp_path, monkeypatch
 ):
-    from managed import explorer
+    from managed.dashboard import explorer
 
     monkeypatch.chdir(tmp_path)
     key = "gdpval-test"

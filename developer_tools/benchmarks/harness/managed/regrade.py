@@ -5,30 +5,21 @@ import json
 import os
 from pathlib import Path
 
-from . import batch, contractnli, public_office, public_retrieval
+from .catalog import benchmark_for
 from .__main__ import grade_row, report, runner_hashes, save, verdict
-from .download import digest, verified_reference
-
-GRADERS = {m.__name__: m for m in (batch, contractnli, public_office, public_retrieval)}
+from .download import verified_reference
 
 
 def replay(source: Path, destination: Path):
     manifest = json.loads((source / "manifest.json").read_text())
     cases = {c["id"]: c for c in manifest["cases"]}
     for case in cases.values():
-        if (
-            case["source"] == batch.__name__
-            and case["provenance"].get("version") != batch.VERSION
-        ):
-            raise ValueError("Unsupported batch fixture version")
+        implementation = benchmark_for(case).implementation
+        if hasattr(implementation, "validate_replay"):
+            implementation.validate_replay(case)
         for field in ("golden", "rubric"):
             if field in case["metadata"]:
                 verified_reference(case, field)
-        if (
-            case["source"] == batch.__name__
-            and digest(Path(case["inputs"][0])) != case["provenance"]["input_sha256"]
-        ):
-            raise ValueError("Changed batch input")
     rows = [
         json.loads(line) for line in (source / "results.jsonl").read_text().splitlines()
     ]
@@ -50,7 +41,7 @@ def replay(source: Path, destination: Path):
                 )
             if row["verdict"] in ("pass", "fail", "review"):
                 case = cases[row["case"]]
-                module = GRADERS[case["source"]]
+                module = benchmark_for(case)
                 outputs = folder / "outputs"
                 if not outputs.is_dir() or any(
                     not (outputs / f).is_file() for f in row["artifacts"]

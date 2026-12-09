@@ -8,17 +8,14 @@ are added. Leave Deep's filesystem separate to measure its current behavior.
 
 ## Benchmark suites
 
-Each directory contains its guide, importer or fixture generator, grader and
-tests. The public importers also keep their case selections in `selection.yaml`.
-Run all commands from the harness directory. Shared session, comparison,
-replay and tracing code lives here in `managed`.
+The [benchmark catalog](benchmarks/README.md) lists all six benchmarks and
+traces one task from input preparation through evaluation. Each directory
+contains one benchmark. Team setup, chat execution, replay and reporting are shared.
 
-| Suite | Tasks | Included by default |
-| --- | --- | --- |
-| [ContractNLI](contractnli/README.md) | Review portfolios of agreements and measure delegation | No, use its dedicated team setup |
-| [Requirements review](batch/README.md) | Review 80 or 500 procurement requirements | Yes |
-| [Public retrieval](public_retrieval/README.md) | Answer QASPER and FinQA questions | Yes |
-| [Public Office](public_office/README.md) | Produce SpreadsheetBench and GDPval deliverables | Yes |
+Run `python -m managed list` to inspect the catalog without downloading data.
+Use `--benchmark gdpval` with plan or run to select a whole benchmark, or
+`--case` for individual tasks. ContractNLI defaults to four agreements when
+selected by name. Follow its [separate team setup](benchmarks/contractnli/README.md).
 
 ## Prepare a dedicated local team
 
@@ -173,11 +170,11 @@ alone does not supply one. Record missing templates as a configuration limit.
 No old Word converter, web pack, custom submit tool or orchestration hint.
 The runtime can expose additional built-ins and Deep's native tools.
 
-- [Five retrieval cases](public_retrieval/README.md) share one selected team library.
+- [Five retrieval cases](benchmarks/README.md) share one selected team library.
   Check grounding and abstention manually alongside exact final answers.
-- [Five Office cases](public_office/README.md) use chat attachments. Keep GDPval
+- [Five Office cases](benchmarks/gdpval/README.md) use chat attachments. Keep GDPval
   rubric review separate from the structural artifact check.
-- [Two synthetic long reviews](batch/README.md) use attached workbooks. Compare correct
+- [Two synthetic long reviews](benchmarks/batch/README.md) use attached workbooks. Compare correct
   rows, missing rows, uncertainty and duplicates alongside delegation. The
   smaller register is a prefix of the larger one.
 
@@ -229,7 +226,7 @@ Compare the new directories together. The replay manifest records grader file
 hashes separately from the original runner revision.
 
 For the saved baseline, follow the [GDPval grading and explorer
-instructions](public_office/README.md#score-saved-gdpval-deliverables). Open
+instructions](benchmarks/gdpval/README.md#score-saved-gdpval-deliverables). Open
 `runs/compare-traces.html` for outcomes and judge evidence, or `runs/suite.html`
 for the scoring method on each task, official criteria and human examples.
 Keep both pages private alongside the saved traces.

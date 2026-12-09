@@ -2,8 +2,8 @@ import json
 
 import pytest
 
-from managed.dashboard_cost import cost
-from managed.explorer import render
+from managed.cost import cost
+from managed.dashboard.explorer import render
 
 
 def test_offline_report_keeps_trace_text_inside_script():

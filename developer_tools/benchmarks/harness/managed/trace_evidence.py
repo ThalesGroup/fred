@@ -15,7 +15,7 @@ def expected_output(case):
         if "rubric" in meta:
             return {"rubric": verified_reference(case, "rubric").read_text()}
         if "golden" in meta:
-            from .public_office import target_values
+            from .benchmarks.spreadsheetbench import target_values
 
             values = target_values(verified_reference(case, "golden"), meta, True)
             return dict(
@@ -24,7 +24,7 @@ def expected_output(case):
                 values=json.loads(json.dumps(values, default=str)),
             )
         if "size" in meta:
-            from .batch import VERSION, requirement
+            from .benchmarks.batch import VERSION, requirement
 
             if case["provenance"].get("version") == VERSION:
                 return {
@@ -46,7 +46,7 @@ def document_text(path):
             if sum(i.file_size for i in archive.infolist()) > 64 * 1024**2:
                 raise ValueError("Oversized Office package")
             if suffix == ".xlsx":
-                from .judge_evidence import cells
+                from .benchmarks.gdpval.judge_evidence import cells
 
                 return cells(path)["text"]
             names = (
