@@ -256,8 +256,13 @@ async def test_word_survives_forks_from_a_legacy_branch_and_keeps_checkpoint_edi
     assert await markdown("recovered") == word["content_md"]
 
     if engine.dialect.name == "postgresql":
+        capture_attempts = 0
 
         async def capture(session: AsyncSession) -> dict[str, JsonValue]:
+            nonlocal capture_attempts
+            capture_attempts += 1
+            if capture_attempts == 1:
+                await write("recovered", "word", "# Manual edit")
             versions: list[JsonValue] = list(
                 await capture_editing_versions(
                     session, "recovered", "owner", "agent", tables
@@ -266,13 +271,13 @@ async def test_word_survives_forks_from_a_legacy_branch_and_keeps_checkpoint_edi
             return {EDITING_VERSIONS_KEY: versions}
 
         await write("recovered", "word", "# Uncaptured draft")
-        await write("recovered", "word", "# Manual edit")
-        await write("recovered", "word", "# Manual edit")
+        await write("recovered", "word", "# Uncaptured draft")
         root = await checkpointer.aget_tuple(
             {"configurable": {"thread_id": "recovered"}}
         )
         assert root is not None
         await record("recovered", "second", 1, root.config, capture)
+        assert capture_attempts == 2
         await write("recovered", "word", "# Later edit")
 
         await fork("recovered", "edited", "second")
