@@ -88,6 +88,7 @@ export const DOC_ACCESS_ATTACHMENTS = "attachments";
 export const DOC_ACCESS_TEAM_DOCUMENTS = "team_documents";
 export type DocumentSource = typeof DOC_ACCESS_ATTACHMENTS | typeof DOC_ACCESS_TEAM_DOCUMENTS;
 
+const CAP_WEB_RESEARCH = "web_research";
 const PACK_TEAM_WIKI = "team_wiki";
 
 const SHARED_DOCUMENT_INCLUDES: ToolPackIncludedCapability[] = [
@@ -127,6 +128,14 @@ export const TOOL_PACK_SECTIONS: ToolPackSection[] = [
         includes: TEAM_DOCUMENTS_INCLUDES,
         enablesCapabilityIds: TEAM_DOCUMENTS_INCLUDES.map((entry) => entry.capabilityId),
         documentSource: DOC_ACCESS_TEAM_DOCUMENTS,
+      },
+      {
+        id: CAP_WEB_RESEARCH,
+        icon: "travel_explore",
+        titleKey: "capability.web_research.name",
+        descriptionKey: "capability.web_research.description",
+        includes: [{ capabilityId: CAP_WEB_RESEARCH, labelKey: "capability.web_research.name" }],
+        enablesCapabilityIds: [CAP_WEB_RESEARCH],
       },
       {
         id: CAP_TABULAR,

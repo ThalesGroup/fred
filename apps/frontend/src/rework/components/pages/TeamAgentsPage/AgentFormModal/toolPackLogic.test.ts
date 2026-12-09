@@ -78,7 +78,15 @@ describe("document pack registry", () => {
   it("offers Attachments and Team documents instead of one resource card", () => {
     const section = TOOL_PACK_SECTIONS.find((item) => item.id === "data_knowledge");
     const ids = section?.packs.map((pack) => pack.id);
-    expect(ids).toEqual(["attachments", "team_documents", CAP_TABULAR, "team_wiki", "business_process", "memory"]);
+    expect(ids).toEqual([
+      "attachments",
+      "team_documents",
+      "web_research",
+      CAP_TABULAR,
+      "team_wiki",
+      "business_process",
+      "memory",
+    ]);
     expect(ATTACHMENTS.documentSource).toBe("attachments");
     expect(TEAM_DOCUMENTS.documentSource).toBe("team_documents");
   });
@@ -287,6 +295,12 @@ describe("applyDocumentAccessConfigChange", () => {
 });
 
 describe("plain packs and included capability status", () => {
+  it("selects only web research when its pack is switched on", () => {
+    const available = new Set(["web_research", CAP_TEAM_WIKI]);
+    const state = applyPackToggle(packById("web_research"), true, empty(), available);
+    expect(state.selectedCapabilityIds).toEqual(["web_research"]);
+  });
+
   it("keeps word and PowerPoint independent", () => {
     let state = applyPackToggle(WORD, true, empty(), ALL_IDS);
     state = applyPackToggle(PPT, true, state, ALL_IDS);

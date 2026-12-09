@@ -71,6 +71,11 @@ carte **Documents** commence par les interrupteurs **Pièces jointes** et
 désactive. Les agents existants conservent leurs réglages tant que vous ne les
 modifiez pas.
 
+### Rechercher sur le Web
+
+En mode **Simple**, sélectionnez **Rechercher sur le Web** pour permettre à
+l'agent de rechercher des sources publiques et de lire des pages Web.
+
 ### Accès au Wiki de l'équipe
 
 > **Beta.** Le wiki porte l'étiquette **Beta** dans la navigation de l'équipe :

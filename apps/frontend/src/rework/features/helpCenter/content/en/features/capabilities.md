@@ -67,6 +67,11 @@ turning off both removes the **Documents** capability. In **Advanced**, the
 switches: turning off both turns the card off. Existing agents keep
 their settings until you change them.
 
+### Search the web
+
+In **Simple**, select **Search the web** to let the agent search public sources
+and read web pages.
+
 ### Access to the team wiki
 
 > **Beta.** The wiki carries a **Beta** badge in the team navigation: it is a
