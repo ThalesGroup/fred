@@ -25,13 +25,22 @@ from hashlib import sha256
 from typing import Any, Dict, Optional, Tuple, cast
 
 from fred_core.history.managed_session_erasure import open_managed_session_write_fence
-from sqlalchemy import DateTime, Integer, String, Table, Text
-from sqlalchemy import func, insert, literal, select
+from sqlalchemy import (
+    DateTime,
+    Integer,
+    String,
+    Table,
+    Text,
+    func,
+    insert,
+    literal,
+    select,
+)
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession, async_sessionmaker
-from sqlalchemy.sql import Select
 from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.sql import Select
 
 from fred_capability_ppt_filler.builder.analysis_job import (
     PptBuilderBase,
@@ -109,8 +118,11 @@ class DeckPlanStore(ABC):
 
 
 class SqlDeckPlanStore(DeckPlanStore):
-    def __init__(self, sessionmaker: async_sessionmaker[AsyncSession]) -> None:
+    def __init__(
+        self, sessionmaker: async_sessionmaker[AsyncSession], *, managed: bool = False
+    ) -> None:
         self._sessionmaker = sessionmaker
+        self._managed = managed
 
     async def get(self, session_id: str, instance_id: str) -> Optional[str]:
         async with self._sessionmaker() as session:
@@ -135,9 +147,9 @@ class SqlDeckPlanStore(DeckPlanStore):
         digest = sha256(content).hexdigest()
         async with self._sessionmaker.begin() as session:
             postgres = session.get_bind().dialect.name == "postgresql"
-            if postgres and not await open_managed_session_write_fence(
-                session, session_id
-            ):
+            if (
+                postgres or self._managed
+            ) and not await open_managed_session_write_fence(session, session_id):
                 raise PermissionError("Presentation session is unavailable")
             upsert = pg_insert if postgres else sqlite_insert
             await session.execute(
@@ -188,7 +200,7 @@ _provider: Callable[[], DeckPlanStore] | None = None
 def get_deck_plan_store() -> DeckPlanStore:
     if _provider is not None:
         return _provider()
-    return SqlDeckPlanStore(default_sessionmaker())
+    return SqlDeckPlanStore(default_sessionmaker(), managed=True)
 
 
 def set_deck_plan_store_provider(provider: Callable[[], DeckPlanStore]) -> None:
