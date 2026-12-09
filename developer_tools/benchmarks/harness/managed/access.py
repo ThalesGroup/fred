@@ -67,7 +67,9 @@ def instance(agent, pack):
     extra = (
         list(WRITE.values()) if pack == "all" else ([] if pack == "read" else [pack])
     )
-    if not set(extra) <= set(WRITE.values()):
+    if pack == "contractnli":
+        extra = ["writable_document", "open_writable_document"]
+    elif not set(extra) <= set(WRITE.values()):
         raise ValueError(pack)
     return dict(
         template_id=TEMPLATES[agent],

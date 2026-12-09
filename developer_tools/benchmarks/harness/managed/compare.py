@@ -82,6 +82,8 @@ def compare(directories):
                                 "checks",
                                 "metrics",
                                 "delegations",
+                                "peak_pending_delegations",
+                                "latency_s",
                                 "path",
                                 "model_name",
                                 "configuration_limit",

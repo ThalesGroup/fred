@@ -12,7 +12,7 @@ from time import monotonic
 
 import httpx
 
-from . import public_retrieval
+from . import contractnli, public_retrieval
 from .access import (
     CONTROL,
     KNOWLEDGE,
@@ -40,7 +40,7 @@ def emit(value):
     print(json.dumps(value), flush=True)
 
 
-def cases(keys=None):
+def cases(keys=None, corpus_size=None):
     from . import batch
 
     modules = []
@@ -52,9 +52,19 @@ def cases(keys=None):
         modules.append(public_office)
     if not keys or any(k.startswith("batch-") for k in keys):
         modules.append(batch)
+    portfolios = [k for k in keys or [] if k.startswith("contractnli-")]
+    if portfolios:
+        if len(portfolios) != len(keys):
+            raise ValueError("Run ContractNLI separately in its isolated team")
+        modules.append(contractnli)
     result = {}
     for module in modules:
-        for case in module.prepare(DATA.resolve()):
+        prepared = (
+            contractnli.prepare(DATA.resolve(), portfolios, corpus_size)
+            if module is contractnli
+            else module.prepare(DATA.resolve())
+        )
+        for case in prepared:
             key = case["id"]
             if key in result or Path(key).name != key or key in ("", ".", ".."):
                 raise ValueError(key)
@@ -67,6 +77,8 @@ def cases(keys=None):
 
 
 def pack_for(case, mode):
+    if case["source"] == contractnli.__name__:
+        return "contractnli"
     if mode == "all":
         return "all"
     if case["source"] == public_retrieval.__name__:
@@ -108,6 +120,26 @@ def verdict(status, checks):
     return "pass"
 
 
+def grade_row(module, case, answer, outputs, row):
+    if module is contractnli:
+        from .dashboard_cost import cost
+
+        checks, metrics = module.evaluate(case, answer, outputs)
+        model = {"gpt-6.2-sol": "Sol", "mistral-small-latest": "Small"}.get(
+            (row.get("selected_model") or {}).get("name")
+        )
+        usd = cost(model, row.get("usage"))
+        correct = metrics["decisions_correct"]
+        metrics["estimated_parent_usd_per_correct"] = (
+            usd / correct if usd is not None and correct else None
+        )
+        row.update(checks=checks, metrics=metrics)
+    else:
+        row["checks"] = module.grade(case, answer, outputs)
+        if hasattr(module, "metrics"):
+            row["metrics"] = module.metrics(case, outputs)
+
+
 def report(directory):
     manifest = json.loads((directory / "manifest.json").read_text())
     rows = [
@@ -139,19 +171,21 @@ def run(args, client, session, selected, send=None):
     library = json.loads(args.library.read_text()) if args.library.exists() else None
     live_documents = verify_corpus(client, args.team, library)
     libraries = []
-    if any(m is public_retrieval for _, m in selected.values()):
+    if any(m in (public_retrieval, contractnli) for _, m in selected.values()):
         if not library:
             raise ValueError("Index the retrieval corpus first")
         if library["team"] != args.team or any(
             c["files"] != library["files"]
             for c, m in selected.values()
-            if m is public_retrieval
+            if m in (public_retrieval, contractnli)
         ):
             raise ValueError(
                 "Library team or input hashes differ. Index the selected corpus again."
             )
         libraries = library["ids"]
-    templates = selection(client)
+    templates = (
+        {} if all(m is contractnli for _, m in selected.values()) else selection(client)
+    )
     if templates.get("candidate"):
         raise ValueError("Wait for the platform Word template preparation to settle")
     instances = {(x["agent"], x["pack"]): None for x in matrix}
@@ -196,7 +230,7 @@ def run(args, client, session, selected, send=None):
     with (directory / "results.jsonl").open("x") as ledger:
         for n, item in enumerate(matrix):
             case, module = selected[item["case"]]
-            team_docs = module is public_retrieval
+            team_docs = module in (public_retrieval, contractnli)
             folder = directory / f"{n:03}-{item['case']}-{item['agent']}"
             row = dict(item, path=folder.name, checks={})
             if case["metadata"].get("suffix") == ".docx" and not templates.get(
@@ -227,9 +261,7 @@ def run(args, client, session, selected, send=None):
                 ):
                     raise ValueError("Unexpected or unverified model: " + observed)
                 outputs = folder / "outputs"
-                row["checks"] = module.grade(case, answer, outputs)
-                if hasattr(module, "metrics"):
-                    row["metrics"] = module.metrics(case, outputs)
+                grade_row(module, case, answer, outputs, row)
                 row["verdict"] = verdict(result["status"], row["checks"])
             except Exception as exc:
                 row.update(verdict="error", error=type(exc).__name__)
@@ -263,7 +295,7 @@ def main():
     os.umask(0o077)
     p = argparse.ArgumentParser(description=__doc__)
     sub = p.add_subparsers(dest="op", required=True)
-    sub.add_parser("plan")
+    sub.add_parser("plan").add_argument("--case", action="append")
     sub.add_parser("report").add_argument("directory", type=Path)
     sub.add_parser(
         "export-langfuse",
@@ -271,6 +303,11 @@ def main():
     ).add_argument("directory", type=Path)
     for name in ("index", "run"):
         cmd = sub.add_parser(name)
+        if name == "index":
+            cmd.add_argument(
+                "--case",
+                help="Index a ContractNLI portfolio instead of the baseline corpus",
+            )
         cmd.add_argument("--team", required=True)
         cmd.add_argument("--library", type=Path, default=Path("runs/library.json"))
     cmd.add_argument("directory", type=Path)
@@ -300,10 +337,13 @@ def main():
         emit(report(args.directory))
         return 0
     if args.op == "plan":
+        available = cases(args.case)
+        if set(args.case or []) - available.keys():
+            p.error("Unknown case")
         emit(
             [
-                {k: v for k, v in c.items() if k != "metadata"}
-                for c, _ in cases().values()
+                {k: v for k, v in available[key][0].items() if k != "metadata"}
+                for key in args.case or available
             ]
         )
         return 0
@@ -317,9 +357,12 @@ def main():
             if args.library.exists():
                 p.error("Choose a new --library path")
             verify_corpus(client, args.team, None)
-            files = list(
-                map(Path, public_retrieval.prepare(DATA.resolve())[0]["inputs"])
-            )
+            if args.case:
+                contractnli.size(args.case)
+                case = cases([args.case])[args.case][0]
+            else:
+                case = public_retrieval.prepare(DATA.resolve())[0]
+            files = list(map(Path, case["inputs"]))
             record = dict(
                 team=args.team,
                 files={f.name: digest(f) for f in files},
@@ -330,7 +373,13 @@ def main():
             return 0
         if args.agent and len(set(args.agent)) != len(args.agent):
             p.error("Use --repeat for multiple attempts per agent")
-        available = cases(args.case)
+        corpus_size = None
+        if (
+            any(k.startswith("contractnli-") for k in args.case or [])
+            and args.library.exists()
+        ):
+            corpus_size = len(json.loads(args.library.read_text())["files"])
+        available = cases(args.case, corpus_size)
         if args.repeat < 1 or set(args.case or []) - available.keys():
             p.error("Invalid repeat or case")
         if args.directory.exists():

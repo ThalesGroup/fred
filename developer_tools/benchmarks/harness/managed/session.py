@@ -405,6 +405,19 @@ class FredSession:
             },
         }
 
+    def _editor_documents(self, outputs: Path, session: str) -> list[str]:
+        # Read final published versions, including imports from the Deep workspace.
+        url = f"{self.pod}/capabilities/writable_document/sessions/{quote(session, safe='')}/documents"
+        documents = self.client.get(url).raise_for_status().json()
+        names = []
+        for i, document in enumerate(documents):
+            if document["session_id"] != session:
+                raise ValueError("Unexpected editor session")
+            name = f"editor-{i}.md"
+            (outputs / name).write_text(document["content_md"])
+            names.append(name)
+        return names
+
     def _download(
         self, outputs: Path, links: dict[str, Json], session: str, word: bool
     ) -> tuple[list[str], list[Json]]:
@@ -600,6 +613,11 @@ class FredSession:
             session,
             "word_template" in prep.get("capability_base_urls", {}),
         )
+        if "writable_document" in prep.get("capability_base_urls", {}):
+            try:
+                artifacts.extend(self._editor_documents(outputs, session))
+            except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
+                failures.append(dict(file_name="editor", error=type(exc).__name__))
         result.update(artifacts=artifacts, collection_errors=failures)
         if failures:
             result["status"] = "collection_error"

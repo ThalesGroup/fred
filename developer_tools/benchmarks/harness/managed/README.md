@@ -1,5 +1,7 @@
 # Managed Fred evaluation
 
+See the optional [ContractNLI delegation and scaling benchmark](contractnli.md) for multi-agreement reviews.
+
 Use this suite for product comparisons. It sends the same kind of requests as
 the English web chat to a real local deployment. It does not drive a browser.
 Rendering, clicking citations, follow-up messages and accepting approvals are

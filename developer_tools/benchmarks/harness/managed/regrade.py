@@ -5,11 +5,11 @@ import json
 import os
 from pathlib import Path
 
-from . import batch, public_office, public_retrieval
-from .__main__ import report, save, verdict
+from . import batch, contractnli, public_office, public_retrieval
+from .__main__ import grade_row, report, save, verdict
 from .download import digest, verified_reference
 
-GRADERS = {m.__name__: m for m in (batch, public_office, public_retrieval)}
+GRADERS = {m.__name__: m for m in (batch, contractnli, public_office, public_retrieval)}
 
 
 def replay(source: Path, destination: Path):
@@ -57,11 +57,9 @@ def replay(source: Path, destination: Path):
                 ):
                     raise ValueError("Missing saved outputs for " + name)
                 row["original_verdict"] = row["verdict"]
-                row["checks"] = module.grade(
-                    case, (folder / "answer.md").read_text(), outputs
+                grade_row(
+                    module, case, (folder / "answer.md").read_text(), outputs, row
                 )
-                if hasattr(module, "metrics"):
-                    row["metrics"] = module.metrics(case, outputs)
                 row["verdict"] = verdict(row["status"], row["checks"])
             print(json.dumps(row), file=ledger)
     result = report(destination)
