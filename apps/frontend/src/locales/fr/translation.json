@@ -2293,7 +2293,6 @@
           "loading": "Chargement des données SSE...",
           "turnElapsed": "Chronologie du tour sur {{duration}}",
           "fit": "Ajuster aux événements",
-          "reset": "Réinitialiser le zoom",
           "frameCount_one": "{{count}} trame enregistrée",
           "frameCount_other": "{{count}} trames enregistrées",
           "markerCount_one": "{{count}} marqueur affiché",

@@ -544,14 +544,9 @@ function Timeline({
               </span>
             )}
           </div>
-          <div className={styles.chips}>
-            <Button type="button" size="2xs" variant="text" color="primary" onClick={fit} disabled={!events.length}>
-              {t("fit")}
-            </Button>
-            <Button type="button" size="2xs" variant="text" color="primary" onClick={() => setRange(undefined)}>
-              {t("reset")}
-            </Button>
-          </div>
+          <Button type="button" size="2xs" variant="text" color="primary" onClick={fit} disabled={!events.length}>
+            {t("fit")}
+          </Button>
         </div>
         <div
           className={`${styles.chartGroup} ${sseStyles.chart}`}

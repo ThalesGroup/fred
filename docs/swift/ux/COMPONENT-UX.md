@@ -6691,6 +6691,8 @@ show the original masked projection.
 The SSE tab plots provider and interface events on one turn clock, with a
 legend, zoom range, lane counts, and a time cursor at the selected frame.
 The legend keeps each color swatch aligned with its label when it wraps.
+Fit data events sets the zoom around recorded activity. The zoom range can
+also be adjusted with the slider.
 The selected frame is displayed directly below the chart, with a raw view
 in its toolbar. The selected frame marker indicates keyboard focus. Left
 and right move along the current lane. Up and down

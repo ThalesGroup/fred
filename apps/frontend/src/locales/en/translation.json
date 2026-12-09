@@ -2293,7 +2293,6 @@
           "loading": "Loading SSE evidence...",
           "turnElapsed": "Turn clock spans {{duration}}",
           "fit": "Fit data events",
-          "reset": "Reset zoom",
           "frameCount_one": "{{count}} recorded frame",
           "frameCount_other": "{{count}} recorded frames",
           "markerCount_one": "{{count}} marker shown",
