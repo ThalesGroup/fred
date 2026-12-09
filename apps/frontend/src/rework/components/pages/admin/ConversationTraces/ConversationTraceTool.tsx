@@ -17,6 +17,7 @@ import { skipToken } from "@reduxjs/toolkit/query";
 import { useRefetchOnWindowFocus } from "@core/hooks/crossSessionRefresh";
 import { useTranslation } from "react-i18next";
 import Button from "@shared/atoms/Button/Button";
+import ButtonGroup from "@shared/atoms/ButtonGroup/ButtonGroup";
 import Icon from "@shared/atoms/Icon/Icon";
 import { enhancedControlPlaneApi } from "../../../../../slices/controlPlane/controlPlaneApiEnhancements";
 import type {
@@ -91,10 +92,10 @@ function ToolArguments({
   cutoffRank?: number;
 }) {
   const { t } = useTranslation(undefined, { keyPrefix: prefix });
-  const [source, setSource] = useState<"original" | "sent">("original");
+  const [showSent, setShowSent] = useState(false);
   const [selectedAttempt, setSelectedAttempt] = useState<string>();
   const active = attempts.find((item) => item.ref === selectedAttempt) ?? attempts[0];
-  const sent = source === "sent" && active != null;
+  const sent = showSent && active != null;
   const request = useTraceMcpToolArguments(sessionId, turn, sent ? active : undefined, cutoffRank);
   const originalCode = input == null ? undefined : JSON.stringify(input, null, 2);
   const sentCode = request.status === "ready" ? request.code : undefined;
@@ -113,7 +114,29 @@ function ToolArguments({
   return (
     <section className={styles.httpPayload} aria-label={t("input")}>
       <header>
-        <h4>{t("input")}</h4>
+        <div className={styles.toolArgumentsHeading}>
+          <h4>{t("input")}</h4>
+          {active && (
+            <ButtonGroup
+              variant="radio"
+              size="2xs"
+              color="on-surface"
+              aria-label={t("input")}
+              selectedIndex={sent ? 1 : 0}
+              onSelectedIndexChange={(index) => setShowSent(index === 1)}
+              items={(
+                [
+                  { label: t("originalArguments"), selected: !sent },
+                  { label: t("sentArguments"), selected: sent },
+                ] as const
+              ).map(({ label, selected }) => ({
+                type: "button",
+                label,
+                "data-trace-navigation": selected ? "tool-input" : undefined,
+              }))}
+            />
+          )}
+        </div>
         {sent && <ToolHttpAttempts attempts={attempts} active={active} select={setSelectedAttempt} />}
       </header>
       <TraceJson
@@ -125,27 +148,6 @@ function ToolArguments({
               {message}
             </p>
           ) : undefined
-        }
-        toolbarLeading={
-          active && (
-            <div className={styles.toolArgumentSources} role="group" aria-label={t("input")}>
-              {(["original", "sent"] as const).map((value) => (
-                <Button
-                  key={value}
-                  type="button"
-                  size="2xs"
-                  variant="text"
-                  color="on-surface"
-                  aria-pressed={source === value}
-                  data-trace-navigation={source === value ? "tool-input" : undefined}
-                  tabIndex={source === value ? 0 : undefined}
-                  onClick={() => setSource(value)}
-                >
-                  {t(value === "original" ? "originalArguments" : "sentArguments")}
-                </Button>
-              ))}
-            </div>
-          )
         }
       />
     </section>

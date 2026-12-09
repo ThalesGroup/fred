@@ -19,7 +19,7 @@ function isEditing(target: HTMLElement) {
 }
 
 function navigateData(event: KeyboardEvent, target: HTMLElement, panel: HTMLElement) {
-  if (!isArrow(event.key) || target.closest('[role="slider"], input[type="range"]')) return;
+  if (event.defaultPrevented || !isArrow(event.key) || target.closest('[role="slider"], input[type="range"]')) return;
   const direction = arrows[event.key];
   const horizontal = event.key === "ArrowLeft" || event.key === "ArrowRight";
   const codeSelector = '[data-trace-navigation="code"]';

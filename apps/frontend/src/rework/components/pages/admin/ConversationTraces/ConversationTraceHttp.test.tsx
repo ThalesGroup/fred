@@ -140,12 +140,25 @@ it("switches the same tool input viewer between the original and the selected au
     await paint();
     const panel = argumentsPanel();
     expect(editor()?.textContent).toBe("{}");
-    expect(inputButton("originalArguments")?.getAttribute("aria-pressed")).toBe("true");
+    expect(panel?.querySelector("header")?.contains(inputButton("originalArguments") ?? null)).toBe(true);
+    expect(panel?.querySelector("header")?.contains(inputButton("sentArguments") ?? null)).toBe(true);
+    expect(panel?.textContent).toContain("JSON");
+    expect(inputButton("originalArguments")?.getAttribute("aria-checked")).toBe("true");
+    expect(inputButton("sentArguments")?.getAttribute("aria-checked")).toBe("false");
     expect(panel?.querySelector("[data-trace-navigation][tabindex]")).toBe(inputButton("originalArguments"));
     expect(httpEvidenceQuery.mock.calls.every(([args]) => args === skipToken)).toBe(true);
 
-    await clickSource("sentArguments");
+    await act(async () => {
+      inputButton("originalArguments")?.focus();
+      inputButton("originalArguments")?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }),
+      );
+    });
+    expect(document.activeElement).toBe(inputButton("sentArguments"));
+    expect(panel?.querySelectorAll('[role="radio"][aria-checked="true"]')).toHaveLength(1);
+    expect(inputButton("sentArguments")?.getAttribute("aria-checked")).toBe("true");
     expect(argumentsPanel()).toBe(panel);
+    expect(panel?.textContent).toContain("JSON");
     expect(argumentsPanel()?.querySelectorAll(".cm-editor")).toHaveLength(1);
     expect(editor()?.textContent).toContain('"owner_filter": "personal"');
     expect(editor()?.textContent).toContain("9007199254740993");

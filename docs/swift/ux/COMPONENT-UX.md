@@ -6717,8 +6717,9 @@ output, and any matching result captured in the model input. The output
 stays visible below the input on both argument views. The result sent to
 the model uses JSON syntax highlighting alone.
 The original input is captured before context such as document scope is
-added. For a tool with MCP request evidence, the JSON viewer offers a switch
-between original and sent arguments. The sent view loads the selected
+added. For a tool with MCP request evidence, the Tool input heading offers
+a segmented control to select original or sent arguments. Both views use the
+same JSON viewer with its standard toolbar. The sent view loads the selected
 authorized HTTP attempt on demand and displays the arguments when the
 complete request is available.
 Remote tools with observed HTTP attempts also have an HTTP tab showing the

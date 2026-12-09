@@ -291,7 +291,6 @@ export default function TraceJson({
   modelRequest = false,
   showRoleMarkers = true,
   annotations,
-  toolbarLeading,
   toolbarActions,
   rawText,
   placeholder,
@@ -302,7 +301,6 @@ export default function TraceJson({
   modelRequest?: boolean | "input";
   showRoleMarkers?: boolean;
   annotations?: TraceMaskedField[];
-  toolbarLeading?: ReactNode;
   toolbarActions?: ReactNode;
   rawText?: string;
   placeholder?: ReactNode;
@@ -440,7 +438,6 @@ export default function TraceJson({
       label={label}
       language={isRaw ? "text" : "json"}
       copyText={hasPlaceholder ? undefined : (rawText ?? copyText)}
-      toolbarLeading={toolbarLeading}
       toolbarActions={
         <>
           {toolbarActions}

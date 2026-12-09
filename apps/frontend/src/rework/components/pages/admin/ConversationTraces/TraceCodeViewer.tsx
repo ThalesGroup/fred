@@ -16,14 +16,12 @@ export function TraceCodeViewer({
   label,
   language,
   copyText,
-  toolbarLeading,
   toolbarActions,
   children,
 }: {
   label: string;
   language: "json" | "text";
   copyText?: string;
-  toolbarLeading?: ReactNode;
   toolbarActions?: ReactNode;
   children: ReactNode;
 }) {
@@ -78,7 +76,7 @@ export function TraceCodeViewer({
       {createPortal(
         <div className={styles.traceViewer}>
           <div className={styles.traceViewerToolbar}>
-            {toolbarLeading ?? <span>{language === "json" ? "JSON" : t(`${fullscreenKey}.text`)}</span>}
+            <span>{language === "json" ? "JSON" : t(`${fullscreenKey}.text`)}</span>
             <div className={styles.traceViewerActions}>
               {toolbarActions}
               <Button
