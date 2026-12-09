@@ -978,6 +978,8 @@ async def test_diagram_cards_and_heads_survive_fork_and_source_erasure(
         data = payload(document)
         ref = await store.stage(identity, diagram_id, base, title, data)
         thread = await checkpointer.aput(thread, empty_checkpoint(), {}, {})
+        checkpoint_id = (thread.get("configurable") or {}).get("checkpoint_id")
+        assert isinstance(checkpoint_id, str)
         parts = [{"type": "technical_diagram", **ref.model_dump()}]
         event = {
             "kind": "final",
@@ -991,7 +993,7 @@ async def test_diagram_cards_and_heads_survive_fork_and_source_erasure(
             payloads=[event],
             history_store=history,
             observe_saved_rank=True,
-            fork_checkpoint_id=thread["configurable"]["checkpoint_id"],
+            fork_checkpoint_id=checkpoint_id,
             fork_editing_tables=tables,
             resume_payload={"answer": "Continue"} if resumed else None,
             **owner,
