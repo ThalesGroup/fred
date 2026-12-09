@@ -650,7 +650,7 @@ it("expands every turn by default and groups turns by local date", async () => {
   }
 });
 
-it("opens the interrupted HTTP 200 attempt and links back to it from the turn summary", async () => {
+it("keeps the interrupted HTTP 200 attempt accessible in the regular list from the turn summary", async () => {
   const store = createStore();
   const pathname = TRACE_LIST_PATH + "/interrupted";
   const router = createMemoryRouter(
@@ -690,10 +690,13 @@ it("opens the interrupted HTTP 200 attempt and links back to it from the turn su
     expect(captureNotice?.textContent).toContain("evidence.partial");
     expect(captureNotice?.querySelector('[aria-hidden="true"]')).toBeTruthy();
     expect(header?.textContent).not.toContain("access.");
-    const jump = [...host.querySelectorAll<HTMLAnchorElement>("a")].find((link) =>
-      link.textContent?.endsWith("jumpToFailedCall"),
+    expect(host.textContent).not.toContain("jumpToFailedCall");
+    const next = [...host.querySelectorAll<HTMLButtonElement>('nav[aria-label="callPages"] button')].find(
+      (button) => button.textContent === "next",
     );
-    expect(jump?.href).toContain(`call=${rightAttempt}`);
+    await act(async () => next!.click());
+    await act(async () => next!.click());
+    expect(host.querySelector(`a[data-trace-sidebar-row][href*="call=${rightAttempt}"]`)?.textContent).toContain("200");
   } finally {
     act(() => root.unmount());
     router.dispose();

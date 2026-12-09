@@ -2437,7 +2437,6 @@
         "loadingCalls": "Loading calls...",
         "callsUnavailable": "Some call metadata could not be loaded.",
         "callPages": "Call pages",
-        "jumpToFailedCall": "Go to last failed model call",
         "maskedEvidence": "Content is masked",
         "masking": {
           "loading": "Loading masked evidence...",

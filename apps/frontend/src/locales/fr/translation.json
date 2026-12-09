@@ -2437,7 +2437,6 @@
         "loadingCalls": "Chargement des appels...",
         "callsUnavailable": "Certaines métadonnées des appels sont indisponibles.",
         "callPages": "Pages des appels",
-        "jumpToFailedCall": "Accéder au dernier appel de modèle en échec",
         "maskedEvidence": "Contenu masqué",
         "masking": {
           "loading": "Chargement des éléments masqués...",

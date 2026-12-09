@@ -581,7 +581,6 @@ function ConversationTraceInspector({ sessionId }: { sessionId?: string }) {
                             eager={current || manuallyExpanded === true}
                             metadata={current ? callData : undefined}
                             selectedRef={current && !showTurn ? selectedCall?.ref : undefined}
-                            failedRef={current ? failedCall?.ref : undefined}
                             tabs={linkTabs}
                             callSearch={callSearch}
                           />
@@ -705,7 +704,6 @@ function TurnTreeLinks({
   eager,
   metadata,
   selectedRef,
-  failedRef,
   tabs,
   callSearch,
 }: {
@@ -714,7 +712,6 @@ function TurnTreeLinks({
   eager: boolean;
   metadata?: ReturnType<typeof useTurnCalls>;
   selectedRef?: string;
-  failedRef?: string;
   tabs: Record<Call["kind"], string>;
   callSearch: (exchange: string, ref?: string, tab?: string) => URLSearchParams;
 }) {
@@ -816,17 +813,7 @@ function TurnTreeLinks({
           {t("loadingCalls")}
         </p>
       )}
-      <ul>
-        {failedRef && failedRef !== selectedRef && (
-          <li>
-            <TraceInspectorLink className={styles.callLink} search={search(failedRef, tabs.llm)}>
-              <Icon category="outlined" type="error_outline" />
-              {t("jumpToFailedCall")}
-            </TraceInspectorLink>
-          </li>
-        )}
-        {visibleRoots.map(renderCall)}
-      </ul>
+      <ul>{visibleRoots.map(renderCall)}</ul>
       <TracePageButtons
         label={t("callPages")}
         pager={{
