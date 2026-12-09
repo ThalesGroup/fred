@@ -2116,6 +2116,9 @@
           "http": "HTTP",
           "tabs": "Tool evidence tabs",
           "input": "Tool input",
+          "effectiveArguments": "Enriched arguments",
+          "effectiveArgumentsTitle": "Arguments sent by {{siteDisplayName}}",
+          "effectiveArgumentsUnavailable": "The arguments could not be extracted from this HTTP capture.",
           "output": "Actual tool output",
           "modelResult": "Result sent to the model",
           "masked": "This tool evidence falls outside the shared content cutoff.",
@@ -6857,7 +6860,7 @@
         },
         "inspect": {
           "title": "Replay a conversation or inspect a call",
-          "body": "Select a turn, model call or tool in the left pane. Switch between Conversation and Details to view the recorded chat, timing or captured payloads."
+          "body": "Select a turn, model call or tool in the left pane. Switch between Conversation and Details to view the recorded chat, timing or captured payloads. For an MCP tool, open Enriched arguments under Input / output to see the sent arguments when available."
         }
       },
       "wiki": {

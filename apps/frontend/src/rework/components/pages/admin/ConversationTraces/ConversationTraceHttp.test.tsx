@@ -12,16 +12,20 @@ import type {
   TraceHttpAttempt,
   TraceHttpEvidence,
   TraceNormalizationStatus,
+  TraceToolCall,
 } from "../../../../../slices/controlPlane/controlPlaneOpenApi";
 import { ConversationTraceModelCall, TraceHttpAttemptEvidence } from "./ConversationTraceHttp";
 import { ConversationTraceModel } from "./ConversationTraceModel";
+import { ConversationTraceTool } from "./ConversationTraceTool";
 
-const { httpEvidenceQuery, maskedEvidenceQuery, modelEvidenceQuery, writeRichClipboard } = vi.hoisted(() => ({
-  httpEvidenceQuery: vi.fn(),
-  maskedEvidenceQuery: vi.fn(),
-  modelEvidenceQuery: vi.fn(),
-  writeRichClipboard: vi.fn(),
-}));
+const { httpEvidenceQuery, maskedEvidenceQuery, modelEvidenceQuery, toolEvidenceQuery, writeRichClipboard } =
+  vi.hoisted(() => ({
+    httpEvidenceQuery: vi.fn(),
+    maskedEvidenceQuery: vi.fn(),
+    modelEvidenceQuery: vi.fn(),
+    toolEvidenceQuery: vi.fn(),
+    writeRichClipboard: vi.fn(),
+  }));
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
@@ -31,15 +35,136 @@ vi.mock("react-i18next", () => ({
   }),
 }));
 vi.mock("@rework/utils/clipboardUtils", () => ({ writeRichClipboard }));
+vi.mock("src/hooks/useFrontendProperties", () => ({
+  useFrontendProperties: () => ({ siteDisplayName: "Fred" }),
+}));
 vi.mock("../../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
   enhancedControlPlaneApi: {
     useGetConversationTraceHttpEvidenceQuery: httpEvidenceQuery,
     useGetConversationTraceMaskedEvidenceQuery: maskedEvidenceQuery,
     useGetConversationTraceModelEvidenceQuery: modelEvidenceQuery,
+    useGetConversationTraceToolEvidenceQuery: toolEvidenceQuery,
   },
 }));
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+
+it("reveals arguments from the selected authorized MCP request alongside the original tool input", async () => {
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  const [first, second, outsideGrant] = [1, 2, 3].map(
+    (number): TraceHttpAttempt => ({
+      ref: String(number).repeat(32),
+      call_id: "call",
+      attempt: number,
+      status: 200,
+      duration_ms: 20,
+      request_bytes: 150,
+      response_bytes: 15,
+      observed_through_rank: number,
+      completeness: "complete",
+    }),
+  );
+  const tool: TraceToolCall = {
+    ref: "4".repeat(32),
+    call_id: "call",
+    tool_name: "list_tabular_documents",
+    source: "mcp",
+    outcome: "success",
+    attempt: 1,
+    duration_ms: 20,
+    observed_through_rank: 1,
+    completeness: "complete",
+    http_attempts: [first, second, outsideGrant],
+  };
+  const turn: ConversationTraceTurn = {
+    exchange_id: "exchange",
+    turn_number: 1,
+    started_at: "2026-11-19T12:00:00Z",
+    duration_ms: 20,
+    outcome: "completed",
+    availability: "captured",
+    call_ids: ["call"],
+    trace_id: null,
+    span_id: null,
+    access: "shared",
+  };
+  const requestBody = btoa(
+    '{"jsonrpc":"2.0","method":"tools/call","params":{"name":"list_tabular_documents","arguments":{"owner_filter":"personal","document_id":9007199254740993}}}',
+  );
+  const exchange: TraceHttpEvidence = {
+    target: "https://mcp.example/",
+    method: "POST",
+    request_headers: { "content-type": "application/json" },
+    request_body: { data: requestBody, complete: true, offset: 0 },
+    response_headers: {},
+  };
+  let rechecking = false;
+  toolEvidenceQuery.mockReturnValue({ currentData: { input: {}, output: ["fixture result"] } });
+  maskedEvidenceQuery.mockReturnValue({ currentData: { documents: {} } });
+  httpEvidenceQuery.mockClear();
+  httpEvidenceQuery.mockImplementation((args: { ref: string } | symbol) => {
+    if (typeof args === "symbol") return {};
+    if (args.ref === second.ref) {
+      return { currentData: { ...exchange, request_body: { ...exchange.request_body, next_offset: 100 } } };
+    }
+    return { currentData: exchange, isFetching: rechecking };
+  });
+  const paint = (cutoffRank = 2) =>
+    act(async () =>
+      root.render(
+        <ConversationTraceTool
+          sessionId="session"
+          turn={turn}
+          tool={tool}
+          view="tool"
+          cutoffRank={cutoffRank}
+          onView={vi.fn()}
+        />,
+      ),
+    );
+  const toggle = () => host.querySelector<HTMLButtonElement>("button[aria-expanded]");
+  const argumentsPanel = () => host.querySelector('section[aria-label="effectiveArgumentsTitle"]');
+  const clickAttempt = (number: number) =>
+    act(async () => {
+      const buttons = argumentsPanel()?.querySelectorAll<HTMLButtonElement>("button[aria-pressed]");
+      buttons?.[number - 1].click();
+    });
+  try {
+    await paint();
+    expect(host.querySelector('section[aria-label="input"] .cm-content')?.textContent).toBe("{}");
+    expect(argumentsPanel()).toBeNull();
+    expect(httpEvidenceQuery).not.toHaveBeenCalled();
+    await act(async () => toggle()?.click());
+    expect(argumentsPanel()?.textContent).toContain('"owner_filter": "personal"');
+    expect(argumentsPanel()?.textContent).toContain("9007199254740993");
+    expect(argumentsPanel()?.textContent).not.toContain("tools/call");
+    expect(host.querySelector('section[aria-label="input"] .cm-content')?.textContent).toBe("{}");
+    expect(host.querySelector('section[aria-label="output"]')?.textContent).toContain("fixture result");
+
+    await clickAttempt(2);
+    expect(argumentsPanel()?.textContent).toContain("effectiveArgumentsUnavailable");
+    expect(argumentsPanel()?.textContent).not.toContain("owner_filter");
+    await clickAttempt(3);
+    expect(argumentsPanel()?.textContent).toContain("masked");
+    expect(httpEvidenceQuery).toHaveBeenLastCalledWith(skipToken, expect.anything());
+    expect(httpEvidenceQuery.mock.calls.some(([args]) => args?.ref === outsideGrant.ref)).toBe(false);
+
+    rechecking = true;
+    await clickAttempt(1);
+    expect(argumentsPanel()?.querySelector('[role="status"]')?.textContent).toBe("loading");
+    expect(argumentsPanel()?.textContent).not.toContain("owner_filter");
+    rechecking = false;
+    await paint();
+    expect(argumentsPanel()?.textContent).toContain("owner_filter");
+    await paint(0);
+    expect(argumentsPanel()).toBeNull();
+    expect(host.textContent).not.toContain("owner_filter");
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
 
 it("copies the selected provider request in masked and shared views even when the response is partial", async () => {
   const host = document.createElement("div");

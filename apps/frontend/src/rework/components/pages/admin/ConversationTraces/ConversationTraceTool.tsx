@@ -12,19 +12,25 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { skipToken } from "@reduxjs/toolkit/query";
 import { useRefetchOnWindowFocus } from "@core/hooks/crossSessionRefresh";
 import { useTranslation } from "react-i18next";
 import Button from "@shared/atoms/Button/Button";
 import Icon from "@shared/atoms/Icon/Icon";
+import { useFrontendProperties } from "src/hooks/useFrontendProperties";
 import { enhancedControlPlaneApi } from "../../../../../slices/controlPlane/controlPlaneApiEnhancements";
 import type {
   ConversationTraceTurn,
   TraceHttpAttempt,
   TraceToolCall,
 } from "../../../../../slices/controlPlane/controlPlaneOpenApi";
-import { TraceHttpAttemptEvidence, TraceHttpAttemptSummary, TraceHttpStatus } from "./ConversationTraceHttp";
+import {
+  TraceHttpAttemptEvidence,
+  TraceHttpAttemptSummary,
+  TraceHttpStatus,
+  TraceMcpToolArguments,
+} from "./ConversationTraceHttp";
 import TraceJson from "./TraceJson";
 import { formatLocalTime } from "@rework/utils/formatDateTime";
 import {
@@ -40,13 +46,48 @@ import { MaskedTracePayload } from "./MaskedTracePayload";
 
 const prefix = TRACE_TRANSLATION_PREFIX + ".tool";
 
-function Payload({ label, data }: { label: string; data: unknown }) {
+function Payload({ label, data, action }: { label: string; data: unknown; action?: ReactNode }) {
   const { t } = useTranslation(undefined, { keyPrefix: prefix });
   return (
     <section className={styles.httpPayload} aria-label={label}>
-      <h4>{label}</h4>
+      <header>
+        <h4>{label}</h4>
+        {action}
+      </header>
       {data == null ? <p>{t("unavailable")}</p> : <TraceJson code={JSON.stringify(data, null, 2)} label={label} />}
     </section>
+  );
+}
+
+function ToolHttpAttempts({
+  attempts,
+  active,
+  select,
+}: {
+  attempts: TraceHttpAttempt[];
+  active: TraceHttpAttempt;
+  select: (ref: string) => void;
+}) {
+  const { t } = useTranslation(undefined, { keyPrefix: TRACE_TRANSLATION_PREFIX + ".http" });
+  if (attempts.length <= 1) return null;
+  return (
+    <div className={styles.httpAttemptButtons}>
+      {attempts.map((item) => (
+        <Button
+          key={item.ref}
+          type="button"
+          size="2xs"
+          variant={item.ref === active.ref ? "filled" : "outlined"}
+          color={item.ref === active.ref ? "primary" : "on-surface"}
+          aria-pressed={item.ref === active.ref}
+          onClick={() => select(item.ref)}
+        >
+          {t("attempt", { number: item.attempt })}
+          {" · "}
+          {item.status ?? t("noStatus")}
+        </Button>
+      ))}
+    </div>
   );
 }
 
@@ -62,6 +103,9 @@ function ToolPayloads({
   cutoffRank?: number;
 }) {
   const { t } = useTranslation(undefined, { keyPrefix: prefix });
+  const { siteDisplayName } = useFrontendProperties();
+  const [showEffective, setShowEffective] = useState(false);
+  const [selected, setSelected] = useState<string>();
   const canRead = canReadTraceArtifact(turn, cutoffRank, tool.observed_through_rank);
   const args =
     canRead && tool.completeness !== "unavailable"
@@ -71,17 +115,63 @@ function ToolPayloads({
     refetchOnMountOrArgChange: true,
   });
   useRefetchOnWindowFocus(query.refetch, args === skipToken);
-  if (tool.completeness === "unavailable" || query.error) return <p>{t("unavailable")}</p>;
-  if (!canRead)
+  if (!canRead) {
+    if (tool.completeness === "unavailable") return <p>{t("unavailable")}</p>;
     return <MaskedTracePayload sessionId={sessionId} exchangeId={turn.exchange_id} ref={tool.ref} kind="tool" />;
-  const evidence = query.currentData;
-  if (!evidence) return <p role="status">{t("loading")}</p>;
+  }
+  const evidence = query.error ? undefined : query.currentData;
+  if (!evidence && !query.error && tool.completeness !== "unavailable") {
+    return <p role="status">{t("loading")}</p>;
+  }
+  const attempts =
+    tool.source === "mcp"
+      ? (tool.http_attempts ?? []).filter((item) => item.request_bytes > 0 && item.completeness !== "unavailable")
+      : [];
+  const active = attempts.find((item) => item.ref === selected) ?? attempts[0];
+  if (!evidence && !active) return <p>{t("unavailable")}</p>;
+  const effectiveLabel = t("effectiveArgumentsTitle", { siteDisplayName });
   return (
     <div className={styles.httpContent}>
-      {evidence.partial && <p>{t("partial")}</p>}
-      <Payload label={t("input")} data={evidence.input} />
-      <Payload label={t("output")} data={evidence.output} />
-      <Payload label={t("modelResult")} data={evidence.model_result} />
+      {evidence?.partial && <p>{t("partial")}</p>}
+      <Payload
+        label={t("input")}
+        data={evidence?.input}
+        action={
+          active && (
+            <Button
+              type="button"
+              size="2xs"
+              variant="outlined"
+              color="on-surface"
+              aria-expanded={showEffective}
+              onClick={() => setShowEffective((visible) => !visible)}
+            >
+              {t("effectiveArguments")}
+            </Button>
+          )
+        }
+      />
+      {active && showEffective && (
+        <section className={styles.httpPayload} aria-label={effectiveLabel}>
+          <header>
+            <h4>{effectiveLabel}</h4>
+            <ToolHttpAttempts attempts={attempts} active={active} select={setSelected} />
+          </header>
+          <TraceMcpToolArguments
+            sessionId={sessionId}
+            turn={turn}
+            attempt={active}
+            cutoffRank={cutoffRank}
+            label={effectiveLabel}
+          />
+        </section>
+      )}
+      {evidence && (
+        <>
+          <Payload label={t("output")} data={evidence.output} />
+          <Payload label={t("modelResult")} data={evidence.model_result} />
+        </>
+      )}
     </div>
   );
 }
@@ -97,30 +187,11 @@ function ToolHttp({
   attempts: TraceHttpAttempt[];
   cutoffRank?: number;
 }) {
-  const { t } = useTranslation(undefined, { keyPrefix: TRACE_TRANSLATION_PREFIX + ".http" });
   const [selected, setSelected] = useState<string>();
   const active = attempts.find((item) => item.ref === selected) ?? attempts[0];
   return (
-    <div className={styles.httpContent}>
-      {attempts.length > 1 && (
-        <div className={styles.httpAttemptButtons}>
-          {attempts.map((item) => (
-            <Button
-              key={item.ref}
-              type="button"
-              size="2xs"
-              variant={item.ref === active.ref ? "filled" : "outlined"}
-              color={item.ref === active.ref ? "primary" : "on-surface"}
-              aria-pressed={item.ref === active.ref}
-              onClick={() => setSelected(item.ref)}
-            >
-              {t("attempt", { number: item.attempt })}
-              {" · "}
-              {item.status ?? t("noStatus")}
-            </Button>
-          ))}
-        </div>
-      )}
+    <div className={`${styles.httpContent} ${styles.toolHttpContent}`}>
+      <ToolHttpAttempts attempts={attempts} active={active} select={setSelected} />
       <TraceHttpAttemptSummary attempt={active} turn={turn} />
       <TraceHttpAttemptEvidence sessionId={sessionId} turn={turn} attempt={active} cutoffRank={cutoffRank} />
     </div>

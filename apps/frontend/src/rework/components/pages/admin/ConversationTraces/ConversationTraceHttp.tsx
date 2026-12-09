@@ -42,7 +42,7 @@ import {
 } from "./traceControls";
 import { ConversationTraceModel } from "./ConversationTraceModel";
 import { ConversationTraceSse } from "./ConversationTraceSse";
-import { formatTraceJson } from "./formatTraceJson";
+import { formatMcpToolArguments, formatTraceJson } from "./formatTraceJson";
 import {
   formatTraceHttpReplay,
   prepareTraceHttpReplay,
@@ -330,7 +330,64 @@ function useHttpEvidence(
       return { ...offsets, [side]: trail };
     });
   }
-  return { status: "ready", exchange: query.currentData, requestOffset, responseOffset, page } as const;
+  return {
+    status: "ready",
+    exchange: query.currentData,
+    isFetching: query.isFetching,
+    requestOffset,
+    responseOffset,
+    page,
+  } as const;
+}
+
+function McpRequestArguments({ exchange, label }: { exchange: TraceHttpEvidence; label: string }) {
+  const { t } = useTranslation(undefined, { keyPrefix: TRACE_TRANSLATION_PREFIX + ".tool" });
+  const [parsed, setParsed] = useState<{ exchange: TraceHttpEvidence; code?: string }>();
+  const { request_body: body } = exchange;
+  const complete = body?.complete && !body.offset && body.next_offset == null && exchange.method === "POST";
+  useEffect(() => {
+    if (!complete) return;
+    const encoding = body.decoded ? undefined : exchange.request_headers["content-encoding"]?.trim().toLowerCase();
+    let active = true;
+    void previewText(body.data, encoding, false).then(
+      (text) => {
+        if (active) setParsed({ exchange, code: formatMcpToolArguments(text) });
+      },
+      () => {
+        if (active) setParsed({ exchange });
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [body, complete, exchange]);
+
+  if (!complete) return <p>{t("effectiveArgumentsUnavailable")}</p>;
+  if (parsed?.exchange !== exchange) return <p role="status">{t("loading")}</p>;
+  return parsed.code ? <TraceJson code={parsed.code} label={label} /> : <p>{t("effectiveArgumentsUnavailable")}</p>;
+}
+
+export function TraceMcpToolArguments({
+  sessionId,
+  turn,
+  attempt,
+  cutoffRank,
+  label,
+}: {
+  sessionId: string;
+  turn: ConversationTraceTurn;
+  attempt: TraceHttpAttempt;
+  cutoffRank?: number;
+  label: string;
+}) {
+  const { t } = useTranslation(undefined, { keyPrefix: TRACE_TRANSLATION_PREFIX + ".tool" });
+  const evidence = useHttpEvidence(sessionId, turn, attempt, cutoffRank);
+  if (evidence.status === "masked") return <p>{t("masked")}</p>;
+  if (evidence.status === "loading" || (evidence.status === "ready" && evidence.isFetching)) {
+    return <p role="status">{t("loading")}</p>;
+  }
+  if (evidence.status !== "ready") return <p>{t("effectiveArgumentsUnavailable")}</p>;
+  return <McpRequestArguments exchange={evidence.exchange} label={label} />;
 }
 
 function HttpEvidence({
@@ -450,7 +507,7 @@ export function TraceHttpAttemptSummary({
     model?.completeness === "unavailable" && t("missingLangchainEvidence"),
   ].filter(Boolean);
   return (
-    <dl className={`${styles.callSummary} ${httpStyles.facts}`}>
+    <dl className={`${styles.callSummary} ${httpStyles.facts}${provider ? "" : ` ${httpStyles.compactFacts}`}`}>
       <TraceFact label={t("execution")}>
         {attempt ? t("attempt", { number: attempt.attempt }) : t("unknownValue")}
       </TraceFact>

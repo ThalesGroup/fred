@@ -48,6 +48,12 @@
   gap: var(--spacing-xs);
 }
 
+.facts.compactFacts {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+  gap: var(--spacing-2xs) var(--spacing-xs);
+  padding: var(--spacing-2xs) var(--spacing-xs);
+}
+
 .captureValue {
   display: inline-flex;
   align-items: baseline;

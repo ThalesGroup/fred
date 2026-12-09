@@ -1454,6 +1454,10 @@ button.frameRow {
   min-width: 0;
 }
 
+.toolHttpContent {
+  gap: var(--spacing-xs);
+}
+
 .httpPayload header {
   display: flex;
   flex-wrap: wrap;
