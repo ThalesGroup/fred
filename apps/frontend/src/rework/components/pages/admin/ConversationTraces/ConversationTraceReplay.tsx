@@ -150,6 +150,7 @@ function SavedThread({
                 skillNames={row.skillNames}
                 builtinSkillNames={row.builtinSkillNames}
                 attachments={row.attachments}
+                attachmentListOnly
               />
             </div>
           );

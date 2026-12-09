@@ -33,7 +33,21 @@ const exchange = {
   timestamp: now,
 };
 const history: ChatMessage[] = [
-  { ...exchange, rank: 1, role: "user", channel: "final", parts: [{ type: "text", text: "Recorded question" }] },
+  {
+    ...exchange,
+    rank: 1,
+    role: "user",
+    channel: "final",
+    parts: [{ type: "text", text: "Recorded question" }],
+    metadata: {
+      extras: {
+        attachments: [
+          { attachment_id: "front", name: "front.png", mime: "image/png" },
+          { attachment_id: "back", name: "back.png", mime: "image/png" },
+        ],
+      },
+    },
+  },
   {
     ...exchange,
     rank: 2,
@@ -145,6 +159,10 @@ it("combines cursor pages to highlight saved activity and the answer and hides r
     );
     expect(container.textContent).toContain("I need to read the document first.");
     expect(container.querySelector('[data-tour="chat-trace"]')).toBeNull();
+    const attachments = container.querySelector('[aria-label="chatbot.attachmentChip.ariaLabel"]');
+    expect(attachments?.textContent).toContain("front.png");
+    expect(attachments?.textContent).toContain("back.png");
+    expect(container.querySelector('[data-tour="chat-sent-images"]')).toBeNull();
 
     await repaint({ kind: "tool", ref: "attempt", callId: "tool-id" });
     await vi.waitFor(() => {
