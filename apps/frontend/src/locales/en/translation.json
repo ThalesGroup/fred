@@ -2292,6 +2292,15 @@
           "relaySamples_one": "{{count}} pair measured",
           "relaySamples_other": "{{count}} pairs measured",
           "relaySampled": "{{count}} of {{total}} pairs measured",
+          "relayDistribution": "Distribution",
+          "relayDistributionTitle": "Relay latency distribution",
+          "relayMinimum": "Minimum",
+          "relayMedian": "Median",
+          "relayMaximum": "Maximum",
+          "relayBuckets": "Pairs by latency range (ms)",
+          "relayPairCount": "Pairs",
+          "relayBucketSummary_one": "{{range}} ms, {{count}} pair",
+          "relayBucketSummary_other": "{{range}} ms, {{count}} pairs",
           "selectedFrame": "{{source}} - {{frame}}",
           "unavailable": "No SSE timeline is available for this turn.",
           "loading": "Loading SSE evidence...",
@@ -6859,7 +6868,7 @@
         },
         "inspect": {
           "title": "Replay a conversation or inspect a call",
-          "body": "Select a turn, model call or tool in the left pane. Switch between Conversation and Details to view the recorded chat, timing or captured payloads. Under Input / output, switch from original to sent arguments when an MCP capture is available."
+          "body": "Select a turn, model call or tool in the left pane. Switch between Conversation and Details to view the recorded chat, timing or captured payloads. Under Input / output, switch from original to sent arguments when an MCP capture is available. In the SSE stream, open Distribution next to P95 to explore the measured delays."
         }
       },
       "wiki": {

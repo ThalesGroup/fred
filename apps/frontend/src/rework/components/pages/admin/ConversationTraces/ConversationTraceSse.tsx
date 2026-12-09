@@ -4,6 +4,8 @@
 import { skipToken } from "@reduxjs/toolkit/query";
 import { useRefetchOnWindowFocus } from "@core/hooks/crossSessionRefresh";
 import Button from "@shared/atoms/Button/Button";
+import { Dialog } from "@shared/molecules/Dialog/Dialog";
+import HistogramChart from "@shared/molecules/HistogramChart/HistogramChart";
 import { type KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { enhancedControlPlaneApi } from "../../../../../slices/controlPlane/controlPlaneApiEnhancements";
@@ -20,6 +22,7 @@ import SseWindow, { type SseRange } from "./SseWindow";
 import { formatTraceJson } from "./formatTraceJson";
 import {
   TRACE_TRANSLATION_PREFIX,
+  TraceFact,
   canReadTraceArtifact,
   downloadTraceBytes,
   traceElapsedFormatter,
@@ -120,7 +123,15 @@ function pagesInLane({ stream, clip }: Lane) {
   );
 }
 
-function relayPercentile(providerLanes: Lane[]) {
+function relayAtRank(counts: [number, number][], rank: number) {
+  for (const [ms, count] of counts) {
+    rank -= count;
+    if (rank <= 0) return ms;
+  }
+  return counts[counts.length - 1][0];
+}
+
+function summarizeRelay(providerLanes: Lane[]) {
   const counts = new Map<number, number>();
   let samples = 0;
   let pairs = 0;
@@ -135,12 +146,101 @@ function relayPercentile(providerLanes: Lane[]) {
     }
   }
   if (!samples) return;
-  const rank = Math.ceil(samples * 0.95);
-  let cumulative = 0;
-  for (const [ms, count] of [...counts].sort(([a], [b]) => a - b)) {
-    cumulative += count;
-    if (cumulative >= rank) return { p95: ms, samples, pairs };
+  const ordered = [...counts].sort(([a], [b]) => a - b);
+  return { p95: relayAtRank(ordered, Math.ceil(samples * 0.95)), counts: ordered, samples, pairs };
+}
+
+function relayHistogram(counts: [number, number][], numberFormat: Intl.NumberFormat) {
+  const minimum = counts[0][0];
+  const maximum = counts[counts.length - 1][0];
+  const width = Math.ceil((maximum - minimum + 1) / 8);
+  const buckets = Array.from({ length: Math.floor((maximum - minimum) / width) + 1 }, (_, index) => {
+    const from = minimum + index * width;
+    const to = Math.min(maximum, from + width - 1);
+    const label = from === to ? numberFormat.format(from) : `${numberFormat.format(from)}-${numberFormat.format(to)}`;
+    return { label, value: 0 };
+  });
+  for (const [ms, count] of counts) {
+    buckets[Math.floor((ms - minimum) / width)].value += count;
   }
+  return buckets;
+}
+
+function RelayDistribution({
+  relay,
+  sampleLabel,
+}: {
+  relay: NonNullable<ReturnType<typeof summarizeRelay>>;
+  sampleLabel: string;
+}) {
+  const { t, i18n } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const rows = open ? relayHistogram(relay.counts, new Intl.NumberFormat(i18n.language)) : [];
+  const ms = new Intl.NumberFormat(i18n.language, { style: "unit", unit: "millisecond", maximumFractionDigits: 1 });
+  const middle = (relay.samples + 1) / 2;
+  return (
+    <>
+      <Button
+        type="button"
+        size="2xs"
+        variant="outlined"
+        color="on-surface"
+        aria-haspopup="dialog"
+        onClick={() => setOpen(true)}
+      >
+        {t(`${prefix}.relayDistribution`)}
+      </Button>
+      <Dialog
+        open={open}
+        title={t(`${prefix}.relayDistributionTitle`)}
+        confirmLabel={t("common.close")}
+        onConfirm={() => setOpen(false)}
+        onCancel={() => setOpen(false)}
+        hideCancel
+        initialFocus="dialog"
+        maxWidth={680}
+      >
+        {open && (
+          <div className={sseStyles.distribution}>
+            <p>{sampleLabel}</p>
+            <dl className={sseStyles.distributionStats}>
+              {(
+                [
+                  ["relayMinimum", relay.counts[0][0]],
+                  [
+                    "relayMedian",
+                    (relayAtRank(relay.counts, Math.floor(middle)) + relayAtRank(relay.counts, Math.ceil(middle))) / 2,
+                  ],
+                  ["relayP95", relay.p95],
+                  ["relayMaximum", relay.counts[relay.counts.length - 1][0]],
+                ] as const
+              ).map(([label, value]) => (
+                <TraceFact key={label} label={t(`${prefix}.${label}`)}>
+                  {ms.format(value)}
+                </TraceFact>
+              ))}
+            </dl>
+            <div aria-hidden="true">
+              <HistogramChart
+                title={t(`${prefix}.relayBuckets`)}
+                rows={rows}
+                valueLabel={t(`${prefix}.relayPairCount`)}
+                flat
+                labelled
+                isLoading={false}
+                isError={false}
+              />
+            </div>
+            <ul className={sseStyles.srOnly} aria-label={t(`${prefix}.relayBuckets`)}>
+              {rows.map(({ label, value }) => (
+                <li key={label}>{t(`${prefix}.relayBucketSummary`, { range: label, count: value })}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </Dialog>
+    </>
+  );
 }
 
 export function TraceSseFramePayload({
@@ -700,25 +800,32 @@ export function ConversationTraceSse({
     return result;
   }, [metadata.currentData, turn, cutoffRank, attemptRef]);
   const relay = useMemo(
-    () => (metadata.error ? undefined : relayPercentile(lanes.provider)),
+    () => (metadata.error ? undefined : summarizeRelay(lanes.provider)),
     [metadata.error, lanes.provider],
   );
   const elapsed = traceElapsedFormatter(i18n.language);
+  const sampleLabel = relay
+    ? relay.samples < relay.pairs
+      ? t("relaySampled", { count: relay.samples, total: relay.pairs })
+      : t("relaySamples", { count: relay.samples })
+    : "";
   return (
     <section className={styles.sseTimeline} aria-label={t("title")}>
       <div className={styles.sectionHeading}>
         <h2>{t("title")}</h2>
-        <p className={sseStyles.metric} title={t(relay ? "relayMeasuredHint" : "relayUnavailableReason")}>
-          {t("relayP95")} <strong>{relay ? elapsed(relay.p95) : t("relayUnavailable")}</strong>
+        <div className={sseStyles.metricActions}>
+          <p className={sseStyles.metric} title={t(relay ? "relayMeasuredHint" : "relayUnavailableReason")}>
+            {t("relayP95")} <strong>{relay ? elapsed(relay.p95) : t("relayUnavailable")}</strong>
+            {relay && <span>{" · " + sampleLabel}</span>}
+          </p>
           {relay && (
-            <span>
-              {" · "}
-              {relay.samples < relay.pairs
-                ? t("relaySampled", { count: relay.samples, total: relay.pairs })
-                : t("relaySamples", { count: relay.samples })}
-            </span>
+            <RelayDistribution
+              key={JSON.stringify([sessionId, turn.exchange_id, attemptRef])}
+              relay={relay}
+              sampleLabel={sampleLabel}
+            />
           )}
-        </p>
+        </div>
       </div>
       {metadata.error ? (
         <p role="alert">{t("unavailable")}</p>

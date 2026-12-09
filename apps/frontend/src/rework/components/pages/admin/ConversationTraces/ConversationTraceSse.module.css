@@ -8,6 +8,13 @@
   background: var(--surface-container-low);
 }
 
+.metricActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-xs);
+}
+
 .metric {
   color: var(--on-surface-retreat);
   font: var(--font-label-medium);
@@ -16,6 +23,39 @@
 .metric strong {
   margin-inline-start: var(--spacing-3xs);
   color: var(--on-surface);
+  font-variant-numeric: tabular-nums;
+}
+
+.distribution {
+  display: grid;
+  gap: var(--spacing-s);
+  min-width: 0;
+}
+
+.distribution p,
+.distributionStats,
+.distributionStats dd {
+  margin: 0;
+}
+
+.distribution p,
+.distributionStats dt {
+  color: var(--on-surface-retreat);
+  font: var(--font-label-medium);
+}
+
+.distributionStats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr));
+  gap: var(--spacing-xs);
+  border-radius: var(--radius-s);
+  background: var(--surface-container-low);
+  padding: var(--spacing-s);
+  color: var(--on-surface);
+}
+
+.distributionStats dd {
+  font: var(--font-title-small);
   font-variant-numeric: tabular-nums;
 }
 

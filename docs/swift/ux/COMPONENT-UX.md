@@ -6703,8 +6703,9 @@ move between the provider and interface lanes at the nearest visible time.
 A marker can show when headers arrived before any frame. Recorded stream headers
 are available on demand below the chart. The relay P95 uses confirmed
 fragment pairs on the selected HTTP attempt or the whole turn. The sample
-count accompanies the value. Captures without confirmed pairs display
-the unavailable state.
+count accompanies the value. Distribution opens a dialog with the minimum,
+median, P95, maximum, and a histogram of the same relay samples. Captures
+without confirmed pairs display the unavailable state.
 
 The LangChain tab shows the messages and tools handed to the model, the
 parsed or partial response, and any matching saved tool results in foldable

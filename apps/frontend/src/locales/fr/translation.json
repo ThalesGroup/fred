@@ -2292,6 +2292,15 @@
           "relaySamples_one": "{{count}} paire mesurée",
           "relaySamples_other": "{{count}} paires mesurées",
           "relaySampled": "{{count}} / {{total}} paires mesurées",
+          "relayDistribution": "Distribution",
+          "relayDistributionTitle": "Distribution des délais de relais",
+          "relayMinimum": "Minimum",
+          "relayMedian": "Médiane",
+          "relayMaximum": "Maximum",
+          "relayBuckets": "Paires par plage de délai (ms)",
+          "relayPairCount": "Paires",
+          "relayBucketSummary_one": "{{range}} ms, {{count}} paire",
+          "relayBucketSummary_other": "{{range}} ms, {{count}} paires",
           "selectedFrame": "{{source}} - {{frame}}",
           "unavailable": "Aucune chronologie SSE disponible pour ce tour.",
           "loading": "Chargement des données SSE...",
@@ -6859,7 +6868,7 @@
         },
         "inspect": {
           "title": "Relire la conversation et examiner les appels",
-          "body": "Sélectionnez un tour, un appel LLM ou un outil à gauche. Passez de Conversation à Détails pour consulter les messages enregistrés, les délais ou les captures. Dans Entrée / sortie, passez des arguments d'origine aux arguments envoyés lorsqu'une capture MCP est disponible."
+          "body": "Sélectionnez un tour, un appel LLM ou un outil à gauche. Passez de Conversation à Détails pour consulter les messages enregistrés, les délais ou les captures. Dans Entrée / sortie, passez des arguments d'origine aux arguments envoyés lorsqu'une capture MCP est disponible. Dans le flux SSE, ouvrez Distribution à côté du P95 pour explorer les délais mesurés."
         }
       },
       "wiki": {

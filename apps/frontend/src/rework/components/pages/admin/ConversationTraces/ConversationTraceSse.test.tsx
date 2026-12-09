@@ -27,10 +27,12 @@ const protectedHeader = "fictional-upstream-id";
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
-    t: (key: string, values?: { count?: number; total?: number }) =>
-      ["relaySamples", "relaySampled", "frameCount", "markerCount"].includes(key)
+    t: (key: string, values?: { count?: number; total?: number; range?: string }) => {
+      if (key.endsWith(".relayBucketSummary")) return `${values?.range}:${values?.count}`;
+      return ["relaySamples", "relaySampled", "frameCount", "markerCount"].includes(key)
         ? [key, values?.count, ...(values?.total == null ? [] : [values.total])].join(":")
-        : key,
+        : key;
+    },
     i18n: { language: "en" },
   }),
 }));
@@ -495,6 +497,9 @@ it("scopes outgoing markers to the selected attempt and navigates events along a
   const selectedMarker = () => host.querySelector<HTMLButtonElement>('[data-sse-frame][aria-pressed="true"]');
   const cursor = () => host.querySelector<HTMLElement>("[data-sse-cursor]");
   const metric = () => host.querySelector(`.${sseStyles.metric}`)?.textContent;
+  const distribution = () => host.querySelector<HTMLButtonElement>(`.${sseStyles.metricActions} button`);
+  const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]');
+  const bucketLabels = () => [...(dialog()?.querySelectorAll("li") ?? [])].map((item) => item.textContent);
   const press = (key: string) =>
     act(() => document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true })));
   try {
@@ -508,6 +513,25 @@ it("scopes outgoing markers to the selected attempt and navigates events along a
     expect(chart?.querySelectorAll(`.${sseStyles.axis} span`)).toHaveLength(5);
     expect(grid?.querySelector(`.${sseStyles.zoom} [role="slider"]`)).toBeTruthy();
     expect(metric()).toBe("relayP95 1 ms · relaySamples:20");
+    const pageReads = requests.pageCalls.length;
+    const frameReads = requests.frameCalls.length;
+    await act(async () => {
+      distribution()?.focus();
+      distribution()?.click();
+    });
+    expect(dialog()?.textContent).toContain("relayDistributionTitle");
+    expect([...dialog()!.querySelectorAll("dd")].map((item) => item.textContent)).toEqual([
+      "1 ms",
+      "1 ms",
+      "1 ms",
+      "4 ms",
+    ]);
+    expect(bucketLabels()).toEqual(["1:19", "2:0", "3:0", "4:1"]);
+    expect(requests.pageCalls).toHaveLength(pageReads);
+    expect(requests.frameCalls).toHaveLength(frameReads);
+    await act(async () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true })));
+    expect(dialog()).toBeNull();
+    expect(document.activeElement).toBe(distribution());
     expect(selectedMarker()?.dataset.sseFrame).toBe("first-0");
     expect(cursor()?.textContent).toBe("2 ms");
     expect(cursor()?.style.left).toBe(selectedMarker()?.style.left);
@@ -532,9 +556,13 @@ it("scopes outgoing markers to the selected attempt and navigates events along a
     expect(zoomStart?.getAttribute("aria-valuenow")).toBe("20");
     expect(zoomEnd?.getAttribute("aria-valuenow")).toBe("30");
     expect(selectedMarker()?.dataset.sseFrame).toBe("second-0");
+    await act(async () => distribution()?.click());
+    expect(dialog()?.querySelectorAll("dd")[1]?.textContent).toBe("25 ms");
     await render(inner.ref);
     await expectDots(1, 0);
+    expect(dialog()).toBeNull();
     expect(metric()).toBe("relayP95 relayUnavailable");
+    expect(distribution()).toBeNull();
     await render(outer.ref);
     await expectDots(2, 1);
     expect(metric()).toBe("relayP95 relayUnavailable");
@@ -542,6 +570,20 @@ it("scopes outgoing markers to the selected attempt and navigates events along a
     await expectDots(7, 9);
     expect(host.querySelector('[data-track="outgoing"]')?.textContent).toContain("markerCount:9");
     expect(metric()).toBe("relayP95 4 ms · relaySampled:22:24");
+    await act(async () => distribution()?.click());
+    expect(dialog()?.textContent).toContain("relaySampled:22:24");
+    expect(bucketLabels()).toEqual([
+      "0-6:21",
+      "7-13:0",
+      "14-20:0",
+      "21-27:0",
+      "28-34:0",
+      "35-41:0",
+      "42-48:0",
+      "49-50:1",
+    ]);
+    await act(async () => dialog()?.querySelector<HTMLButtonElement>("button")?.click());
+    expect(dialog()).toBeNull();
   } finally {
     act(() => root.unmount());
     store.dispatch(enhancedControlPlaneApi.util.resetApiState());
