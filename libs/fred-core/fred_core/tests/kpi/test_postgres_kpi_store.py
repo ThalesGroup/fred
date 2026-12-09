@@ -20,10 +20,12 @@ The store's behaviour on a real database: tests/integration/test_postgres_kpi_st
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from traceback import format_exception
+from unittest.mock import Mock
 
 import pytest
 from fred_core.common.resilient_sink import ResilientSinkStore
-from fred_core.common.structures import KpiObservabilityConfig
+from fred_core.common.structures import KpiObservabilityConfig, PostgresStoreConfig
 from fred_core.kpi.kpi_factory import build_kpi_writer
 from fred_core.kpi.kpi_reader_structures import (
     GroupKey,
@@ -42,6 +44,8 @@ from fred_core.kpi.postgres_kpi_store import PostgresKPIStore, event_row
 from fred_core.kpi.prometheus_kpi_store import PrometheusKPIStore
 from pydantic import ValidationError
 from sqlalchemy.dialects import postgresql
+from sqlalchemy.engine import Engine
+from sqlalchemy.exc import ProgrammingError
 
 
 def _sql(q: KPIQuery) -> tuple[str, dict]:
@@ -133,6 +137,7 @@ def test_factory_builds_a_resilient_postgres_store_on_its_own_connection() -> No
     assert isinstance(sink, ResilientSinkStore)
     store = sink.wrapped
     assert isinstance(store, PostgresKPIStore)
+    assert store.engine.hide_parameters
     url = store.engine.url
     assert (url.drivername, url.host, url.database, url.username) == (
         "postgresql+psycopg",
@@ -140,6 +145,29 @@ def test_factory_builds_a_resilient_postgres_store_on_its_own_connection() -> No
         "kpi",
         "kpi_writer",
     )
+
+
+def test_failed_write_does_not_expose_sql_parameters_or_driver_details() -> None:
+    event = KPIEvent.model_validate(
+        {
+            "@timestamp": datetime(2026, 10, 1, tzinfo=timezone.utc),
+            "metric": Metric(name="turn", type="counter", value=1),
+            "dims": {"session_id": "sensitive-session"},
+        }
+    )
+    engine = Mock(spec=Engine)
+    engine.begin.side_effect = ProgrammingError(
+        "INSERT INTO kpi_events (...)",
+        {"session_id": "sensitive-session"},
+        ValueError("driver detail: sensitive-user"),
+    )
+    store = PostgresKPIStore(PostgresStoreConfig(), engine=engine)
+    with pytest.raises(RuntimeError, match="KPI write failed") as raised:
+        store.index_event(event)
+
+    trace = "".join(format_exception(raised.value))
+    assert "sensitive-session" not in trace
+    assert "sensitive-user" not in trace
 
 
 def test_stores_without_events_anonymise_nothing() -> None:

@@ -21,10 +21,13 @@ worker thread, reads on a request's worker thread, both on one bounded pool.
 from __future__ import annotations
 
 import logging
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import timezone
 from typing import Any
 
 from sqlalchemy import Engine, insert, text
+from sqlalchemy.exc import DBAPIError, SQLAlchemyError
 
 from fred_core.common.structures import PostgresStoreConfig
 from fred_core.kpi.base_kpi_store import BaseKPIStore
@@ -43,6 +46,20 @@ _ANONYMISE = text(
     "event = jsonb_set(event, '{dims}', (event -> 'dims') - CAST(:dims AS text[])) "
     "WHERE session_id = :session_id"
 )
+
+
+@contextmanager
+def _kpi_operation(operation: str) -> Iterator[None]:
+    try:
+        yield
+    except SQLAlchemyError as exc:
+        # PostgreSQL error details can contain row contents even with hidden binds.
+        code = type(exc).__name__
+        if isinstance(exc, DBAPIError):
+            state = getattr(exc.orig, "sqlstate", None)
+            if isinstance(state, str) and len(state) == 5 and state.isalnum():
+                code = state
+        raise RuntimeError(f"PostgreSQL KPI {operation} failed ({code})") from None
 
 
 def event_row(event: KPIEvent) -> dict[str, Any]:
@@ -64,7 +81,7 @@ def event_row(event: KPIEvent) -> dict[str, Any]:
 
 class PostgresKPIStore(BaseKPIStore):
     def __init__(self, config: PostgresStoreConfig, engine: Engine | None = None):
-        self.engine = engine or create_engine_from_config(config)
+        self.engine = engine or create_engine_from_config(config, hide_parameters=True)
 
     def ensure_ready(self) -> None:
         """Nothing to provision: `kpi_events` belongs to the control-plane migration."""
@@ -75,18 +92,20 @@ class PostgresKPIStore(BaseKPIStore):
     def bulk_index(self, events: list[KPIEvent]) -> None:
         if not events:
             return
-        with self.engine.begin() as connection:
-            connection.execute(insert(KpiEventRow), [event_row(e) for e in events])
+        with _kpi_operation("write"), self.engine.begin() as connection:
+            connection.execute(
+                insert(KpiEventRow).inline(), [event_row(e) for e in events]
+            )
 
     def query(self, q: KPIQuery) -> KPIQueryResult:
-        with self.engine.connect() as connection:
+        with _kpi_operation("read"), self.engine.connect() as connection:
             records = connection.execute(statement(q)).all()
         return KPIQueryResult(rows=[to_row(q, r) for r in records])
 
     def anonymise_for_session(self, session_id: str) -> int:
         """Anonymise — not delete — the session's events; idempotent, since an
         anonymised row no longer carries the session id it is matched by."""
-        with self.engine.begin() as connection:
+        with _kpi_operation("erasure"), self.engine.begin() as connection:
             result = connection.execute(
                 _ANONYMISE, {"dims": ANONYMISED_DIMS, "session_id": session_id}
             )

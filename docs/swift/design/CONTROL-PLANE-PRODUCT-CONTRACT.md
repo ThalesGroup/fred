@@ -5848,6 +5848,8 @@ The KPI event store is OpenSearch (default) or PostgreSQL
 the engine-neutral `KPIQuery` (`fred_core/kpi/kpi_reader_structures.py`), so
 every `/kpi` preset and the KPI export answer on either store with unchanged
 request and response shapes. PostgreSQL rows live in the Control Plane's
-`kpi_events` table, migrated by its Alembic tree. Distinct counts are exact on
-PostgreSQL and approximate on OpenSearch. The KPI backfill command writes to
-OpenSearch only.
+`kpi_events` table, migrated by its Alembic tree. Distinct counts and latency
+percentiles can differ between engines because OpenSearch uses estimates.
+The KPI backfill command writes to OpenSearch only. Keep both connections
+configured across a cutover or rollback while both retain identifiable events.
+Session erasure covers the retained history as well as the active store.

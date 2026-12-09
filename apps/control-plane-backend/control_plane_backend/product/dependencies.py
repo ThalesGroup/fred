@@ -126,6 +126,9 @@ class ProductServiceDependencies:
     get_team_wiki_store: Callable[[], TeamWikiStore]
     get_kpi_writer: Callable[[], BaseKPIWriter]
     get_kpi_store: Callable[[], "BaseKPIStore | None"]
+    get_kpi_stores_for_erasure: Callable[
+        [], "tuple[Callable[[], BaseKPIStore | None], ...]"
+    ]
     get_policy_catalog: Callable[[], ConversationPolicyCatalog]
     get_purge_queue_store: Callable[[], PurgeQueueStore]
     get_task_service: Callable[[], TaskService]
@@ -188,6 +191,7 @@ def build_product_service_dependencies(
         get_team_wiki_store=container.get_team_wiki_store,
         get_kpi_writer=container.get_kpi_writer,
         get_kpi_store=container.get_kpi_store,
+        get_kpi_stores_for_erasure=container.get_kpi_stores_for_erasure,
         get_policy_catalog=container.get_policy_catalog,
         get_purge_queue_store=container.get_purge_queue_store,
         get_task_service=container.get_task_service,

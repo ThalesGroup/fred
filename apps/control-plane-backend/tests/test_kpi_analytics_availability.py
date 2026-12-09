@@ -53,6 +53,8 @@ def _context(
         opensearch_config=opensearch,
         service_name="control-plane",
     )
+    context._retained_opensearch_kpi = None
+    context._retained_postgres_kpi = None
     return context
 
 
@@ -138,3 +140,31 @@ def test_kpi_analytics_reads_the_postgres_store(
     # The writer's wrappers pass reads and session erasure through to PostgreSQL.
     assert store is not None and store.query(KPIQuery()) is answer
     assert store.anonymise_for_session("s1") == 4
+
+
+@pytest.mark.parametrize("postgres_active", [False, True])
+def test_kpi_erasure_retains_the_other_store_after_a_switch(
+    monkeypatch: pytest.MonkeyPatch, postgres_active: bool
+) -> None:
+    provisions: list[str] = []
+    monkeypatch.setattr(
+        OpenSearchKPIStore, "ensure_ready", lambda self: provisions.append(self.index)
+    )
+    context = _context(
+        KpiObservabilityConfig(
+            prometheus=KpiPrometheusSinkConfig(enabled=False),
+            opensearch=KpiOpenSearchSinkConfig(enabled=not postgres_active),
+            postgres=KpiPostgresSinkConfig(
+                enabled=postgres_active, host="db", database="fred", username="fred"
+            ),
+        ),
+        OPENSEARCH,
+    )
+    active, historical = context.get_kpi_stores_for_erasure()
+
+    assert active() is context.get_kpi_store()
+    expected_type = OpenSearchKPIStore if postgres_active else PostgresKPIStore
+    retained = historical()
+    assert isinstance(retained, expected_type)
+    assert historical() is retained
+    assert bool(provisions) is not postgres_active

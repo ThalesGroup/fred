@@ -73,14 +73,7 @@ def build_kpi_writer(
             # slow/down OpenSearch cluster can never block or fail the
             # business request that triggered a metric (issue #2009).
             base_store = ResilientSinkStore(  # type: ignore[assignment]
-                OpenSearchKPIStore(
-                    host=opensearch_config.host,
-                    username=opensearch_config.username,
-                    password=opensearch_config.password,
-                    secure=opensearch_config.secure,
-                    verify_certs=opensearch_config.verify_certs,
-                    index=os_cfg.index,
-                )
+                OpenSearchKPIStore.from_config(opensearch_config, os_cfg.index)
             )
 
     if kpi_config.postgres.enabled:

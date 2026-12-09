@@ -17,8 +17,14 @@ from __future__ import annotations
 import logging
 from typing import Any, Dict, List, Optional
 
-from opensearchpy import OpenSearch, OpenSearchException, RequestsHttpConnection
+from opensearchpy import (
+    NotFoundError,
+    OpenSearch,
+    OpenSearchException,
+    RequestsHttpConnection,
+)
 
+from fred_core.common.structures import OpenSearchStoreConfig
 from fred_core.kpi.base_kpi_store import BaseKPIStore
 from fred_core.kpi.kpi_reader_structures import KPIQuery, KPIQueryResult, KPIRow
 from fred_core.kpi.kpi_writer_structures import KPIEvent
@@ -158,6 +164,8 @@ class OpenSearchKPIStore(BaseKPIStore):
         password: Optional[str] = None,
         secure: bool = False,
         verify_certs: bool = False,
+        *,
+        provision_index: bool = True,
     ):
         self.index = index
         self.client = OpenSearch(
@@ -168,7 +176,22 @@ class OpenSearchKPIStore(BaseKPIStore):
             ssl_show_warn=verify_certs,
             connection_class=RequestsHttpConnection,
         )
-        self.ensure_ready()
+        if provision_index:
+            self.ensure_ready()
+
+    @classmethod
+    def from_config(
+        cls, config: OpenSearchStoreConfig, index: str, *, provision_index: bool = True
+    ) -> OpenSearchKPIStore:
+        return cls(
+            host=config.host,
+            username=config.username,
+            password=config.password,
+            secure=config.secure,
+            verify_certs=config.verify_certs,
+            index=index,
+            provision_index=provision_index,
+        )
 
     # -- setup -----------------------------------------------------------------
     def ensure_ready(self) -> None:
@@ -255,6 +278,12 @@ class OpenSearchKPIStore(BaseKPIStore):
                 body=body,
                 params={"conflicts": "proceed", "refresh": "true"},
             )
+            if (
+                resp.get("version_conflicts")
+                or resp.get("timed_out")
+                or resp.get("failures")
+            ):
+                raise RuntimeError("OpenSearch KPI erasure incomplete")
             updated = int(resp.get("updated", 0))
             logger.info(
                 "[OPENSEARCH][KPI] anonymised %s row(s) for session_id=%s",
@@ -262,6 +291,10 @@ class OpenSearchKPIStore(BaseKPIStore):
                 session_id,
             )
             return updated
+        except NotFoundError as e:
+            if e.error == "index_not_found_exception":
+                return 0
+            raise
         except OpenSearchException as e:
             logger.error("[OPENSEARCH][KPI] anonymise_for_session failed: %s", e)
             raise

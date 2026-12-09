@@ -3545,6 +3545,7 @@ def _build_erasure_deps(
         get_team_wiki_store=lambda: team_wiki_store or _FakeTeamWikiStore(),  # type: ignore[arg-type,return-value]
         get_kpi_writer=lambda: None,  # type: ignore[arg-type,return-value]
         get_kpi_store=lambda: kpi_store,  # type: ignore[arg-type,return-value]
+        get_kpi_stores_for_erasure=lambda: (lambda: kpi_store,),  # type: ignore[arg-type,return-value]
         get_policy_catalog=lambda: policy_catalog,  # type: ignore[arg-type,return-value]
         get_purge_queue_store=lambda: purge_queue_store,  # type: ignore[arg-type,return-value]
         get_task_service=lambda: task_service or _NoopTaskService(),  # type: ignore[arg-type,return-value]
@@ -4517,7 +4518,8 @@ async def test_erase_session_kpi_failure_isolated_others_still_erased(
         ConversationErasureService,
     )
 
-    kpi_store = _FakeKPIStore(fail=True)
+    kpi_store = _FakeKPIStore(updated=3)
+    historical_kpi_store = _FakeKPIStore(fail=True)
     runtime_calls: list[tuple[str, dict[str, str]]] = []
     monkeypatch.setattr(
         "control_plane_backend.sessions.erasure_service.httpx.AsyncClient",
@@ -4537,6 +4539,9 @@ async def test_erase_session_kpi_failure_isolated_others_still_erased(
         configuration=_runtime_config(runtime_id="runtime-a"),
         kpi_store=kpi_store,
     )
+    deps.get_kpi_stores_for_erasure = (  # type: ignore[assignment]
+        lambda: (lambda: kpi_store, lambda: historical_kpi_store)
+    )
     receipt = await ConversationErasureService(deps).erase_session(
         team_id=TeamId("personal"),
         session_id="session-1",
@@ -4548,6 +4553,8 @@ async def test_erase_session_kpi_failure_isolated_others_still_erased(
     # The failing store is isolated…
     assert by_store[STORE_KPI].ok is False
     assert by_store[STORE_KPI].error is not None
+    assert by_store[STORE_KPI].deleted_count == 3
+    assert kpi_store.calls == historical_kpi_store.calls == ["session-1"]
     # …the others still completed, but metadata is retained (deleted last, only
     # on full success) so the erase stays retryable.
     assert by_store["session_metadata"].ok is False

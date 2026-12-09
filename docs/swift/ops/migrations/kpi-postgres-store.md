@@ -25,8 +25,8 @@ from `FRED_POSTGRES_PASSWORD`, as for `storage.postgres`. At most one event stor
 may be enabled: a configuration enabling both `opensearch` and `postgres` is
 rejected at startup.
 
-To switch a deployment, set on every service that writes KPIs (Control Plane,
-Knowledge Flow backend and worker, Fred Agents, agent pods):
+To switch a deployment, configure every KPI writer: the Control Plane API and
+worker, Knowledge Flow backend and worker, Fred Agents, and agent pods.
 
 ```yaml
 observability:
@@ -37,18 +37,29 @@ observability:
       enabled: true
       host: <control-plane database host>
       database: <control-plane database>
-      username: <user allowed to insert into kpi_events>  # password: FRED_POSTGRES_PASSWORD
+      username: <KPI database role>  # password: FRED_POSTGRES_PASSWORD
 ```
 
 The table lives in the Control Plane database, so every service must point there.
 A dedicated KPI user is possible only if it shares the `FRED_POSTGRES_PASSWORD`
 password with `storage.postgres`: there is no separate KPI password yet.
+Grant every writer `INSERT` on `kpi_events` and `USAGE` on
+`kpi_events_id_seq`. The Control Plane also needs `SELECT` and `UPDATE` on
+`kpi_events` for analytics and session erasure.
 
 ## Upgrade
 
-Deploy Fred normally. Optional activation: run the Control Plane migration, then
-apply the configuration above to all KPI writers and restart them together, so
-events do not split between two stores.
+1. Run the Control Plane migration and deploy the upgraded Control Plane API
+   and erasure workers with the PostgreSQL connection configured and disabled.
+   Wait for their rollout to finish before enabling any PostgreSQL writers.
+2. Switch the KPI writers using the configuration above. Keep the OpenSearch
+   connection and index settings on the Control Plane API and erasure workers
+   for as long as that history retains identifiers.
+
+During a rolling restart, older pods can still write to the previous store.
+Both histories stay in scope for erasure throughout the switch. To avoid any
+overlap in KPI writes, pause and drain writers before changing stores, then
+resume after all writers use the new store.
 
 ## Validation
 
@@ -57,9 +68,12 @@ With PostgreSQL enabled, open a conversation, then check that rows appear in
 
 ## Rollback
 
-Re-enable `opensearch` and disable `postgres`, then restart. Events written to
-PostgreSQL meanwhile stay in `kpi_events` and are not copied to OpenSearch. The
-revision can be downgraded; it drops `kpi_events` and its rows.
+Re-enable `opensearch` and disable `postgres` in the same release, then roll out
+the change to the writers. Retain the PostgreSQL KPI connection on the Control
+Plane API and erasure workers while `kpi_events` still holds identifiable
+history. Keep the upgraded Control Plane API and erasure workers until that
+history is removed or anonymised if rolling back the application version as
+well. Downgrading the revision drops `kpi_events` and its rows.
 
 ## Limitations
 
