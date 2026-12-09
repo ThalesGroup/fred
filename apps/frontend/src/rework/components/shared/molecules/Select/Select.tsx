@@ -73,6 +73,9 @@ export interface SelectProps<T> {
   emptyMessage?: string;
   /** Adds a filter field at the top of the menu, for long lists. */
   search?: { placeholder: string; noMatchMessage: string };
+  /** Repeats the selected label in a tooltip, for labels the trigger may cut.
+   *  Off for short options that always fit, such as a sort menu. */
+  valueTooltip?: boolean;
 }
 
 /** Case- and accent-insensitive, so "eleve" finds "Élève". */
@@ -96,6 +99,7 @@ export default function Select<T>({
   size,
   emptyMessage,
   search,
+  valueTooltip = true,
 }: SelectProps<T>) {
   const [isOpen, setIsOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -329,7 +333,7 @@ export default function Select<T>({
         </div>
       )}
 
-      <Tooltip content={isOpen ? undefined : selectedOption?.label} asChild>
+      <Tooltip content={isOpen || !valueTooltip ? undefined : selectedOption?.label} asChild>
         <button
           ref={triggerRef}
           id={`${baseId}-trigger`}
@@ -349,7 +353,7 @@ export default function Select<T>({
         >
           <div className={styles["state-layer"]}>
             {selectedOption?.icon && <Icon {...selectedOption.icon} />}
-            {/* One line; the Fred Tooltip exposes the full label on hover or focus. */}
+            {/* One line; unless disabled, the Fred Tooltip exposes the full label on hover or focus. */}
             <span className={styles["value"]}>{selectedOption ? selectedOption.label : placeholder}</span>
             <span className={styles["icon"]} aria-hidden="true">
               <Icon category={"outlined"} type={"arrow_drop_down"} />

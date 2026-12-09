@@ -3661,7 +3661,23 @@
       "subtitle": "Les projets de l'équipe que vous pouvez ouvrir ou rejoindre.",
       "empty": "Aucun projet à afficher.",
       "mine": "Vos projets",
-      "others": "Autres projets de l'équipe"
+      "others": "Autres projets de l'équipe",
+      "sortLabel": "Trier les projets",
+      "sort": {
+        "name": "Alphabétique",
+        "activity": "Récemment actifs",
+        "created": "Récemment créés"
+      },
+      "row": {
+        "agents_one": "{{count}} agent",
+        "agents_other": "{{count}} agents",
+        "documents_one": "{{count}} document",
+        "documents_other": "{{count}} documents",
+        "wikiPages_one": "{{count}} page wiki",
+        "wikiPages_other": "{{count}} pages wiki",
+        "lastActivity": "Actif {{time}}",
+        "yourRoles": "Vos rôles sur le projet"
+      }
     },
     "teamUsage": {
       "projectPageTitle": "Consommation du projet",

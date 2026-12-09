@@ -3154,7 +3154,7 @@ export type RemoveSpaceMemberApiArg = {
   id: string;
   user: string;
 };
-export type TeamProjectsApiResponse = /** status 200 undefined */ DiscoverableTeam[];
+export type TeamProjectsApiResponse = /** status 200 undefined */ ProjectCard[];
 export type TeamProjectsApiArg = {
   id: string;
 };
@@ -6276,6 +6276,16 @@ export type SpaceMember = {
 export type SpaceMembers = {
   items: SpaceMember[];
   next_cursor: string | null;
+};
+export type ProjectCard = DiscoverableTeam & {
+  agent_count: number;
+  created_at: string;
+  /** Resource documents: conversation files and outputs excluded. */
+  document_count: number;
+  /** Latest conversation, wiki or resource change; none for an untouched project. */
+  last_activity_at?: string | null;
+  /** Wiki pages, without the rules page and attached files. */
+  wiki_page_count: number;
 };
 export type MarketplaceEntrySummary = {
   can_withdraw: boolean;

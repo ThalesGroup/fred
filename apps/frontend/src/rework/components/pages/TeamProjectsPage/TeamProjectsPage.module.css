@@ -11,6 +11,11 @@
   min-height: 0;
 }
 
+/* Fixed width so the header does not reflow as the selected option changes length. */
+.sortSelect {
+  min-width: 200px;
+}
+
 .status {
   color: var(--on-surface-retreat);
   font: var(--font-body-medium);
@@ -31,15 +36,9 @@
 
 .list {
   display: flex;
-  flex-wrap: wrap;
-  align-items: stretch;
-  gap: var(--spacing-m);
+  flex-direction: column;
+  gap: var(--spacing-xs);
   margin: 0;
   padding: 0;
   list-style: none;
-}
-
-/* The card stretches so a row's cards share one height. */
-.item {
-  display: flex;
 }

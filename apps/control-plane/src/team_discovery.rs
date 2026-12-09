@@ -67,6 +67,24 @@ pub struct DiscoverableTeam {
     pub owner_subjects: Vec<String>,
 }
 
+/// A row of a team's project list: its card plus aggregate counts and the last
+/// activity, so the team sees what each project holds without opening it. Counts
+/// only, never names or contents: the same audience as the card.
+#[derive(Debug, Serialize, sqlx::FromRow, utoipa::ToSchema)]
+pub struct ProjectCard {
+    #[serde(flatten)]
+    #[sqlx(flatten)]
+    pub card: DiscoverableTeam,
+    pub agent_count: i64,
+    /// Resource documents: conversation files and outputs excluded.
+    pub document_count: i64,
+    /// Wiki pages, without the rules page and attached files.
+    pub wiki_page_count: i64,
+    pub created_at: chrono::DateTime<chrono::Utc>,
+    /// Latest conversation, wiki or resource change; none for an untouched project.
+    pub last_activity_at: Option<chrono::DateTime<chrono::Utc>>,
+}
+
 /// An owner on a space card: avatar subject and display name, nothing else.
 #[derive(Debug, Serialize, utoipa::ToSchema)]
 pub struct SpaceOwner {
@@ -165,7 +183,7 @@ macro_rules! card { () => { "s.id,s.name,s.description,s.visibility,s.joining_mo
 
 /// Resolve the owners of a page of cards together, after SQL is released. Names are
 /// display data only: an unavailable directory leaves them empty, as for authors.
-async fn name_owners(s: &AppState, cards: &mut [DiscoverableTeam]) {
+async fn name_owners(s: &AppState, mut cards: Vec<&mut DiscoverableTeam>) {
     let subjects = cards
         .iter()
         .flat_map(|card| card.owner_subjects.iter().cloned())
@@ -179,7 +197,7 @@ async fn name_owners(s: &AppState, cards: &mut [DiscoverableTeam]) {
         tracing::warn!("Space owner names unavailable");
         Default::default()
     });
-    for card in cards {
+    for card in &mut cards {
         card.owners = card
             .owner_subjects
             .iter()
@@ -386,7 +404,7 @@ pub async fn metadata(pool: &PgPool, caller: &str, id: Uuid) -> AppResult<Discov
 
 /// A team's projects for its members: visible ones and those where the caller holds
 /// a direct role. Bounded by the design target per team.
-pub async fn projects(pool: &PgPool, caller: &str, team: Uuid) -> AppResult<Vec<DiscoverableTeam>> {
+pub async fn projects(pool: &PgPool, caller: &str, team: Uuid) -> AppResult<Vec<ProjectCard>> {
     let mut tx = spaces::storage_transaction(pool, team, true).await?;
     let facts = authorization::load_facts(&mut *tx, caller, team).await?;
     authorization::decide(&facts, SpacePermission::Read).map_err(|error| match error {
@@ -396,9 +414,18 @@ pub async fn projects(pool: &PgPool, caller: &str, team: Uuid) -> AppResult<Vec<
     if facts.space.kind != SpaceKind::Team {
         return Err(AppError::NotFound);
     }
-    let mut items: Vec<DiscoverableTeam> = sqlx::query_as(concat!(
+    let mut items: Vec<ProjectCard> = sqlx::query_as(concat!(
         "select ",
         card!(),
+        ",s.created_at,(select count(*) from agent_instance a where a.space_id=s.id) as agent_count,
+        (select count(*) from document d where d.space_id=s.id and d.purpose='source'
+            and d.session_id is null and d.deletion_id is null) as document_count,
+        (select count(*) from wiki_page w where w.space_id=s.id and w.kind='page') as wiki_page_count,
+        greatest(
+            (select max(m.updated_at) from session_metadata m where m.space_id=s.id and m.deletion_id is null),
+            (select max(w.updated_at) from wiki_page w where w.space_id=s.id),
+            (select max(d.updated_at) from document d where d.space_id=s.id and d.purpose='source'
+                and d.session_id is null and d.deletion_id is null)) as last_activity_at",
         " from space s where s.parent_id=$1 and ",
         discoverable!(),
         " order by lower(s.name),s.id limit $3"
@@ -409,7 +436,7 @@ pub async fn projects(pool: &PgPool, caller: &str, team: Uuid) -> AppResult<Vec<
     .fetch_all(&mut *tx)
     .await?;
     for project in &mut items {
-        set_join_action(project, true);
+        set_join_action(&mut project.card, true);
     }
     tx.commit().await?;
     Ok(items)
@@ -453,7 +480,7 @@ async fn organization_teams(
     ApiQuery(query): ApiQuery<TeamDirectoryQuery>,
 ) -> AppResult<Json<TeamDirectoryPage>> {
     let mut page = list(&s.pool, &user.uid, organization_id, &query).await?;
-    name_owners(&s, &mut page.items).await;
+    name_owners(&s, page.items.iter_mut().collect()).await;
     Ok(Json(page))
 }
 
@@ -482,19 +509,23 @@ async fn team_metadata(
     ApiPath(id): ApiPath<Uuid>,
 ) -> AppResult<Json<DiscoverableTeam>> {
     let mut card = metadata(&s.pool, &user.uid, id).await?;
-    name_owners(&s, std::slice::from_mut(&mut card)).await;
+    name_owners(&s, vec![&mut card]).await;
     Ok(Json(card))
 }
 
 #[utoipa::path(get, path="/spaces/{id}/projects", params(("id"=Uuid, Path)),
- responses((status=200, body=Vec<DiscoverableTeam>), (status=401, body=ErrorBody), (status=404, body=ErrorBody), (status=409, body=ErrorBody), (status=422, body=ErrorBody), (status=500, body=ErrorBody), (status=503, body=ErrorBody)))]
+ responses((status=200, body=Vec<ProjectCard>), (status=401, body=ErrorBody), (status=404, body=ErrorBody), (status=409, body=ErrorBody), (status=422, body=ErrorBody), (status=500, body=ErrorBody), (status=503, body=ErrorBody)))]
 async fn team_projects(
     State(s): State<AppState>,
     AdmittedUser(user): AdmittedUser,
     ApiPath(id): ApiPath<Uuid>,
-) -> AppResult<Json<Vec<DiscoverableTeam>>> {
+) -> AppResult<Json<Vec<ProjectCard>>> {
     let mut items = projects(&s.pool, &user.uid, id).await?;
-    name_owners(&s, &mut items).await;
+    name_owners(
+        &s,
+        items.iter_mut().map(|project| &mut project.card).collect(),
+    )
+    .await;
     Ok(Json(items))
 }
 
