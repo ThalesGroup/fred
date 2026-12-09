@@ -22,9 +22,7 @@ Why this module exists:
   `general_assistant` (all KF MCP servers by default), which was confusing
 
 Key design:
-- declares NO default capabilities: a new instance starts with nothing ticked
-  and the operator adds what it needs in the agent form's Tools tab (see the
-  comment on `default_mcp_servers` for why the former end-user pair went away)
+- the form can preselect optional tools the current space can use
 - one `prompts.system` field lets operators specialise the role without creating
   a new agent template
 - system prompt handles both the tool-equipped and no-tool cases
@@ -120,17 +118,8 @@ class GeneralAssistantDefinition(ReActAgentDefinition):
     tags: tuple[str, ...] = ("general", "react")
     system_prompt_template: str = _SYSTEM_PROMPT
 
-    # No default capabilities: a blank slate really is blank. The operator
-    # ticks what this instance needs in the agent form's Tools tab.
-    #
-    # Why empty rather than the former end-user pair (`document_access` +
-    # tabular, #2429): every default feeds the #2408 dependency gate, so
-    # enabling this template for a team required every listed server to be
-    # usable by that team first - a needless admission hurdle for the one
-    # template meant to be the universal starting point. Defaults now reach
-    # new instances pre-ticked, which made carrying any at all a decision to
-    # take deliberately rather than by inheritance.
-    #
+    # Template defaults are required grants. Optional form defaults use the
+    # capabilities already available to the current space.
     default_mcp_servers: tuple[MCPServerRef, ...] = ()
 
     fields: tuple[FieldSpec, ...] = (

@@ -44,6 +44,11 @@ Install `fred-capability-technical-diagram` in the agent pod and register
 for local execution in supported ReAct, Deep and Graph agents. Keep writes
 and delivery at the parent agent boundary, as for Spreadsheet.
 
+When the current team or personal space can use Technical diagrams, a
+selectable agent template shows its switch under Tools > Advanced with the
+switch on for new agents. The switch records the creator's choice, including
+when the creation assistant proposes other tools.
+
 | Operation | Model-facing input and result |
 | --- | --- |
 | Create | Title, stable IDs for groups and nodes, shape kinds, plain-text labels and edges referencing their endpoints. Return the diagram ID and a short result. |

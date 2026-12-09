@@ -28,9 +28,11 @@ rows.
 
 ## Validation
 
-Enable Technical diagrams on a test instance. Create a diagram, revise it,
-and fork from the first reply. Check both downloads and edit the fork after
-erasing the source. The preview loads with external network access blocked.
+Grant Technical diagrams to a test space from the Capabilities tab of
+platform administration. Create an agent and check that its diagram switch starts on
+under Tools > Advanced. Create a diagram, revise it, and fork from the first
+reply. Check both downloads and edit the fork after erasing the source. The
+preview loads with external network access blocked.
 
 ## Rollback
 

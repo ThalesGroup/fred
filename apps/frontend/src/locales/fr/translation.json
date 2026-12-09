@@ -6469,7 +6469,7 @@
       "where": {
         "chat": "Ouvrez une conversation avec un agent : cette partie démarrera automatiquement.",
         "conversationTraces": "Ouvrez les traces de conversation dans la console technique.",
-        "technicalDiagrams": "Ouvrez une conversation avec Diagrammes techniques activé et générez un diagramme."
+        "technicalDiagrams": "Dans une conversation où Diagrammes techniques est disponible, demandez un diagramme draw.io."
       },
       "dialog": {
         "title": "Que voulez-vous explorer ?",

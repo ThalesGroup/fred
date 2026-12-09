@@ -72,6 +72,15 @@ describe("defaultCapabilitySelection", () => {
     expect(defaultCapabilitySelection(makeCapabilityTemplate(["other_tool"]))).toEqual([]);
     expect(defaultCapabilitySelection(undefined)).toEqual([]);
   });
+
+  it("adds technical diagrams to the template defaults when available", () => {
+    const template = {
+      ...makeCapabilityTemplate(["team_wiki", "technical_diagram"]),
+      default_capability_ids: ["team_wiki"],
+    };
+
+    expect(defaultCapabilitySelection(template)).toEqual(["team_wiki", "technical_diagram"]);
+  });
 });
 
 describe("buildAgentFormSubmitPayload", () => {
