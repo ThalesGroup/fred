@@ -896,8 +896,12 @@ function TurnEvidence({
             streamEnd={turn.chat_stream_end}
             contentPolicyHttpStatus={turn.content_policy_http_status}
           />
-          <Chip label={t(`evidence.${evidenceState}`)} />
-          <Chip label={t(`access.${turn.access ?? "masked"}`)} />
+          {evidenceState !== "captured" && (
+            <Chip
+              label={t(`evidence.${evidenceState}`)}
+              leading={evidenceState === "saving" ? undefined : <Icon type="warning" />}
+            />
+          )}
         </div>
       </header>
       <TraceEvidenceTabs label={t("turnEvidenceTabs")} tabs={technicalTabs} selected={tab} onSelect={onView} />

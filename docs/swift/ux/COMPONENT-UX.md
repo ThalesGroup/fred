@@ -6574,6 +6574,8 @@ Turn SSE stream when available. Saved history loads when its tab opens and
 uses icons beside the message category labels.
 Turn information keeps call IDs in a collapsed list with model or tool names
 when they are available. Each ID can be copied in full.
+The turn header shows its outcome and adds a capture notice when evidence
+is incomplete, limited to history or metadata, or still being saved.
 Turn and call badges use the same success accent in the inspector. Badges
 within a row share a height, with a compact size in the sidebar.
 Model details offer Information,

@@ -452,6 +452,9 @@ it("keeps an open transcript mounted during focus refresh and hides it when cons
     await settle();
     const history = section();
     expect(history).toBeTruthy();
+    const header = host.querySelector('article[aria-label="turnSummary"] > header');
+    expect(header?.textContent).toContain("outcome.completed");
+    expect(header?.querySelector("[data-tone]")).toBeNull();
     const code = history?.querySelector("pre");
     expect(code?.textContent).toBe(focusFixture.text);
     focusFixture.pending = new Promise<void>((resolve) => {
@@ -641,6 +644,11 @@ it("opens the interrupted HTTP 200 attempt and links back to it from the turn su
 
     await act(async () => router.navigate(pathname + "?turn=exchange&view=history"));
     await settle();
+    const header = host.querySelector('article[aria-label="turnSummary"] > header');
+    const captureNotice = header?.querySelector("[data-tone]");
+    expect(captureNotice?.textContent).toContain("evidence.partial");
+    expect(captureNotice?.querySelector('[aria-hidden="true"]')).toBeTruthy();
+    expect(header?.textContent).not.toContain("access.");
     const jump = [...host.querySelectorAll<HTMLAnchorElement>("a")].find((link) =>
       link.textContent?.endsWith("jumpToFailedCall"),
     );
