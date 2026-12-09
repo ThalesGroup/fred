@@ -129,8 +129,11 @@ class WorkbookSpecStore(ABC):
 
 
 class SqlWorkbookSpecStore(WorkbookSpecStore):
-    def __init__(self, sessionmaker: async_sessionmaker[AsyncSession]) -> None:
+    def __init__(
+        self, sessionmaker: async_sessionmaker[AsyncSession], *, managed: bool = False
+    ) -> None:
         self._sessionmaker = sessionmaker
+        self._managed = managed
 
     @staticmethod
     def _key(
@@ -211,18 +214,18 @@ class SqlWorkbookSpecStore(WorkbookSpecStore):
             )
             await self._discard_unused_specs(session, session_id)
 
-    @staticmethod
-    async def _lock_session(session: AsyncSession, session_id: str) -> None:
+    async def _lock_session(self, session: AsyncSession, session_id: str) -> None:
         """Coordinate writes and pruning with Runtime erasure across pods."""
-        if session.get_bind().dialect.name == "postgresql":
+        postgres = session.get_bind().dialect.name == "postgresql"
+        if postgres:
             await session.execute(text("SET LOCAL lock_timeout = '1s'"))
             await session.execute(
                 select(func.pg_advisory_xact_lock(func.hashtext(session_id)))
             )
-            if not await managed_session_writes_allowed(
-                session, managed_session_key(session_id)
-            ):
-                raise PermissionError("Spreadsheet session is unavailable")
+        if (postgres or self._managed) and not await managed_session_writes_allowed(
+            session, managed_session_key(session_id)
+        ):
+            raise PermissionError("Spreadsheet session is unavailable")
 
     @staticmethod
     async def _discard_unused_specs(session: AsyncSession, session_id: str) -> None:
@@ -362,7 +365,7 @@ def _default_sessionmaker() -> async_sessionmaker[AsyncSession]:
 def get_workbook_spec_store() -> WorkbookSpecStore:
     if _provider is not None:
         return _provider()
-    return SqlWorkbookSpecStore(_default_sessionmaker())
+    return SqlWorkbookSpecStore(_default_sessionmaker(), managed=True)
 
 
 def set_workbook_spec_store_provider(provider: Callable[[], WorkbookSpecStore]) -> None:
