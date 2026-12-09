@@ -37,13 +37,20 @@ interface TraceEntryRowProps {
   /** call_ids of every tool call currently gated behind an unanswered HITL prompt, if any — see statusForEntry(). */
   pendingToolCallIds?: readonly string[] | null;
   hitlAnswerSummary?: Summary;
+  selected?: boolean;
 }
 
 function DotStatus({ status }: { status: TraceStatus }) {
   return <span className={`${styles.dot} ${styles[`dot_${status}`]}`} aria-label={status} />;
 }
 
-export function TraceEntryRow({ entry, index = null, pendingToolCallIds, hitlAnswerSummary }: TraceEntryRowProps) {
+export function TraceEntryRow({
+  entry,
+  index = null,
+  pendingToolCallIds,
+  hitlAnswerSummary,
+  selected,
+}: TraceEntryRowProps) {
   const { t } = useTranslation();
   const { openTrace } = useTraceDrawer();
   const status = statusForEntry(entry, pendingToolCallIds);
@@ -57,6 +64,7 @@ export function TraceEntryRow({ entry, index = null, pendingToolCallIds, hitlAns
       <button
         type="button"
         className={`${styles.row} ${styles.skillRow}`}
+        aria-current={selected || undefined}
         aria-label={`${index !== null ? `${index}. ` : ""}${label}: ${skillDisplay.title}`}
         title={skillDisplay.description || skill.name}
         onClick={() => openTrace(entry)}
@@ -99,6 +107,7 @@ export function TraceEntryRow({ entry, index = null, pendingToolCallIds, hitlAns
       className={`${styles.row} ${hitlAnswerSummary ? styles.hasAnswer : ""}`}
       role="button"
       tabIndex={0}
+      aria-current={selected || undefined}
       aria-label={`${index !== null ? `${index}. ` : ""}${label}${primary ? `: ${primary}` : ""}${hitlAnswerSummary ? `. ${hitlAnswerSummary.question}: ${hitlAnswerSummary.skipped ? t("rework.hitlPrompt.skipped") : (hitlAnswerSummary.answer ?? "")}` : ""}`}
       onClick={() => openTrace(entry)}
       onKeyDown={(e) => {

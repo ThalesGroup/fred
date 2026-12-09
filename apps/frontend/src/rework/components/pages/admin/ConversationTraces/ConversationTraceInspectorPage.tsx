@@ -20,7 +20,6 @@ import Button from "@shared/atoms/Button/Button";
 import Icon from "@shared/atoms/Icon/Icon";
 import Chip from "@shared/atoms/Chip/Chip";
 import PageEmptyState from "@shared/molecules/PageEmptyState/PageEmptyState";
-import PageHeader from "@shared/molecules/PageHeader/PageHeader";
 import { formatLocalTime } from "@rework/utils/formatDateTime";
 import { enhancedControlPlaneApi } from "../../../../../slices/controlPlane/controlPlaneApiEnhancements";
 import {
@@ -33,7 +32,16 @@ import {
 import { ConversationTraceModelCall } from "./ConversationTraceHttp";
 import { ConversationTraceSse } from "./ConversationTraceSse";
 import { ConversationTraceHistory } from "./ConversationTraceHistory";
-import { ConversationTraceOverview } from "./ConversationTraceOverview";
+import { ConversationTraceOverview, ConversationTraceTitle } from "./ConversationTraceOverview";
+import { ConversationTraceReplay } from "./ConversationTraceReplay";
+import {
+  ConversationTraceTiming,
+  useTraceTimingEvidence,
+  traceCallTimings,
+  orderTraceCalls,
+  type TraceCall,
+} from "./ConversationTraceTiming";
+import { useTraceInspectorNavigation } from "./useTraceInspectorNavigation";
 import { ConversationTraceTool } from "./ConversationTraceTool";
 import { RecordTraceConsent } from "./RecordTraceConsent";
 import { ContactTraceOwner } from "./ContactTraceOwner";
@@ -49,16 +57,14 @@ import {
   TraceInspectorLink,
   TraceOutcomeBadge,
   TracePageButtons,
-  nextTraceInspectorState,
   traceElapsedFormatter,
   traceInspectorOrigin,
 } from "./traceControls";
 import styles from "./ConversationTraces.module.css";
 import { useRefetchOnWindowFocus } from "@rework/core/hooks/crossSessionRefresh";
+import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
 
-type Call =
-  | { kind: "llm"; ref: string; attempt?: TraceHttpAttempt; model?: TraceModelCall }
-  | { kind: "tool"; ref: string; tool: TraceToolCall };
+type Call = TraceCall;
 
 type CallNode = { call: Call; children: CallNode[] };
 
@@ -130,24 +136,8 @@ function turnCalls(
         callId: model.call_id,
       })),
   ];
-  if (spans.length) {
-    const calls: Call[] = [...modelCalls, ...tools.map((tool) => ({ kind: "tool" as const, ref: tool.ref, tool }))];
-    return { calls, roots: spanTree(calls, spans) };
-  }
-  const lastRefByCall = new Map(modelCalls.map(({ callId, ref }) => [callId, ref]));
-  const toolsByRequest = new Map<string | undefined, Call[]>();
-  for (const tool of tools) {
-    const request = tool.model_calls?.find(({ relation }) => relation === "requested");
-    const ref = request ? lastRefByCall.get(request.call_id) : undefined;
-    const siblings = toolsByRequest.get(ref) ?? [];
-    siblings.push({ kind: "tool", ref: tool.ref, tool });
-    toolsByRequest.set(ref, siblings);
-  }
-  const calls = [
-    ...modelCalls.flatMap((call) => [call, ...(toolsByRequest.get(call.ref) ?? [])]),
-    ...(toolsByRequest.get(undefined) ?? []),
-  ];
-  return { calls, roots: calls.map((call) => ({ call, children: [] })) };
+  const calls = orderTraceCalls([...modelCalls, ...tools.map((tool): Call => ({ kind: "tool", ref: tool.ref, tool }))]);
+  return { calls, roots: spans.length ? spanTree(calls, spans) : calls.map((call) => ({ call, children: [] })) };
 }
 
 function spanTree(calls: Call[], spans: OtlpTraceSpan[]): CallNode[] {
@@ -230,6 +220,7 @@ function useTurnCalls(sessionId: string | undefined, turn?: ConversationTraceTur
   );
   return {
     ...tree,
+    spans: spanData,
     loading: [http, models, tools].some((query) => query.isFetching && !query.currentData),
     failed: Boolean(http.error || models.error || tools.error),
     refetch: () => {
@@ -275,6 +266,30 @@ function ConversationTraceInspector({ sessionId }: { sessionId?: string }) {
   const origin = traceInspectorOrigin(state);
   const { t, i18n } = useTranslation(undefined, { keyPrefix: TRACE_TRANSLATION_PREFIX });
   const [params, setParams] = useSearchParams();
+  const inspector = useRef<HTMLDivElement>(null);
+  useTraceInspectorNavigation(inspector);
+  const presentation = params.get("presentation");
+  const mode =
+    presentation === "details" || presentation === "conversation"
+      ? presentation
+      : params.has("view") || params.has("call") || params.has("turn")
+        ? "details"
+        : "conversation";
+  function setMode(nextMode: typeof mode) {
+    if (nextMode === mode) return;
+    const next = new URLSearchParams(params);
+    next.set("presentation", nextMode);
+    setParams(next, { replace: true, preventScrollReset: true, state: origin });
+  }
+  const [tabs, setTabs] = useState<Record<"turn" | "llm" | "tool", string>>(() => {
+    const initial = params.get("view");
+    const isTurn = initial === "turn-info" || initial === "chronology" || initial === "history";
+    return {
+      turn: isTurn ? initial : "turn-sse",
+      llm: initial === "langchain" || (initial === "sse" && params.has("call")) ? initial : "http",
+      tool: "tool",
+    };
+  });
   const treeId = useId();
   const [expandedTurns, setExpandedTurns] = useState<Record<string, boolean>>({});
   const [previousPages, setPreviousPages] = useState(new Map<string, string | undefined>());
@@ -308,15 +323,69 @@ function ConversationTraceInspector({ sessionId }: { sessionId?: string }) {
             requestedCall === call.attempt?.call_id),
       ))
     : (failedCall ?? calls.find((call) => call.kind === "llm" && (call.attempt?.status ?? 0) >= 400) ?? calls[0]);
-  const turnView = view === "history" || (view === "sse" && !requestedCall);
+  const turnView =
+    ["turn-info", "history", "chronology", "turn-sse"].includes(view ?? "") || (view === "sse" && !requestedCall);
   const showTurn = turnView || !selectedCall;
+  const technicalView = view ?? (showTurn ? tabs.turn : tabs[selectedCall?.kind ?? "llm"]);
+  const linkTabs = {
+    ...tabs,
+    [showTurn ? "turn" : (selectedCall?.kind ?? "llm")]:
+      showTurn && technicalView === "sse" ? "turn-sse" : technicalView,
+  };
   const cutoff = conversation?.consent_cutoff;
+  const chronologyRequest =
+    mode === "details" &&
+    ((showTurn && (technicalView === "chronology" || technicalView === "turn-info")) ||
+      (!showTurn && selectedCall?.kind === "llm" && technicalView === "info"));
+  const timingEvidence = useTraceTimingEvidence(
+    sessionId,
+    chronologyRequest ? turn : undefined,
+    calls,
+    technicalView === "chronology",
+  );
+  const timings = useMemo(
+    () =>
+      turn
+        ? traceCallTimings(turn, calls, callData.spans, {
+            lanes: timingEvidence.lanes,
+            segments: timingEvidence.segments,
+          })
+        : [],
+    [turn, calls, callData.spans, timingEvidence.lanes, timingEvidence.segments],
+  );
+  const modelCalls = calls.filter((call) => call.kind === "llm");
+  const replayAttempt = selectedCall?.kind === "llm" ? selectedCall.attempt : undefined;
+  const replayCallId =
+    selectedCall?.kind === "llm" ? (replayAttempt?.call_id ?? selectedCall.model?.call_id) : undefined;
+  const hasLaterAttempt =
+    replayAttempt &&
+    modelCalls.some(
+      ({ attempt }) => attempt?.call_id === replayAttempt.call_id && attempt.attempt > replayAttempt.attempt,
+    );
+  const requestedToolCallIds =
+    replayCallId && !hasLaterAttempt && !replayAttempt?.failure_stage && (replayAttempt?.status ?? 0) < 400
+      ? calls.flatMap((call) =>
+          call.kind === "tool" &&
+          call.tool.call_id &&
+          call.tool.model_calls?.some((link) => link.relation === "requested" && link.call_id === replayCallId)
+            ? [call.tool.call_id]
+            : [],
+        )
+      : [];
+  const isTerminalModel =
+    selectedCall?.kind === "llm" &&
+    requestedToolCallIds.length === 0 &&
+    modelCalls[modelCalls.length - 1]?.ref === selectedCall.ref &&
+    (turn?.outcome === "completed"
+      ? selectedCall.attempt?.status === 200
+      : modelCalls.length === 1 && Boolean(selectedCall.attempt?.failure_stage || turn?.chat_stream_end));
   const formatDayHeading = traceDayHeadingFormatter(i18n.language);
   const missing = traceError && "status" in traceError && traceError.status === 404;
 
   function callSearch(exchange: string, ref?: string, tab?: string) {
     const next = new URLSearchParams(params);
     next.set("turn", exchange);
+    next.set("presentation", mode);
     if (ref) next.set("call", ref);
     else next.delete("call");
     if (tab) next.set("view", tab);
@@ -325,7 +394,10 @@ function ConversationTraceInspector({ sessionId }: { sessionId?: string }) {
   }
 
   function selectPage(anchor?: string) {
-    setParams(anchor ? { cursor: anchor } : {}, { preventScrollReset: true, state: nextTraceInspectorState(origin) });
+    setParams(anchor ? { cursor: anchor, presentation: mode } : { presentation: mode }, {
+      preventScrollReset: true,
+      state: origin,
+    });
   }
 
   const pager = {
@@ -339,6 +411,8 @@ function ConversationTraceInspector({ sessionId }: { sessionId?: string }) {
 
   function selectView(tab: string, ref?: string) {
     if (turn) {
+      const kind = ref ? selectedCall?.kind : "turn";
+      if (kind) setTabs((previous) => ({ ...previous, [kind]: tab === "sse" && kind === "turn" ? "turn-sse" : tab }));
       setParams(callSearch(turn.exchange_id, ref, tab), {
         replace: true,
         preventScrollReset: true,
@@ -349,27 +423,28 @@ function ConversationTraceInspector({ sessionId }: { sessionId?: string }) {
 
   const breadcrumb = (
     <Link
-      className={styles.back}
+      className={styles.traceBreadcrumbLink}
       to={{ pathname: TRACE_LIST_PATH, search: origin?.listSearch }}
-      onClick={(event) => {
-        if (!origin || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-        event.preventDefault();
-        void navigate(-origin.listSteps);
-      }}
+      state={origin?.listHistory}
+      replace
     >
       <Icon category="outlined" type="arrow_back" />
-      {t("title")}
+      <span className={styles.traceBreadcrumbLabel}>{t("title")}</span>
     </Link>
   );
 
   return (
-    <div className={styles.page}>
-      <PageHeader
-        title={t("inspectorTitle")}
-        breadcrumb={breadcrumb}
-        actions={
-          conversation && (
-            <div className={styles.chips}>
+    <div className={styles.page} ref={inspector}>
+      <header className={styles.traceHeader}>
+        <div className={styles.traceBreadcrumb}>
+          {breadcrumb}
+          <Icon category="outlined" type="chevron_right" />
+          <span>{t("inspectorTitle")}</span>
+        </div>
+        <div className={styles.traceHeaderMain}>
+          {conversation ? <ConversationTraceTitle conversation={conversation} /> : <h1>{t("inspectorTitle")}</h1>}
+          {conversation && (
+            <div className={styles.traceActions}>
               {turn?.capture_status === "saving" && (
                 <Button
                   size="small"
@@ -389,11 +464,6 @@ function ConversationTraceInspector({ sessionId }: { sessionId?: string }) {
                 !conversation.consent_cutoff &&
                 !conversation.consent_version &&
                 !conversation.retained_after_delete && <ContactTraceOwner conversation={conversation} />}
-              <TraceExportButton
-                single
-                sessionIds={[conversation.session_id]}
-                hasSharedContent={Boolean(conversation.consent_cutoff || conversation.local_content_access)}
-              />
               {!conversation.retained_after_delete && (
                 <RecordTraceConsent
                   conversation={conversation}
@@ -401,6 +471,11 @@ function ConversationTraceInspector({ sessionId }: { sessionId?: string }) {
                   onConflict={() => void trace.refetch()}
                 />
               )}
+              <TraceExportButton
+                single
+                sessionIds={[conversation.session_id]}
+                hasSharedContent={Boolean(conversation.consent_cutoff || conversation.local_content_access)}
+              />
               <TraceDeleteButton
                 mode="selected"
                 single
@@ -408,10 +483,9 @@ function ConversationTraceInspector({ sessionId }: { sessionId?: string }) {
                 onDeleted={() => navigate(TRACE_LIST_PATH)}
               />
             </div>
-          )
-        }
-      />
-      {conversation && <ConversationTraceOverview conversation={conversation} />}
+          )}
+        </div>
+      </header>
       {traceError ? (
         missing ? (
           <PageEmptyState message={t("notFound")} icon="search" />
@@ -428,137 +502,196 @@ function ConversationTraceInspector({ sessionId }: { sessionId?: string }) {
         <PageEmptyState message={t("historyUnavailable")} icon="search" />
       ) : (
         <div className={styles.inspector}>
-          <nav className={styles.tree} aria-label={t("callTree")}>
-            <header>
-              <h2>{t("callTree")}</h2>
-            </header>
-            {conversation.turns.map((item, index) => {
-              const current = item.exchange_id === turn?.exchange_id;
-              const startedAt = new Date(item.started_at);
-              const previous = conversation.turns[index - 1];
-              const startsDay = !previous || startedAt.toDateString() !== new Date(previous.started_at).toDateString();
-              const turnLabel =
-                item.turn_number != null ? t("turnNumber", { number: item.turn_number }) : t("capturedTurn");
-              const evidenceState = capturedEvidenceState(item);
-              const manuallyExpanded = expandedTurns[item.exchange_id];
-              const open = manuallyExpanded ?? (current || isFailedTurn(item));
-              const callsId = treeId + "-" + index;
-              const toggleLabel = t("toggleTurnCalls", { turn: turnLabel });
-              return (
-                <Fragment key={item.exchange_id}>
-                  {startsDay && <h3 className={styles.turnDate}>{formatDayHeading(startedAt)}</h3>}
-                  <section className={styles.treeTurn}>
-                    <div className={styles.turnHeader}>
-                      <button
-                        type="button"
-                        className={styles.turnToggle}
-                        aria-expanded={open}
-                        aria-controls={callsId}
-                        aria-label={toggleLabel}
-                        title={toggleLabel}
-                        onClick={() => setExpandedTurns((previous) => ({ ...previous, [item.exchange_id]: !open }))}
-                      >
-                        <Icon category="outlined" type={open ? "expand_more" : "chevron_right"} />
-                      </button>
-                      <h4>
+          <aside className={styles.traceSidebar}>
+            <ConversationTraceOverview conversation={conversation} />
+            <nav className={styles.tree} aria-label={t("callTree")}>
+              <header>
+                <h2>{t("callTree")}</h2>
+                <small>{t("turnCount", { count: conversation.turns.length })}</small>
+              </header>
+              {conversation.turns.map((item, index) => {
+                const current = item.exchange_id === turn?.exchange_id;
+                const startedAt = new Date(item.started_at);
+                const previous = conversation.turns[index - 1];
+                const startsDay =
+                  !previous || startedAt.toDateString() !== new Date(previous.started_at).toDateString();
+                const turnLabel =
+                  item.turn_number != null ? t("turnNumber", { number: item.turn_number }) : t("capturedTurn");
+                const evidenceState = capturedEvidenceState(item);
+                const manuallyExpanded = expandedTurns[item.exchange_id];
+                const open = manuallyExpanded ?? true;
+                const callsId = treeId + "-" + index;
+                const toggleLabel = t("toggleTurnCalls", { turn: turnLabel });
+                return (
+                  <Fragment key={item.exchange_id}>
+                    {startsDay && (
+                      <h3 className={styles.turnDate}>
+                        <Icon category="outlined" type="schedule" />
+                        <span>{formatDayHeading(startedAt)}</span>
+                      </h3>
+                    )}
+                    <section className={styles.treeTurn}>
+                      <div className={styles.turnHeader}>
+                        <button
+                          type="button"
+                          className={styles.turnToggle}
+                          aria-expanded={open}
+                          aria-controls={callsId}
+                          aria-label={toggleLabel}
+                          onClick={() => setExpandedTurns((previous) => ({ ...previous, [item.exchange_id]: !open }))}
+                        >
+                          <Icon category="outlined" type={open ? "expand_more" : "chevron_right"} />
+                        </button>
                         <TraceInspectorLink
                           className={styles.turnLink}
-                          search={callSearch(item.exchange_id, undefined, "history").toString()}
+                          search={callSearch(item.exchange_id, undefined, linkTabs.turn).toString()}
                           aria-current={current && (showTurn || !open) ? "true" : undefined}
+                          data-trace-current-turn={current ? "" : undefined}
+                          data-trace-sidebar-row
                         >
-                          <strong>{turnLabel}</strong>
-                          {item.access !== "shared" && item.access !== "local" && (
-                            <Icon category="outlined" type="lock" />
-                          )}
+                          <span className={styles.turnLinkLabel}>
+                            <strong>{turnLabel}</strong>
+                            {item.access !== "shared" && item.access !== "local" && (
+                              <Icon category="outlined" type="lock" />
+                            )}
+                            <time dateTime={item.started_at}>{formatLocalTime(startedAt, true)}</time>
+                          </span>
+                          <TraceOutcomeBadge
+                            outcome={item.failure_category ?? item.outcome}
+                            streamEnd={item.chat_stream_end}
+                            contentPolicyHttpStatus={item.content_policy_http_status}
+                          />
                         </TraceInspectorLink>
-                      </h4>
-                      <time dateTime={item.started_at}>{formatLocalTime(startedAt, true)}</time>
-                    </div>
-                    <div className={styles.turnOutcome}>
-                      <TraceOutcomeBadge
-                        outcome={item.failure_category ?? item.outcome}
-                        streamEnd={item.chat_stream_end}
-                        contentPolicyHttpStatus={item.content_policy_http_status}
-                      />
+                      </div>
                       {evidenceState !== "captured" && (
-                        <small role={current && evidenceState === "saving" ? "status" : undefined}>
-                          {t(`evidence.${evidenceState}`)}
-                        </small>
+                        <div className={styles.turnOutcome}>
+                          <small role={current && evidenceState === "saving" ? "status" : undefined}>
+                            {t(`evidence.${evidenceState}`)}
+                          </small>
+                          {evidenceState === "partial" && item.degradation_reason && (
+                            <small>{t(`degradation.${item.degradation_reason}`)}</small>
+                          )}
+                        </div>
                       )}
-                      {evidenceState === "partial" && item.degradation_reason && (
-                        <small>{t(`degradation.${item.degradation_reason}`)}</small>
-                      )}
-                    </div>
-                    <div id={callsId} hidden={!open}>
-                      {open && (
-                        <TurnTreeLinks
-                          sessionId={conversation.session_id}
-                          turn={item}
-                          eager={current || manuallyExpanded === true}
-                          metadata={current ? callData : undefined}
-                          selectedRef={current && !showTurn ? selectedCall?.ref : undefined}
-                          failedRef={current ? failedCall?.ref : undefined}
-                          keepSse={view === "sse"}
-                          callSearch={callSearch}
-                        />
-                      )}
-                    </div>
-                  </section>
-                </Fragment>
-              );
-            })}
-            <TracePageButtons pager={pager} nextCursor={conversation.next_cursor} disabled={trace.isFetching} />
-          </nav>
-          {!turn ? (
-            <p className={styles.evidence} role="status">
-              {t("turnUnavailable")}
-            </p>
-          ) : !turnView && loadingCalls && (!requestedCall || !selectedCall) ? (
-            <p className={styles.evidence} role="status">
-              {t("loadingCalls")}
-            </p>
-          ) : !turnView && requestedCall && !selectedCall ? (
-            <p className={styles.evidence} role="status">
-              {t("callUnavailable")}
-            </p>
-          ) : turnView || !selectedCall ? (
-            <TurnEvidence
-              key={turn.exchange_id}
-              sessionId={conversation.session_id}
-              turn={turn}
-              cutoffRank={cutoff?.last_rank}
-              consentVersion={conversation.consent_version}
-              view={view}
-              onView={selectView}
-            />
-          ) : selectedCall.kind === "tool" ? (
-            <ConversationTraceTool
-              key={selectedCall.ref}
-              sessionId={conversation.session_id}
-              turn={turn}
-              tool={selectedCall.tool}
-              cutoffRank={cutoff?.last_rank}
-              view={view}
-              onView={(tab) => selectView(tab, selectedCall.ref)}
-              onModelCall={(call) =>
-                setParams(callSearch(turn.exchange_id, call, "langchain"), {
-                  preventScrollReset: true,
-                  state: nextTraceInspectorState(origin),
-                })
-              }
-            />
-          ) : (
-            <ConversationTraceModelCall
-              key={selectedCall.ref}
-              sessionId={conversation.session_id}
-              turn={turn}
-              attempt={selectedCall.attempt}
-              model={selectedCall.model}
-              cutoffRank={cutoff?.last_rank}
-              view={view}
-              onView={(tab) => selectView(tab, selectedCall.ref)}
-            />
-          )}
+                      <div id={callsId} hidden={!open}>
+                        {open && (
+                          <TurnTreeLinks
+                            sessionId={conversation.session_id}
+                            turn={item}
+                            eager={current || manuallyExpanded === true}
+                            metadata={current ? callData : undefined}
+                            selectedRef={current && !showTurn ? selectedCall?.ref : undefined}
+                            tabs={linkTabs}
+                            callSearch={callSearch}
+                          />
+                        )}
+                      </div>
+                    </section>
+                  </Fragment>
+                );
+              })}
+              <TracePageButtons pager={pager} nextCursor={conversation.next_cursor} disabled={trace.isFetching} />
+            </nav>
+          </aside>
+          <div
+            className={styles.tracePanel}
+            data-trace-inspector-panel
+            data-tour={TOUR_ANCHORS.conversationTraceInspector}
+          >
+            <div className={styles.traceModes} role="group" aria-label={t("inspectionViews")}>
+              <Button
+                size="small"
+                color="primary"
+                variant={mode === "details" ? "filled" : "outlined"}
+                icon={{ category: "outlined", type: "article" }}
+                data-trace-mode="details"
+                aria-pressed={mode === "details"}
+                onClick={() => setMode("details")}
+              >
+                {t(showTurn ? "turnDetails" : "callDetails")}
+              </Button>
+              <Button
+                size="small"
+                color="primary"
+                variant={mode === "conversation" ? "filled" : "outlined"}
+                icon={{ category: "outlined", type: "forum" }}
+                data-trace-mode="conversation"
+                aria-pressed={mode === "conversation"}
+                onClick={() => setMode("conversation")}
+              >
+                {t("overviewConversation")}
+              </Button>
+            </div>
+            {mode === "conversation" ? (
+              <ConversationTraceReplay
+                conversation={conversation}
+                selectedExchangeId={turn?.exchange_id}
+                selectedCallRef={requestedCall ?? undefined}
+                seekSelection={Boolean(requestedCall)}
+                selection={
+                  !showTurn && selectedCall
+                    ? selectedCall.kind === "tool"
+                      ? { kind: "tool", callId: selectedCall.tool.call_id, ref: selectedCall.ref }
+                      : {
+                          kind: "llm",
+                          callId: replayCallId,
+                          ref: selectedCall.ref,
+                          isTerminal: isTerminalModel,
+                          requestedToolCallIds,
+                        }
+                    : undefined
+                }
+              />
+            ) : !turn ? (
+              <p className={styles.evidence} role="status">
+                {t("turnUnavailable")}
+              </p>
+            ) : !turnView && loadingCalls && (!requestedCall || !selectedCall) ? (
+              <p className={styles.evidence} role="status">
+                {t("loadingCalls")}
+              </p>
+            ) : !turnView && requestedCall && !selectedCall ? (
+              <p className={styles.evidence} role="status">
+                {t("callUnavailable")}
+              </p>
+            ) : turnView || !selectedCall ? (
+              <TurnEvidence
+                key={turn.exchange_id}
+                sessionId={conversation.session_id}
+                turn={turn}
+                cutoffRank={cutoff?.last_rank}
+                consentVersion={conversation.consent_version}
+                calls={calls}
+                timings={timings}
+                timingEvidence={timingEvidence}
+                view={technicalView}
+                onView={selectView}
+              />
+            ) : selectedCall.kind === "tool" ? (
+              <ConversationTraceTool
+                key={selectedCall.ref}
+                sessionId={conversation.session_id}
+                turn={turn}
+                tool={selectedCall.tool}
+                cutoffRank={cutoff?.last_rank}
+                view={technicalView}
+                onView={(tab) => selectView(tab, selectedCall.ref)}
+              />
+            ) : (
+              <ConversationTraceModelCall
+                key={selectedCall.ref}
+                sessionId={conversation.session_id}
+                turn={turn}
+                attempt={selectedCall.attempt}
+                model={selectedCall.model}
+                llmGapMs={timings.find((timing) => timing.ref === selectedCall.ref)?.llmGapMs}
+                cutoffRank={cutoff?.last_rank}
+                consentVersion={conversation.consent_version}
+                view={technicalView}
+                onView={(tab) => selectView(tab, selectedCall.ref)}
+              />
+            )}
+          </div>
         </div>
       )}
     </div>
@@ -571,8 +704,7 @@ function TurnTreeLinks({
   eager,
   metadata,
   selectedRef,
-  failedRef,
-  keepSse,
+  tabs,
   callSearch,
 }: {
   sessionId: string;
@@ -580,8 +712,7 @@ function TurnTreeLinks({
   eager: boolean;
   metadata?: ReturnType<typeof useTurnCalls>;
   selectedRef?: string;
-  failedRef?: string;
-  keepSse: boolean;
+  tabs: Record<Call["kind"], string>;
   callSearch: (exchange: string, ref?: string, tab?: string) => URLSearchParams;
 }) {
   const { t, i18n } = useTranslation(undefined, { keyPrefix: TRACE_TRANSLATION_PREFIX });
@@ -592,7 +723,7 @@ function TurnTreeLinks({
   useEffect(() => {
     const node = placeholder.current;
     if (load || !node) return;
-    // Open failed turns without fetching every offscreen call tree at once.
+    // Expand every turn without fetching every offscreen call tree at once.
     const observer = new IntersectionObserver((entries) => {
       if (entries.some((entry) => entry.isIntersecting)) setVisible(true);
     });
@@ -627,7 +758,7 @@ function TurnTreeLinks({
       ? (call.attempt?.model ?? call.model?.model ?? t("http.modelCall"))
       : (call.tool.tool_name ?? t("tool.unnamed"));
     const duration = model ? call.attempt?.duration_ms : call.tool.duration_ms;
-    const detail = model ? t("llm") : t(`tool.sources.${call.tool.source}`);
+    const detail = model ? t("llm") : t("timing.tool");
     const attempts = call.kind === "tool" ? call.tool.http_attempts : undefined;
     const status = model ? call.attempt?.status : attempts?.[attempts.length - 1]?.status;
     const failureStage = model ? call.attempt?.failure_stage : undefined;
@@ -635,20 +766,35 @@ function TurnTreeLinks({
       <li key={call.ref}>
         <TraceInspectorLink
           className={styles.callLink}
-          search={search(call.ref, model && call.attempt && keepSse ? "sse" : undefined)}
+          data-kind={call.kind}
+          search={search(call.ref, tabs[call.kind])}
           aria-current={call.ref === selectedRef ? "true" : undefined}
+          data-trace-sidebar-row
         >
           <Icon category="outlined" type={model ? "smart_toy" : "build"} />
-          <span className={styles.callLabel}>
-            <strong>{name}</strong>
-            <span>{duration == null ? detail : detail + " · " + elapsed(duration)}</span>
-            {failureStage && <span className={styles.callFailure}>{t(`http.stage.${failureStage}`)}</span>}
+          <span className={styles.callKind} data-kind={call.kind}>
+            {detail}
           </span>
-          {status != null && (
-            <span className={styles.callStatus} data-failed={status >= 400}>
+          <span className={styles.callLabel}>
+            <strong title={name}>{name}</strong>
+            {duration != null && <span>{elapsed(duration)}</span>}
+          </span>
+          {status != null ? (
+            <span
+              className={styles.callStatus}
+              data-tone={status === 429 ? "warning" : status >= 400 ? "error" : "success"}
+            >
               {status}
             </span>
-          )}
+          ) : failureStage ? (
+            <span className={styles.callStatus} data-tone="error">
+              {t("http.noStatus")}
+            </span>
+          ) : call.kind === "tool" ? (
+            <span className={styles.callStatus} data-tone={call.tool.outcome === "success" ? "success" : "error"}>
+              {t(`tool.outcomes.${call.tool.outcome}`)}
+            </span>
+          ) : null}
         </TraceInspectorLink>
         {children.length > 0 && <ul>{children.map(renderCall)}</ul>}
       </li>
@@ -667,17 +813,7 @@ function TurnTreeLinks({
           {t("loadingCalls")}
         </p>
       )}
-      <ul>
-        {failedRef && failedRef !== selectedRef && (
-          <li>
-            <TraceInspectorLink className={styles.callLink} search={search(failedRef, keepSse ? "sse" : undefined)}>
-              <Icon category="outlined" type="error_outline" />
-              {t("jumpToFailedCall")}
-            </TraceInspectorLink>
-          </li>
-        )}
-        {visibleRoots.map(renderCall)}
-      </ul>
+      <ul>{visibleRoots.map(renderCall)}</ul>
       <TracePageButtons
         label={t("callPages")}
         pager={{
@@ -697,6 +833,9 @@ function TurnEvidence({
   turn,
   cutoffRank,
   consentVersion,
+  calls,
+  timings,
+  timingEvidence,
   view,
   onView,
 }: {
@@ -704,13 +843,37 @@ function TurnEvidence({
   turn: ConversationTraceTurn;
   cutoffRank?: number;
   consentVersion?: string | null;
+  calls: Call[];
+  timings: ReturnType<typeof traceCallTimings>;
+  timingEvidence: ReturnType<typeof useTraceTimingEvidence>;
   view: string | null;
   onView: (tab: string) => void;
 }) {
   const { t, i18n } = useTranslation(undefined, { keyPrefix: TRACE_TRANSLATION_PREFIX });
   const evidenceState = capturedEvidenceState(turn);
   const hasTimeline = turn.availability !== "history_only";
-  const tab = hasTimeline && view === "sse" ? "sse" : "history";
+  const tab =
+    view === "history"
+      ? "history"
+      : hasTimeline && view === "chronology"
+        ? "chronology"
+        : hasTimeline && (view === "sse" || view === "turn-sse")
+          ? "turn-sse"
+          : !hasTimeline && view !== "turn-info"
+            ? "history"
+            : "turn-info";
+  const elapsed = traceElapsedFormatter(i18n.language);
+  const gaps = timings.flatMap(({ llmGapMs }) => (llmGapMs != null && llmGapMs > 0 ? [elapsed(llmGapMs)] : []));
+  const technicalTabs = [
+    { key: "turn-info", label: t("information") },
+    { key: "history", label: t("savedHistory") },
+    ...(hasTimeline
+      ? [
+          { key: "chronology", label: t("timing.title") },
+          { key: "turn-sse", label: t("sse.turnTimeline") },
+        ]
+      : []),
+  ];
   return (
     <article className={styles.evidence} aria-label={t("turnSummary")}>
       <header className={styles.evidenceHeader}>
@@ -721,77 +884,111 @@ function TurnEvidence({
             streamEnd={turn.chat_stream_end}
             contentPolicyHttpStatus={turn.content_policy_http_status}
           />
-          <Chip label={t(`evidence.${evidenceState}`)} />
-          <Chip label={t(`access.${turn.access ?? "masked"}`)} />
+          {evidenceState !== "captured" && (
+            <Chip
+              label={t(`evidence.${evidenceState}`)}
+              leading={evidenceState === "saving" ? undefined : <Icon type="warning" />}
+            />
+          )}
         </div>
       </header>
-      {evidenceState === "partial" && turn.degradation_reason && (
-        <p className={styles.help}>{t(`degradation.${turn.degradation_reason}`)}</p>
-      )}
-      <dl className={styles.callSummary}>
-        <TraceFact label={t("startedAt")}>
-          <time dateTime={turn.started_at}>{formatTraceDate(new Date(turn.started_at), true)}</time>
-        </TraceFact>
-        <TraceFact label={t("duration")}>
-          {turn.duration_ms != null ? traceElapsedFormatter(i18n.language)(turn.duration_ms) : t("unavailable")}
-        </TraceFact>
-        {[
-          ["exchangeId", turn.exchange_id],
-          ["traceId", turn.trace_id],
-          ["spanId", turn.span_id],
-          [
-            "supportErrorRef",
-            turn.reported_failures?.some(({ support_error_ref }) => support_error_ref === turn.support_error_ref)
-              ? null
-              : turn.support_error_ref,
-          ],
-        ].map(
-          ([label, id]) =>
-            id &&
-            label && (
-              <TraceFact key={label} label={t(label)}>
-                <TraceIdentifier label={t(label)} value={id} />
-              </TraceFact>
-            ),
-        )}
-        {turn.reported_failures?.map(({ support_error_ref, failure_category, content_policy_http_status }) => (
-          <TraceFact key={support_error_ref} label={t("supportErrorRef")}>
-            <TraceIdentifier label={t("supportErrorRef")} value={support_error_ref} />
-            <TraceOutcomeBadge
-              outcome={failure_category ?? "failed"}
-              contentPolicyHttpStatus={content_policy_http_status}
-            />
+      <TraceEvidenceTabs label={t("turnEvidenceTabs")} tabs={technicalTabs} selected={tab} onSelect={onView} />
+      {tab === "turn-info" ? (
+        <dl className={styles.callSummary}>
+          <TraceFact label={t("startedAt")}>
+            <time dateTime={turn.started_at}>{formatTraceDate(new Date(turn.started_at), true)}</time>
           </TraceFact>
-        ))}
-        {turn.call_ids.length > 0 && (
-          <TraceFact label={t("callIds")}>
-            {turn.call_ids.map((id) => (
-              <TraceIdentifier key={id} label={t("callId")} value={id} />
-            ))}
+          <TraceFact label={t("duration")}>
+            {turn.duration_ms != null ? elapsed(turn.duration_ms) : t("unavailable")}
           </TraceFact>
-        )}
-      </dl>
-      {hasTimeline && (
-        <TraceEvidenceTabs
-          label={t("turnEvidenceTabs")}
-          tabs={[
-            { key: "history", label: t("savedHistory") },
-            { key: "sse", label: t("sse.turnTimeline") },
-          ]}
-          selected={tab}
-          onSelect={onView}
+          <TraceFact label={t("timing.llmGap")}>{gaps.length > 0 ? gaps.join(" · ") : t("unavailable")}</TraceFact>
+          {evidenceState === "partial" && turn.degradation_reason && (
+            <TraceFact label={t("evidence.partial")}>{t(`degradation.${turn.degradation_reason}`)}</TraceFact>
+          )}
+          {[
+            ["exchangeId", turn.exchange_id],
+            ["traceId", turn.trace_id],
+            ["spanId", turn.span_id],
+            [
+              "supportErrorRef",
+              turn.reported_failures?.some(({ support_error_ref }) => support_error_ref === turn.support_error_ref)
+                ? null
+                : turn.support_error_ref,
+            ],
+          ].map(
+            ([label, id]) =>
+              id &&
+              label && (
+                <TraceFact key={label} label={t(label)}>
+                  <TraceIdentifier label={t(label)} value={id} />
+                </TraceFact>
+              ),
+          )}
+          {turn.reported_failures?.map(({ support_error_ref, failure_category, content_policy_http_status }) => (
+            <TraceFact key={support_error_ref} label={t("supportErrorRef")}>
+              <TraceIdentifier label={t("supportErrorRef")} value={support_error_ref} />
+              <TraceOutcomeBadge
+                outcome={failure_category ?? "failed"}
+                contentPolicyHttpStatus={content_policy_http_status}
+              />
+            </TraceFact>
+          ))}
+        </dl>
+      ) : tab === "chronology" ? (
+        <ConversationTraceTiming turn={turn} timings={timings} evidence={timingEvidence} />
+      ) : tab === "turn-sse" ? (
+        <ConversationTraceSse
+          sessionId={sessionId}
+          turn={turn}
+          cutoffRank={cutoffRank}
+          consentVersion={consentVersion}
         />
-      )}
-      {tab === "sse" ? (
-        <ConversationTraceSse sessionId={sessionId} turn={turn} cutoffRank={cutoffRank} />
       ) : (
         <ConversationTraceHistory
+          key={JSON.stringify([turn.access, cutoffRank, consentVersion])}
           sessionId={sessionId}
           turn={turn}
           cutoffRank={cutoffRank}
           consentVersion={consentVersion}
         />
       )}
+      {tab === "turn-info" && turn.call_ids.length > 0 && <TurnCallIdentifiers ids={turn.call_ids} calls={calls} />}
     </article>
+  );
+}
+
+function TurnCallIdentifiers({ ids, calls }: { ids: string[]; calls: Call[] }) {
+  const { t } = useTranslation(undefined, { keyPrefix: TRACE_TRANSLATION_PREFIX });
+  const byId = new Map(
+    calls.flatMap((call) => {
+      const id = call.kind === "tool" ? call.tool.call_id : (call.attempt?.call_id ?? call.model?.call_id);
+      return id ? [[id, call] as const] : [];
+    }),
+  );
+  return (
+    <details className={styles.turnCallIdentifiers}>
+      <summary>{t("callIds", { count: ids.length })}</summary>
+      <ul>
+        {ids.map((id) => {
+          const call = byId.get(id);
+          const name = call?.kind === "tool" ? call.tool.tool_name : (call?.attempt?.model ?? call?.model?.model);
+          return (
+            <li key={id}>
+              <span className={styles.turnCallName}>
+                {call ? (
+                  <span className={styles.callKind} data-kind={call.kind}>
+                    {t(`timing.${call.kind}`)}
+                  </span>
+                ) : (
+                  t("unidentifiedCall")
+                )}
+                {name && <span>{name}</span>}
+              </span>
+              <TraceIdentifier label={t("callId")} value={id} truncate />
+            </li>
+          );
+        })}
+      </ul>
+    </details>
   );
 }

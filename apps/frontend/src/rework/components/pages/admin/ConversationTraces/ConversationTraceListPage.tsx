@@ -50,6 +50,7 @@ import {
 import {
   TRACE_LIST_PATH,
   TRACE_TRANSLATION_PREFIX,
+  type CatalogHistory,
   type TraceInspectorOrigin,
   TraceOutcomeBadge,
   TracePageButtons,
@@ -78,11 +79,6 @@ import { TraceDeleteButton } from "./TraceDeleteButton";
 import { TraceExportButton } from "./TraceExportButton";
 import { TraceCatalogFailurePopup, TraceCatalogResult, useTraceCatalogFailures } from "./TraceCatalogResult";
 
-type CatalogHistory = {
-  pages: readonly string[];
-  openedAt: number;
-  total?: number;
-};
 const SEARCH_LIMIT = 255;
 
 function TraceFilterButtons<T extends string>({
@@ -285,7 +281,10 @@ export default function ConversationTraceListPage() {
     selected.size === selectionSnapshot &&
     selected.size === total &&
     selectedOnPage.size === rows.length;
-  const inspectorOrigin: TraceInspectorOrigin = { listSearch: location.search, listSteps: 1 };
+  const inspectorOrigin: TraceInspectorOrigin = {
+    listSearch: location.search,
+    listHistory: { pages, openedAt: asOf, total },
+  };
   const sortLabels: Record<CatalogSortField, string> = {
     title: t("conversation"),
     user: t("user"),
@@ -379,6 +378,7 @@ export default function ConversationTraceListPage() {
       cellRenderer: (row) => (
         <Link
           className={styles.conversationLink}
+          data-tour={row.session_id === rows[0]?.session_id ? TOUR_ANCHORS.conversationTraceOpen : undefined}
           to={`${TRACE_LIST_PATH}/${encodeURIComponent(row.session_id)}`}
           state={inspectorOrigin}
         >

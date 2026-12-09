@@ -5622,6 +5622,13 @@ require the registered runtime and current consent through the segment's saved
 end rank. Both services recheck access after reading the evidence. Authorized
 content exports include header JSON separately from raw frames.
 
+New provider lanes can include a bounded histogram of confirmed SSE relay
+intervals (`relay.counts_ms`) and a total count of confirmed pairs
+(`relay.pair_count`). A capture segment retains at most 2048 samples across
+its provider lanes. The metadata describes timing only and uses the existing
+operator access. The inspector merges the histogram counts for the requested
+lanes before taking the nearest-rank P95.
+
 Captured timelines keep page starts on the lane summary. The
 `/sse-index/{exchange_id}/{ref}/{page}` operator route returns a bounded page
 of timestamps and event types for retained frames, including masked traces.

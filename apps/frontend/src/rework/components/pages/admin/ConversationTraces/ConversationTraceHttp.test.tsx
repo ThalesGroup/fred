@@ -11,19 +11,28 @@ import type {
   ConversationTraceTurn,
   TraceHttpAttempt,
   TraceHttpEvidence,
+  TraceNormalizationStatus,
+  TraceToolCall,
 } from "../../../../../slices/controlPlane/controlPlaneOpenApi";
 import { ConversationTraceModelCall, TraceHttpAttemptEvidence } from "./ConversationTraceHttp";
 import { ConversationTraceModel } from "./ConversationTraceModel";
+import { ConversationTraceTool } from "./ConversationTraceTool";
 
-const { httpEvidenceQuery, maskedEvidenceQuery, modelEvidenceQuery, writeRichClipboard } = vi.hoisted(() => ({
-  httpEvidenceQuery: vi.fn(),
-  maskedEvidenceQuery: vi.fn(),
-  modelEvidenceQuery: vi.fn(),
-  writeRichClipboard: vi.fn(),
-}));
+const { httpEvidenceQuery, maskedEvidenceQuery, modelEvidenceQuery, toolEvidenceQuery, writeRichClipboard } =
+  vi.hoisted(() => ({
+    httpEvidenceQuery: vi.fn(),
+    maskedEvidenceQuery: vi.fn(),
+    modelEvidenceQuery: vi.fn(),
+    toolEvidenceQuery: vi.fn(),
+    writeRichClipboard: vi.fn(),
+  }));
 
 vi.mock("react-i18next", () => ({
-  useTranslation: () => ({ t: (key: string) => key, i18n: { language: "en" } }),
+  useTranslation: () => ({
+    t: (key: string, values?: { number?: number; status?: string }) =>
+      key === "normalizationAttempt" ? `${key}:${values?.number}:${values?.status}` : key,
+    i18n: { language: "en" },
+  }),
 }));
 vi.mock("@rework/utils/clipboardUtils", () => ({ writeRichClipboard }));
 vi.mock("../../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
@@ -31,10 +40,173 @@ vi.mock("../../../../../slices/controlPlane/controlPlaneApiEnhancements", () => 
     useGetConversationTraceHttpEvidenceQuery: httpEvidenceQuery,
     useGetConversationTraceMaskedEvidenceQuery: maskedEvidenceQuery,
     useGetConversationTraceModelEvidenceQuery: modelEvidenceQuery,
+    useGetConversationTraceToolEvidenceQuery: toolEvidenceQuery,
   },
 }));
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+
+it("switches the same tool input viewer between the original and the selected authorized MCP request", async () => {
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  const [first, second, outsideGrant] = [1, 2, 3].map(
+    (number): TraceHttpAttempt => ({
+      ref: String(number).repeat(32),
+      call_id: "call",
+      attempt: number,
+      status: 200,
+      duration_ms: 20,
+      request_bytes: 150,
+      response_bytes: 15,
+      observed_through_rank: number,
+      completeness: "complete",
+    }),
+  );
+  const tool: TraceToolCall = {
+    ref: "4".repeat(32),
+    call_id: "call",
+    tool_name: "list_tabular_documents",
+    source: "mcp",
+    outcome: "success",
+    attempt: 1,
+    duration_ms: 20,
+    observed_through_rank: 1,
+    completeness: "complete",
+    http_attempts: [first, second, outsideGrant],
+  };
+  const turn: ConversationTraceTurn = {
+    exchange_id: "exchange",
+    turn_number: 1,
+    started_at: "2026-11-19T12:00:00Z",
+    duration_ms: 20,
+    outcome: "completed",
+    availability: "captured",
+    call_ids: ["call"],
+    trace_id: null,
+    span_id: null,
+    access: "shared",
+  };
+  const requestBody = btoa(
+    '{"jsonrpc":"2.0","method":"tools/call","params":{"name":"list_tabular_documents","arguments":{"owner_filter":"personal","document_id":9007199254740993}}}',
+  );
+  const exchange: TraceHttpEvidence = {
+    target: "https://mcp.example/",
+    method: "POST",
+    request_headers: { "content-type": "application/json" },
+    request_body: { data: requestBody, complete: true, offset: 0 },
+    response_headers: {},
+  };
+  let rechecking = false;
+  toolEvidenceQuery.mockReturnValue({
+    currentData: { input: {}, output: ["fixture result"], model_result: { role: "tool", content: "model fixture" } },
+  });
+  maskedEvidenceQuery.mockReturnValue({ currentData: { documents: {} } });
+  httpEvidenceQuery.mockClear();
+  httpEvidenceQuery.mockImplementation((args: { ref: string } | symbol) => {
+    if (typeof args === "symbol") return {};
+    if (args.ref === second.ref) {
+      return { currentData: { ...exchange, request_body: { ...exchange.request_body, next_offset: 100 } } };
+    }
+    return { currentData: exchange, isFetching: rechecking };
+  });
+  const paint = (cutoffRank = 2) =>
+    act(async () =>
+      root.render(
+        <ConversationTraceTool
+          sessionId="session"
+          turn={turn}
+          tool={tool}
+          view="tool"
+          cutoffRank={cutoffRank}
+          onView={vi.fn()}
+        />,
+      ),
+    );
+  const argumentsPanel = () => host.querySelector('section[aria-label="input"]');
+  const editor = () => argumentsPanel()?.querySelector(".cm-content");
+  const inputButton = (text: string) =>
+    [...(argumentsPanel()?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find(
+      (button) => button.textContent === text,
+    );
+  const clickSource = (source: "originalArguments" | "sentArguments") => act(async () => inputButton(source)?.click());
+  const clickAttempt = (number: number) =>
+    act(async () => {
+      const buttons = [...(argumentsPanel()?.querySelectorAll<HTMLButtonElement>("button[aria-pressed]") ?? [])].filter(
+        (button) => button.textContent?.startsWith("attempt ·"),
+      );
+      buttons[number - 1].click();
+    });
+  try {
+    await paint();
+    const panel = argumentsPanel();
+    expect(editor()?.textContent).toBe("{}");
+    expect(panel?.querySelector("header")?.contains(inputButton("originalArguments") ?? null)).toBe(true);
+    expect(panel?.querySelector("header")?.contains(inputButton("sentArguments") ?? null)).toBe(true);
+    expect(panel?.textContent).toContain("JSON");
+    expect(inputButton("originalArguments")?.getAttribute("aria-checked")).toBe("true");
+    expect(inputButton("sentArguments")?.getAttribute("aria-checked")).toBe("false");
+    expect(panel?.querySelector("[data-trace-navigation][tabindex]")).toBe(inputButton("originalArguments"));
+    expect(httpEvidenceQuery.mock.calls.every(([args]) => args === skipToken)).toBe(true);
+
+    await act(async () => {
+      inputButton("originalArguments")?.focus();
+      inputButton("originalArguments")?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }),
+      );
+    });
+    expect(document.activeElement).toBe(inputButton("sentArguments"));
+    expect(panel?.querySelectorAll('[role="radio"][aria-checked="true"]')).toHaveLength(1);
+    expect(inputButton("sentArguments")?.getAttribute("aria-checked")).toBe("true");
+    expect(argumentsPanel()).toBe(panel);
+    expect(panel?.textContent).toContain("JSON");
+    expect(argumentsPanel()?.querySelectorAll(".cm-editor")).toHaveLength(1);
+    expect(editor()?.textContent).toContain('"owner_filter": "personal"');
+    expect(editor()?.textContent).toContain("9007199254740993");
+    expect(editor()?.textContent).not.toContain("tools/call");
+    writeRichClipboard.mockResolvedValue(true);
+    const copy = () => argumentsPanel()?.querySelector<HTMLButtonElement>('button[aria-label="common.copyCode"]');
+    await act(async () => copy()?.click());
+    expect(writeRichClipboard).toHaveBeenLastCalledWith("", expect.stringContaining("9007199254740993"));
+
+    await clickSource("originalArguments");
+    expect(editor()?.textContent).toBe("{}");
+    expect(httpEvidenceQuery).toHaveBeenLastCalledWith(skipToken, expect.anything());
+    await act(async () => copy()?.click());
+    expect(writeRichClipboard).toHaveBeenLastCalledWith("", "{}");
+
+    const output = host.querySelector('section[aria-label="output"]');
+    expect(output?.textContent).toContain("fixture result");
+    expect(output?.closest("details")).toBeNull();
+    const modelResult = host.querySelector('section[aria-label="modelResult"]');
+    expect(modelResult?.textContent).toContain('"role": "tool"');
+    expect(modelResult?.querySelector("[data-message-role]")).toBeNull();
+
+    await clickSource("sentArguments");
+    await clickAttempt(2);
+    expect(argumentsPanel()?.textContent).toContain("effectiveArgumentsUnavailable");
+    expect(argumentsPanel()?.textContent).not.toContain("owner_filter");
+    expect(copy()?.disabled).toBe(true);
+    expect(panel?.querySelector("[data-trace-navigation][tabindex]")).toBe(inputButton("sentArguments"));
+    await clickAttempt(3);
+    expect(argumentsPanel()?.textContent).toContain("masked");
+    expect(httpEvidenceQuery).toHaveBeenLastCalledWith(skipToken, expect.anything());
+    expect(httpEvidenceQuery.mock.calls.some(([args]) => args?.ref === outsideGrant.ref)).toBe(false);
+
+    rechecking = true;
+    await clickAttempt(1);
+    expect(argumentsPanel()?.querySelector('[role="status"]')?.textContent).toBe("loading");
+    expect(argumentsPanel()?.textContent).not.toContain("owner_filter");
+    rechecking = false;
+    await paint();
+    expect(argumentsPanel()?.textContent).toContain("owner_filter");
+    await paint(0);
+    expect(argumentsPanel()).toBeNull();
+    expect(host.textContent).not.toContain("owner_filter");
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
 
 it("copies the selected provider request in masked and shared views even when the response is partial", async () => {
   const host = document.createElement("div");
@@ -78,6 +250,7 @@ it("copies the selected provider request in masked and shared views even when th
     ["curl", "--data-binary @-"],
     ["powershell", "curl.exe"],
   ];
+  const onView = vi.fn();
   async function copyReplay(format: string, expected: string) {
     act(() => copyButton()!.click());
     expect(copyOptions()).toHaveLength(3);
@@ -97,7 +270,7 @@ it("copies the selected provider request in masked and shared views even when th
             attempt={attempt}
             cutoffRank={cutoffRank}
             view="http"
-            onView={vi.fn()}
+            onView={onView}
           />
         </ToastProvider>,
       ),
@@ -263,7 +436,7 @@ it("copies the selected provider request in masked and shared views even when th
       },
     });
     await render(2);
-    expect(host.textContent).toContain("replay.manualSetup");
+    expect(host.textContent).not.toContain("replay.manualSetup");
     for (const [format] of formats) {
       const snippet = await copyReplay(format, exchange.target);
       expect(snippet).toContain("fixture");
@@ -312,6 +485,17 @@ it("copies the selected provider request in masked and shared views even when th
     await render(2);
     expect(copyButton()).toBeNull();
     expect(host.textContent).toContain("replay.paged");
+    expect(host.textContent).not.toContain("early provider frame");
+    expect(host.textContent).toContain("text/event-stream");
+    const streamActions = responseButton("openSse")?.parentElement;
+    expect([...streamActions!.children].slice(0, 3).map((child) => child.textContent)).toEqual([
+      "openSse",
+      "statusBadge",
+      "showRawStream",
+    ]);
+    await act(async () => responseButton("openSse")!.click());
+    expect(onView).toHaveBeenLastCalledWith("sse");
+    await act(async () => responseButton("showRawStream")!.click());
     expect(host.textContent).toContain("early provider frame");
     expect(host.textContent).toContain("decodedBody");
     await act(async () => responseButton("next")!.click());
@@ -332,6 +516,31 @@ it("copies the selected provider request in masked and shared views even when th
     await act(async () => responseButton("next")!.click());
     expect(host.textContent).toContain("compressedPagePreview");
     expect(responseButton("downloadPage")?.disabled).toBe(false);
+
+    await act(async () =>
+      root.render(
+        <ConversationTraceModelCall
+          sessionId="session"
+          turn={turn}
+          attempt={{ ...attempt, failure_stage: "response_body" }}
+          view="info"
+          onView={onView}
+          llmGapMs={150}
+        />,
+      ),
+    );
+    expect([...host.querySelectorAll("dt")].map((item) => item.textContent)).toEqual([
+      "execution",
+      "turnStart",
+      "callDuration",
+      "llmGap",
+      "capture",
+      "callId",
+      "failureStage",
+      "captureDetails",
+    ]);
+    expect(host.textContent).toContain("150 ms");
+    expect(host.textContent).toContain("missingResponseBody");
   } finally {
     await act(async () => root.unmount());
     host.remove();
@@ -388,15 +597,58 @@ it("colors masked LangChain input messages and initially folds their tool defini
     expect(modelEvidenceQuery).toHaveBeenLastCalledWith(skipToken, expect.anything());
     expect(host.querySelector(".cm-foldPlaceholder")).toBeTruthy();
     expect(host.querySelector(".cm-content")?.textContent).not.toContain("<redacted>");
-    expect([...host.querySelectorAll(".trace-message-even")].map((line) => line.textContent).join(" ")).toContain(
-      '"user"',
-    );
-    expect([...host.querySelectorAll(".trace-message-odd")].map((line) => line.textContent).join(" ")).toContain(
-      '"assistant"',
-    );
+    expect(host.querySelector('[data-message-role="user"]')).toBeTruthy();
+    expect(host.querySelector('[data-message-role="assistant"]')).toBeTruthy();
     expect(host.querySelector(".cm-content")?.textContent).toContain("masking.field");
   } finally {
     act(() => root.unmount());
+    host.remove();
+  }
+});
+
+it("omits routine normalization and keeps the original number of corrected attempts", async () => {
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  const model = {
+    ref: "2".repeat(32),
+    call_id: "call",
+    model: "fixture",
+    observed_through_rank: 2,
+    completeness: "complete",
+  } as const;
+  const turn: ConversationTraceTurn = {
+    exchange_id: "exchange",
+    turn_number: 1,
+    started_at: "2026-11-19T12:00:00Z",
+    duration_ms: null,
+    outcome: "completed",
+    availability: "captured",
+    call_ids: [model.call_id],
+    trace_id: null,
+    span_id: null,
+    access: "local",
+  };
+  const repaint = (statuses: TraceNormalizationStatus[]) => {
+    modelEvidenceQuery.mockReturnValue({
+      currentData: {
+        input: { messages: [] },
+        output: null,
+        output_state: "absent",
+        normalization: statuses.map((status, index) => ({ attempt_ref: String(index), status, rewrites: [] })),
+      },
+    });
+    return act(async () => root.render(<ConversationTraceModel sessionId="session" turn={turn} model={model} />));
+  };
+  try {
+    await repaint(["unchanged", "skipped"]);
+    expect(host.querySelector('[aria-label="normalizationTitle"]')).toBeNull();
+    expect(host.querySelector('[aria-label="input"]')).toBeTruthy();
+    await repaint(["unchanged", "corrected"]);
+    const normalization = host.querySelector('[aria-label="normalizationTitle"]');
+    expect(normalization?.textContent).toContain("normalizationAttempt:2:normalization.corrected");
+    expect(normalization?.textContent).not.toContain("normalization.unchanged");
+  } finally {
+    await act(async () => root.unmount());
     host.remove();
   }
 });

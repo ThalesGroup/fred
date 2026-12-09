@@ -65,20 +65,22 @@ export function downloadTraceBytes(data: string, name: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+export type CatalogHistory = {
+  pages: readonly string[];
+  openedAt: number;
+  total?: number;
+};
+
 export type TraceInspectorOrigin = {
   listSearch: string;
-  listSteps: number;
+  listHistory?: CatalogHistory;
 };
 
 export function traceInspectorOrigin(state: (Partial<TraceInspectorOrigin> & { fromTraceList?: boolean }) | null) {
-  if (typeof state?.listSearch === "string" && state.listSteps && state.listSteps > 0) {
-    return { listSearch: state.listSearch, listSteps: state.listSteps };
+  if (typeof state?.listSearch === "string") {
+    return { listSearch: state.listSearch, listHistory: state.listHistory };
   }
-  return state?.fromTraceList === true ? { listSearch: "", listSteps: 1 } : null;
-}
-
-export function nextTraceInspectorState(origin: TraceInspectorOrigin | null) {
-  return origin && { ...origin, listSteps: origin.listSteps + 1 };
+  return state?.fromTraceList === true ? { listSearch: "" } : null;
 }
 
 export function TraceInspectorLink({
@@ -89,15 +91,7 @@ export function TraceInspectorLink({
   const current = `?${search}`;
   const replace = current === location.search;
   const origin = traceInspectorOrigin(location.state);
-  return (
-    <Link
-      {...props}
-      to={{ search: current }}
-      replace={replace}
-      state={replace ? origin : nextTraceInspectorState(origin)}
-      preventScrollReset
-    />
-  );
+  return <Link {...props} to={{ search: current }} replace={replace} state={origin} preventScrollReset />;
 }
 
 export function TracePageButtons({
@@ -181,7 +175,14 @@ export function TraceIdentifier({ label, value, truncate }: { label: string; val
   const { copied, copyFailed, copy } = useTraceCopy();
   return (
     <div className={styles.identifier}>
-      <code title={truncate ? value : undefined}>{value}</code>
+      {truncate ? (
+        <code className={styles.shortIdentifier} title={value}>
+          <span>{value.slice(0, -5)}</span>
+          <span>{value.slice(-5)}</span>
+        </code>
+      ) : (
+        <code>{value}</code>
+      )}
       <IconButton
         size="2xs"
         variant="icon"
@@ -226,14 +227,14 @@ export function TraceEvidenceTabs<T extends string>({
   onSelect: (tab: T) => void;
 }) {
   return (
-    <div className={styles.tabs} role="group" aria-label={label}>
+    <div className={styles.tabs} role="group" aria-label={label} data-trace-technical-tabs>
       {tabs.map(({ key, label: text }) => (
         <Button
           key={key}
           type="button"
-          size="small"
+          size="2xs"
           color="primary"
-          variant={selected === key ? "filled" : "text"}
+          variant={selected === key ? "tonal" : "text"}
           aria-pressed={selected === key}
           onClick={() => onSelect(key)}
         >

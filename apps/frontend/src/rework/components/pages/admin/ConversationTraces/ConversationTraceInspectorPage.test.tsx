@@ -7,6 +7,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { Provider } from "react-redux";
 import { createMemoryRouter, MemoryRouter, Route, RouterProvider, Routes } from "react-router-dom";
+import { formatLocalTime } from "@rework/utils/formatDateTime";
 import { beforeEach, expect, it, vi } from "vitest";
 
 import { enhancedControlPlaneApi } from "../../../../../slices/controlPlane/controlPlaneApiEnhancements";
@@ -40,6 +41,9 @@ const focusFixture = {
   pending: undefined as Promise<void> | undefined,
   shared: true,
   text: "first saved message",
+  timestamp: "2025-11-19T13:14:15.265Z",
+  secondTimestamp: undefined as string | undefined,
+  nextRank: null as number | null,
 };
 
 function span(id: number, parent: number, name: string, attribute: string, value: string) {
@@ -176,7 +180,21 @@ vi.mock("../../../../../common/dynamicBaseQuery", () => ({
           ? {
               data: {
                 available: true,
-                messages: [{ rank: 1, role: "user", parts: [{ type: "text", text: focusFixture.text }] }],
+                messages: [
+                  {
+                    rank: 1,
+                    role: "user",
+                    timestamp: focusFixture.timestamp,
+                    parts: [{ type: "text", text: focusFixture.text }],
+                  },
+                  {
+                    rank: 2,
+                    role: "assistant",
+                    timestamp: focusFixture.secondTimestamp,
+                    parts: [{ type: "text", text: "second saved message" }],
+                  },
+                ],
+                next_rank: focusFixture.nextRank,
               },
             }
           : { error: { status: 403 } };
@@ -246,7 +264,7 @@ vi.mock("../../../../../common/dynamicBaseQuery", () => ({
         access: focusTrace && focusFixture.shared ? "shared" : "masked",
         trace_id: traceId,
         span_id: spanId(1),
-        call_ids: [],
+        call_ids: ["model-right", "write-right", "other-call"],
       };
       return {
         data: {
@@ -452,8 +470,14 @@ it("keeps an open transcript mounted during focus refresh and hides it when cons
     await settle();
     const history = section();
     expect(history).toBeTruthy();
-    await act(async () => history?.querySelector("button")?.click());
-    await settle();
+    const savedTime = history?.querySelector("li:first-child summary time");
+    expect(savedTime?.getAttribute("datetime")).toBe(focusFixture.timestamp);
+    const clock = formatLocalTime(new Date(focusFixture.timestamp), true);
+    expect(savedTime?.textContent).toBe(`${clock}.265`);
+    expect(history?.querySelector("li:nth-child(2) summary time")).toBeNull();
+    const header = host.querySelector('article[aria-label="turnSummary"] > header');
+    expect(header?.textContent).toContain("outcome.completed");
+    expect(header?.querySelector("[data-tone]")).toBeNull();
     const code = history?.querySelector("pre");
     expect(code?.textContent).toBe(focusFixture.text);
     focusFixture.pending = new Promise<void>((resolve) => {
@@ -465,11 +489,27 @@ it("keeps an open transcript mounted during focus refresh and hides it when cons
     expect(code?.textContent).toBe("first saved message");
 
     focusFixture.text = "updated saved message";
+    focusFixture.secondTimestamp = "2025-11-19T13:14:15.673Z";
     finishRefresh();
     await settle();
     expect(section()).toBe(history);
     expect(section()?.querySelector("pre")).toBe(code);
     expect(code?.textContent).toBe(focusFixture.text);
+    expect([...history!.querySelectorAll("summary time")].map((time) => time.textContent)).toEqual([
+      `${clock}.265`,
+      `${clock}.673`,
+    ]);
+
+    focusFixture.secondTimestamp = "2025-11-19T13:14:15.265123Z";
+    await act(async () => window.dispatchEvent(new Event("focus")));
+    await settle();
+    expect(history?.querySelector("p time")?.getAttribute("datetime")).toBe(focusFixture.timestamp);
+    expect(history?.querySelectorAll("summary time")).toHaveLength(0);
+
+    focusFixture.nextRank = 2;
+    await act(async () => window.dispatchEvent(new Event("focus")));
+    await settle();
+    expect(history?.querySelectorAll("summary time")).toHaveLength(2);
 
     focusFixture.shared = false;
     await act(async () => window.dispatchEvent(new Event("focus")));
@@ -479,6 +519,8 @@ it("keeps an open transcript mounted during focus refresh and hides it when cons
   } finally {
     finishRefresh();
     focusFixture.pending = undefined;
+    focusFixture.secondTimestamp = undefined;
+    focusFixture.nextRank = null;
     act(() => root.unmount());
     store.dispatch(enhancedControlPlaneApi.util.resetApiState());
     host.remove();
@@ -521,13 +563,28 @@ it("nests interleaved Deep calls under the task span that ran them and preserves
     expect(rightBranch?.contains(link(leftWrite))).toBe(false);
     expect(rightBranch?.contains(link(rightAttempt))).toBe(true);
     expect(link(rightAttempt)?.getAttribute("aria-current")).toBe("true");
-    const savedHistory = host.querySelector('nav a[href*="view=history"]');
-    expect(savedHistory?.closest("h4")?.textContent).toContain("turnNumber");
-    expect(savedHistory?.closest("h4")?.nextElementSibling?.tagName).toBe("TIME");
+    const turnLink = host.querySelector<HTMLAnchorElement>('nav a[href*="view=turn-sse"]');
+    expect(turnLink?.textContent).toContain("turnNumber");
+    expect(turnLink?.querySelector("time")).toBeTruthy();
     const toggle = host.querySelector<HTMLButtonElement>('nav button[aria-expanded="true"]');
     expect(toggle).toBeTruthy();
     await act(async () => toggle!.click());
-    expect(savedHistory?.getAttribute("aria-current")).toBe("true");
+    expect(turnLink?.getAttribute("aria-current")).toBe("true");
+
+    await act(async () => turnLink!.click());
+    const information = [...host.querySelectorAll("button")].find((button) => button.textContent === "information");
+    expect(information).toBeDefined();
+    await act(async () => information!.click());
+    const summary = [...host.querySelectorAll("details > summary")].find((item) => item.textContent === "callIds");
+    expect(summary).toBeDefined();
+    const identifiers = summary?.parentElement;
+    expect(identifiers?.hasAttribute("open")).toBe(false);
+    expect(identifiers?.querySelector('code[title="model-right"]')?.closest("li")?.textContent).toContain("test-model");
+    expect(identifiers?.querySelector('code[title="write-right"]')?.closest("li")?.textContent).toContain("write_file");
+    expect(identifiers?.querySelector('code[title="other-call"]')?.closest("li")?.textContent).toContain(
+      "unidentifiedCall",
+    );
+    expect(identifiers?.querySelectorAll("li")).toHaveLength(3);
   } finally {
     act(() => root.unmount());
     store.dispatch(enhancedControlPlaneApi.util.resetApiState());
@@ -535,7 +592,7 @@ it("nests interleaved Deep calls under the task span that ran them and preserves
   }
 });
 
-it("opens the last and failed turns by default and groups turns by local date", async () => {
+it("expands every turn by default and groups turns by local date", async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date(2026, 10, 24, 12));
   const store = createStore();
@@ -556,25 +613,28 @@ it("opens the last and failed turns by default and groups turns by local date", 
     const tree = host.querySelector('nav[aria-label="callTree"]');
     const entries = [...(tree?.children ?? [])].filter((entry) => ["H3", "SECTION"].includes(entry.tagName));
     expect(entries.map((entry) => entry.tagName)).toEqual(["H3", "SECTION", "SECTION", "H3", "SECTION"]);
-    expect(entries[0]?.textContent).toBe("Wednesday 19 November 2025");
-    expect(entries[3]?.textContent).toBe("Monday 23 November");
+    expect(entries[0]?.lastElementChild?.textContent).toBe("Wednesday 19 November 2025");
+    expect(entries[3]?.lastElementChild?.textContent).toBe("Monday 23 November");
     const times = [...(tree?.querySelectorAll("time") ?? [])];
     expect(times.map((time) => time.textContent)).toEqual(["12:00:00", "23:00:00", "12:00:00"]);
     const toggles = [...(tree?.querySelectorAll<HTMLButtonElement>("button[aria-expanded]") ?? [])];
-    expect(toggles.map((toggle) => toggle.getAttribute("aria-expanded"))).toEqual(["false", "true", "true"]);
+    expect(toggles.map((toggle) => toggle.getAttribute("aria-expanded"))).toEqual(["true", "true", "true"]);
     await act(async () => toggles[2].click());
     expect(toggles[2].getAttribute("aria-expanded")).toBe("false");
     await act(async () => toggles[1].click());
     expect(toggles[1].getAttribute("aria-expanded")).toBe("false");
-    const history = entries[2]?.querySelector<HTMLAnchorElement>('a[href*="view=history"]');
+    const history = entries[2]?.querySelector<HTMLAnchorElement>('a[href*="view=turn-sse"]');
     expect(history).toBeTruthy();
     await act(async () => history?.click());
-    expect(toggles.map((toggle) => toggle.getAttribute("aria-expanded"))).toEqual(["false", "false", "false"]);
+    expect(toggles.map((toggle) => toggle.getAttribute("aria-expanded"))).toEqual(["true", "false", "false"]);
     expect(history?.getAttribute("aria-current")).toBe("true");
+    await act(async () => host.querySelector<HTMLButtonElement>('[data-trace-mode="details"]')?.click());
     const tabs = host.querySelector('[aria-label="turnEvidenceTabs"]');
-    const savedHistory = tabs?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]');
-    const timeline = tabs?.querySelector<HTMLButtonElement>('button[aria-pressed="false"]');
-    expect(savedHistory?.textContent).toBe("savedHistory");
+    const information = tabs?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]');
+    const timeline = [...(tabs?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find(
+      (button) => button.textContent === "sse.turnTimeline",
+    );
+    expect(information?.textContent).toBe("sse.turnTimeline");
     expect(timeline?.textContent).toBe("sse.turnTimeline");
     await act(async () => timeline?.click());
     expect(timeline?.getAttribute("aria-pressed")).toBe("true");
@@ -590,7 +650,7 @@ it("opens the last and failed turns by default and groups turns by local date", 
   }
 });
 
-it("opens the interrupted HTTP 200 attempt and links back to it from the turn summary", async () => {
+it("keeps the interrupted HTTP 200 attempt accessible in the regular list from the turn summary", async () => {
   const store = createStore();
   const pathname = TRACE_LIST_PATH + "/interrupted";
   const router = createMemoryRouter(
@@ -614,7 +674,6 @@ it("opens the interrupted HTTP 200 attempt and links back to it from the turn su
     );
     await settle();
     const failedLink = host.querySelector(`a[aria-current="true"][href*="call=${rightAttempt}"]`);
-    expect(failedLink?.textContent).toContain("http.stage.response_body");
     expect(failedLink?.textContent).toContain("200");
     expect(host.querySelector(`a[href*="call=${earlierAttempt}"]`)).toBeNull();
     const previous = [...host.querySelectorAll<HTMLButtonElement>('nav[aria-label="callPages"] button')].find(
@@ -626,10 +685,18 @@ it("opens the interrupted HTTP 200 attempt and links back to it from the turn su
 
     await act(async () => router.navigate(pathname + "?turn=exchange&view=history"));
     await settle();
-    const jump = [...host.querySelectorAll<HTMLAnchorElement>("a")].find((link) =>
-      link.textContent?.endsWith("jumpToFailedCall"),
+    const header = host.querySelector('article[aria-label="turnSummary"] > header');
+    const captureNotice = header?.querySelector("[data-tone]");
+    expect(captureNotice?.textContent).toContain("evidence.partial");
+    expect(captureNotice?.querySelector('[aria-hidden="true"]')).toBeTruthy();
+    expect(header?.textContent).not.toContain("access.");
+    expect(host.textContent).not.toContain("jumpToFailedCall");
+    const next = [...host.querySelectorAll<HTMLButtonElement>('nav[aria-label="callPages"] button')].find(
+      (button) => button.textContent === "next",
     );
-    expect(jump?.href).toContain(`call=${rightAttempt}`);
+    await act(async () => next!.click());
+    await act(async () => next!.click());
+    expect(host.querySelector(`a[data-trace-sidebar-row][href*="call=${rightAttempt}"]`)?.textContent).toContain("200");
   } finally {
     act(() => root.unmount());
     router.dispose();
@@ -842,7 +909,7 @@ it("restores catalog filters, sort, search and page through either return path",
     expect(catalogLink()?.textContent).toContain("Second page conversation");
 
     await click(catalogLink());
-    await click(host.querySelector<HTMLAnchorElement>('nav a[href*="view=history"]'));
+    await click(host.querySelector<HTMLAnchorElement>('nav a[href*="view=turn-sse"]'));
     const breadcrumb = host.querySelector<HTMLAnchorElement>('a[href*="status=all"]');
     await click(breadcrumb);
     expect(router.state.location.search).toBe(filteredSearch);
@@ -877,6 +944,129 @@ it("restores catalog filters, sort, search and page through either return path",
     expect(button("quickStatus.all")?.getAttribute("aria-pressed")).toBe("true");
     expect(button("consentOptions.all")?.getAttribute("aria-pressed")).toBe("true");
     expect(searchInput().value).toBe("");
+  } finally {
+    act(() => root.unmount());
+    router.dispose();
+    store.dispatch(enhancedControlPlaneApi.util.resetApiState());
+    host.remove();
+  }
+});
+
+it("returns to the saved catalog page when the inspector has no prior history entries", async () => {
+  const store = createStore();
+  const catalogSearch = "?q=Support+user&consent=all";
+  const router = createMemoryRouter(
+    [
+      { path: TRACE_LIST_PATH, element: <ConversationTraceListPage /> },
+      { path: TRACE_LIST_PATH + "/:sessionId", element: <ConversationTraceInspectorPage /> },
+    ],
+    {
+      initialEntries: [
+        {
+          pathname: TRACE_LIST_PATH + "/session",
+          state: {
+            listSearch: catalogSearch,
+            listSteps: 3,
+            listHistory: { pages: ["session|first"], openedAt: Date.now(), total: 2 },
+          },
+        },
+      ],
+    },
+  );
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  try {
+    await act(async () =>
+      root.render(
+        <Provider store={store}>
+          <RouterProvider router={router} />
+        </Provider>,
+      ),
+    );
+    const breadcrumb = host.querySelector<HTMLAnchorElement>("header a");
+    expect(breadcrumb?.getAttribute("href")).toBe(TRACE_LIST_PATH + catalogSearch);
+    await act(async () => breadcrumb?.click());
+    await act(async () => {
+      await Promise.all(store.dispatch(enhancedControlPlaneApi.util.getRunningQueriesThunk()));
+    });
+    expect(router.state.location.pathname).toBe(TRACE_LIST_PATH);
+    expect(router.state.location.search).toBe(catalogSearch);
+    expect(host.textContent).toContain("Second page conversation");
+    expect(catalogRequest).toHaveBeenLastCalledWith(
+      expect.objectContaining({ query: "Support user", cursor: "session|first" }),
+    );
+  } finally {
+    act(() => root.unmount());
+    router.dispose();
+    store.dispatch(enhancedControlPlaneApi.util.resetApiState());
+    host.remove();
+  }
+});
+
+it("navigates the two modes and keeps technical tabs independent of the sidebar shortcuts", async () => {
+  const store = createStore();
+  const pathname = TRACE_LIST_PATH + "/interrupted";
+  const router = createMemoryRouter(
+    [{ path: TRACE_LIST_PATH + "/:sessionId", element: <ConversationTraceInspectorPage /> }],
+    { initialEntries: [pathname] },
+  );
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  const settle = () =>
+    act(async () => {
+      await Promise.all(store.dispatch(enhancedControlPlaneApi.util.getRunningQueriesThunk()));
+    });
+  const selectedMode = () => host.querySelector<HTMLButtonElement>('[data-trace-mode][aria-pressed="true"]');
+  const selectedTab = () => host.querySelector<HTMLButtonElement>('[data-trace-technical-tabs] [aria-pressed="true"]');
+  const currentRow = () => host.querySelector<HTMLAnchorElement>('[data-trace-sidebar-row][aria-current="true"]');
+  const press = async (target: EventTarget | null, key: string, modifiers: KeyboardEventInit = {}) => {
+    await act(async () => {
+      target?.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...modifiers }));
+      document.body.dispatchEvent(new KeyboardEvent("keyup", { key, bubbles: true }));
+    });
+    await settle();
+  };
+
+  try {
+    await act(async () =>
+      root.render(
+        <Provider store={store}>
+          <RouterProvider router={router} />
+        </Provider>,
+      ),
+    );
+    await settle();
+    expect(selectedMode()?.dataset.traceMode).toBe("conversation");
+    await press(document.body, "Tab");
+    expect(selectedMode()?.dataset.traceMode).toBe("details");
+    await press(selectedTab(), "Tab");
+    expect(selectedMode()?.dataset.traceMode).toBe("conversation");
+    await press(currentRow(), "Tab");
+    expect(selectedMode()?.dataset.traceMode).toBe("details");
+    expect(selectedTab()?.textContent).toBe("exchangeTab");
+    await press(currentRow(), "CapsLock");
+    expect(selectedTab()?.textContent).toBe("sseTab");
+    await press(selectedTab(), "ArrowLeft");
+    expect(selectedTab()?.textContent).toBe("sseTab");
+    await press(document.body, "Unidentified", { code: "CapsLock" });
+    expect(selectedTab()?.textContent).toBe("infoTab");
+    await press(selectedTab(), "CapsLock");
+    expect(selectedTab()?.textContent).toBe("langchainTab");
+
+    const currentHref = currentRow()?.href;
+    await act(async () => {
+      const row = currentRow();
+      row?.dispatchEvent(new KeyboardEvent("keydown", { key: "Control", ctrlKey: true, bubbles: true }));
+      row?.dispatchEvent(new KeyboardEvent("keydown", { key: "c", ctrlKey: true, bubbles: true }));
+      row?.dispatchEvent(new KeyboardEvent("keyup", { key: "Control", bubbles: true }));
+    });
+    expect(currentRow()?.href).toBe(currentHref);
+    await press(selectedTab(), "Shift", { shiftKey: true });
+    expect(currentRow()?.href).not.toBe(currentHref);
+
+    await press(selectedMode(), "Tab");
+    expect(selectedMode()?.dataset.traceMode).toBe("conversation");
+    expect(new URLSearchParams(router.state.location.search).get("presentation")).toBe("conversation");
   } finally {
     act(() => root.unmount());
     router.dispose();

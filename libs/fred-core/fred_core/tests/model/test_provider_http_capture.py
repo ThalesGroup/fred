@@ -50,6 +50,7 @@ class _Credentials(Credentials):
 @dataclass
 class _Attempt:
     request: HttpRequest
+    ref: str = "fixture-ref"
     response: HttpResponse | None = None
     body: bytearray = field(default_factory=bytearray)
     frames: bytearray = field(default_factory=bytearray)

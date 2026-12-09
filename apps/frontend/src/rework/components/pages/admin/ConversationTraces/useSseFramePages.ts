@@ -12,7 +12,7 @@ import type {
 } from "../../../../../slices/controlPlane/controlPlaneOpenApi";
 
 const concurrentPages = 4;
-export type SsePageRequest = GetConversationTraceSseFramePageApiArg & { shared: boolean };
+export type SsePageRequest = GetConversationTraceSseFramePageApiArg & { shared: boolean; accessScope?: string };
 type SsePage = TraceSseFramePage | TraceSseFrameIndexPage;
 
 export function useSseFramePages(requests: SsePageRequest[]) {
