@@ -17,7 +17,9 @@ const requests = vi.hoisted(() => ({
   maskedPageCalls: [] as string[],
   frameCalls: [] as string[],
   frameData: "data: fixture\n\n",
+  frameFixtures: new Map<string, { data: string; ready?: Promise<void> }>(),
   maskedFrameCalls: [] as string[],
+  maskedFrameFixtures: new Map<number, { unavailable?: boolean; ready?: Promise<void> }>(),
   inFlightPages: 0,
   peakPageConcurrency: 0,
   denyPage: undefined as number | undefined,
@@ -27,10 +29,12 @@ const protectedHeader = "fictional-upstream-id";
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
-    t: (key: string, values?: { count?: number; total?: number }) =>
-      ["relaySamples", "relaySampled", "frameCount", "markerCount"].includes(key)
-        ? [key, values?.count, ...(values?.total == null ? [] : [values.total])].join(":")
-        : key,
+    t: (key: string, values?: { count?: number; total?: number }) => {
+      const name = key.slice(key.lastIndexOf(".") + 1);
+      return ["relaySamples", "relaySampled", "frameCount", "markerCount"].includes(name)
+        ? [name, values?.count, ...(values?.total == null ? [] : [values.total])].join(":")
+        : key;
+    },
     i18n: { language: "en" },
   }),
 }));
@@ -40,7 +44,11 @@ vi.mock("../../../../../common/dynamicBaseQuery", () => ({
     async ({ url, params }: { url: string; params?: { index?: number } }) => {
       if (url.includes("/masked/") && url.endsWith("/sse")) {
         requests.maskedFrameCalls.push(url);
-        return { data: { documents: { [params?.index ?? 0]: { data: { text: "<redacted>" } } } } };
+        const index = params?.index ?? 0;
+        const fixture = requests.maskedFrameFixtures.get(index);
+        if (fixture?.ready) await fixture.ready;
+        const document = fixture?.unavailable ? { data: null, unavailable: true } : { data: { text: "<redacted>" } };
+        return { data: { documents: { [index]: document } } };
       }
       if (url.includes("/sse-headers/")) {
         requests.headers++;
@@ -71,7 +79,9 @@ vi.mock("../../../../../common/dynamicBaseQuery", () => ({
       }
       if (url.split("/sse/")[1]?.split("/").length === 3) {
         requests.frameCalls.push(url);
-        return { data: { data: btoa(requests.frameData) } };
+        const fixture = requests.frameFixtures.get(url.split("/").slice(-2).join("/"));
+        if (fixture?.ready) await fixture.ready;
+        return { data: { data: btoa(fixture?.data ?? requests.frameData) } };
       }
       if (requests.segments) return { data: requests.segments };
       return {
@@ -204,21 +214,17 @@ it("keeps open SSE headers during refresh but hides them on retries after denial
     expect(host.querySelector(`[data-track="outgoing"] .${styles.headerMark}`)).toBeTruthy();
     expect(host.querySelector("[data-track] summary")).toBeNull();
     expect(host.querySelector("[data-trace-navigation][tabindex]")?.textContent).toBe("streamHeaders");
-    expect(requests.headers).toBe(0);
     const group = host.querySelector("details")!;
-    await act(async () => {
-      group.open = true;
-      group.dispatchEvent(new Event("toggle"));
-    });
-    expect(requests.headers).toBe(0);
     const details = group.querySelector("details")!;
+    expect(group.open).toBe(true);
+    expect(details.open).toBe(true);
     const toggle = (open: boolean) =>
       act(async () => {
         details.open = open;
         details.dispatchEvent(new Event("toggle"));
       });
-    await toggle(true);
-    expect(host.textContent).toContain(protectedHeader);
+    await vi.waitFor(() => expect(host.textContent).toContain(protectedHeader));
+    expect(requests.headers).toBe(1);
     finishRevocation = blockRequest();
     await act(async () => window.dispatchEvent(new Event("focus")));
     expect(requests.headers).toBe(2);
@@ -370,6 +376,31 @@ it("loads both tracks and later attempts with stable frame ordinals and enforces
     expect(host.textContent).toContain("<redacted>");
     expect(host.textContent).toContain("maskedFrameIndex");
 
+    requests.maskedFrameFixtures.set(256, { unavailable: true });
+    await act(async () =>
+      markers()
+        .find((button) => button.dataset.sseFrame === `${ref}-256`)!
+        .click(),
+    );
+    await vi.waitFor(() => expect(host.textContent).toContain("masking.unavailable"));
+    let releaseMaskedFrame!: () => void;
+    const maskedFrame = new Promise<void>((resolve) => {
+      releaseMaskedFrame = resolve;
+    });
+    requests.maskedFrameFixtures.set(512, { ready: maskedFrame });
+    try {
+      await act(async () =>
+        markers()
+          .find((button) => button.dataset.sseFrame === `${ref}-512`)!
+          .click(),
+      );
+      expect(host.textContent).toContain("masking.loading");
+      expect(host.textContent).not.toContain("masking.unavailable");
+    } finally {
+      releaseMaskedFrame();
+    }
+    await vi.waitFor(() => expect(host.textContent).toContain("<redacted>"));
+
     await render("shared");
     await vi.waitFor(
       async () => {
@@ -424,6 +455,7 @@ it("loads both tracks and later attempts with stable frame ordinals and enforces
     requests.segments = undefined;
     requests.pageCalls.length = 0;
     requests.frameCalls.length = 0;
+    requests.maskedFrameFixtures.clear();
     requests.peakPageConcurrency = 0;
     requests.denyPage = undefined;
   }
@@ -453,19 +485,26 @@ it("scopes outgoing markers to the selected attempt and navigates events along a
     { observed_through_rank: 1, provider: [first, second], outgoing: lane("outgoing", 0, 35, [3, 6, 22, 27, 35]) },
     { observed_through_rank: 2, provider: [outer, inner], outgoing: lane("overlap", 40, 85, [45, 54, 76, 85]) },
   ];
+  requests.frameFixtures.set("first/0", { data: "data: previous frame\n\n" });
+  let releaseNext!: () => void;
+  const nextFrame = new Promise<void>((resolve) => {
+    releaseNext = resolve;
+  });
+  requests.frameFixtures.set("first/1", { data: "data: next frame\n\n", ready: nextFrame });
   const store = configureStore({
     reducer: { [enhancedControlPlaneApi.reducerPath]: enhancedControlPlaneApi.reducer },
     middleware: (getDefault) => getDefault().concat(enhancedControlPlaneApi.middleware),
   });
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
-  const render = (attemptRef?: string, exchangeId = "exchange") =>
+  const render = (attemptRef?: string, exchangeId = "exchange", consentVersion = "first-grant") =>
     act(async () => {
       root.render(
         <Provider store={store}>
           <ConversationTraceSse
             sessionId="session"
             cutoffRank={2}
+            consentVersion={consentVersion}
             attemptRef={attemptRef}
             turn={{
               exchange_id: exchangeId,
@@ -497,9 +536,11 @@ it("scopes outgoing markers to the selected attempt and navigates events along a
   const metric = () => host.querySelector(`.${sseStyles.metric}`)?.textContent;
   const distribution = () => host.querySelector<HTMLButtonElement>(`.${sseStyles.metricActions} button`);
   const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]');
-  const plottedRows = () => [...(dialog()?.querySelectorAll<HTMLTableRowElement>("tbody tr") ?? [])];
+  const slots = () => [...(dialog()?.querySelectorAll(`.${sseStyles.distributionBars} li`) ?? [])];
   const bucketLabels = () =>
-    plottedRows().map((row) => `${row.cells[0].firstChild?.textContent}:${row.cells[2].textContent}`);
+    [...(dialog()?.querySelectorAll(`.${sseStyles.distributionBarControl}`) ?? [])].map((bar) =>
+      bar.getAttribute("aria-label")?.split(" · ").slice(0, 2).join(":"),
+    );
   const press = (key: string) =>
     act(() => document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true })));
   try {
@@ -526,8 +567,9 @@ it("scopes outgoing markers to the selected attempt and navigates events along a
       "1 ms",
       "4 ms",
     ]);
-    expect(bucketLabels()).toEqual(["1:19", "4:1"]);
-    expect(dialog()?.querySelector("tr[data-p95] progress")?.getAttribute("value")).toBe("19");
+    expect(slots()).toHaveLength(4);
+    expect(slots().map((slot) => Boolean(slot.querySelector("button")))).toEqual([true, false, false, true]);
+    expect(bucketLabels()).toEqual(["1 ms:relaySamples:19", "4 ms:relaySamples:1"]);
     expect(requests.pageCalls).toHaveLength(pageReads);
     expect(requests.frameCalls).toHaveLength(frameReads);
     await act(async () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true })));
@@ -536,6 +578,15 @@ it("scopes outgoing markers to the selected attempt and navigates events along a
     expect(selectedMarker()?.dataset.sseFrame).toBe("first-0");
     expect(cursor()?.textContent).toBe("2 ms");
     expect(cursor()?.style.left).toBe(selectedMarker()?.style.left);
+    await vi.waitFor(() => expect(host.querySelector("pre code")?.textContent).toContain("previous frame"));
+    act(() => dots("provider")[0].click());
+    press("ArrowRight");
+    expect(selectedMarker()?.dataset.sseFrame).toBe("first-1");
+    expect(host.querySelector("[inert] pre code")?.textContent).toContain("previous frame");
+    await act(async () => releaseNext());
+    await vi.waitFor(() => expect(host.querySelector("pre code")?.textContent).toContain("next frame"));
+    expect(host.querySelector("[inert] pre code")).toBeNull();
+    press("ArrowLeft");
     act(() => dots("outgoing")[0].click());
     expect(selectedMarker()?.dataset.sseFrame).toBe("outgoing-0");
     expect(document.activeElement).toBe(host.querySelector('[data-trace-navigation="sse"]'));
@@ -548,6 +599,22 @@ it("scopes outgoing markers to the selected attempt and navigates events along a
     expect(selectedMarker()?.dataset.sseFrame).toBe("first-0");
     press("ArrowDown");
     expect(selectedMarker()?.dataset.sseFrame).toBe("outgoing-0");
+    act(() => dots("provider")[0].click());
+    await vi.waitFor(() => expect(host.querySelector("pre code")?.textContent).toContain("previous frame"));
+    let releaseRenewedFrame!: () => void;
+    const renewedFrame = new Promise<void>((resolve) => {
+      releaseRenewedFrame = resolve;
+    });
+    requests.frameFixtures.set("first/0", { data: "data: renewed frame\n\n", ready: renewedFrame });
+    try {
+      await render(first.ref, "exchange", "renewed-grant");
+      await vi.waitFor(() => expect(selectedMarker()?.dataset.sseFrame).toBe("first-0"));
+      expect(host.querySelector("pre code")).toBeNull();
+      expect(host.textContent).toContain("loadingFrame");
+    } finally {
+      releaseRenewedFrame();
+    }
+    await vi.waitFor(() => expect(host.querySelector("pre code")?.textContent).toContain("renewed frame"));
     await render(second.ref);
     await expectDots(2, 2);
     expect(metric()).toBe("relayP95 50 ms · relaySampled:2:4");
@@ -573,8 +640,11 @@ it("scopes outgoing markers to the selected attempt and navigates events along a
     expect(metric()).toBe("relayP95 4 ms · relaySampled:22:24");
     await act(async () => distribution()?.click());
     expect(dialog()?.textContent).toContain("relaySampled:22:24");
-    expect(bucketLabels()).toEqual(["0:1", "1:19", "4:1", "50:1"]);
-    await act(async () => dialog()?.querySelector<HTMLButtonElement>("button")?.click());
+    expect(slots()).toHaveLength(17);
+    expect(bucketLabels()).toEqual(["0-2 ms:relaySamples:20", "3-5 ms:relaySamples:1", "48-50 ms:relaySamples:1"]);
+    await act(async () =>
+      [...(dialog()?.querySelectorAll("button") ?? [])].find((item) => item.textContent === "common.close")?.click(),
+    );
     expect(dialog()).toBeNull();
 
     const dense = {
@@ -588,15 +658,16 @@ it("scopes outgoing markers to the selected attempt and navigates events along a
     await render(dense.ref, "dense-exchange");
     await vi.waitFor(() => expect(metric()).toBe("relayP95 24 ms · relaySamples:101"));
     await act(async () => distribution()?.click());
-    expect(plottedRows()).toHaveLength(20);
-    expect(bucketLabels().slice(-3)).toEqual(["23-24:8", "25:4", "2,500:1"]);
-    expect(plottedRows().reduce((sum, row) => sum + row.querySelector("progress")!.value, 0)).toBe(101);
+    expect(slots()).toHaveLength(20);
+    expect(bucketLabels()).toEqual(["1-125 ms:relaySamples:100", "2,376-2,500 ms:relaySamples:1"]);
   } finally {
+    releaseNext();
     act(() => root.unmount());
     store.dispatch(enhancedControlPlaneApi.util.resetApiState());
     host.remove();
     requests.segments = undefined;
     requests.laneTimes.clear();
+    requests.frameFixtures.clear();
     requests.pageCalls.length = 0;
     requests.frameCalls.length = 0;
   }

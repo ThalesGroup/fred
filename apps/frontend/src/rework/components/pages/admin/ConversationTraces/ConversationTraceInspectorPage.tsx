@@ -687,6 +687,7 @@ function ConversationTraceInspector({ sessionId }: { sessionId?: string }) {
                 model={selectedCall.model}
                 llmGapMs={timings.find((timing) => timing.ref === selectedCall.ref)?.llmGapMs}
                 cutoffRank={cutoff?.last_rank}
+                consentVersion={conversation.consent_version}
                 view={technicalView}
                 onView={(tab) => selectView(tab, selectedCall.ref)}
               />
@@ -949,7 +950,12 @@ function TurnEvidence({
       ) : tab === "chronology" ? (
         <ConversationTraceTiming turn={turn} timings={timings} evidence={timingEvidence} />
       ) : tab === "turn-sse" ? (
-        <ConversationTraceSse sessionId={sessionId} turn={turn} cutoffRank={cutoffRank} />
+        <ConversationTraceSse
+          sessionId={sessionId}
+          turn={turn}
+          cutoffRank={cutoffRank}
+          consentVersion={consentVersion}
+        />
       ) : (
         <ConversationTraceHistory
           key={JSON.stringify([turn.access, cutoffRank, consentVersion])}

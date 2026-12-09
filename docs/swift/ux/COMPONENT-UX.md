@@ -6698,17 +6698,19 @@ its lane.
 Fit data events sets the zoom around recorded activity. The zoom range can
 also be adjusted with the slider.
 The selected frame is displayed directly below the chart, with a raw view
-in its toolbar. The selected frame marker indicates keyboard focus. Left
+in its toolbar. While navigating between frames within the same access scope,
+the last preview stays visible during loading. The selected frame marker
+indicates keyboard focus. Left
 and right move along the current lane. Up and down
 move between the provider and interface lanes at the nearest visible time.
-A marker can show when headers arrived before any frame. Recorded stream headers
-are available on demand below the chart. The relay P95 uses confirmed
+A marker can show when headers arrived before any frame. The first recorded
+header block for each lane is open by default below the frame preview. The relay P95 uses confirmed
 fragment pairs on the selected HTTP attempt or the whole turn. The sample
 count accompanies the value. Distribution opens a dialog with the minimum,
-median, P95, maximum, and a horizontal chart of the same relay samples. The
-chart shows exact delays or groups them into ranges when more than 20 distinct
-values are present. It marks the P95 row and shows the count and share of each
-range. Captures without confirmed pairs display the unavailable state.
+median, P95, maximum, and a vertical bar chart of the same relay samples. The
+chart keeps a linear millisecond scale with up to 20 equally spaced ranges.
+Focusing or pointing at a bar shows the count and share of its range.
+Captures without confirmed pairs display the unavailable state.
 
 The LangChain tab shows the messages and tools handed to the model, the
 parsed or partial response, and any matching saved tool results in foldable

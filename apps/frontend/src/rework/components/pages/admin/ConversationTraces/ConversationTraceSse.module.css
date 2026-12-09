@@ -59,87 +59,79 @@
   font-variant-numeric: tabular-nums;
 }
 
-.distributionBars {
-  border-collapse: separate;
-  border-spacing: 0;
-  width: 100%;
-  font: var(--font-body-small);
+.distributionFigure {
+  margin: 0;
+  min-width: 0;
+  color: var(--on-surface-retreat);
+  font: var(--font-label-medium);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.distributionFigure figcaption {
+  margin-block-start: var(--spacing-xs);
+}
+
+.distributionReadout {
+  min-block-size: 1.5rem;
   font-variant-numeric: tabular-nums;
 }
 
-.distributionBars :is(th, td) {
-  border-bottom: 1px solid var(--outline-muted);
-  padding: var(--spacing-2xs) var(--spacing-xs);
-  text-align: start;
+.distributionBars {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  margin: 0;
+  padding: var(--spacing-xs) 0 0;
+  list-style: none;
 }
 
-.distributionBars thead {
-  color: var(--on-surface-retreat);
-  font: var(--font-label-medium);
+.distributionBars li {
+  display: grid;
+  grid-template-rows: 9rem auto;
+  min-width: 0;
 }
 
-.distributionBars :is(th, td):last-child {
-  text-align: end;
+.distributionPlot {
+  display: flex;
+  border-block-end: 1px solid var(--outline-muted);
+  min-height: 0;
 }
 
-.distributionBars tbody th {
-  font-weight: 500;
-  overflow-wrap: anywhere;
-}
-
-.distributionBars [data-p95] {
-  background: var(--surface-container-low);
+.distributionBarControl {
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+  cursor: pointer;
+  outline-offset: -1px;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  width: 100%;
   color: var(--on-surface);
 }
 
-.distributionP95 {
-  display: inline-block;
-  margin-inline-start: var(--spacing-2xs);
-  border-radius: var(--radius-xs);
-  background: var(--primary-container);
-  padding-inline: var(--spacing-2xs);
-  color: var(--on-primary-container);
-  font: var(--font-label-small);
+.distributionBar {
+  border-radius: var(--radius-xs) var(--radius-xs) 0 0;
+  background: var(--primary);
+  inline-size: min(74%, 4rem);
+  min-block-size: var(--spacing-3xs);
+  color: var(--on-primary);
 }
 
-.distributionShare {
-  display: grid;
-  grid-template-columns: minmax(var(--spacing-m), 1fr) auto;
-  align-items: center;
-  gap: var(--spacing-xs);
-  color: var(--on-surface-retreat);
+.distributionTick {
+  justify-self: center;
+  padding-block-start: var(--spacing-2xs);
+  font: var(--font-label-small);
   white-space: nowrap;
 }
 
-.distributionShare span {
-  min-inline-size: 6ch;
-  text-align: end;
+.distributionBars li:first-child .distributionTick {
+  justify-self: start;
 }
 
-.distributionShare progress {
-  appearance: none;
-  border: 0;
-  border-radius: var(--radius-full);
-  background: var(--surface-container-highest);
-  width: 100%;
-  height: var(--spacing-xs);
-}
-
-.distributionShare progress::-webkit-progress-bar {
-  border-radius: var(--radius-full);
-  background: var(--surface-container-highest);
-}
-
-.distributionShare progress::-webkit-progress-value {
-  border-radius: var(--radius-full);
-  background: var(--primary);
-  min-inline-size: var(--spacing-3xs);
-}
-
-.distributionShare progress::-moz-progress-bar {
-  border-radius: var(--radius-full);
-  background: var(--primary);
-  min-inline-size: var(--spacing-3xs);
+.distributionBars li:last-child .distributionTick {
+  justify-self: end;
 }
 
 .timelineGrid {

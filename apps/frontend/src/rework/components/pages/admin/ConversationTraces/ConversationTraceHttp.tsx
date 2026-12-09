@@ -569,6 +569,7 @@ export function ConversationTraceModelCall({
   attempt,
   model,
   cutoffRank,
+  consentVersion,
   view,
   onView,
   llmGapMs,
@@ -578,6 +579,7 @@ export function ConversationTraceModelCall({
   attempt?: TraceHttpAttempt;
   model?: TraceModelCall;
   cutoffRank?: number;
+  consentVersion?: string | null;
   view: string | null;
   onView: (tab: string) => void;
   llmGapMs?: number;
@@ -613,6 +615,7 @@ export function ConversationTraceModelCall({
           turn={turn}
           attemptRef={attempt?.ref ?? null}
           cutoffRank={cutoffRank}
+          consentVersion={consentVersion}
         />
       )}
       {tab === "langchain" && (
