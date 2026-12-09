@@ -6708,7 +6708,8 @@ Tool calls appear under their turn, following the requesting model call
 when that link is available. Each tool shows
 its source, individual attempt and outcome, call ID, and links to matching
 model requests and results. The evidence pane opens to tool input, actual
-output, and any matching result captured in the model input. The tool input is
+output, and any matching result captured in the model input. The result sent
+to the model uses JSON syntax highlighting alone. The tool input is
 captured before the runtime adds context such as the document scope. For an
 MCP tool, open Enriched arguments next to the original input to view the
 arguments in the authorized, complete request capture. The pane loads only

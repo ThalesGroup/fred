@@ -207,7 +207,12 @@ function multilineString(token: string) {
   }
 }
 
-function traceLineLayout(code: string, tree: ReturnType<typeof jsonLanguage.parser.parse>, wrapLines = false) {
+function traceLineLayout(
+  code: string,
+  tree: ReturnType<typeof jsonLanguage.parser.parse>,
+  wrapLines: boolean,
+  showRoleMarkers: boolean,
+) {
   const roles = new Map<number, keyof typeof messageRoleStyles | undefined>();
   const multilineStrings = new Map<number, Decoration | undefined>();
 
@@ -225,7 +230,8 @@ function traceLineLayout(code: string, tree: ReturnType<typeof jsonLanguage.pars
         const indent = line.text.length - line.text.trimStart().length;
         if (indent === line.text.length) continue;
 
-        for (let node: SyntaxNode | null = tree.resolveInner(line.from + indent, 1); node; node = node.parent) {
+        const token = showRoleMarkers ? tree.resolveInner(line.from + indent, 1) : null;
+        for (let node = token; node; node = node.parent) {
           if (node.name !== "Object") continue;
           if (!roles.has(node.from)) roles.set(node.from, messageRole(node, code));
           const role = roles.get(node.from);
@@ -283,6 +289,7 @@ export default function TraceJson({
   label,
   copyText = code,
   modelRequest = false,
+  showRoleMarkers = true,
   annotations,
   toolbarActions,
   rawText,
@@ -291,6 +298,7 @@ export default function TraceJson({
   label: string;
   copyText?: string;
   modelRequest?: boolean | "input";
+  showRoleMarkers?: boolean;
   annotations?: TraceMaskedField[];
   toolbarActions?: ReactNode;
   rawText?: string;
@@ -356,9 +364,24 @@ export default function TraceJson({
   useEffect(() => {
     const view = editor.current;
     if (!view) return;
-    const lineLayout = traceLineLayout(displayCode, tree, wrapLines);
+    if (!wrapLines && !showRoleMarkers) {
+      view.dispatch({ effects: layoutLayer.reconfigure([]) });
+      return;
+    }
+    const lineLayout = traceLineLayout(displayCode, tree, wrapLines, showRoleMarkers);
     view.dispatch({ effects: layoutLayer.reconfigure(wrapLines ? [EditorView.lineWrapping, lineLayout] : lineLayout) });
-  }, [displayCode, foldLabel, i18n.language, label, layoutLayer, modelRequest, tree, unfoldLabel, wrapLines]);
+  }, [
+    displayCode,
+    foldLabel,
+    i18n.language,
+    label,
+    layoutLayer,
+    modelRequest,
+    showRoleMarkers,
+    tree,
+    unfoldLabel,
+    wrapLines,
+  ]);
 
   useEffect(() => {
     const view = editor.current;

@@ -46,7 +46,17 @@ import { MaskedTracePayload } from "./MaskedTracePayload";
 
 const prefix = TRACE_TRANSLATION_PREFIX + ".tool";
 
-function Payload({ label, data, action }: { label: string; data: unknown; action?: ReactNode }) {
+function Payload({
+  label,
+  data,
+  action,
+  showRoleMarkers,
+}: {
+  label: string;
+  data: unknown;
+  action?: ReactNode;
+  showRoleMarkers?: boolean;
+}) {
   const { t } = useTranslation(undefined, { keyPrefix: prefix });
   return (
     <section className={styles.httpPayload} aria-label={label}>
@@ -54,7 +64,11 @@ function Payload({ label, data, action }: { label: string; data: unknown; action
         <h4>{label}</h4>
         {action}
       </header>
-      {data == null ? <p>{t("unavailable")}</p> : <TraceJson code={JSON.stringify(data, null, 2)} label={label} />}
+      {data == null ? (
+        <p>{t("unavailable")}</p>
+      ) : (
+        <TraceJson code={JSON.stringify(data, null, 2)} label={label} showRoleMarkers={showRoleMarkers} />
+      )}
     </section>
   );
 }
@@ -169,7 +183,7 @@ function ToolPayloads({
       {evidence && (
         <>
           <Payload label={t("output")} data={evidence.output} />
-          <Payload label={t("modelResult")} data={evidence.model_result} />
+          <Payload label={t("modelResult")} data={evidence.model_result} showRoleMarkers={false} />
         </>
       )}
     </div>

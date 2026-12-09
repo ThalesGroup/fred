@@ -100,7 +100,9 @@ it("reveals arguments from the selected authorized MCP request alongside the ori
     response_headers: {},
   };
   let rechecking = false;
-  toolEvidenceQuery.mockReturnValue({ currentData: { input: {}, output: ["fixture result"] } });
+  toolEvidenceQuery.mockReturnValue({
+    currentData: { input: {}, output: ["fixture result"], model_result: { role: "tool", content: "model fixture" } },
+  });
   maskedEvidenceQuery.mockReturnValue({ currentData: { documents: {} } });
   httpEvidenceQuery.mockClear();
   httpEvidenceQuery.mockImplementation((args: { ref: string } | symbol) => {
@@ -133,6 +135,9 @@ it("reveals arguments from the selected authorized MCP request alongside the ori
   try {
     await paint();
     expect(host.querySelector('section[aria-label="input"] .cm-content')?.textContent).toBe("{}");
+    const modelResult = host.querySelector('section[aria-label="modelResult"]');
+    expect(modelResult?.textContent).toContain('"role": "tool"');
+    expect(modelResult?.querySelector("[data-message-role]")).toBeNull();
     expect(argumentsPanel()).toBeNull();
     expect(httpEvidenceQuery).not.toHaveBeenCalled();
     await act(async () => toggle()?.click());
