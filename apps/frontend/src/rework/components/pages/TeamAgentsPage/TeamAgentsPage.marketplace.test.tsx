@@ -246,7 +246,8 @@ afterEach(() => {
 });
 async function settle() {
   await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 40));
+    if (vi.isFakeTimers()) await vi.advanceTimersByTimeAsync(40);
+    else await new Promise((resolve) => setTimeout(resolve, 40));
   });
 }
 async function mount(id = SPACE_A) {
@@ -699,6 +700,32 @@ describe("Agents inherited from readable ancestor spaces", () => {
     expect(host.textContent).toContain("Saved Agent");
     expect(host.textContent).not.toContain("rework.teams.agents.noAgent");
     expect(document.querySelectorAll('[aria-label="rework.agentCard.moreMenu"]')).toHaveLength(0);
+  });
+
+  it.each(["ready", "failed"] as const)("refreshes an inherited pending agent until %s", async (terminal) => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    try {
+      rows[0] = { ...rows[0], preparation_state: "pending" };
+      await mount(PROJECT);
+      expect(host.textContent).toContain("capability.ppt_builder.preparing");
+      const inheritedCalls = () => calls.filter((call) => call.path.endsWith("/inherited")).length;
+      const initialCalls = inheritedCalls();
+      rows[0] = { ...rows[0], preparation_state: terminal };
+      await act(async () => vi.advanceTimersByTimeAsync(5000));
+      await act(async () => vi.advanceTimersByTimeAsync(100));
+      expect(inheritedCalls()).toBeGreaterThan(initialCalls);
+      expect(host.textContent).not.toContain("capability.ppt_builder.preparing");
+      if (terminal === "ready")
+        expect(
+          document.querySelector(`a[href="/team/${PROJECT}/managed-chat/${INSTANCE.agent_instance_id}"]`),
+        ).not.toBeNull();
+      else expect(host.textContent).toContain("capability.ppt_builder.form.failed");
+      const completedCalls = inheritedCalls();
+      await act(async () => vi.advanceTimersByTimeAsync(10_000));
+      expect(inheritedCalls()).toBe(completedCalls);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("keeps the project's own agents and says so when its parents' agents are unavailable", async () => {

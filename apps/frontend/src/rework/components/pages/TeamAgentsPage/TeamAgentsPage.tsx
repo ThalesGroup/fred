@@ -118,15 +118,16 @@ function SpaceAgents({ space, parents }: { space: MySpace; parents: MySpace[] })
     { spaceId },
     { refetchOnMountOrArgChange: true, pollingInterval: preparationPolling },
   );
-  useEffect(() => {
-    setPreparationPolling(
-      instances.currentData?.items.some((instance) => instance.preparation_state === "pending") ? 5000 : 0,
-    );
-  }, [instances.currentData]);
   const inherited = useListInheritedAgentInstancesQuery(
     { spaceId },
-    { skip: parents.length === 0, refetchOnMountOrArgChange: true },
+    { skip: parents.length === 0, refetchOnMountOrArgChange: true, pollingInterval: preparationPolling },
   );
+  useEffect(() => {
+    const pending = [instances.currentData, inherited.currentData].some((list) =>
+      list?.items.some((instance) => instance.preparation_state === "pending"),
+    );
+    setPreparationPolling(pending ? 5000 : 0);
+  }, [instances.currentData, inherited.currentData]);
   const inheritedInstances = inherited.isError ? [] : (inherited.currentData?.items ?? []);
   const [origin, setOrigin] = useState<string | null>(null);
   const catalog = useSpaceAgentTemplatesQuery(
