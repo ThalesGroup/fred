@@ -900,6 +900,25 @@
         "overridesError": "Les corrections des slides n'ont pas pu être enregistrées.",
         "patternsPdf": "PDF des slides",
         "pdfError": "Le PDF des slides n'a pas pu être téléchargé."
+      },
+      "images": {
+        "title": "Bibliothèque d'images (pictos, photos)",
+        "upload": "Déposer un ZIP d'images",
+        "replace": "Remplacer le ZIP",
+        "uploadAria": "Choisir un ZIP d'images (JPEG, PNG, SVG)",
+        "remove": "Retirer la bibliothèque d'images",
+        "staged": "Le ZIP sera préparé à l'enregistrement.",
+        "preparing": "Préparation des images en cours…",
+        "failed": "La préparation des images a échoué.",
+        "count_one": "{{count}} image disponible",
+        "count_other": "{{count}} images disponibles",
+        "rejected_one": "{{count}} fichier ignoré",
+        "rejected_other": "{{count}} fichiers ignorés",
+        "none": "Aucune bibliothèque d'images",
+        "noneWithOwnTemplate": "Aucune image (gabarit propre sans ZIP)",
+        "platformApplies_one": "Images de la plateforme : {{count}}",
+        "platformApplies_other": "Images de la plateforme : {{count}}",
+        "uploadError": "Le ZIP d'images n'a pas pu être déposé"
       }
     }
   },

@@ -7,6 +7,10 @@ import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({ available: null as boolean | null, failed: false }));
+vi.mock("./PptBuilderImageLibrary", () => ({
+  PptBuilderPlatformImages: () => null,
+  PptBuilderAgentImages: () => null,
+}));
 vi.mock("./usePptBuilderAnalysis", () => ({ usePptBuilderAnalysis: () => ({}) }));
 vi.mock("./useVisionAvailability", () => ({ useVisionAvailability: () => state }));
 vi.mock("./PptBuilderTemplatePanel", () => ({ PptBuilderTemplatePanel: () => null }));

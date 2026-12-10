@@ -900,6 +900,25 @@
         "overridesError": "The slide edits could not be saved.",
         "patternsPdf": "Slides PDF",
         "pdfError": "The slides PDF could not be downloaded."
+      },
+      "images": {
+        "title": "Image library (pictograms, pictures)",
+        "upload": "Upload a ZIP of images",
+        "replace": "Replace the ZIP",
+        "uploadAria": "Choose a ZIP of images (JPEG, PNG, SVG)",
+        "remove": "Remove the image library",
+        "staged": "The ZIP is prepared when you save.",
+        "preparing": "Preparing the images…",
+        "failed": "Preparing the images failed.",
+        "count_one": "{{count}} image available",
+        "count_other": "{{count}} images available",
+        "rejected_one": "{{count}} file ignored",
+        "rejected_other": "{{count}} files ignored",
+        "none": "No image library",
+        "noneWithOwnTemplate": "No images (own template without a ZIP)",
+        "platformApplies_one": "Platform images: {{count}}",
+        "platformApplies_other": "Platform images: {{count}}",
+        "uploadError": "The image ZIP could not be uploaded"
       }
     }
   },

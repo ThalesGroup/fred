@@ -17,6 +17,7 @@
 
 import type { CapabilityConfigWidgetProps } from "../types";
 import { useEffect } from "react";
+import { PptBuilderAgentImages } from "./PptBuilderImageLibrary";
 import { PptBuilderTemplatePanel } from "./PptBuilderTemplatePanel";
 import { USE_VISION_KEY } from "./types";
 import { usePptBuilderAnalysis } from "./usePptBuilderAnalysis";
@@ -51,12 +52,24 @@ export function PptBuilderConfigForm({
     }
   }, [vision.available, configValues, onConfigChange]);
   return (
-    <PptBuilderTemplatePanel
-      disabled={disabled}
-      analysis={analysis}
-      vision={vision}
-      configValues={configValues}
-      onConfigChange={onConfigChange}
-    />
+    <>
+      <PptBuilderTemplatePanel
+        disabled={disabled}
+        analysis={analysis}
+        vision={vision}
+        configValues={configValues}
+        onConfigChange={onConfigChange}
+      />
+      <PptBuilderAgentImages
+        teamId={teamId}
+        agentInstanceId={agentInstanceId}
+        disabled={disabled}
+        configValues={configValues}
+        onConfigChange={onConfigChange}
+        assetFiles={assetFiles}
+        onAssetFileChange={onAssetFileChange}
+        ownTemplate={analysis.hasPersistedTemplate || !!analysis.stagedFile}
+      />
+    </>
   );
 }
