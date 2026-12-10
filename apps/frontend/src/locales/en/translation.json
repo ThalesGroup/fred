@@ -982,6 +982,7 @@
       "pending": "Waiting for the agent",
       "retry": "Retry pending message",
       "textOnly": "Only plain text can be sent during an active turn",
+      "waitForDiagram": "Wait for the current reply to finish before sending a message targeting this diagram.",
       "unavailable": "Could not send this message. Please try again.",
       "waiting": "Your previous message is starting its turn. Please wait."
     },

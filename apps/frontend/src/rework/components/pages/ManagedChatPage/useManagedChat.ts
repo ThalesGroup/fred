@@ -1061,8 +1061,11 @@ export function useManagedChat({
         replaceStagedHitlAnswers(new Map());
         setSelectedHitlKey(null);
         console.debug(`[useManagedChat] sendTurn() — calling send() with sid=${sid}`);
-        const selectedDiagram =
-          interrupted?.action === "restart" ? submittedDraftRef.current?.diagramTarget : diagramTarget;
+        const selectedDiagram = resumingPending
+          ? undefined
+          : interrupted?.action === "restart"
+            ? submittedDraftRef.current?.diagramTarget
+            : diagramTarget;
         const { runtimeContext, turnOptions } = buildTurnContext(undefined, selectedDiagram ?? null);
         if (resumingPending && historyUnavailable) delete runtimeContext.attachments_markdown;
         if (!resumingPending && interrupted?.action !== "restart" && composerTurnAttachmentsMarkdown != null) {
@@ -1160,6 +1163,10 @@ export function useManagedChat({
     const text = input.trim();
     if (!text || inputTooLong) return;
     if (waitResponse) {
+      if (diagramTarget) {
+        showWarn({ summary: t("chatbot.steering.waitForDiagram") });
+        return;
+      }
       if (composerAttachments.length > 0) {
         showWarn({ summary: t("chatbot.steering.textOnly") });
         return;
@@ -1185,6 +1192,7 @@ export function useManagedChat({
     isHistorySettled,
     attachments.isHydratingAttachments,
     steerActiveTurn,
+    diagramTarget,
     composerAttachments.length,
     inputTooLong,
     showWarn,

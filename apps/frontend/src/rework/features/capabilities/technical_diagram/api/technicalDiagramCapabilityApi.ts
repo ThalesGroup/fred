@@ -21,5 +21,6 @@ export const technicalDiagramCapabilityApi = createApi({
     );
   },
   keepUnusedDataFor: 0,
+  tagTypes: ["DiagramList"],
   endpoints: () => ({}),
 });

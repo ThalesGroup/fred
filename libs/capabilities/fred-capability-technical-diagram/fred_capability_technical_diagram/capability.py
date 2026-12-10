@@ -409,9 +409,14 @@ def _router() -> APIRouter:
         request: Request,
     ) -> Response:
         await require_visible(session_id, user, request)
-        data = await _store().read(
+        store = _store()
+        data = await store.read(
             session_id, user.uid, diagram_id, revision_id, field=Revision.xml
         )
+        if data is None and is_managed_fork_session_id(session_id):
+            data = await store.read_inherited_revision(
+                session_id, user.uid, diagram_id, revision_id
+            )
         if data is None:
             raise HTTPException(404, "Diagram revision unavailable.")
         return Response(

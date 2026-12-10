@@ -20,6 +20,7 @@ import { useTranslation } from "react-i18next";
 import { v4 as uuidv4 } from "uuid";
 
 import { setCapabilityBaseUrls } from "../../../common/capabilityRoutingSlice";
+import { technicalDiagramCapabilityApi } from "../../features/capabilities/technical_diagram/api/technicalDiagramCapabilityApi";
 import {
   DIAGRAM_CAPABILITY,
   deliverDiagrams,
@@ -625,6 +626,7 @@ export function useChatSse(
                 (message.parts?.some(diagramPart) || message.metadata?.ui_parts?.some(diagramPart)),
             );
             dispatch(deliverDiagrams({ sessionId, refs: diagrams }));
+            dispatch(technicalDiagramCapabilityApi.util.invalidateTags([{ type: "DiagramList", id: sessionId }]));
             if (!wasKnown && turn.host) {
               dispatch(requestSidePanelOpen({ capabilityId: DIAGRAM_CAPABILITY, widget: DIAGRAM_CAPABILITY }));
             }

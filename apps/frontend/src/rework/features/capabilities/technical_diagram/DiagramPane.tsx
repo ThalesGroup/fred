@@ -33,7 +33,10 @@ function bindSessionRoute<Arg>(endpoint: { query?: (arg: Arg) => CapabilityFetch
 const { useGetTechnicalDiagramRevisionQuery, useListTechnicalDiagramsQuery } =
   technicalDiagramCapabilityApi.enhanceEndpoints({
     endpoints: {
-      listTechnicalDiagrams: bindSessionRoute,
+      listTechnicalDiagrams: (definition) => {
+        bindSessionRoute(definition);
+        definition.providesTags = (_result, _error, { sessionId }) => [{ type: "DiagramList", id: sessionId }];
+      },
       getTechnicalDiagramRevision: bindSessionRoute,
     },
   });
@@ -75,8 +78,7 @@ export function DiagramPane() {
   const historyUrl = useContext(DiagramHistoryUrlContext);
   const runtime = historyUrl?.match(/^((?:\/[^/?#]+)*)\/agents\/sessions\/[^/?#]+\/messages$/)?.[1];
   const capabilityBaseUrl = runtime === undefined ? "" : `${runtime}/capabilities/${DIAGRAM_CAPABILITY}`;
-  // The key changes when the conversation route or its list of committed diagrams changes.
-  const listArgs = { sessionId, capabilityBaseUrl, deliveryCount: state?.deliveryCount };
+  const listArgs = { sessionId, capabilityBaseUrl };
   const { currentData, isError } = useListTechnicalDiagramsQuery(listArgs, {
     skip: !sessionId || !capabilityBaseUrl,
     refetchOnMountOrArgChange: true,

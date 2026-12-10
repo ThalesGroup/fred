@@ -251,6 +251,34 @@ class DiagramStore:
         async with self.sessions() as session:
             return await session.scalar(statement)
 
+    async def read_inherited_revision(
+        self, session_id: str, user_id: str, diagram_id: str, revision_id: str
+    ) -> bytes | None:
+        history = SessionHistoryRow
+        card = {
+            "type": "technical_diagram",
+            "diagram_id": diagram_id,
+            "revision_id": revision_id,
+        }
+        # A fork can carry published cards after its agent's tools were disabled.
+        delivered = select(1).where(
+            history.session_id == session_id,
+            history.user_id == user_id,
+            history.role == "assistant",
+            history.channel == "final",
+            history.metadata_json["ui_parts"].cast(JSONB).contains([card]),
+        )
+        async with self.sessions() as session:
+            return await session.scalar(
+                select(Revision.xml).where(
+                    Revision.session_id == session_id,
+                    Revision.diagram_id == diagram_id,
+                    Revision.revision_id == revision_id,
+                    Revision.retained,
+                    delivered.exists(),
+                )
+            )
+
     async def previous_revision(
         self,
         identity: CapabilityIdentity,

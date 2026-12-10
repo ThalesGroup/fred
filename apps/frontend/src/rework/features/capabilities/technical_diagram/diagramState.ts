@@ -28,7 +28,7 @@ export function diagramPart(value: unknown): DiagramRef | undefined {
 }
 
 type Selection = { ref: DiagramRef; historical: boolean };
-type DiagramSession = { known: boolean; selection?: Selection; deliveryCount: number };
+type DiagramSession = { known: boolean; selection?: Selection };
 type DiagramState = Record<string, DiagramSession>;
 const initialState: DiagramState = {};
 const retention = 50;
@@ -66,7 +66,7 @@ function session(state: DiagramState, sessionId: string): DiagramSession {
   if (current) return current;
   const oldest = Object.keys(state)[0];
   if (oldest && Object.keys(state).length >= retention) delete state[oldest];
-  return (state[key] = { known: false, deliveryCount: 0 });
+  return (state[key] = { known: false });
 }
 
 const slice = createSlice({
@@ -88,7 +88,6 @@ const slice = createSlice({
     deliverDiagrams(state, { payload }: PayloadAction<{ sessionId: string; refs: DiagramRef[] }>) {
       const current = session(state, payload.sessionId);
       current.known = true;
-      current.deliveryCount++;
       const selection = current.selection;
       if (selection?.historical) return;
       const next = selection

@@ -982,6 +982,7 @@
       "pending": "En attente de l'agent",
       "retry": "Réessayer le message en attente",
       "textOnly": "Seul un message texte simple peut être envoyé pendant ce tour",
+      "waitForDiagram": "Attendez la fin de la réponse avant d'envoyer un message ciblant ce diagramme.",
       "unavailable": "Impossible d'envoyer ce message. Réessayez.",
       "waiting": "Votre message précédent démarre son tour. Patientez."
     },

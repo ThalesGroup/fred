@@ -29,6 +29,8 @@ and labelled connectors.
   request such as "rename the title", use that selection. A name or clear
   reference in the message takes priority. Ask when a reference fits several
   diagrams or when an edit has multiple possible targets and no selection.
+  A message targeting the selected tab can be sent once the active reply
+  finishes. The composer keeps its text while the user waits.
 - A fork after `Architecture r1` and `Payment flow r1` but before
   `Architecture r2` restores both at `r1`. When the fork is ready, open the
   diagram delivered at its anchor, or the latest inherited diagram when
