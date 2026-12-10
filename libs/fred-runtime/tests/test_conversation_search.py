@@ -21,6 +21,7 @@ import pytest
 from fastapi import FastAPI
 from fred_core import KeycloakUser, require_own_credential
 from fred_core.history.conversation_search import ConversationSearchMatch
+from fred_core.history.history_schema import Role
 from fred_core.history.postgres_history_store import PostgresHistoryStore
 from fred_core.sql.bounded_work import BoundedSqlWork
 from fred_runtime.app.conversation_search import router
@@ -32,7 +33,9 @@ async def test_runtime_search_rechecks_exact_candidate_ids_with_the_caller() -> 
     history = Mock(spec=PostgresHistoryStore)
     history.search_conversations = AsyncMock(
         return_value=[
-            ConversationSearchMatch(session_id="owned", role="user", excerpt="Found"),
+            ConversationSearchMatch(
+                session_id="owned", role=Role.user, excerpt="Found"
+            ),
         ]
     )
     decision = httpx.Response(200, json=["owned", "unrequested"])
