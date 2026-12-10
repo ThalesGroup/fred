@@ -68,8 +68,8 @@ dependencies = [
   "sqlmodel>=0.0.32",
   "python-magic>=0.4.27",
   "alembic>=1.18.4",
-  # PyAV wheels from 17.1 bundle the patched FFmpeg 8.1.1 libraries.
-  "av>=17.1.0",
+  # faster-whisper still passes metadata_errors to av.open; PyAV 19 removed it.
+  "av>=18.1.1,<19",
   "faster-whisper>=1.1.0",
   "paddleocr>=3.6.0",
   # PyPI ships no Linux ARM64 wheels for paddlepaddle.

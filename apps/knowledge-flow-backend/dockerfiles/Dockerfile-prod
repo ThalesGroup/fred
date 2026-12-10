@@ -42,6 +42,44 @@ RUN ln -s /opt/python/cpython-${PYTHON_VERSION}-*/bin/python3.12 /usr/local/bin/
     ln -s python3 /usr/local/bin/python && \
     python3 -m pip uninstall --yes --break-system-packages pip
 
+FROM python-base AS pyav-wheel
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends \
+        build-essential patch patchelf pkg-config libdrm2 libxcb-shape0 libxcb-shm0 libxcb-xfixes0 && \
+    rm -rf /var/lib/apt/lists/*
+
+COPY apps/knowledge-flow-backend/uv.lock /build/uv.lock
+COPY scripts/build_pyav_wheel.py scripts/pyav-ffmpeg-9.1.patch /build/
+RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv \
+    --mount=type=secret,id=ca-bundle \
+    if [ -s /run/secrets/ca-bundle ]; then export SSL_CERT_FILE=/run/secrets/ca-bundle; fi && \
+    python /build/build_pyav_wheel.py /build/uv.lock /wheels
+
+FROM python-base AS opencv-toolchain
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends build-essential git && \
+    rm -rf /var/lib/apt/lists/*
+
+COPY apps/knowledge-flow-backend/uv.lock /build/uv.lock
+COPY scripts/build_opencv_wheel.py scripts/build_pyav_wheel.py /build/
+
+FROM opencv-toolchain AS opencv-wheel
+RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv \
+    --mount=type=secret,id=ca-bundle \
+    if [ -s /run/secrets/ca-bundle ]; then export SSL_CERT_FILE=/run/secrets/ca-bundle; fi && \
+    python /build/build_opencv_wheel.py opencv-python /build/uv.lock /wheels
+
+FROM opencv-toolchain AS opencv-contrib-wheel
+RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv \
+    --mount=type=secret,id=ca-bundle \
+    if [ -s /run/secrets/ca-bundle ]; then export SSL_CERT_FILE=/run/secrets/ca-bundle; fi && \
+    python /build/build_opencv_wheel.py opencv-contrib-python /build/uv.lock /wheels
+
+FROM scratch AS media-wheels
+COPY --from=pyav-wheel /wheels /wheels
+COPY --from=opencv-wheel /wheels /wheels
+COPY --from=opencv-contrib-wheel /wheels /wheels
+
 # -----------------------------------------------------------------------------
 # BUILD STAGE
 # -----------------------------------------------------------------------------
@@ -63,10 +101,17 @@ WORKDIR /workspace/apps/knowledge-flow-backend
 COPY apps/knowledge-flow-backend/pyproject.toml apps/knowledge-flow-backend/uv.lock* ./
 COPY libs/fred-pod/pyproject.toml /workspace/libs/fred-pod/
 COPY libs/fred-core/pyproject.toml /workspace/libs/fred-core/
+# Use the locked PyAV sources with the patched FFmpeg libraries in both variants.
 RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv \
+    --mount=from=media-wheels,source=/wheels,target=/wheels \
+    --mount=type=cache,id=fred-knowledge-flow-uv,target=/root/.cache/uv \
     --mount=type=secret,id=ca-bundle \
     if [ -s /run/secrets/ca-bundle ]; then export SSL_CERT_FILE=/run/secrets/ca-bundle; fi && \
-    uv sync --locked --no-default-groups --no-install-project --no-install-local --python /usr/local/bin/python3
+    UV_LINK_MODE=copy uv sync --locked --no-default-groups --no-install-project --no-install-local \
+        --no-install-package av --no-install-package opencv-python --no-install-package opencv-contrib-python \
+        --python /usr/local/bin/python3 && \
+    uv pip install --python /app/venv/bin/python --no-deps /wheels/av-*.whl /wheels/opencv_contrib_python-*.whl && \
+    uv pip install --python /app/venv/bin/python --no-deps /wheels/opencv_python-*.whl
 
 # Prepare local encodings directory
 RUN mkdir -p $TIKTOKEN_CACHE_DIR
@@ -186,6 +231,7 @@ COPY --chown=${USER_ID}:${GROUP_ID} scripts /workspace/scripts
 ARG INSTALL_CHROMA=false
 ARG INSTALL_PYMUPDF=false
 RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv \
+    --mount=from=media-wheels,source=/wheels,target=/wheels \
     --mount=type=secret,id=ca-bundle,mode=0444 \
     cd /workspace/apps/knowledge-flow-backend && \
     if [ -s /run/secrets/ca-bundle ]; then export SSL_CERT_FILE=/run/secrets/ca-bundle; fi && \
@@ -201,7 +247,11 @@ RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv \
         *) echo "INSTALL_PYMUPDF must be true or false" >&2; exit 1 ;; \
     esac && \
     UV_PROJECT_ENVIRONMENT=/app/venv SSL_CERT_FILE=${SSL_CERT_FILE:-/etc/ssl/certs/ca-certificates.crt} \
-    uv sync --locked --no-default-groups --no-cache "$@"
+    uv sync --locked --no-default-groups --no-cache \
+        --no-install-package av --no-install-package opencv-python --no-install-package opencv-contrib-python "$@" && \
+    uv pip install --no-cache --python /app/venv/bin/python --no-deps /wheels/av-*.whl /wheels/opencv_contrib_python-*.whl && \
+    uv pip install --no-cache --python /app/venv/bin/python --no-deps /wheels/opencv_python-*.whl && \
+    python -c 'import av, cv2; assert av.ffmpeg_version_info == "9.1", av.ffmpeg_version_info; assert not any(line.split()[:2] == ["FFMPEG:", "YES"] for line in cv2.getBuildInformation().splitlines())'
 
 COPY --chown=${USER_ID}:${GROUP_ID} apps/knowledge-flow-backend/. /app/
 
