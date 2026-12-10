@@ -3737,6 +3737,7 @@
       "copyFullResponse": "The response copy button copies the complete recorded response.",
       "sqlQuery": "Query:",
       "sqlResponse": "Response:",
+      "scriptResult": "Script result",
       "sources_one": "{{count}} source",
       "sources_other": "{{count}} sources",
       "tables_one": "{{count}} table",

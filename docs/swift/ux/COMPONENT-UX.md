@@ -995,8 +995,9 @@ how `ThoughtTrace` trims the rail when a reasoning row opens or closes the seque
 
 - **Scripted operations (2026-12-09)** - The trace row and drawer label the call
   "Running a script". The drawer displays the recorded `code` field of
-  `manipulate_data` in a copyable Python block. The header shows the call status
-  and execution time.
+  `manipulate_data` in a copyable Python block and the recorded result of a
+  successful call in a separate copyable JSON block. The header shows the call
+  status and execution time.
 
 - **Native web research view (2026-10-06)** — `web_search` and `fetch_url`
   get their own label, show the query or public URL on the row with

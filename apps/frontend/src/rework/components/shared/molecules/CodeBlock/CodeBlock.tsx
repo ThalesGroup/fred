@@ -31,6 +31,7 @@ interface CodeBlockProps {
   /** Hide the built-in copy button — use when the host already offers one (e.g. in a drawer header). */
   hideCopy?: boolean;
   highlight?: boolean;
+  wrapLongLines?: boolean;
 }
 
 export const CodeBlock = memo(function CodeBlock({
@@ -42,6 +43,7 @@ export const CodeBlock = memo(function CodeBlock({
   streamingLabel = "Generating code block...",
   hideCopy = false,
   highlight = true,
+  wrapLongLines = false,
 }: CodeBlockProps) {
   const [copied, setCopied] = useState(false);
   const isDark = useIsDark();
@@ -85,6 +87,7 @@ export const CodeBlock = memo(function CodeBlock({
         <SyntaxHighlighter
           language={language ?? "plaintext"}
           style={isDark ? oneDark : oneLight}
+          wrapLongLines={wrapLongLines}
           customStyle={{
             margin: 0,
             padding: "var(--spacing-m)",
@@ -95,7 +98,7 @@ export const CodeBlock = memo(function CodeBlock({
             overflowX: "auto",
             borderRadius: 0,
           }}
-          codeTagProps={{ style: { fontFamily: "inherit" } }}
+          codeTagProps={{ style: { fontFamily: "inherit", overflowWrap: wrapLongLines ? "anywhere" : undefined } }}
         >
           {code}
         </SyntaxHighlighter>

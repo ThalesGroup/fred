@@ -246,16 +246,24 @@ function FailedToolDetail({ detail }: { detail: NonNullable<ReturnType<typeof to
 
 /** Dispatches a tool-result entry to the richest view its content shape supports. */
 function ToolDetail({ entry, messages }: { entry: Extract<TraceEntry, { kind: "combo" }>; messages?: ChatMessage[] }) {
+  const { t } = useTranslation();
   const data = useMemo(() => (entry.result ? parseToolResultContent(entry.result) : null), [entry.result]);
   const sqlResult = useMemo(() => asSqlQueryResult(data), [data]);
   const name = toolName(entry.call);
   const failure = toolFailureDetail(entry);
   const code = name === "manipulate_data" ? toolArgs(entry.call).code : undefined;
   if (typeof code === "string" && code.trim()) {
+    const output = entry.result && toolResultOk(entry.result) ? toolResultContent(entry.result) : "";
     return (
       <>
         <div className={styles.detail}>
           <CodeBlock code={code} language="python" />
+          {output && (
+            <div className={styles.toolSection}>
+              <p className={styles.sectionLabel}>{t("rework.chatTrace.scriptResult")}</p>
+              <CodeBlock code={output} language="json" wrapLongLines />
+            </div>
+          )}
         </div>
         {failure && <FailedToolDetail detail={failure} />}
       </>

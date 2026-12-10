@@ -29,6 +29,7 @@ vi.mock("react-i18next", () => ({
       if (key === "chatbot.hitlOtherAnswerWithText") return `Other: ${options?.answer ?? ""}`;
       if (key === "rework.chatTrace.sqlQuery") return "Query";
       if (key === "rework.chatTrace.sqlResponse") return "Response";
+      if (key === "rework.chatTrace.scriptResult") return "Script result";
       if (key === "rework.chatTrace.emptyQuerySuccess")
         return "Query executed successfully: 0 rows matched the conditions.";
       if (key === "rework.chatTrace.failure.arguments") return "Call arguments:";
@@ -136,9 +137,10 @@ describe("TraceDetailDrawer inactive HITL", () => {
 
 describe("TraceDetailDrawer scripted operations", () => {
   it.each([
-    { ok: true, status: "success" },
-    { ok: false, status: "failure" },
-  ])("shows the recorded script on $status", ({ ok, status }) => {
+    { ok: true, status: "success", content: "9007199254740993" },
+    { ok: true, status: "success", content: "null" },
+    { ok: false, status: "failure", content: "Execution timed out." },
+  ])("shows the recorded script and its successful result on $status ($content)", ({ ok, status, content }) => {
     const code = "total = 0\nfor value in data:\n    total += value\nresult = total";
     const entry: TraceEntry = {
       kind: "combo",
@@ -156,7 +158,7 @@ describe("TraceDetailDrawer scripted operations", () => {
       result: message({
         channel: "tool_result",
         role: "tool",
-        parts: [{ type: "tool_result", call_id: "script", ok, content: ok ? "6" : "Execution timed out." }],
+        parts: [{ type: "tool_result", call_id: "script", ok, content }],
       }),
     };
 
@@ -165,6 +167,12 @@ describe("TraceDetailDrawer scripted operations", () => {
     expect(html).toContain(`<pre data-language="python">${code}</pre>`);
     expect(html).toContain(`data-status="${status}"`);
     expect(html).not.toContain("input-only-marker");
+    if (ok) {
+      expect(html).toContain("Script result");
+      expect(html).toContain(`<pre data-language="json">${content}</pre>`);
+    } else {
+      expect(html).not.toContain("Script result");
+    }
   });
 });
 
