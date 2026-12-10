@@ -51,6 +51,7 @@ export const TOUR_ANCHORS = {
   navPrompts: "nav-prompts",
   navWiki: "nav-wiki",
   conversations: "conversations",
+  conversationSearch: "conversation-search",
   teamSettings: "team-settings",
   personalUsage: "personal-usage",
   agentsPage: "agents-page",

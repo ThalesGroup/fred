@@ -20,6 +20,10 @@ The list on the left keeps your conversations. A **Group by agent** switch
 changes the display (off by default). You can **resume** one, **start** a new
 one, or **delete** one.
 
+Select the magnifying glass in **Conversations** to search your messages and
+final replies in the current personal or team space. Select a result to open
+its conversation, or choose **Search older conversations** to keep looking.
+
 To rename a conversation, click its title and edit it in place. Press Enter or
 leave the field to save, or press Escape to cancel.
 

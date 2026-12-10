@@ -230,7 +230,7 @@ function toPersonalSpace(target?: { page: TourAnchor; nav: TourAnchor }): TourSt
 
 export const TEAM_TOUR: TourDefinition = {
   id: "team",
-  version: 2,
+  version: 3,
   group: "discover",
   icon: "groups",
   spansPages: true,
@@ -262,13 +262,14 @@ export const TEAM_TOUR: TourDefinition = {
     { key: "prompts", anchor: TOUR_ANCHORS.navPrompts, side: "right", lazy: true },
     { key: "wiki", anchor: TOUR_ANCHORS.navWiki, side: "right", lazy: true },
     { key: "conversations", anchor: TOUR_ANCHORS.conversations, side: "right", lazy: true },
+    { key: "conversationSearch", anchor: TOUR_ANCHORS.conversationSearch, side: "right", lazy: true, lookOnly: true },
     { key: "settings", anchor: TOUR_ANCHORS.teamSettings, side: "right", lazy: true },
   ],
 };
 
 export const PERSONAL_SPACE_TOUR: TourDefinition = {
   id: "personal-space",
-  version: 2,
+  version: 3,
   group: "discover",
   icon: "person",
   spansPages: true,
@@ -284,6 +285,14 @@ export const PERSONAL_SPACE_TOUR: TourDefinition = {
     { key: "agents", anchor: TOUR_ANCHORS.navAgents, side: "right", lazy: true },
     { key: "resources", anchor: TOUR_ANCHORS.navResources, side: "right", lazy: true },
     { key: "prompts", anchor: TOUR_ANCHORS.navPrompts, side: "right", lazy: true },
+    {
+      key: "conversationSearch",
+      textFrom: "team",
+      anchor: TOUR_ANCHORS.conversationSearch,
+      side: "right",
+      lazy: true,
+      lookOnly: true,
+    },
     { key: "usage", anchor: TOUR_ANCHORS.personalUsage, side: "right", lazy: true },
   ],
 };

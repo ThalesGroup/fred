@@ -403,7 +403,7 @@ export default function TeamContentNavbar() {
           <>
             <NavigationMenu items={navigationItems} />
             <Separator margin={"var(--spacing-m)"} />
-            <ChatList teamId={teamId} />
+            <ChatList teamId={teamId} canSearch={isPersonalTeam || capabilities.canReadConversations} />
           </>
         )}
       </div>

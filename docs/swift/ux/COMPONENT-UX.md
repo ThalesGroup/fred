@@ -2508,6 +2508,15 @@ _(none yet)_
 
 ---
 
+### Conversation search in `ChatList`
+
+In the personal or team sidebar, the search icon sits to the right of the
+group-by-agent control. It opens a focused search dialog. Results display the
+conversation title, the speaker, and a short excerpt. Each result opens the
+conversation. Search includes the current owner's text and code in delivered
+user messages and final replies. An additional page can reach conversations
+older than the ones shown in the sidebar.
+
 ### Delete confirmation in `ChatList` (2026-07-26)
 
 **Location:**

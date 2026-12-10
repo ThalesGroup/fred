@@ -4615,6 +4615,27 @@
         },
         "emptyManaged": "No conversations yet. Start a new chat with a managed {{agentsNicknameSingular}}.",
         "groupByAgent": "Group by {{agentsNicknameSingular}}",
+        "search": {
+          "title": "Search conversations",
+          "field": "Text to search for",
+          "placeholder": "Search your messages and replies",
+          "hint": "Enter at least 2 characters to search your conversations in this space.",
+          "loading": "Searching...",
+          "error": "Search failed. Try again.",
+          "partial": "Some conversation history in this space is unavailable.",
+          "noPageMatches": "No matches in the conversations searched so far.",
+          "noMatches": "No conversations match your search.",
+          "results": "Matching conversations",
+          "matchCount_one": "{{count}} matching conversation",
+          "matchCount_other": "{{count}} matching conversations",
+          "untitled": "Untitled conversation",
+          "author": {
+            "user": "You",
+            "assistant": "Reply"
+          },
+          "retry": "Try again",
+          "more": "Search older conversations"
+        },
         "openConversation": "Open",
         "loading": "Loading...",
         "title": "Chat",
@@ -6678,6 +6699,10 @@
         "conversations": {
           "title": "Your conversations",
           "body": "Your recent conversations with this team's agents, to pick up an exchange where you left it."
+        },
+        "conversationSearch": {
+          "title": "Search conversations",
+          "body": "Use the magnifying glass to find text in your messages and replies in this space."
         },
         "settings": {
           "title": "Members and settings",
