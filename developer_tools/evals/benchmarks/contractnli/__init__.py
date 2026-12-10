@@ -14,11 +14,17 @@ URL = "https://stanfordnlp.github.io/contract-nli/resources/contract-nli.zip"
 SHA = "e03fc77bbf8b53e2976a250e81d8a294bc3d5e5fb014521e477dee9340d6287b"
 LABELS = ("Entailment", "Contradiction", "NotMentioned")
 GUIDANCE = """
-Delegate disjoint groups of agreements to parallel workers. Have each write
-its rows to a distinct absolute .md workspace path with a trailing newline,
-returning only the path, counts and follow-up IDs. Assemble the paths with
-concat_files and publish the merged .md with open_writable_document. Do not
-regenerate the rows. If these tools are unavailable, use the editor directly."""
+Delegate disjoint groups of agreements to parallel workers. Use
+list_document_tree to find the document UIDs. Give each worker its assigned
+filenames and UIDs, the review criteria, and a distinct absolute .md workspace
+path. Workers have access to the same team library and should fetch their
+assigned agreements with read_document. Do not read the agreement contents
+before delegating or paste them into task descriptions.
+
+Have each worker write its rows with a trailing newline and return only the
+path, counts and follow-up IDs. Assemble the paths with concat_files and
+publish the merged .md with open_writable_document. Do not regenerate the rows.
+If these tools are unavailable, use the editor directly."""
 
 
 def size(key):
