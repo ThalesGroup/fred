@@ -32,10 +32,10 @@ metadata:
    when possible; use bounded samples for inspection rather than retrieving a
    whole large dataset into the conversation.
 
-4. Use `manipulate_data` when available for calculations and small data
-   transformations. Pass the needed values as `data_json` and use its result.
-   Otherwise use another declared computation tool or show the arithmetic for
-   small, complete inputs.
+4. Use `manipulate_data` when available for calculations and data
+   transformations. Apply reproducible rules to compute totals, join or group
+   records, filter rows, convert units, or check values. Pass the needed
+   values as `data_json` and use the returned result.
 
 5. Validate the result against independent checks useful for this question:
    reconcile subgroup totals, inspect unexpected ranges, and spot-check a
