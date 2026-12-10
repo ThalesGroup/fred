@@ -488,8 +488,7 @@ async def list_capability_enablement(
             total_personal_space_count,
             impact,
             reasoning_enabled_ids,
-            display_name_overrides,
-            agent_defaults,
+            (display_name_overrides, agent_defaults),
         ) = await asyncio.gather(
             aggregate_capability_catalog(deps),
             count_all_collaborative_teams(deps.team_dependencies),
@@ -498,8 +497,9 @@ async def list_capability_enablement(
             # REASON-01 §5: one table read for the whole list, joined per row
             # below — never a query per model.
             deps.get_model_reasoning_store().list_enabled_model_ids(),
-            model_display_name_overrides(deps),
-            list_agent_defaults(deps),
+            asyncio.gather(
+                model_display_name_overrides(deps), list_agent_defaults(deps)
+            ),
         )
         universal_chat_profile_ids = (
             await universally_available_chat_model_profile_ids(deps)
