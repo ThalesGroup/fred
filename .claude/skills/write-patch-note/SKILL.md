@@ -1,6 +1,6 @@
 ---
 name: write-patch-note
-description: Draft a short bilingual, user-facing Fred patch note from merged changes since a version tag, ready for the patch-note announcement editor. Use for release announcements, not operator release notes.
+description: Draft a bilingual, user-facing Fred patch note from merged changes since a version tag, ready for the patch-note announcement editor. Use for release announcements, not operator release notes.
 ---
 
 # Write a patch note
@@ -17,9 +17,10 @@ Generate text to paste into patch-note announcements on Fred platforms. Each loc
 
 ## Choose the content
 
-- Write for Fred users. Lead with meaningful features and improvements they can use. Exclude admin-only changes, operator instructions, migrations, security fixes, dependency updates, infrastructure, refactors, tests, and other internal maintenance.
-- Mention ordinary user-visible bug fixes in one short sentence total, or omit the section when none qualify. Give a critical user-visible fix its own short sentence only when the evidence supports its severity and the practical effect is worth explaining. Never expose security details.
-- Explain the result in everyday language, without commit titles, issue numbers, implementation terms, or promises about a release date. Keep the whole note succinct: one short sentence per feature bullet, no subordinate lists or extended explanations. Combine small related changes and leave out marginal items.
+- Write for regular users and lead with features they can use. Cover every distinct user-visible feature, improvement, and bug fix, including small changes. Check the draft against the reviewed release inventory in both languages.
+- Exclude admin-only changes, operator instructions, migrations, security fixes, dependency updates, infrastructure, refactors, tests, and other internal maintenance. Never expose security details.
+- Let the release scope determine the length. Use clear sections and readable bullets. Group related changes when their individual outcomes remain clear, and include enough detail for users to recognize a change or know how to use it.
+- Explain the result in everyday language. Keep commit titles, issue numbers, implementation terms, and promises about a release date out of the announcement.
 - Keep a natural editorial voice that makes the benefit clear and invites reading without hype. Vary sentence openings.
 - In each section of both locales, put one relevant emoji immediately after the Markdown marker on each of the first three bullets, or on every bullet if there are fewer than three. Begin later bullets with text.
 - Use the same verified claims in both languages and phrase them naturally in each language.
