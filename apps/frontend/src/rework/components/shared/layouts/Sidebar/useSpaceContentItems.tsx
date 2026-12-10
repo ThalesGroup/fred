@@ -110,7 +110,6 @@ export function useSpaceContentItems({
     items.splice(hasAgentWorkspace ? 1 : 0, 0, {
       type: "link",
       label: t("rework.processes.nav.processes"),
-      trailingBadge: <BetaBadge />,
       icon: { category: "outlined", type: "account_tree", filled: true },
       linkProps: { to: `/team/${teamId}/processes` },
     });

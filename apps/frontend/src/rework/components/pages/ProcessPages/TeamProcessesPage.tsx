@@ -43,7 +43,7 @@ export default function TeamProcessesPage() {
   const processes = list.currentData ?? [];
 
   return (
-    <div className={styles.page}>
+    <div className={`${styles.page} ${styles.listPage}`}>
       <PageHeader
         title={t("rework.processes.list.title")}
         subtitle={t("rework.processes.list.subtitle")}

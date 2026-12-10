@@ -11,6 +11,11 @@
   min-height: 0;
 }
 
+/* The list page keeps its filter tabs close to the title. */
+.listPage {
+  gap: var(--spacing-s);
+}
+
 /* The editor fills the page card: a compact head, then the pane takes the rest. */
 .editorPage {
   gap: var(--spacing-s);

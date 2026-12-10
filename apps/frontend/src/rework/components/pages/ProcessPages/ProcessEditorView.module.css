@@ -67,7 +67,7 @@
 }
 
 .phase {
-  border: 1px solid var(--outline-variant);
+  border: 1px solid var(--outline-muted);
   border-radius: var(--radius-l);
   background-color: var(--surface-container);
   min-width: 0;
@@ -79,8 +79,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--spacing-2xs) var(--spacing-s);
-  border-bottom: 1px solid var(--outline-variant);
-  background-color: var(--surface-container-highest);
+  border-bottom: 1px solid var(--outline-muted);
   padding: var(--spacing-s) var(--spacing-m);
 }
 
@@ -134,7 +133,6 @@
   position: relative;
   flex-direction: column;
   gap: var(--spacing-s);
-  border: 1px solid var(--outline-muted);
   border-radius: var(--radius-m);
   background-color: var(--surface-container-high);
   padding: var(--spacing-s) var(--spacing-m) var(--spacing-m) var(--spacing-l);
