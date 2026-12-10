@@ -41,6 +41,7 @@ from fred_core.scheduler import (
     resolve_scheduler_backend,
 )
 from fred_core.sql import create_async_engine_from_config
+from fred_core.sql.bounded_work import BoundedSqlWork
 from fred_core.store import (
     ContentStore,
     GcsContentStore,
@@ -166,6 +167,7 @@ class ApplicationContext:
         self._evaluation_store: EvaluationStore | None = None
         self._service_token_provider: M2MTokenProvider | None = None
         self._runtime_http_client: httpx.AsyncClient | None = None
+        self.conversation_search_work = BoundedSqlWork(8, queued=8)
         self._kpi_tasks: list[asyncio.Task[None]] = []
 
     def _resolve_policy_catalog_path(self) -> Path:

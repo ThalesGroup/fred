@@ -376,6 +376,7 @@ from .config import AgentPodConfig, ConversationFilesystemQuotaConfig
 from .container import build_pod_container
 from .content_policy_explanation import explain_thales_data_protection
 from .context import AuditEventRecord, KpiTurnRecord, PodApplicationContext
+from .conversation_search import router as conversation_search_router
 from .conversation_trace import ConversationTraceClient, ManagedTurnCapture
 from .conversation_trace_artifacts import TraceHttpArtifactStore, trace_response_headers
 from .conversation_trace_history import router as conversation_trace_history_router
@@ -9511,6 +9512,7 @@ def create_agent_app(
         )
     )
     api_router.include_router(conversation_trace_history_router)
+    api_router.include_router(conversation_search_router)
 
     # Capability routers (#1979, RFC §9.1): each capability that ships a
     # `manifest.router` is auto-mounted under `/capabilities/{id}` with the

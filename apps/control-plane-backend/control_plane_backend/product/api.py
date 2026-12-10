@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import asyncio
+from functools import partial
 from typing import Annotated, TypedDict, cast
 from urllib.parse import unquote
 
@@ -49,6 +50,7 @@ from fred_core.conversation_trace import (
     TRACE_BINDING_WORKLOAD_HEADER,
     is_local_trace_request,
 )
+from fred_core.history.conversation_search import SearchSessionIds
 from fred_core.history.history_schema import (
     OWNER_VISIBILITY_BATCH,
     SESSION_BINDING_HEADER,
@@ -70,10 +72,13 @@ from pydantic import ValidationError
 
 from control_plane_backend.agent_instances.store import AgentInstanceRecord
 from control_plane_backend.agent_marketplace.service import attach_marketplace_states
+from control_plane_backend.app.container import ControlPlaneContainer
+from control_plane_backend.app.dependencies import get_application_container
 from control_plane_backend.product.agent_copy import (
     copy_agent_instance,
     list_agent_copy_targets,
 )
+from control_plane_backend.product.conversation_search import search_conversations
 from control_plane_backend.product.creation_assistant import (
     creation_assistant_runtime_settings,
     draft_agent,
@@ -94,6 +99,8 @@ from control_plane_backend.product.schemas import (
     BulkDeleteSessionsRequest,
     BulkDeleteSessionsResponse,
     ContextPromptSummary,
+    ConversationSearchRequest,
+    ConversationSearchResponse,
     CreateAgentInstanceRequest,
     CreateConversationForkRequest,
     CreatePromptCategoryRequest,
@@ -1989,6 +1996,59 @@ async def get_team_sessions(
         required_permissions=[TeamPermission.CAN_READ_CONVERSATIONS],
     )
     return await list_sessions(team_id, user_id=user.uid, deps=deps)
+
+
+@router.post(
+    "/teams/{team_id}/conversation-search",
+    operation_id="search_conversations",
+    summary="Search the caller's visible conversation messages in one space.",
+)
+async def post_team_conversation_search(
+    team_id: Annotated[TeamId, Path()],
+    search: ConversationSearchRequest,
+    deps: ProductDependencies,
+    request: Request,
+    response: Response,
+    container: Annotated[ControlPlaneContainer, Depends(get_application_container)],
+    user: KeycloakUser = Depends(require_own_credential),
+) -> ConversationSearchResponse:
+    team_id = await require_team_access(
+        user, team_id, deps.team_dependencies, [TeamPermission.CAN_READ_CONVERSATIONS]
+    )
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        return await container.conversation_search_work.run(
+            partial(
+                search_conversations,
+                team_id=team_id,
+                user_id=user.uid,
+                authorization=request.headers.get("Authorization"),
+                request=search,
+                deps=deps,
+            ),
+            timeout=6,
+            queue_timeout=0.25,
+        )
+    except TimeoutError as exc:
+        raise HTTPException(503, "conversation_search_unavailable") from exc
+
+
+@router.post(
+    "/internal/teams/{team_id}/searchable-conversations", include_in_schema=False
+)
+async def post_searchable_conversations(
+    team_id: Annotated[TeamId, Path()],
+    session_ids: SearchSessionIds,
+    deps: ProductDependencies,
+    user: KeycloakUser = Depends(require_own_credential),
+) -> list[str]:
+    """Authorize a bounded batch of runtime search candidates against current product state."""
+    team_id = await require_team_access(
+        user, team_id, deps.team_dependencies, [TeamPermission.CAN_READ_CONVERSATIONS]
+    )
+    return await deps.get_session_metadata_store().searchable_conversation_ids(
+        team_id, user.uid, session_ids
+    )
 
 
 @router.get(

@@ -19,6 +19,7 @@ from typing import Any, Literal
 from uuid import UUID
 
 from fred_core.common import TeamId
+from fred_core.history.conversation_search import ConversationSearchMatch, SearchText
 from fred_sdk.contracts.capability import CapabilityCatalogEntry, ChatControlDescriptor
 from fred_sdk.contracts.context import ModelBinding
 from fred_sdk.contracts.execution import (
@@ -27,7 +28,7 @@ from fred_sdk.contracts.execution import (
     is_managed_fork_session_id,
 )
 from fred_sdk.contracts.models import TuningValue
-from pydantic import BaseModel, Field, JsonValue, field_validator
+from pydantic import AwareDatetime, BaseModel, Field, JsonValue, field_validator
 
 from control_plane_backend.agent_instances.names import CopyLocale
 from control_plane_backend.agent_instances.suspension import SuspensionReason
@@ -601,6 +602,27 @@ class SessionListItem(BaseModel):
     created_at: datetime | None = None
     updated_at: datetime | None = None
     fork_status: ForkStatus | None = None
+
+
+class ConversationSearchCursor(BaseModel):
+    created_at: AwareDatetime
+    session_id: str
+
+
+class ConversationSearchRequest(BaseModel):
+    query: SearchText
+    before: ConversationSearchCursor | None = None
+
+
+class ConversationSearchResult(ConversationSearchMatch):
+    agent_instance_id: str
+    title: str | None = None
+
+
+class ConversationSearchResponse(BaseModel):
+    results: list[ConversationSearchResult]
+    next_page: ConversationSearchCursor | None = None
+    history_unavailable: bool = False
 
 
 class SessionDetails(SessionListItem):
