@@ -23,7 +23,7 @@ import type { CommandDescriptor } from "../../../../../slices/runtime/runtimeOpe
 import type { ThreadMessage } from "@rework/types/thread";
 import { isImageAttachment, type SessionAttachment } from "@rework/types/attachments";
 import type { AttachmentImagePreviewRequest } from "@core/utils/fetchAttachmentImagePreview";
-import { isInlineHttpFailure } from "@rework/utils/traceUtils";
+import { chatFailureMessages, isInlineHttpFailure } from "@rework/utils/traceUtils";
 import { HitlPrompt, type HitlQuestionState } from "@shared/molecules/HitlPrompt/HitlPrompt.tsx";
 import { HitlAnswerSummary } from "@shared/molecules/HitlAnswerSummary/HitlAnswerSummary";
 import { UserTurn } from "@shared/organisms/UserTurn/UserTurn";
@@ -56,6 +56,9 @@ interface ConversationThreadProps {
   isLoading: boolean;
   isStreaming: boolean;
   emptyState?: ReactNode;
+  forkAnchors?: ReadonlySet<string>;
+  forkBusy?: boolean;
+  onFork?: (exchangeId: string) => void;
   scrollContainerRef: RefObject<HTMLDivElement>;
   onHitlAnswer: (
     answer: string | boolean | undefined,
@@ -99,6 +102,9 @@ export const ConversationThread = memo(function ConversationThread({
   isLoading,
   isStreaming,
   emptyState,
+  forkAnchors,
+  forkBusy,
+  onFork,
   scrollContainerRef,
   onHitlAnswer,
   onOpenCommandPrompt,
@@ -192,18 +198,18 @@ export const ConversationThread = memo(function ConversationThread({
             />
           );
         }
-        let policyError: (typeof msg.traceMessages)[number] | undefined;
-        for (const message of msg.traceMessages) {
-          if (message.channel === "error" && message.metadata?.content_notice) policyError = message;
-        }
-        const terminalError = policyError?.metadata?.support_error_ref
-          ? policyError
-          : msg.traceMessages.find((message) => message.channel === "error" && message.metadata?.support_error_ref);
+        const { policyError, terminalError } = chatFailureMessages(msg.traceMessages);
         const errorRef = terminalError?.metadata?.support_error_ref;
         const contentNotice = policyError?.metadata?.content_notice;
         return (
           <Fragment key={msg.id}>
             <AssistantTurn
+              inheritedLocalDocuments={msg.inheritedLocalDocuments}
+              forkExchangeId={
+                !readOnly && msg.forkExchangeId && forkAnchors?.has(msg.forkExchangeId) ? msg.forkExchangeId : undefined
+              }
+              forkBusy={forkBusy}
+              onFork={onFork}
               text={msg.text}
               traceMessages={
                 policyError ? msg.traceMessages.filter((message) => message !== policyError) : msg.traceMessages

@@ -21,13 +21,15 @@ interface AssistantMessageProps {
   text: string;
   isStreaming: boolean;
   onSourceClick?: (index: number) => void;
+  hiddenCitations?: ReadonlySet<number>;
+  omitResource?: (url: string) => boolean;
 }
 
 // Forwards to MarkdownRenderer's root so a caller (AssistantTurn's copy
 // button) can read the rendered content directly instead of querying the DOM
 // for it. Stays null while only ThinkingDots is rendered — same as before.
 export const AssistantMessage = forwardRef<HTMLDivElement, AssistantMessageProps>(function AssistantMessage(
-  { text, isStreaming, onSourceClick },
+  { text, isStreaming, onSourceClick, hiddenCitations, omitResource },
   ref,
 ) {
   if (!text && !isStreaming) return null;
@@ -35,7 +37,14 @@ export const AssistantMessage = forwardRef<HTMLDivElement, AssistantMessageProps
   return (
     <MessageBubble role="assistant">
       {text ? (
-        <MarkdownRenderer ref={ref} text={text} onSourceClick={onSourceClick} streaming={isStreaming} />
+        <MarkdownRenderer
+          ref={ref}
+          text={text}
+          onSourceClick={onSourceClick}
+          streaming={isStreaming}
+          hiddenCitations={hiddenCitations}
+          omitResource={omitResource}
+        />
       ) : (
         <ThinkingDots />
       )}

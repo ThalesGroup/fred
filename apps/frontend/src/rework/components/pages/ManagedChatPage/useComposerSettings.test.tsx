@@ -27,7 +27,7 @@
 
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChatControlDescriptor, EffectiveChatModel } from "../../../../slices/controlPlane/controlPlaneOpenApi";
 import { useComposerSettings } from "./useComposerSettings";
 
@@ -72,15 +72,21 @@ function TestHost({
   chatControls,
   effectiveModel,
   onChoiceDropped,
+  forkSettings,
+  unverifiedScope,
   onRender,
 }: {
   sessionId: string | null;
   chatControls: readonly ChatControlDescriptor[];
   effectiveModel?: EffectiveChatModel;
   onChoiceDropped?: (label: string) => void;
+  forkSettings?: Parameters<typeof useComposerSettings>[4];
+  unverifiedScope?: Parameters<typeof useComposerSettings>[5];
   onRender: (hook: Hook) => void;
 }) {
-  onRender(useComposerSettings(sessionId, chatControls, effectiveModel, onChoiceDropped));
+  onRender(
+    useComposerSettings(sessionId, chatControls, effectiveModel, onChoiceDropped, forkSettings, unverifiedScope),
+  );
   return null;
 }
 
@@ -257,13 +263,20 @@ describe("useComposerSettings — model choice", () => {
   let latest: Hook;
   const dropped: string[] = [];
 
-  const render = (sessionId: string | null, effectiveModel?: EffectiveChatModel) => {
+  const render = (
+    sessionId: string | null,
+    effectiveModel?: EffectiveChatModel,
+    forkSettings?: Parameters<typeof useComposerSettings>[4],
+    unverifiedScope?: Parameters<typeof useComposerSettings>[5],
+  ) => {
     act(() => {
       root.render(
         <TestHost
           sessionId={sessionId}
           chatControls={controls()}
           effectiveModel={effectiveModel}
+          forkSettings={forkSettings}
+          unverifiedScope={unverifiedScope}
           onChoiceDropped={(label) => dropped.push(label)}
           onRender={(h) => (latest = h)}
         />,
@@ -289,6 +302,102 @@ describe("useComposerSettings — model choice", () => {
     render(null, model(true));
     expect(latest.chatProfileId).toBeNull();
     expect(latest.reasoning).toBe(true);
+  });
+
+  it("keeps the previous session's choices out of an already-loaded fork", () => {
+    render("source", model(false));
+    act(() => {
+      latest.setChatProfileId("chat.large");
+      latest.setSelectedDocumentUids(["source-file"]);
+    });
+    const restored = { selected_document_uids: ["shared-doc"], chat_profile_id: "chat.large", ask_user: false };
+    render("fork", model(true, false, ["small"]), restored);
+    act(() => latest.reset("fork", controls()));
+
+    expect(dropped).toEqual(["chat.large"]);
+    expect(latest.selectedDocumentUids).toEqual(["shared-doc"]);
+    expect(latest.askUser).toBe(false);
+    expect(latest.chatProfileId).toBeNull();
+  });
+
+  it("uses the current verified scope after changing another setting in a fork", () => {
+    const effectiveModel = model(false);
+    render("fork", effectiveModel, {
+      selected_document_libraries_ids: ["shared-library"],
+      selected_document_uids: ["shared-doc"],
+    });
+    act(() => latest.setReasoning(true));
+
+    act(() => root.unmount());
+    root = createRoot(container);
+    render("fork", effectiveModel, {
+      selected_document_libraries_ids: [],
+      selected_document_uids: [],
+    });
+
+    expect(latest.reasoning).toBe(true);
+    expect(latest.selectedLibraryIds).toEqual([]);
+    expect(latest.selectedDocumentUids).toEqual([]);
+  });
+
+  it("keeps explicitly selected files while updating the other inherited selection", () => {
+    const effectiveModel = model(false);
+    render("fork", effectiveModel, { selected_document_libraries_ids: ["shared-library"] });
+    act(() => latest.setSelectedDocumentUids(["local-doc"]));
+
+    render("fork", effectiveModel, { selected_document_libraries_ids: [] });
+
+    expect(latest.selectedLibraryIds).toEqual([]);
+    expect(latest.selectedDocumentUids).toEqual(["local-doc"]);
+  });
+
+  it("removes a revoked inherited document when the picker saved it with a new one", () => {
+    const effectiveModel = model(false);
+    render("fork", effectiveModel, { selected_document_uids: ["shared-doc"] });
+    act(() => latest.setSelectedDocumentUids(["shared-doc", "local-doc"]));
+
+    act(() => root.unmount());
+    root = createRoot(container);
+    render(
+      "fork",
+      effectiveModel,
+      { selected_document_uids: [] },
+      { libraries: new Set(), documents: new Set(["shared-doc"]) },
+    );
+
+    expect(latest.selectedDocumentUids).toEqual(["local-doc"]);
+  });
+
+  it("keeps fork choices through a refresh even when the browser cannot store them", () => {
+    const storage = vi.spyOn(sessionStorage, "setItem").mockImplementation(() => {
+      throw new DOMException("Storage quota exceeded", "QuotaExceededError");
+    });
+    try {
+      const effectiveModel = model(false);
+      render("fork", effectiveModel, { selected_document_uids: ["shared-doc"] });
+      act(() => latest.setReasoning(true));
+
+      render("fork", effectiveModel, { selected_document_uids: [] });
+
+      expect(latest.reasoning).toBe(true);
+      expect(latest.selectedDocumentUids).toEqual([]);
+    } finally {
+      storage.mockRestore();
+    }
+  });
+
+  it("applies the verified scope even when the inherited model was dropped earlier", () => {
+    const effectiveModel = model(true, false, ["small"]);
+    render("fork", effectiveModel, { chat_profile_id: "chat.large", selected_document_uids: [] });
+
+    render("fork", effectiveModel, {
+      chat_profile_id: "chat.large",
+      selected_document_uids: ["shared-doc"],
+    });
+
+    expect(dropped).toEqual(["chat.large"]);
+    expect(latest.chatProfileId).toBeNull();
+    expect(latest.selectedDocumentUids).toEqual(["shared-doc"]);
   });
 
   it("reseeds reasoning from the team default of each model switched to", () => {

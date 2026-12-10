@@ -42,6 +42,11 @@ operations:
     review_status: approved
     required_permission: can_manage_conversation_traces_and_own_credential
   - service: control-plane
+    method: GET
+    path: /control-plane/v1/admin/conversation-traces/{session_id}/failures
+    review_status: approved
+    required_permission: can_manage_conversation_traces_and_own_credential
+  - service: control-plane
     method: POST
     path: /control-plane/v1/admin/conversation-traces/delete
     review_status: approved
@@ -1253,6 +1258,21 @@ operations:
     required_permission: pending_review
   - service: control-plane
     method: GET
+    path: /control-plane/v1/teams/{team_id}/sessions/{session_id}/fork-anchors
+    review_status: approved
+    required_permission: own_credential + team.can_read_conversations + team.can_use_team_agents + source_session_owner
+  - service: control-plane
+    method: POST
+    path: /control-plane/v1/teams/{team_id}/sessions/{session_id}/fork
+    review_status: approved
+    required_permission: own_credential + team.can_read_conversations + team.can_use_team_agents + source_session_owner
+  - service: control-plane
+    method: POST
+    path: /control-plane/v1/teams/{team_id}/sessions/{session_id}/fork/retry
+    review_status: approved
+    required_permission: own_credential + team.can_read_conversations + team.can_use_team_agents + fork_session_owner
+  - service: control-plane
+    method: GET
     path: /control-plane/v1/teams/{team_id}/sessions/{session_id}/attachments
     review_status: pending_review
     required_permission: pending_review
@@ -2217,6 +2237,11 @@ operations:
     review_status: pending_review
     required_permission: pending_review
   - service: knowledge-flow
+    method: POST
+    path: /knowledge-flow/v1/tags/resolve-document-scope
+    review_status: approved
+    required_permission: tag.read + document.read # Returns only selections the caller can still read in the requested corpus.
+  - service: knowledge-flow
     method: GET
     path: /knowledge-flow/v1/tags/stats
     review_status: pending_review
@@ -2331,3 +2356,13 @@ operations:
     path: /knowledge-flow/v1/internal/vision/describe
     review_status: approved
     required_permission: configured_preparation_worker_service_agent
+  - service: knowledge-flow
+    method: POST
+    path: /knowledge-flow/v1/internal/conversation-fork/office
+    review_status: approved
+    required_permission: configured_conversation_fork_workload # Requires a preparing fork matching the owner, team and agent.
+  - service: knowledge-flow
+    method: DELETE
+    path: /knowledge-flow/v1/internal/conversation-fork/office/{target}
+    review_status: approved
+    required_permission: configured_conversation_fork_workload # Requires a fork being erased and uses its stored owner, team and agent.

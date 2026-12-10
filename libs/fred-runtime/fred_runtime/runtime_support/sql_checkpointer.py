@@ -449,7 +449,11 @@ class FredSqlCheckpointer(BaseCheckpointSaver[str]):
                             self.writes_table.c.checkpoint_id == checkpoint_id,
                         )
                     )
-                    .order_by(self.writes_table.c.task_id, self.writes_table.c.idx)
+                    .order_by(
+                        self.writes_table.c.task_path,
+                        self.writes_table.c.task_id,
+                        self.writes_table.c.idx,
+                    )
                 )
                 writes_rows = writes_result.fetchall()
 
@@ -674,7 +678,7 @@ class FredSqlCheckpointer(BaseCheckpointSaver[str]):
                 and observation.thread_id == thread_id
                 and not checkpoint_ns
             ):
-                observation.persisted = True
+                observation.checkpoint_id = checkpoint_id
             # Best-effort owner/age index write — see _record_thread_owner.
             # MUST run after the checkpoint transaction commits (its own tx) and
             # MUST NEVER raise: a failed owner write cannot fail a user's turn.

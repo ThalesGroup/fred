@@ -34,10 +34,21 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, Index, Integer, String, text
+from sqlalchemy import JSON, Boolean, DateTime, Index, Integer, String, text
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from fred_core.models.base import Base, JsonColumn
+
+
+class SessionEditingVersionRow(Base):
+    __tablename__ = "session_editing_versions"
+
+    session_id: Mapped[str] = mapped_column(String, primary_key=True)
+    version_id: Mapped[str] = mapped_column(String, primary_key=True)
+    user_id: Mapped[str] = mapped_column(String)
+    capability_id: Mapped[str] = mapped_column(String)
+    state: Mapped[dict] = mapped_column(JsonColumn)
 
 
 class ManagedSessionWriteFenceRow(Base):
@@ -106,6 +117,14 @@ class SessionHistoryRow(Base):
     metadata_json: Mapped[dict | None] = mapped_column(JsonColumn, nullable=True)
     message_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     delivery_state: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    fork_checkpoint_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    fork_copy_source_session_id: Mapped[str | None] = mapped_column(
+        String, nullable=True
+    )
+    fork_settings_json: Mapped[dict | None] = mapped_column(
+        JSONB(none_as_null=True).with_variant(JSON(none_as_null=True), "sqlite"),
+        nullable=True,
+    )
 
 
 class SessionTraceIncidentRow(Base):

@@ -43,6 +43,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 
+from fred_core.model.sse_relay import RelayFrameOrigin, get_relay_frame_origin
 from fred_core.store import VectorSearchHit
 from fred_sdk.contracts.context import ToolInvocationResult, UiPart
 from fred_sdk.contracts.runtime import HumanInputRequest
@@ -237,6 +238,7 @@ class StreamChunkDecode:
     has_reference_marker: bool = False
     text_before_reference: str = ""
     text_after_reference: str = ""
+    relay_origin: RelayFrameOrigin | None = None
 
 
 def decode_stream_chunk(raw_event: object) -> StreamChunkDecode:
@@ -305,9 +307,12 @@ def decode_stream_chunk(raw_event: object) -> StreamChunkDecode:
                 fragments.append(value)
 
     text = content_to_text(chunk.content, out_fragments=fragments)
+    origin = get_relay_frame_origin(chunk)
     if chunk.tool_calls or chunk.tool_call_chunks:
         # A single provider frame can carry both reasoning and a tool call.
-        return StreamChunkDecode(thought_fragments=tuple(fragments))
+        return StreamChunkDecode(
+            thought_fragments=tuple(fragments), relay_origin=origin
+        )
     return StreamChunkDecode(
         thought_fragments=tuple(fragment for fragment in fragments if fragment),
         text=text or None,
@@ -315,6 +320,7 @@ def decode_stream_chunk(raw_event: object) -> StreamChunkDecode:
         has_reference_marker=has_reference_marker,
         text_before_reference="".join(before_reference),
         text_after_reference="".join(after_reference),
+        relay_origin=origin,
     )
 
 

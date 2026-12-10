@@ -7,6 +7,7 @@ applications:
   fred-agents:
     configuration:
       security:
+        conversation_fork_client_id: FRED_CONTROL_PLANE_CLIENT_ID
         user_directory: local
         user:
           provider: oidc
@@ -33,6 +34,7 @@ applications:
   knowledge-flow-backend:
     configuration:
       security:
+        conversation_fork_client_id: FRED_CONTROL_PLANE_CLIENT_ID
         user_directory: local
         user:
           provider: oidc

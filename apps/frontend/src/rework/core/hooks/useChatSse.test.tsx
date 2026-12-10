@@ -903,7 +903,7 @@ describe("useChatSse — send() ordering barrier and prepare-execution failure h
       { kind: "thought_start", thought_id: "hidden", phase: "tool_use" },
       { kind: "tool_result", call_id: "c1", content: "done", rank: 2 },
       { kind: "steered_user_message", message_id: "m1", content: "change course", rank: 3 },
-      { kind: "final", content: "changed", rank: 4 },
+      { kind: "final", content: "changed", rank: 4, exchange_id: "server-exchange" },
     ];
     const fetchSpy = vi
       .spyOn(globalThis, "fetch")
@@ -924,6 +924,9 @@ describe("useChatSse — send() ordering barrier and prepare-execution failure h
     expect(latest.messages.find((message) => message.rank === 3)?.parts).toEqual([
       { type: "text", text: "change course" },
     ]);
+    const reply = latest.messages.find((message) => message.rank === 4);
+    expect(reply?.exchange_id).toBe(latest.messages[0].exchange_id);
+    expect(reply?.metadata?.extras?.fork_exchange_id).toBe("server-exchange");
     fetchSpy.mockRestore();
   });
 

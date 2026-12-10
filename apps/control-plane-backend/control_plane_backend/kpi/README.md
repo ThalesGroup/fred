@@ -1,7 +1,7 @@
 # KPI presets
 
-Each KPI preset is a self-contained query that runs against OpenSearch and returns
-structured data. Presets are auto-registered as GET endpoints under `/kpi/presets/<name>`.
+Each KPI preset is a self-contained read of the KPI event store (OpenSearch or
+PostgreSQL, through the engine-neutral `KPIQuery`) and returns structured data. Presets are auto-registered as GET endpoints under `/kpi/presets/<name>`.
 
 ## How it works
 
@@ -13,7 +13,7 @@ presets/
   base.py       — PresetDef dataclass (team_scopable flag)
   common.py     — shared response types (TimeSeriesResponse, …)
   <name>.py     — one file per preset
-utils.py        — resolve_interval(): picks OpenSearch bucket size from time range
+utils.py        — resolve_interval(): picks the bucket size from the time range
                   resolve_trend_interval(): the same, plus the trailing window
 ```
 
@@ -30,7 +30,10 @@ PresetDef(
 ```
 
 The handler receives:
-- `store: OpenSearchKPIStore` — call `store.client.search(index=store.index, body=…)`
+- `store: BaseKPIStore` — describe the events with a `KPIQuery` (filter, group,
+  aggregate; `fred_core.kpi.kpi_reader_structures`) and run it with
+  `common.read(store, query)`, which keeps the blocking read off the event loop.
+  Never reach a store's own client: the query must run on every KPI store.
 - `user: KeycloakUser`, `request: Request` — authorization is already resolved by the
   router before the handler runs (see below); handlers keep these params (the router
   always passes them) but never call `check_user_permission_or_raise` themselves —
@@ -38,8 +41,8 @@ The handler receives:
   intentionally-unused params.
 - `since / until: datetime` — the requested time range (UTC, always set)
 - `team_ids: Sequence[TeamId]` — **only** passed when `team_scopable=True`. Empty means
-  platform-wide; otherwise add `common.team_filter(team_ids)` (a `terms` clause on
-  `dims.team_id`) to the query filters.
+  platform-wide; otherwise add `*common.scope_where(team_ids, user_ids)` to the
+  query's `where`.
 
 ## Authorization — one chokepoint, not one per preset
 
@@ -70,8 +73,9 @@ team ids it doesn't actually honor is worse than not supporting team scoping at 
    function. Use `TimeSeriesResponse` from `common.py` for time-bucketed data, or
    define a custom model if the shape doesn't fit.
 
-2. Use `resolve_interval(since, until)` from `utils.py` to get the right OpenSearch
-   bucket interval and `strftime` format for the time range.
+2. Use `resolve_interval(since, until)` from `utils.py` to get the bucket interval
+   and `strftime` format for the time range, group by a `TimeBucket` of its unit
+   (`INTERVAL_UNITS`) and fill the empty buckets with `bucket_starts`.
 
 3. Register in `presets/__init__.py`:
 
@@ -95,7 +99,7 @@ TimeSeriesResponse(
     rows=[TimeSeriesPoint(date="2026-06-12", value=42.0), …],
     since=since,   # AwareDatetime, passed through from the handler
     until=until,
-    interval="1d", # the OpenSearch fixed_interval used
+    interval="1d", # the interval resolve_interval picked
 )
 ```
 
@@ -114,12 +118,11 @@ ScalarResponse(
 The frontend `KpiStatCard` molecule consumes this shape directly.
 
 **Analytics section presets** (`analytics_*.py`) answer one tab section each,
-for the period and the previous one of the same length: build the body with
-`analytics_common.two_period_body(windows, team_ids, metrics, aggs)` (one search,
-a `filters` agg splits the periods) and read it with `per_period` /
-`PeriodValue`. Bodies with several 10 000-term aggs use `search_by_period`
-instead (one search per period, below `search.max_buckets`). Over-time presets
-set `bucketable=True` and use `utils.calendar_histogram` (calendar buckets in
-`tz`, ISO bucket starts); counts and medians of per-entity counts live in
-`distribution_utils.py`. Costs go through `analytics_common.token_aggs` /
-`token_totals` (euros).
+for the period and the previous one of the same length: describe the events
+with a neutral `KPIQuery` and run it with `analytics_common.read_periods`
+(one query per period, concurrently), then read each side with `both` /
+`PeriodValue`. Over-time presets set `bucketable=True`, group by a
+`TimeBucket` in `tz` and fill the empty buckets with `utils.bucket_starts`;
+counts and medians of per-entity counts live in `distribution_utils.py`. Costs
+group a `TOKEN_USAGE` query by `BY_MODEL` with `ANALYTICS_TOKEN_SUMS` and price
+it with `rows_totals` (euros).

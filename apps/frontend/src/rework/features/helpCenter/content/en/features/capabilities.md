@@ -87,6 +87,11 @@ and notes written by the team; it does not replace the document corpus.
 **An example** — a team records its naming conventions in its wiki; the agent
 in charge of writing minutes applies them without being reminded every time.
 
+### Search the web
+
+In **Simple**, select **Search the web** to let the agent search public sources
+and read web pages.
+
 ## Document production
 
 ### Generate a Word document

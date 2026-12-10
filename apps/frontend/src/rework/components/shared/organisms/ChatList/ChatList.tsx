@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useFrontendProperties } from "../../../../../hooks/useFrontendProperties";
 import { useNavigate } from "react-router-dom";
@@ -24,7 +24,11 @@ import { ChatListItem } from "./ChatListItem/ChatListItem.tsx";
 import { DeleteChatDialog } from "./DeleteChatDialog.tsx";
 import styles from "./ChatList.module.scss";
 import { conversationHref } from "@core/hooks/useBackgroundTurnNotifications";
-import { crossSessionRefreshOptions, useRefetchOnWindowFocus } from "@core/hooks/crossSessionRefresh";
+import {
+  crossSessionRefreshOptions,
+  FORK_REFRESH_INTERVAL_MS,
+  useRefetchOnWindowFocus,
+} from "@core/hooks/crossSessionRefresh";
 import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
 
 type Session = NonNullable<
@@ -60,10 +64,14 @@ export default function ChatList({ teamId }: ChatListProps) {
     label: string;
   } | null>(null);
 
-  const { data: sessions, isLoading } = useGetTeamSessionsControlPlaneV1TeamsTeamIdSessionsGetQuery(
+  const [preparingTeam, setPreparingTeam] = useState<string>();
+  const { currentData: sessions, isLoading } = useGetTeamSessionsControlPlaneV1TeamsTeamIdSessionsGetQuery(
     { teamId: teamId! },
-    { skip: !teamId, pollingInterval: 30_000 },
+    { skip: !teamId, pollingInterval: preparingTeam === teamId ? FORK_REFRESH_INTERVAL_MS : 30_000 },
   );
+  useEffect(() => {
+    setPreparingTeam(sessions?.some((session) => session.fork_status === "preparing") ? teamId : undefined);
+  }, [sessions, teamId]);
   const {
     currentData: agentInstances,
     isSuccess: agentsResolved,
@@ -106,6 +114,7 @@ export default function ChatList({ teamId }: ChatListProps) {
         agentName={showAgentName ? agentName(session) : undefined}
         agentTooltipName={agentName(session)}
         agentDeleted={agentDeleted(session.agent_instance_id)}
+        forkStatus={session.fork_status}
         dateLabel={formatSessionDate(session.updated_at)}
         onDelete={handleDelete(session.session_id, session.agent_instance_id, href, label)}
       />

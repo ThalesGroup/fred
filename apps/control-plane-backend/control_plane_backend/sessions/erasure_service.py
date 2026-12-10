@@ -30,10 +30,12 @@ rows are *anonymised* (identifiers nulled), not deleted (RFC §3.3).
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
 
 import httpx
 from fred_core.common import TeamId
 from fred_core.history.managed_session_erasure import SESSION_ERASURE_HEADER
+from fred_core.kpi.base_kpi_store import BaseKPIStore
 from fred_core.security.backend_to_backend_auth import (
     M2MBearerAuth,
     RefreshableTokenProvider,
@@ -148,17 +150,20 @@ class ConversationErasureService:
         # row-delete failure records ok=false and never aborts the fan-out.
         attachment_store = deps.get_session_attachment_store()
         try:
-            attachments = await attachment_store.list_for_session(session_id)
+            attachments = await attachment_store.list_for_session(
+                session_id, include_released=True
+            )
             for attachment in attachments:
-                await product_service._delete_knowledge_flow_attachment(
-                    deps=deps,
-                    authorization=authorization,
-                    document_uid=attachment.document_uid,
-                    storage_key=attachment.storage_key,
-                    session_id=session_id,
-                    token_provider=self._token_provider,
+                _, pending = await attachment_store.release(
+                    session_id, attachment.attachment_id
                 )
-            await attachment_store.delete_for_session(session_id)
+                if pending is not None:
+                    await product_service.purge_released_attachment(
+                        deps,
+                        pending,
+                        authorization,
+                        self._token_provider,
+                    )
             receipt.stores.append(
                 StoreErasureResult(
                     store=STORE_ATTACHMENTS,
@@ -216,6 +221,23 @@ class ConversationErasureService:
             agent_instance_id=session.agent_instance_id,
             source_runtime_id=session.source_runtime_id,
         )
+        runtime_authorization = authorization
+        if (
+            base_url is not None
+            and session.fork is not None
+            and self._token_provider is None
+        ):
+            try:
+                if deps.get_service_bearer is None:
+                    raise RuntimeError(
+                        "Fork erasure requires the runtime service credential"
+                    )
+                runtime_authorization = await deps.get_service_bearer()
+            except Exception:
+                base_url, resolve_error = (
+                    None,
+                    "Fork erasure service credential is unavailable.",
+                )
         if base_url is None:
             for store in (
                 STORE_CHECKPOINT,
@@ -232,21 +254,22 @@ class ConversationErasureService:
             checkpoint_result = await self._erase_runtime_checkpoint(
                 base_url,
                 session_id,
-                authorization,
+                runtime_authorization,
                 fence_writes=session.trace_erasing
-                or session.trace_retained_after_delete,
+                or session.trace_retained_after_delete
+                or session.fork is not None,
             )
             receipt.stores.append(checkpoint_result)
 
             if checkpoint_result.ok:
                 filesystem_result = await self._erase_runtime_filesystem(
-                    base_url, session_id, authorization
+                    base_url, session_id, runtime_authorization
                 )
                 receipt.stores.append(filesystem_result)
                 if filesystem_result.ok:
                     receipt.stores.append(
                         await self._erase_runtime_history(
-                            base_url, session_id, authorization
+                            base_url, session_id, runtime_authorization
                         )
                     )
                 else:
@@ -382,26 +405,29 @@ class ConversationErasureService:
         return source.base_url, None
 
     async def _anonymise_kpi(self, session_id: str) -> StoreErasureResult:
-        """Anonymise the session's KPI rows (RFC §3.3 default: anonymise, not delete).
+        """Remove identifiers from every retained KPI history before deleting metadata."""
 
-        KPI is an analytics aggregate — the identifiers are nulled so counts stay
-        intact but the link to a person is severed; `deleted_count` reports the
-        number of rows anonymised. The KPI store is optional (no OpenSearch in
-        some deployments): an absent store is a no-op ok entry (nothing to
-        anonymise), not an error. Like every store the call is isolated — a
-        failure records ok=false and never aborts the fan-out. The store call is
-        synchronous (OpenSearch client), so it runs off the event loop.
-        """
-        store = self._deps.get_kpi_store()
-        if store is None:
-            return StoreErasureResult(store=STORE_KPI, deleted_count=0, ok=True)
-        try:
-            updated = await asyncio.to_thread(store.anonymise_for_session, session_id)
-            return StoreErasureResult(store=STORE_KPI, deleted_count=updated, ok=True)
-        except Exception as exc:
-            return StoreErasureResult(
-                store=STORE_KPI, ok=False, error=f"kpi anonymise failed: {exc}"
+        async def erase(load_store: Callable[[], BaseKPIStore | None]) -> int:
+            store = load_store()
+            return (
+                await asyncio.to_thread(store.anonymise_for_session, session_id)
+                if store
+                else 0
             )
+
+        results = await asyncio.gather(
+            *(erase(load) for load in self._deps.get_kpi_stores_for_erasure()),
+            return_exceptions=True,
+        )
+        errors = [
+            str(result) for result in results if isinstance(result, BaseException)
+        ]
+        return StoreErasureResult(
+            store=STORE_KPI,
+            deleted_count=sum(result for result in results if isinstance(result, int)),
+            ok=not errors,
+            error="kpi anonymise failed: " + ", ".join(errors) if errors else None,
+        )
 
     async def _erase_runtime_checkpoint(
         self,

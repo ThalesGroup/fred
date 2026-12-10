@@ -40,6 +40,48 @@ const GEO = { type: "geo", geojson: { type: "FeatureCollection", features: [] } 
 const DEMO_CARD = { type: "demo_card", title: "Demo echo", body: "HELLO" };
 const UNKNOWN = { type: "part_kind_from_the_future", payload: { x: 1 } };
 
+it("uses the server exchange ID for a freshly streamed fork candidate", () => {
+  const rows = toThreadMessages(
+    [
+      msg({ role: "user", exchange_id: "optimistic", rank: 0 }),
+      msg({ exchange_id: "optimistic", rank: 1, metadata: { extras: { fork_exchange_id: "server" } } }),
+    ],
+    false,
+  );
+  expect(rows.find((row) => row.role === "assistant")).toMatchObject({
+    id: "optimistic:assistant",
+    forkExchangeId: "server",
+  });
+});
+
+it("marks only copied replies and carries local document IDs across the copied prefix", () => {
+  const rows = toThreadMessages(
+    [
+      msg({
+        rank: 1,
+        metadata: {
+          sources: [{ uid: "old-file", title: "Attachment", content: "Excerpt", score: 1, file_path: "fast_ingest" }],
+        },
+      }),
+      msg({ exchange_id: "checkpoint", rank: 3 }),
+      msg({
+        exchange_id: "new",
+        rank: 5,
+        metadata: {
+          sources: [
+            { uid: "new-file", title: "New attachment", content: "Excerpt", score: 1, file_path: "fast_ingest" },
+          ],
+        },
+      }),
+    ],
+    false,
+    3,
+  );
+
+  expect(rows[1]).toMatchObject({ forkExchangeId: "checkpoint", inheritedLocalDocuments: new Set(["old-file"]) });
+  expect(rows[2].inheritedLocalDocuments).toBeUndefined();
+});
+
 it("keeps a provisional user message at the bottom while tool trace advances", () => {
   const pending = msg({
     role: "user",

@@ -149,19 +149,11 @@ export const enhancedControlPlaneApi = api.enhanceEndpoints({
         error ? [] : [{ type: "ConversationTraceConsent", id: sessionId }, "ConversationTraceCatalog"];
     },
     listConversationTraces: {
-      providesTags: ["ConversationTraceCatalog"],
+      providesTags: (_result, _error, { selectionOnly }) => (selectionOnly ? [] : ["ConversationTraceCatalog"]),
+      keepUnusedDataFor: 10,
     },
-    deleteConversationTraces: {
-      invalidatesTags: (_result, error, { deleteConversationTracesRequest }) =>
-        error
-          ? []
-          : [
-              "ConversationTraceCatalog",
-              ...deleteConversationTracesRequest.session_ids.map((id) => ({
-                type: "ConversationTraceConsent" as const,
-                id,
-              })),
-            ],
+    listConversationTraceFailures: {
+      providesTags: (_result, _error, { sessionId }) => [{ type: "ConversationTraceConsent", id: sessionId }],
     },
     flushConversationTraceCaptures: {
       invalidatesTags: (_result, error) => (error ? [] : ["ConversationTraceCatalog", "ConversationTraceConsent"]),
@@ -485,10 +477,38 @@ export const enhancedControlPlaneApi = api.enhanceEndpoints({
     getTeamSessionControlPlaneV1TeamsTeamIdSessionsSessionIdGet: {
       providesTags: (result, _error, arg) => [
         { type: "ControlPlaneSession", id: arg.sessionId },
+        ...(result?.fork_source_session_id
+          ? [{ type: "ControlPlaneSession" as const, id: result.fork_source_session_id }]
+          : []),
         ...(result?.agent_instance_id
           ? [{ type: "ControlPlaneAgentInstance" as const, id: result.agent_instance_id }]
           : []),
       ],
+    },
+    createConversationFork: {
+      async onQueryStarted({ teamId }, { dispatch, queryFulfilled }) {
+        try {
+          const { data: fork } = await queryFulfilled;
+          dispatch(
+            api.util.updateQueryData("getTeamSessionsControlPlaneV1TeamsTeamIdSessionsGet", { teamId }, (list) => {
+              if (!list.some((item) => item.session_id === fork.session_id)) list.unshift(fork);
+            }),
+          );
+        } catch {
+          // The caller handles the rejected reservation.
+        }
+      },
+      invalidatesTags: (fork, _error, { teamId }) =>
+        fork ? [{ type: "ControlPlaneSession", id: `LIST-${teamId}` }] : [],
+    },
+    retryConversationFork: {
+      invalidatesTags: (fork, _error, { teamId, sessionId }) =>
+        fork
+          ? [
+              { type: "ControlPlaneSession", id: `LIST-${teamId}` },
+              { type: "ControlPlaneSession", id: sessionId },
+            ]
+          : [],
     },
     postTeamSessionControlPlaneV1TeamsTeamIdSessionsPost: {
       invalidatesTags: (_, __, arg) => [

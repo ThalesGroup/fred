@@ -93,6 +93,11 @@ un substitut au corpus documentaire.
 l'agent chargé de rédiger des comptes rendus les applique sans qu'on les lui
 rappelle à chaque fois.
 
+### Rechercher sur le Web
+
+En mode **Simple**, sélectionnez **Rechercher sur le Web** pour permettre à
+l'agent de rechercher des sources publiques et de lire des pages Web.
+
 ## Production de documents
 
 ### Générer un document Word

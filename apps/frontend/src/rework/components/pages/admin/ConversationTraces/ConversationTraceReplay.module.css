@@ -1,0 +1,97 @@
+/* Copyright Thales 2026
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+.viewport {
+  min-inline-size: 0;
+  max-block-size: 46rem;
+  overflow: auto;
+  scrollbar-gutter: stable;
+}
+
+.viewport:focus-visible {
+  outline: 1px solid var(--outline-muted);
+  outline-offset: -1px;
+}
+
+.thread {
+  display: grid;
+  gap: var(--spacing-m);
+  margin: 0 auto;
+  padding: var(--spacing-s) var(--spacing-m) var(--spacing-l);
+  inline-size: 100%;
+  max-inline-size: 720px;
+  list-style: none;
+}
+
+.turn {
+  display: grid;
+  align-content: start;
+  gap: var(--spacing-2xs);
+  min-inline-size: 0;
+  min-block-size: 5rem;
+}
+
+.turnHeading {
+  display: flex;
+  align-items: baseline;
+  gap: var(--spacing-2xs);
+  color: var(--on-surface-retreat);
+  font: var(--font-label-medium);
+}
+
+.turnHeading::after {
+  flex: 1;
+  align-self: center;
+  border-block-start: 1px solid var(--outline-muted);
+  content: "";
+}
+
+.turnHeading time {
+  font-variant-numeric: tabular-nums;
+}
+
+.turn[data-current] .turnHeading strong {
+  color: var(--primary);
+}
+
+.reply,
+.answer,
+.question {
+  display: grid;
+  gap: var(--spacing-2xs);
+  min-inline-size: 0;
+}
+
+.answer:empty {
+  display: none;
+}
+
+.answer,
+.question {
+  position: relative;
+}
+
+.question[aria-current="true"]::after,
+.reply [aria-current="true"]::after {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: calc(-1 * var(--spacing-xs));
+  border-radius: var(--radius-full);
+  background: var(--primary);
+  inline-size: var(--spacing-2xs);
+  pointer-events: none;
+  content: "";
+  color: var(--on-primary);
+}
+
+.state {
+  margin: 0;
+  color: var(--on-surface-retreat);
+  font: var(--font-body-small);
+}
+
+.pager {
+  display: flex;
+  gap: var(--spacing-2xs);
+}

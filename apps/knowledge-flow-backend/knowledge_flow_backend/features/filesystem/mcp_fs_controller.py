@@ -14,19 +14,56 @@
 
 import logging
 import mimetypes
+from contextlib import asynccontextmanager, suppress
+from hashlib import sha256
 from typing import Annotated, NoReturn
+from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, Response, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Path, Query, Request, Response, UploadFile
 from fred_core import AuthorizationError, KeycloakUser, get_current_user
+from fred_core.filesystem.office_files import OFFICE_DOWNLOAD_ROUTE, office_workspace_path
+from fred_core.security.oidc import is_conversation_fork_workload, require_own_credential_or_service
+from pydantic import BaseModel, Field
+from sqlalchemy import text
 
+from knowledge_flow_backend.application_context import get_configuration
 from knowledge_flow_backend.features.filesystem.mcp_fs_service import McpFilesystemService
 from knowledge_flow_backend.features.filesystem.virtual_fs_contract import (
     FileReadPage,
     absolute_virtual_path,
     normalize_virtual_path,
 )
+from knowledge_flow_backend.features.ingestion.attachment_references import attachment_sessions
 
 logger = logging.getLogger(__name__)
+
+_FORK_ID = r"^fork-[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+
+
+class _OfficeCopyRequest(BaseModel):
+    target: str = Field(pattern=_FORK_ID)
+    owner: str = Field(pattern=r"^[^/\\]+$")
+    team: str = Field(pattern=r"^[^/\\]+$")
+    agent: str = Field(pattern=r"^[^/\\]+$")
+    hrefs: dict[str, str] = Field(max_length=250)
+
+
+async def _office_workload(caller: KeycloakUser = Depends(require_own_credential_or_service)) -> None:
+    if not is_conversation_fork_workload(caller, get_configuration().security.conversation_fork_client_id):
+        raise HTTPException(403)
+
+
+@asynccontextmanager
+async def _office_copy_lock(session_id: str):
+    async with attachment_sessions()() as session, session.begin():
+        # The dedicated Temporal queue bounds concurrent copies. A conflicting request retries.
+        acquired = await session.scalar(
+            text("SELECT pg_try_advisory_xact_lock(hashtextextended(:key, 0))"),
+            {"key": "fork-office:" + session_id},
+        )
+        if not acquired:
+            raise HTTPException(503, "office_copy_busy")
+        yield session
 
 
 class McpFilesystemController:
@@ -68,6 +105,85 @@ class McpFilesystemController:
     # ----------- Routes -----------
 
     def _register_routes(self, router: APIRouter):
+        @router.post("/internal/conversation-fork/office", include_in_schema=False, dependencies=[Depends(_office_workload)])
+        async def copy_office_files(body: _OfficeCopyRequest, request: Request) -> dict[str, str]:
+            async with _office_copy_lock(body.target) as session:
+                allowed = await session.scalar(
+                    text("""
+                    SELECT 1 FROM session_metadata WHERE session_id=:target AND user_id=:owner
+                      AND team_id=:team AND agent_instance_id=:agent AND deleted_at IS NULL
+                      AND trace_erasing=false AND conversation_fork->>'status'='preparing'
+                """),
+                    {"target": body.target, "owner": body.owner, "team": body.team, "agent": body.agent},
+                )
+                if not allowed:
+                    raise HTTPException(409, "office_target_unavailable")
+                base = request.url.path.removesuffix("/internal/conversation-fork/office")
+                return await self._copy_office_files(body, base + OFFICE_DOWNLOAD_ROUTE)
+
+        @router.delete("/internal/conversation-fork/office/{target}", status_code=204, include_in_schema=False, dependencies=[Depends(_office_workload)])
+        async def erase_office_files(target: Annotated[str, Path(pattern=_FORK_ID)]) -> Response:
+            async with _office_copy_lock(target) as session:
+                scope = (
+                    await session.execute(
+                        text("""
+                    SELECT user_id, team_id, agent_instance_id FROM session_metadata
+                    WHERE session_id=:target AND trace_erasing=true AND conversation_fork IS NOT NULL
+                """),
+                        {"target": target},
+                    )
+                ).one_or_none()
+                if scope is None or any(not item or item in {".", ".."} or "/" in item or "\\" in item for item in scope):
+                    raise HTTPException(409, "office_target_unavailable")
+                owner, team, agent = scope
+                with suppress(FileNotFoundError):
+                    await self.service.scoped_areas.erase_fork_office_exports(KeycloakUser(uid=owner, username=owner, roles=[]), team, agent, target)
+            return Response(status_code=204)
+
+        self._register_public_routes(router)
+
+    async def _copy_office_files(self, body: _OfficeCopyRequest, download_prefix: str) -> dict[str, str]:
+        user = KeycloakUser(uid=body.owner, username=body.owner, roles=[])
+        root = f"teams/{body.team}/agents/{body.agent}/users/{body.owner}/outputs/{body.target}/office-versions"
+        result = {}
+        total = 0
+        for original, href in body.hrefs.items():
+            source = office_workspace_path(href, body.owner, body.team, body.agent)
+            if source is None or office_workspace_path(original, body.owner, body.team, body.agent) is None:
+                raise HTTPException(422, "invalid_office_version")
+            parent, name = source.rsplit("/", 1)
+            version = parent.rsplit("/", 1)[1]
+            has_deck_digest = "/office-versions/" in source and source.endswith((".pptx", ".pdf"))
+            if not has_deck_digest:
+                workbook = source.removesuffix(".preview.json").removesuffix(".xlsx")
+                version = sha256(workbook.encode()).hexdigest()
+            target = f"{root}/{version}/{name}"
+            try:
+                destination = await self.service.stat(user, target)
+            except FileNotFoundError:
+                try:
+                    current = await self.service.stat(user, source)
+                except FileNotFoundError:
+                    continue
+                if not current.is_file() or current.size is None or current.size > 64 * 1024 * 1024 or total + current.size > 128 * 1024 * 1024:
+                    raise HTTPException(409, "office_copy_limit")
+                try:
+                    data = await self.service.read_bytes(user, source)
+                except FileNotFoundError:
+                    continue
+                if len(data) != current.size:
+                    raise HTTPException(503, "office_version_changed")
+                if has_deck_digest and source.endswith(".pptx") and sha256(data).hexdigest() != version:
+                    raise HTTPException(409, "invalid_office_version")
+                await self.service.write_bytes(user, target, data)
+                total += len(data)
+            else:
+                if not destination.is_file():
+                    raise HTTPException(409, "invalid_office_version")
+            result[original] = download_prefix + quote(target, safe="/")
+        return result
+
+    def _register_public_routes(self, router: APIRouter):
         @router.get("/fs/list", tags=["Filesystem"], summary="List a directory", operation_id="ls")
         async def list_entries(
             path: str = "/",

@@ -68,6 +68,8 @@ from fred_core.kpi.kpi_writer import KPIWriter
 from fred_core.kpi.log_kpi_store import KpiLogStore
 from fred_core.kpi.noop_kpi_writer import NoOpKPIWriter
 from fred_core.kpi.prometheus_kpi_store import PrometheusKPIStore
+from fred_core.model.openai_chat import FredChatOpenAI
+from fred_core.model.streamed_tool_call_ids import AsyncToolCallIdTransport
 from fred_core.security.delegation import (
     AssertedUser,
     get_delegation_config,
@@ -134,7 +136,7 @@ from fred_sdk.contracts.runtime import (
 )
 from langchain_core.messages import AIMessage
 from langgraph.checkpoint.base import empty_checkpoint
-from pydantic import AnyHttpUrl
+from pydantic import AnyHttpUrl, SecretStr
 
 
 def test_office_author_uses_only_verified_execution_subject() -> None:
@@ -2771,6 +2773,94 @@ async def test_failed_incremental_upload_does_not_delay_terminal_facts(
     assert finalizations[0]["outcome"] == "completed"
     assert finalizations[-1]["recording_complete"] is False
     assert finalizations[-1]["degradation"] == "storage"
+
+
+def test_managed_sse_records_relay_pairs_without_changing_client_events(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def frame(delta: dict[str, str], finish_reason: str | None = None) -> bytes:
+        value = {
+            "id": "chatcmpl-test",
+            "object": "chat.completion.chunk",
+            "created": 0,
+            "model": "synthetic",
+            "choices": [{"index": 0, "delta": delta, "finish_reason": finish_reason}],
+        }
+        return b"data: " + json.dumps(value).encode() + b"\n\n"
+
+    provider_body = (
+        frame({"role": "assistant", "content": "same"})
+        + frame({"content": "same"})
+        + frame({}, "stop")
+        + b"data: [DONE]\n\n"
+    )
+    upstream = httpx.AsyncClient(
+        transport=AsyncToolCallIdTransport(
+            httpx.MockTransport(
+                lambda _: httpx.Response(
+                    200,
+                    headers={"content-type": "text/event-stream"},
+                    stream=httpx.ByteStream(provider_body),
+                )
+            )
+        )
+    )
+    model = FredChatOpenAI(
+        api_key=SecretStr("fixture"),  # pragma: allowlist secret
+        base_url="https://provider.test/v1",
+        model="synthetic",
+        streaming=True,
+        http_async_client=upstream,
+    )
+    monkeypatch.setattr(
+        agent_app_module,
+        "_build_chat_model_factory",
+        lambda _: StaticChatModelFactory(model),
+    )
+    writer = MagicMock(spec=TraceBlockWriter)
+    writer.value_capacity = 1024 * 1024
+    writer.remaining_capacity = writer.value_capacity
+    writer.append.return_value = ()
+    buffer = HttpTurnBuffer(block_writer=writer)
+    capture = ManagedTurnCapture("trace-fixture", MagicMock(), http=buffer)
+    monkeypatch.setattr(
+        agent_app_module, "_admit_managed_turn_capture", AsyncMock(return_value=capture)
+    )
+    monkeypatch.setattr(ManagedTurnCapture, "finish", MagicMock())
+    definition = _EchoAgent()
+    app = create_agent_app(
+        registry={definition.agent_id: definition}, config=_build_test_config(tmp_path)
+    )
+    try:
+        with TestClient(app) as client:
+            response = client.post(
+                "/pod/v1/agents/execute/stream",
+                json={
+                    "agent_id": definition.agent_id,
+                    "input": "Echo identical fragments.",
+                    "session_id": "relay-example",
+                },
+            )
+            response.raise_for_status()
+    finally:
+        asyncio.run(upstream.aclose())
+    events = [
+        json.loads(line[6:])
+        for line in response.text.splitlines()
+        if line.startswith("data: ")
+    ]
+    assert [
+        event["delta"] for event in events if event["kind"] == "assistant_delta"
+    ] == [
+        "same",
+        "same",
+    ]
+    assert "relay_origin" not in response.text
+    (attempt,) = buffer.attempts
+    assert attempt.sse is not None
+    relay = attempt.sse.summary(stored=True).relay
+    assert relay is not None
+    assert relay.pair_count == sum(relay.counts_ms.values()) == 2
 
 
 @pytest.mark.asyncio

@@ -69,6 +69,7 @@ from fred_sdk.contracts.capability.manifest import (
     REASONING_EFFORT_LEVELS,
     ReasoningEffortLevel,
 )
+from fred_sdk.contracts.execution import is_managed_fork_session_id
 from fred_sdk.contracts.models import TeamScopePolicy
 from fred_sdk.contracts.prompt_utils import find_reserved_prompt_tag
 from pydantic import ValidationError
@@ -176,7 +177,10 @@ from control_plane_backend.scheduler.policies.policy_models import (
 from control_plane_backend.scheduler.policies.retention_resolver import (
     resolve_team_retention_view,
 )
-from control_plane_backend.sessions.attachment_store import SessionAttachmentRecord
+from control_plane_backend.sessions.attachment_store import (
+    AttachmentRegistrationError,
+    SessionAttachmentRecord,
+)
 from control_plane_backend.sessions.erasure_tasks import (
     find_active_erasure_task_id,
     schedule_erasure_task,
@@ -2834,6 +2838,13 @@ class SessionAttachmentRequestError(Exception):
 def _to_session_attachment_summary(
     record: SessionAttachmentRecord,
 ) -> SessionAttachmentSummary:
+    if record.released_at is not None:
+        return SessionAttachmentSummary(
+            attachment_id=record.attachment_id,
+            name=record.name,
+            summary_md="",
+            cleanup_pending=True,
+        )
     return SessionAttachmentSummary(
         attachment_id=record.attachment_id,
         name=record.name,
@@ -3829,6 +3840,7 @@ def _session_usable_for_execution(
         session_record is None
         or session_record.trace_retained_after_delete
         or session_record.trace_erasing
+        or session_record.fork_status in {"preparing", "failed"}
     ):
         return False
     if str(session_record.team_id) != str(team_id):
@@ -4179,7 +4191,21 @@ async def get_runtime_binding_for_team(
     async def _team_reads(session: AsyncSession | None):
         if owner_session is not None:
             user_id, session_id = owner_session
-            if await deps.get_session_metadata_store().owner_hidden_sessions(
+            store = deps.get_session_metadata_store()
+            if is_managed_fork_session_id(session_id):
+                record = await store.get(session_id, session=session)
+                if (
+                    record is None
+                    or record.team_id != team_id
+                    or record.user_id != user_id
+                    or record.agent_instance_id != agent_instance_id
+                    or record.deleted_at is not None
+                    or record.trace_erasing
+                    or record.trace_retained_after_delete
+                    or record.fork_status != "ready"
+                ):
+                    raise ExecutionPreparationError("fork_not_ready", http_status=409)
+            elif await store.owner_hidden_sessions(
                 None, user_id, [session_id], session=session
             ):
                 raise ExecutionPreparationError("conversation_removed", http_status=403)
@@ -5480,6 +5506,7 @@ async def list_session_attachments(
     session_id: str,
     user_id: str,
     deps: ProductServiceDependencies,
+    include_pending_cleanup: bool = False,
 ) -> list[SessionAttachmentSummary]:
     """
     List persisted conversation attachments for one owned session.
@@ -5493,13 +5520,16 @@ async def list_session_attachments(
     - the function enforces that the session belongs to the given user
     """
 
-    await _get_owned_session_record(
+    conversation = await _get_owned_session_record(
         deps=deps,
         team_id=team_id,
         session_id=session_id,
         user_id=user_id,
     )
-    records = await deps.get_session_attachment_store().list_for_session(session_id)
+    records = await deps.get_session_attachment_store().list_for_session(
+        session_id,
+        include_released=include_pending_cleanup and conversation.user_id == user_id,
+    )
     return [_to_session_attachment_summary(record) for record in records]
 
 
@@ -5538,18 +5568,22 @@ async def create_session_attachment(
         document_uid=request.document_uid,
     )
     store = deps.get_session_attachment_store()
-    await store.save(
-        SessionAttachmentRecord(
-            session_id=session_id,
-            attachment_id=request.attachment_id,
-            name=request.name,
-            mime=request.mime,
-            size_bytes=request.size_bytes,
-            summary_md=request.summary_md,
-            document_uid=request.document_uid,
-            storage_key=request.storage_key,
+    try:
+        await store.save(
+            SessionAttachmentRecord(
+                session_id=session_id,
+                attachment_id=request.attachment_id,
+                name=request.name,
+                mime=request.mime,
+                size_bytes=request.size_bytes,
+                summary_md=request.summary_md,
+                document_uid=request.document_uid,
+                storage_key=request.storage_key,
+            ),
+            owner=(user_id, str(team_id)),
         )
-    )
+    except AttachmentRegistrationError as exc:
+        raise SessionAttachmentRequestError(str(exc), http_status=409) from exc
     saved = await store.list_for_session(session_id)
     created = next(
         (item for item in saved if item.attachment_id == request.attachment_id), None
@@ -5592,22 +5626,27 @@ async def delete_session_attachment(
         user_id=user_id,
     )
     store = deps.get_session_attachment_store()
-    records = await store.list_for_session(session_id)
-    record = next(
-        (item for item in records if item.attachment_id == attachment_id), None
-    )
-    if record is None:
-        return False
+    found, pending = await store.release(session_id, attachment_id)
+    if pending is not None:
+        await purge_released_attachment(deps, pending, authorization)
+    return found
 
+
+async def purge_released_attachment(
+    deps: ProductServiceDependencies,
+    record: SessionAttachmentRecord,
+    authorization: str,
+    token_provider: RefreshableTokenProvider | None = None,
+) -> None:
     await _delete_knowledge_flow_attachment(
         deps=deps,
         authorization=authorization,
         document_uid=record.document_uid,
         storage_key=record.storage_key,
-        session_id=session_id,
+        session_id=record.session_id,
+        token_provider=token_provider,
     )
-    await store.delete(session_id, attachment_id)
-    return True
+    await deps.get_session_attachment_store().finish_release(record)
 
 
 async def delete_session(
@@ -5987,4 +6026,5 @@ def _record_to_item(record: SessionMetadataRecord) -> SessionListItem:
         context_prompt_ids=record.context_prompt_ids,
         created_at=record.created_at,
         updated_at=record.updated_at,
+        fork_status=record.fork_status,
     )

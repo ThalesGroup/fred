@@ -130,8 +130,9 @@ Phase 3a uses one control-plane-owned bootstrap payload:
   - `team_admin_charter_enabled`
     - whether `app.team_admin_charter_version` is configured; see §54
   - `kpi_analytics_available`
-    - true only when an OpenSearch KPI store backs the `/kpi` read routes;
-      without it, the frontend hides KPI analytics surfaces
+    - true only when a KPI event store (OpenSearch or PostgreSQL, see §77)
+      backs the `/kpi` read routes; without it, the frontend hides KPI
+      analytics surfaces
   - `feature_flags`
   - `permissions`
   - `upload_warning`
@@ -832,6 +833,13 @@ Implementation note: the system must stay compatible with open-source storage st
 without hard-coding MinIO, OpenSearch, or any other specific vendor service into the
 contract. Browser-facing download references remain Fred/Knowledge Flow links represented
 as `LinkPart`; storage-provider URLs and credentials are implementation details.
+
+The attachment inventory includes active references by default. A conversation
+owner using their own credential can request `include_pending_cleanup=true`
+to see released items whose physical cleanup can still be retried. A pending
+item has its attachment ID, name and `cleanup_pending: true`, with an empty
+summary. The same attachment DELETE retries cleanup. Released references stay
+out of retrieval and fork inheritance while cleanup is pending.
 
 See `docs/swift/design/FILESYSTEM.md`.
 
@@ -5458,8 +5466,8 @@ availability come from Control Plane's catalog and runtime access checks.
 
 ### Catalog search, title authorization, and ordering
 
-The catalog UI defaults to shared conversations with a recorded terminal
-failure. The catalog returns all distinct recorded failure categories in
+The catalog UI defaults to shared conversations and all recorded outcomes.
+The catalog returns all distinct recorded terminal failure categories in
 `outcomes`, with the representative failure first. Filters and text search
 match every recorded failure. When no turn failed, `outcomes` contains the
 latest recorded state. An admitted first turn with no final outcome is
@@ -5472,13 +5480,33 @@ and recorded outcome categories. Clients can provide matching localized
 outcome categories via `query_outcomes`. An exact support error reference can
 match any recorded failed turn. `user_display_name` includes the first and last
 name when available, with the username or ID as a fallback. Existing exact
-owner, team, consent, and time filters remain supported. Keyset pages use the
+owner, team, consent, and time filters remain supported. The personal-spaces
+filter matches the personal team ID prefix and can be combined with named team
+IDs. The technical-failures filter excludes content policy blocks. Keyset pages use the
 selected sort and conversation ID. A cursor records the anchor's revision without including a title. A
 missing or changed anchor returns `409 stale_trace_cursor`, and the catalog
 restarts from the first page with the current filter and selection.
 Catalog rows expose `has_active_consent` independently of effective `access`.
 The consent sort groups rows by active grants, including in the loopback
 profile where effective access can be local.
+
+The catalog accepts up to 200 rows per page. When requested, the catalog
+returns the total and the page's zero-based position in the same SQL snapshot
+for current keyset cursors. The legacy timestamp cursor omits the position.
+Each row counts distinct recorded exchanges visible in Control Plane. The count
+depends on capture and retained diagnostic history. A selection-only read uses
+the same filters and returns conversation IDs and effective access for up to
+50,000 matches. A larger selection asks the operator to refine the filters.
+The operator-only failures endpoint projects recorded error categories, content
+blocks, turn numbers and confirmed HTTP statuses for one conversation. It
+includes technical HTTP and tool errors from captured evidence and omits
+message and tool payloads. The catalog's optional `last_error_at` is the
+recorded start of the latest failed, interrupted, or blocked turn. Reports
+without a capture use the start recorded in the report. The `last_error` sort
+orders the filtered catalog by this field before pagination and puts nulls
+last in both directions. The row's `has_diagnostics` flag includes recovered
+HTTP and tool errors on completed turns so those details can open from the
+result badge.
 
 The trace detail response includes the conversation's team name and signed
 uploaded image URL, agent instance ID, source template key, role and
@@ -5594,6 +5622,13 @@ provider lanes keyed by HTTP attempt reference. Frame and header reads at
 require the registered runtime and current consent through the segment's saved
 end rank. Both services recheck access after reading the evidence. Authorized
 content exports include header JSON separately from raw frames.
+
+New provider lanes can include a bounded histogram of confirmed SSE relay
+intervals (`relay.counts_ms`) and a total count of confirmed pairs
+(`relay.pair_count`). A capture segment retains at most 2048 samples across
+its provider lanes. The metadata describes timing only and uses the existing
+operator access. The inspector merges the histogram counts for the requested
+lanes before taking the nearest-rank P95.
 
 Captured timelines keep page starts on the lane summary. The
 `/sse-index/{exchange_id}/{ref}/{page}` operator route returns a bounded page
@@ -5799,3 +5834,49 @@ Skipping closes the offer. Submitted `completed_tours` merge into the same
 preference row in that transaction, keeping the highest version per tour.
 A non-empty `completed_tours` preferences patch also merges by highest version
 to retain completions across tabs. An empty map or null resets progress.
+
+## 77. Contract Notes - managed conversation fork preparation (2026-12-02)
+
+For an owned, available managed conversation, `GET .../sessions/{id}/fork-anchors`
+returns eligible completed exchange IDs. `POST .../sessions/{id}/fork` accepts
+one exchange and a client-generated UUID creation key. It returns the same
+target for repeated requests with the same scope and key. The server reserves
+the target ID and copies the source title at creation.
+
+The owned session list and details expose `fork_status` as `preparing`,
+`ready`, or `failed`. Details also report source availability and expose the
+source ID only while it can be opened by the caller. A preparing or failed
+target cannot execute. Ready details contain the terminal copied rank and
+the historical composer settings. A selection is only a candidate: the chat
+uses the current team's visible corpus to restore library and document picks.
+Knowledge Flow still checks document-level access when the branch uses them.
+
+The reservation also records a pending workflow delivery. The Control Plane
+worker uses the due-fork index to submit it to a dedicated Temporal task queue
+with an idempotent workflow ID. Temporal retries the Runtime copy up to three
+times. The queue is the configured lifecycle task queue with `-forks` appended
+and has two concurrent activity slots per worker replica. Temporal receives
+the target ID and retry generation, with copy settings stored in PostgreSQL.
+This feature requires the Temporal scheduler and Control Plane workload
+credentials. Deployments without them offer no fork anchors.
+
+A reservation expires after five minutes, including when all workers are
+unavailable. The owner can retry a retryable failed target using
+`POST .../sessions/{id}/fork/retry`. A manual retry advances its generation so
+the previous workflow cannot publish readiness or overwrite the error.
+Deleting a fork closes its Runtime write fence before erasing the copied
+state. Runtime copy receipts support recovery after a commit with a lost
+response, including when the source has since been erased.
+
+## 78. Contract Notes - selectable KPI event store (2026-12-07)
+
+The KPI event store is OpenSearch (default) or PostgreSQL
+(`observability.kpi.postgres`), at most one per service. Presets read it through
+the engine-neutral `KPIQuery` (`fred_core/kpi/kpi_reader_structures.py`), so
+every `/kpi` preset and the KPI export answer on either store with unchanged
+request and response shapes. PostgreSQL rows live in the Control Plane's
+`kpi_events` table, migrated by its Alembic tree. Distinct counts and latency
+percentiles can differ between engines because OpenSearch uses estimates.
+The KPI backfill command writes to OpenSearch only. Keep both connections
+configured across a cutover or rollback while both retain identifiable events.
+Session erasure covers the retained history as well as the active store.

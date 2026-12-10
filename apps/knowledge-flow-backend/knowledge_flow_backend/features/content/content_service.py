@@ -278,10 +278,10 @@ class ContentService:
         context = ApplicationContext.get_instance()
         return context.get_create_vector_store(context.get_embedder())
 
-    def _session_attachment_text(self, user: KeycloakUser, document_uid: str) -> str:
-        return self._get_vector_store().get_own_session_document_text(document_uid, user.uid)
+    def _session_attachment_text(self, user: KeycloakUser, document_uid: str, session_id: str | None) -> str:
+        return self._get_vector_store().get_own_session_document_text(document_uid, user.uid, session_id=session_id)
 
-    async def get_markdown_preview(self, user: KeycloakUser, document_uid: str) -> str:
+    async def get_markdown_preview(self, user: KeycloakUser, document_uid: str, *, session_id: str | None = None) -> str:
         """
         Return a markdown preview of the document.
         For CSV files, returns the first 200 rows as a markdown table.
@@ -297,6 +297,11 @@ class ContentService:
         try:
             document_metadata = await self.get_document_metadata(user, document_uid)
         except (FileNotFoundError, AuthorizationError):
+            if session_id is not None:
+                from knowledge_flow_backend.features.ingestion.attachment_references import session_attachment_uids
+
+                if document_uid not in await session_attachment_uids(session_id, user.uid):
+                    raise
             attachment = await self.metadata_store.get_metadata_by_uid(document_uid)
             if (
                 attachment is not None
@@ -312,7 +317,7 @@ class ContentService:
             # caller's OWN session chunks, so a denied corpus document is never
             # readable back through its vectors - empty re-raises the denial.
             try:
-                text = await asyncio.to_thread(self._session_attachment_text, user, document_uid)
+                text = await asyncio.to_thread(self._session_attachment_text, user, document_uid, None)
             except Exception:
                 # An unreachable or misconfigured vector store must not rewrite
                 # the caller's 403/404 into some unrelated status.

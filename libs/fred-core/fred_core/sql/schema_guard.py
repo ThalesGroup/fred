@@ -41,7 +41,7 @@ Example:
 from __future__ import annotations
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 
 from sqlalchemy import Column, MetaData, String, Table, func, select
 from sqlalchemy import inspect as sa_inspect
@@ -67,6 +67,10 @@ def _table_names(sync_conn: Connection) -> set[str]:
     return set(sa_inspect(sync_conn).get_table_names())
 
 
+def _column_names(sync_conn: Connection, table_name: str) -> set[str]:
+    return {col["name"] for col in sa_inspect(sync_conn).get_columns(table_name)}
+
+
 async def require_tables(
     engine: AsyncEngine,
     tables: Sequence[str],
@@ -74,6 +78,7 @@ async def require_tables(
     component: str,
     migrate_command: str,
     version_table: str | None = None,
+    required_columns: Mapping[str, Sequence[str]] | None = None,
 ) -> None:
     """
     Verify that *tables* exist, raising ``SchemaNotMigratedError`` if not.
@@ -83,6 +88,7 @@ async def require_tables(
         tables: table names the component cannot serve traffic without.
         component: name used in the log/error message, e.g. ``"fred-runtime"``.
         migrate_command: the exact command an operator must run to fix it.
+        required_columns: columns needed to serve traffic after a schema upgrade.
         version_table: the component's Alembic version table. When given and the
             tables exist but the version table is missing or empty, the database
             is schema-correct but *unmanaged* — a warning naming the recovery
@@ -104,6 +110,18 @@ async def require_tables(
             )
             logger.critical(message)
             raise SchemaNotMigratedError(message)
+
+        for table_name, names in (required_columns or {}).items():
+            columns = await conn.run_sync(_column_names, table_name)
+            missing_columns = set(names) - columns
+            if missing_columns:
+                message = (
+                    f"[SCHEMA] {component}: required columns missing from {table_name}: "
+                    f"{', '.join(sorted(missing_columns))}. Run: {migrate_command} "
+                    f"(see {MIGRATIONS_DOC})."
+                )
+                logger.critical(message)
+                raise SchemaNotMigratedError(message)
 
         if version_table is None:
             return

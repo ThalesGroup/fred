@@ -71,12 +71,12 @@ class SummarizeService:
             splitter=self.context.get_text_splitter(),
         )
 
-    async def summarize_document(self, user: KeycloakUser, document_uid: str, request: SummarizeDocumentRequest) -> SummarizeDocumentResponse:
+    async def summarize_document(self, user: KeycloakUser, document_uid: str, request: SummarizeDocumentRequest, *, session_id: str | None = None) -> SummarizeDocumentResponse:
         started = time.monotonic()
         # ContentService resolves both document sources under one uid (corpus
         # preview, or a session attachment rebuilt from its vectors), so the
         # agent never has to know which one it named.
-        markdown = await self.content_service.get_markdown_preview(user, document_uid)
+        markdown = await self.content_service.get_markdown_preview(user, document_uid, session_id=session_id)
         fetch_ms = (time.monotonic() - started) * 1000
         document = Document(page_content=markdown, metadata={})
 

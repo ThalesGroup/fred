@@ -43,17 +43,16 @@ renewable client-credentials token carrying the `delegation_caller` role and the
    disconnect or cancellation ends the run, its children and their credential
    access. A human answer is a fresh admission.
 
-Refusals stop the run with a typed reason: `authority_lost` (403, suspension, or
-`account_status_unavailable` 503) or `delegation_unavailable` (no workload token).
+An HTTP 403 received during a tool call fails the call and allows the turn to
+continue. This applies to directly called Knowledge Flow and team wiki APIs,
+the MCP HTTP request, and the Knowledge Flow MCP bridge's inner HTTP request.
+The MCP bridge omits the upstream response body. Every subsequent call still
+undergoes normal authorization using the run's credentials.
 
-The direct document markdown reader makes one exception: a 403 with the exact
-`X-Fred-Denial-Cause: permission_refused` header becomes a failed tool result
-with bounded guidance to reuse an opaque UID from authorized discovery. This
-allows a mistaken filename to be corrected in the same run without disclosing
-document existence or content. The exception applies only to a single document
-URL segment; path-shaped arguments and other operations retain terminal handling.
-Every subsequent call still undergoes normal authorization. Account suspension,
-unavailable account checks, residual 401s and unclassified 403s remain terminal.
+Run admission and the runtime's independent authorization checks retain their
+existing behavior. A receiver 401 after token renewal or an
+`account_status_unavailable` 503 still stops the run as `authority_lost`.
+Unavailable workload credentials still stop it as `delegation_unavailable`.
 
 ## Switches
 

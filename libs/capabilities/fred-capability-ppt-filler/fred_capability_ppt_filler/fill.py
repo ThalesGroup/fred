@@ -890,7 +890,7 @@ def build_fill_tools(
         #    durable download href.
         output_file_name = _sanitize_output_file_name(provided.get(_OUTPUT_NAME_FIELD))
         output_path = (
-            f"outputs/{session_id}/{output_file_name}"
+            f"outputs/{session_id}/office-versions/{hashlib.sha256(filled_bytes).hexdigest()}/{output_file_name}"
             if session_id
             else f"outputs/{output_file_name}"
         )
@@ -939,7 +939,9 @@ def build_fill_tools(
 
         if pdf_download_url and pdf_bytes is not None:
             preview = PptPreviewPart(
-                preview_id=pptx_artifact.key,
+                preview_id=f"outputs/{session_id}/{output_file_name}"
+                if session_id
+                else output_path,
                 title=output_file_name,
                 pdf_download_url=pdf_download_url,
                 version=_preview_version(pdf_bytes),

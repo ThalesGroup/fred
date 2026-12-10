@@ -55,7 +55,7 @@ Contract rules (RFC §3.2, §5.3):
 from __future__ import annotations
 
 from abc import ABC
-from collections.abc import Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, ClassVar, Generic, Literal, TypeVar, cast
 
 from langchain.agents.middleware import AgentMiddleware
@@ -67,7 +67,10 @@ from .manifest import CapabilityManifest, ChatControlSpec, UploadedFile
 from .preparation import PreparationContext, PreparationResult
 
 if TYPE_CHECKING:
+    from langchain_core.messages import BaseMessage
     from langchain_core.tools import BaseTool
+    from sqlalchemy.ext.asyncio import AsyncConnection
+    from sqlalchemy.sql import Select
 
 ConfigT = TypeVar("ConfigT", bound=BaseModel)
 StoredT = TypeVar("StoredT", bound=BaseModel)
@@ -121,6 +124,43 @@ class AgentCapability(ABC, Generic[ConfigT, StoredT, TurnOptionsT]):
     StoredConfigModel: ClassVar[type[BaseModel]]
     TurnOptionsModel: ClassVar[type[BaseModel]] = EmptyModel
     TeamSettingsModel: ClassVar[type[BaseModel]] = EmptyModel
+    # Owned manifest tables that hold the active editable state for a session.
+    conversation_state_tables: ClassVar[tuple[str, ...]] = ()
+    conversation_cleanup_tables: ClassVar[tuple[str, ...]] = ()
+    conversation_export: ClassVar[tuple[str, str] | None] = None
+    require_ready_fork_routes: ClassVar[bool] = False
+
+    async def conversation_state_keys(
+        self, connection: AsyncConnection, session_id: str
+    ) -> Mapping[tuple[str, str], Sequence[str]] | None:
+        """Filter snapshot rows, or skip unavailable state."""
+        return {}
+
+    async def copy_conversation_version_assets(
+        self,
+        connection: AsyncConnection,
+        source_session_id: str,
+        target_session_id: str,
+        versions: Select[tuple[Any]],
+        max_bytes: int,
+    ) -> int:
+        """Copy assets referenced by the retained states and return their total bytes."""
+        return 0
+
+    async def render_conversation_version(
+        self, session_id: str, state: Mapping[str, Any]
+    ) -> bytes | None:
+        return None
+
+    async def restore_fork_documents(
+        self,
+        connection: AsyncConnection,
+        target_session_id: str,
+        user_id: str,
+        checkpoint_messages: Callable[[], Awaitable[Sequence[BaseMessage]]],
+    ) -> Sequence[dict[str, Any]]:
+        """Publish cards for restored documents, with lazy access to legacy state."""
+        return ()
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)

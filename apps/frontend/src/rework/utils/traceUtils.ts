@@ -78,6 +78,17 @@ export function isInlineHttpFailure(category?: TraceFailureCategory | null): boo
   return category === "http_400" || category === "http_other_4xx";
 }
 
+export function chatFailureMessages(messages: readonly ChatMessage[]) {
+  let policyError: ChatMessage | undefined;
+  for (const message of messages) {
+    if (message.channel === "error" && message.metadata?.content_notice) policyError = message;
+  }
+  const terminalError = policyError?.metadata?.support_error_ref
+    ? policyError
+    : messages.find((message) => message.channel === "error" && message.metadata?.support_error_ref);
+  return { policyError, terminalError };
+}
+
 function toolCallPart(msg: ChatMessage): ToolCallPart | undefined {
   const p = msg.parts?.[0];
   if (p?.type === "tool_call") return p as ToolCallPart;

@@ -21,18 +21,20 @@
   overflow: visible;
 }
 
-/* Toggle (summary line) -------------------------------------------------- */
-.toggle {
+.header {
   display: flex;
   align-items: center;
   gap: var(--spacing-2xs);
+  padding: 2px 0;
+  width: 100%;
+  color: var(--on-surface-retreat);
+}
+
+.toggle {
   transition: color 150ms;
   cursor: pointer;
   border: none;
   background: none;
-  padding: 2px 0;
-  width: 100%;
-  color: var(--on-surface-retreat);
   text-align: left;
 }
 

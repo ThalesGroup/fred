@@ -17,24 +17,48 @@ from __future__ import annotations
 import asyncio
 import logging
 from datetime import datetime
-from typing import Any
 
 from fastapi import Request
 from fred_core import KeycloakUser
-from fred_core.kpi.opensearch_kpi_store import OpenSearchKPIStore
+from fred_core.kpi.base_kpi_store import BaseKPIStore
+from fred_core.kpi.kpi_reader_structures import (
+    KPIAgg,
+    KPIQuery,
+    all_of,
+    between,
+    eq,
+    exists,
+)
 
+from control_plane_backend.kpi.presets.agents_total import CREATED, DELETED
+from control_plane_backend.kpi.presets.analytics_agents import BY_AGENT_ID
 from control_plane_backend.kpi.presets.base import PresetDef
-from control_plane_backend.kpi.presets.common import LabelValuePoint, LabelValueResponse
+from control_plane_backend.kpi.presets.common import (
+    LabelValuePoint,
+    LabelValueResponse,
+    read,
+)
 
 logger = logging.getLogger(__name__)
 
 BUCKET_SIZE = 500
 OVERFLOW_THRESHOLD = 20_000
 OVERFLOW_LABEL = "20000+"
+PROMPT_FIELD = "dims.system_prompt_chars"
+PROMPT_CHARS = KPIAgg(alias="chars", op="latest", field=PROMPT_FIELD)
+
+
+def _agents(metric: str, *, before: datetime) -> KPIQuery:
+    return KPIQuery(
+        where=all_of(
+            between(lt=before), eq("metric.name", metric), exists(BY_AGENT_ID.name)
+        ),
+        group_by=[BY_AGENT_ID],
+    )
 
 
 async def query_agent_prompt_length_distribution(
-    store: OpenSearchKPIStore,
+    store: BaseKPIStore,
     *,
     user: KeycloakUser,
     since: datetime,
@@ -49,121 +73,38 @@ async def query_agent_prompt_length_distribution(
     # as a follow-up (KPI-ANALYTICS-RFC.md v3 §2.3).
     del user, request
 
-    # Pass 1 - agents created before `until`.
-    # We use a large `size` on the terms agg to capture all known agents.
-    created_body: dict[str, Any] = {
-        "size": 0,
-        "query": {
-            "bool": {
-                "filter": [
-                    {"range": {"@timestamp": {"lt": until.isoformat()}}},
-                    {"term": {"metric.name": "agent.created_total"}},
-                    {"exists": {"field": "dims.agent_instance_id"}},
-                ]
-            }
-        },
-        "aggs": {
-            "by_agent": {
-                "terms": {"field": "dims.agent_instance_id", "size": 10000},
-            }
-        },
-    }
-    created_resp = await asyncio.to_thread(
-        store.client.search, index=store.index, body=created_body
+    # Agents created before `until`, less those deleted before `since`.
+    created, deleted = await asyncio.gather(
+        read(store, _agents(CREATED, before=until)),
+        read(store, _agents(DELETED, before=since)),
     )
-    created_ids: set[str] = {
-        str(b["key"])
-        for b in created_resp.get("aggregations", {})
-        .get("by_agent", {})
-        .get("buckets", [])
+    alive_ids = {r.text(BY_AGENT_ID.name) or "" for r in created.rows} - {
+        r.text(BY_AGENT_ID.name) or "" for r in deleted.rows
     }
-
-    if not created_ids:
-        return LabelValueResponse(rows=[], since=since, until=until)
-
-    # Pass 1b — agents deleted strictly before `since` (they were gone before the window).
-    deleted_body: dict[str, Any] = {
-        "size": 0,
-        "query": {
-            "bool": {
-                "filter": [
-                    {"range": {"@timestamp": {"lt": since.isoformat()}}},
-                    {"term": {"metric.name": "agent.deleted_total"}},
-                    {"exists": {"field": "dims.agent_instance_id"}},
-                ]
-            }
-        },
-        "aggs": {
-            "by_agent": {
-                "terms": {"field": "dims.agent_instance_id", "size": 10000},
-            }
-        },
-    }
-    deleted_resp = await asyncio.to_thread(
-        store.client.search, index=store.index, body=deleted_body
-    )
-    deleted_before_window: set[str] = {
-        str(b["key"])
-        for b in deleted_resp.get("aggregations", {})
-        .get("by_agent", {})
-        .get("buckets", [])
-    }
-
-    alive_ids = created_ids - deleted_before_window
     if not alive_ids:
         return LabelValueResponse(rows=[], since=since, until=until)
 
-    # Pass 2 — for each alive agent, find the latest lifecycle event (created or
-    # updated) before `until` and read system_prompt_chars from its dims.
-    latest_body: dict[str, Any] = {
-        "size": 0,
-        "query": {
-            "bool": {
-                "filter": [
-                    {"range": {"@timestamp": {"lt": until.isoformat()}}},
-                    {
-                        "terms": {
-                            "metric.name": ["agent.created_total", "agent.updated"]
-                        }
-                    },
-                    {"terms": {"dims.agent_instance_id": list(alive_ids)}},
-                    {"exists": {"field": "dims.system_prompt_chars"}},
-                ]
-            }
-        },
-        "aggs": {
-            "by_agent": {
-                "terms": {"field": "dims.agent_instance_id", "size": 10000},
-                "aggs": {
-                    "latest_event": {
-                        "top_hits": {
-                            "size": 1,
-                            "sort": [{"@timestamp": {"order": "desc"}}],
-                            "_source": {"includes": ["dims.system_prompt_chars"]},
-                        }
-                    }
-                },
-            }
-        },
-    }
-    latest_resp = await asyncio.to_thread(
-        store.client.search, index=store.index, body=latest_body
+    # Each alive agent's prompt length, from its latest lifecycle event before `until`.
+    latest = await read(
+        store,
+        KPIQuery(
+            where=all_of(
+                between(lt=until),
+                eq("metric.name", CREATED, "agent.updated"),
+                eq(BY_AGENT_ID.name, *sorted(alive_ids)),
+                exists(PROMPT_FIELD),
+            ),
+            group_by=[BY_AGENT_ID],
+            select=[PROMPT_CHARS],
+        ),
     )
 
-    # Collect prompt lengths and bucket them.
-    bucket_counts: dict[
-        int, int
-    ] = {}  # keyed by lower bound (int) for easy gap-filling
-    for agent_bucket in (
-        latest_resp.get("aggregations", {}).get("by_agent", {}).get("buckets", [])
-    ):
-        hits = agent_bucket.get("latest_event", {}).get("hits", {}).get("hits", [])
-        if not hits:
-            continue
-        raw = hits[0]["_source"].get("dims", {}).get("system_prompt_chars", 0)
+    # Keyed by lower bound (-1 = overflow) for easy gap-filling.
+    bucket_counts: dict[int, int] = {}
+    for row in latest.rows:
         try:
-            chars = int(raw)
-        except (TypeError, ValueError):
+            chars = int(float(row.text(PROMPT_CHARS.alias) or 0))
+        except ValueError:
             chars = 0
         if chars >= OVERFLOW_THRESHOLD:
             bucket_counts[-1] = bucket_counts.get(-1, 0) + 1

@@ -20,20 +20,22 @@ import pytest
 from _kpi_test_doubles import (
     PREVIOUS_SINCE,
     SINCE,
-    TEAM_TERMS,
+    TEAMS,
     UNTIL,
     USER,
     FakeKpiStore,
-    model,
-    periods,
-    value,
+    Shape,
+    by_period,
+    filters,
+    period,
 )
-from control_plane_backend.kpi.presets.analytics_common import TURNS, VISITS
 from control_plane_backend.kpi.presets.analytics_overview import (
     ANALYTICS_OVERVIEW_PRESET,
+    VOLUMES,
     query_analytics_overview,
 )
 from fred_core.common import TeamId
+from fred_core.kpi.kpi_reader_structures import KPIRow
 from fred_core.kpi.model_impact_factors import ModelImpactFactors
 
 
@@ -51,17 +53,20 @@ def priced(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
-def _bucket(*, users: float, messages: int, cost_input_k: float) -> dict[str, Any]:
+def _period(*, users: float, messages: int, cost_input_k: float) -> Shape:
+    volumes = {
+        "visitors": users * 2,
+        "active_users": users,
+        "active_teams": 3,
+        "conversations": 7,
+        "messages": messages,
+    }
+    tokens = {"input": cost_input_k * 1000, "output": 0, "cached": 0}
     return {
-        "doc_count": messages,
-        "turns": {
-            "doc_count": messages,
-            "users": value(users),
-            "team_space": {"teams": value(3)},
-        },
-        "visits": {"users": value(users * 2)},
-        "sessions": {"doc_count": 7},
-        "tokens": {"by_model": {"buckets": [model("m", cost_input_k * 1000, 0)]}},
+        (): [KPIRow(count=messages, values=volumes)],
+        ("dims.model_name",): [
+            KPIRow(key={"dims.model_name": "m"}, count=1, values=tokens)
+        ],
     }
 
 
@@ -77,28 +82,22 @@ async def _run(store: FakeKpiStore, **kwargs: Any):
 
 
 @pytest.mark.asyncio
-async def test_overview_splits_the_two_periods_in_one_search(priced: None) -> None:
-    store = FakeKpiStore(
-        periods=periods(
-            _bucket(users=10, messages=40, cost_input_k=20),
-            _bucket(users=5, messages=10, cost_input_k=5),
-        )
+async def test_overview_reads_both_periods(priced: None) -> None:
+    store = by_period(
+        _period(users=10, messages=40, cost_input_k=20),
+        _period(users=5, messages=10, cost_input_k=5),
     )
     result = await _run(store)
 
-    assert len(store.bodies) == 1
-    filters = store.body()["aggs"]["periods"]["filters"]["filters"]
-    assert filters["current"]["range"]["@timestamp"] == {
-        "gte": SINCE.isoformat(),
-        "lt": UNTIL.isoformat(),
+    # Volumes and tokens, each over the period and the previous one.
+    assert (
+        sorted(period(q) for q in store.queries) == ["current"] * 2 + ["previous"] * 2
+    )
+    ranges = {
+        (f.gte, f.lt) for q in store.queries for f in filters(q.where) if f.is_range
     }
-    assert filters["previous"]["range"]["@timestamp"] == {
-        "gte": PREVIOUS_SINCE.isoformat(),
-        "lt": SINCE.isoformat(),
-    }
-    aggs = store.body()["aggs"]["periods"]["aggs"]
-    assert aggs["turns"]["filter"] == TURNS
-    assert aggs["visits"]["filter"] == VISITS
+    assert ranges == {(SINCE, UNTIL), (PREVIOUS_SINCE, SINCE)}
+    assert any(q.select == VOLUMES for q in store.queries)
     assert result.active_users.current == 10 and result.active_users.previous == 5
     assert result.visitors.current == 20
     assert result.messages.current == 40 and result.conversations.current == 7
@@ -113,20 +112,18 @@ async def test_overview_splits_the_two_periods_in_one_search(priced: None) -> No
 async def test_overview_filters_selected_teams() -> None:
     store = FakeKpiStore()
     result = await _run(store, team_ids=(TeamId("a"), TeamId("b")))
-    assert TEAM_TERMS in store.filters()
+    assert all(TEAMS in filters(q.where) for q in store.queries)
     assert ANALYTICS_OVERVIEW_PRESET.team_scopable
-    assert result.active_users.current is None
+    assert result.active_users.current == 0
 
 
 @pytest.mark.asyncio
 async def test_overview_per_user_cost_is_null_without_active_users(
     priced: None,
 ) -> None:
-    store = FakeKpiStore(
-        periods=periods(
-            _bucket(users=0, messages=0, cost_input_k=1),
-            _bucket(users=0, messages=0, cost_input_k=0),
-        )
+    store = by_period(
+        _period(users=0, messages=0, cost_input_k=1),
+        _period(users=0, messages=0, cost_input_k=0),
     )
     result = await _run(store)
     assert result.cost_eur_per_active_user.current is None

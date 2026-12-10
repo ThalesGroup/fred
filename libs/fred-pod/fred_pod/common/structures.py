@@ -256,6 +256,14 @@ class KpiOpenSearchSinkConfig(BaseModel):
     index: str = "kpi-index"
 
 
+class KpiPostgresSinkConfig(PostgresStoreConfig):
+    """The PostgreSQL KPI store, on its own connection and pool. Its password is
+    `FRED_POSTGRES_PASSWORD`, as for `storage.postgres`. The `kpi_events` table
+    is migrated by the control-plane tree, so it lives in that database."""
+
+    enabled: bool = False
+
+
 class KpiObservabilityConfig(BaseModel):
     """
     KPI sink configuration shared across all Fred backends.
@@ -276,10 +284,20 @@ class KpiObservabilityConfig(BaseModel):
     log: KpiLogSinkConfig = Field(default_factory=KpiLogSinkConfig)
     prometheus: KpiPrometheusSinkConfig = Field(default_factory=KpiPrometheusSinkConfig)
     opensearch: KpiOpenSearchSinkConfig = Field(default_factory=KpiOpenSearchSinkConfig)
+    postgres: KpiPostgresSinkConfig = Field(default_factory=KpiPostgresSinkConfig)
     process_metrics_interval_sec: int = Field(
         default=10,
         description="Emit process/SQL-pool KPIs every N seconds. 0 to disable.",
     )
+
+    @model_validator(mode="after")
+    def _one_event_store(self) -> "KpiObservabilityConfig":
+        if self.opensearch.enabled and self.postgres.enabled:
+            raise ValueError(
+                "observability.kpi: enable one KPI event store, opensearch or "
+                "postgres; set opensearch.enabled to false to use postgres"
+            )
+        return self
 
 
 LogOutputFormat = Literal["json", "text"]

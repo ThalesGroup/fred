@@ -14,7 +14,11 @@
 
 import { controlPlaneApi } from "../../../../slices/controlPlane/controlPlaneOpenApi";
 import { isSessionMissingError } from "../../../../slices/controlPlane/sessionDetailsReducer";
-import { crossSessionRefreshOptions, useRefetchOnWindowFocus } from "@core/hooks/crossSessionRefresh";
+import {
+  crossSessionRefreshOptions,
+  FORK_REFRESH_INTERVAL_MS,
+  useRefetchOnWindowFocus,
+} from "@core/hooks/crossSessionRefresh";
 
 const sessionDetails = controlPlaneApi.endpoints.getTeamSessionControlPlaneV1TeamsTeamIdSessionsSessionIdGet;
 
@@ -30,10 +34,15 @@ export function useConversationAvailability(
   // The URL can already point at the local session while creation is in flight.
   const awaitingLocalSession = locallyCreated && !currentData;
   const sessionNotFound = !skip && !awaitingLocalSession && isSessionMissingError(error);
+  const forkStatus = currentData?.fork_status;
   const refreshOptions = crossSessionRefreshOptions(skip);
   const { refetch } = sessionDetails.useQuerySubscription(args, {
     ...refreshOptions,
-    pollingInterval: sessionNotFound ? 0 : refreshOptions.pollingInterval,
+    pollingInterval: sessionNotFound
+      ? 0
+      : forkStatus === "preparing"
+        ? FORK_REFRESH_INTERVAL_MS
+        : refreshOptions.pollingInterval,
   });
   useRefetchOnWindowFocus(refetch, skip || sessionNotFound);
   const sessionData = sessionNotFound ? undefined : currentData;
@@ -43,6 +52,8 @@ export function useConversationAvailability(
     isReadOnly ||
     sessionNotFound ||
     sessionUnavailable ||
+    forkStatus === "preparing" ||
+    forkStatus === "failed" ||
     Boolean(sessionId && (sessionData ? sessionData.agent_instance_id !== agentInstanceId : !locallyCreated));
   return {
     sessionData,

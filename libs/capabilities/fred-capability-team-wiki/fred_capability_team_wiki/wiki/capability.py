@@ -667,6 +667,15 @@ class _TeamWikiPromptMiddleware(AgentMiddleware):
             rules, pages = await asyncio.gather(rules_read, pages_read)
         except Exception as exc:
             run_stop = unwrap_run_stop_error(exc)
+            if run_stop is None:
+                outcomes = await asyncio.gather(
+                    rules_read, pages_read, return_exceptions=True
+                )
+                for outcome in outcomes:
+                    if isinstance(outcome, BaseException):
+                        run_stop = unwrap_run_stop_error(outcome)
+                        if run_stop is not None:
+                            break
             if run_stop is not None:
                 # The run ends here, so its other read must not outlive it.
                 for read in (rules_read, pages_read):
@@ -800,7 +809,7 @@ class TeamWikiCapability(AgentCapability[TeamWikiConfig, TeamWikiConfig, EmptyMo
 
     manifest = CapabilityManifest(
         id="team_wiki",
-        version="0.1.0",
+        version="0.1.1",
         name="capability.team_wiki.name",
         description="capability.team_wiki.description",
         icon="book_2",

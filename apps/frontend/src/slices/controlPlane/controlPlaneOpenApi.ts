@@ -1028,12 +1028,35 @@ const injectedRtkApi = api.injectEndpoints({
         },
       }),
     }),
+    listConversationForkAnchors: build.query<ListConversationForkAnchorsApiResponse, ListConversationForkAnchorsApiArg>(
+      {
+        query: (queryArg) => ({
+          url: `/control-plane/v1/teams/${queryArg.teamId}/sessions/${queryArg.sessionId}/fork-anchors`,
+        }),
+      },
+    ),
+    createConversationFork: build.mutation<CreateConversationForkApiResponse, CreateConversationForkApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/teams/${queryArg.teamId}/sessions/${queryArg.sessionId}/fork`,
+        method: "POST",
+        body: queryArg.createConversationForkRequest,
+      }),
+    }),
+    retryConversationFork: build.mutation<RetryConversationForkApiResponse, RetryConversationForkApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/teams/${queryArg.teamId}/sessions/${queryArg.sessionId}/fork/retry`,
+        method: "POST",
+      }),
+    }),
     getTeamSessionAttachmentsControlPlaneV1TeamsTeamIdSessionsSessionIdAttachmentsGet: build.query<
       GetTeamSessionAttachmentsControlPlaneV1TeamsTeamIdSessionsSessionIdAttachmentsGetApiResponse,
       GetTeamSessionAttachmentsControlPlaneV1TeamsTeamIdSessionsSessionIdAttachmentsGetApiArg
     >({
       query: (queryArg) => ({
         url: `/control-plane/v1/teams/${queryArg.teamId}/sessions/${queryArg.sessionId}/attachments`,
+        params: {
+          include_pending_cleanup: queryArg.includePendingCleanup,
+        },
       }),
     }),
     postTeamSessionAttachmentControlPlaneV1TeamsTeamIdSessionsSessionIdAttachmentsPost: build.mutation<
@@ -1852,9 +1875,12 @@ const injectedRtkApi = api.injectEndpoints({
         url: `/control-plane/v1/admin/conversation-traces`,
         params: {
           failed_only: queryArg.failedOnly,
+          technical_failures_only: queryArg.technicalFailuresOnly,
+          completed_only: queryArg.completedOnly,
           outcomes: queryArg.outcomes,
           include_content_policy_blocked: queryArg.includeContentPolicyBlocked,
           team_ids: queryArg.teamIds,
+          personal_spaces: queryArg.personalSpaces,
           user_id: queryArg.userId,
           consent: queryArg.consent,
           query: queryArg.query,
@@ -1866,8 +1892,16 @@ const injectedRtkApi = api.injectEndpoints({
           direction: queryArg.direction,
           limit: queryArg.limit,
           cursor: queryArg.cursor,
+          include_total: queryArg.includeTotal,
+          selection_only: queryArg.selectionOnly,
         },
       }),
+    }),
+    listConversationTraceFailures: build.query<
+      ListConversationTraceFailuresApiResponse,
+      ListConversationTraceFailuresApiArg
+    >({
+      query: (queryArg) => ({ url: `/control-plane/v1/admin/conversation-traces/${queryArg.sessionId}/failures` }),
     }),
     recordChatStreamStop: build.mutation<RecordChatStreamStopApiResponse, RecordChatStreamStopApiArg>({
       query: (queryArg) => ({
@@ -3666,11 +3700,29 @@ export type DeleteTeamSessionControlPlaneV1TeamsTeamIdSessionsSessionIdDeleteApi
   /** The reviewed active trace consent grant ID, or `unshared`. */
   expectedTraceGrantId?: string | null;
 };
+export type ListConversationForkAnchorsApiResponse = /** status 200 Successful Response */ string[];
+export type ListConversationForkAnchorsApiArg = {
+  teamId: string;
+  sessionId: string;
+};
+export type CreateConversationForkApiResponse = /** status 202 Successful Response */ SessionListItem;
+export type CreateConversationForkApiArg = {
+  teamId: string;
+  sessionId: string;
+  createConversationForkRequest: CreateConversationForkRequest;
+};
+export type RetryConversationForkApiResponse = /** status 202 Successful Response */ SessionListItem;
+export type RetryConversationForkApiArg = {
+  teamId: string;
+  sessionId: string;
+};
 export type GetTeamSessionAttachmentsControlPlaneV1TeamsTeamIdSessionsSessionIdAttachmentsGetApiResponse =
   /** status 200 Successful Response */ SessionAttachmentSummary[];
 export type GetTeamSessionAttachmentsControlPlaneV1TeamsTeamIdSessionsSessionIdAttachmentsGetApiArg = {
   teamId: string;
   sessionId: string;
+  /** Include items whose cleanup the owner can retry. */
+  includePendingCleanup?: boolean;
 };
 export type PostTeamSessionAttachmentControlPlaneV1TeamsTeamIdSessionsSessionIdAttachmentsPostApiResponse =
   /** status 201 Successful Response */ SessionAttachmentSummary;
@@ -4189,9 +4241,12 @@ export type ListConversationTraceTeamsApiArg = void;
 export type ListConversationTracesApiResponse = /** status 200 Successful Response */ ConversationTraceCatalog;
 export type ListConversationTracesApiArg = {
   failedOnly?: boolean;
+  technicalFailuresOnly?: boolean;
+  completedOnly?: boolean;
   outcomes?: (TraceOutcome | TraceFailureCategory | TraceChatStreamEnd | "in_progress")[];
   includeContentPolicyBlocked?: boolean;
   teamIds?: string[];
+  personalSpaces?: boolean;
   userId?: string | null;
   consent?: TraceConsentFilter;
   query?: string;
@@ -4203,6 +4258,12 @@ export type ListConversationTracesApiArg = {
   direction?: "asc" | "desc";
   limit?: number;
   cursor?: string | null;
+  includeTotal?: boolean;
+  selectionOnly?: boolean;
+};
+export type ListConversationTraceFailuresApiResponse = /** status 200 Successful Response */ TraceCatalogTurnFailure[];
+export type ListConversationTraceFailuresApiArg = {
+  sessionId: string;
 };
 export type RecordChatStreamStopApiResponse = unknown;
 export type RecordChatStreamStopApiArg = {
@@ -6433,6 +6494,7 @@ export type SessionListItem = {
   context_prompt_ids?: string[];
   created_at?: string | null;
   updated_at?: string | null;
+  fork_status?: ("preparing" | "ready" | "failed") | null;
 };
 export type CreateSessionRequest = {
   /** Frontend-generated UUID. Must not contain ':', which pods reserve to name graph threads. */
@@ -6488,9 +6550,18 @@ export type SessionDetails = {
   context_prompt_ids?: string[];
   created_at?: string | null;
   updated_at?: string | null;
+  fork_status?: ("preparing" | "ready" | "failed") | null;
   agent_deleted?: boolean;
   /** Browser-facing history URL, independent of agent execution availability. */
   messages_url?: string | null;
+  fork_source_status?: ("available" | "deleted" | "unavailable") | null;
+  fork_source_session_id?: string | null;
+  fork_error?: string | null;
+  fork_retryable?: boolean | null;
+  fork_final_rank?: number | null;
+  fork_composer_settings?: {
+    [key: string]: JsonValue;
+  } | null;
 };
 export type UpdateSessionRequest = {
   /** Frontend-observed last activity timestamp. Used only for control-plane session metadata freshness, not runtime message history. */
@@ -6499,6 +6570,10 @@ export type UpdateSessionRequest = {
   title?: string | null;
   /** Full ordered replacement set of prompt-library ids to attach as chat context (personal/team prompt UUIDs or 'default:{category}'). The server diffs against the current set: removed ids are detached, new ids attached, order rewritten. An empty list clears the context. Omit the field entirely to leave the context unchanged (e.g. on a freshness-only PATCH); a present null is treated as a clear. */
   context_prompt_ids?: string[] | null;
+};
+export type CreateConversationForkRequest = {
+  exchange_id: string;
+  creation_key: string;
 };
 export type SessionAttachmentSummary = {
   attachment_id: string;
@@ -6510,6 +6585,7 @@ export type SessionAttachmentSummary = {
   storage_key?: string | null;
   created_at?: string | null;
   updated_at?: string | null;
+  cleanup_pending?: true | null;
 };
 export type CreateSessionAttachmentRequest = {
   attachment_id: string;
@@ -7344,6 +7420,9 @@ export type ConversationTraceSummary = {
   access: TraceContentAccess;
   has_active_consent?: boolean;
   latest_started_at: string;
+  last_error_at?: string | null;
+  has_diagnostics?: boolean;
+  recorded_turn_count?: number;
   outcome: TraceOutcome;
   chat_stream_end?: TraceChatStreamEnd | null;
   failure_category?: TraceFailureCategory | null;
@@ -7352,12 +7431,25 @@ export type ConversationTraceSummary = {
   availability: TraceAvailability;
   support_error_ref?: string | null;
 };
+export type TraceCatalogSelectionEntry = {
+  session_id: string;
+  access: TraceContentAccess;
+};
 export type ConversationTraceCatalog = {
   conversations: ConversationTraceSummary[];
   next_cursor: string | null;
+  total?: number | null;
+  offset?: number | null;
+  selection?: TraceCatalogSelectionEntry[] | null;
 };
 export type TraceConsentFilter = "all" | "shared" | "masked";
-export type TraceCatalogSort = "latest" | "title" | "user" | "team" | "outcome" | "consent";
+export type TraceCatalogSort = "latest" | "last_error" | "title" | "user" | "team" | "outcome" | "consent";
+export type TraceCatalogTurnFailure = {
+  exchange_id: string;
+  turn_number: number | null;
+  outcome: TraceOutcome | TraceFailureCategory | TraceChatStreamEnd | "in_progress";
+  http_status?: number | null;
+};
 export type TraceHistoryBoundary = {
   exchange_id: string;
   first_rank: number;
@@ -7800,6 +7892,12 @@ export type TraceSseEnding =
   | "transport_error"
   | "http_rejected"
   | "not_sse";
+export type TraceSseRelay = {
+  counts_ms: {
+    [key: string]: number;
+  };
+  pair_count: number;
+};
 export type TraceSseLane = {
   ref: string;
   started_ms: number;
@@ -7812,6 +7910,7 @@ export type TraceSseLane = {
   ending: TraceSseEnding;
   frame_count: number;
   page_starts_ms?: number[];
+  relay?: TraceSseRelay | null;
 };
 export type TraceSseSegment = {
   observed_through_rank: number | null;
@@ -8935,6 +9034,10 @@ export const {
   useLazyGetTeamSessionControlPlaneV1TeamsTeamIdSessionsSessionIdGetQuery,
   usePatchTeamSessionControlPlaneV1TeamsTeamIdSessionsSessionIdPatchMutation,
   useDeleteTeamSessionControlPlaneV1TeamsTeamIdSessionsSessionIdDeleteMutation,
+  useListConversationForkAnchorsQuery,
+  useLazyListConversationForkAnchorsQuery,
+  useCreateConversationForkMutation,
+  useRetryConversationForkMutation,
   useGetTeamSessionAttachmentsControlPlaneV1TeamsTeamIdSessionsSessionIdAttachmentsGetQuery,
   useLazyGetTeamSessionAttachmentsControlPlaneV1TeamsTeamIdSessionsSessionIdAttachmentsGetQuery,
   usePostTeamSessionAttachmentControlPlaneV1TeamsTeamIdSessionsSessionIdAttachmentsPostMutation,
@@ -9067,6 +9170,8 @@ export const {
   useLazyListConversationTraceTeamsQuery,
   useListConversationTracesQuery,
   useLazyListConversationTracesQuery,
+  useListConversationTraceFailuresQuery,
+  useLazyListConversationTraceFailuresQuery,
   useRecordChatStreamStopMutation,
   useGetTraceConsentQuery,
   useLazyGetTraceConsentQuery,

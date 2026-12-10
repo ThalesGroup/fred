@@ -28,6 +28,7 @@ export const TOUR_ANCHORS = {
   chatTools: "chat-tools",
   chatReasoning: "chat-reasoning",
   chatTrace: "chat-trace",
+  chatFork: "chat-fork",
   chatTitle: "chat-title",
   chatTitleEditor: "chat-title-editor",
   chatUserMessage: "chat-user-message",
@@ -89,6 +90,8 @@ export const TOUR_ANCHORS = {
   agentTeamDocumentsRequired: "agent-team-documents-required",
   conversationTraces: "conversation-traces",
   conversationTraceResults: "conversation-trace-results",
+  conversationTraceOpen: "conversation-trace-open",
+  conversationTraceInspector: "conversation-trace-inspector",
 } as const;
 
 export type TourAnchor = (typeof TOUR_ANCHORS)[keyof typeof TOUR_ANCHORS];

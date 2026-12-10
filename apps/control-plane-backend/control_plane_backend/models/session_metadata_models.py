@@ -16,7 +16,17 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, String, false
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    false,
+)
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from control_plane_backend.models.base import Base, utcnow
@@ -70,6 +80,11 @@ class SessionMetadataRow(Base):
     deleted_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    conversation_fork: Mapped[dict | None] = mapped_column(
+        JSON(none_as_null=True).with_variant(JSONB(none_as_null=True), "postgresql")
+    )
+    # A queued or leased preparation is the only row with a due date.
+    fork_due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class SessionContextPromptRow(Base):
@@ -101,4 +116,10 @@ Index(
     SessionMetadataRow.user_id,
     SessionMetadataRow.agent_instance_id,
     SessionMetadataRow.last_activity_at,
+)
+Index(
+    "ix_session_metadata_due_forks",
+    SessionMetadataRow.fork_due_at,
+    postgresql_where=SessionMetadataRow.fork_due_at.is_not(None),
+    sqlite_where=SessionMetadataRow.fork_due_at.is_not(None),
 )

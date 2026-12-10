@@ -25,6 +25,7 @@ from typing import Any
 
 import fred_runtime.common.table_hits as table_hits
 import fred_runtime.integrations.v2_runtime.adapters as adapters_module
+import httpx
 import pytest
 from fred_core.store.vector_search import VectorSearchHit
 from fred_sdk.contracts.context import (
@@ -209,6 +210,29 @@ async def _invoke(monkeypatch: pytest.MonkeyPatch, client_cls) -> Any:
             context=binding.portable_context,
         )
     )
+
+
+@pytest.mark.asyncio
+async def test_forbidden_table_completion_fails_the_tool_without_partial_hits(
+    monkeypatch,
+):
+    results = [
+        _hit("d1", f"{HEADER}\n| first | 1 |", chunk_index=1),
+        _hit("d1", f"{HEADER}\n| third | 3 |", chunk_index=3),
+    ]
+    base_client, _ = _client_returning(results, [])
+
+    async def deny_chunks(self, **kwargs: Any) -> list[VectorSearchHit]:
+        request = httpx.Request("GET", "http://knowledge-flow/private")
+        response = httpx.Response(403, request=request)
+        raise httpx.HTTPStatusError(
+            "Access refused.", request=request, response=response
+        )
+
+    monkeypatch.setattr(base_client, "get_document_chunks", deny_chunks)
+    result = await _invoke(monkeypatch, base_client)
+    assert result.is_error
+    assert not result.sources
 
 
 @pytest.mark.asyncio

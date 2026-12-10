@@ -413,9 +413,15 @@ async def test_a_tool_call_after_a_suspension_is_refused_by_its_serving_route() 
         assert (await _mcp_post(client, "tools/list", {})).status_code == 200
         store.suspended.add("person-a")
         response = await _mcp_post(client, "tools/call", {"name": "list_documents", "arguments": {}})
+        store.suspended.remove("person-a")
+        restored = await _mcp_post(client, "tools/call", {"name": "list_documents", "arguments": {}})
 
     assert response.status_code == 200
-    assert response.json()["result"]["structuredContent"] == {"cause": "authority_lost"}
+    denied = response.json()["result"]
+    assert denied["isError"] is True
+    assert "403" in denied["content"][0]["text"]
+    assert "structuredContent" not in denied
+    assert restored.json()["result"]["isError"] is False
 
 
 _LIBRARY = "library-a"

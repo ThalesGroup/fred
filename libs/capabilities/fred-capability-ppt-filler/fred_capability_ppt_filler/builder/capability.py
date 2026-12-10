@@ -63,6 +63,8 @@ from langchain.agents.middleware.types import ModelRequest, ModelResponse
 from langchain_core.messages import BaseMessage, SystemMessage, ToolMessage
 from langchain_core.tools import BaseTool, StructuredTool
 from pydantic import BaseModel, Field, model_validator
+from sqlalchemy.ext.asyncio import AsyncConnection
+from sqlalchemy.sql import Select
 
 from fred_capability_ppt_filler.builder import analysis_job
 from fred_capability_ppt_filler.builder.analysis import (
@@ -93,7 +95,11 @@ from fred_capability_ppt_filler.builder.analysis_job import (
 )
 from fred_capability_ppt_filler.builder.assign import VarietyCheck
 from fred_capability_ppt_filler.builder.builtin import builtin_template, sha256_of
-from fred_capability_ppt_filler.builder.deck_plans import DeckPlanRow
+from fred_capability_ppt_filler.builder.deck_plans import (
+    DeckPlanPayloadRow,
+    DeckPlanRow,
+    copy_plan_payloads,
+)
 from fred_capability_ppt_filler.builder.labelling import label_inventory
 from fred_capability_ppt_filler.builder.models import (
     AnalysisError,
@@ -1164,9 +1170,24 @@ class PptBuilderCapability(
 ):
     """Generate a presentation from a chat plan (see the module docstring)."""
 
+    conversation_state_tables = (DeckPlanRow.__tablename__,)
+    conversation_cleanup_tables = (DeckPlanPayloadRow.__tablename__,)
+
+    async def copy_conversation_version_assets(
+        self,
+        connection: AsyncConnection,
+        source_session_id: str,
+        target_session_id: str,
+        versions: Select[tuple[Any]],
+        max_bytes: int,
+    ) -> int:
+        return await copy_plan_payloads(
+            connection, source_session_id, target_session_id, versions, max_bytes
+        )
+
     manifest = CapabilityManifest(
         id=PPT_BUILDER_CAPABILITY_ID,
-        version="0.1.3",
+        version="0.1.4",
         name="capability.ppt_builder.name",
         description="capability.ppt_builder.description",
         icon="co_present",
@@ -1239,7 +1260,7 @@ class PptBuilderCapability(
         chat_parts=[],
         side_panels=[SidePanelSpec(widget="ppt_preview_pane")],
         router=_build_router(),
-        tables=[AnalysisRow, DeckPlanRow],
+        tables=[AnalysisRow, DeckPlanRow, DeckPlanPayloadRow],
         # The build tool's description and `kind` enum come from the analysis.
         execution_models=("react",),
         available_to_subagents=False,

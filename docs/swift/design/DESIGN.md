@@ -698,7 +698,7 @@ opaque photo when under 70% of its PNG, PNG otherwise), never the original, at
 `chat-attachment-previews/{document_uid}` (`attachment_preview.py`); over 4 MiB
 it is not kept. `GET /fast/preview/{document_uid}?session_id=` returns it, typed
 by its bytes, when the caller owns a chunk of the document in that session,
-else 404, never 403 (a delegated caller reads 403 as lost authority). At most 8
+else 404 so the caller cannot infer that the preview exists. At most 8
 reads run at once in their own pool; past a 0.5 s wait it answers 503. The fast
 delete, hence session erasure, removes it. This partly reopens the "no raw copy"
 decision (FILES-04 note in `ingestion_controller.py`), pending reviewer

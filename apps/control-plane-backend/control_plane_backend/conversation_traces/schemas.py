@@ -121,6 +121,7 @@ class TraceConsentFilter(StrEnum):
 
 class TraceCatalogSort(StrEnum):
     LATEST = "latest"
+    LAST_ERROR = "last_error"
     TITLE = "title"
     USER = "user"
     TEAM = "team"
@@ -141,9 +142,12 @@ TraceContentPolicyHttpStatus = Literal[400, 422]
 
 class TraceCatalogFilters(BaseModel):
     failed_only: bool = True
+    technical_failures_only: bool = False
+    completed_only: bool = False
     outcomes: list[TraceOutcomeFilter] = Field(default_factory=list, max_length=20)
     include_content_policy_blocked: bool = False
     team_ids: list[TraceIdentifier] = Field(default_factory=list, max_length=500)
+    personal_spaces: bool = False
     user_id: TraceIdentifier | None = None
     consent: TraceConsentFilter = TraceConsentFilter.ALL
     query: Annotated[str, Field(max_length=255)] = ""
@@ -155,8 +159,10 @@ class TraceCatalogFilters(BaseModel):
     until: datetime | None = None
     sort: TraceCatalogSort = TraceCatalogSort.LATEST
     direction: Literal["asc", "desc"] = "desc"
-    limit: Annotated[int, Field(ge=1, le=100)] = 50
+    limit: Annotated[int, Field(ge=1, le=200)] = 50
     cursor: Annotated[str, Field(max_length=291)] | None = None
+    include_total: bool = False
+    selection_only: bool = False
 
 
 class TraceTeamOption(BaseModel):
@@ -176,6 +182,9 @@ class ConversationTraceSummary(BaseModel):
     access: TraceContentAccess
     has_active_consent: bool = False
     latest_started_at: datetime
+    last_error_at: datetime | None = None
+    has_diagnostics: bool = False
+    recorded_turn_count: int = 0
     outcome: TraceOutcome
     chat_stream_end: TraceChatStreamEnd | None = None
     failure_category: TraceFailureCategory | None = None
@@ -187,9 +196,24 @@ class ConversationTraceSummary(BaseModel):
     support_error_ref: TraceId | None = None
 
 
+class TraceCatalogSelectionEntry(BaseModel):
+    session_id: TraceIdentifier
+    access: TraceContentAccess
+
+
+class TraceCatalogTurnFailure(BaseModel):
+    exchange_id: TraceIdentifier
+    turn_number: int | None
+    outcome: TraceOutcomeFilter
+    http_status: int | None = None
+
+
 class ConversationTraceCatalog(BaseModel):
     conversations: list[ConversationTraceSummary]
     next_cursor: str | None
+    total: int | None = None
+    offset: int | None = None
+    selection: list[TraceCatalogSelectionEntry] | None = None
 
 
 class TraceReportedFailure(BaseModel):

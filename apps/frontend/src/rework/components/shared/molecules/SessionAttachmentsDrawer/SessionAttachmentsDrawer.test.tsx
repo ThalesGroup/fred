@@ -72,7 +72,12 @@ afterEach(() => {
   fetchPreview.mockReset();
 });
 
-function renderDrawer(onDelete = vi.fn(), readOnly = false, attachments = [attachment]) {
+function renderDrawer(
+  onDelete = vi.fn(),
+  readOnly = false,
+  attachments = [attachment],
+  pendingCleanup: Pick<SessionAttachment, "attachmentId" | "name">[] = [],
+) {
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
@@ -84,6 +89,7 @@ function renderDrawer(onDelete = vi.fn(), readOnly = false, attachments = [attac
         open
         onClose={() => {}}
         attachments={attachments}
+        pendingCleanup={pendingCleanup}
         onDelete={onDelete}
       />,
     );
@@ -130,6 +136,18 @@ describe("SessionAttachmentsDrawer - attachment row markup", () => {
     click(container.querySelector("button"));
     expect(preview()).toBeTruthy();
     expect(onDelete).not.toHaveBeenCalled();
+  });
+
+  it("retries cleanup without offering a preview of the removed file", () => {
+    const onDelete = renderDrawer(vi.fn(), true, [], [{ attachmentId: "removed", name: "photo.png" }]);
+    expect(container.textContent).toContain("photo.png");
+    expect(container.textContent).toContain("chatbot.sessionAttachments.cleanupPending");
+    expect(container.querySelectorAll("button")).toHaveLength(1);
+
+    click(container.querySelector('button[aria-label="chatbot.sessionAttachments.retryCleanupAria"]'));
+    expect(onDelete).toHaveBeenCalledWith("removed");
+    expect(preview()).toBeNull();
+    expect(fetchPreview).not.toHaveBeenCalled();
   });
 });
 

@@ -176,6 +176,25 @@ async def test_pull_anchors_stops_with_message_when_document_a_has_no_passages()
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("step", [pull_anchors_step, compare_pairs_step])
+async def test_comparison_reports_a_search_failure_instead_of_missing_passages(
+    step,
+) -> None:
+    state = ComparisonState(
+        latest_user_text="x",
+        doc_a_uid="a",
+        doc_b_uid="b",
+        anchors=[{"content": "A text"}],
+    )
+    result = await step(
+        state, _ctx(similarity_results=[{"is_error": True, "blocks": []}])
+    )
+    assert result.state_update["done_reason"] == "search_failed"
+    assert "search failed" in result.state_update["final_text"]
+    assert "pairs" not in result.state_update
+
+
+@pytest.mark.asyncio
 async def test_compare_pairs_matches_each_anchor_against_document_b() -> None:
     """Each A-passage is paired with its closest B-passage (kept by uid == B)."""
     state = ComparisonState(

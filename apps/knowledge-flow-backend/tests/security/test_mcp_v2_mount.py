@@ -6,7 +6,8 @@ from contextlib import AsyncExitStack
 
 import httpx2
 import pytest
-from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request, Response
+from fred_core import KeycloakUser, get_current_user
 from fred_core.logs.context import current_context
 from fred_core.logs.http import RequestLoggingMiddleware
 from fred_core.logs.propagation import (
@@ -18,6 +19,7 @@ from fred_core.security import mcp_delegation
 from fred_core.security.delegation import DelegationGrant
 
 from knowledge_flow_backend import mcp_mount
+from knowledge_flow_backend.features.tabular.controller import TabularController
 
 _META = {
     "io.modelcontextprotocol/protocolVersion": "2026-07-28",
@@ -146,7 +148,7 @@ async def test_v2_mount_is_stateless_and_uses_only_verified_grant(monkeypatch) -
 
 
 @pytest.mark.asyncio
-async def test_v2_mount_redacts_receiver_refusal(monkeypatch) -> None:
+async def test_v2_mount_redacts_forbidden_call_and_accepts_the_next_call(monkeypatch) -> None:
     async def authenticate(request: Request, token: str):
         yield None
 
@@ -155,11 +157,13 @@ async def test_v2_mount_redacts_receiver_refusal(monkeypatch) -> None:
     async with app.router.lifespan_context(app):
         async with httpx2.AsyncClient(transport=httpx2.ASGITransport(app=app), base_url="http://test") as client:
             response = await _request(client, "tools/call", {"name": "refused", "arguments": {}})
+            allowed = await _request(client, "tools/call", {"name": "echo", "arguments": {}})
     assert response.status_code == 200
     result = response.json()["result"]
     assert result["isError"] is True
-    assert result["structuredContent"] == {"cause": "authority_lost"}
+    assert result.get("structuredContent") is None
     assert "private receiver body" not in response.text
+    assert allowed.status_code == 200 and not allowed.json()["result"].get("isError")
 
 
 @pytest.mark.asyncio
@@ -206,10 +210,18 @@ async def test_v2_inner_request_uses_admitted_context_and_fresh_request_id(monke
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("status", "marked", "authority_lost"),
-    [(403, False, True), (503, True, True), (503, False, False)],
+    ("status", "cause", "authority_lost", "body_visible"),
+    [
+        (401, "permission_refused", True, False),
+        (403, None, False, False),
+        (403, "permission_refused", False, False),
+        (403, "account_suspended", False, False),
+        (403, "permission_refused, account_suspended", False, False),
+        (503, "account_status_unavailable", True, False),
+        (503, None, False, True),
+    ],
 )
-async def test_v2_mount_classifies_only_receiver_authority_refusals(monkeypatch, status: int, marked: bool, authority_lost: bool) -> None:
+async def test_v2_mount_classifies_only_receiver_authority_refusals(monkeypatch, status: int, cause: str | None, authority_lost: bool, body_visible: bool) -> None:
     app = FastAPI()
 
     @app.get("/protected", tags=["Selected"], operation_id="read_protected")
@@ -217,7 +229,7 @@ async def test_v2_mount_classifies_only_receiver_authority_refusals(monkeypatch,
         raise HTTPException(
             status_code=status,
             detail="synthetic-identifier",
-            headers={"X-Fred-Denial-Cause": "account_status_unavailable"} if marked else None,
+            headers={"X-Fred-Denial-Cause": cause} if cause else None,
         )
 
     mcp_mount.mount_fastapi_tools(app, path="/mcp-test", name="Protected test", description="Protected test", tags={"Selected"})
@@ -232,7 +244,45 @@ async def test_v2_mount_classifies_only_receiver_authority_refusals(monkeypatch,
     result = response.json()["result"]
     assert result["isError"] is True
     assert (result.get("structuredContent") == {"cause": "authority_lost"}) is authority_lost
-    assert ("synthetic-identifier" in response.text) is (not authority_lost)
+    assert ("synthetic-identifier" in response.text) is body_visible
+    if status == 403:
+        assert result["content"][0]["text"] == ('Error calling read_protected. Status code: 403. Response: {"detail":"Access to the requested resource was refused."}')
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("tool", "service_method", "arguments"),
+    [
+        ("read_query", "query_read", {"sql": "SELECT 1"}),
+        ("describe_tabular_documents", "describe_documents", {"document_uids": ["synthetic-identifier"]}),
+        ("search_tabular_values", "search_values", {"keyword": "example"}),
+    ],
+)
+async def test_tabular_dataset_denial_remains_a_failed_tool_result(monkeypatch, app_context, tool, service_method, arguments) -> None:
+    app = FastAPI()
+    router = APIRouter()
+    controller = TabularController(router)
+    app.include_router(router)
+    app.dependency_overrides[get_current_user] = lambda: KeycloakUser(uid="u-1", username="tester", email="tester@example.com", roles=[])
+
+    async def deny_dataset(*args, **kwargs):
+        raise PermissionError("synthetic-identifier")
+
+    monkeypatch.setattr(controller.service, service_method, deny_dataset)
+    mcp_mount.mount_fastapi_tools(app, path="/mcp-test", name="Tabular test", description="Tabular test", tags={"Tabular"})
+
+    async def authenticate(request: Request, token: str):
+        yield None
+
+    monkeypatch.setattr(mcp_mount, "mcp_mount_auth", authenticate)
+    async with app.router.lifespan_context(app):
+        async with httpx2.AsyncClient(transport=httpx2.ASGITransport(app=app), base_url="http://test") as client:
+            response = await _request(client, "tools/call", {"name": tool, "arguments": arguments})
+    result = response.json()["result"]
+    assert result["isError"] is True
+    assert result.get("structuredContent") is None
+    assert "Access to the requested resource was refused." in result["content"][0]["text"]
+    assert "synthetic-identifier" not in response.text
 
 
 @pytest.mark.asyncio

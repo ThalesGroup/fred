@@ -31,6 +31,7 @@ import { hitToSource } from "../../../../utils/conversationUtils";
 import type { Action } from "@shared/molecules/ActionBar/ActionBar";
 import type { TokenUsage } from "@rework/types/conversation";
 import styles from "./AssistantTurn.module.css";
+import { forkResources } from "./forkResources";
 import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
 
 interface AssistantTurnProps {
@@ -48,6 +49,10 @@ interface AssistantTurnProps {
    *  it per message told the reader nothing they could act on. */
   marginalTokenUsage?: TokenUsage | null;
   isStreaming: boolean;
+  forkExchangeId?: string;
+  inheritedLocalDocuments?: ReadonlySet<string>;
+  forkBusy?: boolean;
+  onFork?: (exchangeId: string) => void;
   /** call_ids of every tool call currently gated behind an unanswered HITL prompt, if any — see statusForEntry(). */
   pendingToolCallIds?: readonly string[] | null;
 }
@@ -64,6 +69,10 @@ export const AssistantTurn = memo(function AssistantTurn({
   tokenUsage,
   marginalTokenUsage,
   isStreaming,
+  forkExchangeId,
+  inheritedLocalDocuments,
+  forkBusy,
+  onFork,
   pendingToolCallIds,
 }: AssistantTurnProps) {
   const { t } = useTranslation();
@@ -73,7 +82,29 @@ export const AssistantTurn = memo(function AssistantTurn({
   const contentRef = useRef<HTMLDivElement>(null);
 
   // All hooks before any conditional returns.
-  const uiSources = useMemo(() => sources.map((h, i) => hitToSource(h, i)), [sources]);
+  const inheritedResources = useMemo(
+    () => (inheritedLocalDocuments ? forkResources(sources, inheritedLocalDocuments) : undefined),
+    [inheritedLocalDocuments, sources],
+  );
+  const uiSources = useMemo(
+    () =>
+      sources.flatMap((source, i) =>
+        inheritedResources?.hiddenCitations.has(i + 1)
+          ? []
+          : [{ hit: source, card: hitToSource(source, i), index: i + 1 }],
+      ),
+    [sources, inheritedResources],
+  );
+  const visibleParts = useMemo(
+    () =>
+      inheritedResources
+        ? uiParts.filter(
+            (part) =>
+              part.type !== "link" || typeof part.href !== "string" || !inheritedResources.omitResource(part.href),
+          )
+        : uiParts,
+    [inheritedResources, uiParts],
+  );
 
   useEffect(() => {
     if (activeSourceIndex == null) return;
@@ -96,17 +127,33 @@ export const AssistantTurn = memo(function AssistantTurn({
 
   const actions: Action[] = useMemo(
     () => [
-      {
-        id: "copy",
-        icon: copied ? "check" : "content_copy",
-        label: copied ? t("chatbot.copyMessage.copied") : t("chatbot.copyMessage.response"),
-        onClick: copyAction,
-      },
+      ...(text
+        ? [
+            {
+              id: "copy",
+              icon: copied ? ("check" as const) : ("content_copy" as const),
+              label: copied ? t("chatbot.copyMessage.copied") : t("chatbot.copyMessage.response"),
+              onClick: copyAction,
+            },
+          ]
+        : []),
+      ...(onFork && forkExchangeId
+        ? [
+            {
+              id: "fork",
+              icon: "call_split" as const,
+              label: t("chatbot.fork.action"),
+              onClick: () => onFork(forkExchangeId),
+              disabled: forkBusy,
+            },
+          ]
+        : []),
     ],
-    [copied, copyAction, t],
+    [text, copied, copyAction, t, onFork, forkExchangeId, forkBusy],
   );
 
-  const hasContent = traceMessages.length > 0 || text.length > 0 || uiParts.length > 0 || isStreaming;
+  const hasContent =
+    traceMessages.length > 0 || text.length > 0 || sources.length > 0 || uiParts.length > 0 || isStreaming;
   if (!hasContent) return null;
 
   return (
@@ -135,19 +182,21 @@ export const AssistantTurn = memo(function AssistantTurn({
         text={text}
         isStreaming={isStreaming}
         onSourceClick={uiSources.length > 0 ? setActiveSourceIndex : undefined}
+        hiddenCitations={inheritedResources?.hiddenCitations}
+        omitResource={inheritedResources?.omitResource}
       />
 
       {!isStreaming && uiSources.length > 0 && (
         <div data-tour={TOUR_ANCHORS.chatSources}>
           <HorizontalScrollRow className={styles.sources}>
-            {uiSources.map((src, i) => (
+            {uiSources.map(({ card, hit, index }) => (
               <SourceCard
-                key={src.id}
-                source={src}
-                index={i + 1}
+                key={card.id}
+                source={card}
+                index={index}
                 onClick={() => {
-                  setActiveSourceIndex(i + 1);
-                  setSelected({ source: sources[i], index: i + 1 });
+                  setActiveSourceIndex(index);
+                  setSelected({ source: hit, index });
                 }}
               />
             ))}
@@ -155,10 +204,10 @@ export const AssistantTurn = memo(function AssistantTurn({
         </div>
       )}
 
-      {!isStreaming && uiParts.length > 0 && <UiParts parts={uiParts} />}
+      {!isStreaming && visibleParts.length > 0 && <UiParts parts={visibleParts} />}
 
-      {!isStreaming && text && (
-        <div className={styles.footer}>
+      {!isStreaming && actions.length > 0 && (
+        <div className={styles.footer} data-tour={forkExchangeId ? TOUR_ANCHORS.chatFork : undefined}>
           <ActionBar actions={actions} alwaysVisible />
           {/* Marginal by default; the billed total only when the marginal
               figure is not computable (Graph agents, pre-#2403 history). */}

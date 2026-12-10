@@ -30,6 +30,7 @@ import {
 } from "../../../../slices/controlPlane/controlPlaneOpenApi";
 import type { EffectiveChatModel } from "../../../../slices/controlPlane/controlPlaneOpenApi";
 import { useConversationAvailability } from "./useConversationAvailability";
+import { useForkComposerScope } from "./useForkComposerScope";
 import { useSessionHistory } from "./useSessionHistory";
 import { forgetCachedSessionHistory, setCachedSessionHistory } from "./sessionHistoryCache";
 import {
@@ -98,9 +99,12 @@ interface UseManagedChatParams {
   agentInstanceId: string;
   /** The agent's resolved model and the models a member may pick for it. */
   effectiveChatModel?: EffectiveChatModel;
+  modelReadFailed?: boolean;
 }
 
-export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel }: UseManagedChatParams) {
+const EMPTY_MESSAGES: ChatMessage[] = [];
+
+export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel, modelReadFailed }: UseManagedChatParams) {
   const [searchParams, setSearchParams] = useSearchParams();
   const { showError, showWarn } = useToast();
   const { notifyApiError } = useApiErrorToast();
@@ -288,12 +292,30 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel }: 
     sessionData,
     hasCachedSessionDetails,
     isReadOnly,
-    executionDisabled,
     sessionNotFound,
+    executionDisabled: sessionExecutionDisabled,
     sessionUnavailable,
     refetchSession,
   } = useConversationAvailability(teamId, agentInstanceId, sessionId, locallyCreatingSession);
-  const attachments = useChatAttachments({ teamId, sessionId: sessionNotFound ? null : sessionId, capabilityIds });
+  const attachments = useChatAttachments({
+    teamId,
+    sessionId: sessionNotFound ? null : sessionId,
+    capabilityIds,
+    skipInventory: !sessionData || sessionData.fork_status === "preparing",
+    refreshInventory: sessionData?.fork_status === "ready",
+  });
+  const {
+    settings: inheritedComposer,
+    unverifiedScope: unverifiedForkScope,
+    loading: checkingForkScope,
+    unavailable: inheritedScopeUnavailable,
+  } = useForkComposerScope(teamId, sessionData?.fork_composer_settings);
+  const checksInheritedModel = typeof inheritedComposer?.chat_profile_id === "string";
+  const executionDisabled =
+    sessionExecutionDisabled ||
+    checkingForkScope ||
+    (sessionData?.fork_status === "ready" && attachments.isHydratingAttachments) ||
+    (checksInheritedModel && !effectiveChatModel && !modelReadFailed);
   const canStartNewConversation =
     !executionDisabled ||
     (sessionNotFound && !agentListError && agentInstance?.status === "enabled" && !agentInstance.suspension_reason);
@@ -473,7 +495,7 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel }: 
   }, []);
 
   const {
-    messages,
+    messages: sessionMessages,
     waitResponse,
     waitingForContentExplanation,
     chatControls,
@@ -502,6 +524,8 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel }: 
     isTurnCurrent,
     isExecutionAllowed,
   });
+  // The URL changes before the previous thread resets. Its cards must never mount in the new session.
+  const messages = sessionMessages[0]?.session_id === sessionId ? sessionMessages : EMPTY_MESSAGES;
   waitResponseRef.current = waitResponse;
   const canSendAllHitl =
     pendingHitlTabs.length > 1 &&
@@ -529,24 +553,18 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel }: 
   // value a plain boolean capture would freeze.
   const isTurnActive = useCallback(() => waitResponseRef.current, []);
 
-  // Mirrors read by the departure-snapshot cleanup below: a cleanup closure
-  // captures its own render's values, but must snapshot what is on screen at
-  // DEPARTURE time.
-  const displayedMessagesRef = useRef(messages);
-  displayedMessagesRef.current = messages;
+  // Keep the outgoing thread available for the effect cleanup after the URL changes.
+  const sessionMessagesRef = useRef(sessionMessages);
+  sessionMessagesRef.current = sessionMessages;
   const isLoadingHistoryRef = useRef(false);
 
-  // #2239: on leaving a session (switch or unmount), snapshot the displayed
-  // thread into the session-history cache — this cleanup runs BEFORE the next
-  // session's reset effect wipes the state, and it is what folds
-  // live-streamed turns into the cache without any extra fetch. Skipped while
-  // the initial history load is still in flight: caching a half-loaded thread
-  // would make the next visit render it as if it were complete.
+  // Cache live turns on departure so the next visit can replay them immediately.
   useEffect(() => {
     if (!sessionId || sessionNotFound) return;
     return () => {
-      if (isLoadingHistoryRef.current) return;
-      setCachedSessionHistory(sessionId, displayedMessagesRef.current);
+      const departingMessages = sessionMessagesRef.current;
+      if (isLoadingHistoryRef.current || departingMessages[0]?.session_id !== sessionId) return;
+      setCachedSessionHistory(sessionId, departingMessages);
     };
   }, [sessionId, sessionNotFound]);
 
@@ -556,8 +574,23 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel }: 
   );
   // A conversation that cannot run ignores the model read: it may describe
   // another agent, or none (deleted), and must not judge the stored choice.
-  const composerModel = executionDisabled ? undefined : effectiveChatModel;
-  const composer = useComposerSettings(sessionId, chatControls, composerModel, handleModelChoiceDropped);
+  const composerModel = sessionExecutionDisabled ? undefined : effectiveChatModel;
+  const composer = useComposerSettings(
+    sessionId,
+    chatControls,
+    composerModel,
+    handleModelChoiceDropped,
+    inheritedComposer,
+    unverifiedForkScope,
+  );
+  const inheritedModelUnverified = checksInheritedModel && !effectiveChatModel && !!modelReadFailed;
+  const chatProfileId = inheritedModelUnverified ? null : composer.chatProfileId;
+  const scopeWarningSession = useRef<string | null>(null);
+  useEffect(() => {
+    if (!sessionId || !inheritedScopeUnavailable || scopeWarningSession.current === sessionId) return;
+    scopeWarningSession.current = sessionId;
+    showWarn({ summary: t("chatbot.fork.scopeUnavailable") });
+  }, [sessionId, inheritedScopeUnavailable, showWarn, t]);
 
   useEffect(() => {
     if (skipResetOnSessionBindRef.current) {
@@ -627,7 +660,11 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel }: 
     lastConfirmedContextPromptIdsBySidRef.current.set(sessionId, sessionData.context_prompt_ids);
   }, [sessionData, sessionId]);
 
-  const threadMessages = useMemo(() => toThreadMessages(messages, waitResponse), [messages, waitResponse]);
+  const forkFinalRank = sessionData?.fork_final_rank;
+  const threadMessages = useMemo(
+    () => toThreadMessages(messages, waitResponse, forkFinalRank, attachments.persistedAttachments),
+    [messages, waitResponse, forkFinalRank, attachments.persistedAttachments],
+  );
   const inputCharacterCount = useMemo(() => countUnicodeCodePoints(input.trim()), [input]);
   const inputTooLong = maxChatInputChars !== undefined && inputCharacterCount > maxChatInputChars;
 
@@ -662,7 +699,14 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel }: 
     reload: retryHitlAvailability,
   } = useSessionHistory({
     sessionId: sessionNotFound || (locallyCreatingSession && !sessionData) ? null : sessionId,
-    messagesUrl: sessionData ? (sessionData.messages_url ?? null) : sessionUnavailable ? null : undefined,
+    messagesUrl:
+      sessionData?.fork_status === "preparing" || sessionData?.fork_status === "failed"
+        ? undefined
+        : sessionData
+          ? (sessionData.messages_url ?? null)
+          : sessionUnavailable
+            ? null
+            : undefined,
     onLoaded: handleHistoryLoaded,
     isTurnActive,
   });
@@ -795,7 +839,10 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel }: 
           : undefined;
       // The reasoning value is explicit while the composer shows its row, and
       // absent otherwise; the model choice rides along when one is made.
-      const reasoningShown = offersReasoning(chatControls, composerModel, composer.chatProfileId);
+      const reasoningShown = !inheritedModelUnverified && offersReasoning(chatControls, composerModel, chatProfileId);
+      const hasDocumentScope =
+        boundLibraryIds?.length || composer.selectedLibraryIds.length || composer.selectedDocumentUids.length;
+      const withoutInheritedCorpus = inheritedScopeUnavailable && !hasDocumentScope;
       const extras = resumedExchangeId
         ? latestMessagesRef.current.find(
             (message) => message.exchange_id === resumedExchangeId && message.role === "user",
@@ -831,8 +878,9 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel }: 
             attachmentsMarkdown: sentAttachmentsMarkdown,
             ...(reasoningShown ? { reasoning: composer.reasoning } : {}),
             askUser: composer.askUser,
-            chatProfileId: composer.chatProfileId,
+            chatProfileId,
           }),
+          ...(withoutInheritedCorpus ? { include_corpus_scope: false } : {}),
           ...(skills?.length ? { skills } : {}),
           ...(resumedAttachments.length ? { attachments: resumedAttachments } : {}),
         },
@@ -849,7 +897,9 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel }: 
       composer.ragScope,
       composer.reasoning,
       composer.askUser,
-      composer.chatProfileId,
+      chatProfileId,
+      inheritedModelUnverified,
+      inheritedScopeUnavailable,
       composerModel,
     ],
   );
@@ -995,7 +1045,9 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel }: 
             : toTurnAttachments(composerAttachments);
         // Titled once, on the first exchange; renaming afterwards is the user's call.
         const autoTitle =
-          !titleRenamedRef.current && !latestMessagesRef.current.some((message) => message.role === "user");
+          !sessionData?.fork_status &&
+          !titleRenamedRef.current &&
+          !latestMessagesRef.current.some((message) => message.role === "user");
         touchSessionActivity(sid);
         // `send()` receives the trimmed wire value, but a backend rejection must
         // restore the complete editable draft, including surrounding whitespace —
@@ -1051,6 +1103,7 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel }: 
       waitResponse,
       isHistorySettled,
       pendingHitl,
+      sessionData?.fork_status,
       replacePendingHitls,
       replaceStagedHitlAnswers,
       sessionId,
@@ -1553,14 +1606,16 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel }: 
   );
   const deletePersistedAttachment = useCallback(
     async (id: string) => {
-      if (!executionDisabledRef.current) await attachments.deletePersistedAttachment(id);
+      if (!executionDisabledRef.current || attachments.pendingAttachmentCleanup.some((row) => row.attachmentId === id))
+        await attachments.deletePersistedAttachment(id);
     },
-    [attachments.deletePersistedAttachment],
+    [attachments.deletePersistedAttachment, attachments.pendingAttachmentCleanup],
   );
 
   return {
     sessionId,
     sessionTitle,
+    sessionData,
     agentDisplayName,
     isReadOnly,
     executionDisabled,
@@ -1590,6 +1645,7 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel }: 
     selectedLibraryIds: composer.selectedLibraryIds,
     attachments: composerAttachments,
     persistedAttachments: attachments.persistedAttachments,
+    pendingAttachmentCleanup: attachments.pendingAttachmentCleanup,
     hasAttachmentInventory: attachments.hasAttachmentInventory,
     isHydratingAttachments: attachments.isHydratingAttachments || (!isHistorySettled && !historyUnavailable),
     attachmentsUploading: attachments.hasUploadingAttachments,
@@ -1607,7 +1663,7 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel }: 
     setReasoning: guardedComposer.setReasoning,
     askUser: composer.askUser,
     setAskUser: guardedComposer.setAskUser,
-    chatProfileId: composer.chatProfileId,
+    chatProfileId,
     setChatProfileId: guardedComposer.setChatProfileId,
     contextPromptIds,
     setContextPrompts,

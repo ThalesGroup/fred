@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 
 import httpx2
 from fred_core.common.fastapi_handlers import (
@@ -18,6 +20,17 @@ from fred_runtime.common.outbound_credentials import (
 from fred_runtime.common.structures import TokenRefreshCallback, resolve_refresh_result
 from fred_runtime.common.token_expiry import is_expired_httpx_response
 from fred_runtime.runtime_support.authority import AuthorityLostError
+
+_discovering_tools = ContextVar("mcp_discovering_tools", default=False)
+
+
+@contextmanager
+def mcp_tool_discovery() -> Iterator[None]:
+    token = _discovering_tools.set(True)
+    try:
+        yield
+    finally:
+        _discovering_tools.reset(token)
 
 
 class MCPHTTPAuth(httpx2.Auth):
@@ -77,8 +90,12 @@ class MCPHTTPAuth(httpx2.Auth):
 
 
 def _authority_refused(response: httpx2.Response) -> bool:
-    return response.status_code in (401, 403) or (
-        response.status_code == 503
-        and response.headers.get(DENIAL_CAUSE_HEADER)
-        == ACCOUNT_STATUS_UNAVAILABLE_CAUSE
+    return (
+        response.status_code == 401
+        or (response.status_code == 403 and _discovering_tools.get())
+        or (
+            response.status_code == 503
+            and response.headers.get(DENIAL_CAUSE_HEADER)
+            == ACCOUNT_STATUS_UNAVAILABLE_CAUSE
+        )
     )

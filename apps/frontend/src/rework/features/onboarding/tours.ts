@@ -170,6 +170,7 @@ export const ADVANCED_CHAT_TOUR: TourDefinition = {
     { key: "tools", anchor: TOUR_ANCHORS.chatTools, side: "top" },
     { key: "reasoning", anchor: TOUR_ANCHORS.chatReasoning, side: "top" },
     { key: "trace", anchor: TOUR_ANCHORS.chatTrace, side: "bottom", helpPage: "features/chat" },
+    { key: "fork", anchor: TOUR_ANCHORS.chatFork, side: "bottom", lazy: true },
     {
       key: "title",
       anchor: TOUR_ANCHORS.chatTitle,
@@ -680,13 +681,31 @@ export const CONVERSATION_TRACES_FEATURE = "conversation-traces";
 
 const CONVERSATION_TRACES_TOUR: TourDefinition = {
   id: "conversation-traces",
-  version: 1,
+  version: 2,
+  spansPages: true,
   group: "discover",
   icon: "find_in_page",
   page: TOUR_ANCHORS.conversationTraces,
   requiresFeature: CONVERSATION_TRACES_FEATURE,
   whereKey: "rework.onboarding.where.conversationTraces",
-  steps: [{ key: "outcomes", anchor: TOUR_ANCHORS.conversationTraceResults, side: "top", lookOnly: true }],
+  steps: [
+    { key: "outcomes", anchor: TOUR_ANCHORS.conversationTraceResults, side: "top", lookOnly: true },
+    {
+      key: "open",
+      anchor: TOUR_ANCHORS.conversationTraceOpen,
+      side: "right",
+      clickToContinue: true,
+      when: (onScreen) => onScreen(TOUR_ANCHORS.conversationTraceOpen),
+    },
+    {
+      key: "inspect",
+      anchor: TOUR_ANCHORS.conversationTraceInspector,
+      side: "left",
+      waitFor: true,
+      lookOnly: true,
+      when: (onScreen) => onScreen(TOUR_ANCHORS.conversationTraceOpen),
+    },
+  ],
 };
 
 const INITIAL_DISCOVER_TOURS: readonly TourDefinition[] = [

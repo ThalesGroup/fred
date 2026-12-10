@@ -26,7 +26,7 @@ from fred_core.tasks.service import TaskService
 from fred_core.teams.metadata_store import TeamMetadataStore
 
 if TYPE_CHECKING:
-    from fred_core.kpi.opensearch_kpi_store import OpenSearchKPIStore
+    from fred_core.kpi.base_kpi_store import BaseKPIStore
     from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
     from temporalio.client import Client as TemporalClient
 
@@ -125,7 +125,10 @@ class ProductServiceDependencies:
     get_prompt_category_store: Callable[[], PromptCategoryStore]
     get_team_wiki_store: Callable[[], TeamWikiStore]
     get_kpi_writer: Callable[[], BaseKPIWriter]
-    get_kpi_store: Callable[[], "OpenSearchKPIStore | None"]
+    get_kpi_store: Callable[[], "BaseKPIStore | None"]
+    get_kpi_stores_for_erasure: Callable[
+        [], "tuple[Callable[[], BaseKPIStore | None], ...]"
+    ]
     get_policy_catalog: Callable[[], ConversationPolicyCatalog]
     get_purge_queue_store: Callable[[], PurgeQueueStore]
     get_task_service: Callable[[], TaskService]
@@ -137,6 +140,7 @@ class ProductServiceDependencies:
         None
     )
     get_content_store: Callable[[], ContentStore] | None = None
+    get_service_bearer: Callable[[], Awaitable[str]] | None = None
 
 
 def build_product_service_dependencies(
@@ -187,11 +191,13 @@ def build_product_service_dependencies(
         get_team_wiki_store=container.get_team_wiki_store,
         get_kpi_writer=container.get_kpi_writer,
         get_kpi_store=container.get_kpi_store,
+        get_kpi_stores_for_erasure=container.get_kpi_stores_for_erasure,
         get_policy_catalog=container.get_policy_catalog,
         get_purge_queue_store=container.get_purge_queue_store,
         get_task_service=container.get_task_service,
         get_platform_bootstrap_store=container.get_platform_bootstrap_store,
         get_runtime_http_client=container.get_runtime_http_client,
+        get_service_bearer=container.get_service_bearer,
         get_sql_session_factory=lambda: make_session_factory(
             container.get_pg_async_engine()
         ),

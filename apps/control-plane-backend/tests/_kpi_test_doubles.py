@@ -12,10 +12,11 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Fake KPI store and helpers for the analytics section preset tests."""
+"""Fake KPI stores and helpers for the KPI preset tests."""
 
 from __future__ import annotations
 
+from collections.abc import Callable, Iterator
 from datetime import datetime, timezone
 from typing import Any
 
@@ -28,60 +29,70 @@ from control_plane_backend.kpi.presets import (
 )
 from control_plane_backend.kpi.presets.analytics_common import PeriodValue
 from fred_core import KeycloakUser
+from fred_core.kpi.kpi_reader_structures import (
+    KPIFilter,
+    KPIQuery,
+    KPIQueryResult,
+    KPIRow,
+    eq,
+)
 
 SINCE = datetime(2026, 10, 1, tzinfo=timezone.utc)
 UNTIL = datetime(2026, 10, 8, tzinfo=timezone.utc)
 PREVIOUS_SINCE = datetime(2026, 9, 24, tzinfo=timezone.utc)
 USER = KeycloakUser(uid="alice", username="alice", roles=[], email=None)
-TEAM_TERMS = {"terms": {"dims.team_id": ["a", "b"]}}
+TEAMS = eq("dims.team_id", "a", "b")
+Shape = dict[tuple[str, ...], list[KPIRow]]
 
 
-class FakeKpiStore:
-    """Records every search body. Answers by the body's top-level agg name, which
-    stays right when a preset runs its searches concurrently; else `{}`."""
+class QueryStore:
+    """A store answering the neutral contract: records each query and answers it
+    with `answer(query)`, or always the same rows."""
 
-    index = "kpi"
+    def __init__(self, answer: Callable[[KPIQuery], list[KPIRow]] | list[KPIRow]):
+        self.queries: list[KPIQuery] = []
+        self._answer = answer
 
-    def __init__(self, **responses: dict[str, Any]) -> None:
-        self.bodies: list[dict[str, Any]] = []
-        self._responses = responses
-        self.client = self
-
-    def search(self, *, index: str, body: dict[str, Any]) -> dict[str, Any]:
-        del index
-        self.bodies.append(body)
-        return self._responses.get(next(iter(body.get("aggs", {})), ""), {})
-
-    def body(self, agg: str = "periods") -> dict[str, Any]:
-        return next(b for b in self.bodies if agg in b.get("aggs", {}))
-
-    def filters(self, agg: str = "periods") -> list[dict[str, Any]]:
-        return self.body(agg)["query"]["bool"]["filter"]
+    def query(self, q: KPIQuery) -> KPIQueryResult:
+        self.queries.append(q)
+        rows = self._answer(q) if callable(self._answer) else self._answer
+        return KPIQueryResult(rows=rows)
 
 
-def periods(current: dict[str, Any], previous: dict[str, Any]) -> dict[str, Any]:
-    """A response of a two-period body."""
-    return {
-        "aggregations": {
-            "periods": {"buckets": {"current": current, "previous": previous}}
-        }
-    }
+def filters(f: KPIFilter) -> Iterator[KPIFilter]:
+    """`f` and every filter nested in it."""
+    yield f
+    for child in (*f.all, *f.any, *f.none):
+        yield from filters(child)
 
 
-def value(v: float) -> dict[str, Any]:
-    return {"value": v}
+def period(q: KPIQuery) -> str:
+    """The period a `read_periods` query covers, by its first time range."""
+    first = next(f for f in filters(q.where) if f.is_range)
+    return "current" if first.gte == SINCE else "previous"
 
 
-def model(
-    name: str, input_tokens: float, output_tokens: float, **extra: Any
-) -> dict[str, Any]:
-    return {
-        "key": name,
-        "input": value(input_tokens),
-        "output": value(output_tokens),
-        "cached": value(0),
-        **extra,
-    }
+def groups(q: KPIQuery) -> tuple[str, ...]:
+    return tuple(g.name for g in q.group_by)
+
+
+def by_period(current: Shape, previous: Shape | None = None) -> FakeKpiStore:
+    """Answers each period's queries by their group keys; nothing when unlisted."""
+
+    def answer(q: KPIQuery) -> list[KPIRow]:
+        shapes = current if period(q) == "current" else previous or {}
+        return shapes.get(groups(q), [])
+
+    return FakeKpiStore(answer)
+
+
+class FakeKpiStore(QueryStore):
+    """A `QueryStore` answering nothing unless told otherwise."""
+
+    def __init__(
+        self, answer: Callable[[KPIQuery], list[KPIRow]] | list[KPIRow] | None = None
+    ) -> None:
+        super().__init__(answer if answer is not None else [])
 
 
 def stub_side_reads(monkeypatch: Any) -> None:

@@ -166,18 +166,23 @@ def build_router() -> APIRouter:
         existing = await _authorized_record(session_id, document_id, user)
         # A user edit: mark authorship user, CLEAR agent_notified_at so the
         # middleware re-notifies the agent, preserve created_at (the store does).
-        updated = await get_writable_document_store().upsert(
-            WritableDocumentRecord(
-                session_id=session_id,
-                document_id=document_id,
-                user_id=existing.user_id,
-                title=payload.title if payload.title is not None else existing.title,
-                content_md=payload.content_md,
-                updated_by="user",
-                agent_notified_at=None,
-                created_at=existing.created_at,
+        try:
+            updated = await get_writable_document_store().upsert(
+                WritableDocumentRecord(
+                    session_id=session_id,
+                    document_id=document_id,
+                    user_id=existing.user_id,
+                    title=payload.title
+                    if payload.title is not None
+                    else existing.title,
+                    content_md=payload.content_md,
+                    updated_by="user",
+                    agent_notified_at=None,
+                    created_at=existing.created_at,
+                )
             )
-        )
+        except PermissionError as exc:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
         return WritableDocumentResponse.from_record(updated)
 
     @router.get(

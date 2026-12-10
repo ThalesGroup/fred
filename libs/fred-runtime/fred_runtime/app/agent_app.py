@@ -72,7 +72,7 @@ from fastapi import (
     status,
 )
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import Response, StreamingResponse
+from fastapi.responses import RedirectResponse, Response, StreamingResponse
 from fred_core.common.config_loader import get_config
 from fred_core.common.fastapi_handlers import (
     ACCOUNT_STATUS_UNAVAILABLE_CAUSE,
@@ -99,7 +99,10 @@ from fred_core.history.history_schema import (
     TextPart,
     TraceFailureCategory,
 )
-from fred_core.history.managed_session_erasure import SESSION_ERASURE_HEADER
+from fred_core.history.managed_session_erasure import (
+    SESSION_ERASURE_HEADER,
+    ManagedSessionWriteBusy,
+)
 from fred_core.history.postgres_history_store import PostgresHistoryStore
 from fred_core.kpi import KPIMiddleware
 from fred_core.kpi.kpi_runtime_stage_metric import runtime_stage_timer
@@ -118,6 +121,7 @@ from fred_core.logs.http import (
 from fred_core.logs.log_setup import log_setup
 from fred_core.logs.log_store_factory import build_log_store
 from fred_core.logs.propagation import outbound_context_headers
+from fred_core.model.sse_relay import RelayFrameOrigin, get_relay_frame_origin
 from fred_core.security.backend_to_backend_auth import M2MBearerAuth
 from fred_core.security.delegation import (
     AssertedUser,
@@ -169,6 +173,7 @@ from fred_sdk.contracts.execution import (
     ExecutionGrantAction,
     RuntimeExecuteRequest,
     check_session_id,
+    is_managed_fork_session_id,
 )
 from fred_sdk.contracts.models import (
     AgentTuning,
@@ -210,11 +215,14 @@ from fred_sdk.support.authored_toolsets import (
 from pydantic import (
     BaseModel,
     Field,
+    JsonValue,
     PrivateAttr,
     TypeAdapter,
     ValidationError,
     model_validator,
 )
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.exc import TimeoutError as SQLPoolTimeout
 from starlette.background import BackgroundTask
 from starlette.datastructures import UploadFile as StarletteUploadFile
 from starlette.requests import ClientDisconnect
@@ -288,6 +296,7 @@ from fred_runtime.runtime_support.authority import (
 )
 from fred_runtime.runtime_support.checkpoints import (
     CheckpointWriteObservation,
+    active_checkpoint_write,
     active_managed_checkpoint_session,
     checkpoint_namespace,
     graph_thread_id,
@@ -296,6 +305,25 @@ from fred_runtime.runtime_support.checkpoints import (
 )
 from fred_runtime.runtime_support.content_policy import (
     content_policy_error_from_exception,
+)
+from fred_runtime.runtime_support.conversation_editing import (
+    EDITING_VERSIONS_KEY,
+    EditingTables,
+    capture_editing_versions,
+    editing_tables,
+    erase_editing_state,
+)
+from fred_runtime.runtime_support.conversation_exports import (
+    erase_office_copies,
+    office_export_href,
+    prepare_office_copies,
+    scope_office_links,
+)
+from fred_runtime.runtime_support.conversation_fork import (
+    ConversationForkUnavailable,
+    RuntimeForkReceipt,
+    copy_managed_runtime_fork,
+    list_runtime_fork_anchors,
 )
 from fred_runtime.runtime_support.hitl_batch import (
     BatchedHumanAnswer,
@@ -941,9 +969,14 @@ class LocalRegistryAgentInvoker(AgentInvokerPort):
         the platform ends must be able to cancel work already in flight, and
         `cancel_children()` can only reach a task."""
 
-        child = asyncio.create_task(
-            self._consume_child(definition, execute_request, request, credentials)
-        )
+        # A local child can use the same session key as its parent.
+        token = active_checkpoint_write.set(None)
+        try:
+            child = asyncio.create_task(
+                self._consume_child(definition, execute_request, request, credentials)
+            )
+        finally:
+            active_checkpoint_write.reset(token)
         register_run_child(cast(asyncio.Task[object], child))
         try:
             return await child
@@ -1477,6 +1510,28 @@ class _AgentTemplateSummary(BaseModel):
     # Pod-scoped deployment policy mirrored per template so control-plane can
     # publish it to the managed-chat composer without another runtime endpoint.
     max_chat_input_chars: int
+
+
+class _ConversationForkScope(BaseModel):
+    source_session_id: str = Field(min_length=1, max_length=255)
+    owner_user_id: str = Field(min_length=1, max_length=255)
+    team_id: str = Field(min_length=1, max_length=255)
+    agent_instance_id: str = Field(min_length=1, max_length=255)
+    template_id: str = Field(min_length=1, max_length=255)
+
+
+class _ConversationForkCopyRequest(_ConversationForkScope):
+    target_session_id: str = Field(min_length=1, max_length=255)
+    exchange_id: str = Field(min_length=1, max_length=255)
+    reconcile_only: bool = False
+    attachment_ids: list[str] = Field(default_factory=list, max_length=10_000)
+    attachment_created_at: dict[str, datetime] = Field(
+        default_factory=dict, max_length=10_000
+    )
+
+
+class _ConversationForkAnchorsRequest(_ConversationForkScope):
+    exchange_id: str | None = Field(default=None, min_length=1, max_length=255)
 
 
 class _ReadinessRequestItem(BaseModel):
@@ -2128,6 +2183,10 @@ async def _resolve_agent_instance(
     """
 
     if request.agent_id is not None:
+        if is_managed_fork_session_id(
+            owner_session_id or (request.context or {}).get("session_id")
+        ):
+            raise HTTPException(status_code=409, detail="fork_requires_managed_agent")
         definition = registry.get(request.agent_id)
         # Direct agent_id execution takes no grant, so it is the enforcement point
         # for agent visibility: a non-public agent (AgentDefinition.public=False) is
@@ -3588,6 +3647,22 @@ def _ran_no_turn(payloads: list[dict[str, Any]]) -> bool:
     )
 
 
+def _fork_composer_settings(context: dict[str, Any]) -> dict[str, JsonValue]:
+    return {
+        key: context[key]
+        for key in (
+            "ask_user",
+            "chat_profile_id",
+            "reasoning",
+            "search_policy",
+            "search_rag_scope",
+            "selected_document_libraries_ids",
+            "selected_document_uids",
+        )
+        if key in context
+    }
+
+
 def _opening_history_count(
     request_message: str | None, resume_payload: Any | None
 ) -> int:
@@ -3824,6 +3899,8 @@ async def _rank_runtime_event(
         payload["rank"] = positions.row
     elif payload.get("kind") == "final":
         payload["rank"] = ranker.next_rank
+    if payload.get("kind") == "final":
+        payload["exchange_id"] = exchange_id
     if positions.hitl_request is not None:
         payload["rank"] = positions.hitl_request
     if positions.pause_metadata is not None:
@@ -3852,6 +3929,16 @@ async def _rank_runtime_event(
                 scope.fail_event_receipt(receipt_key, exc)
             raise
     return payload
+
+
+class _RelayedRuntimePayload(dict[str, Any]):
+    """Carry frame timing without exposing it in the serialized event."""
+
+    __slots__ = ("origin",)
+
+    def __init__(self, payload: dict[str, Any], origin: RelayFrameOrigin) -> None:
+        super().__init__(payload)
+        self.origin: RelayFrameOrigin | None = origin
 
 
 class _TurnEventExpander:
@@ -3905,6 +3992,9 @@ async def _write_turn_history(
     pending_message_id: str | None = None,
     prewritten_initial: bool = False,
     observe_saved_rank: bool = False,
+    fork_checkpoint_id: str | None = None,
+    fork_context: dict[str, Any] | None = None,
+    fork_editing_tables: EditingTables | None = None,
 ) -> int | None:
     """
     Persist one agent turn to the history store.
@@ -4114,6 +4204,8 @@ async def _write_turn_history(
     )
     for payload in payloads:
         kind = payload.get("kind")
+        if kind in ("awaiting_human", "execution_error"):
+            fork_checkpoint_id = None
         positions = ranker.reserve(payload)
 
         if kind in {
@@ -4442,12 +4534,28 @@ async def _write_turn_history(
         if agent_instance_id is not None and isinstance(
             history_store, PostgresHistoryStore
         ):
+
+            async def capture_editing(session) -> dict[str, JsonValue]:
+                refs = await capture_editing_versions(
+                    session,
+                    session_id,
+                    user_id,
+                    agent_instance_id,
+                    fork_editing_tables or {},
+                )
+                return {EDITING_VERSIONS_KEY: list(refs)} if refs else {}
+
             if not await history_store.save_managed_turn(
                 session_id=session_id,
                 messages=messages,
                 user_id=user_id,
                 team_id=team_id,
                 agent_instance_id=agent_instance_id,
+                fork_checkpoint_id=fork_checkpoint_id,
+                fork_settings=_fork_composer_settings(fork_context)
+                if fork_checkpoint_id is not None and fork_context is not None
+                else None,
+                capture_fork_settings=capture_editing if fork_editing_tables else None,
             ):
                 return None
         else:
@@ -4764,7 +4872,6 @@ async def _resolve_exchange_id(
 
 async def _admit_managed_turn_capture(
     container: PodApplicationContext,
-    definition: ReActAgentDefinition | GraphAgentDefinition,
     *,
     session_id: str | None,
     user_id: str,
@@ -4795,7 +4902,7 @@ async def _admit_managed_turn_capture(
             return None
         if original_rank is not None:
             history_rank = original_rank
-    capture = await trace_client.admit(
+    return await trace_client.admit(
         session_id=session_id,
         user_id=user_id,
         exchange_id=exchange_id,
@@ -4804,19 +4911,31 @@ async def _admit_managed_turn_capture(
         resuming=resuming,
         segment_id=segment_id,
     )
-    if capture is not None:
-        checkpointer = get_runtime_context().config.checkpointer
-        if checkpointer is None:
+
+
+def _observe_managed_checkpoint(
+    definition: ReActAgentDefinition | GraphAgentDefinition,
+    session_id: str | None,
+    instance_id: str | None,
+    capture: ManagedTurnCapture | None,
+) -> CheckpointWriteObservation | None:
+    if not session_id or not instance_id:
+        return None
+    checkpointer = get_runtime_context().config.checkpointer
+    if not isinstance(checkpointer, FredSqlCheckpointer):
+        if capture is not None and checkpointer is None:
             capture.checkpoint_status = TraceCheckpointStatus.UNCONFIGURED
-        elif isinstance(checkpointer, FredSqlCheckpointer):
-            thread_id = (
-                graph_thread_id(session_id, instance_id)
-                if isinstance(definition, GraphAgentDefinition)
-                else session_id
-            )
-            capture.checkpoint_write = CheckpointWriteObservation(thread_id)
-            capture.checkpoint_status = TraceCheckpointStatus.NOT_OBSERVED
-    return capture
+        return None
+    thread_id = (
+        graph_thread_id(session_id, instance_id)
+        if isinstance(definition, GraphAgentDefinition)
+        else session_id
+    )
+    observation = CheckpointWriteObservation(thread_id)
+    if capture is not None:
+        capture.checkpoint_write = observation
+        capture.checkpoint_status = TraceCheckpointStatus.NOT_OBSERVED
+    return observation
 
 
 async def _stream(
@@ -4886,7 +5005,6 @@ async def _stream(
     turn_start = time.monotonic()
     capture = await _admit_managed_turn_capture(
         container,
-        definition,
         session_id=session_id,
         user_id=user_id,
         exchange_id=exchange_id,
@@ -4932,10 +5050,18 @@ async def _stream(
         owns_run_record=True,
         steering_enabled=bool(request.agent_instance_id),
     )
-    events = capture.iterate(payloads) if capture is not None else payloads
+    checkpoint = _observe_managed_checkpoint(
+        definition, session_id, request.agent_instance_id, capture
+    )
+    events: AsyncIterator[dict[str, Any]] = (
+        capture.iterate(payloads) if capture is not None else payloads
+    )
+    if checkpoint is not None:
+        events = checkpoint.iterate(events)
     observed_through_rank = None
     execution_started = False
     explanation_target: tuple[str, int | None] | None = None
+    execution_completed = False
     try:
         try:
             if capture is not None and capture.http is not None:
@@ -4955,6 +5081,9 @@ async def _stream(
             execution_started = True
             async for runtime_payload in events:
                 for payload in expander.expand(runtime_payload):
+                    origin = None
+                    if isinstance(payload, _RelayedRuntimePayload):
+                        origin, payload.origin = payload.origin, None
                     payload = await _rank_runtime_event(
                         payload,
                         ranker,
@@ -5000,7 +5129,7 @@ async def _stream(
                         yield outgoing
                         # StreamingResponse resumes this generator after handing the frame to ASGI.
                         capture.http.emit(
-                            outgoing, kind if isinstance(kind, str) else ""
+                            outgoing, kind if isinstance(kind, str) else "", origin
                         )
                     error_ref = payload.get("support_error_ref")
                     if (
@@ -5011,6 +5140,7 @@ async def _stream(
                         and isinstance(error_ref, str)
                     ):
                         explanation_target = (error_ref, payload.get("rank"))
+            execution_completed = True
         finally:
             await complete_cleanup(payloads.aclose())
             if execution_started and session_id and history_store is not None:
@@ -5035,6 +5165,18 @@ async def _stream(
                         pending_message_id=request.pending_message_id,
                         prewritten_initial=prewritten_initial,
                         observe_saved_rank=capture is not None,
+                        fork_checkpoint_id=checkpoint.completed_checkpoint_id
+                        if execution_completed and checkpoint is not None
+                        else None,
+                        fork_context=ctx,
+                        fork_editing_tables=editing_tables(
+                            capability_registry,
+                            _effective_capability_ids(
+                                tuning, definition, capability_registry
+                            ),
+                        )
+                        if capability_registry is not None
+                        else None,
                     )
                 )
 
@@ -5200,6 +5342,15 @@ def _capability_registry_of(http_request: Request) -> CapabilityRegistry | None:
     """
 
     return getattr(http_request.app.state, "capability_registry", None)
+
+
+def _active_editing_tables(
+    request: Request, target: _ResolvedExecutionTarget
+) -> EditingTables:
+    registry = _capability_registry_of(request)
+    return editing_tables(
+        registry, _effective_capability_ids(target.tuning, target.definition, registry)
+    )
 
 
 def _effective_capability_ids(
@@ -6323,7 +6474,8 @@ async def _iterate_runtime_event_payloads_inner(
                         raise RuntimeError(
                             "RuntimeEvent payload must serialize to a JSON object."
                         )
-                    yield payload
+                    origin = get_relay_frame_origin(event)
+                    yield _RelayedRuntimePayload(payload, origin) if origin else payload
             finally:
                 if owns_run_record:
                     _mark_run_terminal(credential_provider)
@@ -6413,6 +6565,16 @@ def _terminal_execute_payload(
 # ---------------------------------------------------------------------------
 
 
+async def _require_ready_capability_session(request: Request) -> None:
+    session_id = request.path_params.get("session_id")
+    if not isinstance(session_id, str) or not is_managed_fork_session_id(session_id):
+        return
+    if session_id in await hidden_managed_sessions(
+        get_pod_container(request), request.headers.get("Authorization"), [session_id]
+    ):
+        raise HTTPException(404, "Conversation is unavailable")
+
+
 def _mount_capability_routers(
     api_router: APIRouter,
     capability_registry: CapabilityRegistry | None,
@@ -6437,10 +6599,13 @@ def _mount_capability_routers(
     # Binds the caller's team authorizer read by `capability_team_authorizer`.
     auth_deps.append(Depends(team_authorizer_binder(security_enabled=security_enabled)))
     for cap_id, router in capability_registry.routers():
+        dependencies = auth_deps
+        if capability_registry.capability(cap_id).require_ready_fork_routes:
+            dependencies = [*auth_deps, Depends(_require_ready_capability_session)]
         api_router.include_router(
             router,
             prefix=f"/capabilities/{cap_id}",
-            dependencies=auth_deps,
+            dependencies=dependencies,
         )
         logger.info(
             "[CAPABILITY] mounted router for '%s' at /capabilities/%s",
@@ -6465,6 +6630,8 @@ def _build_agent_router(
     security_enabled: bool,
     max_chat_input_chars: int,
     base_url: str = "",
+    *,
+    conversation_fork_client_id: str | None = None,
 ) -> APIRouter:
     """
     Build the FastAPI router for agent execution.
@@ -6478,6 +6645,7 @@ def _build_agent_router(
     """
     from fred_core.security.oidc import (
         get_current_user,
+        is_conversation_fork_workload,
         require_own_credential_or_service,
     )
 
@@ -6496,8 +6664,35 @@ def _build_agent_router(
     _execution_subject = _make_execution_dependency(get_current_user, security_enabled)
 
     async def _authorize_erasure(
+        session_id: str,
+        request: Request,
+        container: PodApplicationContext = Depends(get_pod_container),
         caller: KeycloakUser | None = Depends(_erase_credential),
     ) -> tuple[KeycloakUser | None, bool]:
+        if (
+            caller is not None
+            and is_managed_fork_session_id(session_id)
+            and is_conversation_fork_workload(caller, conversation_fork_client_id)
+        ):
+            base_url = container.configuration.platform.control_plane_url
+            if not base_url:
+                raise HTTPException(503, "fork_erasure_unavailable")
+            try:
+                response = await container.get_control_plane_http_client().get(
+                    f"{base_url.rstrip('/')}/internal/sessions/{session_id}/fork-erasure",
+                    params={"runtime_id": container.configuration.app.runtime_id},
+                    headers={"Authorization": request.headers.get("Authorization", "")},
+                    follow_redirects=False,
+                    timeout=3.0,
+                )
+            except httpx.HTTPError as exc:
+                raise HTTPException(503, "fork_erasure_unavailable") from exc
+            if response.status_code != 204:
+                raise HTTPException(
+                    503 if response.status_code >= 500 else 403,
+                    "fork_erasure_unavailable",
+                )
+            return caller, True
         platform = await _caller_can_manage_platform(caller)
         if caller is not None and is_service_agent(caller) and not platform:
             raise HTTPException(
@@ -7551,7 +7746,136 @@ def _build_agent_router(
             messages = await history_store.get(
                 session_id=session_id, user_id=caller_uid
             )
+        if (
+            caller_uid
+            and messages
+            and is_managed_fork_session_id(session_id)
+            and isinstance(history_store, PostgresHistoryStore)
+        ):
+            prefix = http_request.url.path.rsplit("/", 1)[0]
+            registry = _capability_registry_of(http_request)
+            anchor_rank = await history_store.inherited_final_rank(
+                session_id, caller_uid
+            )
+            inherited = [
+                message
+                for message in messages
+                if anchor_rank is not None and message.rank <= anchor_rank
+            ]
+            if inherited:
+                scope = await history_store.conversation_workspace_scope(
+                    session_id, caller_uid
+                )
+                copies = (
+                    await history_store.office_export_paths(session_id, caller_uid)
+                    or {}
+                )
+                scope_office_links(inherited, prefix, caller_uid, scope, copies)
+            if registry is not None and inherited:
+                anchored = dict(
+                    await history_store.editing_version_anchors(session_id, caller_uid)
+                )
+                versions = await history_store.editing_versions(session_id, caller_uid)
+                delivered: set[str] = set()
+                for message in inherited:
+                    for version in anchored.get(message.rank, {}).get(
+                        EDITING_VERSIONS_KEY, []
+                    ):
+                        cap_id = versions.get(version, "")
+                        if version in delivered or cap_id not in registry:
+                            continue
+                        export = registry.capability(cap_id).conversation_export
+                        if export:
+                            delivered.add(version)
+                            message.metadata.ui_parts.append(
+                                {
+                                    "type": "link",
+                                    "kind": "download",
+                                    "title": export[0],
+                                    "file_name": export[0],
+                                    "mime": export[1],
+                                    "href": f"{prefix}/edition/{version}",
+                                }
+                            )
         return await _annotate_hitl_availability(messages)
+
+    @router.get(
+        "/sessions/{session_id}/office/{rank}/{index}/{field}", include_in_schema=False
+    )
+    async def get_conversation_office_export(
+        session_id: str,
+        rank: int,
+        index: int,
+        field: str,
+        http_request: Request,
+        caller: KeycloakUser = Depends(require_own_credential_or_service),
+        container: PodApplicationContext = Depends(get_pod_container),
+    ) -> RedirectResponse:
+        history = get_runtime_context().config.history_store
+        if not isinstance(history, PostgresHistoryStore) or index < 0:
+            raise HTTPException(404)
+        rows = await history.get(
+            session_id,
+            caller.uid,
+            rank=rank,
+            hidden_sessions=partial(
+                hidden_managed_sessions,
+                container,
+                http_request.headers.get("Authorization"),
+            ),
+        )
+        parts = (rows[0].metadata.ui_parts or []) if rows else []
+        scope = (
+            await history.conversation_workspace_scope(session_id, caller.uid)
+            if index < len(parts)
+            else None
+        )
+        href = (
+            office_export_href(parts[index], field, caller.uid, scope)
+            if scope is not None
+            else None
+        )
+        if href is None:
+            raise HTTPException(404)
+        copies = await history.office_export_paths(session_id, caller.uid) or {}
+        if href not in copies:
+            raise HTTPException(404)
+        return RedirectResponse(copies[href])
+
+    @router.get("/sessions/{session_id}/edition/{version}", include_in_schema=False)
+    async def download_conversation_editing_version(
+        session_id: str,
+        version: str,
+        http_request: Request,
+        caller: KeycloakUser = Depends(require_own_credential_or_service),
+        container: PodApplicationContext = Depends(get_pod_container),
+    ) -> Response:
+        history = get_runtime_context().config.history_store
+        registry = _capability_registry_of(http_request)
+        if (
+            not isinstance(history, PostgresHistoryStore)
+            or registry is None
+            or session_id
+            in await hidden_managed_sessions(
+                container, http_request.headers.get("Authorization"), [session_id]
+            )
+        ):
+            raise HTTPException(404)
+        snapshot = await history.editing_version(session_id, caller.uid, version)
+        if snapshot is None or snapshot.capability_id not in registry:
+            raise HTTPException(404)
+        capability = registry.capability(snapshot.capability_id)
+        export = capability.conversation_export
+        if export is None:
+            raise HTTPException(404)
+        data = await capability.render_conversation_version(session_id, snapshot.state)
+        if data is None:
+            raise HTTPException(404)
+        return Response(
+            data,
+            media_type=export[1],
+            headers={"Content-Disposition": f'attachment; filename="{export[0]}"'},
+        )
 
     @router.delete(
         "/sessions/{session_id}",
@@ -7597,9 +7921,19 @@ def _build_agent_router(
             [session_id],
         ):
             return {"deleted": 0}
-        count = await history_store.delete_session(
-            session_id=session_id, user_id=caller_uid
-        )
+        registry = _capability_registry_of(http_request)
+        if isinstance(history_store, PostgresHistoryStore) and registry:
+            count = await history_store.delete_session(
+                session_id=session_id,
+                user_id=caller_uid,
+                cleanup_editing_state=lambda session: erase_editing_state(
+                    session, session_id, registry
+                ),
+            )
+        else:
+            count = await history_store.delete_session(
+                session_id=session_id, user_id=caller_uid
+            )
         return {"deleted": count}
 
     @router.delete(
@@ -7664,6 +7998,10 @@ def _build_agent_router(
             )
             await filesystem.purge_namespace("scratchpad")
             await filesystem.purge_namespace(".deep")
+            if is_managed_fork_session_id(session_id):
+                await erase_office_copies(
+                    session_id, http_request.headers.get("Authorization", "")
+                )
             trace_client = container.conversation_trace_client
             trace_store = trace_client.artifacts if trace_client is not None else None
             await (
@@ -7693,6 +8031,115 @@ def _build_agent_router(
                 detail="No checkpointer configured — storage is unavailable.",
             )
         return cp
+
+    async def _authorize_conversation_fork(
+        caller: KeycloakUser = Depends(require_own_credential_or_service),
+    ) -> None:
+        if not is_conversation_fork_workload(caller, conversation_fork_client_id):
+            raise HTTPException(status_code=403, detail="fork_service_required")
+
+    def _fork_definition(
+        request: _ConversationForkScope,
+    ) -> ReActAgentDefinition | GraphAgentDefinition:
+        _refuse_reserved_session_id(request.source_session_id)
+        definition = registry.get(request.template_id)
+        if definition is None:
+            raise HTTPException(status_code=409, detail="fork_agent_unavailable")
+        return definition
+
+    def _fork_checkpointer() -> FredSqlCheckpointer:
+        checkpointer = _get_checkpointer()
+        if not isinstance(checkpointer, FredSqlCheckpointer):
+            raise HTTPException(status_code=503, detail="fork_storage_unavailable")
+        return checkpointer
+
+    @router.post(
+        "/internal/conversation-fork-anchors",
+        include_in_schema=False,
+        dependencies=[Depends(_authorize_conversation_fork)],
+    )
+    async def get_conversation_fork_anchors(
+        request: _ConversationForkAnchorsRequest,
+    ) -> list[str]:
+        definition = _fork_definition(request)
+        try:
+            return await list_runtime_fork_anchors(
+                _fork_checkpointer(),
+                source=request.source_session_id,
+                user_id=request.owner_user_id,
+                team_id=request.team_id,
+                agent_instance_id=request.agent_instance_id,
+                graph=isinstance(definition, GraphAgentDefinition),
+                exchange_id=request.exchange_id,
+            )
+        except (ManagedSessionWriteBusy, SQLPoolTimeout, TimeoutError) as exc:
+            raise HTTPException(
+                status_code=503, detail="fork_anchors_unavailable"
+            ) from exc
+
+    @router.post(
+        "/internal/conversation-forks",
+        include_in_schema=False,
+        dependencies=[Depends(_authorize_conversation_fork)],
+    )
+    async def copy_conversation_fork(
+        request: _ConversationForkCopyRequest,
+        http_request: Request,
+    ) -> RuntimeForkReceipt:
+        """Prepare a target reserved for this owner by the Control Plane."""
+        definition = _fork_definition(request)
+        if not is_managed_fork_session_id(request.target_session_id):
+            raise HTTPException(422, "invalid_fork_target")
+        try:
+            receipt = await copy_managed_runtime_fork(
+                _fork_checkpointer(),
+                source=request.source_session_id,
+                target=request.target_session_id,
+                exchange_id=request.exchange_id,
+                user_id=request.owner_user_id,
+                team_id=request.team_id,
+                agent_instance_id=request.agent_instance_id,
+                graph=isinstance(definition, GraphAgentDefinition),
+                reconcile_only=request.reconcile_only,
+                attachment_ids=request.attachment_ids,
+                attachment_created_at=request.attachment_created_at,
+                capability_registry=_capability_registry_of(http_request),
+            )
+            history = getattr(get_runtime_context().config, "history_store", None)
+            if isinstance(history, PostgresHistoryStore):
+                failure = await prepare_office_copies(
+                    history,
+                    request.source_session_id,
+                    request.target_session_id,
+                    request.owner_user_id,
+                    request.team_id,
+                    request.agent_instance_id,
+                    receipt.final_rank,
+                    http_request.headers.get("Authorization", ""),
+                )
+                if failure:
+                    raise ConversationForkUnavailable(failure)
+            return receipt
+        except httpx.HTTPError as exc:
+            raise HTTPException(503, "office_copy_retryable") from exc
+        except ConversationForkUnavailable as exc:
+            error = str(exc)
+            raise HTTPException(
+                status_code=503 if error == "target_busy" else 409, detail=error
+            ) from exc
+        except (ManagedSessionWriteBusy, SQLPoolTimeout, TimeoutError) as exc:
+            raise HTTPException(status_code=503, detail="fork_copy_retryable") from exc
+        except DBAPIError as exc:
+            if exc.connection_invalidated or getattr(exc.orig, "sqlstate", None) in {
+                "40001",
+                "40P01",
+                "55P03",
+                "57014",
+            }:
+                raise HTTPException(
+                    status_code=503, detail="fork_copy_retryable"
+                ) from exc
+            raise
 
     def _get_history_store_for_owned_access(
         caller: KeycloakUser | None,
@@ -8189,7 +8636,6 @@ def _build_agent_router(
         expander = _TurnEventExpander(target.definition, internal_req)
         capture = await _admit_managed_turn_capture(
             container,
-            target.definition,
             session_id=session_id,
             user_id=user_id_str,
             exchange_id=exchange_id,
@@ -8228,9 +8674,14 @@ def _build_agent_router(
             owns_run_record=True,
             steering_enabled=bool(internal_req.agent_instance_id),
         )
-        events = (
+        checkpoint = _observe_managed_checkpoint(
+            target.definition, session_id, internal_req.agent_instance_id, capture
+        )
+        events: AsyncIterator[dict[str, Any]] = (
             capture.iterate(runtime_events) if capture is not None else runtime_events
         )
+        if checkpoint is not None:
+            events = checkpoint.iterate(events)
         observed_through_rank = None
         try:
             async for runtime_payload in events:
@@ -8281,6 +8732,13 @@ def _build_agent_router(
                         pending_message_id=request.pending_message_id,
                         prewritten_initial=prewritten_initial,
                         observe_saved_rank=capture is not None,
+                        fork_checkpoint_id=checkpoint.completed_checkpoint_id
+                        if checkpoint is not None
+                        else None,
+                        fork_context=internal_req.context,
+                        fork_editing_tables=_active_editing_tables(
+                            http_request, target
+                        ),
                     )
         finally:
             if capture is not None and session_id is not None:
@@ -8367,7 +8825,10 @@ def _build_agent_router(
         )
         payloads: list[dict[str, Any]] = []
         expander = _TurnEventExpander(target.definition, internal_req)
-        async for runtime_payload in _iterate_runtime_event_payloads(
+        checkpoint = _observe_managed_checkpoint(
+            target.definition, session_id, internal_req.agent_instance_id, None
+        )
+        events: AsyncIterator[dict[str, Any]] = _iterate_runtime_event_payloads(
             target.definition,
             internal_req,
             access_token=None
@@ -8393,7 +8854,10 @@ def _build_agent_router(
             credential_provider=target.credential_provider,
             owns_run_record=True,
             steering_enabled=bool(internal_req.agent_instance_id),
-        ):
+        )
+        if checkpoint is not None:
+            events = checkpoint.iterate(events)
+        async for runtime_payload in events:
             for payload in expander.expand(runtime_payload):
                 payloads.append(
                     await _rank_runtime_event(
@@ -8438,6 +8902,11 @@ def _build_agent_router(
                     base_rank=base_rank,
                     pending_message_id=request.pending_message_id,
                     prewritten_initial=prewritten_initial,
+                    fork_checkpoint_id=checkpoint.completed_checkpoint_id
+                    if checkpoint is not None
+                    else None,
+                    fork_context=internal_req.context,
+                    fork_editing_tables=_active_editing_tables(http_request, target),
                 )
         return _build_eval_trace(
             payloads=payloads,
@@ -9038,6 +9507,7 @@ def create_agent_app(
             security_enabled=security_enabled,
             max_chat_input_chars=config.app.max_chat_input_chars,
             base_url=base_url,
+            conversation_fork_client_id=config.security.conversation_fork_client_id,
         )
     )
     api_router.include_router(conversation_trace_history_router)

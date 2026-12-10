@@ -14,6 +14,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import Button from "@shared/atoms/Button/Button";
 import Icon from "@shared/atoms/Icon/Icon";
 import IconButton from "@shared/atoms/IconButton/IconButton";
 import UploadWarningBanner from "@shared/molecules/UploadWarningBanner/UploadWarningBanner";
@@ -30,6 +31,7 @@ interface SessionAttachmentsDrawerProps {
   open: boolean;
   onClose: () => void;
   attachments: SessionAttachment[];
+  pendingCleanup?: readonly Pick<SessionAttachment, "attachmentId" | "name">[];
   isLoading?: boolean;
   readOnly?: boolean;
   onDelete: (attachmentId: string) => void;
@@ -52,6 +54,7 @@ export function SessionAttachmentsDrawer({
   open,
   onClose,
   attachments,
+  pendingCleanup = [],
   isLoading = false,
   readOnly = false,
   onDelete,
@@ -75,6 +78,7 @@ export function SessionAttachmentsDrawer({
     sessionId && previewAttachment?.documentUid && isImageAttachment(previewAttachment)
       ? { documentUid: previewAttachment.documentUid, sessionId }
       : null;
+  const hasRows = attachments.length > 0 || pendingCleanup.length > 0;
 
   return (
     <>
@@ -89,49 +93,67 @@ export function SessionAttachmentsDrawer({
         <div className={styles.list}>
           {/* The user's uploads; the agent's generated deliverables will get their own section. */}
           <h3 className={styles.sectionTitle}>{t("chatbot.sessionAttachments.uploadedSection")}</h3>
-          {isLoading && attachments.length === 0 ? (
-            <div className={styles.empty}>{t("chatbot.sessionAttachments.loading")}</div>
-          ) : attachments.length === 0 ? (
-            <div className={styles.empty}>{t("chatbot.sessionAttachments.empty")}</div>
-          ) : (
-            attachments.map((attachment) => {
-              const sizeLabel = formatBytes(attachment.sizeBytes);
-              const timestampLabel = formatTimestamp(attachment.createdAt);
-              const metaLabel = [attachment.mime, sizeLabel, timestampLabel].filter(Boolean).join(" · ");
-              // A <button> cannot nest another, so the delete control sits beside
-              // the preview target instead of inside it.
-              return (
-                <div key={attachment.attachmentId} className={styles.row}>
-                  <button
-                    type="button"
-                    className={styles.rowPreview}
-                    onClick={() => setPreviewAttachmentId(attachment.attachmentId)}
-                  >
-                    <span className={styles.rowIcon} aria-hidden>
-                      <Icon category="outlined" type="attach_file" />
-                    </span>
-                    <span className={styles.rowBody}>
-                      <span className={styles.rowName} title={attachment.name}>
-                        {attachment.name}
-                      </span>
-                      <span className={styles.rowMeta}>{metaLabel}</span>
-                    </span>
-                  </button>
-                  {!readOnly && (
-                    <span className={styles.rowButtons}>
-                      <IconButton
-                        variant="icon"
-                        size="2xs"
-                        icon={{ category: "outlined", type: "delete" }}
-                        aria-label={t("chatbot.sessionAttachments.deleteAria", { name: attachment.name })}
-                        onClick={() => onDelete(attachment.attachmentId)}
-                      />
-                    </span>
-                  )}
-                </div>
-              );
-            })
+          {!hasRows && (
+            <div className={styles.empty}>
+              {t(isLoading ? "chatbot.sessionAttachments.loading" : "chatbot.sessionAttachments.empty")}
+            </div>
           )}
+          {attachments.map((attachment) => {
+            const sizeLabel = formatBytes(attachment.sizeBytes);
+            const timestampLabel = formatTimestamp(attachment.createdAt);
+            const metaLabel = [attachment.mime, sizeLabel, timestampLabel].filter(Boolean).join(" · ");
+            // A <button> cannot nest another, so the delete control sits beside
+            // the preview target instead of inside it.
+            return (
+              <div key={attachment.attachmentId} className={styles.row}>
+                <button
+                  type="button"
+                  className={styles.rowPreview}
+                  onClick={() => setPreviewAttachmentId(attachment.attachmentId)}
+                >
+                  <span className={styles.rowIcon} aria-hidden>
+                    <Icon category="outlined" type="attach_file" />
+                  </span>
+                  <span className={styles.rowBody}>
+                    <span className={styles.rowName} title={attachment.name}>
+                      {attachment.name}
+                    </span>
+                    <span className={styles.rowMeta}>{metaLabel}</span>
+                  </span>
+                </button>
+                {!readOnly && (
+                  <span className={styles.rowButtons}>
+                    <IconButton
+                      variant="icon"
+                      size="2xs"
+                      icon={{ category: "outlined", type: "delete" }}
+                      aria-label={t("chatbot.sessionAttachments.deleteAria", { name: attachment.name })}
+                      onClick={() => onDelete(attachment.attachmentId)}
+                    />
+                  </span>
+                )}
+              </div>
+            );
+          })}
+          {pendingCleanup.map(({ attachmentId, name }) => (
+            <div key={attachmentId} className={styles.row}>
+              <span className={styles.rowBody}>
+                <span className={styles.rowName} title={name}>
+                  {name}
+                </span>
+                <span className={styles.rowMeta}>{t("chatbot.sessionAttachments.cleanupPending")}</span>
+              </span>
+              <Button
+                size="small"
+                color="primary"
+                variant="text"
+                aria-label={t("chatbot.sessionAttachments.retryCleanupAria", { name })}
+                onClick={() => onDelete(attachmentId)}
+              >
+                {t("chatbot.sessionAttachments.retryCleanup")}
+              </Button>
+            </div>
+          ))}
         </div>
       </ChatSidePanel>
       <MarkdownPreviewModal

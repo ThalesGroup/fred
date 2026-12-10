@@ -51,6 +51,7 @@ interface UserTurnProps {
   onOpenCommand?: (turn: { text: string; command: CommandDescriptor; promptIndex?: number }) => void;
   /** Files sent with the turn. */
   attachments?: TurnAttachment[];
+  attachmentListOnly?: boolean;
   imagePreviews?: ReadonlyMap<string, AttachmentImagePreviewRequest>;
   sessionAttachmentIds?: ReadonlySet<string>;
 }
@@ -71,6 +72,7 @@ export const UserTurn = memo(function UserTurn({
   onOpenSkill,
   onOpenCommand,
   attachments,
+  attachmentListOnly,
   imagePreviews,
   sessionAttachmentIds,
 }: UserTurnProps) {
@@ -133,6 +135,7 @@ export const UserTurn = memo(function UserTurn({
         onOpenSkill={onOpenSkill}
         onOpenCommand={command && onOpenCommand ? openCommand : undefined}
         attachments={attachments}
+        attachmentListOnly={attachmentListOnly}
         imagePreviews={imagePreviews}
         sessionAttachmentIds={sessionAttachmentIds}
       />
