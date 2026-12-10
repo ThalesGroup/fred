@@ -37,8 +37,7 @@ RUN --mount=type=secret,id=ca-bundle \
 FROM ubuntu-base AS python-base
 ARG PYTHON_VERSION
 COPY --from=python-install /opt/python /opt/python
-# Venvs record /usr/local/bin as their home; ensurepip bootstraps them, so the
-# interpreter's own pip is not needed.
+# uv creates the application venv without pip and uses this interpreter.
 RUN ln -s /opt/python/cpython-${PYTHON_VERSION}-*/bin/python3.12 /usr/local/bin/python3 && \
     ln -s python3 /usr/local/bin/python && \
     python3 -m pip uninstall --yes --break-system-packages pip
@@ -51,11 +50,6 @@ ARG USER_NAME=fred-user
 ARG USER_ID=1000
 ARG GROUP_ID=1000
 
-# Install system deps required for build
-RUN apt-get update && \
-    apt-get install -y git curl make && \
-    rm -rf /var/lib/apt/lists/*
-
 # Create virtualenv manually (outside project for portability)
 ENV UV_PROJECT_ENVIRONMENT=/app/venv
 ENV PATH="/app/venv/bin:$PATH"
@@ -67,14 +61,12 @@ WORKDIR /workspace/apps/knowledge-flow-backend
 # and the model downloads made with it below, change only with the lock. The
 # local packages are installed last, in the runtime stage.
 COPY apps/knowledge-flow-backend/pyproject.toml apps/knowledge-flow-backend/uv.lock* ./
-COPY apps/knowledge-flow-backend/Makefile ./
-COPY scripts/makefiles /workspace/scripts/makefiles
 COPY libs/fred-pod/pyproject.toml /workspace/libs/fred-pod/
 COPY libs/fred-core/pyproject.toml /workspace/libs/fred-core/
-RUN --mount=type=secret,id=ca-bundle \
+RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv \
+    --mount=type=secret,id=ca-bundle \
     if [ -s /run/secrets/ca-bundle ]; then export SSL_CERT_FILE=/run/secrets/ca-bundle; fi && \
-    make prod VENV=/app/venv TARGET=/app/target \
-    UV_SYNC_ARGS="--no-install-project --no-install-local"
+    uv sync --locked --no-default-groups --no-install-project --no-install-local --python /usr/local/bin/python3
 
 # Prepare local encodings directory
 RUN mkdir -p $TIKTOKEN_CACHE_DIR
@@ -100,10 +92,9 @@ RUN apt-get update && \
     apt-get install -y \
     curl \
     pandoc \
-    inkscape \
+    emf2svg \
     libgl1 \
     libmagic1t64 \
-    ffmpeg \
     libreoffice-writer-nogui \
     libreoffice-calc-nogui \
     libreoffice-impress-nogui \
@@ -194,7 +185,8 @@ COPY --chown=${USER_ID}:${GROUP_ID} scripts /workspace/scripts
 # The builder and the default runtime image never install this extra.
 ARG INSTALL_CHROMA=false
 ARG INSTALL_PYMUPDF=false
-RUN --mount=type=secret,id=ca-bundle,mode=0444 \
+RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv \
+    --mount=type=secret,id=ca-bundle,mode=0444 \
     cd /workspace/apps/knowledge-flow-backend && \
     if [ -s /run/secrets/ca-bundle ]; then export SSL_CERT_FILE=/run/secrets/ca-bundle; fi && \
     set -- && \
@@ -209,10 +201,7 @@ RUN --mount=type=secret,id=ca-bundle,mode=0444 \
         *) echo "INSTALL_PYMUPDF must be true or false" >&2; exit 1 ;; \
     esac && \
     UV_PROJECT_ENVIRONMENT=/app/venv SSL_CERT_FILE=${SSL_CERT_FILE:-/etc/ssl/certs/ca-certificates.crt} \
-    /app/venv/bin/uv sync --locked --no-default-groups --no-cache "$@"
-
-# Runtime uses uv; pip and its vendored libraries are only needed during bootstrap.
-RUN /app/venv/bin/python -m pip uninstall --yes pip
+    uv sync --locked --no-default-groups --no-cache "$@"
 
 COPY --chown=${USER_ID}:${GROUP_ID} apps/knowledge-flow-backend/. /app/
 

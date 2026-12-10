@@ -120,7 +120,7 @@ Current status:
 | :-------------------------------------------------- | :---------------------------------- | :-------------------------------------------------------- | :--------------------------------------------------------------------------- |
 | `LitePdfMarkdownProcessor` / `FastLitePdfProcessor` | Fast profile PDF + fast attachments | None required                                             | Low (no OCR model download path)                                             |
 | `PdfMarkdownProcessor` (Docling)                    | Medium/Rich PDF                     | None strictly required by processor itself                | Medium/High if OCR/table/image options enabled and models are not pre-cached |
-| `DocxMarkdownProcessor`                             | All profiles DOCX (default)         | `pandoc` required, `inkscape` needed for `.emf` -> `.svg` | Low (no LLM/model downloads)                                                 |
+| `DocxMarkdownProcessor`                             | All profiles DOCX (default)         | `pandoc` required, `emf2svg-conv` needed for `.emf` -> `.svg` | Low (no LLM/model downloads)                                                 |
 | `PptxMarkdownProcessor`                             | All profiles PPTX (default)         | None                                                      | Low                                                                          |
 | `LiteDocxToMd`/`FastLiteDocxProcessor`              | Fast attachment DOCX                | None                                                      | Low                                                                          |
 | `LitePptxToMd`/`FastLitePptxProcessor`              | Fast attachment PPTX                | None                                                      | Low                                                                          |
@@ -140,7 +140,7 @@ Additional runtime/model dependencies:
 ### Required for current default processors
 
 - `pandoc` (DOCX heavy processor)
-- `inkscape` (DOCX EMF conversion support)
+- `emf2svg-conv` (DOCX EMF conversion support)
 - Python deps for lite/heavy processors (already in environment)
 
 ---
@@ -262,7 +262,7 @@ Action:
    to PATH, so `make run-worker` / `make run` after `make dev` is enough — a
    worker started outside `make` without activating the venv will raise the
    `FileNotFoundError` above even though the binary is installed.
-3. Ensure `inkscape` is installed if EMF media is expected.
+3. Ensure `emf2svg-conv` is installed if EMF media is expected.
 
 ### Unexpected model/network calls in offline setup
 
