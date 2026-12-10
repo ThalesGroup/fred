@@ -1,7 +1,7 @@
 // Copyright Thales 2026
 // SPDX-License-Identifier: Apache-2.0
 
-//! Organization-owned destinations. Offers own presentation; the
+//! Organization-owned destinations and their presentation, projected onto an offer; the
 //! existing capability policy owns business authorization. No runtime is created.
 mod http;
 mod proxy;
@@ -68,15 +68,14 @@ struct StoredApplication {
     entry_permission: String,
     revision: i64,
     enabled: bool,
-    descriptor: Json<serde_json::Value>,
+    metadata: Json<ApplicationMetadata>,
 }
 
-const SELECT: &str = "select a.id,a.organization_id,a.logical_name,a.ui_base_url,a.api_base_url,a.entry_permission,a.revision,exists(select 1 from organization_capability c where c.organization_id=a.organization_id and c.source_id=a.source_id and c.capability_id=a.capability_id) as enabled,o.descriptor from application a join capability_offer o on o.application_id=a.id";
+const SELECT: &str = "select a.id,a.organization_id,a.logical_name,a.ui_base_url,a.api_base_url,a.entry_permission,a.revision,exists(select 1 from organization_capability c where c.organization_id=a.organization_id and c.source_id=a.source_id and c.capability_id=a.capability_id) as enabled,a.metadata from application a";
 
 impl TryFrom<StoredApplication> for Application {
     type Error = AppError;
     fn try_from(row: StoredApplication) -> AppResult<Self> {
-        let d = row.descriptor.0;
         Ok(Self {
             id: row.id,
             organization_id: row.organization_id,
@@ -91,16 +90,7 @@ impl TryFrom<StoredApplication> for Application {
             enabled: row.enabled,
             source_id: SOURCE_ID.into(),
             capability_id: format!("application:{}", row.id),
-            metadata: ApplicationMetadata {
-                display_name: d["name"].as_str().unwrap_or_default().into(),
-                description: d["description"].as_str().unwrap_or_default().into(),
-                icon: d["icon"].as_str().unwrap_or_default().into(),
-                version: d["version"].as_str().unwrap_or_default().into(),
-                display_name_by_lang: serde_json::from_value(d["name_by_lang"].clone())
-                    .map_err(anyhow::Error::from)?,
-                description_by_lang: serde_json::from_value(d["description_by_lang"].clone())
-                    .map_err(anyhow::Error::from)?,
-            },
+            metadata: row.metadata.0,
         })
     }
 }

@@ -204,7 +204,7 @@ async fn recent_assertion_triggers_report_constraint_and_table() {
         let mut tx = pool.begin().await.unwrap();
         let id = Uuid::new_v4();
         // The linked offer FK is deferred; this fixture rolls back before commit.
-        sqlx::query("insert into application(id,logical_name,ui_base_url,updated_by) values($1,'diagnostics','https://example.test/app/','alice')")
+        sqlx::query("insert into application(id,logical_name,ui_base_url,updated_by,metadata) values($1,'diagnostics','https://example.test/app/','alice','{}')")
             .bind(id).execute(&mut *tx).await.unwrap();
         let error = sqlx::query(update)
             .bind(id)

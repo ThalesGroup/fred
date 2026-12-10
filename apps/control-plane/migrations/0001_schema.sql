@@ -1428,6 +1428,8 @@ create table application (
     entry_permission text not null default 'read' check (entry_permission in
         ('read','write','manage','run_evaluations','manage_evaluation_corpus','read_conversations_for_evaluation','read_usage')),
     revision bigint not null default 1 check (revision > 0),
+    -- Authored presentation; Control Plane rewrites the offer projection in the same transaction.
+    metadata jsonb not null check (jsonb_typeof(metadata) = 'object'),
     updated_by text not null,
     updated_at timestamptz not null default clock_timestamp(),
     source_id text not null default '$applications' check (source_id = '$applications'),
