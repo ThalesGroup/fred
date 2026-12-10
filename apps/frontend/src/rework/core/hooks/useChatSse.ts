@@ -617,8 +617,12 @@ export function useChatSse(
             return ref ? [ref] : [];
           });
           if (diagrams?.length) {
+            // A tool result carries a draft until the final frame publishes it.
             const wasKnown = readTurnMessages(turn).some(
-              (message) => message.parts?.some(diagramPart) || message.metadata?.ui_parts?.some(diagramPart),
+              (message) =>
+                message.role === "assistant" &&
+                message.channel === "final" &&
+                (message.parts?.some(diagramPart) || message.metadata?.ui_parts?.some(diagramPart)),
             );
             dispatch(deliverDiagrams({ sessionId, refs: diagrams }));
             if (!wasKnown && turn.host) {

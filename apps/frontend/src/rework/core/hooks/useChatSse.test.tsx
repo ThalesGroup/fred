@@ -90,6 +90,7 @@ vi.mock("../../../security/KeycloakService", () => ({
 }));
 
 import { KeyCloakService } from "../../../security/KeycloakService";
+import { requestSidePanelOpen } from "../../features/capabilities/sidePanelOpenRequestSlice";
 import { groupTraceEntries } from "../../utils/traceUtils";
 import { toolFailureDetail } from "../../utils/toolFailureTrace";
 
@@ -894,6 +895,43 @@ describe("useChatSse — send() ordering barrier and prepare-execution failure h
     expect(final?.metadata?.model_call_usage).toBeUndefined();
     expect(final?.metadata?.token_usage?.total_tokens).toBe(107);
     expect(final?.metadata?.context_tokens).toBe(100);
+    fetchSpy.mockRestore();
+  });
+
+  it("opens the diagram drawer on the first published reply even after a draft tool result", async () => {
+    const diagram = {
+      type: "technical_diagram",
+      title: "Architecture",
+      diagram_id: "9f32801b-45d0-41c5-829d-a04d07757379",
+      revision_id: "a".repeat(64),
+    };
+    const response = (part: typeof diagram) =>
+      new Response(
+        [
+          { kind: "tool_result", call_id: "diagram-call", ui_parts: [part] },
+          { kind: "final", content: "Diagram ready", ui_parts: [part] },
+        ]
+          .map((event) => `data: ${JSON.stringify(event)}\n\n`)
+          .join(""),
+      );
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(response(diagram))
+      .mockResolvedValueOnce(response({ ...diagram, revision_id: "b".repeat(64) }));
+    mount();
+
+    await act(async () => {
+      await latest.send("Create a diagram", "session-1");
+    });
+    const openRequests = () => dispatchMock.mock.calls.filter(([action]) => requestSidePanelOpen.match(action));
+    expect(openRequests()).toEqual([
+      [requestSidePanelOpen({ capabilityId: "technical_diagram", widget: "technical_diagram" })],
+    ]);
+
+    await act(async () => {
+      await latest.send("Edit the diagram", "session-1");
+    });
+    expect(openRequests()).toHaveLength(1);
     fetchSpy.mockRestore();
   });
 
