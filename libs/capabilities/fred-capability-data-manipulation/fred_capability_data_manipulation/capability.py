@@ -103,10 +103,15 @@ class DataManipulationCapability(AgentCapability[EmptyModel, EmptyModel, EmptyMo
             TOOL_NAME,
             args_schema=ManipulateDataArgs,
             description=(
-                "Run a short program on a small set of values you already have. "
-                "Use this for custom calculations, checks, comparisons, and transformations. "
-                "Provide them as data_json, use data in the program, and assign all output to result. "
-                "For exact decimal arithmetic, use Decimal with strings and return the decimal values as strings."
+                "Call this tool whenever you need to calculate or process a small "
+                "set of values to answer. Use it for simple arithmetic, percentages, "
+                "totals, comparisons, checks, grouping, filtering, and conversions. "
+                "When the inputs come from documents or attachments, retrieve "
+                "the values with the appropriate tools first. Pass the required "
+                "values as data_json, use data in the short script, and assign "
+                "the output to result. "
+                "Base your answer on the returned value. For exact decimal arithmetic, "
+                "use Decimal with strings and return decimal values as strings."
             ),
             response_format="content_and_artifact",
         )

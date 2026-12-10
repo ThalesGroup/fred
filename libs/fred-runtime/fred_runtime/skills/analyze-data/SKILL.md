@@ -21,9 +21,8 @@ metadata:
    inspection and scoped read-only queries. Choose a tool from its declared
    purpose and schema rather than inventing a function named after this skill.
    If no reader or query tool is available, work only from data visible in the
-   conversation. Small complete tables can support transparent manual arithmetic;
-   for larger or inaccessible sources, request a usable excerpt or access and
-   explain which computation remains unverified.
+   conversation. For larger or inaccessible sources, request a usable excerpt
+   or access and explain which computation remains unverified.
 
 3. Check the fields needed for the question: row meaning, duplicate keys,
    missing or non-finite values, units and currencies, date coverage and any
@@ -33,13 +32,21 @@ metadata:
    when possible; use bounded samples for inspection rather than retrieving a
    whole large dataset into the conversation.
 
-4. Calculate the requested metric at the stated grain. Distinguish counts of
+4. If `manipulate_data` is available, call it whenever the analysis needs a
+   calculation or a transformation on a small set of values. This includes
+   simple arithmetic, percentages, grouping, filtering, comparisons and unit
+   conversions. Pass the required values as `data_json`, group related
+   operations into one call and use the returned result in the answer. If the
+   tool is unavailable, use another declared computation tool when possible.
+   With no computation tool available, show the arithmetic for small,
+   complete inputs.
+
+   Calculate the requested metric at the stated grain. Distinguish counts of
    rows from counts of observed values. For an overall rate, divide the sum of
-   its numerators by the sum of its matching denominators; average subgroup
+   its numerators by the sum of its matching denominators. Average subgroup
    percentages only when that weighting is the requested metric. Treat a zero
    denominator as undefined. Check period lengths, coverage and units before
-   comparing groups or dates. Label estimates and partial results; use tool
-   results or show the arithmetic, never invent a computed value.
+   comparing groups or dates. Label estimates and partial results.
 
 5. Validate the result against independent checks useful for this question:
    reconcile subgroup totals, inspect unexpected ranges, and spot-check a
