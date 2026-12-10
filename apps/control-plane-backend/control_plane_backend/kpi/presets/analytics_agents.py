@@ -24,12 +24,23 @@ import asyncio
 from collections import Counter
 from collections.abc import Sequence
 from datetime import datetime
-from typing import Any
 
 from fastapi import Request
 from fred_core import KeycloakUser
 from fred_core.common import TeamId, is_personal_team_id
-from fred_core.kpi.opensearch_kpi_store import OpenSearchKPIStore
+from fred_core.kpi.base_kpi_store import BaseKPIStore
+from fred_core.kpi.kpi_reader_structures import (
+    GroupKey,
+    KPIAgg,
+    KPIOrder,
+    KPIQuery,
+    KPIRow,
+    all_of,
+    any_of,
+    eq,
+    exists,
+    none_of,
+)
 from pydantic import AwareDatetime, BaseModel
 
 from control_plane_backend.app.dependencies import get_application_container
@@ -38,28 +49,24 @@ from control_plane_backend.kpi.presets.analytics_common import (
     AGENT_CREATED_METRIC,
     DOCUMENT_CREATED_METRIC,
     RAG_SEARCH_METRIC,
-    TEAM_SPACE,
-    TURNS,
+    TEAM_SPACE_EVENTS,
     PeriodValue,
     Windows,
-    distinct,
-    doc_count,
-    metric,
-    per_period,
-    search,
-    sub_value,
-    time_range,
-    two_period_body,
+    both,
+    read_periods,
+    total,
+    window,
 )
 from control_plane_backend.kpi.presets.analytics_platform_counts import (
     agents_created_published,
 )
 from control_plane_backend.kpi.presets.base import PresetDef
-from control_plane_backend.kpi.presets.common import scope_filter
+from control_plane_backend.kpi.presets.common import TURNS, read, scope_where
 from control_plane_backend.kpi.presets.team_names import (
     build_agent_labels,
     resolve_team_names,
 )
+from control_plane_backend.kpi.presets.user_top import AGENT_NAME, AGENT_TEAM
 from control_plane_backend.kpi.presets.web_research_summary import (
     WEB_RESEARCH_CAPABILITY_ID,
     web_research_enabled,
@@ -68,9 +75,11 @@ from control_plane_backend.kpi.presets.web_research_summary import (
 TOP_N = 10
 TOOL_LATENCY_METRIC = "agent.tool_latency_ms"
 MAX_CAPABILITIES = 500
-AGENT_TURNS: dict[str, Any] = {
-    "bool": {"filter": [TURNS, {"exists": {"field": "dims.agent_instance_id"}}]}
-}
+BY_AGENT_ID = GroupKey(field="dims.agent_instance_id")
+AGENT_TURNS = all_of(TURNS, exists(BY_AGENT_ID.name))
+AGENTS_CREATED = eq("metric.name", AGENT_CREATED_METRIC)
+DOCUMENTS = eq("metric.name", DOCUMENT_CREATED_METRIC)
+SEARCHES = eq("metric.name", RAG_SEARCH_METRIC)
 
 
 class AnalyticsAgentRow(BaseModel):
@@ -108,93 +117,63 @@ class AnalyticsAgentsResponse(BaseModel):
     previous_since: AwareDatetime
 
 
-def agents_body(
-    windows: Windows, team_ids: Sequence[str], user_ids: Sequence[str] | None = None
-) -> dict[str, Any]:
-    metrics = [
-        AGENT_TURNS,
-        metric(AGENT_CREATED_METRIC),
-        metric(DOCUMENT_CREATED_METRIC),
+def activity_query(
+    team_ids: Sequence[str], user_ids: Sequence[str] | None = None
+) -> KPIQuery:
+    events = [AGENT_TURNS, AGENTS_CREATED, DOCUMENTS]
+    select = [
+        KPIAgg(
+            alias="agents_used",
+            op="distinct",
+            field=BY_AGENT_ID.name,
+            where=AGENT_TURNS,
+        ),
+        KPIAgg(alias="agents_created", op="count", where=AGENTS_CREATED),
+        KPIAgg(alias="documents_added", op="count", where=DOCUMENTS),
+        KPIAgg(
+            alias="teams_feeding_corpus",
+            op="distinct",
+            field="dims.team_id",
+            where=all_of(DOCUMENTS, TEAM_SPACE_EVENTS),
+        ),
     ]
-    aggs: dict[str, Any] = {
-        "turns": {
-            "filter": AGENT_TURNS,
-            "aggs": {"agents": distinct("dims.agent_instance_id")},
-        },
-        "created": {"filter": metric(AGENT_CREATED_METRIC)},
-        "documents": {
-            "filter": metric(DOCUMENT_CREATED_METRIC),
-            "aggs": {
-                "team_space": {
-                    "filter": TEAM_SPACE,
-                    "aggs": {"teams": distinct("dims.team_id")},
-                }
-            },
-        },
-    }
-    if not team_ids:
-        metrics.append(metric(RAG_SEARCH_METRIC))
-        aggs["searches"] = {"filter": metric(RAG_SEARCH_METRIC)}
-    return two_period_body(windows, team_ids, metrics, aggs, user_ids=user_ids)
+    if not team_ids:  # corpus searches carry no team
+        events.append(SEARCHES)
+        select.append(KPIAgg(alias="corpus_searches", op="count", where=SEARCHES))
+    return KPIQuery(
+        where=all_of(any_of(*events), *scope_where(team_ids, user_ids)), select=select
+    )
 
 
-def top_agents_body(
-    since: datetime,
-    until: datetime,
-    team_ids: Sequence[str],
-    user_ids: Sequence[str] | None = None,
-    days: CountedDays = ALL_DAYS,
-) -> dict[str, Any]:
-    return {
-        "size": 0,
-        "query": {
-            "bool": {
-                "filter": [
-                    time_range(since, until),
-                    AGENT_TURNS,
-                    *scope_filter(team_ids, user_ids),
-                    *days.query_filter(since, until),
-                ]
-            }
-        },
-        "aggs": {
-            "by_agent": {
-                "terms": {
-                    "field": "dims.agent_instance_id",
-                    "size": TOP_N,
-                    "order": [{"conversations": "desc"}, {"users": "desc"}],
-                },
-                "aggs": {
-                    "users": distinct("dims.user_id"),
-                    "conversations": distinct("dims.session_id"),
-                    "latest_dims": LATEST_AGENT_DIMS,
-                },
-            }
-        },
-    }
-
-
-LATEST_AGENT_DIMS: dict[str, Any] = {
-    "top_hits": {
-        "size": 1,
-        "sort": [{"@timestamp": {"order": "desc"}}],
-        "_source": {"includes": ["dims.agent_instance_name", "dims.team_id"]},
-    }
-}
+def top_agents_query(
+    windows: Windows, team_ids: Sequence[str], user_ids: Sequence[str] | None = None
+) -> KPIQuery:
+    return KPIQuery(
+        where=all_of(
+            window(windows, "current"), AGENT_TURNS, *scope_where(team_ids, user_ids)
+        ),
+        group_by=[BY_AGENT_ID],
+        select=[
+            KPIAgg(alias="users", op="distinct", field="dims.user_id"),
+            KPIAgg(alias="conversations", op="distinct", field="dims.session_id"),
+            AGENT_NAME,
+            AGENT_TEAM,
+        ],
+        order_by=[KPIOrder(by="conversations"), KPIOrder(by="users")],
+        limit=TOP_N,
+    )
 
 
 async def agent_labels(
-    buckets: Sequence[dict[str, Any]], request: Request, team_ids: Sequence[str]
+    rows: Sequence[KPIRow], request: Request, team_ids: Sequence[str]
 ) -> dict[str, str]:
-    """Instance id -> display label, from each bucket's `latest_dims` hit."""
+    """Instance id -> display label, from each row's latest name and team."""
     id_to_name: dict[str, str] = {}
     id_to_team: dict[str, str] = {}
-    for bucket in buckets:
-        instance_id = str(bucket["key"])
-        hits = bucket.get("latest_dims", {}).get("hits", {}).get("hits", [])
-        dims = hits[0]["_source"].get("dims", {}) if hits else {}
-        id_to_name[instance_id] = dims.get("agent_instance_name") or instance_id
-        team_id = str(dims.get("team_id") or "")
+    for row in rows:
+        instance_id = row.text(BY_AGENT_ID.name) or ""
+        id_to_name[instance_id] = row.text(AGENT_NAME.alias) or instance_id
+        team_id = row.text(AGENT_TEAM.alias) or ""
         if team_id and not is_personal_team_id(team_id):
             id_to_team[instance_id] = team_id
     team_names = (
@@ -206,73 +185,60 @@ async def agent_labels(
 
 
 async def _top_agents(
-    response: dict[str, Any], request: Request, team_ids: Sequence[str]
+    rows: Sequence[KPIRow], request: Request, team_ids: Sequence[str]
 ) -> list[AnalyticsAgentRow]:
-    buckets = response.get("aggregations", {}).get("by_agent", {}).get("buckets", [])
-    labels = await agent_labels(buckets, request, team_ids)
-    return [
-        AnalyticsAgentRow(
-            agent_instance_id=str(b["key"]),
-            label=labels[str(b["key"])],
-            users=int(b.get("users", {}).get("value") or 0),
-            conversations=int(b.get("conversations", {}).get("value") or 0),
-            messages=int(b["doc_count"]),
+    labels = await agent_labels(rows, request, team_ids)
+    top = []
+    for row in rows:
+        instance_id = row.text(BY_AGENT_ID.name) or ""
+        top.append(
+            AnalyticsAgentRow(
+                agent_instance_id=instance_id,
+                label=labels.get(instance_id, instance_id),
+                users=int(row.number("users")),
+                conversations=int(row.number("conversations")),
+                messages=row.count,
+            )
         )
-        for b in buckets
-    ]
+    return top
 
 
-def capability_usage_body(
-    since: datetime,
-    until: datetime,
-    team_ids: Sequence[str],
-    user_ids: Sequence[str] | None = None,
-    days: CountedDays = ALL_DAYS,
-) -> dict[str, Any]:
+def capability_usage_query(
+    windows: Windows, team_ids: Sequence[str], user_ids: Sequence[str] | None = None
+) -> KPIQuery:
     """Tool calls per providing capability; a call paused for a human approval is
     timed again when it resumes, so only its final outcome counts."""
-    return {
-        "size": 0,
-        "query": {
-            "bool": {
-                "filter": [
-                    time_range(since, until),
-                    metric(TOOL_LATENCY_METRIC),
-                    {"exists": {"field": "dims.capability_id"}},
-                    *scope_filter(team_ids, user_ids),
-                    *days.query_filter(since, until),
-                ],
-                "must_not": [{"term": {"dims.status": "awaiting_human"}}],
-            }
-        },
-        "aggs": {
-            "by_capability": {
-                "terms": {"field": "dims.capability_id", "size": MAX_CAPABILITIES},
-                "aggs": {
-                    "agents": distinct("dims.agent_instance_id"),
-                    "users": distinct("dims.user_id"),
-                    "failed": {"filter": {"term": {"dims.status": "error"}}},
-                },
-            }
-        },
-    }
-
-
-def _capability_usage(response: dict[str, Any]) -> dict[str, AnalyticsCapabilityRow]:
-    buckets = (
-        response.get("aggregations", {}).get("by_capability", {}).get("buckets", [])
+    return KPIQuery(
+        where=all_of(
+            window(windows, "current"),
+            eq("metric.name", TOOL_LATENCY_METRIC),
+            exists("dims.capability_id"),
+            none_of(eq("dims.status", "awaiting_human")),
+            *scope_where(team_ids, user_ids),
+        ),
+        group_by=[GroupKey(field="dims.capability_id")],
+        select=[
+            KPIAgg(alias="agents", op="distinct", field=BY_AGENT_ID.name),
+            KPIAgg(alias="users", op="distinct", field="dims.user_id"),
+            KPIAgg(alias="failed", op="count", where=eq("dims.status", "error")),
+        ],
+        limit=MAX_CAPABILITIES,
     )
-    return {
-        str(b["key"]): AnalyticsCapabilityRow(
-            capability_id=str(b["key"]),
+
+
+def _capability_usage(rows: Sequence[KPIRow]) -> dict[str, AnalyticsCapabilityRow]:
+    usage = {}
+    for row in rows:
+        capability_id = row.text("dims.capability_id") or ""
+        usage[capability_id] = AnalyticsCapabilityRow(
+            capability_id=capability_id,
             agents_equipped=0,
-            agents_used=int(b.get("agents", {}).get("value") or 0),
-            calls=int(b["doc_count"]),
-            users=int(b.get("users", {}).get("value") or 0),
-            failed_calls=int(b.get("failed", {}).get("doc_count") or 0),
+            agents_used=int(row.number("agents")),
+            calls=row.count,
+            users=int(row.number("users")),
+            failed_calls=int(row.number("failed")),
         )
-        for b in buckets
-    }
+    return usage
 
 
 def capability_rows(
@@ -319,7 +285,7 @@ async def equipped_capabilities(
 
 
 async def query_analytics_agents(
-    store: OpenSearchKPIStore,
+    store: BaseKPIStore,
     *,
     user: KeycloakUser,
     since: datetime,
@@ -333,9 +299,9 @@ async def query_analytics_agents(
     del user
     windows = Windows.of(since, until, days)
     periods, top, usage, equipped, published, web = await asyncio.gather(
-        search(store, agents_body(windows, team_ids, user_ids)),
-        search(store, top_agents_body(since, until, team_ids, user_ids, days)),
-        search(store, capability_usage_body(since, until, team_ids, user_ids, days)),
+        read_periods(store, windows, activity_query(team_ids, user_ids)),
+        read(store, top_agents_query(windows, team_ids, user_ids)),
+        read(store, capability_usage_query(windows, team_ids, user_ids)),
         # Configuration, not activity: not narrowed by a user filter.
         equipped_capabilities(request, team_ids),
         agents_created_published(request, windows, team_ids, user_ids),
@@ -343,28 +309,21 @@ async def query_analytics_agents(
     )
     capabilities = [
         row
-        for row in capability_rows(equipped, _capability_usage(usage))
+        for row in capability_rows(equipped, _capability_usage(usage.rows))
         if web or row.capability_id != WEB_RESEARCH_CAPABILITY_ID
     ]
+
+    def activity(alias: str) -> PeriodValue:
+        return both(periods, lambda rows: total(rows).number(alias))
+
     return AnalyticsAgentsResponse(
-        agents_used=per_period(periods, sub_value("turns", "agents")),
-        agents_created=per_period(periods, doc_count("created")),
+        agents_used=activity("agents_used"),
+        agents_created=activity("agents_created"),
         agents_created_published=published,
-        documents_added=per_period(periods, doc_count("documents")),
-        teams_feeding_corpus=per_period(
-            periods,
-            lambda b: float(
-                b.get("documents", {})
-                .get("team_space", {})
-                .get("teams", {})
-                .get("value")
-                or 0
-            ),
-        ),
-        corpus_searches=None
-        if team_ids
-        else per_period(periods, doc_count("searches")),
-        top_agents=await _top_agents(top, request, team_ids),
+        documents_added=activity("documents_added"),
+        teams_feeding_corpus=activity("teams_feeding_corpus"),
+        corpus_searches=None if team_ids else activity("corpus_searches"),
+        top_agents=await _top_agents(top.rows, request, team_ids),
         capabilities=capabilities,
         since=since,
         until=until,

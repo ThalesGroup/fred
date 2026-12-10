@@ -27,6 +27,7 @@ from fred_core.kpi.kpi_writer import KPIDefaults, KPIWriter
 from fred_core.kpi.log_kpi_store import KpiLogStore
 from fred_core.kpi.noop_kpi_writer import NoOpKPIWriter
 from fred_core.kpi.opensearch_kpi_store import OpenSearchKPIStore
+from fred_core.kpi.postgres_kpi_store import PostgresKPIStore
 from fred_core.kpi.prometheus_kpi_store import PrometheusKPIStore
 
 logger = logging.getLogger(__name__)
@@ -43,8 +44,9 @@ def build_kpi_writer(
     Build a KPIWriter from KpiObservabilityConfig.
 
     Sink stacking rules:
-    - opensearch sink (if enabled): base store — writes structured KPI events to OpenSearch
-    - log sink (if enabled, and no opensearch): fallback base store — structured log lines
+    - opensearch or postgres sink (one at most, enforced by the config): base
+      store — writes structured KPI events, and serves the dashboards' reads
+    - log sink (if enabled, and no event store): fallback base store — structured log lines
     - prometheus sink (if enabled): wraps whatever base store was chosen as a decorator,
       so metrics are registered in the Prometheus registry AND forwarded to the base store
     - if no sink is enabled at all: returns NoOpKPIWriter
@@ -71,15 +73,13 @@ def build_kpi_writer(
             # slow/down OpenSearch cluster can never block or fail the
             # business request that triggered a metric (issue #2009).
             base_store = ResilientSinkStore(  # type: ignore[assignment]
-                OpenSearchKPIStore(
-                    host=opensearch_config.host,
-                    username=opensearch_config.username,
-                    password=opensearch_config.password,
-                    secure=opensearch_config.secure,
-                    verify_certs=opensearch_config.verify_certs,
-                    index=os_cfg.index,
-                )
+                OpenSearchKPIStore.from_config(opensearch_config, os_cfg.index)
             )
+
+    if kpi_config.postgres.enabled:
+        base_store = ResilientSinkStore(  # type: ignore[assignment]
+            PostgresKPIStore(kpi_config.postgres)
+        )
 
     if base_store is None and log_cfg.enabled:
         base_store = KpiLogStore(level=log_cfg.level or log_level)

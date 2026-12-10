@@ -4,7 +4,9 @@
 import { skipToken } from "@reduxjs/toolkit/query";
 import { useRefetchOnWindowFocus } from "@core/hooks/crossSessionRefresh";
 import Button from "@shared/atoms/Button/Button";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import IconButton from "@shared/atoms/IconButton/IconButton";
+import { Dialog } from "@shared/molecules/Dialog/Dialog";
+import { type KeyboardEvent, memo, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { enhancedControlPlaneApi } from "../../../../../slices/controlPlane/controlPlaneApiEnhancements";
 import type {
@@ -20,6 +22,7 @@ import SseWindow, { type SseRange } from "./SseWindow";
 import { formatTraceJson } from "./formatTraceJson";
 import {
   TRACE_TRANSLATION_PREFIX,
+  TraceFact,
   canReadTraceArtifact,
   downloadTraceBytes,
   traceElapsedFormatter,
@@ -28,8 +31,10 @@ import {
 import TraceJson from "./TraceJson";
 import { TraceText } from "./TraceCodeViewer";
 import styles from "./ConversationTraces.module.css";
+import sseStyles from "./ConversationTraceSse.module.css";
 import { MaskedTracePayload } from "./MaskedTracePayload";
 import { type SsePageRequest, useSseFramePages } from "./useSseFramePages";
+import { usePreviousSseFrame } from "./usePreviousSseFrame";
 
 type TrackSource = "provider" | "outgoing";
 type Lane = { stream: TraceSseLane; shared: boolean; clip?: { start: number; until: number } };
@@ -44,6 +49,8 @@ type TimedFrame = {
 
 const prefix = TRACE_TRANSLATION_PREFIX + ".sse";
 const trackSources = ["provider", "outgoing"] as const;
+const maxPlottedFrames = 512;
+const maxRelayBars = 20;
 const eventKinds: TraceSseKind[] = ["text", "reasoning", "tool", "status", "done", "error", "other"];
 const failureEndings = new Set<TraceSseLane["ending"]>([
   "failed",
@@ -53,6 +60,26 @@ const failureEndings = new Set<TraceSseLane["ending"]>([
   "transport_error",
   "http_rejected",
 ]);
+
+function closestFrame(events: TimedFrame[], at: number) {
+  return events.reduce<TimedFrame | undefined>(
+    (closest, event) =>
+      !closest || Math.abs(event.frame.at_ms - at) < Math.abs(closest.frame.at_ms - at) ? event : closest,
+    undefined,
+  );
+}
+
+function plotFrames(events: TimedFrame[], view: SseRange, selected?: string) {
+  if (events.length <= maxPlottedFrames) return events;
+  // Dense views share the same selectable times without rendering a button for every frame.
+  const buckets = new Map<number, TimedFrame>();
+  const width = view.end - view.start;
+  for (const event of events) {
+    const bucket = Math.floor(((event.frame.at_ms - view.start) / width) * (maxPlottedFrames - 1));
+    if (!buckets.has(bucket) || event.key === selected) buckets.set(bucket, event);
+  }
+  return [...buckets.values()];
+}
 
 function withinLane({ clip }: Lane, ms: number) {
   return !clip || (ms >= clip.start && ms < clip.until);
@@ -98,6 +125,163 @@ function pagesInLane({ stream, clip }: Lane) {
   );
 }
 
+function relayAtRank(counts: [number, number][], rank: number) {
+  for (const [ms, count] of counts) {
+    rank -= count;
+    if (rank <= 0) return ms;
+  }
+  return counts[counts.length - 1][0];
+}
+
+function summarizeRelay(providerLanes: Lane[]) {
+  const counts = new Map<number, number>();
+  let samples = 0;
+  let pairs = 0;
+  for (const { stream } of providerLanes) {
+    if (!stream.relay) continue;
+    pairs += stream.relay.pair_count;
+    for (const [duration, count] of Object.entries(stream.relay.counts_ms)) {
+      const ms = Number(duration);
+      if (!Number.isSafeInteger(ms) || ms < 0 || !Number.isSafeInteger(count) || count <= 0) continue;
+      counts.set(ms, (counts.get(ms) ?? 0) + count);
+      samples += count;
+    }
+  }
+  if (!samples) return;
+  const ordered = [...counts].sort(([a], [b]) => a - b);
+  return { p95: relayAtRank(ordered, Math.ceil(samples * 0.95)), counts: ordered, samples, pairs };
+}
+
+function relayBars(counts: [number, number][]) {
+  const first = counts[0][0];
+  const last = counts[counts.length - 1][0];
+  const width = Math.ceil((last - first + 1) / maxRelayBars);
+  const bars = Array.from({ length: Math.floor((last - first) / width) + 1 }, (_, index) => {
+    const from = first + index * width;
+    return { from, to: from + width - 1, count: 0 };
+  });
+  for (const [ms, count] of counts) bars[Math.floor((ms - first) / width)].count += count;
+  return bars;
+}
+
+function RelayDistribution({
+  relay,
+  sampleLabel,
+}: {
+  relay: NonNullable<ReturnType<typeof summarizeRelay>>;
+  sampleLabel: string;
+}) {
+  const { t, i18n } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const [inspectedDelay, setInspectedDelay] = useState<number>();
+  const rows = open ? relayBars(relay.counts) : [];
+  const maxCount = rows.reduce((largest, { count }) => Math.max(largest, count), 0);
+  const number = new Intl.NumberFormat(i18n.language);
+  const ms = new Intl.NumberFormat(i18n.language, { style: "unit", unit: "millisecond", maximumFractionDigits: 1 });
+  const percent = new Intl.NumberFormat(i18n.language, { style: "percent", maximumFractionDigits: 1 });
+  const middle = (relay.samples + 1) / 2;
+  const tickCount = Math.min(rows.length, 5);
+  const ticks = new Set(
+    Array.from({ length: tickCount }, (_, index) =>
+      Math.round((index * (rows.length - 1)) / Math.max(1, tickCount - 1)),
+    ),
+  );
+  const inspected =
+    rows.find(({ from, count }) => from === inspectedDelay && count) ?? rows.find(({ count }) => count === maxCount);
+  const barLabel = ({ from, to, count }: (typeof rows)[number]) => {
+    const delay = from === to ? ms.format(from) : `${number.format(from)}-${ms.format(to)}`;
+    const share = count / relay.samples;
+    return [
+      delay,
+      t(`${prefix}.relaySamples`, { count }),
+      share < 0.001 ? `< ${percent.format(0.001)}` : percent.format(share),
+    ].join(" · ");
+  };
+  function close() {
+    setOpen(false);
+    setInspectedDelay(undefined);
+  }
+  return (
+    <>
+      <Button
+        type="button"
+        size="2xs"
+        variant="outlined"
+        color="on-surface"
+        aria-haspopup="dialog"
+        onClick={() => setOpen(true)}
+      >
+        {t(`${prefix}.relayDistribution`)}
+      </Button>
+      <Dialog
+        open={open}
+        title={t(`${prefix}.relayDistributionTitle`)}
+        confirmLabel={t("common.close")}
+        onConfirm={close}
+        onCancel={close}
+        hideCancel
+        initialFocus="dialog"
+        maxWidth={680}
+      >
+        {open && (
+          <div className={sseStyles.distribution}>
+            <p>{sampleLabel}</p>
+            <dl className={sseStyles.distributionStats}>
+              {(
+                [
+                  ["relayMinimum", relay.counts[0][0]],
+                  [
+                    "relayMedian",
+                    (relayAtRank(relay.counts, Math.floor(middle)) + relayAtRank(relay.counts, Math.ceil(middle))) / 2,
+                  ],
+                  ["relayP95", relay.p95],
+                  ["relayMaximum", relay.counts[relay.counts.length - 1][0]],
+                ] as const
+              ).map(([label, value]) => (
+                <TraceFact key={label} label={t(`${prefix}.${label}`)}>
+                  {ms.format(value)}
+                </TraceFact>
+              ))}
+            </dl>
+            <figure className={sseStyles.distributionFigure} aria-label={t(`${prefix}.relayBuckets`)}>
+              {inspected && <p className={sseStyles.distributionReadout}>{barLabel(inspected)}</p>}
+              <ul className={sseStyles.distributionBars} role="list">
+                {rows.map((bar, index) => (
+                  <li key={bar.from} aria-hidden={bar.count === 0 || undefined}>
+                    <div className={sseStyles.distributionPlot}>
+                      {bar.count > 0 && (
+                        <button
+                          className={sseStyles.distributionBarControl}
+                          type="button"
+                          aria-label={barLabel(bar)}
+                          onFocus={() => setInspectedDelay(bar.from)}
+                          onPointerEnter={() => setInspectedDelay(bar.from)}
+                          onClick={() => setInspectedDelay(bar.from)}
+                        >
+                          <span
+                            className={sseStyles.distributionBar}
+                            style={{ blockSize: `${(bar.count / maxCount) * 100}%` }}
+                          />
+                        </button>
+                      )}
+                    </div>
+                    {ticks.has(index) && (
+                      <span className={sseStyles.distributionTick} aria-hidden="true">
+                        {number.format(bar.from)}
+                      </span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+              <figcaption>{t(`${prefix}.relayDelayColumn`)}</figcaption>
+            </figure>
+          </div>
+        )}
+      </Dialog>
+    </>
+  );
+}
+
 export function TraceSseFramePayload({
   sessionId,
   exchangeId,
@@ -105,6 +289,8 @@ export function TraceSseFramePayload({
   index,
   shared,
   stored,
+  accessScope,
+  keepPreviousFrame = false,
 }: {
   sessionId: string;
   exchangeId: string;
@@ -112,31 +298,41 @@ export function TraceSseFramePayload({
   index: number;
   shared: boolean;
   stored: boolean;
+  accessScope?: string;
+  keepPreviousFrame?: boolean;
 }) {
   const { t } = useTranslation(undefined, { keyPrefix: prefix });
-  const [showRaw, setShowRaw] = useState(false);
   const canRead = shared && stored;
-  const response = enhancedControlPlaneApi.useGetConversationTraceSseFrameQuery(
-    canRead ? { sessionId, exchangeId, ref: refId, index } : skipToken,
-    { refetchOnMountOrArgChange: true },
-  );
+  const request = { sessionId, exchangeId, ref: refId, index, accessScope };
+  const response = enhancedControlPlaneApi.useGetConversationTraceSseFrameQuery(canRead ? request : skipToken, {
+    refetchOnMountOrArgChange: true,
+  });
   useRefetchOnWindowFocus(response.refetch, !canRead);
+  const retain = keepPreviousFrame && canRead && !response.error;
+  const previous = usePreviousSseFrame(retain ? response.currentData : undefined, retain && response.isFetching);
   if (!stored || response.error) return <p>{t("frameUnavailable")}</p>;
   if (!shared) {
-    return (
-      <MaskedTracePayload
-        sessionId={sessionId}
-        exchangeId={exchangeId}
-        ref={refId}
-        kind="sse"
-        index={index}
-        label={t("frame")}
-      />
-    );
+    return <MaskedTracePayload {...request} kind="sse" label={t("frame")} keepPreviousFrame={keepPreviousFrame} />;
   }
-  if (!response.currentData) return <p role="status">{t("loading")}</p>;
+  const frame = response.currentData ?? previous;
+  if (!frame) return <p role="status">{t("loadingFrame")}</p>;
+  return (
+    <>
+      {previous && (
+        <span className={sseStyles.srOnly} role="status">
+          {t("loadingFrame")}
+        </span>
+      )}
+      <div inert={Boolean(previous) || undefined}>
+        <SseFrameViewer original={frame.data} />
+      </div>
+    </>
+  );
+}
 
-  const original = response.currentData.data;
+const SseFrameViewer = memo(function SseFrameViewer({ original }: { original: string }) {
+  const { t } = useTranslation(undefined, { keyPrefix: prefix });
+  const [showRaw, setShowRaw] = useState(false);
   const raw = new TextDecoder("utf-8", { ignoreBOM: true }).decode(traceBytes(original));
   const data = raw
     .replace(/^\uFEFF/, "")
@@ -145,39 +341,42 @@ export function TraceSseFramePayload({
     .map((line) => line.slice(5).replace(/^ /, ""))
     .join("\n");
   const json = formatTraceJson(data);
-  return (
+  const actions = (
     <>
-      <div className={styles.sseControls}>
-        {json && (
-          <Button type="button" size="2xs" variant="text" color="on-surface" onClick={() => setShowRaw(!showRaw)}>
-            {t(showRaw ? "viewJson" : "viewRaw")}
-          </Button>
-        )}
-        <Button
-          type="button"
-          size="2xs"
-          variant="text"
-          color="on-surface"
-          onClick={() => downloadTraceBytes(original, "sse-frame.bin")}
-        >
-          {t("download")}
+      {json && (
+        <Button type="button" size="2xs" variant="text" color="on-surface" onClick={() => setShowRaw(!showRaw)}>
+          {t(showRaw ? "viewJson" : "viewRaw")}
         </Button>
-      </div>
-      {json && !showRaw ? (
-        <TraceJson code={json} label={t("frame")} copyText={data} />
-      ) : (
-        <TraceText code={raw} label={t("frame")} />
       )}
+      <Button
+        type="button"
+        size="2xs"
+        variant="text"
+        color="on-surface"
+        onClick={() => downloadTraceBytes(original, "sse-frame.bin")}
+      >
+        {t("download")}
+      </Button>
     </>
   );
-}
+  return json ? (
+    <TraceJson
+      code={json}
+      label={t("frame")}
+      copyText={data}
+      rawText={showRaw ? raw : undefined}
+      toolbarActions={actions}
+    />
+  ) : (
+    <TraceText code={raw} label={t("rawFrame")} toolbarActions={actions} />
+  );
+});
 
 function SseTrack({
   source,
   lanes,
-  sessionId,
-  exchangeId,
   events,
+  retainedCount,
   view,
   selected,
   select,
@@ -185,9 +384,8 @@ function SseTrack({
 }: {
   source: TrackSource;
   lanes: Lane[];
-  sessionId: string;
-  exchangeId: string;
   events: TimedFrame[];
+  retainedCount: number;
   view: SseRange;
   selected: string | undefined;
   select: (key: string) => void;
@@ -203,7 +401,6 @@ function SseTrack({
       ? candidate
       : largest;
   }, undefined);
-  const first = lanes[0];
   const last = lanes[lanes.length - 1];
   const inView = (ms: number) => ms >= view.start && ms <= view.end;
   const percent = (ms: number) => (100 * (ms - view.start)) / Math.max(1, view.end - view.start);
@@ -212,159 +409,218 @@ function SseTrack({
   const presence = lanes.some(({ stream }) => stream.availability === "partial")
     ? "partial"
     : (last?.stream.availability ?? "unavailable");
-  let lastEvent: number | null = null;
-  for (const lane of lanes) {
-    const { last_event_ms } = lane.stream;
-    if (last_event_ms != null && withinLane(lane, last_event_ms)) lastEvent = last_event_ms;
-  }
-  lastEvent = lastEvent ?? events[events.length - 1]?.frame.at_ms ?? null;
-  const terminal = last && withinLane(last, last.stream.end_ms) ? last.stream : undefined;
+  const plotted = plotFrames(events, view, selected);
+  const count = lanes.some(({ clip }) => clip)
+    ? retainedCount
+    : lanes.reduce((total, { stream }) => total + stream.frame_count, 0);
+  const failure =
+    last && failureEndings.has(last.stream.ending) && withinLane(last, last.stream.end_ms) ? last : undefined;
   return (
-    <section className={styles.sseTrack} data-track={source} aria-label={t(source)}>
-      <div className={styles.trackHeader}>
+    <section className={sseStyles.track} data-track={source} aria-label={t(source)}>
+      <div className={sseStyles.trackLabel}>
         <strong>{t(source)}</strong>
-        <div className={styles.sseStats}>
-          {presence !== "captured" && <span>{t("availability." + presence)}</span>}
-          {first && presence !== "empty" && (
+        <div className={sseStyles.trackStats}>
+          <span className={sseStyles.trackCount}>
+            {t(source === "provider" ? "frameCount" : "markerCount", { count })}
+          </span>
+          {last && (presence === "partial" || presence === "unavailable") && (
+            <span>{t("availability." + presence)}</span>
+          )}
+          {failure && (
             <span>
-              {first.clip
-                ? t("markerCount", { count: events.length })
-                : t("frameCount", { count: lanes.reduce((total, { stream }) => total + stream.frame_count, 0) })}
+              {t("ended", { reason: t("ending." + failure.stream.ending), time: elapsed(failure.stream.end_ms) })}
             </span>
-          )}
-          {lanes.map((lane) =>
-            lane.stream.headers_ms != null && withinLane(lane, lane.stream.headers_ms) ? (
-              <SseHeaders
-                key={lane.stream.ref}
-                lane={lane}
-                sessionId={sessionId}
-                exchangeId={exchangeId}
-                label={t("headersAt", { time: elapsed(lane.stream.headers_ms) })}
-              />
-            ) : null,
-          )}
-          {lastEvent != null && <span>{t("lastAt", { time: elapsed(lastEvent) })}</span>}
-          {gap && <span className={styles.sseGapLabel}>{t("gap", { duration: elapsed(gap[1] - gap[0]) })}</span>}
-          {terminal && (
-            <span>{t("ended", { reason: t("ending." + terminal.ending), time: elapsed(terminal.end_ms) })}</span>
-          )}
-          {first && !first.clip && terminal && (
-            <span>{t("lifetime", { duration: elapsed(terminal.end_ms - first.stream.started_ms) })}</span>
           )}
         </div>
       </div>
-      {first && (
-        <div className={styles.ssePlot}>
-          {gapEnd > gapStart && (
-            <span
-              className={styles.sseGap}
-              style={{ left: percent(gapStart) + "%", width: percent(gapEnd) - percent(gapStart) + "%" }}
-              aria-hidden="true"
-            />
-          )}
-          {lanes.map((lane) => {
-            const { stream } = lane;
-            return (
-              <div key={stream.ref}>
-                {stream.headers_ms != null && withinLane(lane, stream.headers_ms) && inView(stream.headers_ms) && (
-                  <span
-                    className={styles.headerMark}
-                    title={t("headersAt", { time: elapsed(stream.headers_ms) })}
-                    style={{ left: percent(stream.headers_ms) + "%" }}
-                    aria-hidden="true"
-                  />
-                )}
-                {withinLane(lane, stream.end_ms) && inView(stream.end_ms) && (
-                  <span
-                    className={styles.endMark}
-                    title={t("ended", { reason: t("ending." + stream.ending), time: elapsed(stream.end_ms) })}
-                    data-failed={failureEndings.has(stream.ending)}
-                    style={{ left: percent(stream.end_ms) + "%" }}
-                    aria-hidden="true"
-                  />
-                )}
-              </div>
-            );
-          })}
-          {events
-            .filter(({ frame }) => inView(frame.at_ms))
-            .map((event) => {
-              const title = t("eventAt", { kind: t("kind." + event.frame.kind), time: elapsed(event.frame.at_ms) });
-              const marker = {
-                className: styles.sseDot,
-                "data-kind": event.frame.kind,
-                title,
-                style: { left: percent(event.frame.at_ms) + "%" },
-              };
-              return (
-                <button
-                  key={event.key}
-                  type="button"
-                  tabIndex={-1}
-                  {...marker}
-                  aria-pressed={selected === event.key}
-                  aria-label={title}
-                  onClick={() => select(event.key)}
+      <div
+        className={`${styles.ssePlot} ${sseStyles.plot}`}
+        onClick={(event) => {
+          if (event.target instanceof Element && event.target.closest("button")) return;
+          const bounds = event.currentTarget.getBoundingClientRect();
+          if (bounds.width === 0) return;
+          const time = view.start + ((event.clientX - bounds.left) / bounds.width) * (view.end - view.start);
+          const nearest = closestFrame(events, time);
+          if (nearest) select(nearest.key);
+        }}
+      >
+        {gapEnd > gapStart && (
+          <span
+            className={styles.sseGap}
+            style={{ left: percent(gapStart) + "%", width: percent(gapEnd) - percent(gapStart) + "%" }}
+            aria-hidden="true"
+          />
+        )}
+        {lanes.map((lane) => {
+          const { stream } = lane;
+          return (
+            <div key={stream.ref}>
+              {stream.headers_ms != null && withinLane(lane, stream.headers_ms) && inView(stream.headers_ms) && (
+                <span
+                  className={styles.headerMark}
+                  style={{ left: percent(stream.headers_ms) + "%" }}
+                  aria-hidden="true"
                 />
-              );
-            })}
-        </div>
-      )}
+              )}
+              {withinLane(lane, stream.end_ms) && inView(stream.end_ms) && (
+                <span
+                  className={styles.endMark}
+                  data-failed={failureEndings.has(stream.ending)}
+                  style={{ left: percent(stream.end_ms) + "%" }}
+                  aria-hidden="true"
+                />
+              )}
+            </div>
+          );
+        })}
+        {plotted.map((event) => {
+          const title = t("eventAt", { kind: t("kind." + event.frame.kind), time: elapsed(event.frame.at_ms) });
+          const marker = {
+            className: `${styles.sseDot} ${sseStyles.marker}`,
+            "data-kind": event.frame.kind,
+            "data-sse-frame": event.key,
+            style: { left: percent(event.frame.at_ms) + "%" },
+          };
+          return (
+            <button
+              key={event.key}
+              type="button"
+              tabIndex={-1}
+              {...marker}
+              aria-pressed={selected === event.key}
+              aria-label={title}
+              onClick={() => select(event.key)}
+            />
+          );
+        })}
+      </div>
     </section>
   );
 }
 
-function SseHeaders({
-  lane,
-  sessionId,
-  exchangeId,
-  label,
-}: {
-  lane: Lane;
-  sessionId: string;
-  exchangeId: string;
-  label: string;
-}) {
+function SseHeaders({ lane, sessionId, exchangeId }: { lane: Lane; sessionId: string; exchangeId: string }) {
   const { t } = useTranslation(undefined, { keyPrefix: prefix });
-  const disclosureId = useId();
-  const [{ open, opening }, setDisclosure] = useState({ open: false, opening: 0 });
-  const stored = lane.stream.headers_available;
-  const canRead = open && lane.shared && stored;
-  // A disclosure must wait for its own authorization, including a rapid
-  // close and reopen before RTK Query has evicted the old response.
-  const query = { sessionId, exchangeId, ref: lane.stream.ref, disclosure: `${disclosureId}/${opening}` };
-  const response = enhancedControlPlaneApi.useGetConversationTraceSseHeadersQuery(canRead ? query : skipToken, {
+  // Each visit waits for fresh authorization, even while a prior request is still in the cache.
+  const visit = useId();
+  const query = { sessionId, exchangeId, ref: lane.stream.ref, visit };
+  const response = enhancedControlPlaneApi.useGetConversationTraceSseHeadersQuery(lane.shared ? query : skipToken, {
     refetchOnMountOrArgChange: true,
   });
-  useRefetchOnWindowFocus(response.refetch, !canRead);
+  useRefetchOnWindowFocus(response.refetch, !lane.shared);
   const headers = response.currentData?.headers;
+  if (!lane.shared) return <MaskedTracePayload {...query} kind="sse-headers" />;
+  if (response.error) return <p>{t("headersUnavailable")}</p>;
+  if (!headers) return <p role="status">{t("loading")}</p>;
+  if (!Object.keys(headers).length) return <p>{t("headersEmpty")}</p>;
   return (
-    <details
-      onToggle={(event) => {
-        const open = event.currentTarget.open;
-        setDisclosure((previous) => ({ open, opening: previous.opening + Number(open) }));
-      }}
-    >
-      <summary>{label}</summary>
-      {!open ? null : !stored || response.error ? (
-        <p>{t("headersUnavailable")}</p>
-      ) : !lane.shared ? (
-        <MaskedTracePayload sessionId={sessionId} exchangeId={exchangeId} ref={lane.stream.ref} kind="sse-headers" />
-      ) : !headers ? (
-        <p role="status">{t("loading")}</p>
-      ) : Object.keys(headers).length === 0 ? (
-        <p>{t("headersEmpty")}</p>
-      ) : (
-        <dl className={styles.httpHeaders}>
-          {Object.entries(headers).map(([name, value]) => (
-            <div key={name}>
-              <dt>{name}</dt>
-              <dd>{value}</dd>
-            </div>
-          ))}
-        </dl>
-      )}
-    </details>
+    <dl className={styles.httpHeaders}>
+      {Object.entries(headers).map(([name, value]) => (
+        <div key={name}>
+          <dt>{name}</dt>
+          <dd>{value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function StreamHeaderSource({
+  source,
+  entries,
+  sessionId,
+  exchangeId,
+  elapsed,
+}: {
+  source: TrackSource;
+  entries: { lane: Lane; time: number }[];
+  sessionId: string;
+  exchangeId: string;
+  elapsed: (ms: number) => string;
+}) {
+  const { t } = useTranslation(undefined, { keyPrefix: prefix });
+  const [selectedRef, setSelectedRef] = useState<string>();
+  const index = Math.max(
+    0,
+    entries.findIndex(({ lane }) => lane.stream.ref === selectedRef),
+  );
+  const { lane, time } = entries[index];
+  const move = (offset: number) =>
+    setSelectedRef(entries[(index + offset + entries.length) % entries.length].lane.stream.ref);
+  return (
+    <div className={sseStyles.headerSource}>
+      <div className={sseStyles.headerCaption}>
+        <h4 aria-live="polite">{t("headersFrom", { source: t(source), time: elapsed(time) })}</h4>
+        {entries.length > 1 && (
+          <div className={sseStyles.headerPager} role="group" aria-label={t(source)}>
+            <IconButton
+              variant="icon"
+              size="2xs"
+              icon={{ category: "outlined", type: "chevron_left" }}
+              aria-label={t("previousHeaders")}
+              onClick={() => move(-1)}
+            />
+            <span>
+              {index + 1} / {entries.length}
+            </span>
+            <IconButton
+              variant="icon"
+              size="2xs"
+              icon={{ category: "outlined", type: "chevron_right" }}
+              aria-label={t("nextHeaders")}
+              onClick={() => move(1)}
+            />
+          </div>
+        )}
+      </div>
+      <SseHeaders
+        key={JSON.stringify([lane.stream.ref, lane.shared])}
+        lane={lane}
+        sessionId={sessionId}
+        exchangeId={exchangeId}
+      />
+    </div>
+  );
+}
+
+function StreamHeaders({
+  lanes,
+  sessionId,
+  exchangeId,
+  elapsed,
+}: {
+  lanes: Record<TrackSource, Lane[]>;
+  sessionId: string;
+  exchangeId: string;
+  elapsed: (ms: number) => string;
+}) {
+  const { t } = useTranslation(undefined, { keyPrefix: prefix });
+  const headingId = useId();
+  const sources = trackSources
+    .map((source) => ({
+      source,
+      entries: lanes[source].flatMap((lane) => {
+        const time = lane.stream.headers_ms;
+        return lane.stream.headers_available && time != null && withinLane(lane, time) ? [{ lane, time }] : [];
+      }),
+    }))
+    .filter(({ entries }) => entries.length > 0);
+  if (!sources.length) return null;
+  return (
+    <section className={sseStyles.headers} aria-labelledby={headingId}>
+      <h3 id={headingId} data-trace-navigation="sse-headers" tabIndex={-1}>
+        {t("streamHeaders")}
+      </h3>
+      {sources.map(({ source, entries }) => (
+        <StreamHeaderSource
+          key={source}
+          source={source}
+          entries={entries}
+          sessionId={sessionId}
+          exchangeId={exchangeId}
+          elapsed={elapsed}
+        />
+      ))}
+    </section>
   );
 }
 
@@ -373,24 +629,37 @@ function Timeline({
   sessionId,
   exchangeId,
   scoped,
+  accessScope,
 }: {
   lanes: Record<TrackSource, Lane[]>;
   sessionId: string;
   exchangeId: string;
   scoped: boolean;
+  accessScope: string;
 }) {
   const { t, i18n } = useTranslation(undefined, { keyPrefix: prefix });
   const [range, setRange] = useState<SseRange>();
   const [selected, setSelected] = useState<string>();
-  const frameList = useRef<HTMLUListElement>(null);
-  const navigationHelpId = useId();
+  const chart = useRef<HTMLDivElement>(null);
+  const selectedLabelId = useId();
   const allLanes = useMemo(() => [...lanes.provider, ...lanes.outgoing], [lanes]);
+  const frameAccess = useMemo(
+    () => JSON.stringify(allLanes.map(({ stream, shared }) => [stream.ref, shared])),
+    [allLanes],
+  );
   const pageRequests = useMemo<SsePageRequest[]>(
     () =>
       allLanes.flatMap((lane) =>
-        pagesInLane(lane).map((page) => ({ sessionId, exchangeId, ref: lane.stream.ref, page, shared: lane.shared })),
+        pagesInLane(lane).map((page) => ({
+          sessionId,
+          exchangeId,
+          ref: lane.stream.ref,
+          page,
+          shared: lane.shared,
+          accessScope,
+        })),
       ),
-    [allLanes, sessionId, exchangeId],
+    [allLanes, sessionId, exchangeId, accessScope],
   );
   const indexes = useSseFramePages(pageRequests);
   const points = useMemo(
@@ -409,27 +678,67 @@ function Timeline({
   const end = scopedAttempt?.end_ms ?? Math.max(...allLanes.map(({ stream }) => stream.end_ms));
   const extent = { start, end: Math.max(start + 1, end) };
   const view = range ?? extent;
-  const visible = events.filter(({ frame }) => frame.at_ms >= view.start && frame.at_ms <= view.end);
+  const { start: visibleStart, end: visibleEnd } = view;
+  const { visible, visibleBySource } = useMemo(() => {
+    const visible: TimedFrame[] = [];
+    const visibleBySource: Record<TrackSource, TimedFrame[]> = { provider: [], outgoing: [] };
+    for (const event of events) {
+      if (event.frame.at_ms < visibleStart || event.frame.at_ms > visibleEnd) continue;
+      visible.push(event);
+      visibleBySource[event.source].push(event);
+    }
+    return { visible, visibleBySource };
+  }, [events, visibleStart, visibleEnd]);
   const hasMaskedIndex = allLanes.some((lane) => !lane.shared && pagesInLane(lane).length);
   const framesNotRetained =
     events.length === 0 &&
     allLanes.some(({ clip, stream }) => !clip && stream.frame_count > 0 && !stream.page_starts_ms?.length);
-  const selectable = visible;
-  const active = selectable.find((event) => event.key === selected);
-  const focusable = active ?? selectable[0];
+  const active = visible.find((event) => event.key === selected) ?? visible[0];
+  const frameStored = Boolean(active && (!active.shared || ("offset" in active.frame && active.frame.offset != null)));
   const elapsed = traceElapsedFormatter(i18n.language);
   const kinds = new Set(events.map(({ frame }) => frame.kind));
+  const selectedLabel = active
+    ? t("selectedFrame", {
+        source: t(active.source),
+        frame: t("eventAt", { kind: t("kind." + active.frame.kind), time: elapsed(active.frame.at_ms) }),
+      })
+    : undefined;
+  const cursor = active ? (100 * (active.frame.at_ms - view.start)) / (view.end - view.start) : 0;
 
   function selectFrame(key: string) {
     setSelected(key);
-    const list = frameList.current;
-    const button = list?.children[visible.findIndex((event) => event.key === key)]?.querySelector("button");
-    if (!list || !button) return;
-    button.focus({ preventScroll: true });
-    list.scrollTop +=
-      button.getBoundingClientRect().top -
-      list.getBoundingClientRect().top -
-      (list.clientHeight - button.offsetHeight) / 2;
+    chart.current?.focus({ preventScroll: true });
+  }
+
+  function navigate(event: KeyboardEvent<HTMLDivElement>) {
+    if (!active || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const sequence = visibleBySource[active.source];
+    const index = sequence.indexOf(active);
+    let target: TimedFrame | undefined;
+    switch (event.key) {
+      case "ArrowLeft":
+        target = sequence[index - 1];
+        break;
+      case "ArrowRight":
+        target = sequence[index + 1];
+        break;
+      case "ArrowUp":
+        if (active.source !== "provider") target = closestFrame(visibleBySource.provider, active.frame.at_ms);
+        break;
+      case "ArrowDown":
+        if (active.source !== "outgoing") target = closestFrame(visibleBySource.outgoing, active.frame.at_ms);
+        break;
+      case "Home":
+        target = sequence[0];
+        break;
+      case "End":
+        target = sequence[sequence.length - 1];
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
+    if (target) selectFrame(target.key);
   }
 
   function fit() {
@@ -443,9 +752,9 @@ function Timeline({
 
   return (
     <>
-      <div className={styles.timelineCard}>
+      <div className={`${styles.timelineCard} ${sseStyles.timelineCard}`}>
         <div className={styles.timelineToolbar}>
-          <div className={styles.sseLegend}>
+          <div className={styles.sseLegend} role="group" aria-label={t("legend")}>
             {eventKinds
               .filter((kind) => kinds.has(kind))
               .map((kind) => (
@@ -454,144 +763,94 @@ function Timeline({
                   {t("kind." + kind)}
                 </span>
               ))}
-            <span>
-              <i className={styles.legendGap} aria-hidden="true" />
-              {t("longestGap")}
-            </span>
-          </div>
-          <div className={styles.chips}>
-            <Button type="button" size="small" variant="text" color="primary" onClick={fit} disabled={!events.length}>
-              {t("fit")}
-            </Button>
-            <Button type="button" size="small" variant="text" color="primary" onClick={() => setRange(undefined)}>
-              {t("reset")}
-            </Button>
-          </div>
-        </div>
-        <div className={styles.chartGroup}>
-          {trackSources.map((source) => (
-            <SseTrack
-              key={source}
-              source={source}
-              lanes={lanes[source]}
-              sessionId={sessionId}
-              exchangeId={exchangeId}
-              events={points[source]}
-              view={view}
-              selected={active?.key}
-              select={selectFrame}
-              elapsed={elapsed}
-            />
-          ))}
-          <div className={styles.axis} aria-hidden="true">
-            {[0, 1, 2, 3, 4].map((step) => (
-              <span key={step}>{elapsed(view.start + ((view.end - view.start) * step) / 4)}</span>
-            ))}
-          </div>
-        </div>
-        <SseWindow value={view} extent={extent} onChange={setRange} elapsed={elapsed} />
-      </div>
-      <div className={styles.frameDetails}>
-        <section aria-label={t("frameList")}>
-          <h3>{t("frameList")}</h3>
-          {indexes.isLoading && <p role="status">{t("loading")}</p>}
-          {indexes.hasError && <p role="status">{t("frameIndexUnavailable")}</p>}
-          {hasMaskedIndex && <p className={styles.help}>{t("maskedFrameIndex")}</p>}
-          {selectable.length > 1 && (
-            <p id={navigationHelpId} className={styles.help}>
-              {t("frameNavigation")}
-            </p>
-          )}
-          {visible.length > 0 && (
-            <ul
-              className={styles.frames}
-              ref={frameList}
-              tabIndex={selectable.length ? undefined : 0}
-              aria-label={t("frameList")}
-              aria-describedby={selectable.length > 1 ? navigationHelpId : undefined}
-              onKeyDown={(event) => {
-                if (!focusable || !(event.target instanceof HTMLButtonElement)) return;
-                const sameLane = event.key === "ArrowLeft" || event.key === "ArrowRight";
-                const sequence = sameLane ? selectable.filter(({ source }) => source === focusable.source) : selectable;
-                const index = sequence.indexOf(focusable);
-                let target: TimedFrame | undefined;
-                switch (event.key) {
-                  case "ArrowLeft":
-                  case "ArrowUp":
-                    target = sequence[index - 1];
-                    break;
-                  case "ArrowRight":
-                  case "ArrowDown":
-                    target = sequence[index + 1];
-                    break;
-                  case "Home":
-                    target = sequence[0];
-                    break;
-                  case "End":
-                    target = sequence[sequence.length - 1];
-                    break;
-                  default:
-                    return;
-                }
-                event.preventDefault();
-                if (target) selectFrame(target.key);
-              }}
-            >
-              {visible.map((event) => {
-                const label = (
-                  <>
-                    <i data-kind={event.frame.kind} aria-hidden="true" />
-                    <span>{elapsed(event.frame.at_ms)}</span>
-                    <span>{t("kind." + event.frame.kind)}</span>
-                    <small>{t(event.source)}</small>
-                  </>
-                );
-                return (
-                  <li key={event.key}>
-                    <button
-                      type="button"
-                      className={styles.frameRow}
-                      aria-pressed={active?.key === event.key}
-                      tabIndex={focusable?.key === event.key ? 0 : -1}
-                      onClick={() => selectFrame(event.key)}
-                    >
-                      {label}
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-          {!visible.length && !indexes.isLoading && !indexes.hasError && (
-            <p className={styles.help}>{t(framesNotRetained ? "framesNotRetained" : "noFramesInRange")}</p>
-          )}
-        </section>
-        {selectable.length > 0 && (
-          <section className={styles.framePayload} aria-label={t("frame")}>
-            <h3>{t("frame")}</h3>
-            {active ? (
-              <>
-                <p className={styles.help}>
-                  {t(active.source)} /{" "}
-                  {t("eventAt", { kind: t("kind." + active.frame.kind), time: elapsed(active.frame.at_ms) })}
-                </p>
-                <div key={active.key} className={styles.framePayloadBody}>
-                  <TraceSseFramePayload
-                    sessionId={sessionId}
-                    exchangeId={exchangeId}
-                    refId={active.ref}
-                    index={active.index}
-                    shared={active.shared}
-                    stored={!active.shared || ("offset" in active.frame && active.frame.offset != null)}
-                  />
-                </div>
-              </>
-            ) : (
-              <p className={styles.help}>{t("chooseEvent")}</p>
+            {allLanes.some(({ stream }) => stream.longest_gap) && (
+              <span>
+                <i className={styles.legendGap} aria-hidden="true" />
+                {t("longestGap")}
+              </span>
             )}
-          </section>
-        )}
+          </div>
+          <Button type="button" size="2xs" variant="text" color="primary" onClick={fit} disabled={!events.length}>
+            {t("fit")}
+          </Button>
+        </div>
+        <div className={sseStyles.timelineGrid}>
+          <div
+            className={sseStyles.chart}
+            data-trace-navigation="sse"
+            role="group"
+            aria-label={t("turnTimeline")}
+            aria-describedby={active ? selectedLabelId : undefined}
+            aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown"
+            ref={chart}
+            tabIndex={active ? 0 : undefined}
+            onKeyDown={navigate}
+          >
+            <div className={sseStyles.lanes}>
+              {trackSources.map((source) => (
+                <SseTrack
+                  key={source}
+                  source={source}
+                  lanes={lanes[source]}
+                  events={visibleBySource[source]}
+                  retainedCount={points[source].length}
+                  view={view}
+                  selected={active?.key}
+                  select={selectFrame}
+                  elapsed={elapsed}
+                />
+              ))}
+              {active && (
+                <div className={sseStyles.cursorLayer} aria-hidden="true">
+                  <span
+                    className={sseStyles.cursor}
+                    data-sse-cursor
+                    data-edge={cursor < 5 ? "start" : cursor > 95 ? "end" : undefined}
+                    style={{ left: cursor + "%" }}
+                  >
+                    <span className={sseStyles.cursorTime}>{elapsed(active.frame.at_ms)}</span>
+                  </span>
+                </div>
+              )}
+            </div>
+            <div className={sseStyles.axis} aria-hidden="true">
+              {[0, 1, 2, 3, 4].map((step) => (
+                <span key={step} style={{ left: step * 25 + "%" }}>
+                  {elapsed(view.start + ((view.end - view.start) * step) / 4)}
+                </span>
+              ))}
+            </div>
+          </div>
+          <div className={sseStyles.zoom}>
+            <SseWindow value={view} extent={extent} onChange={setRange} elapsed={elapsed} />
+          </div>
+        </div>
       </div>
+      {indexes.isLoading && <p role="status">{t("loading")}</p>}
+      {indexes.hasError && <p role="status">{t("frameIndexUnavailable")}</p>}
+      {hasMaskedIndex && <p className={styles.help}>{t("maskedFrameIndex")}</p>}
+      {!visible.length && !indexes.isLoading && !indexes.hasError && (
+        <p className={styles.help}>{t(framesNotRetained ? "framesNotRetained" : "noFramesInRange")}</p>
+      )}
+      {active && (
+        <section className={sseStyles.payload} aria-label={t("frame")}>
+          <p id={selectedLabelId} className={sseStyles.srOnly} aria-live="polite">
+            {selectedLabel}
+          </p>
+          <TraceSseFramePayload
+            key={JSON.stringify([frameAccess, active.shared, frameStored])}
+            sessionId={sessionId}
+            exchangeId={exchangeId}
+            refId={active.ref}
+            index={active.index}
+            shared={active.shared}
+            stored={frameStored}
+            accessScope={accessScope}
+            keepPreviousFrame
+          />
+        </section>
+      )}
+      <StreamHeaders lanes={lanes} sessionId={sessionId} exchangeId={exchangeId} elapsed={elapsed} />
     </>
   );
 }
@@ -601,15 +860,20 @@ export function ConversationTraceSse({
   turn,
   attemptRef,
   cutoffRank,
+  consentVersion,
 }: {
   sessionId: string;
   turn: ConversationTraceTurn;
   attemptRef?: string | null;
   cutoffRank?: number;
+  consentVersion?: string | null;
 }) {
-  const { t } = useTranslation(undefined, { keyPrefix: prefix });
+  const { t, i18n } = useTranslation(undefined, { keyPrefix: prefix });
+  // Keep the preview and RTK Query entries within the same consent grant.
+  const accessScope = JSON.stringify([turn.access, cutoffRank, consentVersion]);
+  const args = { sessionId, exchangeId: turn.exchange_id, accessScope };
   const metadata = enhancedControlPlaneApi.useListConversationTraceSseSegmentsQuery(
-    attemptRef === null ? skipToken : { sessionId, exchangeId: turn.exchange_id },
+    attemptRef === null ? skipToken : args,
     { refetchOnMountOrArgChange: true },
   );
   useRefetchOnWindowFocus(metadata.refetch, attemptRef === null);
@@ -640,27 +904,48 @@ export function ConversationTraceSse({
     }
     return result;
   }, [metadata.currentData, turn, cutoffRank, attemptRef]);
+  const relay = useMemo(
+    () => (metadata.error ? undefined : summarizeRelay(lanes.provider)),
+    [metadata.error, lanes.provider],
+  );
+  const elapsed = traceElapsedFormatter(i18n.language);
+  const sampleLabel = relay
+    ? relay.samples < relay.pairs
+      ? t("relaySampled", { count: relay.samples, total: relay.pairs })
+      : t("relaySamples", { count: relay.samples })
+    : "";
   return (
     <section className={styles.sseTimeline} aria-label={t("title")}>
       <div className={styles.sectionHeading}>
-        <div>
-          <h2>{t("title")}</h2>
-          <p>{t("description")}</p>
+        <h2>{t("title")}</h2>
+        <div className={sseStyles.metricActions}>
+          <p className={sseStyles.metric} title={t(relay ? "relayMeasuredHint" : "relayUnavailableReason")}>
+            {t("relayP95")} <strong>{relay ? elapsed(relay.p95) : t("relayUnavailable")}</strong>
+            {relay && <span>{" · " + sampleLabel}</span>}
+          </p>
+          {relay && (
+            <RelayDistribution
+              key={JSON.stringify([sessionId, turn.exchange_id, attemptRef, accessScope])}
+              relay={relay}
+              sampleLabel={sampleLabel}
+            />
+          )}
         </div>
       </div>
       {metadata.error ? (
         <p role="alert">{t("unavailable")}</p>
-      ) : metadata.isLoading ? (
+      ) : metadata.isFetching && !metadata.currentData ? (
         <p role="status">{t("loading")}</p>
       ) : !lanes.provider.length && !lanes.outgoing.length ? (
         <p>{t("unavailable")}</p>
       ) : (
         <Timeline
-          key={attemptRef ?? turn.exchange_id}
+          key={JSON.stringify([sessionId, turn.exchange_id, attemptRef, accessScope])}
           lanes={lanes}
           sessionId={sessionId}
           exchangeId={turn.exchange_id}
           scoped={Boolean(attemptRef)}
+          accessScope={accessScope}
         />
       )}
     </section>

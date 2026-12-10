@@ -17,11 +17,26 @@
 .content {
   display: flex;
   flex-direction: column;
-  gap: var(--spacing-2xl);
+  gap: 36px;
   margin: 0 auto;
-  padding-top: var(--spacing-2xl);
   width: 100%;
   max-width: 828px;
+}
+
+/* Spans the whole scrolling card, wider than the column, so the buttons reach its edges. */
+.navigation {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  align-self: center;
+  gap: var(--spacing-xs);
+  /* 14px between the buttons and the greeting, as in the mockup. */
+  margin-bottom: -22px;
+  width: 100cqi;
+}
+
+.activityButton {
+  margin-left: auto;
 }
 
 /* Logo on the left, text after a primary rule; stacked on narrow screens. */
@@ -29,21 +44,29 @@
   display: flex;
   justify-content: center;
   align-items: center;
-  gap: var(--spacing-l);
+  gap: 20px;
+  /* With the column gap: 54px down to the first section. */
+  margin-bottom: 18px;
+}
+
+.greeting + section {
+  margin-bottom: -4px;
 }
 
 .logo {
   flex: none;
-  width: 80px;
+  width: 120px;
   height: auto;
 }
 
 .greetingText {
   display: flex;
   flex-direction: column;
+  justify-content: center;
   gap: var(--spacing-2xs);
   border-left: 2px solid var(--primary);
-  padding-left: var(--spacing-l);
+  padding-left: 20px;
+  min-height: 48px;
 }
 
 /* A theme may color it with --home-greeting-color. */
@@ -51,8 +74,16 @@
   margin: 0;
   color: var(--home-greeting-color, var(--on-surface));
   font: var(--font-headline-medium-emphasized);
+  font-weight: 700;
+  font-size: 25px;
   letter-spacing: -0.01em;
   text-wrap: balance;
+}
+
+@media (max-width: 1100px) {
+  .title {
+    font-size: 21px;
+  }
 }
 
 @media (max-width: 640px) {

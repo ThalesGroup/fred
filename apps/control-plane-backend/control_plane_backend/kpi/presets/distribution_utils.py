@@ -21,10 +21,6 @@ from typing import Sequence
 
 from control_plane_backend.kpi.presets.common import LabelValuePoint
 
-# `terms` size of the per-user and per-conversation counts. A larger platform
-# loses the low-count tail of a period (terms keep the highest counts).
-TERMS_SIZE = 10000
-
 # (lower bound, upper bound inclusive or None for open-ended, label). Contiguous
 # over [1, +inf); labels are numeric ranges the UI shows as they are.
 Buckets = tuple[tuple[int, int | None, str], ...]
@@ -69,8 +65,3 @@ def top_decile_share(counts: Sequence[int]) -> float | None:
         return None
     top = sorted(counts, reverse=True)[: max(1, math.ceil(len(counts) / 10))]
     return sum(top) / total
-
-
-def terms_counts(bucket: dict, agg: str) -> list[int]:
-    """Doc counts of a `terms` agg named `agg` inside `bucket`."""
-    return [int(b["doc_count"]) for b in bucket.get(agg, {}).get("buckets", [])]

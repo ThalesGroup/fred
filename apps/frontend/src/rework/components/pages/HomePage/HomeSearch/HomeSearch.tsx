@@ -60,6 +60,7 @@ export default function HomeSearch({ compact = false }: HomeSearchProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
   const [promptDialog, setPromptDialog] = useState<PromptDialogState | null>(null);
+  const [placeholderSize, setPlaceholderSize] = useState<"full" | "short" | "small">("full");
 
   const wrapRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -67,8 +68,19 @@ export default function HomeSearch({ compact = false }: HomeSearchProps) {
   // Land on Home ready to type: focus the spotlight on mount. This also latches
   // `active` (via onFocus) so the per-team aggregation warms up right away.
   useEffect(() => {
-    inputRef.current?.focus();
-  }, []);
+    if (!compact) inputRef.current?.focus();
+  }, [compact]);
+
+  useEffect(() => {
+    const input = inputRef.current;
+    if (!compact || !input || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(([entry]) => {
+      const width = entry.contentRect.width;
+      setPlaceholderSize(width < 150 ? "small" : width < 270 ? "short" : "full");
+    });
+    observer.observe(input);
+    return () => observer.disconnect();
+  }, [compact]);
 
   const sources = useHomeSearchIndex(active);
   const results = useMemo(() => filterHomeSearch(sources, query), [sources, query]);
@@ -238,7 +250,14 @@ export default function HomeSearch({ compact = false }: HomeSearchProps) {
           aria-expanded={showMenu}
           aria-controls="home-search-listbox"
           autoComplete="off"
-          placeholder={t("rework.home.search.placeholder")}
+          aria-label={t("rework.home.search.placeholder")}
+          placeholder={t(
+            placeholderSize === "small"
+              ? "rework.home.search.placeholderSmall"
+              : placeholderSize === "short"
+                ? "rework.home.search.placeholderShort"
+                : "rework.home.search.placeholder",
+          )}
           value={query}
           onChange={(event) => {
             setQuery(event.target.value);

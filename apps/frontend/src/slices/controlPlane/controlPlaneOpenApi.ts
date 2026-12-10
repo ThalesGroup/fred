@@ -878,7 +878,12 @@ const injectedRtkApi = api.injectEndpoints({
       GetMarketplacePromptsControlPlaneV1MarketplacePromptsGetApiResponse,
       GetMarketplacePromptsControlPlaneV1MarketplacePromptsGetApiArg
     >({
-      query: () => ({ url: `/control-plane/v1/marketplace/prompts` }),
+      query: (queryArg) => ({
+        url: `/control-plane/v1/marketplace/prompts`,
+        params: {
+          limit: queryArg.limit,
+        },
+      }),
     }),
     getMarketplacePromptDetailControlPlaneV1MarketplacePromptsPromptIdGet: build.query<
       GetMarketplacePromptDetailControlPlaneV1MarketplacePromptsPromptIdGetApiResponse,
@@ -1875,9 +1880,12 @@ const injectedRtkApi = api.injectEndpoints({
         url: `/control-plane/v1/admin/conversation-traces`,
         params: {
           failed_only: queryArg.failedOnly,
+          technical_failures_only: queryArg.technicalFailuresOnly,
+          completed_only: queryArg.completedOnly,
           outcomes: queryArg.outcomes,
           include_content_policy_blocked: queryArg.includeContentPolicyBlocked,
           team_ids: queryArg.teamIds,
+          personal_spaces: queryArg.personalSpaces,
           user_id: queryArg.userId,
           consent: queryArg.consent,
           query: queryArg.query,
@@ -1889,8 +1897,16 @@ const injectedRtkApi = api.injectEndpoints({
           direction: queryArg.direction,
           limit: queryArg.limit,
           cursor: queryArg.cursor,
+          include_total: queryArg.includeTotal,
+          selection_only: queryArg.selectionOnly,
         },
       }),
+    }),
+    listConversationTraceFailures: build.query<
+      ListConversationTraceFailuresApiResponse,
+      ListConversationTraceFailuresApiArg
+    >({
+      query: (queryArg) => ({ url: `/control-plane/v1/admin/conversation-traces/${queryArg.sessionId}/failures` }),
     }),
     recordChatStreamStop: build.mutation<RecordChatStreamStopApiResponse, RecordChatStreamStopApiArg>({
       query: (queryArg) => ({
@@ -3595,7 +3611,9 @@ export type PostUnpublishPromptControlPlaneV1TeamsTeamIdPromptsPromptIdUnpublish
 };
 export type GetMarketplacePromptsControlPlaneV1MarketplacePromptsGetApiResponse =
   /** status 200 Successful Response */ MarketplacePromptSummary[];
-export type GetMarketplacePromptsControlPlaneV1MarketplacePromptsGetApiArg = void;
+export type GetMarketplacePromptsControlPlaneV1MarketplacePromptsGetApiArg = {
+  limit?: number;
+};
 export type GetMarketplacePromptDetailControlPlaneV1MarketplacePromptsPromptIdGetApiResponse =
   /** status 200 Successful Response */ MarketplacePromptDetail;
 export type GetMarketplacePromptDetailControlPlaneV1MarketplacePromptsPromptIdGetApiArg = {
@@ -4230,9 +4248,12 @@ export type ListConversationTraceTeamsApiArg = void;
 export type ListConversationTracesApiResponse = /** status 200 Successful Response */ ConversationTraceCatalog;
 export type ListConversationTracesApiArg = {
   failedOnly?: boolean;
+  technicalFailuresOnly?: boolean;
+  completedOnly?: boolean;
   outcomes?: (TraceOutcome | TraceFailureCategory | TraceChatStreamEnd | "in_progress")[];
   includeContentPolicyBlocked?: boolean;
   teamIds?: string[];
+  personalSpaces?: boolean;
   userId?: string | null;
   consent?: TraceConsentFilter;
   query?: string;
@@ -4244,6 +4265,12 @@ export type ListConversationTracesApiArg = {
   direction?: "asc" | "desc";
   limit?: number;
   cursor?: string | null;
+  includeTotal?: boolean;
+  selectionOnly?: boolean;
+};
+export type ListConversationTraceFailuresApiResponse = /** status 200 Successful Response */ TraceCatalogTurnFailure[];
+export type ListConversationTraceFailuresApiArg = {
+  sessionId: string;
 };
 export type RecordChatStreamStopApiResponse = unknown;
 export type RecordChatStreamStopApiArg = {
@@ -6492,6 +6519,8 @@ export type FeaturedHomeAgent = {
 };
 export type HomeShowcaseResponse = {
   layout?: "classic" | "advanced";
+  show_trends?: boolean;
+  show_responsible_ai?: boolean;
   featured?: FeaturedHomeAgent[];
   ask_agent?: ManagedAgentInstanceSummary | null;
   /** Chat message limit of the question agent's runtime pod; null when unpublished or not read in time (the chat still enforces it). */
@@ -7321,6 +7350,8 @@ export type HomeAgentChoice = {
 };
 export type PlatformHomeSettings = {
   layout?: "classic" | "advanced";
+  show_trends?: boolean;
+  show_responsible_ai?: boolean;
   featured?: AdminFeaturedAgent[];
   ask_agent?: AdminHomeAgent | null;
   /** Enabled agents of the default teams, the only ones an admin can add. */
@@ -7335,6 +7366,8 @@ export type FeaturedAgentEntry = {
 };
 export type SetPlatformHomeRequest = {
   layout?: "classic" | "advanced";
+  show_trends?: boolean | null;
+  show_responsible_ai?: boolean | null;
   featured?: FeaturedAgentEntry[];
   /** Agent of the advanced home question field; none hides the field. */
   ask_agent_instance_id?: string | null;
@@ -7398,6 +7431,9 @@ export type ConversationTraceSummary = {
   access: TraceContentAccess;
   has_active_consent?: boolean;
   latest_started_at: string;
+  last_error_at?: string | null;
+  has_diagnostics?: boolean;
+  recorded_turn_count?: number;
   outcome: TraceOutcome;
   chat_stream_end?: TraceChatStreamEnd | null;
   failure_category?: TraceFailureCategory | null;
@@ -7406,12 +7442,25 @@ export type ConversationTraceSummary = {
   availability: TraceAvailability;
   support_error_ref?: string | null;
 };
+export type TraceCatalogSelectionEntry = {
+  session_id: string;
+  access: TraceContentAccess;
+};
 export type ConversationTraceCatalog = {
   conversations: ConversationTraceSummary[];
   next_cursor: string | null;
+  total?: number | null;
+  offset?: number | null;
+  selection?: TraceCatalogSelectionEntry[] | null;
 };
 export type TraceConsentFilter = "all" | "shared" | "masked";
-export type TraceCatalogSort = "latest" | "title" | "user" | "team" | "outcome" | "consent";
+export type TraceCatalogSort = "latest" | "last_error" | "title" | "user" | "team" | "outcome" | "consent";
+export type TraceCatalogTurnFailure = {
+  exchange_id: string;
+  turn_number: number | null;
+  outcome: TraceOutcome | TraceFailureCategory | TraceChatStreamEnd | "in_progress";
+  http_status?: number | null;
+};
 export type TraceHistoryBoundary = {
   exchange_id: string;
   first_rank: number;
@@ -7854,6 +7903,12 @@ export type TraceSseEnding =
   | "transport_error"
   | "http_rejected"
   | "not_sse";
+export type TraceSseRelay = {
+  counts_ms: {
+    [key: string]: number;
+  };
+  pair_count: number;
+};
 export type TraceSseLane = {
   ref: string;
   started_ms: number;
@@ -7866,6 +7921,7 @@ export type TraceSseLane = {
   ending: TraceSseEnding;
   frame_count: number;
   page_starts_ms?: number[];
+  relay?: TraceSseRelay | null;
 };
 export type TraceSseSegment = {
   observed_through_rank: number | null;
@@ -9125,6 +9181,8 @@ export const {
   useLazyListConversationTraceTeamsQuery,
   useListConversationTracesQuery,
   useLazyListConversationTracesQuery,
+  useListConversationTraceFailuresQuery,
+  useLazyListConversationTraceFailuresQuery,
   useRecordChatStreamStopMutation,
   useGetTraceConsentQuery,
   useLazyGetTraceConsentQuery,

@@ -16,13 +16,13 @@ export function TraceCodeViewer({
   label,
   language,
   copyText,
-  actions,
+  toolbarActions,
   children,
 }: {
   label: string;
   language: "json" | "text";
-  copyText: string;
-  actions?: ReactNode;
+  copyText?: string;
+  toolbarActions?: ReactNode;
   children: ReactNode;
 }) {
   const { t } = useTranslation();
@@ -78,18 +78,19 @@ export function TraceCodeViewer({
           <div className={styles.traceViewerToolbar}>
             <span>{language === "json" ? "JSON" : t(`${fullscreenKey}.text`)}</span>
             <div className={styles.traceViewerActions}>
-              {actions}
+              {toolbarActions}
               <Button
                 type="button"
                 size="2xs"
                 variant="text"
                 color="on-surface"
                 aria-label={t("common.copyCode")}
+                disabled={copyText === undefined}
                 onClick={async () => {
-                  if (await writeRichClipboard("", copyText)) setCopiedText(copyText);
+                  if (copyText !== undefined && (await writeRichClipboard("", copyText))) setCopiedText(copyText);
                 }}
               >
-                {copiedText === copyText ? t("common.copied") : t("common.copy")}
+                {copyText !== undefined && copiedText === copyText ? t("common.copied") : t("common.copy")}
               </Button>
               <IconButton
                 variant="icon"
@@ -116,20 +117,28 @@ export function TraceCodeViewer({
   );
 }
 
+export function TraceTextContent({ code, label }: { code: string; label: string }) {
+  return (
+    <pre tabIndex={0} role="region" aria-label={label} data-trace-navigation="code" className={styles.traceText}>
+      <code>{code}</code>
+    </pre>
+  );
+}
+
 export function TraceText({
   code,
   label,
   language = "text",
+  toolbarActions,
 }: {
   code: string;
   label: string;
   language?: "json" | "text";
+  toolbarActions?: ReactNode;
 }) {
   return (
-    <TraceCodeViewer label={label} language={language} copyText={code}>
-      <pre tabIndex={0} aria-label={label} className={styles.traceText}>
-        <code>{code}</code>
-      </pre>
+    <TraceCodeViewer label={label} language={language} copyText={code} toolbarActions={toolbarActions}>
+      <TraceTextContent code={code} label={label} />
     </TraceCodeViewer>
   );
 }

@@ -102,7 +102,13 @@ export interface DataTableProps<T> {
   onSelectionChange?: (keys: ReadonlySet<string | number>) => void;
   /** Replaces the header checkbox's page-scoped behaviour, e.g. to select every
    *  row of a server-paginated list rather than the current page only. */
-  headerSelection?: { checked: boolean; indeterminate: boolean; onChange: () => void; ariaLabel?: string };
+  headerSelection?: {
+    checked: boolean;
+    indeterminate: boolean;
+    onChange: () => void;
+    ariaLabel?: string;
+    disabled?: boolean;
+  };
   /** Pointer activation of the row background; embedded controls keep their own
    *  actions. Keyboard users need an equivalent control inside the row. */
   onRowClick?: (row: T) => void;
@@ -127,9 +133,12 @@ export interface DataTableProps<T> {
   sortClearable?: boolean;
   /** Enables drag and keyboard resize controls on labeled column headers. */
   resizableColumns?: boolean;
+  savedColumnWidths?: Record<number, number>;
+  onColumnWidthsChange?: (widths: Record<number, number>) => void;
 }
 
 export interface DataTableColumn<T> {
+  headerAccessory?: React.ReactNode;
   label: string;
   /** A `grid-template-columns` track (e.g. "2fr", "6.5rem"). Avoid `"auto"`
    *  for a column whose header label and cell content differ meaningfully in
@@ -196,6 +205,8 @@ export default function DataTable<T>({
   onSortChange,
   sortClearable = true,
   resizableColumns = false,
+  savedColumnWidths,
+  onColumnWidthsChange,
 }: DataTableProps<T>) {
   const paginationEnabled = pageSize !== undefined || serverPagination !== undefined;
   const [page, setPage] = useState(0);
@@ -203,7 +214,9 @@ export default function DataTable<T>({
   const effectiveRowsPerPage = serverPagination ? serverPagination.limit : rowsPerPage;
   const [uncontrolledSortState, setUncontrolledSortState] = useState<SortState | null>(null);
   const pointerDown = useRef<{ target: Node; x: number; y: number; dragged: boolean } | null>(null);
-  const [columnWidths, setColumnWidths] = useState<Record<number, number>>({});
+  const [localColumnWidths, setLocalColumnWidths] = useState<Record<number, number>>({});
+  const [dragWidths, setDragWidths] = useState<Record<number, number>>();
+  const columnWidths = dragWidths ?? savedColumnWidths ?? localColumnWidths;
   const [resizingColumn, setResizingColumn] = useState<number | null>(null);
   const initialWidths = useRef<Record<number, number> | null>(null);
   const resizeStart = useRef<{
@@ -211,6 +224,7 @@ export default function DataTable<T>({
     pointerId: number;
     x: number;
     widths: Record<number, number>;
+    draft?: Record<number, number>;
   } | null>(null);
   const selectionAnchor = useRef<{ key: string | number; page: number } | null>(null);
   const sortIsControlled = onSortChange !== undefined;
@@ -341,12 +355,31 @@ export default function DataTable<T>({
       Math.min(96, widths[index]) - widths[index],
       Math.min(delta, widths[index + 1] - Math.min(96, widths[index + 1])),
     );
-    setColumnWidths({
+    const next = {
       ...widths,
       [index]: widths[index] + bounded,
       [index + 1]: widths[index + 1] - bounded,
-    });
+    };
+    if (resizeStart.current) {
+      resizeStart.current.draft = next;
+      setDragWidths(next);
+    } else {
+      commitWidths(next);
+    }
   };
+
+  function commitWidths(widths: Record<number, number>) {
+    setLocalColumnWidths(widths);
+    onColumnWidthsChange?.(widths);
+  }
+
+  function finishResize(save: boolean) {
+    const draft = resizeStart.current?.draft;
+    resizeStart.current = null;
+    if (save && draft) commitWidths(draft);
+    setDragWidths(undefined);
+    setResizingColumn(null);
+  }
 
   const resetColumnWidth = (index: number, cell: HTMLElement) => {
     const widths = readColumnWidths(cell);
@@ -384,6 +417,7 @@ export default function DataTable<T>({
               checked={headerSelection?.checked ?? allOnPageSelected}
               indeterminate={headerSelection?.indeterminate ?? someOnPageSelected}
               onChange={headerSelection?.onChange ?? toggleAllOnPage}
+              disabled={headerSelection?.disabled}
               aria-label={headerSelection?.ariaLabel ?? labels?.selectAllOnPage ?? "Select all on page"}
             />
           </div>
@@ -391,25 +425,33 @@ export default function DataTable<T>({
         {columns.map((column, columnIndex) => {
           const isSorted = sortState?.columnLabel === column.label;
           const canResize = resizableColumns && !!column.label && !!columns[columnIndex + 1]?.label;
-          return (
-            <div className={styles["datatable-cell"]} key={columnIndex} data-resizable={canResize || undefined}>
-              {column.sortable ? (
-                <button
-                  type="button"
-                  className={styles["header-sort-button"]}
-                  data-active={isSorted || undefined}
-                  onClick={() => handleHeaderSortClick(column)}
-                >
-                  <span className={styles["header-content"]}>{column.label}</span>
-                  <span className={styles["sort-icon"]} data-visible={isSorted || undefined}>
-                    {/* The arrow points the way the list runs, as a file
+          const label = column.sortable ? (
+            <button
+              type="button"
+              className={styles["header-sort-button"]}
+              data-active={isSorted || undefined}
+              onClick={() => handleHeaderSortClick(column)}
+            >
+              <span className={styles["header-content"]}>{column.label}</span>
+              <span className={styles["sort-icon"]} data-visible={isSorted || undefined}>
+                {/* The arrow points the way the list runs, as a file
                         explorer does: down for ascending (A at the top, Z at
                         the bottom), up for descending. */}
-                    <Icon type={isSorted && sortState?.direction === "desc" ? "arrow_upward" : "arrow_downward"} />
-                  </span>
-                </button>
+                <Icon type={isSorted && sortState?.direction === "desc" ? "arrow_upward" : "arrow_downward"} />
+              </span>
+            </button>
+          ) : (
+            <span className={styles["header-content"]}>{column.label}</span>
+          );
+          return (
+            <div className={styles["datatable-cell"]} key={columnIndex} data-resizable={canResize || undefined}>
+              {column.headerAccessory ? (
+                <div className={styles["header-with-accessory"]}>
+                  {label}
+                  {column.headerAccessory}
+                </div>
               ) : (
-                <span className={styles["header-content"]}>{column.label}</span>
+                label
               )}
               {canResize && (
                 <button
@@ -439,18 +481,11 @@ export default function DataTable<T>({
                   }}
                   onPointerUp={(event) => {
                     if (resizeStart.current?.pointerId === event.pointerId) {
-                      resizeStart.current = null;
-                      setResizingColumn(null);
+                      finishResize(true);
                     }
                   }}
-                  onLostPointerCapture={() => {
-                    resizeStart.current = null;
-                    setResizingColumn(null);
-                  }}
-                  onPointerCancel={() => {
-                    resizeStart.current = null;
-                    setResizingColumn(null);
-                  }}
+                  onLostPointerCapture={() => finishResize(false)}
+                  onPointerCancel={() => finishResize(false)}
                   onDoubleClick={(event) => {
                     event.stopPropagation();
                     resetColumnWidth(columnIndex, event.currentTarget.parentElement!);

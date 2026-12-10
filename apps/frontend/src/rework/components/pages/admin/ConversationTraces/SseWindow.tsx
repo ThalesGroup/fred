@@ -4,6 +4,7 @@
 import { useRef } from "react";
 import { useTranslation } from "react-i18next";
 import styles from "./ConversationTraces.module.css";
+import sseStyles from "./ConversationTraceSse.module.css";
 
 export type SseRange = { start: number; end: number };
 type Grip = "start" | "pan" | "end";
@@ -56,7 +57,7 @@ export default function SseWindow({
             ? t("windowBounds", { start: elapsed(value.start), end: elapsed(value.end) })
             : elapsed(current)
         }
-        className={styles.rangeGrip}
+        className={`${styles.rangeGrip} ${sseStyles.windowGrip}`}
         data-grip={grip}
         onPointerDown={(event) => {
           if (event.button !== 0 || drag.current || !rail.current) return;
@@ -99,7 +100,12 @@ export default function SseWindow({
 
   return (
     <div className={styles.windowControl}>
-      <div className={styles.rangeRail} ref={rail} role="group" aria-label={t("zoomWindow")}>
+      <div
+        className={`${styles.rangeRail} ${sseStyles.windowRail}`}
+        ref={rail}
+        role="group"
+        aria-label={t("zoomWindow")}
+      >
         <div
           className={styles.rangeSelection}
           style={{
@@ -111,10 +117,6 @@ export default function SseWindow({
           {gripControl("pan", t("zoomPan"))}
           {gripControl("end", t("zoomEnd"))}
         </div>
-      </div>
-      <div className={styles.rangeLegend}>
-        <span>{t("windowBounds", { start: elapsed(value.start), end: elapsed(value.end) })}</span>
-        <span>{t("dragWindowHelp")}</span>
       </div>
     </div>
   );

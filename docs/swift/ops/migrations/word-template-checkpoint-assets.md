@@ -2,6 +2,7 @@
 schema: 1
 title: "Deduplicate Word template checkpoint assets and edit batches"
 impact: minor
+after: [conversation-fork-file-inheritance]
 configuration: none
 configuration_reason: "The asset table uses the existing Runtime PostgreSQL connection and Word template settings."
 ---
@@ -21,12 +22,10 @@ Use the Runtime PostgreSQL connection configured for Word template data.
 
 ## Upgrade
 
-Pause Word template editing and conversation fork preparation, then drain the
-running Runtime replicas before applying revision `4f7bdce039a1` with the
-Runtime migration job. The revision moves current Word bases, images, and edit
-batches into `cap_word_template_assets`. It preserves the document and image
-bytes and each batch's order, author, and text. Start the updated Runtime
-replicas before resuming activity.
+Include the Word template capability in the Runtime migration job during the
+shared conversation maintenance window. Revision `4f7bdce039a1` moves current
+Word bases, images, and edit batches into `cap_word_template_assets`. It
+preserves the document and image bytes and each batch's order, author, and text.
 
 ## Validation
 

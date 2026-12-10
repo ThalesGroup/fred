@@ -41,6 +41,7 @@ from fred_core.conversation_trace import (
     TRACE_HEADER_VALUE_BYTES,
     TRACE_HTTP_CHUNK_BYTES,
     TRACE_MAX_NORMALIZATION_REWRITES,
+    TRACE_MAX_SSE_RELAY_SAMPLES,
     EvidenceReference,
     TraceApimKeyHeader,
     TraceHttpAttempt,
@@ -63,6 +64,7 @@ from fred_core.conversation_trace import (
 )
 from fred_core.filesystem.structures import BaseFilesystem
 from fred_core.model.http_capture import HttpAttempt, HttpRequest
+from fred_core.model.sse_relay import RelayFrameOrigin
 from langchain_core.messages import BaseMessage
 from langchain_core.outputs import ChatGenerationChunk
 from pydantic import BaseModel, Field, TypeAdapter
@@ -421,9 +423,10 @@ class RecordedHttpAttempt:
                     ending = TraceSseEnding.NOT_SSE
                 self.sse.finish(self.ended, ending)
 
-    def sse_chunk(self, data: bytes) -> None:
+    def sse_chunk(self, data: bytes) -> int | None:
         if self.sse is None or not self.streams_sse:
-            return
+            return None
+        now = monotonic()
         with self.buffer.lock:
             if not self.buffer.closed and self.sse.end_ms is None:
                 writer = self.buffer.block_writer
@@ -434,7 +437,8 @@ class RecordedHttpAttempt:
                         self.buffer.remember_rejected_tail(
                             self.ref, self.response_body.logical_size, data
                         )
-                self.sse.feed(data, monotonic())
+                return self.sse.feed(data, now)
+        return None
 
     def finish_sse(self, error: Exception | None = None) -> None:
         if self.sse is not None and self.streams_sse:
@@ -586,6 +590,8 @@ class HttpTurnBuffer:
         default_factory=OrderedDict
     )
     _rejected_tail_bytes: int = 0
+    _provider_lanes: dict[str, RecordedSseLane] = field(default_factory=dict)
+    _relay_samples: int = 0
 
     def take_rejected_tail(self, ref: str) -> _RejectedProviderTail | None:
         tail = self._rejected_tails.pop(ref, None)
@@ -704,6 +710,7 @@ class HttpTurnBuffer:
                     self.sse.at(attempt.started),
                     writer=self.block_writer,
                 )
+                self._provider_lanes[attempt.ref] = attempt.sse
             self.attempts.append(attempt)
             try:
                 data = request.content
@@ -732,10 +739,28 @@ class HttpTurnBuffer:
             writer=self.block_writer,
         )
 
-    def emit(self, data: bytes, kind: str) -> None:
+    def emit(
+        self, data: bytes, kind: str, origin: RelayFrameOrigin | None = None
+    ) -> None:
+        now = monotonic()
         with self.lock:
-            if self.outgoing is not None and not self.closed:
-                self.outgoing.emitted(data, kind, monotonic())
+            if self.outgoing is None or self.closed:
+                return
+            self.outgoing.emitted(data, kind, now)
+            if origin is None:
+                return
+            provider = self._provider_lanes.get(origin.attempt_ref)
+            emitted_ms = self.outgoing.last_event_ms
+            if (
+                provider is None
+                or emitted_ms is None
+                or origin.received_ms > emitted_ms
+                or not provider.has_relay_source(origin.frame_index, origin.received_ms)
+            ):
+                return
+            retain = self._relay_samples < TRACE_MAX_SSE_RELAY_SAMPLES
+            provider.record_relay(emitted_ms - origin.received_ms, retain=retain)
+            self._relay_samples += int(retain)
 
     def close(self) -> list[RecordedHttpAttempt]:
         with self.lock:

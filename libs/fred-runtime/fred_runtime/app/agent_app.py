@@ -122,6 +122,7 @@ from fred_core.logs.http import (
 from fred_core.logs.log_setup import log_setup
 from fred_core.logs.log_store_factory import build_log_store
 from fred_core.logs.propagation import outbound_context_headers
+from fred_core.model.sse_relay import RelayFrameOrigin, get_relay_frame_origin
 from fred_core.security.backend_to_backend_auth import M2MBearerAuth
 from fred_core.security.delegation import (
     AssertedUser,
@@ -3962,6 +3963,16 @@ async def _rank_runtime_event(
     return payload
 
 
+class _RelayedRuntimePayload(dict[str, Any]):
+    """Carry frame timing without exposing it in the serialized event."""
+
+    __slots__ = ("origin",)
+
+    def __init__(self, payload: dict[str, Any], origin: RelayFrameOrigin) -> None:
+        super().__init__(payload)
+        self.origin: RelayFrameOrigin | None = origin
+
+
 class _TurnEventExpander:
     def __init__(
         self,
@@ -5241,6 +5252,9 @@ async def _stream(
             execution_started = True
             async for runtime_payload in events:
                 for payload in expander.expand(runtime_payload):
+                    origin = None
+                    if isinstance(payload, _RelayedRuntimePayload):
+                        origin, payload.origin = payload.origin, None
                     payload = await _rank_runtime_event(
                         payload,
                         ranker,
@@ -5306,7 +5320,7 @@ async def _stream(
                         yield outgoing
                         # StreamingResponse resumes this generator after handing the frame to ASGI.
                         capture.http.emit(
-                            outgoing, kind if isinstance(kind, str) else ""
+                            outgoing, kind if isinstance(kind, str) else "", origin
                         )
                     error_ref = payload.get("support_error_ref")
                     if (
@@ -6701,7 +6715,8 @@ async def _iterate_runtime_event_payloads_inner(
                         raise RuntimeError(
                             "RuntimeEvent payload must serialize to a JSON object."
                         )
-                    yield payload
+                    origin = get_relay_frame_origin(event)
+                    yield _RelayedRuntimePayload(payload, origin) if origin else payload
             finally:
                 if owns_run_record:
                     _mark_run_terminal(credential_provider)

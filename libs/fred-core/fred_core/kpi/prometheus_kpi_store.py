@@ -389,3 +389,7 @@ class PrometheusKPIStore(BaseKPIStore):
         if self._delegate:
             return self._delegate.query(q)
         return KPIQueryResult(rows=[])
+
+    def anonymise_for_session(self, session_id: str) -> int:
+        # The registry holds no identifiers: only the event store has any.
+        return self._delegate.anonymise_for_session(session_id) if self._delegate else 0

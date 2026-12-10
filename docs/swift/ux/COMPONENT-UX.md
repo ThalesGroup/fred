@@ -159,14 +159,14 @@ for diagnosis.
 
 ### Home agent launchers
 
-Home displays up to five distinct usable agents: recent conversation activity
+Home displays up to six distinct usable agents: recent conversation activity
 first, then accessible default-team/personal suggestions. One SQL-backed product
 query replaces KPI and per-team catalog requests. Loading, retryable failure,
 successful empty state and partial history failure have separate messages. A
 partial failure preserves suggestions. Reopening home refreshes permissions
 and ranking. Legacy conversations have no inferred activity date.
 
-Both home layouts show a short salutation. Two thirds of draws name the browser's local weekday.
+The classic home shows a short salutation. Two thirds of draws name the browser's local weekday.
 Other draws use a morning, afternoon or evening greeting, a neutral welcome, or a short
 salutation for Monday morning, Friday afternoon or the weekend.
 The selection stays fixed while home is open. Themes can customize the heading with the existing
@@ -180,23 +180,51 @@ home greeting translation keys.
 **Status:** Functional; visual review pending.
 
 Chosen in Administration > Interface (simple or advanced home, platform-wide).
-Only the "Quick access" tab changes: theme logo greeting (no subtitle), a
-"Featured" banner (7 s rotation, paused on hover/focus and under reduced
-motion, pause/previous/next/dots), a text-only question field for the agent the
-admin picks (hidden when none, the chat composer's send button), then the
-unchanged home agent selection as team agents page cards (`AgentCard`,
-read-only) in rows of three with a centered last row. The content and the bar
-(tabs left, search right) are 828 px wide. The greeting logo is 80 CSS px wide
-and retains its aspect ratio. The banner is a large agent card
-(shared `AgentChatButton`) on a sliding track: off-screen slides are inert and
+The admin card keeps Cancel and Save in its header. With the simple home selected, it hides
+the question agent and featured agents fields, which only the advanced home uses; their saved
+values are kept. Each visibility switch (trends, responsible AI) has a one-line description.
+Leaving the page with unsaved changes asks for confirmation (router blocker, as in the wiki);
+reload or tab close falls back to the browser's own prompt.
+The advanced home starts with a theme logo and welcome, followed by the question
+field for the agent the admin picks (hidden when none), then a "Featured"
+banner (7 s rotation, paused on hover/focus and under reduced motion,
+pause/previous/next/dots). Search sits next to the home agent selection,
+displayed as read-only `AgentCard` cards in two columns, followed by the
+responsible AI cleanup panel and an activity button when analytics are available.
+The activity view (`HomeActivity`) opens in place: a Home back button on its own
+line, then the title and the 7/30/90-day period, four indicators (conversations,
+messages, agents used, tokens), daily token usage, most-used agents and token
+consumption with its footprint. No personal quota or generated-document count is
+exposed, so neither is shown. The content is at most 828 px wide; the Trends, Your activity and Home buttons span the whole home card, past the 1160 px page, to sit at its edges. The greeting logo is
+120 CSS px wide and retains its aspect ratio. Compact home search shortens its
+placeholder with available width while keeping its full accessible name. The
+banner is a large agent card
+on a sliding track: off-screen slides are inert and
 shrink/fade, edge copies keep the wrap going the same way, no motion under
 reduced motion. Chat, dots and "all agents" share the slide's foot row. Agent
 icons use `--secondary-container`; section marks are hidden by default. Themes restyle it with `--home-greeting-color`,
-`--home-marker-*` and color tokens scoped to the slide (frontend README). The admin draft survives refetches: only
+`--home-marker-*`, `--home-section-title-color`, `--home-chart-bar`,
+`--home-chart-current-bar` and color tokens scoped to the slide (frontend README). The admin draft survives refetches: only
 agent names and visibility refresh while an edit is in progress.
 Truncated agent names in home search, rankings, and featured-agent settings, plus
 the featured banner's name, role, and description, reveal the full text on hover.
 The compact recent-agent tiles do the same for name and role.
+
+Administrators can hide the most-used prompts on both home layouts using the
+platform home setting. The advanced home provides a Trends button next to Your
+activity, opening a dedicated view with a Home button. The default is visible;
+the marketplace ranking remains available. Rankings show recorded total uses
+without an invented time trend.
+
+Administrators can likewise hide the responsible AI section (cleanup panel and
+indicators) on both home layouts. It is shown only when `/me/home` returns
+`show_responsible_ai: true`.
+
+Advanced home headings use `rework.home.advanced.welcome` and `welcomeNamed`
+with `siteDisplayName` and `name`. Themes that customized the previous shared
+`rework.home.greeting` keys must override these new keys to customize the advanced
+heading; the classic home retains the old keys. The marketplace prompt catalog
+shows the eight most-used prompts by recorded use count without an estimated trend.
 
 
 ### Platform skills presentation and administration
@@ -6507,9 +6535,13 @@ _(none)_
 
 ## Conversation traces in Admin (2026-11-19)
 
-The catalog opens with Failed and Shared selected by default. All, Done, and
-Failed share the same selection as the searchable outcome picker next to Consent.
+The catalog opens with All, Shared and All results selected by default. The
+state and consent filters work alongside the searchable result picker. The
+picker offers checkboxes to select all errors or all normal outcomes at once.
+Content blocks are grouped with normal outcomes.
 Table rows, filters, and the inspector use the same labeled badges.
+The Result column omits the Partial data label. The inspector still reports
+partial evidence on the affected turns.
 The catalog and inspector show **Content blocked 400** or **Content blocked 422**
 when the provider status is known. **Content blocked** covers unknown or other
 statuses, and the outcome picker groups all three labels under that category.
@@ -6517,12 +6549,31 @@ The Conversation traces tutorial explains these labels to trace readers.
 A conversation with a recorded failure keeps its latest failed badge even
 after a successful follow-up.
 The catalog reuses the Analytics team and time controls and fetches filtered
-and sorted pages from Control Plane. One search box covers users, agents,
+and sorted pages from Control Plane. The team filter includes Personal spaces
+and the calendar includes the last 24 hours. One search box covers users, agents,
 conversations, error references, and outcome categories. If a search with
 an outcome filter returns no rows, the catalog offers to search all
 outcomes with the same query.
 The catalog URL carries search text, filters, and sort order for sharing.
-Pagination is restored from the browser history entry.
+The browser remembers filters, sort, page size, column widths and the refresh
+interval for each user. Explicit URL values take precedence. Pagination is
+restored from the browser history entry.
+
+The table uses compact rows with a 40 px minimum height and allows rows to grow
+when their content wraps. It supports 20, 50, 100 or 200 conversations per page
+and shows the visible range and total below the rows. The header checkbox selects all matches
+across pages. Conversation displays the selected count beside its heading. Drag
+column boundaries to resize them. When refresh detects fewer matches, the
+catalog clears the selection and tells the operator. The Turns column counts
+recorded exchanges. Last recording and Last error show the local time with
+seconds above the date. Last error shows the start of the latest failed,
+interrupted, or blocked turn. Select its heading to sort all matching
+conversations, with undated rows at the end in both directions.
+Hover or focus an error or block badge to see these diagnostics per turn. The
+panel opens above the badge and aligns with the start of the Result column.
+The result badge also opens the panel for technical errors recovered within a
+completed turn. A conversation with only recovered errors displays None under
+Last error.
 
 An authorized title appears above the agent instance name on one line, with
 an ellipsis when needed and the full title on hover. When Control Plane
@@ -6532,14 +6583,17 @@ hover and to screen readers. Operators can filter by sharing consent. The
 table fills the available content area and scrolls its rows. The capture
 status badge appears beside the Capture settings button in both states. The
 user column shows the person's name when available. Evidence availability
-appears below the outcome.
+appears below the outcome. Partial evidence indicates that the recorded turn
+is unfinished or has incomplete diagnostic evidence.
 
-The inspector retains the main navigation rail. A compact card above the
-inspector columns puts the name allowed by title consent and conversation ID
-above three groups for the owner, team, and agent. The owner and team show
-their pictures when available. The agent uses the same icon convention as
-the agent card and shows its role, one-line description, and template key.
-The full description appears on hover or keyboard focus.
+The inspector keeps the main navigation rail and uses the authorized
+conversation title in its compact header, beside the consent, export and
+delete actions. The labeled conversation ID and the chat link are copyable.
+The left column groups the user, team, and agent above Turns and calls.
+The agent's role stays visible. Expand the agent to see the description,
+a shortened Agent ID, and the template key in that order. The copy button
+copies the full ID. The built-in Deep assistant template also displays
+the Deep label.
 When the inspector regains focus, it refreshes the current evidence in the
 background. Loaded views stay mounted while requests complete. If the refresh
 removes access, the affected content is hidden or masked.
@@ -6551,21 +6605,64 @@ email where available. For a chat with a recorded failure whose owner has never 
 the inspector toolbar opens a French or English contact draft that the operator
 can copy or open in their mail app.
 
-The selected turn starts open. Without a turn in the link, the last turn on
-the page is selected. Other failed turns open by default and load their calls
-as they come into view. Other turns start closed. Use the arrow to expand or
-collapse any turn, including the current one. Select the turn title to open
-its summary, with tabs for saved history and the full-turn SSE timeline when
-SSE evidence can be available.
-The tree pages long call lists and opens the page containing a linked call.
-Failed turns with an identified model failure open its latest failed attempt.
-The tree displays the failure stage alongside the HTTP status and offers a
-shortcut back to the failed call. Turn outcomes and evidence availability
-have separate labels. The inspector identifies traces still saving and shows
-available reasons for partial capture. Operators can copy the conversation,
-exchange, and available trace, span, and call IDs. The
-return link restores the originating catalog entry, including after navigating
-between turns or calls. From a direct inspector link it opens the default catalog.
+All turns start open and load their calls as they come into view. Without a
+turn in the link, the last turn on the page is selected. Select anywhere on
+a turn row to select that turn.
+The chevron expands or collapses its calls independently. The call tree
+pages long lists and opens the page containing a linked call.
+
+Conversation replays the saved, authorized messages with the chat's user,
+assistant, tool and source components. Reasoning stays expanded in the replay.
+Selecting a sidebar event scrolls the replay to the corresponding saved item
+when it can be identified, or to the recorded turn. Selecting the turn itself
+highlights its opening user message when it is available. For a model call
+linked to a saved tool request, the replay prefers the model reasoning
+immediately preceding that request. A line
+at the left edge of the conversation marks the selected item without resizing
+it. Details retains each compatible technical tab while
+browsing. Turn details offer Information, Saved history, Timeline and
+Turn SSE stream when available. Saved history loads when its tab opens and
+shows each message's category and stored local time to the millisecond. The
+time's tooltip gives the full date. If all rows in a complete one-page
+transcript share the same millisecond, the date and time appear once above
+the list. The timestamp comes from the transcript row and can reflect
+batch persistence at the end of the turn.
+Turn information keeps call IDs in a collapsed list with model or tool names
+when they are available. Each ID can be copied in full.
+The turn header shows its outcome and adds a capture notice when evidence
+is incomplete, limited to history or metadata, or still being saved.
+Turn and call badges use the same success accent in the inspector. Badges
+within a row share a height, with a compact size in the sidebar.
+Model details offer Information,
+LangChain, HTTP and SSE stream. Tool details include the original input,
+actual output and result sent to the model when captured. Failed calls keep
+the same ordering for shared fields, followed by their failure context and
+known evidence gaps.
+
+Tab switches between Details and Conversation from the inspector panel or
+a sidebar event. Enter moves into the active view and enables ordinary Tab
+navigation through its controls. Shift and Control
+on their own select the previous and next sidebar event. Caps Lock advances
+through the technical tabs from the page, the sidebar, or the evidence pane
+while Details is active. Arrow keys navigate chronology or SSE frames and
+scroll the evidence viewer.
+
+The turn Timeline shows the recorded start and end times of the turn,
+call durations and measured gaps. Each gap follows the call that starts the
+interval and appears above any intervening tool rows. Select the gap to see
+its start, duration and end. Model calls and tools appear in execution
+order. Hovering over a truncated tool or model name reveals the full name.
+Rows align SSE or HTTP to the right of the call-name column when provider
+frames or an HTTP attempt were recorded. When provider indexes are
+available within the chart's load limit, blue segments distinguish waiting,
+reasoning and response. Markers
+above and below the selected call's bar show the first text received and sent
+when they can be located in its captured interval. Their delays from the call
+start appear beside the call name. An event without a recorded position can
+still show its captured duration.
+The return link opens the catalog directly, restoring the originating filters
+and page when available. A direct inspector link opens the default catalog on
+return.
 
 When an error interrupts a chat turn, a card explains why support needs access
 and what it can see through that error. The card shows a selectable error
@@ -6584,15 +6681,14 @@ saved messages and tool evidence when the reader opens a shared turn.
 The tree groups turns under shaded local date headings showing the weekday,
 day, and month, with the full year outside the current year. Numeric trace
 dates use dd/mm and add a two-digit year outside the current year. Times use
-a 24-hour clock in the browser's local timezone. The catalog shows hours and
-minutes. History-only turns offer saved history.
+a 24-hour clock in the browser's local timezone. History-only turns offer saved
+history.
 The catalog refreshes every five minutes by default. The interval
-selector follows Refresh now, with both controls grouped separately from
+selector sits to the left of Refresh now, with both controls grouped separately from
 export and delete.
-**Export all** in the page header downloads trace evidence for every
-conversation matching the current time range, search, team, outcome, and
-consent filters across all pages. The dialog offers the same **Masked
-export** and **Full export** choices as a selection export. Full export
+Use the table header checkbox and **Export selection** to download trace
+evidence for all conversations matching the current filters across pages. The
+dialog offers **Masked export** and **Full export**. Full export
 includes full evidence where consent covers it and masked evidence elsewhere.
 Control Plane checks consent before delivering each batch to the browser.
 Use **Failed** and **Masked export** to collect diagnostic evidence for failure
@@ -6601,24 +6697,19 @@ sharing status. The dialog reports progress and can cancel preparation. When
 multiple batches are needed, the download contains one ordinary trace ZIP per
 batch. If the combined batches exceed 128 MiB, use a shorter time range or
 more specific filters.
-The export reads the live catalog. Concurrent changes to its entries can
-affect the matches while the export finds them. If a catalog cursor becomes
-stale, refresh the list and retry.
+Export uses the selected conversation IDs. If the evidence or access changes
+during download preparation, refresh the list and retry.
 
-The call tree shows individual HTTP attempts under each turn. The evidence
-header shows the selected attempt's status and duration. The summary includes
-the failure stage, release, capture completeness, checkpoint, and copyable
-IDs. With consent, the HTTP tab shows stacked request and response panels
-with headers, foldable JSON, and downloads of the original body bytes.
-Large captured bodies load in pages, with the byte range and download scope
-shown for each page. A decoded provider body is labeled as such. The panels
-distinguish empty, unavailable, and truncated bodies. An encoded body page
-offers a download of the recorded bytes and explains why the preview is
-unavailable. The HTTP
-request and LangChain invocation initially fold the top-level tools and
-use alternating blue and amber tints for message objects.
-Text and JSON evidence blocks have a fullscreen control beside Copy. The
-same viewer stays mounted and keeps its folds. Escape returns to the inspector.
+The HTTP tab shows the method and URL with the request, and the status
+and headers with the response. Stream responses place the link to the SSE
+view before the HTTP status, followed by the raw and download actions. Large
+captured bodies load in pages. The panels distinguish empty, unavailable and
+truncated bodies.
+
+JSON message blocks use a colored edge for system, user, assistant, and
+tool roles. Wrap lines shows plain multiline strings with their indentation.
+Copy keeps the captured text. The expanded viewer keeps the same formatting
+and closes with Escape.
 
 The provider request panel's **Copy as** menu offers Python, curl, and curl
 for PowerShell when the complete UTF-8 request body fits on one page. A toast
@@ -6650,40 +6741,54 @@ masked function tools and substitutes empty schemas for masked
 `tools[*].function.parameters`. The JSON viewer and its Copy button still
 show the original masked projection.
 
-The SSE tab opens at the selected provider attempt's start and end on the
-turn clock. It shows that attempt's provider events and outgoing events within
-that range. Overlapping requests can
-leave events attributable only to the full turn, available in the turn SSE
-timeline. Reasoning markers use amber squares and text markers use green
-circles. The common zoom window supports independent edge
-resizing and middle panning with pointer or keyboard controls. The event list
-and payload sit below the chart and scroll independently. Selecting an
-event centers it in the list without changing the page scroll position.
-Left and right arrows select along the current lane. Up and down select
-across both lanes in list order. The inspector loads authorized event indexes
-for both lanes and merges them in the event list by time. Zoom filters the
-markers and list together. Selecting an authorized event loads its original
-frame. Masked markers and rows show time and type. Selecting one opens its
-masked projection when available. The masked header section can show a
-recognized content type. With consent, readers can expand a lane's header
-timing to inspect captured header values or download a selected original frame. An early provider rejection can expose
-headers before any frame arrives.
+The SSE tab plots provider and interface events on one turn clock, with a
+legend, zoom range, and a time cursor at the selected frame. Each lane's
+count sits below its title to the left of the aligned plots.
+The legend keeps each color swatch aligned with its label when it wraps.
+Lane counts can wrap. The longest silence appears as a thin band centered on
+its lane.
+Fit data events sets the zoom around recorded activity. The zoom range can
+also be adjusted with the slider.
+The selected frame is displayed directly below the chart, with a raw view
+in its toolbar. While navigating between frames within the same access scope,
+the last preview stays visible during loading. The selected frame marker
+indicates keyboard focus. Left
+and right move along the current lane. Up and down
+move between the provider and interface lanes at the nearest visible time.
+A marker can show when headers arrived before any frame. Recorded headers
+appear below the frame preview, with one capture per lane. When a lane has
+several captures, arrow buttons switch between them. The relay P95 uses
+confirmed fragment pairs on the selected HTTP attempt or the whole turn. The sample
+count accompanies the value. Distribution opens a dialog with the minimum,
+median, P95, maximum, and a vertical bar chart of the same relay samples. The
+chart keeps a linear millisecond scale with up to 20 equally spaced ranges.
+Focusing or pointing at a bar shows the count and share of its range.
+Captures without confirmed pairs display the unavailable state.
 
 The LangChain tab shows the messages and tools handed to the model, the
 parsed or partial response, and any matching saved tool results in foldable
 JSON. The masked invocation retains the input message colors and tool folding. The response status distinguishes a rejection before model output
-from unavailable evidence. The tab shows the normalization result and
-provides links to the original provider frame and the earliest matching
-retained turn when available.
+from unavailable evidence. The tab shows corrections or incomplete
+normalization evidence and provides links to the original provider frame and
+the earliest matching retained turn when available.
 
 Tool calls appear under their turn, following the requesting model call
 when that link is available. Each tool shows
 its source, individual attempt and outcome, call ID, and links to matching
 model requests and results. The evidence pane opens to tool input, actual
-output, and any matching result captured in the model input. Remote tools
-with observed HTTP attempts also have an HTTP tab. HTTP status remains
-separate from the tool result and the turn outcome. The safe call tree
-remains visible when content is masked.
+output, and any matching result captured in the model input. The output
+stays visible below the input on both argument views. The result sent to
+the model uses JSON syntax highlighting alone.
+The original input is captured before context such as document scope is
+added. For a tool with MCP request evidence, the Tool input heading offers
+a segmented control to select original or sent arguments. Both views use the
+same JSON viewer with its standard toolbar. The sent view loads the selected
+authorized HTTP attempt on demand and displays the arguments when the
+complete request is available.
+Remote tools with observed HTTP attempts also have an HTTP tab showing the
+request below a compact summary. HTTP status remains separate from the tool
+result and the turn outcome. The safe call tree remains visible when content
+is masked.
 
 
 ### Conversation trace capture settings

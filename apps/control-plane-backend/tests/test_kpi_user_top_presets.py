@@ -17,25 +17,27 @@
 `user_top_agents` / `user_top_teams` are personal rankings, so both must be
 `self_scoped` (router skips OpenFGA) and never `team_scopable`. The query tests
 pin the two things the frontend relies on: top_agents resolves the display name
-and origin team from the latest event's top_hits (falling back to the id), and
+and origin team from the latest event (falling back to the id), and
 both rank by turn count filtered to the requesting user.
 """
 
 from __future__ import annotations
 
-import asyncio
-from datetime import datetime, timedelta, timezone
-from typing import Any, cast
+from typing import cast
 
+import pytest
+from _kpi_test_doubles import SINCE, UNTIL, USER, QueryStore
 from control_plane_backend.kpi.presets.user_top import (
+    TOP_AGENTS_N,
+    TOP_TEAMS_N,
     USER_TOP_AGENTS_PRESET,
     USER_TOP_TEAMS_PRESET,
     query_user_top_agents,
     query_user_top_teams,
 )
 from fastapi import Request
-from fred_core import KeycloakUser
-from fred_core.kpi.opensearch_kpi_store import OpenSearchKPIStore
+from fred_core.kpi.base_kpi_store import BaseKPIStore
+from fred_core.kpi.kpi_reader_structures import GroupKey, KPIRow, eq
 
 _PRESETS = [USER_TOP_AGENTS_PRESET, USER_TOP_TEAMS_PRESET]
 
@@ -54,121 +56,58 @@ def test_user_top_preset_names_are_stable() -> None:
     assert {p.name for p in _PRESETS} == {"user_top_agents", "user_top_teams"}
 
 
-class _FakeUser:
-    uid = "user-123"
+def _agent(instance_id: str, count: int, name: str | None, team: str | None) -> KPIRow:
+    return KPIRow(
+        key={"dims.agent_instance_id": instance_id},
+        count=count,
+        values={"name": name, "team": team},
+    )
 
 
-class _CannedClient:
-    def __init__(self, response: dict[str, Any]) -> None:
-        self._response = response
-        self.bodies: list[dict[str, Any]] = []
-
-    def search(self, *, index: str, body: dict[str, Any]) -> dict[str, Any]:
-        self.bodies.append(body)
-        return self._response
-
-
-class _FakeStore:
-    def __init__(self, client: _CannedClient) -> None:
-        self.client = client
-        self.index = "kpi-index"
-
-
-def _user() -> KeycloakUser:
-    return cast(KeycloakUser, _FakeUser())
-
-
-def _store(client: _CannedClient) -> OpenSearchKPIStore:
-    return cast(OpenSearchKPIStore, _FakeStore(client))
-
-
-def _no_request() -> Request:
-    return cast(Request, None)
-
-
-def _run(coro: Any) -> Any:
-    return asyncio.run(coro)
-
-
-_SINCE = datetime(2026, 8, 1, tzinfo=timezone.utc)
-_UNTIL = _SINCE + timedelta(days=7)
-
-
-def _agent_bucket(
-    key: str, count: int, name: str | None, team: str | None
-) -> dict[str, Any]:
-    dims: dict[str, Any] = {}
-    if name is not None:
-        dims["agent_instance_name"] = name
-    if team is not None:
-        dims["team_id"] = team
+def _args() -> dict:
     return {
-        "key": key,
-        "doc_count": count,
-        "latest": {"hits": {"hits": [{"_source": {"dims": dims}}]}},
+        "user": USER,
+        "since": SINCE,
+        "until": UNTIL,
+        "request": cast(Request, None),
     }
 
 
-def test_top_agents_resolves_name_and_team_from_latest_event() -> None:
-    client = _CannedClient(
-        {
-            "aggregations": {
-                "by_agent": {
-                    "buckets": [
-                        _agent_bucket("a1", 12, "Rédacteur AO", "team-bid"),
-                        # Name/team missing (legacy event) → falls back to the id.
-                        _agent_bucket("a2", 4, None, None),
-                    ]
-                }
-            }
-        }
+@pytest.mark.asyncio
+async def test_top_agents_resolves_name_and_team_from_latest_event() -> None:
+    store = QueryStore(
+        [
+            _agent("a1", 12, "Rédacteur AO", "team-bid"),
+            _agent("a2", 4, None, None),  # legacy event: falls back to the id
+        ]
     )
-    result = _run(
-        query_user_top_agents(
-            _store(client),
-            user=_user(),
-            since=_SINCE,
-            until=_UNTIL,
-            request=_no_request(),
-        )
-    )
+    result = await query_user_top_agents(cast(BaseKPIStore, store), **_args())
     assert [
         (r.agent_instance_id, r.agent_name, r.team_id, r.value) for r in result.rows
     ] == [
         ("a1", "Rédacteur AO", "team-bid", 12),
         ("a2", "a2", None, 4),
     ]
-    # Ranked by turn count, filtered to the requesting user.
-    body = client.bodies[0]
-    assert {"term": {"dims.user_id": "user-123"}} in body["query"]["bool"]["filter"]
-    assert body["aggs"]["by_agent"]["terms"]["order"] == {"_count": "desc"}
+    # Ranked by turn count (the default order), filtered to the requesting user.
+    (q,) = store.queries
+    assert eq("dims.user_id", USER.uid) in q.where.all
+    assert q.group_by == [GroupKey(field="dims.agent_instance_id")]
+    assert (q.order_by, q.limit) == ([], TOP_AGENTS_N)
 
 
-def test_top_teams_returns_team_id_to_count() -> None:
-    client = _CannedClient(
-        {
-            "aggregations": {
-                "by_team": {
-                    "buckets": [
-                        {"key": "team-bid", "doc_count": 30},
-                        {"key": "team-mkt", "doc_count": 11},
-                    ]
-                }
-            }
-        }
+@pytest.mark.asyncio
+async def test_top_teams_returns_team_id_to_count() -> None:
+    store = QueryStore(
+        [
+            KPIRow(key={"dims.team_id": "team-bid"}, count=30),
+            KPIRow(key={"dims.team_id": "team-mkt"}, count=11),
+        ]
     )
-    result = _run(
-        query_user_top_teams(
-            _store(client),
-            user=_user(),
-            since=_SINCE,
-            until=_UNTIL,
-            request=_no_request(),
-        )
-    )
+    result = await query_user_top_teams(cast(BaseKPIStore, store), **_args())
     assert [(r.label, r.value) for r in result.rows] == [
         ("team-bid", 30),
         ("team-mkt", 11),
     ]
-    body = client.bodies[0]
-    assert {"term": {"dims.user_id": "user-123"}} in body["query"]["bool"]["filter"]
+    (q,) = store.queries
+    assert eq("dims.user_id", USER.uid) in q.where.all
+    assert (q.group_by[0].field, q.limit) == ("dims.team_id", TOP_TEAMS_N)

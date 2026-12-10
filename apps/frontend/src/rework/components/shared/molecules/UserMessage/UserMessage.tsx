@@ -44,6 +44,7 @@ interface UserMessageProps {
   onOpenCommand?: (promptIndex?: number) => void;
   /** Files sent with this turn and the previews from the current conversation inventory. */
   attachments?: TurnAttachment[];
+  attachmentListOnly?: boolean;
   imagePreviews?: ReadonlyMap<string, AttachmentImagePreviewRequest>;
   /** Available after a successful read of the current session attachment inventory. */
   sessionAttachmentIds?: ReadonlySet<string>;
@@ -60,6 +61,7 @@ export function UserMessage({
   onOpenSkill,
   onOpenCommand,
   attachments,
+  attachmentListOnly,
   imagePreviews,
   sessionAttachmentIds,
 }: UserMessageProps) {
@@ -98,7 +100,7 @@ export function UserMessage({
   for (const attachment of attachments ?? []) {
     const { attachment_id: id, name } = attachment;
     const preview = imagePreviews?.get(id);
-    if (preview || isImageAttachment(attachment)) {
+    if (!attachmentListOnly && (preview || isImageAttachment(attachment))) {
       images.push({ id, name, preview, deleted: sessionAttachmentIds?.has(id) === false });
     } else {
       files.push(attachment);

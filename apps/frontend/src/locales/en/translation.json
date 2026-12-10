@@ -1889,6 +1889,28 @@
     },
     "admin": {
       "conversationTraces": {
+        "personalSpace": "Personal space",
+        "personalSpaces": "Personal spaces",
+        "lastRecorded": "Last recording",
+        "lastError": "Last error",
+        "noRecordedError": "None",
+        "turns": "Turns",
+        "recordedTurns": "Number of recorded turns",
+        "perPage": "Per page",
+        "visibleRange_one": "Showing {{start, number}} to {{end, number}} of {{count, number}} conversation",
+        "visibleRange_other": "Showing {{start, number}} to {{end, number}} of {{count, number}} conversations",
+        "emptyCount": "0 conversations",
+        "selectAllMatching": "Select all matching conversations",
+        "selectionChanged": "The conversation count decreased. The selection was cleared.",
+        "selectionError": "Could not select the conversations. Try again.",
+        "selectionTooLarge": "Too many conversations to select. Narrow the filters and try again.",
+        "failures": {
+          "title": "Errors and blocks by turn",
+          "close": "Close errors and blocks by turn",
+          "unknownTurn": "Unnumbered turn",
+          "empty": "No errors or blocks recorded.",
+          "error": "Could not load errors and blocks by turn."
+        },
         "filtersLabel": "Trace filters",
         "searchLabel": "Search traces",
         "searchPlaceholder": "User, agent, conversation, error reference, or outcome",
@@ -1911,6 +1933,10 @@
           "masked": "Masked"
         },
         "outcomePicker": {
+          "errors": "Errors",
+          "normal": "Normal operation",
+          "unknown": "Undetermined status",
+          "selectAll": "Select all",
           "count_one": "{{count}} outcome",
           "count_other": "{{count}} outcomes",
           "all": "All outcomes",
@@ -1928,12 +1954,7 @@
         "deleteDiagnostics": "Delete diagnostics",
         "exportConversation": "Export conversation",
         "exportSelected": "Export selected",
-        "exportAll": "Export all",
-        "exportAllTitle": "Export all matching conversations",
-        "exportAllHelp": "Download trace evidence for every conversation matching the current time range and filters, across all pages.",
-        "exportAllFinding": "Finding matching conversations...",
         "exportAllProgress": "{{done, number}} of {{total, number}} conversations prepared...",
-        "exportAllEmpty": "No conversations currently match these filters. Refresh the list and try again.",
         "exportAllTooLarge": "The export exceeds {{limit, number}} MiB. Choose a shorter time range or add filters and try again.",
         "exportAllSingleTooLarge": "Conversation {{sessionId}} exceeds the export limit. Narrow the filters to export the other conversations.",
         "exportAllSingleTimeout": "Exporting conversation {{sessionId}} timed out. Try again or narrow the filters to export the other conversations.",
@@ -2013,6 +2034,7 @@
         "overviewTeam": "Team",
         "overviewAgent": "Agent",
         "agentInstanceId": "Agent instance ID",
+        "agentIdLabel": "Agent ID:",
         "overviewKind": "Agent kind {{kind}}",
         "userId": "User ID",
         "contact": {
@@ -2056,7 +2078,8 @@
         },
         "traceId": "Trace ID",
         "spanId": "Span ID",
-        "callIds": "Call identifiers",
+        "callIds": "Call IDs ({{count}})",
+        "unidentifiedCall": "Unidentified call",
         "callId": "call ID",
         "notFound": "This conversation trace is unavailable.",
         "inspectorError": "The conversation trace could not be loaded.",
@@ -2064,10 +2087,10 @@
         "localAccess": "Local content access",
         "savedHistory": "Saved history",
         "historyMasked": "This turn has no active consent for support to read its saved content.",
-        "viewHistory": "View saved history",
-        "hideHistory": "Hide saved history",
         "historyLoading": "Loading saved history...",
+        "historyMore": "Show more messages",
         "historyUnavailable": "Saved history is unavailable.",
+        "historyRecordedAt": "Recorded on {{date}} at {{time}}",
         "access": {
           "masked": "Masked",
           "shared": "Shared",
@@ -2115,6 +2138,9 @@
           "http": "HTTP",
           "tabs": "Tool evidence tabs",
           "input": "Tool input",
+          "originalArguments": "Original arguments",
+          "sentArguments": "Sent arguments",
+          "effectiveArgumentsUnavailable": "The arguments could not be extracted from this HTTP capture.",
           "output": "Actual tool output",
           "modelResult": "Result sent to the model",
           "masked": "This tool evidence falls outside the shared content cutoff.",
@@ -2174,12 +2200,31 @@
         },
         "http": {
           "evidenceTitle": "Model call evidence",
+          "infoTab": "Information",
           "langchainTab": "LangChain",
           "title": "Model HTTP exchange",
-          "exchangeTab": "HTTP exchange",
+          "exchangeTab": "HTTP",
           "sseTab": "SSE stream",
           "evidenceTabs": "Model call evidence",
-          "modelCall": "Model call",
+          "modelCall": "LLM call",
+          "turnNumber": "Turn {{number}}",
+          "turnStart": "Turn start",
+          "callDuration": "Call duration",
+          "llmGap": "Gap between LLM calls",
+          "unknownValue": "Unavailable",
+          "capture": "Capture",
+          "captureValue": {
+            "complete": "Complete",
+            "partial": "Incomplete",
+            "unavailable": "Unavailable"
+          },
+          "captureDetails": "Capture details",
+          "missingHttp": "Part of the HTTP exchange was not retained.",
+          "missingResponseBody": "Reading the response body was interrupted.",
+          "missingResponseHeaders": "No response headers received.",
+          "missingHttpEvidence": "HTTP exchange not retained.",
+          "missingLangchain": "Part of the LangChain capture was not retained.",
+          "missingLangchainEvidence": "LangChain capture unavailable.",
           "attempt": "Attempt {{number}}",
           "noStatus": "No response headers",
           "model": "Effective model",
@@ -2187,7 +2232,7 @@
           "duration": "HTTP duration",
           "failureStage": "Failure stage",
           "noFailure": "None recorded",
-          "release": "Fred release",
+          "release": "Platform release",
           "checkpointStatus": "Turn checkpoint",
           "checkpoint": {
             "persisted": "Checkpoint saved",
@@ -2204,11 +2249,15 @@
           "hide": "Hide HTTP exchange",
           "toolRequest": "HTTP request",
           "toolResponse": "HTTP response",
-          "request": "Provider request",
+          "request": "HTTP request",
           "response": "Provider response",
           "headers": "Diagnostic headers",
-          "downloadOriginal": "Download recorded bytes",
+          "downloadOriginal": "Download",
+          "downloadBody": "Download recorded HTTP body",
           "downloadPage": "Download this page",
+          "openSse": "Open SSE stream",
+          "showRawStream": "Raw stream",
+          "hideRawStream": "Hide raw stream",
           "decodedBody": "Decoded response body",
           "bodyRange": "Bytes {{first, number}}-{{last, number}} of {{total, number}}",
           "bodyPages": "{{body}} pages",
@@ -2254,20 +2303,33 @@
           "releaseAttempt": "Fred {{release}} / attempt {{attempt}}"
         },
         "sse": {
-          "title": "SSE timeline",
-          "provider": "Provider to Fred",
-          "outgoing": "Fred to client",
+          "title": "Stream timeline",
+          "provider": "Provider",
+          "outgoing": "Interface",
+          "legend": "SSE legend",
+          "relayP95": "Relay latency P95",
+          "relayUnavailable": "Unavailable",
+          "relayUnavailableReason": "This capture contains no relay latency measurements.",
+          "relayMeasuredHint": "Time between receiving a provider fragment and sending it from the server.",
+          "relaySamples_one": "{{count}} pair measured",
+          "relaySamples_other": "{{count}} pairs measured",
+          "relaySampled": "{{count}} of {{total}} pairs measured",
+          "relayDistribution": "Distribution",
+          "relayDistributionTitle": "Relay latency distribution",
+          "relayMinimum": "Minimum",
+          "relayMedian": "Median",
+          "relayMaximum": "Maximum",
+          "relayBuckets": "Distribution of measured pairs by latency",
+          "relayDelayColumn": "Latency (ms)",
+          "selectedFrame": "{{source}} - {{frame}}",
           "unavailable": "No SSE timeline is available for this turn.",
           "loading": "Loading SSE evidence...",
           "turnElapsed": "Turn clock spans {{duration}}",
           "fit": "Fit data events",
-          "reset": "Reset zoom",
-          "frameCount": "Frames {{count}}",
-          "markerCount": "Markers shown {{count}}",
-          "headersAt": "Headers at {{time}}",
-          "headersUnavailable": "Recorded headers are unavailable.",
-          "headersMasked": "Reading headers requires consent for this part of the turn.",
-          "headersEmpty": "No diagnostic headers were present.",
+          "frameCount_one": "{{count}} recorded frame",
+          "frameCount_other": "{{count}} recorded frames",
+          "markerCount_one": "{{count}} recorded marker",
+          "markerCount_other": "{{count}} recorded markers",
           "lastAt": "Last frame at {{time}}",
           "gap": "Longest silence {{duration}}",
           "ended": "{{reason}} at {{time}}",
@@ -2282,10 +2344,18 @@
           "windowBounds": "{{start}} to {{end}}",
           "dragWindowHelp": "Drag the edges to resize or the middle to pan. The arrow keys work on each control.",
           "frame": "SSE frame content",
-          "viewRaw": "View original frame",
+          "loadingFrame": "Loading the selected frame...",
+          "viewRaw": "View raw",
           "viewJson": "View JSON",
+          "rawFrame": "Raw SSE",
           "download": "Download original frame",
           "masked": "Reading the original frame requires consent for this part of the turn.",
+          "streamHeaders": "Stream headers",
+          "headersFrom": "{{source}} at {{time}}",
+          "previousHeaders": "Previous header capture",
+          "nextHeaders": "Next header capture",
+          "headersUnavailable": "Recorded headers are unavailable.",
+          "headersEmpty": "No diagnostic headers were present.",
           "frameUnavailable": "The original frame is unavailable.",
           "availability": {
             "captured": "Captured",
@@ -2338,11 +2408,49 @@
         "storageUsage": "Storage usage",
         "pageCount_one": "{{count}} conversation on this page",
         "pageCount_other": "{{count}} conversations on this page",
+        "information": "Information",
+        "captureDetails": "Capture details",
+        "inspectionViews": "Inspector views",
+        "callDetails": "Call details",
+        "turnDetails": "Turn details",
+        "overviewConversation": "Conversation",
+        "overviewTitle": "User, team and {{agent}}",
+        "turnCount_one": "{{count}} turn",
+        "turnCount_other": "{{count}} turns",
+        "timing": {
+          "title": "Timeline",
+          "turnStart": "Turn start",
+          "turnEnd": "Turn end",
+          "turnDuration": "Turn duration",
+          "start": "Start",
+          "end": "End",
+          "duration": "Duration",
+          "llmGap": "Gap between LLM calls",
+          "measure": "Duration / gap",
+          "noCalls": "No call timing was captured.",
+          "unavailable": "Unavailable",
+          "llm": "LLM",
+          "tool": "Tool",
+          "modelCall": "LLM call",
+          "phases": "Provider stream phases",
+          "silence": "Silence",
+          "reasoning": "Reasoning",
+          "text": "Final response",
+          "firstTextLabel": "First text",
+          "firstText": "Received",
+          "firstOutgoing": "Sent",
+          "relativeTime": "Relative time",
+          "streamClock": "Stream clock",
+          "wallClock": "Turn clock",
+          "loadingPhases": "Loading stream phases...",
+          "phasesUnavailable": "Open SSE stream for frame timings."
+        },
         "callTree": "Turns and calls",
         "fullscreen": {
           "enter": "View {{label}} fullscreen",
           "exit": "Exit fullscreen",
           "text": "Text",
+          "wrapLines": "Wrap lines",
           "error": "Fullscreen is unavailable in this browser window."
         },
         "toggleTurnCalls": "Toggle calls for {{turn}}",
@@ -2351,7 +2459,6 @@
         "loadingCalls": "Loading calls...",
         "callsUnavailable": "Some call metadata could not be loaded.",
         "callPages": "Call pages",
-        "jumpToFailedCall": "Go to last failed model call",
         "maskedEvidence": "Content is masked",
         "masking": {
           "loading": "Loading masked evidence...",
@@ -3902,6 +4009,10 @@
       },
       "prompts": {
         "title": "Community prompts",
+        "popularTitle": "Most used prompts",
+        "popularEmpty": "No prompt has been used yet.",
+        "popularUses_one": "{{count}} use",
+        "popularUses_other": "{{count}} uses",
         "searchPlaceholder": "Search a prompt...",
         "clearSearch": "Clear search",
         "loading": "Loading prompts...",
@@ -4075,6 +4186,11 @@
         "trending": "Trending"
       },
       "responsible": {
+        "inactiveConversations_one": "{{count}} inactive conversation",
+        "inactiveConversations_other": "{{count}} inactive conversations",
+        "inactiveCaption": "for more than {{count}} days",
+        "tokensCaption": "used in the last {{count}} days",
+        "footprintCaption": "estimated footprint of your conversations",
         "title": "Responsible AI",
         "footprintInfo": {
           "aria": "How is this estimate calculated?",
@@ -4116,6 +4232,8 @@
       },
       "search": {
         "placeholder": "Search agents, teams, prompts…",
+        "placeholderShort": "Search agents, prompts...",
+        "placeholderSmall": "Search...",
         "empty": "No results.",
         "groups": {
           "agents": "Agents",
@@ -4126,6 +4244,7 @@
       "recentAgents": {
         "title": "Recently used agents",
         "suggestedTitle": "Agents available to you",
+        "yourAgents": "Your {{agentsNicknamePlural}}",
         "loading": "Loading agents...",
         "error": "Agents could not be loaded.",
         "retry": "Retry",
@@ -4158,9 +4277,15 @@
         "deltaDown": "▼ {{pct}}% ({{abs}})",
         "deltaFlat": "flat",
         "vsPrevious": "vs previous period",
-        "periodCaption": "over the last {{count}} days"
+        "periodCaption": "over the last {{count}} days",
+        "usageTitle": "Usage",
+        "usageLegend": "Tokens used per day",
+        "consumptionTitle": "Consumption",
+        "tokens": "Tokens"
       },
       "advanced": {
+        "welcome": "Welcome to {{siteDisplayName}}",
+        "welcomeNamed": "{{name}}, welcome to {{siteDisplayName}}",
         "featuredTitle": "Featured",
         "pause": "Pause the rotation",
         "play": "Resume the rotation",
@@ -4173,8 +4298,8 @@
         "chatWith": "Chat with {{name}}",
         "highlightsTitle": "What it does for you",
         "allAgents": "All agents",
-        "askTitle": "A question? Ask the agent: {{name}}",
-        "askPlaceholder": "Ask {{name}} anything…",
+        "askTitle": "Get started with {{name}}",
+        "askPlaceholder": "Ask your question...",
         "askLabel": "Your question to {{name}}",
         "askHint": "Your question opens a new conversation with {{name}}, who answers it right away."
       }
@@ -5470,6 +5595,10 @@
       "home": {
         "title": "Home page",
         "layoutLabel": "Home page offered to users",
+        "showTrends": "Show most used prompts on the home page",
+        "showTrendsHint": "Adds the \"Trends\" tab, which ranks the most used published prompts. Turned off, the tab and its shortcut disappear.",
+        "showResponsibleAi": "Show the responsible AI section on the home page",
+        "showResponsibleAiHint": "Shows each user their inactive conversations to clean up, the tokens they used and the estimated footprint of their exchanges. Turned off, the section disappears from both home pages.",
         "layouts": {
           "classic": "Simple home",
           "advanced": "Advanced home"
@@ -5509,7 +5638,13 @@
         "loadFailed": "Could not load the home page settings. Reload the page.",
         "subtitle": "Choose the home page offered to every user and the agents it features. Saved for the whole platform.",
         "unavailableHint": "Hidden from users: agent disabled, suspended or outside the default teams.",
-        "unsaved": "Unsaved changes"
+        "unsaved": "Unsaved changes",
+        "leaveDialog": {
+          "title": "Leave without saving?",
+          "message": "Your home page changes are not saved. If you leave this page, they will be lost.",
+          "confirm": "Leave",
+          "cancel": "Stay"
+        }
       },
       "tutorial": {
         "title": "Offer the platform guide automatically",
@@ -6413,11 +6548,11 @@
         },
         "home": {
           "title": "Home",
-          "body": "Your starting point: the agents you used recently and a search to quickly find an agent or a team."
+          "body": "Find your {{agentsNicknamePlural}}, search, and, when available, a field to ask a question directly."
         },
         "marketplace": {
           "title": "Marketplace",
-          "body": "The platform's catalog. Browse open teams to join them, and discover the agents and prompts other teams have published so you can reuse them in yours."
+          "body": "Browse open teams, published {{agentsNicknamePlural}} and prompts. Find the most used prompts in the prompt catalog."
         },
         "help": {
           "title": "Help Center",
@@ -6772,10 +6907,18 @@
       },
       "conversation-traces": {
         "label": "Conversation traces",
-        "summary": "Understand content block outcomes in the technical console.",
+        "summary": "Browse outcomes and errors by turn in the technical console.",
         "outcomes": {
-          "title": "Identify the code for a content block",
-          "body": "Content blocked 400 and Content blocked 422 show the confirmed provider response status. When the evidence does not identify a code, the console shows Content blocked."
+          "title": "Filter outcomes and read errors",
+          "body": "In the Result filter, check Errors or Normal operation to select a group. Hover over an error or block badge to see events by turn. Last error shows the start of the latest failed, interrupted, or blocked turn. Select its heading to sort the conversations."
+        },
+        "open": {
+          "title": "Open a conversation trace",
+          "body": "Select a conversation to open its inspector."
+        },
+        "inspect": {
+          "title": "Replay a conversation or inspect a call",
+          "body": "Select a turn, model call or tool in the left pane. Switch between Conversation and Details to view the recorded chat, timing or captured payloads. Under Input / output, switch from original to sent arguments when an MCP capture is available. In the SSE stream, open Distribution next to P95 to explore the measured delays."
         }
       },
       "wiki": {
