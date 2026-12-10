@@ -782,8 +782,8 @@ export default function FeaturesPage() {
         ]),
     {
       label: t("rework.admin.capabilities.col.actions"),
-      // Keep the icon and label clear of the outline at desktop widths.
-      size: "1.35fr",
+      // The action needs room for its icon, label and padding.
+      size: "minmax(12rem, 1.35fr)",
       cellRenderer: (cap) => (
         // Dimmed but never disabled: an unused capability is exactly the one an
         // admin opens to grant its first team.
