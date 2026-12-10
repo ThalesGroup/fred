@@ -70,6 +70,10 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from sqlalchemy.sql import Executable
 
 from fred_core.history.base_history_store import BaseHistoryStore
+from fred_core.history.conversation_search import (
+    ConversationSearchMatch,
+    select_message_matches,
+)
 from fred_core.history.history_models import (
     ManagedSessionWriteFenceRow,
     SessionEditingVersionRow,
@@ -740,6 +744,20 @@ class PostgresHistoryStore(BaseHistoryStore):
                     "[history][pg] Skipping malformed row rank=%s: %s", row.rank, exc
                 )
         return out
+
+    async def search_conversations(
+        self, session_ids: list[str], user_id: str, team_id: str, query: str
+    ) -> list[ConversationSearchMatch]:
+        """Return one visible text match per product-authorized conversation."""
+
+        async with use_session(self._sessions) as session:
+            return await select_message_matches(
+                session,
+                session_ids=session_ids,
+                user_id=user_id,
+                team_id=team_id,
+                query=query,
+            )
 
     @staticmethod
     def _trace_boundaries(session_id: str, user_id: str):
