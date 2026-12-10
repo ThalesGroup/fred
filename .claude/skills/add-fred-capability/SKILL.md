@@ -111,6 +111,11 @@ Declare as ClassVars on the subclass (`base.py` is authoritative):
 - `TurnOptionsModel` — typed chat-time values from a chat control; `EmptyModel` if none. `[T0]`
 - `TeamSettingsModel` — typed per-team enablement settings; `EmptyModel` until Tier 3. `[T3]`
 
+Set `supports_default_activation=True` on native tools whose input and stored
+configuration models both accept `{}` and whose defaults require no assets,
+preparation or save-time hook. Declare any required pod service under
+`default_activation_services`.
+
 **The hard split (never violate):** a tool signature exposes ONLY LLM arguments. Identity,
 config, turn options, and services reach the tool through the middleware closure over
 `CapabilityContext` — never the tool schema. The per-turn binding and raw access token

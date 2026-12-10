@@ -45,11 +45,13 @@ export function PptBuilderConfigForm({
     onAssetFileChange,
   });
   const vision = useVisionAvailability();
+  const hasOwnTemplate =
+    analysis.hasPersistedTemplate || Boolean(analysis.stagedFile && configValues[USE_VISION_KEY] === true);
   useEffect(() => {
-    if (vision.available === false && configValues[USE_VISION_KEY] !== false) {
+    if (hasOwnTemplate && vision.available === false && configValues[USE_VISION_KEY] !== false) {
       onConfigChange(USE_VISION_KEY, false);
     }
-  }, [vision.available, configValues, onConfigChange]);
+  }, [hasOwnTemplate, vision.available, configValues, onConfigChange]);
   return (
     <PptBuilderTemplatePanel
       disabled={disabled}

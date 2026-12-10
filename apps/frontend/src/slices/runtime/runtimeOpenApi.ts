@@ -2015,6 +2015,7 @@ export type CapabilityCatalogEntry = {
   route_base_url?: string | null;
   runtime_id?: string | null;
   source_id?: string | null;
+  supports_default_activation?: boolean;
   team_scope?: TeamScopePolicy;
   team_settings_fields?: FieldSpec[];
   version: string;
@@ -2076,7 +2077,7 @@ export type AgentTuning = {
   recommended_chat_profile_id?: string | null;
   /** The agent's mandatory role for discovery. */
   role: string;
-  /** Capability activation policy (RFC AGENT-CAPABILITY §3.8). None means inherit the template default selection; [] means activate no capabilities; a non-empty list means activate exactly that set. Validated at save time against the capabilities the instance's bound pod advertises. */
+  /** Capability selection. None follows the template selection and [] clears the selection. Managed runtime bindings can contribute inherited tools separately. Validated against the capabilities the instance's bound pod advertises. */
   selected_capability_ids?: string[] | null;
   tags?: string[];
   /** User-set agent tuning values keyed by FieldSpec.key, forwarded from control-plane. This surface is reserved for agent-authored fields such as prompts.* and settings.*. */

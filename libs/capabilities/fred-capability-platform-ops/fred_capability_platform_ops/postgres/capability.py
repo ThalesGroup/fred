@@ -307,6 +307,8 @@ class PlatformPostgresCapability(
 
     manifest = CapabilityManifest(
         id="platform_postgres",
+        supports_default_activation=True,
+        default_activation_services=("platform_sql",),
         version="0.1.0",
         name="capability.platform_postgres.name",
         description="capability.platform_postgres.description",

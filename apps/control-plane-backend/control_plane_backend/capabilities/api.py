@@ -42,6 +42,7 @@ from control_plane_backend.capabilities.enablement import (
     ReasoningNotSupported,
 )
 from control_plane_backend.capabilities.schemas import (
+    CapabilityAgentDefaultResult,
     CapabilityDefaultOnResult,
     CapabilityEnablementList,
     CapabilityImpactPreview,
@@ -49,6 +50,7 @@ from control_plane_backend.capabilities.schemas import (
     EnableTeamCapabilityRequest,
     ModelDisplayNameResult,
     ModelReasoningResult,
+    SetCapabilityAgentDefaultRequest,
     SetCapabilityDefaultOnRequest,
     SetCapabilityPersonalScopeRequest,
     SetModelDisplayNameRequest,
@@ -236,6 +238,25 @@ async def put_capability_default_on(
         # the 409 would escape as an unhandled 500.
         AgentCapabilityDependencyNotSatisfied,
     ) as exc:
+        raise _map_error(exc) from exc
+
+
+@router.put(
+    "/admin/capabilities/{capability_id}/agent-default",
+    response_model=CapabilityAgentDefaultResult,
+    summary="Set whether eligible agents inherit a tool by default.",
+)
+async def put_capability_agent_default(
+    capability_id: Annotated[str, Path(min_length=1)],
+    body: SetCapabilityAgentDefaultRequest,
+    deps: ProductDependencies,
+    user: KeycloakUser = Depends(get_current_user),
+) -> CapabilityAgentDefaultResult:
+    try:
+        return await capability_service.set_agent_default(
+            user=user, capability_id=capability_id, enabled=body.enabled, deps=deps
+        )
+    except (AuthorizationError, CapabilityNotFound, CapabilitySettingsInvalid) as exc:
         raise _map_error(exc) from exc
 
 

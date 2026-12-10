@@ -520,10 +520,9 @@ class AgentTuning(BaseModel):
     selected_capability_ids: list[str] | None = Field(
         default=None,
         description=(
-            "Capability activation policy (RFC AGENT-CAPABILITY §3.8). "
-            "None means inherit the template default selection; [] means "
-            "activate no capabilities; a non-empty list means activate exactly "
-            "that set. Validated at save time against the capabilities the "
+            "Capability selection. None follows the template selection and [] "
+            "clears the selection. Managed runtime bindings can contribute "
+            "inherited tools separately. Validated against the capabilities the "
             "instance's bound pod advertises."
         ),
     )

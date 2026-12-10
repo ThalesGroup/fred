@@ -991,6 +991,7 @@
       "runErrorTooMany": "A message can hold at most {{limit}} prompt commands. Remove a few, then send again."
     },
     "composerPlaceholder": "Ask your question, or type / for a command",
+    "diagramTargetUnavailable": "Diagram editing is no longer available for this conversation. Your message is still in the composer.",
     "steering": {
       "pending": "Waiting for the agent",
       "retry": "Retry pending message",
@@ -2560,11 +2561,17 @@
           "capability": "Feature",
           "enabledTeams": "Access",
           "defaultOn": "Enabled for all",
+          "agentDefault": "Auto-add",
           "health": "Health",
           "reasoning": "Reasoning",
           "actions": "Actions",
           "settings": "Settings"
         },
+        "agentDefaultLabel": "Automatically include {{name}}",
+        "agentDefaultHint": "Include this tool in eligible spaces. Editors can turn it off in advanced settings.",
+        "agentDefaultEnabled": "Auto-add enabled for {{name}}",
+        "agentDefaultDisabled": "Auto-add disabled for {{name}}",
+        "agentDefaultError": "Could not update auto-add",
         "enabledTeams": {
           "teams_one": "{{count}} team",
           "teams_other": "{{count}} teams",
@@ -3907,6 +3914,7 @@
           },
           "pptFiller": {
             "list_images_in_folder": "Finding images for a PowerPoint presentation",
+            "list_presentation_images": "Finding images for a PowerPoint presentation",
             "fill_ppt_template": "Creating a PowerPoint presentation",
             "build_presentation": "Creating a PowerPoint presentation"
           },
@@ -5246,6 +5254,7 @@
         "advancedSettings": "Advanced settings",
         "capabilities": {
           "header": "Turn on capabilities for your agent",
+          "inheritedHint": "This capability follows the platform default unless you turn it off here.",
           "learnMore": "Learn more",
           "viewToggle": {
             "advanced": "Advanced",
@@ -5367,7 +5376,7 @@
             "description": "Description"
           },
           "capabilitiesHeading": "Recommended capabilities",
-          "noCapabilities": "No capability recommended: the agent will answer from its instructions alone.",
+          "noCapabilities": "No additional tools recommended.",
           "selectHint": "Select the assistant's proposals you want to apply.",
           "applyHint": "Apply fills in only the ticked items; ticked capabilities replace the current selection. Nothing is saved until you save the agent.",
           "overwrite": {

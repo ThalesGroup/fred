@@ -991,6 +991,7 @@
       "runErrorTooMany": "Un message peut contenir au plus {{limit}} commandes de prompt. Retirez-en quelques-unes, puis envoyez à nouveau."
     },
     "composerPlaceholder": "Posez votre question, ou tapez / pour une commande",
+    "diagramTargetUnavailable": "L'édition du diagramme n'est plus disponible dans cette conversation. Votre message est conservé.",
     "steering": {
       "pending": "En attente de l'agent",
       "retry": "Réessayer le message en attente",
@@ -2560,11 +2561,17 @@
           "capability": "Fonctionnalité",
           "enabledTeams": "Accès",
           "defaultOn": "Activé pour tous",
+          "agentDefault": "Ajout auto",
           "health": "État",
           "reasoning": "Raisonnement",
           "actions": "Actions",
           "settings": "Réglages"
         },
+        "agentDefaultLabel": "Inclure automatiquement {{name}}",
+        "agentDefaultHint": "Inclure cet outil dans les espaces autorisés. Les éditeurs peuvent le désactiver dans les réglages avancés.",
+        "agentDefaultEnabled": "Ajout auto activé pour {{name}}",
+        "agentDefaultDisabled": "Ajout auto désactivé pour {{name}}",
+        "agentDefaultError": "Impossible de modifier l'ajout auto",
         "enabledTeams": {
           "teams_one": "{{count}} équipe",
           "teams_other": "{{count}} équipes",
@@ -3907,6 +3914,7 @@
           },
           "pptFiller": {
             "list_images_in_folder": "Recherche d'images pour une présentation PowerPoint",
+            "list_presentation_images": "Recherche d'images pour une présentation PowerPoint",
             "fill_ppt_template": "Création d'une présentation PowerPoint",
             "build_presentation": "Création d'une présentation PowerPoint"
           },
@@ -5246,6 +5254,7 @@
         "advancedSettings": "Paramètres avancés",
         "capabilities": {
           "header": "Activer des capacités pour votre agent",
+          "inheritedHint": "Cette capacité suit le réglage de la plateforme. Vous pouvez la désactiver ici.",
           "learnMore": "En savoir plus",
           "viewToggle": {
             "advanced": "Avancé",
@@ -5367,7 +5376,7 @@
             "description": "Description"
           },
           "capabilitiesHeading": "Capacités recommandées",
-          "noCapabilities": "Aucune capacité recommandée : l'agent répondra avec ses seules instructions.",
+          "noCapabilities": "Aucun outil supplémentaire recommandé.",
           "selectHint": "Sélectionnez les propositions de l'assistant que vous souhaitez appliquer.",
           "applyHint": "Appliquer remplit uniquement les éléments cochés ; les capacités cochées remplacent la sélection actuelle. Rien n'est enregistré tant que vous n'enregistrez pas l'agent.",
           "overwrite": {
