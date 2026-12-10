@@ -138,7 +138,6 @@ Browser / CLI                control-plane              fred-runtime pod
      │                              pod: JWT identity +        │
      │                              team authorization         │
      │◄── data: {"kind":"status","status":"starting"} ────────│
-     │◄── data: {"kind":"assistant_delta","delta":"I will…"} ─│
      │◄── data: {"kind":"tool_call","tool_name":"check_bal…"} ─│
      │◄── data: {"kind":"tool_result","content":"1200€"} ─────│
      │◄── data: {"kind":"final","content":"Transfer done."} ──│
@@ -634,7 +633,7 @@ Runtime events emitted during agent execution (both native SSE and OpenAI compat
 
 | `RuntimeEventKind` | Meaning                                                           |
 | ------------------ | ----------------------------------------------------------------- |
-| `assistant_delta`  | Streaming text token from the model                               |
+| `assistant_delta`  | Incremental reply text when the runtime streams the reply         |
 | `tool_call`        | Agent issued a tool call                                          |
 | `tool_result`      | Tool returned a result (with optional sources/ui_parts)           |
 | `thought_start`    | Opens a structured reasoning block                                |
@@ -5817,22 +5816,17 @@ record of what was streamed.
 
 ### 8.73 ✅ A tool round's preamble is kept as reasoning instead of discarded (2026-09-04)
 
-**What changed.** When a round streams answer text and then resolves with tool
-calls, `react_runtime.stream()` re-emits that text as a `source="model_native"`
-`THOUGHT_*` block, ranked just before the round's `ToolCallRuntimeEvent`. Only
-text the user actually saw is collected (the `suppress_assistant_deltas` path
-emits nothing, so there is nothing to relocate), and only up to
-`MAX_PREAMBLE_CHARS`.
+**What changed.** When a round emits text and then resolves with tool calls,
+`react_runtime.stream()` keeps preambles up to `MAX_PREAMBLE_CHARS` as a
+`source="model_native"` `THOUGHT_*` block immediately before the round's
+`ToolCallRuntimeEvent`.
 
 **Why.** Providers stream a turn's text before its tool-call tokens with nothing
 declaring which is coming — confirmed on Mistral in #2088, where the raw chunk
-was a plain string, structurally identical to a real answer. The runtime emits it
-immediately; the frontend purges it from the answer bubble once a `tool_call` for
-the same exchange proves the turn was not final (`chatSseUtils.shouldClearStreamingDeltas`).
-Until now that text was simply lost: written on screen, wiped, and persisted
-nowhere. It is planning, and it now lands in the trace where planning belongs —
-and, since §8.72 splits blocks per round, at the point in the sequence where it
-actually happened rather than hoisted above the tools.
+was a plain string, structurally identical to a real answer. A turn can stop
+before the tool call that would otherwise clear its provisional text. A short
+preamble confirmed by a tool call belongs in the trace at that point in the
+sequence (§8.72).
 
 **The cap.** Past `MAX_PREAMBLE_CHARS` the text is dropped, exactly as before.
 Beyond that size it is not a preamble but a deliverable written in the wrong
@@ -5852,16 +5846,15 @@ uninteresting or harmful in use — see the tracking note on #2088.
 **Wire contract.** Unchanged. `THOUGHT_*` shapes are frozen; what changes is
 that a block can now carry text the model addressed to the user.
 
-**Consumer note — the openai-compat surface delivers the preamble twice.** The
-relocation assumes a consumer that purges the answer bubble on `tool_call`, which
-the frontend does. `fred_event_to_openai_chunk` maps both `assistant_delta` and
-`thought_delta` to content deltas, so a client of `app.openai_compat` (on in
-`fred-agents`' shipped config) receives the preamble once as content and again
-inside `<think>`. Suppressing the first copy is not possible: whether a round ends
-in tool calls is not known until after the text has streamed, and buffering it
-would cost every real answer its time-to-first-token. A client that wants the
-frontend's behaviour drops content deltas preceding a `tool_calls` chunk in the
-same round; the `<think>` copy is the one carrying `fred.thought` metadata.
+**Reply publication (2026-12-10).** ReAct and Deep turns with tools publish
+their replies through `final` when the turn completes. Native reasoning and
+tool progress stream during execution. If a model returns a tool-call
+completion and the runtime has no valid call, the turn follows the execution
+error path. ReAct turns without tools still stream reply text incrementally.
+
+**OpenAI-compatible streaming.** For turns with tools, the finish chunk
+carries the reply, and tool preambles appear inside `<think>` with
+`fred.thought` metadata.
 
 ### 8.74 ✅ ReAct tool-result classification and user-facing error text converge at one shared trust boundary (2026-09-07)
 
@@ -6587,10 +6580,9 @@ the normalized message so the Mistral-gated streaming bridge withholds the typed
 marker and call syntax from assistant/reasoning SSE for the same mixed content
 shape. If a completed message already carries native calls and marked content,
 the bridge discards pending encoded syntax instead of publishing it as a Planning
-preamble; safe prose emitted before the tool-name probe is retained. Only
-the longest suffix that remains a prefix of a registered tool name is held
-while the marker is unresolved; ordinary, unrecognized-block,
-and non-Mistral text is released unchanged. Each completed
+preamble. The probe holds the longest suffix that could start a registered
+tool name until it can classify the marker and keep the preceding prose as
+planning. Reply publication follows the rule in §8.73. Each completed
 representation is normalized at most once and then follows the normal tool
 route: existing limits run before HITL proposals, approved calls execute through
 tool observability, and every call keeps normal `ToolMessage` pairing. Recovery
@@ -7241,8 +7233,8 @@ could not be completed."). Honest answers were lost: Deep's filesystem gate
 request flagged `is_error`.
 
 **Rule.** `FinalRuntimeEvent.content` is the model's non-empty answer written
-after the last error that claimed the final response; its deltas stream
-normally. The claimed error text (§8.74 boundary, unchanged) is used only when
+after the last error that claimed the final response. Reply publication follows
+§8.73. The claimed error text (§8.74 boundary, unchanged) is used only when
 the model wrote nothing after the failure — a blank answer, or no model turn at
 all; the runtime logs `event=final_from_tool_error` then. The round rules of
 §8.42 still decide which error, if any, is the fallback.

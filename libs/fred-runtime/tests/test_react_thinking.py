@@ -421,12 +421,19 @@ class _FakeCompiledAgent:
             yield event
 
 
-async def _run_stream(events: list[object]) -> list[object]:
+async def _run_stream(
+    events: list[object],
+    *,
+    model_name: str | None = None,
+    tool_names: tuple[str, ...] = (),
+) -> list[object]:
     executor = _TransportBackedReActExecutor(
         compiled_agent=_FakeCompiledAgent(events),  # type: ignore[arg-type]
         binding=_FakeBinding(),  # type: ignore[arg-type]
         services=_FakeServices(),  # type: ignore[arg-type]
         runtime_class_name="ReActRuntime",
+        model_name=model_name,
+        available_tool_names=tool_names,
     )
     input_model = ReActInput(
         messages=(ReActMessage(role=ReActMessageRole.USER, content="hi"),)
@@ -544,7 +551,7 @@ async def test_stream_reports_real_duration_ms_for_tool_use_thought() -> None:
         ("updates", {"agent": {"messages": [final_message]}}),
     ]
 
-    collected = await _run_stream(events)
+    collected = await _run_stream(events, model_name="mistral-medium-latest")
 
     ends = [e for e in collected if isinstance(e, ThoughtEndEvent)]
     assert len(ends) == 1
@@ -626,16 +633,10 @@ async def test_stream_closes_the_reasoning_block_at_each_tool_round() -> None:
 
 
 @pytest.mark.asyncio
-async def test_stream_keeps_a_tool_round_preamble_as_reasoning() -> None:
-    """
-    Text a round streams before calling tools is planning, not an answer.
-
-    Providers emit a turn's text before its tool-call tokens with nothing
-    declaring which is coming, so the runtime cannot tell them apart when it
-    streams the text. The frontend purges it from the answer bubble once the
-    tool call proves the turn was not final; without this it is simply lost.
-    """
-
+@pytest.mark.parametrize("model_name", ["mistral-medium-latest", "gpt-4o", None])
+async def test_stream_keeps_a_tool_round_preamble_as_reasoning(
+    model_name: str | None,
+) -> None:
     tool_call = AIMessage(
         content="", tool_calls=[{"id": "call-1", "name": "read_query", "args": {}}]
     )
@@ -646,10 +647,13 @@ async def test_stream_keeps_a_tool_round_preamble_as_reasoning() -> None:
         _stream_frame("the parts table."),
         ("updates", {"agent": {"messages": [tool_call]}}),
         ("updates", {"tools": {"messages": [tool_result]}}),
+        _stream_frame("done"),
         ("updates", {"agent": {"messages": [AIMessage(content="done")]}}),
     ]
 
-    collected = await _run_stream(events)
+    collected = await _run_stream(
+        events, model_name=model_name, tool_names=("read_query",)
+    )
 
     # The runtime also opens a synthetic `tool_use` block around every call —
     # bookkeeping the UI hides, not the preamble under test.
@@ -665,11 +669,64 @@ async def test_stream_keeps_a_tool_round_preamble_as_reasoning() -> None:
         if isinstance(e, ThoughtDeltaEvent) and e.thought_id == starts[0].thought_id
     ]
     assert "".join(deltas) == "I will query the parts table."
+    assert not any(isinstance(e, AssistantDeltaRuntimeEvent) for e in collected)
+    assert [e.content for e in collected if isinstance(e, FinalRuntimeEvent)] == [
+        "done"
+    ]
 
     # It has to land BEFORE the tool call it announces, or the trace would read
     # as if the model explained itself after the fact.
     kinds = [type(e) for e in collected]
     assert collected.index(starts[0]) < kinds.index(ToolCallRuntimeEvent)
+
+
+@pytest.mark.asyncio
+async def test_tool_stream_omits_text_without_a_completed_answer() -> None:
+    call = AIMessage(
+        content="",
+        tool_calls=[{"id": "call-1", "name": "read_query", "args": {}}],
+    )
+    result = ToolMessage(content="ok", tool_call_id="call-1", name="read_query")
+    events = [
+        ("updates", {"agent": {"messages": [call]}}),
+        ("updates", {"tools": {"messages": [result]}}),
+        _stream_frame([{"type": "thinking", "thinking": "Plan the next step."}]),
+        _stream_frame("I will call the tool " * MAX_PREAMBLE_CHARS),
+    ]
+
+    collected = await _run_stream(events, tool_names=("read_query",))
+
+    assert not any(
+        isinstance(event, (AssistantDeltaRuntimeEvent, FinalRuntimeEvent))
+        for event in collected
+    )
+    assert [e.delta for e in collected if isinstance(e, ThoughtDeltaEvent)] == [
+        "Plan the next step."
+    ]
+    assert any(isinstance(event, ToolResultRuntimeEvent) for event in collected)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("declared_tool_finish", [False, True])
+async def test_invalid_tool_completion_fails_the_turn(
+    declared_tool_finish: bool,
+) -> None:
+    message = AIMessage(
+        content="I will call the tool.",
+        invalid_tool_calls=[]
+        if declared_tool_finish
+        else [{"id": "call-1", "name": "read_query", "args": "{", "error": None}],
+        response_metadata={"finish_reason": "tool_calls"}
+        if declared_tool_finish
+        else {},
+    )
+    events = [
+        _stream_frame("I will call the tool."),
+        ("updates", {"agent": {"messages": [message]}}),
+    ]
+
+    with pytest.raises(RuntimeError, match="The model returned an invalid tool call"):
+        await _run_stream(events, tool_names=("read_query",))
 
 
 @pytest.mark.asyncio

@@ -101,6 +101,7 @@ from fred_runtime.app.dependencies import get_pod_container_from_app
 from fred_runtime.common.outbound_credentials import set_delegation_runtime
 from fred_runtime.conversation_filesystem import ConversationFilesystemService
 from fred_runtime.react.middleware import rate_limit_retry
+from fred_runtime.react.react_tool_resolution import ReActRuntimeToolResolver
 from fred_runtime.runtime_context import (
     RuntimeConfig,
     get_runtime_context,
@@ -2775,8 +2776,9 @@ async def test_failed_incremental_upload_does_not_delay_terminal_facts(
     assert finalizations[-1]["degradation"] == "storage"
 
 
-def test_managed_sse_records_relay_pairs_without_changing_client_events(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("with_tools", [False, True])
+def test_managed_sse_records_relay_pairs_for_streamed_replies(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, with_tools: bool
 ) -> None:
     def frame(delta: dict[str, str], finish_reason: str | None = None) -> bytes:
         value = {
@@ -2827,6 +2829,8 @@ def test_managed_sse_records_relay_pairs_without_changing_client_events(
         agent_app_module, "_admit_managed_turn_capture", AsyncMock(return_value=capture)
     )
     monkeypatch.setattr(ManagedTurnCapture, "finish", MagicMock())
+    if not with_tools:
+        monkeypatch.setattr(ReActRuntimeToolResolver, "resolve_tools", lambda _: [])
     definition = _EchoAgent()
     app = create_agent_app(
         registry={definition.agent_id: definition}, config=_build_test_config(tmp_path)
@@ -2849,18 +2853,20 @@ def test_managed_sse_records_relay_pairs_without_changing_client_events(
         for line in response.text.splitlines()
         if line.startswith("data: ")
     ]
-    assert [
-        event["delta"] for event in events if event["kind"] == "assistant_delta"
-    ] == [
-        "same",
-        "same",
+    deltas = [event["delta"] for event in events if event["kind"] == "assistant_delta"]
+    assert deltas == ([] if with_tools else ["same", "same"])
+    assert [event["content"] for event in events if event["kind"] == "final"] == [
+        "samesame"
     ]
     assert "relay_origin" not in response.text
     (attempt,) = buffer.attempts
     assert attempt.sse is not None
     relay = attempt.sse.summary(stored=True).relay
-    assert relay is not None
-    assert relay.pair_count == sum(relay.counts_ms.values()) == 2
+    if with_tools:
+        assert relay is None
+    else:
+        assert relay is not None
+        assert relay.pair_count == sum(relay.counts_ms.values()) == 2
 
 
 @pytest.mark.asyncio

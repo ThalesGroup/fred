@@ -98,6 +98,8 @@ class _FakeCompiledAgent:
 
 
 class _FailAfterFirstChunkAgent:
+    origin = RelayFrameOrigin("attempt", 0, 100)
+
     async def astream(
         self,
         graph_input: object,
@@ -105,13 +107,9 @@ class _FailAfterFirstChunkAgent:
         config: object = None,
         stream_mode: object = None,
     ) -> AsyncIterator[object]:
-        yield (
-            "messages",
-            (
-                AIMessageChunk(content=[{"type": "text", "text": "ordinary text now"}]),
-                {},
-            ),
-        )
+        chunk = AIMessageChunk(content=[{"type": "text", "text": "ordinary text now"}])
+        set_relay_frame_origin(chunk, self.origin)
+        yield ("messages", (chunk, {}))
         raise AssertionError("runtime pulled another provider event before streaming")
 
 
@@ -126,7 +124,9 @@ async def _run_stream(
         binding=_FakeBinding(),  # type: ignore[arg-type]
         services=_FakeServices(),  # type: ignore[arg-type]
         runtime_class_name="ReActRuntime",
-        available_tool_names=available_tool_names or {"ls"},
+        available_tool_names={"ls"}
+        if available_tool_names is None
+        else available_tool_names,
         model_name=model_name,
     )
     input_model = ReActInput(
@@ -187,7 +187,7 @@ async def test_steered_user_delivery_does_not_add_a_model_call() -> None:
         ("messages", (AIMessageChunk(content="Done."), {})),
         ("updates", {"agent": {"messages": [final]}}),
     ]
-    collected = await _run_stream(events)
+    collected = await _run_stream(events, available_tool_names=set())
     assert [
         event.message_id
         for event in collected
@@ -357,7 +357,7 @@ async def test_recovered_partial_stream_is_reconciled_once_at_completion() -> No
 @pytest.mark.asyncio
 async def test_split_tool_name_is_held_without_streaming_recovered_syntax() -> None:
     recovered = AIMessage(
-        content="",
+        content="Looking up the answer.",
         tool_calls=[
             {
                 "id": "recovered-1",
@@ -370,8 +370,6 @@ async def test_split_tool_name_is_held_without_streaming_recovered_syntax() -> N
     prefix = AIMessageChunk(
         content=[{"type": "text", "text": "Looking up the answer. read"}]
     )
-    origin = RelayFrameOrigin("attempt", 0, 100)
-    set_relay_frame_origin(prefix, origin)
     events = [
         ("messages", (prefix, {})),
         (
@@ -404,19 +402,11 @@ async def test_split_tool_name_is_held_without_streaming_recovered_syntax() -> N
 
     collected = await _run_stream(events, available_tool_names={"read_query"})
 
-    streamed = "".join(
-        event.delta
-        for event in collected
-        if isinstance(event, (AssistantDeltaRuntimeEvent, ThoughtDeltaEvent))
+    assert not any(isinstance(event, AssistantDeltaRuntimeEvent) for event in collected)
+    thought_text = "".join(
+        event.delta for event in collected if isinstance(event, ThoughtDeltaEvent)
     )
-    assert "read" not in streamed
-    assert "_query" not in streamed
-    assert '"sql"' not in streamed
-    assert [
-        (event.delta, get_relay_frame_origin(event))
-        for event in collected
-        if isinstance(event, AssistantDeltaRuntimeEvent)
-    ] == [("Looking up the answer. ", origin)]
+    assert thought_text == "Looking up the answer."
     assert [
         event.tool_name
         for event in collected
@@ -521,12 +511,11 @@ async def test_payloadless_blocks_do_not_break_streamed_call_recovery(
 
     collected = await _run_stream(events)
 
-    answer = "".join(
-        event.delta
-        for event in collected
-        if isinstance(event, AssistantDeltaRuntimeEvent)
-    )
-    assert answer == ("" if valid else f"ls{arguments}")
+    assert not any(isinstance(event, AssistantDeltaRuntimeEvent) for event in collected)
+    finals = [
+        event.content for event in collected if isinstance(event, FinalRuntimeEvent)
+    ]
+    assert finals == ([] if valid else [f"ls{arguments}"])
     assert (
         "".join(
             event.delta for event in collected if isinstance(event, ThoughtDeltaEvent)
@@ -802,8 +791,8 @@ async def test_capability_only_tool_name_is_withheld_from_react_stream() -> None
 
 
 @pytest.mark.asyncio
-async def test_ordinary_typed_text_streams_with_only_a_bounded_suffix_held() -> None:
-    ordinary_text = "This ordinary answer should stream promptly."
+async def test_tool_stream_delivers_ordinary_typed_text_in_final() -> None:
+    ordinary_text = "This ordinary answer is preserved."
     events = [
         (
             "messages",
@@ -817,23 +806,20 @@ async def test_ordinary_typed_text_streams_with_only_a_bounded_suffix_held() -> 
 
     collected = await _run_stream(events)
 
-    deltas = [
-        event.delta
-        for event in collected
-        if isinstance(event, AssistantDeltaRuntimeEvent)
-    ]
-    assert "".join(deltas) == ordinary_text
-    assert deltas == [ordinary_text]
+    assert not any(isinstance(event, AssistantDeltaRuntimeEvent) for event in collected)
+    assert [
+        event.content for event in collected if isinstance(event, FinalRuntimeEvent)
+    ] == [ordinary_text]
 
 
 @pytest.mark.asyncio
-async def test_ordinary_typed_text_is_emitted_before_next_provider_event() -> None:
+async def test_text_only_turn_emits_text_before_next_provider_event() -> None:
+    agent = _FailAfterFirstChunkAgent()
     executor = _TransportBackedReActExecutor(
-        compiled_agent=_FailAfterFirstChunkAgent(),  # type: ignore[arg-type]
+        compiled_agent=agent,  # type: ignore[arg-type]
         binding=_FakeBinding(),  # type: ignore[arg-type]
         services=_FakeServices(),  # type: ignore[arg-type]
         runtime_class_name="ReActRuntime",
-        available_tool_names={"ls", "read_query"},
         model_name="mistral-medium-latest",
     )
     input_model = ReActInput(
@@ -846,6 +832,7 @@ async def test_ordinary_typed_text_is_emitted_before_next_provider_event() -> No
 
     assert isinstance(first, AssistantDeltaRuntimeEvent)
     assert first.delta == "ordinary text now"
+    assert get_relay_frame_origin(first) == agent.origin
 
 
 @pytest.mark.asyncio
@@ -867,7 +854,9 @@ async def test_non_mistral_mixed_reference_chunk_loses_no_text() -> None:
         ("updates", {"agent": {"messages": [AIMessage(content="before after")]}}),
     ]
 
-    collected = await _run_stream(events, model_name="gpt-5")
+    collected = await _run_stream(
+        events, model_name="gpt-5", available_tool_names=set()
+    )
 
     streamed = "".join(
         event.delta
@@ -893,48 +882,29 @@ async def test_mixed_reference_with_unknown_block_remains_visible() -> None:
 
     collected = await _run_stream(events, available_tool_names={"read_query"})
 
-    streamed = "".join(
-        event.delta
-        for event in collected
-        if isinstance(event, AssistantDeltaRuntimeEvent)
-    )
-    assert "read" in streamed
-    assert "keep this block" in streamed
-    assert "reference_ids" not in streamed
+    final = next(event for event in collected if isinstance(event, FinalRuntimeEvent))
+    assert "read_query" in final.content
+    assert "keep this block" in final.content
+    assert "reference_ids" not in final.content
     assert not [event for event in collected if isinstance(event, ToolCallRuntimeEvent)]
 
 
 @pytest.mark.asyncio
 async def test_mistral_ordinary_citation_chunk_loses_no_text() -> None:
+    content: list[str | dict[str, object]] = [
+        {"type": "text", "text": "cited before "},
+        {"type": "reference", "reference_ids": ["document-1"]},
+        {"type": "text", "text": "cited after"},
+    ]
     events = [
-        (
-            "messages",
-            (
-                AIMessageChunk(
-                    content=[
-                        {"type": "text", "text": "cited before "},
-                        {"type": "reference", "reference_ids": ["document-1"]},
-                        {"type": "text", "text": "cited after"},
-                    ]
-                ),
-                {},
-            ),
-        ),
-        (
-            "updates",
-            {"agent": {"messages": [AIMessage(content="cited before cited after")]}},
-        ),
+        ("messages", (AIMessageChunk(content=content), {})),
+        ("updates", {"agent": {"messages": [AIMessage(content=content)]}}),
     ]
 
     collected = await _run_stream(events)
 
-    streamed = "".join(
-        event.delta
-        for event in collected
-        if isinstance(event, AssistantDeltaRuntimeEvent)
-    )
-    assert "cited before " in streamed
-    assert "cited after" in streamed
+    final = next(event for event in collected if isinstance(event, FinalRuntimeEvent))
+    assert final.content == "cited before cited after"
 
 
 @pytest.mark.asyncio

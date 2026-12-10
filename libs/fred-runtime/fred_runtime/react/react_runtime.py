@@ -40,6 +40,7 @@ from contextlib import nullcontext
 from dataclasses import replace
 from typing import Literal, TypedDict, cast
 
+from fred_core.history.history_schema import FinishReason
 from fred_core.kpi import BaseKPIWriter
 from fred_core.model.sse_relay import RelayFrameOrigin, set_relay_frame_origin
 from fred_core.store import VectorSearchHit
@@ -389,6 +390,7 @@ class _TransportBackedReActExecutor(Executor[ReActInput, ReActOutput]):
         self._compiled_agent = compiled_agent
         self._binding = binding
         self._services = services
+        self._has_tools = bool(available_tool_names)
         self._available_tool_names = frozenset(
             name
             for name in available_tool_names
@@ -504,6 +506,17 @@ class _TransportBackedReActExecutor(Executor[ReActInput, ReActOutput]):
             if span is not None:
                 span.end()
 
+    def _completed_reply(
+        self, message: AIMessage, finish_reason: FinishReason | None
+    ) -> ReActMessage:
+        if self._has_tools and (
+            finish_reason is FinishReason.tool_calls or message.invalid_tool_calls
+        ):
+            raise RuntimeError("The model returned an invalid tool call.")
+        return _from_langchain_message_adapter(
+            message, sanitize_tool_name=_sanitize_tool_name
+        )
+
     async def stream(
         self, input_model: ReActInput, config: ExecutionConfig
     ) -> AsyncIterator[RuntimeEvent]:
@@ -595,10 +608,7 @@ class _TransportBackedReActExecutor(Executor[ReActInput, ReActOutput]):
         # next boundary — see _close_model_native_thought below.
         model_native_thought_id: str | None = None
         model_native_thought_started_at: float | None = None
-        # Answer text emitted so far in this round, kept in case the round turns
-        # out to end in tool calls — see MAX_PREAMBLE_CHARS. Only text the user
-        # actually saw is collected, so what is relocated is exactly what the
-        # frontend is about to purge from the answer bubble.
+        # Keep a bounded preamble for rounds that turn out to call tools.
         round_preamble: list[str] = []
         round_preamble_chars = 0
         round_preamble_started_at: float | None = None
@@ -618,15 +628,18 @@ class _TransportBackedReActExecutor(Executor[ReActInput, ReActOutput]):
 
             if not text:
                 return None
-            event = AssistantDeltaRuntimeEvent(sequence=sequence, delta=text)
-            if origin is not None:
-                set_relay_frame_origin(event, origin)
-            sequence += 1
             if round_preamble_started_at is None:
                 round_preamble_started_at = time.monotonic()
             round_preamble_chars += len(text)
             if round_preamble_chars <= MAX_PREAMBLE_CHARS:
                 round_preamble.append(text)
+            # A tool-capable round can stream plain text before choosing a tool.
+            if self._has_tools:
+                return None
+            event = AssistantDeltaRuntimeEvent(sequence=sequence, delta=text)
+            if origin is not None:
+                set_relay_frame_origin(event, origin)
+            sequence += 1
             return event
 
         def _reset_recovery_probe() -> None:
@@ -1066,11 +1079,7 @@ class _TransportBackedReActExecutor(Executor[ReActInput, ReActOutput]):
                         closed = _close_model_native_thought()
                         if closed is not None:
                             yield closed
-                        # This round streamed text and then called tools, so that
-                        # text was never an answer — the frontend purges it from
-                        # the bubble the moment the tool call below lands. Keep it
-                        # as reasoning, where it belongs and where it survives a
-                        # reload, unless it is too big to be a preamble at all.
+                        # Keep a short tool-round preamble in the reasoning trace.
                         recovered_text_call = bool(
                             message.response_metadata.get(
                                 RECOVERED_TOOL_CALL_TEXT_METADATA_KEY
@@ -1169,9 +1178,8 @@ class _TransportBackedReActExecutor(Executor[ReActInput, ReActOutput]):
                         observe_model_call(token_usage)
                         if finish_reason is not None:
                             last_finish_reason = finish_reason
-                        last_assistant_message = _from_langchain_message_adapter(
-                            message,
-                            sanitize_tool_name=_sanitize_tool_name,
+                        last_assistant_message = self._completed_reply(
+                            message, finish_reason
                         )
 
             # Close a model-native reasoning block that never saw answer text
