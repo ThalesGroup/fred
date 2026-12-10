@@ -4,8 +4,8 @@
 import sqlalchemy as sa
 from alembic import op
 
-revision = "eb5a03c8df42"
-down_revision = "f5e04a172b32"
+revision = "eb5a03c8df42"  # pragma: allowlist secret
+down_revision = "f5e04a172b32"  # pragma: allowlist secret
 branch_labels = None
 depends_on = None
 
