@@ -40,3 +40,7 @@ erasing the source. The preview loads with external network access blocked.
 Disable the capability and drain diagram turns before rolling back the
 application. Keep the upgraded database schema to preserve retained diagrams.
 Downgrading the capability's Alembic tree removes its diagram data.
+
+## Limitations
+
+Technical diagrams require managed conversations backed by Runtime PostgreSQL.
