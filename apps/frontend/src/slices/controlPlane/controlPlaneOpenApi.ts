@@ -1858,6 +1858,93 @@ const injectedRtkApi = api.injectEndpoints({
         },
       }),
     }),
+    processGetProject: build.query<ProcessGetProjectApiResponse, ProcessGetProjectApiArg>({
+      query: (queryArg) => ({ url: `/control-plane/v1/spaces/${queryArg.spaceId}/process` }),
+    }),
+    processAssociate: build.mutation<ProcessAssociateApiResponse, ProcessAssociateApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/spaces/${queryArg.spaceId}/process`,
+        method: "POST",
+        body: queryArg.associateProcessRequest,
+      }),
+    }),
+    processAct: build.mutation<ProcessActApiResponse, ProcessActApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/spaces/${queryArg.spaceId}/process/actions`,
+        method: "POST",
+        body: queryArg.processActionRequest,
+      }),
+    }),
+    processApply: build.mutation<ProcessApplyApiResponse, ProcessApplyApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/spaces/${queryArg.spaceId}/process/apply`,
+        method: "POST",
+        body: queryArg.applyProcessRequest,
+      }),
+    }),
+    processPreviewApply: build.mutation<ProcessPreviewApplyApiResponse, ProcessPreviewApplyApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/spaces/${queryArg.spaceId}/process/apply/preview`,
+        method: "POST",
+      }),
+    }),
+    processAvailable: build.query<ProcessAvailableApiResponse, ProcessAvailableApiArg>({
+      query: (queryArg) => ({ url: `/control-plane/v1/spaces/${queryArg.spaceId}/process/available` }),
+    }),
+    processSaveProjectDraft: build.mutation<ProcessSaveProjectDraftApiResponse, ProcessSaveProjectDraftApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/spaces/${queryArg.spaceId}/process/draft`,
+        method: "PUT",
+        body: queryArg.saveProcessDraftRequest,
+      }),
+    }),
+    processAssignRoles: build.mutation<ProcessAssignRolesApiResponse, ProcessAssignRolesApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/spaces/${queryArg.spaceId}/process/roles`,
+        method: "PUT",
+        body: queryArg.assignProcessRolesRequest,
+      }),
+    }),
+    processList: build.query<ProcessListApiResponse, ProcessListApiArg>({
+      query: (queryArg) => ({ url: `/control-plane/v1/spaces/${queryArg.spaceId}/processes` }),
+    }),
+    processCreate: build.mutation<ProcessCreateApiResponse, ProcessCreateApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/spaces/${queryArg.spaceId}/processes`,
+        method: "POST",
+        body: queryArg.createProcessRequest,
+      }),
+    }),
+    processValidate: build.mutation<ProcessValidateApiResponse, ProcessValidateApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/spaces/${queryArg.spaceId}/processes/validate`,
+        method: "POST",
+        body: queryArg.validateProcessRequest,
+      }),
+    }),
+    processGet: build.query<ProcessGetApiResponse, ProcessGetApiArg>({
+      query: (queryArg) => ({ url: `/control-plane/v1/spaces/${queryArg.spaceId}/processes/${queryArg.processId}` }),
+    }),
+    processArchive: build.mutation<ProcessArchiveApiResponse, ProcessArchiveApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/spaces/${queryArg.spaceId}/processes/${queryArg.processId}`,
+        method: "DELETE",
+      }),
+    }),
+    processSaveDraft: build.mutation<ProcessSaveDraftApiResponse, ProcessSaveDraftApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/spaces/${queryArg.spaceId}/processes/${queryArg.processId}/draft`,
+        method: "PUT",
+        body: queryArg.saveProcessDraftRequest,
+      }),
+    }),
+    processPublish: build.mutation<ProcessPublishApiResponse, ProcessPublishApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/spaces/${queryArg.spaceId}/processes/${queryArg.processId}/publish`,
+        method: "POST",
+        body: queryArg.publishProcessRequest,
+      }),
+    }),
     listPromptCategories: build.query<ListPromptCategoriesApiResponse, ListPromptCategoriesApiArg>({
       query: (queryArg) => ({
         url: `/control-plane/v1/spaces/${queryArg.spaceId}/prompt-categories`,
@@ -3928,6 +4015,79 @@ export type DownloadPowerpointTemplateApiArg = {
   fileId: string;
   agentInstanceId?: string;
   runtimeId?: string;
+};
+export type ProcessGetProjectApiResponse = /** status 200 undefined */ ProjectProcess;
+export type ProcessGetProjectApiArg = {
+  spaceId: string;
+};
+export type ProcessAssociateApiResponse = /** status 201 undefined */ ProjectProcess;
+export type ProcessAssociateApiArg = {
+  spaceId: string;
+  associateProcessRequest: AssociateProcessRequest;
+};
+export type ProcessActApiResponse = /** status 200 undefined */ ProjectProcess;
+export type ProcessActApiArg = {
+  spaceId: string;
+  processActionRequest: ProcessActionRequest;
+};
+export type ProcessApplyApiResponse = /** status 200 undefined */ ProjectProcess;
+export type ProcessApplyApiArg = {
+  spaceId: string;
+  applyProcessRequest: ApplyProcessRequest;
+};
+export type ProcessPreviewApplyApiResponse = /** status 200 undefined */ ProcessApplyPreview;
+export type ProcessPreviewApplyApiArg = {
+  spaceId: string;
+};
+export type ProcessAvailableApiResponse = /** status 200 undefined */ AvailableProcess[];
+export type ProcessAvailableApiArg = {
+  spaceId: string;
+};
+export type ProcessSaveProjectDraftApiResponse = /** status 200 undefined */ ProcessDraftSaved;
+export type ProcessSaveProjectDraftApiArg = {
+  spaceId: string;
+  saveProcessDraftRequest: SaveProcessDraftRequest;
+};
+export type ProcessAssignRolesApiResponse = /** status 200 undefined */ ProjectProcess;
+export type ProcessAssignRolesApiArg = {
+  spaceId: string;
+  assignProcessRolesRequest: AssignProcessRolesRequest;
+};
+export type ProcessListApiResponse = /** status 200 undefined */ ProcessSummary[];
+export type ProcessListApiArg = {
+  spaceId: string;
+};
+export type ProcessCreateApiResponse = /** status 201 undefined */ ProcessDetail;
+export type ProcessCreateApiArg = {
+  spaceId: string;
+  createProcessRequest: CreateProcessRequest;
+};
+export type ProcessValidateApiResponse = /** status 200 undefined */ ProcessValidation;
+export type ProcessValidateApiArg = {
+  spaceId: string;
+  validateProcessRequest: ValidateProcessRequest;
+};
+export type ProcessGetApiResponse = /** status 200 undefined */ ProcessDetail;
+export type ProcessGetApiArg = {
+  spaceId: string;
+  processId: string;
+};
+export type ProcessArchiveApiResponse = unknown;
+export type ProcessArchiveApiArg = {
+  spaceId: string;
+  processId: string;
+};
+export type ProcessSaveDraftApiResponse = /** status 200 undefined */ ProcessDraftSaved;
+export type ProcessSaveDraftApiArg = {
+  spaceId: string;
+  processId: string;
+  saveProcessDraftRequest: SaveProcessDraftRequest;
+};
+export type ProcessPublishApiResponse = /** status 200 undefined */ ProcessDetail;
+export type ProcessPublishApiArg = {
+  spaceId: string;
+  processId: string;
+  publishProcessRequest: PublishProcessRequest;
 };
 export type ListPromptCategoriesApiResponse = /** status 200 undefined */ PromptCategoryPage;
 export type ListPromptCategoriesApiArg = {
@@ -8114,6 +8274,278 @@ export type PowerPointSettingsChange = {
   config: object;
   expected_file_id?: string | null;
 };
+export type AgentOrigin = "organization" | "team" | "project" | "process";
+export type ResolvedAgent = {
+  agent_instance_id: string | null;
+  description: string | null;
+  display_name: string | null;
+  /** Unknown, disabled or unreadable here; the activity stays doable without it. */
+  missing: boolean;
+  origin: AgentOrigin | null;
+  /** As written in the YAML, e.g. `team/analyste-ao`. */
+  reference: string;
+};
+export type Severity = "error" | "warning";
+export type ProcessDiagnostic = {
+  /** 1-based line of the path in the YAML text, when it exists there. */
+  line: number | null;
+  message: string;
+  /** Key path such as `phases[1].activities[0].review_by`; `.` for the document. */
+  path: string;
+  rule: string;
+  severity: Severity;
+  /** Closest valid values, for an unknown reference. */
+  suggestions: string[];
+};
+export type ProcessEventEntry = {
+  actor: string;
+  at: string;
+  comment: string | null;
+  id: string;
+  kind: string;
+  target: string | null;
+};
+export type LinkedDocument = {
+  id: string;
+  name: string;
+};
+export type ProcessStatus = "running" | "to_validate" | "done" | "no_go";
+export type ActionKind =
+  | "start_activity"
+  | "finish_activity"
+  | "validate_activity"
+  | "reopen_activity"
+  | "skip_activity"
+  | "check_task"
+  | "uncheck_task"
+  | "validate_phase"
+  | "decide_go"
+  | "decide_no_go"
+  | "skip_phase"
+  | "reopen_phase"
+  | "complete_process"
+  | "link_deliverable";
+export type DeliverableView = {
+  document_id: string | null;
+  /** True for an expected document coming from outside. */
+  expected: boolean;
+  /** Listed in `completion.deliverables`, or every deliverable without completion. */
+  is_final: boolean;
+  key: string;
+};
+export type ProcessActivityStatus = "todo" | "in_progress" | "awaiting_validation" | "done" | "skipped";
+export type ActivityView = {
+  actions: ActionKind[];
+  key: string;
+  status: ProcessActivityStatus;
+  /** One flag per declared task. */
+  tasks: boolean[];
+  validated_by: string | null;
+};
+export type PhaseStatus = "locked" | "ready" | "in_progress" | "validated" | "go" | "no_go" | "skipped";
+export type PhaseView = {
+  actions: ActionKind[];
+  activities: ActivityView[];
+  key: string;
+  required_done: number;
+  required_total: number;
+  status: PhaseStatus;
+};
+export type ProcessView = {
+  /** Process-level actions the state allows; roles are checked on submission. */
+  actions: ActionKind[];
+  /** First phase in progress, else first ready phase. */
+  current_phase: string | null;
+  deliverables: DeliverableView[];
+  phases: PhaseView[];
+  /** Validated or Go phases. */
+  phases_done: number;
+  /** Phases not skipped. */
+  phases_total: number;
+  status: ProcessStatus;
+};
+export type ProjectProcess = {
+  /** Agents advised by the applied revision. */
+  agents: ResolvedAgent[];
+  applied_revision: number;
+  applied_yaml: string;
+  /** Validation of the draft, plus warnings for unavailable agents and deciding
+    roles without a member. */
+  draft_diagnostics: ProcessDiagnostic[];
+  /** The draft text differs from the applied revision. */
+  draft_differs: boolean;
+  draft_revision: number;
+  draft_valid: boolean;
+  draft_yaml: string;
+  /** Latest 50 events, newest first. */
+  journal: ProcessEventEntry[];
+  /** Names of the documents linked to deliverables that still exist here. */
+  linked_documents: LinkedDocument[];
+  role_assignments: {
+    [key: string]: string[];
+  };
+  source_definition_id: string | null;
+  source_version: number | null;
+  state_revision: number;
+  status: ProcessStatus;
+  /** Statuses derived from the applied revision and the stored facts. */
+  view: ProcessView;
+};
+export type ProcessSource = {
+  /** A published team version: give `definition_id` and `version`. */
+  definition_id?: string | null;
+  version?: number | null;
+  /** Or the project's own process text, valid in project scope. */
+  yaml?: string | null;
+};
+export type AssociateProcessRequest = {
+  /** Keys of `agents` to create as project agents; the others are dropped. */
+  create_agents?: string[];
+  role_assignments?: {
+    [key: string]: string[];
+  };
+  source: ProcessSource;
+};
+export type ProcessActionRequest = {
+  action: ActionKind;
+  /** Required for `decide_no_go` and `reopen_phase`. */
+  comment?: string | null;
+  /** For `link_deliverable`: a document of this project; omitted removes the link. */
+  document_id?: string | null;
+  expected_state_revision: number;
+  /** Idempotency key: a retry with the same id returns the current process. */
+  request_id: string;
+  /** Activity, phase or deliverable key; omitted for `complete_process`. */
+  target?: string | null;
+  task_index?: number | null;
+};
+export type ApplyProcessRequest = {
+  base_revision: number;
+  /** Keys of `agents` to create as project agents; the others are dropped. */
+  create_agents?: string[];
+};
+export type AgentSpec = {
+  instructions?: string | null;
+  key: string;
+  knowledge?: string | null;
+  /** One sentence, shown when a person confirms the creation. */
+  mission: string;
+  name: string;
+  skills?: string[];
+};
+export type ApplyChange = {
+  message: string;
+  /** Stable change kind, e.g. `activity_added` or `validated_phase_modified`. */
+  rule: string;
+  /** Phase, activity, deliverable or agent key; `.` for the process itself. */
+  target: string;
+};
+export type ApplyPlan = {
+  /** Agents the process specifies; each is created unless the person removes it. */
+  agents_to_create: AgentSpec[];
+  /** Applied without consequence on the work in progress. */
+  direct: ApplyChange[];
+  /** Block the application until the draft changes. */
+  refused: ApplyChange[];
+  /** Listed in the confirmation dialog with their consequences. */
+  to_confirm: ApplyChange[];
+};
+export type ProcessApplyPreview = {
+  draft_revision: number;
+  plan: ApplyPlan;
+};
+export type ProcessRole = {
+  description?: string | null;
+  key: string;
+  name: string;
+};
+export type AvailableProcess = {
+  /** Agents the process specifies, proposed for creation in the project. */
+  agents: AgentSpec[];
+  definition_id: string;
+  description: string | null;
+  key: string;
+  name: string;
+  phases_count: number;
+  roles: ProcessRole[];
+  team_id: string;
+  team_name: string;
+  /** Roles that validate or decide; one left without a member waits for an assignee. */
+  validating_roles: string[];
+  /** Latest published version. */
+  version: number;
+  yaml: string;
+};
+export type ProcessDraftSaved = {
+  diagnostics: ProcessDiagnostic[];
+  draft_revision: number;
+  draft_valid: boolean;
+};
+export type SaveProcessDraftRequest = {
+  /** The revision this text was based on; a stale one returns 409. */
+  base_revision: number;
+  yaml: string;
+};
+export type AssignProcessRolesRequest = {
+  role_assignments: {
+    [key: string]: string[];
+  };
+};
+export type ProcessSummary = {
+  /** Distinct agents advised by activities. */
+  agents_count: number;
+  description: string | null;
+  /** The draft text differs from the latest published version (true before any). */
+  draft_changed_since_publish: boolean;
+  draft_valid: boolean;
+  id: string;
+  /** From the last valid draft. */
+  key: string | null;
+  latest_version: number | null;
+  name: string;
+  phases_count: number;
+  /** Projects associated with one of its versions. */
+  projects_count: number;
+  updated_at: string;
+};
+export type ProcessVersionSummary = {
+  published_at: string;
+  published_by: string;
+  version: number;
+};
+export type ProcessDetail = {
+  /** Agents advised by the draft, resolved in the team. */
+  agents: ResolvedAgent[];
+  description: string | null;
+  /** Validation of the draft, plus a warning per advised agent unavailable here. */
+  diagnostics: ProcessDiagnostic[];
+  draft_revision: number;
+  draft_valid: boolean;
+  draft_yaml: string;
+  id: string;
+  key: string | null;
+  name: string;
+  published_yaml: string | null;
+  updated_at: string;
+  /** Newest first. */
+  versions: ProcessVersionSummary[];
+};
+export type CreateProcessRequest = {
+  /** Omitted: an empty draft. */
+  yaml?: string | null;
+};
+export type ProcessValidation = {
+  diagnostics: ProcessDiagnostic[];
+  valid: boolean;
+};
+export type ProcessScope = "team" | "project";
+export type ValidateProcessRequest = {
+  scope: ProcessScope;
+  yaml: string;
+};
+export type PublishProcessRequest = {
+  base_revision: number;
+};
 export type PromptCategory = {
   id: string;
   name: string;
@@ -9034,6 +9466,25 @@ export const {
   usePutPowerpointSettingsMutation,
   useDownloadPowerpointTemplateQuery,
   useLazyDownloadPowerpointTemplateQuery,
+  useProcessGetProjectQuery,
+  useLazyProcessGetProjectQuery,
+  useProcessAssociateMutation,
+  useProcessActMutation,
+  useProcessApplyMutation,
+  useProcessPreviewApplyMutation,
+  useProcessAvailableQuery,
+  useLazyProcessAvailableQuery,
+  useProcessSaveProjectDraftMutation,
+  useProcessAssignRolesMutation,
+  useProcessListQuery,
+  useLazyProcessListQuery,
+  useProcessCreateMutation,
+  useProcessValidateMutation,
+  useProcessGetQuery,
+  useLazyProcessGetQuery,
+  useProcessArchiveMutation,
+  useProcessSaveDraftMutation,
+  useProcessPublishMutation,
   useListPromptCategoriesQuery,
   useLazyListPromptCategoriesQuery,
   useCreatePromptCategoryMutation,

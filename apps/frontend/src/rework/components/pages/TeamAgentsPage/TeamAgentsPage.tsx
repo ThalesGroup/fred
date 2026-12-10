@@ -60,19 +60,13 @@ import {
   useSuggestStarterPrompts,
 } from "./AgentFormModal/StarterPromptsField/starterPromptsSuggestion";
 import MarketplaceProposalDialog from "../marketplace/MarketplaceProposalDialog";
+import { AGENT_ORIGIN_COLORS } from "./agentOrigin";
 import styles from "./TeamAgentsPage.module.css";
 
 // Title and subtitle per space kind; teams use the default ones.
 const PAGE_TEXT: Partial<Record<MySpace["kind"], { title: string; subtitle: string }>> = {
   personal: { title: "rework.teams.agents.titlePersonal", subtitle: "rework.teams.agents.subtitlePersonal" },
   project: { title: "rework.teams.agents.title", subtitle: "rework.teams.agents.subtitleProject" },
-};
-
-// One container role per space kind, shared by the origin chip on cards and the active filter.
-const ORIGIN_COLORS: Partial<Record<MySpace["kind"], "primary" | "secondary" | "tertiary">> = {
-  organization: "primary",
-  team: "tertiary",
-  project: "secondary",
 };
 
 export default function TeamAgentsPage() {
@@ -347,7 +341,7 @@ function SpaceAgents({ space, parents }: { space: MySpace; parents: MySpace[] })
       id: item.id,
       label: t(`rework.teams.agents.originKind.${item.kind}`),
       count: originCounts.get(item.id),
-      color: ORIGIN_COLORS[item.kind],
+      color: AGENT_ORIGIN_COLORS[item.kind],
     }));
   const activeOrigin = origin && originCounts.has(origin) ? origin : null;
   const searched = sortAgents(
@@ -365,7 +359,7 @@ function SpaceAgents({ space, parents }: { space: MySpace; parents: MySpace[] })
       ? {
           label: t(`rework.teams.agents.originKind.${owner.kind}`),
           hint: t(`rework.teams.agents.originHint.${owner.kind}`),
-          color: ORIGIN_COLORS[owner.kind],
+          color: AGENT_ORIGIN_COLORS[owner.kind],
         }
       : undefined;
   };

@@ -1,0 +1,140 @@
+// @vitest-environment happy-dom
+// Copyright Thales 2026
+// SPDX-License-Identifier: Apache-2.0
+
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+vi.mock("react-i18next", () => ({
+  useTranslation: () => ({
+    t: (key: string, values?: Record<string, unknown>) => (values ? `${key}:${Object.values(values).join("|")}` : key),
+  }),
+}));
+import { ProcessEditorView } from "./ProcessEditorView";
+import { ProjectProcessView } from "./ProjectProcessView";
+import { DEMO_AGENTS, DEMO_VIEW_STATE, SPEC_EXAMPLE_YAML } from "./processFixture";
+import { parseProcessYaml } from "./processYaml";
+
+let container: HTMLDivElement;
+let root: Root;
+beforeEach(() => {
+  container = document.createElement("div");
+  document.body.appendChild(container);
+  root = createRoot(container);
+});
+afterEach(() => {
+  act(() => root.unmount());
+  container.remove();
+});
+
+const definition = parseProcessYaml(SPEC_EXAMPLE_YAML).definition!;
+
+it("draws phases, parallel group, agent chips and emits a removal", () => {
+  const onEdit = vi.fn();
+  act(() => root.render(<ProcessEditorView definition={definition} agents={DEMO_AGENTS} onEdit={onEdit} />));
+  const text = container.textContent ?? "";
+  expect(text).toContain("rework.processes.editor.unordered");
+  expect(text).toContain("rework.processes.editor.parallel");
+  expect(text).toContain("Juriste marchés publics");
+  expect(text).toContain("rework.processes.agent.toCreate");
+  expect(text).toContain("rework.teams.agents.originKind.team");
+  expect(text).toContain("rework.processes.editor.noAgent");
+  const remove = container.querySelector<HTMLButtonElement>(
+    'button[aria-label="rework.processes.editor.remove:Analyste AO"]',
+  );
+  act(() => remove?.click());
+  expect(onEdit).toHaveBeenCalledWith({ kind: "remove_agent", activityKey: "analyser_dce", ref: "team/analyste-ao" });
+});
+
+it("shows the current phase's activities and emits an activity action", () => {
+  const onAction = vi.fn();
+  act(() =>
+    root.render(
+      <ProjectProcessView
+        definition={definition}
+        state={DEMO_VIEW_STATE}
+        agents={DEMO_AGENTS}
+        roleAssignments={{ chef_offre: ["u1"] }}
+        onAction={onAction}
+      />,
+    ),
+  );
+  const text = container.textContent ?? "";
+  expect(text).toContain("Rédiger le mémoire");
+  expect(text).not.toContain("Établir le BPU");
+  expect(text).toContain("rework.processes.project.endName");
+  const validate = [...container.querySelectorAll("button")].find(
+    (button) => button.textContent === "rework.processes.actions.validate_activity",
+  );
+  act(() => validate?.click());
+  expect(onAction).toHaveBeenCalledWith({ action: "validate_activity", target: "rediger" });
+});
+
+it("assigns roles in place and flags a validation whose role has no member", () => {
+  const onAssign = vi.fn();
+  const onLaunchAgent = vi.fn();
+  const agents = {
+    ...DEMO_AGENTS,
+    "team/redacteur-memoire": { ...DEMO_AGENTS["team/redacteur-memoire"], agent_instance_id: "agent-1" },
+  };
+  act(() =>
+    root.render(
+      <ProjectProcessView
+        definition={definition}
+        state={DEMO_VIEW_STATE}
+        agents={agents}
+        roleAssignments={{ chef_offre: ["u1"] }}
+        personName={(id) => (id === "u1" ? "Camille L." : "Dominique R.")}
+        roleEditing={{
+          members: [
+            { id: "u1", name: "Camille L." },
+            { id: "u2", name: "Dominique R." },
+          ],
+          onAssign,
+        }}
+        onAction={vi.fn()}
+        onLaunchAgent={onLaunchAgent}
+      />,
+    ),
+  );
+  const text = container.textContent ?? "";
+  // The current phase's gate is decided by `direction`, who has no member.
+  expect(text).toContain("rework.processes.roles.noMemberFor:Direction commerciale");
+  expect(text).toContain("rework.processes.associate.noMemberValidating");
+  const remove = container.querySelector<HTMLButtonElement>(
+    'button[aria-label="rework.processes.roles.remove:Camille L.|Chef d\'offre"]',
+  );
+  act(() => remove?.click());
+  expect(onAssign).toHaveBeenCalledWith("chef_offre", []);
+  const add = container.querySelectorAll<HTMLButtonElement>(
+    'button[aria-label="rework.processes.roles.add:Direction commerciale"]',
+  );
+  // One in the roles list, one on the gate waiting for it.
+  expect(add.length).toBe(2);
+  const launch = [...container.querySelectorAll("button")].find(
+    (button) => button.textContent === "rework.processes.project.launchAgent",
+  );
+  act(() => launch?.click());
+  expect(onLaunchAgent).toHaveBeenCalledWith("rediger", expect.objectContaining({ agent_instance_id: "agent-1" }));
+});
+
+it("is read-only without role editing and hides the launch of an agent without instance", () => {
+  act(() =>
+    root.render(
+      <ProjectProcessView
+        definition={definition}
+        state={DEMO_VIEW_STATE}
+        agents={DEMO_AGENTS}
+        roleAssignments={{}}
+        readOnly
+        onAction={vi.fn()}
+        onLaunchAgent={vi.fn()}
+      />,
+    ),
+  );
+  expect(container.textContent).toContain("rework.processes.roles.noMemberFor:Direction commerciale");
+  expect(container.querySelector('button[aria-label^="rework.processes.roles.add"]')).toBeNull();
+  expect(container.textContent).not.toContain("rework.processes.project.launchAgent");
+});

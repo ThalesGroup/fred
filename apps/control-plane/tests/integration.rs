@@ -43,6 +43,8 @@ mod environment;
 mod knowledge_bases;
 #[path = "support/organization_prompt_settings.rs"]
 mod organization_prompt_settings;
+#[path = "support/process.rs"]
+mod process;
 #[path = "support/sql_boundary.rs"]
 mod sql_boundary;
 use environment::{Env, env, named_space};

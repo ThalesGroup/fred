@@ -1,0 +1,354 @@
+// Copyright Thales 2026
+// SPDX-License-Identifier: Apache-2.0
+
+//! Business processes (schema 2 YAML). A team edits drafts and publishes immutable
+//! versions; a project holds at most one instance: an applied revision, a draft,
+//! role assignments, stored facts and an immutable journal. The YAML text is the
+//! single source; `fred_business_process::process` reads and validates it.
+//! Process roles grant no space right: every action also requires Write now.
+
+mod agents;
+mod project;
+mod team;
+
+use std::collections::BTreeMap;
+
+use chrono::{DateTime, Utc};
+use fred_business_process::process::{
+    self as bp, ActionKind, AgentSpec, ApplyPlan, ProcessDiagnostic, ProcessReport, ProcessRole,
+    ProcessScope, ProcessStatus, ProcessView, Severity,
+};
+use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
+use utoipa_axum::{router::OpenApiRouter, routes};
+use uuid::Uuid;
+
+use crate::{
+    api::AppState,
+    auth::CurrentUser,
+    domain::{Space, SpaceKind},
+    error::{AppError, AppResult},
+};
+
+pub fn routes() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new()
+        .routes(routes!(team::list_processes, team::create_process))
+        .routes(routes!(team::get_process, team::archive_process))
+        .routes(routes!(team::save_process_draft))
+        .routes(routes!(team::publish_process))
+        .routes(routes!(team::validate_process))
+        .routes(routes!(project::available_processes))
+        .routes(routes!(
+            project::get_project_process,
+            project::associate_process
+        ))
+        .routes(routes!(project::save_project_process_draft))
+        .routes(routes!(project::preview_project_process_apply))
+        .routes(routes!(project::apply_project_process))
+        .routes(routes!(project::assign_project_process_roles))
+        .routes(routes!(project::act_on_project_process))
+}
+
+/// Role key -> subjects of project members who hold it.
+pub type RoleAssignments = BTreeMap<String, Vec<String>>;
+
+#[derive(Serialize, ToSchema)]
+pub struct ProcessSummary {
+    pub id: Uuid,
+    /// From the last valid draft.
+    #[schema(required = true)]
+    pub key: Option<String>,
+    pub name: String,
+    #[schema(required = true)]
+    pub description: Option<String>,
+    #[schema(required = true)]
+    pub latest_version: Option<i32>,
+    pub draft_valid: bool,
+    /// The draft text differs from the latest published version (true before any).
+    pub draft_changed_since_publish: bool,
+    pub phases_count: u32,
+    /// Distinct agents advised by activities.
+    pub agents_count: u32,
+    /// Projects associated with one of its versions.
+    pub projects_count: i64,
+    pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CreateProcessRequest {
+    /// Omitted: an empty draft.
+    #[schema(max_length = 100000)]
+    pub yaml: Option<String>,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct ProcessVersionSummary {
+    pub version: i32,
+    pub published_at: DateTime<Utc>,
+    pub published_by: String,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct ProcessDetail {
+    pub id: Uuid,
+    #[schema(required = true)]
+    pub key: Option<String>,
+    pub name: String,
+    #[schema(required = true)]
+    pub description: Option<String>,
+    pub draft_yaml: String,
+    pub draft_revision: i32,
+    pub draft_valid: bool,
+    /// Validation of the draft, plus a warning per advised agent unavailable here.
+    pub diagnostics: Vec<ProcessDiagnostic>,
+    /// Newest first.
+    pub versions: Vec<ProcessVersionSummary>,
+    #[schema(required = true)]
+    pub published_yaml: Option<String>,
+    /// Agents advised by the draft, resolved in the team.
+    pub agents: Vec<ResolvedAgent>,
+    pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SaveProcessDraftRequest {
+    #[schema(max_length = 100000)]
+    pub yaml: String,
+    /// The revision this text was based on; a stale one returns 409.
+    pub base_revision: i32,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct ProcessDraftSaved {
+    pub draft_revision: i32,
+    pub draft_valid: bool,
+    pub diagnostics: Vec<ProcessDiagnostic>,
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PublishProcessRequest {
+    pub base_revision: i32,
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ValidateProcessRequest {
+    #[schema(max_length = 100000)]
+    pub yaml: String,
+    pub scope: ProcessScope,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct ProcessValidation {
+    pub valid: bool,
+    pub diagnostics: Vec<ProcessDiagnostic>,
+}
+
+#[derive(Clone, Copy, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentOrigin {
+    Organization,
+    Team,
+    Project,
+    /// Specified by the process, created in the project when it is applied.
+    Process,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct ResolvedAgent {
+    /// As written in the YAML, e.g. `team/analyste-ao`.
+    pub reference: String,
+    #[schema(required = true)]
+    pub agent_instance_id: Option<Uuid>,
+    #[schema(required = true)]
+    pub display_name: Option<String>,
+    #[schema(required = true)]
+    pub description: Option<String>,
+    #[schema(required = true)]
+    pub origin: Option<AgentOrigin>,
+    /// Unknown, disabled or unreadable here; the activity stays doable without it.
+    pub missing: bool,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct AvailableProcess {
+    pub definition_id: Uuid,
+    pub team_id: Uuid,
+    pub team_name: String,
+    /// Latest published version.
+    pub version: i32,
+    pub key: String,
+    pub name: String,
+    #[schema(required = true)]
+    pub description: Option<String>,
+    pub roles: Vec<ProcessRole>,
+    /// Roles that validate or decide; one left without a member waits for an assignee.
+    pub validating_roles: Vec<String>,
+    pub phases_count: u32,
+    /// Agents the process specifies, proposed for creation in the project.
+    pub agents: Vec<AgentSpec>,
+    pub yaml: String,
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ProcessSource {
+    /// A published team version: give `definition_id` and `version`.
+    pub definition_id: Option<Uuid>,
+    pub version: Option<i32>,
+    /// Or the project's own process text, valid in project scope.
+    #[schema(max_length = 100000)]
+    pub yaml: Option<String>,
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AssociateProcessRequest {
+    pub source: ProcessSource,
+    #[serde(default)]
+    #[schema(value_type = std::collections::HashMap<String, Vec<String>>)]
+    pub role_assignments: RoleAssignments,
+    /// Keys of `agents` to create as project agents; the others are dropped.
+    #[serde(default)]
+    pub create_agents: Vec<String>,
+}
+
+#[derive(Serialize, ToSchema, sqlx::FromRow)]
+pub struct ProcessEventEntry {
+    pub id: Uuid,
+    pub kind: String,
+    #[schema(required = true)]
+    pub target: Option<String>,
+    #[schema(required = true)]
+    pub comment: Option<String>,
+    pub actor: String,
+    pub at: DateTime<Utc>,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct ProjectProcess {
+    #[schema(required = true)]
+    pub source_definition_id: Option<Uuid>,
+    #[schema(required = true)]
+    pub source_version: Option<i32>,
+    pub applied_yaml: String,
+    pub applied_revision: i32,
+    pub draft_yaml: String,
+    pub draft_revision: i32,
+    pub draft_valid: bool,
+    /// Validation of the draft, plus warnings for unavailable agents and deciding
+    /// roles without a member.
+    pub draft_diagnostics: Vec<ProcessDiagnostic>,
+    /// The draft text differs from the applied revision.
+    pub draft_differs: bool,
+    #[schema(value_type = std::collections::HashMap<String, Vec<String>>)]
+    pub role_assignments: RoleAssignments,
+    pub state_revision: i32,
+    pub status: ProcessStatus,
+    /// Statuses derived from the applied revision and the stored facts.
+    pub view: ProcessView,
+    /// Agents advised by the applied revision.
+    pub agents: Vec<ResolvedAgent>,
+    /// Latest 50 events, newest first.
+    pub journal: Vec<ProcessEventEntry>,
+    /// Names of the documents linked to deliverables that still exist here.
+    pub linked_documents: Vec<LinkedDocument>,
+}
+
+#[derive(Serialize, ToSchema, sqlx::FromRow)]
+pub struct LinkedDocument {
+    pub id: Uuid,
+    pub name: String,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct ProcessApplyPreview {
+    pub draft_revision: i32,
+    pub plan: ApplyPlan,
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ApplyProcessRequest {
+    pub base_revision: i32,
+    /// Keys of `agents` to create as project agents; the others are dropped.
+    #[serde(default)]
+    pub create_agents: Vec<String>,
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AssignProcessRolesRequest {
+    #[schema(value_type = std::collections::HashMap<String, Vec<String>>)]
+    pub role_assignments: RoleAssignments,
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ProcessActionRequest {
+    /// Idempotency key: a retry with the same id returns the current process.
+    pub request_id: Uuid,
+    pub action: ActionKind,
+    /// Activity, phase or deliverable key; omitted for `complete_process`.
+    pub target: Option<String>,
+    pub task_index: Option<u32>,
+    /// Required for `decide_no_go` and `reopen_phase`.
+    #[schema(max_length = 4000)]
+    pub comment: Option<String>,
+    /// For `link_deliverable`: a document of this project; omitted removes the link.
+    pub document_id: Option<Uuid>,
+    pub expected_state_revision: i32,
+}
+
+/// Publishing, applying and deciding stay with people, never a workload or agent.
+fn require_human(user: &CurrentUser) -> AppResult<()> {
+    if user.is_workload() {
+        return Err(AppError::Forbidden);
+    }
+    Ok(())
+}
+
+fn require_kind(space: &Space, kind: SpaceKind) -> AppResult<()> {
+    if space.kind == kind {
+        Ok(())
+    } else {
+        Err(AppError::BadRequest(match kind {
+            SpaceKind::Team => "processes are edited in a team".into(),
+            _ => "a process instance belongs to a project".into(),
+        }))
+    }
+}
+
+/// The text is bounded before parsing, as the database column is.
+fn parse(yaml: &str, scope: ProcessScope) -> AppResult<ProcessReport> {
+    if yaml.chars().count() > bp::MAX_TOTAL_CHARS || yaml.contains('\0') {
+        return Err(AppError::Unprocessable(format!(
+            "A process holds at most {} characters and no NUL.",
+            bp::MAX_TOTAL_CHARS
+        )));
+    }
+    Ok(bp::parse_process(yaml, scope))
+}
+
+/// 422 listing the first blocking errors.
+fn invalid(report: &ProcessReport) -> AppError {
+    let errors: Vec<String> = report
+        .diagnostics
+        .iter()
+        .filter(|d| d.severity == Severity::Error)
+        .take(5)
+        .map(|d| format!("{}: {}", d.path, d.message))
+        .collect();
+    AppError::Unprocessable(format!("The process is invalid. {}", errors.join(" ")))
+}
+
+fn truncate(text: &str, max: usize) -> String {
+    text.chars().take(max).collect()
+}
+
+fn count(n: usize) -> u32 {
+    u32::try_from(n).unwrap_or(u32::MAX)
+}

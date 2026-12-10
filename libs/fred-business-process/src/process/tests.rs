@@ -1,0 +1,728 @@
+use std::collections::{BTreeMap, BTreeSet};
+
+use super::*;
+
+/// The example of the spec, verbatim.
+const SPEC_EXAMPLE: &str = r#"schema: 2
+key: reponse-appel-offres
+name: Réponse à appel d'offres
+roles:
+  - { key: chef_offre, name: Chef d'offre }
+  - { key: expert, name: Expert technique }
+  - { key: direction, name: Direction commerciale }
+expected:
+  - { key: dce, name: Dossier de consultation (DCE) }
+agents:
+  - key: juriste_ccap
+    name: Juriste marchés publics
+    mission: Vérifier les clauses du CCAP et signaler les risques juridiques.
+    instructions: |
+      Tu relis le CCAP d'un appel d'offres public. Tu relèves les pénalités,
+      les clauses de responsabilité et les écarts avec nos conditions générales.
+    skills: [lecture_documents]
+    knowledge: Nos conditions générales de vente et nos réponses passées.
+phases:
+  - key: qualification
+    name: Qualification Go / No-Go
+    activities:
+      - key: analyser_dce
+        name: Analyser le DCE
+        agent: team/analyste-ao
+        inputs: [expected:dce]
+        deliverables: [{ key: synthese_dce, name: Synthèse du DCE }]
+        tasks: [Lister les critères de notation, Relever les dates clés]
+        review_by: direction
+    gate: { type: go_no_go, by: direction, requires: [synthese_dce] }
+  - key: memoire
+    name: Mémoire technique
+    needs: [qualification]
+    context: Répondre point par point au CCTP, citer nos références.
+    activities:
+      - key: rediger
+        name: Rédiger le mémoire
+        agent: team/redacteur-memoire
+        inputs: [deliverable:synthese_dce, expected:dce]
+        deliverables: [{ key: memoire, name: Mémoire technique }]
+        review_by: chef_offre
+    gate:
+      by: direction
+      criteria: [Toutes les exigences du CCTP sont traitées]
+      requires: [memoire]
+  - key: chiffrage
+    name: Chiffrage
+    needs: [qualification]
+    activities:
+      - key: bpu
+        name: Établir le BPU
+        deliverables: [{ key: offre_financiere, name: Offre financière }]
+        review_by: direction
+    gate: { by: direction, criteria: [Prix cohérent avec la marge] }
+  - key: depot
+    name: Relecture et dépôt
+    needs: [memoire, chiffrage]
+    activities:
+      - key: verifier_ccap
+        name: Vérifier les clauses du CCAP
+        agent: process/juriste_ccap   # spécifié ci-dessus, créé dans le projet à l'application
+        inputs: [expected:dce]
+        deliverables: [{ key: note_juridique, name: Note juridique }]
+      - key: relire
+        name: Relire et ajuster le mémoire
+        agent: team/relecteur
+        inputs: [deliverable:note_juridique]
+        updates: [memoire]
+        review_by: direction
+      - key: deposer
+        name: Déposer sur la plateforme acheteur
+        inputs: [deliverable:memoire, deliverable:offre_financiere]
+completion:
+  by: direction
+  criteria: [Dépôt confirmé par la plateforme acheteur]
+  deliverables: [synthese_dce, memoire, offre_financiere]
+"#;
+
+const EXAMPLE_FILE: &str = include_str!("../../examples/reponse-appel-offres.yaml");
+
+const SMALL: &str = "schema: 2
+key: small
+name: Small
+roles:
+  - { key: lead, name: Lead }
+phases:
+  - key: one
+    name: One
+    activities:
+      - key: draft
+        name: Draft
+        deliverables: [{ key: note, name: Note }]
+        tasks: [A, B]
+        review_by: lead
+      - key: extra
+        name: Extra
+        required: false
+    gate: { by: lead, requires: [note] }
+  - key: two
+    name: Two
+    needs: [one]
+    optional: true
+    activities:
+      - key: use
+        name: Use
+        inputs: [deliverable:note]
+    gate: { type: go_no_go }
+";
+
+fn errors(report: &ProcessReport) -> Vec<&ProcessDiagnostic> {
+    report
+        .diagnostics
+        .iter()
+        .filter(|d| d.severity == Severity::Error)
+        .collect()
+}
+
+fn find<'r>(report: &'r ProcessReport, rule: &str) -> &'r ProcessDiagnostic {
+    report
+        .diagnostics
+        .iter()
+        .find(|d| d.rule == rule)
+        .unwrap_or_else(|| panic!("no {rule} in {:#?}", report.diagnostics))
+}
+
+fn definition(yaml: &str) -> ProcessDefinition {
+    let report = parse_process(yaml, ProcessScope::Project);
+    assert!(report.is_valid(), "{:#?}", report.diagnostics);
+    report.definition.unwrap()
+}
+
+#[test]
+fn spec_example_and_seed_parse_without_errors() {
+    for yaml in [SPEC_EXAMPLE, EXAMPLE_FILE] {
+        for scope in [ProcessScope::Team, ProcessScope::Project] {
+            let report = parse_process(yaml, scope);
+            assert!(errors(&report).is_empty(), "{:#?}", report.diagnostics);
+            assert!(report.is_valid());
+        }
+    }
+    let report = parse_process(SPEC_EXAMPLE, ProcessScope::Team);
+    // `expert` validates nothing; `relire` reads a same-phase deliverable.
+    assert_eq!(find(&report, "unused_role").path, "roles[1]");
+    assert_eq!(find(&report, "unused_role").line, Some(6));
+    assert_eq!(
+        find(&report, "same_phase_input").path,
+        "phases[3].activities[1].inputs[0]"
+    );
+    let def = report.definition.unwrap();
+    assert_eq!(def.phases.len(), 4);
+    assert_eq!(def.agents[0].key, "juriste_ccap");
+}
+
+#[test]
+fn small_fixture_is_valid() {
+    let report = parse_process(SMALL, ProcessScope::Team);
+    assert!(report.is_valid(), "{:#?}", report.diagnostics);
+    assert!(report.diagnostics.is_empty(), "{:#?}", report.diagnostics);
+}
+
+#[test]
+fn unreadable_and_unknown_keys_are_located() {
+    let report = parse_process("schema: 2\nkey: [x\n", ProcessScope::Team);
+    assert_eq!(report.definition, None);
+    assert_eq!(report.diagnostics[0].rule, "yaml_syntax");
+    assert!(report.diagnostics[0].line.is_some());
+
+    let yaml = SMALL.replace("        tasks: [A, B]", "        taks: [A, B]");
+    let report = parse_process(&yaml, ProcessScope::Team);
+    let unknown = find(&report, "unknown_key");
+    assert_eq!(unknown.line, Some(13));
+    assert!(unknown.path.contains("activities[0]"), "{unknown:?}");
+    assert!(!report.is_valid());
+
+    for (yaml, rule) in [
+        ("", "empty"),
+        ("schema: 2\n", "missing_key"),
+        (&"x".repeat(MAX_TOTAL_CHARS + 1), "limit_total"),
+    ] {
+        assert_eq!(
+            parse_process(yaml, ProcessScope::Team).diagnostics[0].rule,
+            rule
+        );
+    }
+}
+
+#[test]
+fn blocking_rules() {
+    let cases: Vec<(String, &str, &str)> = vec![
+        (
+            SMALL.replace("schema: 2", "schema: 1"),
+            "schema_version",
+            "schema",
+        ),
+        (
+            SMALL.replace("key: small", "key: Small!"),
+            "invalid_key",
+            "key",
+        ),
+        (
+            SMALL.replace("key: use", "key: draft"),
+            "duplicate_key",
+            "phases[1].activities[0].key",
+        ),
+        (
+            SMALL.replace("review_by: lead", "review_by: leed"),
+            "unknown_reference",
+            "phases[0].activities[0].review_by",
+        ),
+        (
+            SMALL.replace("    name: One\n", "    name: One\n    needs: [two]\n"),
+            "needs_cycle",
+            "phases[0].needs",
+        ),
+        (
+            SMALL.replace("    needs: [one]\n", ""),
+            "not_upstream",
+            "phases[1].activities[0].inputs[0]",
+        ),
+        (
+            SMALL.replace(
+                "gate: { type: go_no_go }",
+                "gate: { type: go_no_go, requires: [ghost] }",
+            ),
+            "unknown_reference",
+            "phases[1].gate.requires[0]",
+        ),
+        (
+            SMALL.replace(
+                "        review_by: lead\n",
+                "        review_by: lead\n        required: false\n",
+            ),
+            "requires_unavailable",
+            "phases[0].gate.requires[0]",
+        ),
+        (
+            SMALL.replace(
+                "        inputs: [deliverable:note]\n",
+                "        required: false\n",
+            ),
+            "no_required_activity",
+            "phases[1].activities",
+        ),
+        (
+            SMALL.replace(
+                "deliverable:note]",
+                "deliverable:note, document:0b6e3a52-4bd8-4a4c-9d39-6a0e1a7b2f10]",
+            ),
+            "document_scope",
+            "phases[1].activities[0].inputs[1]",
+        ),
+        (
+            SMALL.replace(
+                "tasks: [A, B]",
+                &format!("tasks: [{}]", vec!["T"; 21].join(", ")),
+            ),
+            "limit_tasks",
+            "phases[0].activities[0].tasks",
+        ),
+        (
+            SMALL.replace(
+                "    name: One\n",
+                &format!("    name: One\n    context: {}\n", "c".repeat(4001)),
+            ),
+            "limit_text",
+            "phases[0].context",
+        ),
+        (
+            SMALL.replace(
+                "    name: One\n",
+                "    name: One\n    description: Use ${secret}\n",
+            ),
+            "template_syntax",
+            "phases[0].description",
+        ),
+        (
+            SMALL.replace(
+                "        name: Use\n",
+                "        name: Use\n        agent: robot\n",
+            ),
+            "invalid_agent",
+            "phases[1].activities[0].agent",
+        ),
+        (
+            SMALL.replace(
+                "        name: Use\n",
+                "        name: Use\n        agent: [team/a, process/ghost]\n",
+            ),
+            "unknown_reference",
+            "phases[1].activities[0].agent[1]",
+        ),
+        (
+            SMALL.replace("roles:\n  - { key: lead, name: Lead }\n", "roles: []\n"),
+            "missing_roles",
+            "roles",
+        ),
+    ];
+    for (yaml, rule, path) in cases {
+        let report = parse_process(&yaml, ProcessScope::Team);
+        assert!(!report.is_valid(), "{rule}");
+        let found = report
+            .diagnostics
+            .iter()
+            .find(|d| d.rule == rule && d.severity == Severity::Error)
+            .unwrap_or_else(|| panic!("no {rule} in {:#?}", report.diagnostics));
+        assert_eq!(found.path, path, "{rule}");
+        if path != "." {
+            assert!(found.line.is_some(), "{found:?}");
+        }
+    }
+    // A project copy may cite its documents.
+    let yaml = SMALL.replace(
+        "deliverable:note]",
+        "deliverable:note, document:0b6e3a52-4bd8-4a4c-9d39-6a0e1a7b2f10]",
+    );
+    assert!(parse_process(&yaml, ProcessScope::Project).is_valid());
+    let report = parse_process(
+        &SMALL.replace("review_by: lead", "review_by: leed"),
+        ProcessScope::Team,
+    );
+    assert_eq!(find(&report, "unknown_reference").suggestions, ["lead"]);
+    assert_eq!(find(&report, "unknown_reference").line, Some(14));
+}
+
+#[test]
+fn warnings() {
+    let yaml = SMALL
+        .replace(
+            "roles:\n  - { key: lead, name: Lead }\n",
+            "roles:\n  - { key: lead, name: Lead }\n  - { key: idle, name: Idle }\nagents:\n  - { key: bot, name: Bot, mission: Help }\n",
+        )
+        .replace("    gate: { type: go_no_go }\n", "")
+        .replace(
+            "        required: false\n",
+            "        required: false\n        deliverables: [{ key: opt, name: Opt }]\n",
+        )
+        .replace("[deliverable:note]", "[deliverable:note, deliverable:opt]");
+    let report = parse_process(&yaml, ProcessScope::Team);
+    assert!(report.is_valid(), "{:#?}", report.diagnostics);
+    for rule in [
+        "unused_role",
+        "unused_agent",
+        "phase_without_output",
+        "optional_input",
+    ] {
+        assert_eq!(find(&report, rule).severity, Severity::Warning);
+    }
+    let unconsumed = SMALL.replace("        inputs: [deliverable:note]\n", "");
+    let unconsumed = unconsumed.replace("requires: [note]", "") + "completion: { by: lead }\n";
+    let report = parse_process(&unconsumed, ProcessScope::Team);
+    assert_eq!(
+        find(&report, "unused_deliverable").path,
+        "phases[0].activities[0].deliverables[0]"
+    );
+}
+
+fn act(action: ActionKind, target: &str) -> ProcessAction {
+    ProcessAction {
+        action,
+        target: Some(target.into()),
+        task_index: None,
+        comment: None,
+        document_id: None,
+    }
+}
+
+#[test]
+fn lifecycle_with_roles_and_reopening() {
+    let def = definition(SPEC_EXAMPLE);
+    let direction = BTreeSet::from(["direction".to_owned()]);
+    let nobody = BTreeSet::new();
+    let boss = Actor {
+        user: "boss",
+        roles: &direction,
+        is_owner: false,
+    };
+    let member = Actor {
+        user: "member",
+        roles: &nobody,
+        is_owner: false,
+    };
+    let mut state = ProcessState::default();
+    let view = derive_view(&def, &state);
+    assert_eq!(view.status, ProcessStatus::Running);
+    assert_eq!(view.current_phase.as_deref(), Some("qualification"));
+    assert_eq!(view.phases[0].status, PhaseStatus::Ready);
+    assert_eq!(view.phases[1].status, PhaseStatus::Locked);
+    assert_eq!(view.phases[0].activities[0].tasks, [false, false]);
+    assert!(
+        view.phases[0].activities[0]
+            .actions
+            .contains(&ActionKind::StartActivity)
+    );
+
+    state = apply_action(
+        &def,
+        &state,
+        &act(ActionKind::StartActivity, "analyser_dce"),
+        &member,
+    )
+    .unwrap();
+    let mut task = act(ActionKind::CheckTask, "analyser_dce");
+    task.task_index = Some(1);
+    state = apply_action(&def, &state, &task, &member).unwrap();
+    assert_eq!(
+        apply_action(&def, &state, &task, &member).unwrap_err().kind,
+        RefusalKind::Conflict
+    );
+    state = apply_action(
+        &def,
+        &state,
+        &act(ActionKind::FinishActivity, "analyser_dce"),
+        &member,
+    )
+    .unwrap();
+    assert_eq!(
+        derive_view(&def, &state).phases[0].activities[0].status,
+        ActivityStatus::AwaitingValidation
+    );
+    let validate = act(ActionKind::ValidateActivity, "analyser_dce");
+    assert_eq!(
+        apply_action(&def, &state, &validate, &member)
+            .unwrap_err()
+            .kind,
+        RefusalKind::Forbidden
+    );
+    state = apply_action(&def, &state, &validate, &boss).unwrap();
+    // The gate requires the linked synthesis, and the go_no_go gate refuses approval.
+    let go = act(ActionKind::DecideGo, "qualification");
+    assert_eq!(
+        apply_action(&def, &state, &go, &boss).unwrap_err().kind,
+        RefusalKind::Conflict
+    );
+    assert_eq!(
+        apply_action(
+            &def,
+            &state,
+            &act(ActionKind::ValidatePhase, "qualification"),
+            &boss
+        )
+        .unwrap_err()
+        .kind,
+        RefusalKind::Invalid
+    );
+    let mut link = act(ActionKind::LinkDeliverable, "synthese_dce");
+    link.document_id = Some("doc-1".into());
+    state = apply_action(&def, &state, &link, &member).unwrap();
+    assert_eq!(
+        apply_action(
+            &def,
+            &state,
+            &act(ActionKind::DecideNoGo, "qualification"),
+            &boss
+        )
+        .unwrap_err()
+        .kind,
+        RefusalKind::Invalid,
+        "No-Go requires a comment"
+    );
+    state = apply_action(&def, &state, &go, &boss).unwrap();
+    let view = derive_view(&def, &state);
+    assert_eq!(view.phases[0].status, PhaseStatus::Go);
+    assert_eq!(view.phases[1].status, PhaseStatus::Ready);
+    assert_eq!((view.phases_done, view.phases_total), (1, 4));
+
+    // Work in `memoire`, validate it, then reopen `qualification`: dependents lock again.
+    state = apply_action(
+        &def,
+        &state,
+        &act(ActionKind::FinishActivity, "rediger"),
+        &member,
+    )
+    .unwrap();
+    let chef = BTreeSet::from(["chef_offre".to_owned(), "direction".to_owned()]);
+    let chef = Actor {
+        user: "chef",
+        roles: &chef,
+        is_owner: false,
+    };
+    state = apply_action(
+        &def,
+        &state,
+        &act(ActionKind::ValidateActivity, "rediger"),
+        &chef,
+    )
+    .unwrap();
+    let mut link = act(ActionKind::LinkDeliverable, "memoire");
+    link.document_id = Some("doc-2".into());
+    state = apply_action(&def, &state, &link, &member).unwrap();
+    state = apply_action(
+        &def,
+        &state,
+        &act(ActionKind::ValidatePhase, "memoire"),
+        &boss,
+    )
+    .unwrap();
+    let mut reopen = act(ActionKind::ReopenPhase, "qualification");
+    assert_eq!(
+        apply_action(&def, &state, &reopen, &boss).unwrap_err().kind,
+        RefusalKind::Invalid
+    );
+    reopen.comment = Some("Nouveau DCE".into());
+    assert_eq!(
+        apply_action(&def, &state, &reopen, &member)
+            .unwrap_err()
+            .kind,
+        RefusalKind::Forbidden
+    );
+    let owner = Actor {
+        user: "owner",
+        roles: &nobody,
+        is_owner: true,
+    };
+    state = apply_action(&def, &state, &reopen, &owner).unwrap();
+    let view = derive_view(&def, &state);
+    assert_eq!(view.phases[0].status, PhaseStatus::InProgress);
+    assert_eq!(view.phases[1].status, PhaseStatus::Locked);
+    // Work is kept: the activity stays validated.
+    assert_eq!(view.phases[1].activities[0].status, ActivityStatus::Done);
+    assert_eq!(
+        apply_action(
+            &def,
+            &state,
+            &act(ActionKind::ValidatePhase, "memoire"),
+            &boss
+        )
+        .unwrap_err()
+        .kind,
+        RefusalKind::Conflict
+    );
+}
+
+#[test]
+fn completion_and_no_go_are_final() {
+    let def = definition(SMALL);
+    let lead = BTreeSet::from(["lead".to_owned()]);
+    let lead = Actor {
+        user: "lead",
+        roles: &lead,
+        is_owner: false,
+    };
+    let mut state = ProcessState::default();
+    assert_eq!(
+        apply_action(
+            &def,
+            &state,
+            &act(ActionKind::ValidateActivity, "draft"),
+            &lead
+        )
+        .unwrap_err()
+        .kind,
+        RefusalKind::Conflict
+    );
+    state = apply_action(
+        &def,
+        &state,
+        &act(ActionKind::StartActivity, "draft"),
+        &lead,
+    )
+    .unwrap();
+    state = apply_action(
+        &def,
+        &state,
+        &act(ActionKind::ValidateActivity, "draft"),
+        &lead,
+    )
+    .unwrap();
+    let mut link = act(ActionKind::LinkDeliverable, "note");
+    link.document_id = Some("doc".into());
+    state = apply_action(&def, &state, &link, &lead).unwrap();
+    state = apply_action(&def, &state, &act(ActionKind::ValidatePhase, "one"), &lead).unwrap();
+    let skipped = apply_action(&def, &state, &act(ActionKind::SkipPhase, "two"), &lead).unwrap();
+    assert_eq!(process_status(&def, &skipped), ProcessStatus::Done);
+    state = apply_action(&def, &state, &act(ActionKind::FinishActivity, "use"), &lead).unwrap();
+    let mut no_go = act(ActionKind::DecideNoGo, "two");
+    no_go.comment = Some("Too expensive".into());
+    state = apply_action(&def, &state, &no_go, &lead).unwrap();
+    assert_eq!(derive_view(&def, &state).status, ProcessStatus::NoGo);
+    assert_eq!(
+        apply_action(
+            &def,
+            &state,
+            &act(ActionKind::StartActivity, "extra"),
+            &lead
+        )
+        .unwrap_err()
+        .kind,
+        RefusalKind::Conflict
+    );
+}
+
+#[test]
+fn adjustments_are_classified() {
+    let applied = definition(SMALL);
+    let lead = BTreeSet::from(["lead".to_owned()]);
+    let lead = Actor {
+        user: "lead",
+        roles: &lead,
+        is_owner: false,
+    };
+    let mut state = ProcessState::default();
+    state = apply_action(
+        &applied,
+        &state,
+        &act(ActionKind::StartActivity, "extra"),
+        &lead,
+    )
+    .unwrap();
+    let draft = definition(
+        &SMALL
+            .replace(
+                "      - key: extra\n        name: Extra\n        required: false\n",
+                "      - key: added\n        name: Added\n",
+            )
+            .replace("    name: Two\n", "    name: Two renamed\n")
+            .replace(
+                "roles:\n",
+                "agents:\n  - { key: bot, name: Bot, mission: Help }\nroles:\n",
+            ),
+    );
+    let plan = diff_for_apply(&applied, &draft, &state);
+    let rules = |changes: &[ApplyChange]| -> Vec<String> {
+        changes.iter().map(|c| c.rule.clone()).collect()
+    };
+    assert!(rules(&plan.to_confirm).contains(&"activity_removed_with_work".to_owned()));
+    assert!(rules(&plan.to_confirm).contains(&"agent_to_create".to_owned()));
+    assert!(rules(&plan.direct).contains(&"activity_added".to_owned()));
+    assert!(rules(&plan.direct).contains(&"phase_changed".to_owned()));
+    assert!(plan.refused.is_empty());
+    assert_eq!(plan.agents_to_create[0].key, "bot");
+
+    // A decided phase cannot change.
+    state.phases.insert(
+        "one".into(),
+        PhaseState {
+            decision: Some(PhaseDecision::Validated),
+        },
+    );
+    let plan = diff_for_apply(&applied, &draft, &state);
+    assert_eq!(rules(&plan.refused), ["validated_phase_modified"]);
+    // A new prerequisite on a phase in progress relocks it after confirmation.
+    let mut working = ProcessState::default();
+    working.phases.insert(
+        "one".into(),
+        PhaseState {
+            decision: Some(PhaseDecision::Validated),
+        },
+    );
+    working = apply_action(
+        &applied,
+        &working,
+        &act(ActionKind::StartActivity, "use"),
+        &lead,
+    )
+    .unwrap();
+    let with_need = definition(&SMALL.replace(
+        "  - key: two\n    name: Two\n    needs: [one]\n",
+        "  - key: zero\n    name: Zero\n    activities: [{ key: z, name: Z }]\n    gate: {}\n  - key: two\n    name: Two\n    needs: [one, zero]\n",
+    ));
+    let plan = diff_for_apply(&applied, &with_need, &working);
+    assert!(rules(&plan.to_confirm).contains(&"needs_added_relocks".to_owned()));
+    assert!(rules(&plan.direct).contains(&"phase_added".to_owned()));
+}
+
+#[test]
+fn created_agents_are_rewritten_keeping_comments() {
+    let created = BTreeMap::from([("juriste_ccap".to_owned(), "juriste-ccap".to_owned())]);
+    let rewritten = rewrite_agents(SPEC_EXAMPLE, &created, &BTreeSet::new()).unwrap();
+    assert!(rewritten.contains("agent: project/juriste-ccap   # spécifié ci-dessus"));
+    assert!(!rewritten.contains("agents:"));
+    assert!(parse_process(&rewritten, ProcessScope::Project).is_valid());
+
+    let dropped = BTreeSet::from(["juriste_ccap".to_owned()]);
+    let rewritten = rewrite_agents(SPEC_EXAMPLE, &BTreeMap::new(), &dropped).unwrap();
+    assert!(!rewritten.contains("process/"));
+    assert!(!rewritten.contains("juriste_ccap"));
+    let report = parse_process(&rewritten, ProcessScope::Project);
+    assert!(report.is_valid(), "{rewritten}\n{:#?}", report.diagnostics);
+
+    let list = SMALL
+        .replace(
+            "roles:\n",
+            "agents:\n  - { key: bot, name: Bot, mission: Help }\n  - { key: keep, name: Keep, mission: Help }\nroles:\n",
+        )
+        .replace(
+            "        name: Use\n",
+            "        name: Use\n        agent: [team/a, process/bot, process/keep]\n",
+        );
+    let rewritten =
+        rewrite_agents(&list, &BTreeMap::new(), &BTreeSet::from(["bot".to_owned()])).unwrap();
+    let def = definition(&rewritten);
+    assert_eq!(def.agents.len(), 1);
+    assert_eq!(
+        def.phases[1].activities[0].agent,
+        Some(AgentRefs::Many(vec![
+            "team/a".into(),
+            "process/keep".into()
+        ]))
+    );
+}
+
+#[test]
+fn state_reconciliation_drops_removed_links() {
+    let def = definition(SMALL);
+    let mut state = ProcessState::default();
+    state.deliverables.insert(
+        "gone".into(),
+        DeliverableLink {
+            document_id: Some("d".into()),
+        },
+    );
+    state.activities.insert(
+        "draft".into(),
+        ActivityState {
+            status: ActivityProgress::InProgress,
+            tasks: vec![true, false, true],
+            validated_by: None,
+        },
+    );
+    let next = reconcile_state(&def, &state);
+    assert!(next.deliverables.is_empty());
+    assert_eq!(next.activities["draft"].tasks, [true, false]);
+}

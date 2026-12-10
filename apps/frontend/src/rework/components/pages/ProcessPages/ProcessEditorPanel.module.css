@@ -1,0 +1,58 @@
+/*
+ * Copyright Thales 2026
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+.pane {
+  display: flex;
+  flex: 2 1 560px;
+  flex-direction: column;
+  border-radius: var(--radius-l);
+  background-color: var(--surface-container);
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-2xs) var(--spacing-s);
+  border-bottom: 1px solid var(--outline-variant);
+  padding: var(--spacing-2xs) var(--spacing-s);
+}
+
+.sync {
+  flex: 1;
+  color: var(--on-surface-retreat);
+  font: var(--font-body-small);
+  text-align: right;
+}
+
+.body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--spacing-s);
+  padding: var(--spacing-s);
+  min-height: 0;
+  overflow-y: auto;
+  /* The scrollbar never shifts the content when it appears. */
+  scrollbar-gutter: stable;
+}
+
+.viewBody {
+  background-color: var(--surface-container-low);
+}
+
+.yaml {
+  display: flex;
+  flex: 1;
+  min-height: 240px;
+}
+
+.warning {
+  color: var(--warning);
+  font: var(--font-body-medium);
+}

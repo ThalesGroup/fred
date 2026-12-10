@@ -1,0 +1,81 @@
+/*
+ * Copyright Thales 2026
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/* Same chrome as PromptEditor's field; the editor fills the pane and scrolls inside. */
+.host {
+  display: flex;
+  flex: 1;
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--radius-s);
+  background-color: var(--surface-container-low);
+  min-height: 0;
+  overflow: hidden;
+  font: var(--font-body-medium);
+}
+
+.host:has(:global(.cm-editor.cm-focused)) {
+  border-color: var(--primary);
+}
+
+.host :global(.cm-editor) {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+}
+
+.host :global(.cm-editor.cm-focused) {
+  outline: none;
+}
+
+.host :global(.cm-scroller) {
+  overflow: auto;
+  font-family: var(--font-family-mono);
+}
+
+.host :global(.cm-content) {
+  padding: var(--spacing-s) 0;
+  color: var(--on-surface);
+  caret-color: var(--on-surface);
+}
+
+.host :global(.cm-cursor) {
+  border-left-color: var(--on-surface);
+}
+
+.host :global(.cm-gutters) {
+  border-right: 1px solid var(--outline-muted);
+  background-color: var(--surface-container-low);
+  color: var(--on-surface-muted);
+}
+
+.host :global(.cm-activeLine) {
+  background-color: var(--surface-container);
+}
+
+.host :global(.cm-editor .cm-selectionLayer .cm-selectionBackground),
+.host :global(.cm-editor.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground) {
+  background-color: var(--primary-container);
+}
+
+.key {
+  color: var(--primary);
+}
+
+.value {
+  color: var(--on-surface);
+}
+
+.literal {
+  color: var(--tertiary);
+}
+
+.comment {
+  color: var(--on-surface-muted);
+  font-style: italic;
+}
+
+.punctuation {
+  color: var(--on-surface-retreat);
+}

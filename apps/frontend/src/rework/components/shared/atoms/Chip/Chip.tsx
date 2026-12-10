@@ -48,7 +48,7 @@ export interface ChipProps {
    *  sitting on a secondary-container surface such as a user message bubble. */
   appearance?: "outlined" | "tonal";
   /** Fills the chip with a container role, e.g. to tell categories apart. */
-  color?: "primary" | "secondary" | "tertiary";
+  color?: "primary" | "secondary" | "tertiary" | "success";
 }
 
 /**

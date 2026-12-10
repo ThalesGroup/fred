@@ -1,7 +1,9 @@
 //! Declarative project organization validation, without I/O or authority.
+//! `process` holds the schema 2 business process formalism; the rest is the Beta workspace.
 //! Callers authenticate users and resolve source document versions.
 
 mod model;
+pub mod process;
 mod workspace;
 mod workspace_evaluate;
 

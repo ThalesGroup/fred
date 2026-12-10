@@ -261,8 +261,34 @@ export const enhancedControlPlaneApi = controlPlaneApi.enhanceEndpoints({
     "McpConnections",
     "McpOAuthConnections",
     "SpaceCapabilityPolicies",
+    "Processes",
   ],
   endpoints: {
+    // Team process list: creating, publishing or archiving changes its rows.
+    processList: { providesTags: (_result, _error, { spaceId }) => [{ type: "Processes", id: spaceId }] },
+    processCreate: {
+      invalidatesTags: (_result, error, { spaceId }) => (error ? [] : [{ type: "Processes", id: spaceId }]),
+    },
+    // A saved draft changes the row's draft state. The detail is loaded once by
+    // the editor and kept in sync from the save answers, so it is not refetched.
+    processSaveDraft: {
+      invalidatesTags: (_result, error, { spaceId }) => (error ? [] : [{ type: "Processes", id: spaceId }]),
+    },
+    processPublish: {
+      invalidatesTags: (_result, error, { spaceId }) => (error ? [] : [{ type: "Processes", id: spaceId }]),
+    },
+    processArchive: {
+      invalidatesTags: (_result, error, { spaceId }) => (error ? [] : [{ type: "Processes", id: spaceId }]),
+    },
+    // A project's process: associating counts in its team's list, and both
+    // associating and applying may create `process/` agents in the project.
+    processAssociate: {
+      invalidatesTags: (_result, error, { spaceId }) =>
+        error ? [] : ["Processes", { type: "AgentInstances", id: spaceId }],
+    },
+    processApply: {
+      invalidatesTags: (_result, error, { spaceId }) => (error ? [] : [{ type: "AgentInstances", id: spaceId }]),
+    },
     platformUiSettings: { providesTags: ["PlatformUiSettings"] },
     setPlatformUiSettings: { invalidatesTags: (_result, error) => (error ? [] : ["PlatformUiSettings"]) },
     getTraceConsent: {
@@ -1364,6 +1390,20 @@ export const {
   useOnboardingStatusQuery,
   useAcceptTermsMutation,
   useBootstrapPlatformAdminMutation,
+  useProcessListQuery,
+  useProcessCreateMutation,
+  useProcessGetQuery,
+  useProcessSaveDraftMutation,
+  useProcessPublishMutation,
+  useProcessValidateMutation,
+  useProcessAvailableQuery,
+  useProcessGetProjectQuery,
+  useProcessAssociateMutation,
+  useProcessSaveProjectDraftMutation,
+  useProcessPreviewApplyMutation,
+  useProcessApplyMutation,
+  useProcessActMutation,
+  useProcessAssignRolesMutation,
 } = enhancedControlPlaneApi;
 
 // authorizeSpace as a query: the last answer stays cached through rechecks and page changes.

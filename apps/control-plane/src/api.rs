@@ -1284,6 +1284,7 @@ fn registrations() -> OpenApiRouter<AppState> {
         .merge(crate::marketplaces::routes())
         .merge(crate::wiki::http::routes())
         .merge(crate::business_process::http::routes())
+        .merge(crate::process::routes())
         .merge(crate::sessions::routes())
         .merge(crate::conversation_traces::routes())
         .merge(crate::analytics::routes())

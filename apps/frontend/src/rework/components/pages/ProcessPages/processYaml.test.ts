@@ -1,0 +1,170 @@
+// Copyright Thales 2026
+// SPDX-License-Identifier: Apache-2.0
+
+import { describe, expect, it } from "vitest";
+import { SPEC_EXAMPLE_YAML } from "./processFixture";
+import {
+  applyProcessEdit,
+  parseProcessYaml,
+  phaseColumns,
+  removeAgentRef,
+  removeDeliverable,
+  setDescription,
+  setGateBy,
+  setName,
+  setReviewBy,
+  type ProcessDefinition,
+} from "./processYaml";
+
+function definitionOf(text: string): ProcessDefinition {
+  const result = parseProcessYaml(text);
+  if (!result.ok) throw new Error(result.error.message);
+  return result.definition;
+}
+
+const activity = (text: string, key: string) =>
+  definitionOf(text)
+    .phases.flatMap((phase) => phase.activities)
+    .find((item) => item.key === key);
+const phase = (text: string, key: string) => definitionOf(text).phases.find((item) => item.key === key);
+
+describe("parseProcessYaml", () => {
+  it("reads the spec example into the typed definition", () => {
+    const definition = definitionOf(SPEC_EXAMPLE_YAML);
+    expect(definition.schema).toBe(2);
+    expect(definition.key).toBe("reponse-appel-offres");
+    expect(definition.roles.map((role) => role.key)).toEqual(["chef_offre", "expert", "direction"]);
+    expect(definition.agents[0]).toMatchObject({ key: "juriste_ccap", skills: ["lecture_documents"] });
+    expect(definition.phases.map((item) => item.key)).toEqual(["qualification", "memoire", "chiffrage", "depot"]);
+    expect(definition.phases[0].gate).toEqual({
+      type: "go_no_go",
+      by: "direction",
+      criteria: [],
+      requires: ["synthese_dce"],
+    });
+    expect(definition.completion?.deliverables).toEqual(["synthese_dce", "memoire", "offre_financiere"]);
+  });
+
+  it("normalizes a single agent to a list and keeps defaults", () => {
+    const analyse = activity(SPEC_EXAMPLE_YAML, "analyser_dce");
+    expect(analyse?.agent).toEqual(["team/analyste-ao"]);
+    expect(analyse?.required).toBe(true);
+    expect(analyse?.tasks).toEqual(["Lister les critères de notation", "Relever les dates clés"]);
+    expect(activity(SPEC_EXAMPLE_YAML, "deposer")?.agent).toEqual([]);
+    expect(phase(SPEC_EXAMPLE_YAML, "memoire")?.optional).toBe(false);
+  });
+
+  it("reads an agent list", () => {
+    const text = SPEC_EXAMPLE_YAML.replace("agent: team/relecteur", "agent: [team/relecteur, team/analyste-ao]");
+    expect(activity(text, "relire")?.agent).toEqual(["team/relecteur", "team/analyste-ao"]);
+  });
+
+  it("reports a syntax error with its line", () => {
+    const result = parseProcessYaml("schema: 2\nkey: x\nphases:\n  - key: a\n   name: b\n");
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error.line).toBe(5);
+  });
+
+  it("refuses a document that is not a mapping", () => {
+    expect(parseProcessYaml("- a\n- b\n").ok).toBe(false);
+  });
+});
+
+describe("phaseColumns", () => {
+  it("puts phases without dependency between them in the same column", () => {
+    const columns = phaseColumns(definitionOf(SPEC_EXAMPLE_YAML)).map((column) => column.map((item) => item.key));
+    expect(columns).toEqual([["qualification"], ["memoire", "chiffrage"], ["depot"]]);
+  });
+});
+
+describe("edit helpers", () => {
+  it("leaves an untouched document byte for byte", () => {
+    expect(setGateBy(SPEC_EXAMPLE_YAML, "missing", null)).toBe(SPEC_EXAMPLE_YAML);
+  });
+
+  it("keeps comments and key order", () => {
+    const next = setReviewBy(SPEC_EXAMPLE_YAML, "bpu", "chef_offre");
+    expect(next).toContain("agent: process/juriste_ccap # spécifié ci-dessus");
+    expect(next.split("\n").length).toBe(SPEC_EXAMPLE_YAML.split("\n").length);
+    expect(activity(next, "bpu")?.review_by).toBe("chef_offre");
+  });
+
+  it("sets and removes a description right after the name", () => {
+    const next = setDescription(SPEC_EXAMPLE_YAML, { kind: "phase", key: "chiffrage" }, "Construire l'offre.");
+    expect(next).toContain("    name: Chiffrage\n    description: Construire l'offre.\n    needs: [qualification]");
+    const removed = setDescription(next, { kind: "phase", key: "chiffrage" }, " ");
+    expect(phase(removed, "chiffrage")?.description).toBeUndefined();
+    const deliverable = setDescription(SPEC_EXAMPLE_YAML, { kind: "deliverable", key: "memoire" }, "Le mémoire.");
+    expect(deliverable).toContain("{key: memoire, name: Mémoire technique, description: Le mémoire.}");
+  });
+
+  it("renames without touching the key, and refuses an empty name", () => {
+    const next = setName(SPEC_EXAMPLE_YAML, { kind: "role", key: "direction" }, "Valideur");
+    expect(definitionOf(next).roles[2]).toEqual({ key: "direction", name: "Valideur", description: undefined });
+    expect(setName(SPEC_EXAMPLE_YAML, { kind: "process" }, "  ")).toBe(SPEC_EXAMPLE_YAML);
+  });
+
+  it("sets the gate role, creating a flow gate when there is none", () => {
+    const text = SPEC_EXAMPLE_YAML.replace(
+      "    gate: { by: direction, criteria: [Prix cohérent avec la marge] }\n",
+      "",
+    );
+    const next = setGateBy(text, "chiffrage", "chef_offre");
+    expect(next).toContain("gate: {by: chef_offre}");
+    expect(phase(setGateBy(SPEC_EXAMPLE_YAML, "memoire", "expert"), "memoire")?.gate?.by).toBe("expert");
+  });
+
+  it("removes `by` for everyone, and the gate when nothing else is left", () => {
+    const kept = setGateBy(SPEC_EXAMPLE_YAML, "chiffrage", null);
+    expect(phase(kept, "chiffrage")?.gate).toEqual({
+      type: "approval",
+      by: undefined,
+      criteria: ["Prix cohérent avec la marge"],
+      requires: [],
+    });
+    const bare = SPEC_EXAMPLE_YAML.replace(
+      "    gate: { by: direction, criteria: [Prix cohérent avec la marge] }",
+      "    gate: { by: direction }",
+    );
+    expect(phase(setGateBy(bare, "chiffrage", null), "chiffrage")?.gate).toBeUndefined();
+  });
+
+  it("removes a review role", () => {
+    expect(activity(setReviewBy(SPEC_EXAMPLE_YAML, "relire", null), "relire")?.review_by).toBeUndefined();
+  });
+
+  it("removes an agent ref, collapsing a list to a scalar then dropping the key", () => {
+    const list = SPEC_EXAMPLE_YAML.replace("agent: team/relecteur", "agent: [team/relecteur, team/analyste-ao]");
+    const one = removeAgentRef(list, "relire", "team/relecteur");
+    expect(one).toContain("        agent: team/analyste-ao\n");
+    const none = removeAgentRef(one, "relire", "team/analyste-ao");
+    expect(activity(none, "relire")?.agent).toEqual([]);
+    expect(none).not.toMatch(/relire[\s\S]*agent: team\/analyste-ao/);
+    expect(removeAgentRef(SPEC_EXAMPLE_YAML, "relire", "team/unknown")).toBe(SPEC_EXAMPLE_YAML);
+  });
+
+  it("removes a deliverable and the references to it", () => {
+    const next = removeDeliverable(SPEC_EXAMPLE_YAML, "rediger", "memoire");
+    const definition = definitionOf(next);
+    expect(activity(next, "rediger")?.deliverables).toEqual([]);
+    expect(activity(next, "relire")?.updates).toEqual([]);
+    expect(activity(next, "deposer")?.inputs).toEqual(["deliverable:offre_financiere"]);
+    expect(phase(next, "memoire")?.gate?.requires).toEqual([]);
+    expect(definition.completion?.deliverables).toEqual(["synthese_dce", "offre_financiere"]);
+    expect(next).toContain("# spécifié ci-dessus");
+  });
+
+  it("applies a view edit through the dispatcher", () => {
+    const next = applyProcessEdit(SPEC_EXAMPLE_YAML, {
+      kind: "set_review_by",
+      activityKey: "deposer",
+      roleKey: "expert",
+    });
+    expect(activity(next, "deposer")?.review_by).toBe("expert");
+  });
+
+  it("leaves invalid YAML untouched", () => {
+    const broken = "phases:\n  - key: a\n   name: b\n";
+    expect(setGateBy(broken, "a", "x")).toBe(broken);
+  });
+});

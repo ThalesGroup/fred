@@ -475,6 +475,51 @@ pub(crate) async fn enrollable_template(
     Ok((summary, tuning))
 }
 
+/// Stable runtime id of the generalist assistant ("Agent généraliste"): the only
+/// template business process agents are created from.
+pub(crate) const PROCESS_AGENT_TEMPLATE: &str = "fred.github.assistant";
+
+/// The generalist template in a runtime catalog, whatever its display title.
+fn process_template_in(catalog: &RuntimeCatalog) -> Option<&RuntimeTemplate> {
+    catalog
+        .templates
+        .iter()
+        .find(|template| template.template_agent_id == PROCESS_AGENT_TEMPLATE)
+}
+
+/// Template for agents a business process specifies: the generalist assistant,
+/// with editable instructions, usable in the space. Returns its prompt key.
+/// Without it the creation fails: no silent fallback on another template.
+pub(crate) async fn process_agent_template(
+    pool: &sqlx::PgPool,
+    config: &PlatformConfig,
+    space: &crate::domain::Space,
+) -> AppResult<(Uuid, String)> {
+    for catalog in available_catalogs(config).await? {
+        let Some(template) = process_template_in(&catalog) else {
+            continue;
+        };
+        let id = template_id(
+            space.organization,
+            &catalog.runtime_id,
+            &template.template_agent_id,
+        );
+        let Some(summary) = template_summary(id, catalog.runtime_id.clone(), template)? else {
+            continue;
+        };
+        let Some(key) = summary.creation_assistant_prompt_key else {
+            continue;
+        };
+        if authorization::can_use_agent(pool, id, space).await? {
+            return Ok((id, key));
+        }
+    }
+    Err(AppError::Unprocessable(format!(
+        "The generalist agent template (`{PROCESS_AGENT_TEMPLATE}`) is not available in this \
+         space: remove the agents to create, or ask an administrator to enable it."
+    )))
+}
+
 /// Organization "enabled for all" decision, shared by agents and capability offers.
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
@@ -1011,6 +1056,34 @@ mod tests {
             axum::serve(listener, app).await.unwrap();
         });
         (base, disabled_hits, task)
+    }
+
+    #[test]
+    fn process_agents_use_the_generalist_template_only() {
+        let template = |id: &str, kind: &str| RuntimeTemplate {
+            template_agent_id: id.into(),
+            title: id.into(),
+            description: String::new(),
+            kind: kind.into(),
+            public_version: None,
+            metadata: BTreeMap::new(),
+        };
+        let catalog = |templates| RuntimeCatalog {
+            runtime_id: "fred-agents".into(),
+            templates,
+        };
+        let mixed = catalog(vec![
+            template("custom", "react"),
+            template("fred.github.deep_assistant", "deep"),
+            template(PROCESS_AGENT_TEMPLATE, "react"),
+        ]);
+        assert_eq!(
+            process_template_in(&mixed).map(|t| t.template_agent_id.as_str()),
+            Some(PROCESS_AGENT_TEMPLATE)
+        );
+        // Another editable ReAct template is no fallback.
+        let without = catalog(vec![template("custom", "react")]);
+        assert!(process_template_in(&without).is_none());
     }
 
     #[test]

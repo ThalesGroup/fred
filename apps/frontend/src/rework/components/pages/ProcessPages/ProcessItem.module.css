@@ -1,0 +1,70 @@
+/*
+ * Copyright Thales 2026
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xs);
+  min-width: 0;
+}
+
+.kicker {
+  color: var(--on-surface-retreat);
+  font: var(--font-label-small-emphasized);
+  text-transform: uppercase;
+}
+
+.none {
+  color: var(--on-surface-retreat);
+  font: var(--font-body-medium);
+}
+
+.item {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--spacing-xs);
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--radius-s);
+  padding: var(--spacing-xs) var(--spacing-s);
+}
+
+.pending {
+  border-style: dashed;
+  border-color: var(--outline);
+}
+
+.icon {
+  display: flex;
+  flex: none;
+  padding-top: var(--spacing-3xs);
+  color: var(--on-surface-retreat);
+}
+
+.text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--spacing-3xs);
+  min-width: 0;
+}
+
+.name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-xs);
+  color: var(--on-surface);
+  font: var(--font-label-large);
+}
+
+.label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.secondary {
+  color: var(--on-surface-retreat);
+  font: var(--font-body-small);
+}

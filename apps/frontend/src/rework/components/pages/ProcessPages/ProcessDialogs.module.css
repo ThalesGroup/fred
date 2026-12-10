@@ -1,0 +1,105 @@
+/*
+ * Copyright Thales 2026
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/* Fluid: the Dialog sets the width. */
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-m);
+  width: 100%;
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xs);
+}
+
+.kicker {
+  color: var(--on-surface-retreat);
+  font: var(--font-label-small-emphasized);
+  text-transform: uppercase;
+}
+
+.text {
+  color: var(--on-surface);
+  font: var(--font-body-medium);
+}
+
+.muted {
+  color: var(--on-surface-retreat);
+  font: var(--font-body-medium);
+}
+
+.error {
+  color: var(--error);
+  font: var(--font-body-medium);
+}
+
+.changes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xs);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.change {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-3xs);
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--radius-s);
+  padding: var(--spacing-xs) var(--spacing-s);
+}
+
+.changeLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--spacing-2xs) var(--spacing-xs);
+  color: var(--on-surface);
+  font: var(--font-body-medium);
+}
+
+.changeKind {
+  font: var(--font-label-large);
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xs);
+}
+
+.groupLabel {
+  color: var(--on-surface-retreat);
+  font: var(--font-label-medium);
+}
+
+.role {
+  display: grid;
+  grid-template-columns: minmax(120px, 1fr) minmax(0, 2fr);
+  align-items: center;
+  gap: var(--spacing-s);
+}
+
+.roleName {
+  color: var(--on-surface);
+  font: var(--font-label-large);
+}
+
+.roleMembers {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-xs);
+  min-width: 0;
+}
+
+.memberSelect {
+  min-width: 180px;
+}

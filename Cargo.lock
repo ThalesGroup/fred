@@ -1455,6 +1455,7 @@ dependencies = [
 name = "fred-business-process"
 version = "5.0.0"
 dependencies = [
+ "oneyaml",
  "serde",
  "serde_json",
  "utoipa",

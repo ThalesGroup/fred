@@ -113,6 +113,35 @@ is not an executable workflow or compliance certification.
 See the [component reference](../../apps/control-plane/README.md#business-process-work-organization-mvp)
 for the supported journey and limits.
 
+## Business processes (schema 2)
+
+A business process is one YAML document with fixed levels: roles, phases with
+prerequisites (`needs`) and an optional gate, activities with tasks, inputs and
+deliverables, and an optional final validation. The text is the single source:
+Control Plane stores it verbatim, comments included, and validates it on every
+save with the pure `fred-business-process` library (`process` module). An invalid
+draft is saved but cannot be published or applied.
+
+- `process_definition` holds a team's draft and its optimistic revision.
+  Publishing appends an immutable `process_version` numbered by the server; the
+  first publication fixes the process key, which stays reserved after archiving.
+- `process_instance` is a project's single copy: the applied revision the project
+  works on, a draft it adjusts, role assignments, stored facts (activity progress,
+  phase decisions, deliverable links) and a state revision. Statuses shown in the
+  UI (locked, ready, awaiting validation...) are derived, never stored. Nothing
+  changed in a team reaches a project without an explicit association.
+- `process_event` is the immutable journal. Each decision carries a request id,
+  unique per project, so a retried request returns the current state.
+
+Process roles grant no space right: deciding requires the role and Write on the
+project at that moment, and only people decide. Only project members who can
+write hold a role. A role may stay without a member, even one that decides: the
+process is still associated or applied, with a warning, and that role's decisions
+wait for an assignee. Agents a process specifies are
+created as ordinary project agents when a person associates or applies it; their
+references become `project/<logical name>`. A process never modifies or deletes
+an agent or a document.
+
 ## How instructions reach the model
 
 Each space can describe its work: goals, constraints, vocabulary and rules.

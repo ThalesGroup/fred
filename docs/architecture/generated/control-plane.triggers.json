@@ -518,6 +518,27 @@
     "when": "BEFORE UPDATE / ROW"
   },
   {
+    "comment": "assertion: immutability - a published process key never changes",
+    "function": "protect_process",
+    "table": "process_definition",
+    "trigger": "process_definition_key_immutable",
+    "when": "BEFORE UPDATE / ROW"
+  },
+  {
+    "comment": "assertion: immutability - a process decision or journal event never changes",
+    "function": "protect_process",
+    "table": "process_event",
+    "trigger": "process_event_immutable",
+    "when": "BEFORE UPDATE / ROW"
+  },
+  {
+    "comment": "assertion: immutability - a published process version never changes",
+    "function": "protect_process",
+    "table": "process_version",
+    "trigger": "process_version_immutable",
+    "when": "BEFORE UPDATE / ROW"
+  },
+  {
     "comment": "assertion: immutability - prompt identity and creation provenance",
     "function": "protect_prompt_definition",
     "table": "prompt",

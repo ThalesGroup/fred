@@ -135,6 +135,9 @@ application path writes it yet.
 | 1. Immutability | `mcp_connection` | `mcp_owner` / `protect_mcp_owner` | BEFORE UPDATE / ROW | MCP connection owner |
 | 1. Immutability | `powerpoint_file` | `powerpoint_file_identity` / `protect_powerpoint_file` | BEFORE INSERT OR UPDATE / ROW | PowerPoint identity and terminal retirement; live upload owner |
 | 1. Immutability | `powerpoint_file` | `template_scope` / `protect_template_scope` | BEFORE UPDATE / ROW | a template receipt keeps its capability and bounded library slot |
+| 1. Immutability | `process_definition` | `process_definition_key_immutable` / `protect_process` | BEFORE UPDATE / ROW | a published process key never changes |
+| 1. Immutability | `process_event` | `process_event_immutable` / `protect_process` | BEFORE UPDATE / ROW | a process decision or journal event never changes |
+| 1. Immutability | `process_version` | `process_version_immutable` / `protect_process` | BEFORE UPDATE / ROW | a published process version never changes |
 | 1. Immutability | `prompt` | `prompt_definition` / `protect_prompt_definition` | BEFORE INSERT OR UPDATE / ROW | prompt identity and creation provenance |
 | 1. Immutability | `prompt_usage` | `prompt_usage_identity` / `protect_prompt_usage_identity` | BEFORE UPDATE / ROW | source prompt identity and organization of its total |
 | 1. Immutability | `session_fork_file` | `session_fork_file_coherence` / `protect_session_fork_file` | BEFORE INSERT OR UPDATE / ROW | exact copy receipts belong only to their pending target conversation |

@@ -1,0 +1,101 @@
+# Réponse à un appel d'offres public : exemple de processus d'équipe (schema 2).
+schema: 2
+key: reponse-appel-offres
+name: Réponse à appel d'offres
+description: De l'analyse du dossier de consultation au dépôt de l'offre.
+roles:
+  - { key: chef_offre, name: Chef d'offre }
+  - { key: expert, name: Expert technique }
+  - { key: direction, name: Direction commerciale }
+expected:
+  - { key: dce, name: Dossier de consultation (DCE) }
+agents:
+  - key: juriste_ccap
+    name: Juriste marchés publics
+    mission: Vérifier les clauses du CCAP et signaler les risques juridiques.
+    instructions: |
+      Tu relis le CCAP d'un appel d'offres public. Tu relèves les pénalités,
+      les clauses de responsabilité et les écarts avec nos conditions générales.
+    skills: [lecture_documents]
+    knowledge: Nos conditions générales de vente et nos réponses passées.
+phases:
+  - key: qualification
+    name: Qualification Go / No-Go
+    description: Décider si l'on répond, à partir de l'analyse du dossier de consultation.
+    activities:
+      - key: analyser_dce
+        name: Analyser le DCE
+        description: Lire le dossier de consultation, lister les critères de notation et les dates clés.
+        agent: team/analyste-ao
+        inputs: [expected:dce]
+        deliverables:
+          - key: synthese_dce
+            name: Synthèse du DCE
+            description: Critères de notation, dates clés et exigences du DCE, sur une page.
+        tasks: [Lister les critères de notation, Relever les dates clés]
+        review_by: direction
+    gate: { type: go_no_go, by: direction, requires: [synthese_dce] }
+  - key: memoire
+    name: Mémoire technique
+    description: Rédiger la réponse technique point par point, avec nos références.
+    needs: [qualification]
+    context: Répondre point par point au CCTP, citer nos références.
+    activities:
+      - key: rediger
+        name: Rédiger le mémoire
+        description: Répondre point par point au CCTP, ton factuel, en citant nos références.
+        agent: team/redacteur-memoire
+        inputs: [deliverable:synthese_dce, expected:dce]
+        deliverables:
+          - key: memoire
+            name: Mémoire technique
+            description: Réponse point par point au CCTP, prête à déposer.
+        tasks: [Faire le plan, Rédiger les réponses, Mettre en forme]
+        review_by: chef_offre
+    gate:
+      by: direction
+      criteria: [Toutes les exigences du CCTP sont traitées]
+      requires: [memoire]
+  - key: chiffrage
+    name: Chiffrage
+    description: Construire l'offre financière à partir du bordereau de prix.
+    needs: [qualification]
+    activities:
+      - key: bpu
+        name: Établir le BPU
+        description: Chiffrer chaque ligne du bordereau de prix à partir de la grille interne.
+        deliverables:
+          - key: offre_financiere
+            name: Offre financière
+            description: Bordereau de prix unitaires chiffré et prix global.
+        review_by: direction
+    gate: { by: direction, criteria: [Prix cohérent avec la marge] }
+  - key: depot
+    name: Relecture et dépôt
+    description: Finaliser le dossier et le déposer avant la date limite.
+    needs: [memoire, chiffrage]
+    activities:
+      - key: verifier_ccap
+        name: Vérifier les clauses du CCAP
+        description: Relever pénalités, responsabilités et écarts avec nos conditions générales.
+        agent: process/juriste_ccap   # spécifié ci-dessus, créé dans le projet à l'application
+        inputs: [expected:dce]
+        deliverables:
+          - key: note_juridique
+            name: Note juridique
+            description: Risques relevés dans le CCAP et écarts avec nos conditions générales.
+      - key: relire
+        name: Relire et ajuster le mémoire
+        description: Relecture croisée du mémoire validé, puis dernière passe avant le dépôt.
+        agent: team/relecteur
+        inputs: [deliverable:note_juridique]
+        updates: [memoire]
+        review_by: direction
+      - key: deposer
+        name: Déposer sur la plateforme acheteur
+        description: Signer et déposer les pièces avant la date limite.
+        inputs: [deliverable:memoire, deliverable:offre_financiere]
+completion:
+  by: direction
+  criteria: [Dépôt confirmé par la plateforme acheteur]
+  deliverables: [synthese_dce, memoire, offre_financiere]

@@ -1,0 +1,213 @@
+/*
+ * Copyright Thales 2026
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+.view {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-s);
+  min-width: 0;
+}
+
+.roles {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-xs);
+}
+
+.rolesLabel,
+.hint,
+.parallelLabel,
+.after {
+  color: var(--on-surface-retreat);
+  font: var(--font-body-small);
+}
+
+.kicker {
+  color: var(--on-surface-retreat);
+  font: var(--font-label-small-emphasized);
+  text-transform: uppercase;
+}
+
+/* The level labels (Activité, Phase) step back behind the names. */
+.levelKicker {
+  color: var(--on-surface-muted);
+}
+
+/* The thin line joining one phase (or parallel group) to the next. */
+.link {
+  align-self: flex-start;
+  margin: calc(-1 * var(--spacing-s)) 0 calc(-1 * var(--spacing-s)) var(--spacing-xl);
+  background-color: var(--outline-variant);
+  width: 1px;
+  height: var(--spacing-m);
+}
+
+.parallel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xs);
+}
+
+.parallelLabel {
+  padding-left: var(--spacing-s);
+}
+
+.parallelRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--spacing-s);
+}
+
+.parallelRow > .phase {
+  flex: 1 1 320px;
+}
+
+.phase {
+  border: 1px solid var(--outline-muted);
+  border-radius: var(--radius-l);
+  background-color: var(--surface-container);
+  min-width: 0;
+  overflow: hidden;
+}
+
+.phaseHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--spacing-2xs) var(--spacing-s);
+  border-bottom: 1px solid var(--outline-muted);
+  padding: var(--spacing-s) var(--spacing-m);
+}
+
+.phaseName {
+  color: var(--on-surface);
+  font: var(--font-title-medium);
+}
+
+.after {
+  flex: 1;
+  min-width: 120px;
+  text-align: right;
+}
+
+.phaseDescription {
+  flex-basis: 100%;
+  color: var(--on-surface-retreat);
+  font: var(--font-body-medium);
+}
+
+.phaseBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xs);
+  padding: var(--spacing-s);
+}
+
+/* Straight accent line on the left, as in the mockup. */
+.activity {
+  display: flex;
+  position: relative;
+  flex-direction: column;
+  gap: var(--spacing-s);
+  border: 1px solid var(--outline-muted);
+  border-radius: var(--radius-m);
+  background-color: var(--surface-container-high);
+  padding: var(--spacing-s) var(--spacing-m) var(--spacing-m) var(--spacing-l);
+}
+
+.activity::before {
+  position: absolute;
+  top: var(--spacing-m);
+  bottom: var(--spacing-m);
+  left: var(--spacing-xs);
+  border-radius: var(--radius-full);
+  background-color: var(--primary);
+  width: 3px;
+  content: "";
+}
+
+.activityHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--spacing-xs) var(--spacing-m);
+}
+
+.activityTitle {
+  display: flex;
+  flex: 1 1 220px;
+  flex-direction: column;
+  gap: var(--spacing-3xs);
+  min-width: 0;
+}
+
+.activityName {
+  color: var(--primary);
+  font: var(--font-title-small);
+}
+
+.description {
+  color: var(--on-surface-retreat);
+  font: var(--font-body-medium);
+}
+
+.activityDescription {
+  color: var(--on-surface);
+  font: var(--font-body-medium);
+}
+
+.validation {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--spacing-xs);
+}
+
+.smallSelect {
+  min-width: 160px;
+}
+
+.activityBody {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: var(--spacing-s) var(--spacing-l);
+}
+
+.tasks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xs);
+}
+
+.taskList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-3xs);
+  margin: 0;
+  padding-left: var(--spacing-l);
+  color: var(--on-surface);
+  font: var(--font-body-medium);
+}
+
+.taskList li::marker {
+  color: var(--on-surface-retreat);
+}
+
+.gate {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--spacing-s);
+  border: 1px dashed var(--outline-variant);
+  border-radius: var(--radius-m);
+  padding: var(--spacing-xs) var(--spacing-xs) var(--spacing-xs) var(--spacing-s);
+}
+
+.gateSelect {
+  min-width: 200px;
+}
