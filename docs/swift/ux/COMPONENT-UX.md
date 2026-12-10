@@ -1006,13 +1006,6 @@ how `ThoughtTrace` trims the rail when a reasoning row opens or closes the seque
   - SSE consumption) — a reasonable fast-follow, not required for the current fix since
     `content` already carries enough to render useful citations.
 
-- **Unrecognized-tool fallback still raw JSON** — two content shapes (SQL
-  `{sql_query, rows, error}`, RAG `{query, hits}`) plus two named first-party tools
-  (`summarize_document`, `list_document_tree`, see Resolved below) are recognized; any
-  other tool still falls back to the redacted `{action, status, latency}` JSON view.
-  Intentional (see Resolved below) but the list of recognized tools/shapes may need to
-  grow as more tools are added.
-
 #### Resolved
 
 - **Single page-level instance (2026-06-18)** — the panel state is lifted to `ManagedChatPage`
@@ -1027,6 +1020,15 @@ how `ThoughtTrace` trims the rail when a reasoning row opens or closes the seque
   render header + conclusion only — no "no reasoning text" placeholder.
 
 - **Close affordance** — `InlineDrawer` already uses the `Icon`-atom close button.
+
+- **Readable tool details (2026-12-10)** - the status and elapsed time stay in the
+  header. Built-in and Knowledge Flow tools display selected business inputs and
+  recorded results, such as document excerpts, named deliverables, edit counts,
+  and service metrics. Empty and unfinished calls carry a localized explanation.
+  External tools without a recognized result shape display a short status
+  explanation. Failures show the approved diagnostic and useful inputs when
+  available. Live messages and reloaded history use the same presentation.
+  The advanced chat tutorial points to these details.
 
 - **Native web research view (2026-10-06)** — `web_search` and `fetch_url`
   get their own label, show the query or public URL on the row with
@@ -1045,9 +1047,8 @@ how `ThoughtTrace` trims the rail when a reasoning row opens or closes the seque
   #1774/CHAT-13). Two common, specifically useful content shapes are now recognized and
   rendered richly: a tabular/SQL result (`{sql_query, rows, error}`) shows the executed SQL
   plus a row-count and preview; a RAG/vector-search result (`{query, hits}`) shows the
-  search query plus retrieved sources via the existing `SourcesPanel` molecule. Any other
-  tool shape still falls back to the original redacted view - see
-  `RUNTIME-EXECUTION-CONTRACT.md` §8.21.
+  search query plus retrieved sources via the existing `SourcesPanel` molecule.
+  See `RUNTIME-EXECUTION-CONTRACT.md` §8.21 for the wire contract.
 
 - **Responsive tabular inspection (2026-11-12)** - SQL details show the query first and
   a JSON response preview with the existing syntax colors, initially limited to ten rows
@@ -1126,18 +1127,16 @@ how `ThoughtTrace` trims the rail when a reasoning row opens or closes the seque
   tabs/devices remain independent; no extra history requests are added.
   Mechanism: `core/hooks/backgroundTurns.ts`.
 
-- **Monaco replaced by `CodeBlock`, single header copy action (2026-07-22)** — manual UI
+- **SQL and row preview formatting (2026-07-22)** — manual UI
   testing found the Monaco JSON pane (forced `vs-dark`, editor chrome, imposed fixed
   heights — the theme open issue above) heavy for what's often a 3-line payload, and each
   view had its own scattered copy button. `MonacoPane` is no longer used anywhere in this
   drawer (nor anywhere else in the frontend — the atom, `@monaco-editor/react`, and
-  `monaco-editor` were removed from the codebase entirely). `InlineDrawer` gained a
-  `headerActions` slot (next to the close button) that now hosts a single copy action:
-  the SQL query text for the SQL view, the curated JSON for the generic fallback, nothing
-  for the RAG view (sources are browsed via `SourcesPanel`, not copied as text). The
-  generic fallback and the SQL row preview render through the same lightweight `CodeBlock`
-  used for the SQL query itself (Prism syntax highlighting, no editor chrome, no imposed
-  height — the drawer body scrolls naturally instead).
+  `monaco-editor` were removed from the codebase entirely).
+  SQL queries and recorded row previews have their own copy controls. Sources are
+  browsed via `SourcesPanel`. The lightweight `CodeBlock` provides syntax
+  highlighting for SQL and its recorded row preview. The drawer body scrolls
+  naturally.
 
 ---
 

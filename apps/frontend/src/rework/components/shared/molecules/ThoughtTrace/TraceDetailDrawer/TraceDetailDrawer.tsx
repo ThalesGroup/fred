@@ -26,15 +26,14 @@ import { MarkdownRenderer } from "../../MarkdownRenderer/MarkdownRenderer";
 import type { RagSearchResult, SqlQueryResult, TraceEntry } from "../../../../../utils/traceUtils";
 import {
   PHASE_LABELS,
-  asFailedSqlQueryResult,
   asRagSearchResult,
   asSqlQueryResult,
   detailTextForEntry,
   entryLabel,
   formatLatencyMs,
   findTabularDocumentName,
-  genericToolPayload,
   inactiveHitlStatus,
+  isCancelledByUser,
   isDocumentTreeTool,
   isSummarizeDocumentTool,
   parseToolResultContent,
@@ -59,6 +58,12 @@ import { parseWebResearchResult, webResearchTarget, webResearchToolKind } from "
 import phaseStyles from "../phaseBadge.module.css";
 import { formatSqlForDisplay } from "./formatSqlForDisplay";
 import { toolFailureDetail } from "../../../../../utils/toolFailureTrace";
+import {
+  detailToolName,
+  projectToolDetail,
+  unwrapToolResult,
+  type DetailFact,
+} from "../../../../../utils/toolDetailProjection";
 import { historicalDocumentTreeText, parseDocumentTreeTrace } from "../../../../../utils/documentTreeTrace";
 import { DocumentTreeDetail } from "./DocumentTreeDetail";
 import { TabularToolDetail } from "./TabularToolDetail";
@@ -193,72 +198,144 @@ const SqlToolDetail = memo(function SqlToolDetail({ data, content }: { data: Sql
 
 /** Curated view for RAG/vector-search tools: the query plus retrieved sources. */
 function RagToolDetail({ data }: { data: RagSearchResult }) {
+  const sources = data.hits.filter((hit) => hit && typeof hit.content === "string");
   return (
     <div className={styles.detail}>
       <p className={styles.detailTitle}>{data.query}</p>
-      <SourcesPanel sources={data.hits} />
-    </div>
-  );
-}
-
-/** Curated view for the on-demand document summarizer: the generated summary as prose. */
-function SummarizeDocumentDetail({ text }: { text: string }) {
-  return (
-    <div className={styles.detail}>
-      <div className={styles.markdown}>
-        <MarkdownRenderer text={text} />
-      </div>
-    </div>
-  );
-}
-
-/** Fallback: redacted {action, status, latency} view for unrecognized tools. */
-function GenericToolDetail({ entry }: { entry: Extract<TraceEntry, { kind: "combo" }> }) {
-  const { t } = useTranslation();
-  const payload = genericToolPayload(entry, (key) => t(key));
-  return (
-    <div className={styles.detail}>
-      <CodeBlock code={JSON.stringify(payload, null, 2)} language="json" />
-    </div>
-  );
-}
-
-function FailedToolDetail({ detail }: { detail: NonNullable<ReturnType<typeof toolFailureDetail>> }) {
-  const { t } = useTranslation();
-  const { sql, ...argumentsWithoutSql } = detail.arguments ?? {};
-  const argumentsToDisplay = typeof sql === "string" ? argumentsWithoutSql : detail.arguments;
-  return (
-    <div className={styles.detail}>
-      {typeof sql === "string" && <SqlQueryBlock sql={sql} />}
-      {detail.arguments && (typeof sql !== "string" || Object.keys(argumentsWithoutSql).length > 0) && (
-        <div className={styles.toolSection}>
-          <p className={styles.sectionLabel}>{t("rework.chatTrace.failure.arguments")}</p>
-          <CodeBlock code={JSON.stringify(argumentsToDisplay, null, 2)} language="json" />
-        </div>
+      {sources.length ? (
+        <SourcesPanel sources={sources} />
+      ) : (
+        <ToolNotice message={data.hits.length ? "noResultDetails" : "noPassages"} />
       )}
-      <div className={styles.toolSection}>
-        <p className={styles.sectionLabel}>{t("rework.chatTrace.failure.error")}</p>
-        <div className={styles.errorBox}>{detail.error ?? t(detail.errorKey)}</div>
-      </div>
+    </div>
+  );
+}
+
+const detailsKey = "rework.chatTrace.toolDetail";
+
+function ToolNotice({ message }: { message: string }) {
+  const { t } = useTranslation();
+  return <p className={styles.toolNotice}>{t(`${detailsKey}.messages.${message}`)}</p>;
+}
+
+function ToolFacts({ section, facts }: { section: "request" | "result"; facts: DetailFact[] }) {
+  const { t, i18n } = useTranslation();
+  if (!facts.length) return null;
+  return (
+    <section className={styles.toolSection}>
+      <h3 className={styles.sectionLabel}>{t(`${detailsKey}.${section}`)}</h3>
+      <dl className={styles.toolFacts}>
+        {facts.map(({ label, value }) => (
+          <div className={styles.toolFact} key={label}>
+            <dt>{t(`${detailsKey}.fields.${label}`)}</dt>
+            <dd>
+              {Array.isArray(value) ? (
+                <ul>
+                  {value.map((item, index) => (
+                    <li key={index}>{item}</li>
+                  ))}
+                </ul>
+              ) : typeof value === "boolean" ? (
+                t(`${detailsKey}.${value ? "yes" : "no"}`)
+              ) : typeof value === "number" ? (
+                value.toLocaleString(i18n?.resolvedLanguage)
+              ) : (
+                value
+              )}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
+function NamedToolDetail({
+  entry,
+  data,
+  messages,
+}: {
+  entry: Extract<TraceEntry, { kind: "combo" }>;
+  data: Record<string, unknown> | null;
+  messages?: ChatMessage[];
+}) {
+  const { t } = useTranslation();
+  const projection = useMemo(() => projectToolDetail(entry, data, messages), [entry, data, messages]);
+  const failure = toolFailureDetail(entry);
+  const argumentsWithoutSql = { ...failure?.arguments };
+  const sql = argumentsWithoutSql.sql;
+  if (typeof sql === "string") delete argumentsWithoutSql.sql;
+  const request = Object.entries(argumentsWithoutSql).map(
+    ([label, value]): DetailFact => ({
+      label,
+      value: Array.isArray(value) ? value.map(String) : value === null ? t(`${detailsKey}.emptyValue`) : String(value),
+    }),
+  );
+  const inactive = inactiveHitlStatus(entry);
+  const failed = entry.result && !toolResultOk(entry.result);
+  const isSummary = entry.result && !failed && isSummarizeDocumentTool(toolName(entry.call));
+
+  return (
+    <div className={styles.detail}>
+      <ToolFacts section="request" facts={request.length ? request : projection.request} />
+      {typeof sql === "string" && <SqlQueryBlock sql={sql} />}
+      {!entry.result ? (
+        <ToolNotice message={inactive ?? "pending"} />
+      ) : failed ? (
+        <div className={styles.errorBox}>
+          {isCancelledByUser(entry)
+            ? t(`${detailsKey}.messages.cancelled`)
+            : (failure?.error ?? t(failure?.errorKey ?? "rework.chatTrace.failure.unknown"))}
+        </div>
+      ) : (
+        <>
+          <ToolFacts section="result" facts={projection.result} />
+          {projection.summary && <ToolNotice message={projection.summary} />}
+          {projection.excerpt && (
+            <section className={styles.toolSection}>
+              <h3 className={styles.sectionLabel}>{t(`${detailsKey}.preview`)}</h3>
+              <p className={styles.toolExcerpt}>{projection.excerpt}</p>
+            </section>
+          )}
+          {isSummary && (
+            <div className={styles.markdown}>
+              <MarkdownRenderer text={toolResultContent(entry.result)} />
+            </div>
+          )}
+          {!projection.summary && !projection.excerpt && !projection.result.length && !isSummary && (
+            <ToolNotice message="noResultDetails" />
+          )}
+        </>
+      )}
     </div>
   );
 }
 
 /** Dispatches a tool-result entry to the richest view its content shape supports. */
 function ToolDetail({ entry, messages }: { entry: Extract<TraceEntry, { kind: "combo" }>; messages?: ChatMessage[] }) {
-  const data = useMemo(() => (entry.result ? parseToolResultContent(entry.result) : null), [entry.result]);
+  const name = toolName(entry.call);
+  const content = entry.result ? toolResultContent(entry.result) : "";
+  const ok = entry.result ? toolResultOk(entry.result) : false;
+  const data = useMemo(() => (ok && entry.result ? parseToolResultContent(entry.result) : null), [ok, entry.result]);
   const sqlResult = useMemo(() => asSqlQueryResult(data), [data]);
-  const failure = toolFailureDetail(entry);
-  if (failure) return <FailedToolDetail detail={failure} />;
-  if (toolName(entry.call) === "ask_user") {
+  const webKind = webResearchToolKind(name);
+  const webResult = webKind && entry.result ? parseWebResearchResult(content) : null;
+  if (webKind && ((!entry.result && !inactiveHitlStatus(entry)) || webResult?.kind === "error" || (ok && webResult))) {
+    return (
+      <WebResearchToolDetail
+        kind={webKind}
+        target={webResearchTarget(webKind, toolArgs(entry.call))}
+        result={webResult}
+      />
+    );
+  }
+  if (name === "ask_user" && (!entry.result || ok)) {
     const summary = messages ? hitlAnswerSummaryForTool(messages, entry.call) : null;
     if (summary) return <HitlChoiceRecap summary={summary} />;
   }
-  if (tabularToolKind(toolName(entry.call))) {
-    const tabular =
-      entry.result && toolResultOk(entry.result)
-        ? parseTabularTraceResult(toolName(entry.call), toolResultContent(entry.result))
-        : null;
+  if (!ok) return <NamedToolDetail entry={entry} data={data} messages={messages} />;
+  if (tabularToolKind(name)) {
+    const tabular = parseTabularTraceResult(name, content);
     return tabular ? (
       <TabularToolDetail
         key={toolCallId(entry.call)}
@@ -270,19 +347,7 @@ function ToolDetail({ entry, messages }: { entry: Extract<TraceEntry, { kind: "c
         }
       />
     ) : (
-      <GenericToolDetail entry={entry} />
-    );
-  }
-  const webKind = webResearchToolKind(toolName(entry.call));
-  const webResult = webKind && entry.result ? parseWebResearchResult(toolResultContent(entry.result)) : null;
-  // A bare-named MCP `web_search` with another payload shape keeps the generic view.
-  if (webKind && (webResult || !entry.result)) {
-    return (
-      <WebResearchToolDetail
-        kind={webKind}
-        target={webResearchTarget(webKind, toolArgs(entry.call))}
-        result={webResult}
-      />
+      <NamedToolDetail entry={entry} data={data} messages={messages} />
     );
   }
   if (sqlResult)
@@ -290,21 +355,25 @@ function ToolDetail({ entry, messages }: { entry: Extract<TraceEntry, { kind: "c
       <SqlToolDetail
         key={JSON.stringify([entry.call.session_id, entry.call.exchange_id, toolCallId(entry.call)])}
         data={sqlResult}
-        content={isTabularQueryTool(toolName(entry.call)) ? toolResultContent(entry.result) : undefined}
+        content={isTabularQueryTool(name) ? content : undefined}
       />
     );
-  const failedSqlResult = asFailedSqlQueryResult(entry);
-  if (failedSqlResult) return <SqlToolDetail data={failedSqlResult} content={toolResultContent(entry.result)} />;
-  const ragResult = asRagSearchResult(data);
-  if (ragResult) return <RagToolDetail data={ragResult} />;
-  const name = toolName(entry.call);
-  if (entry.result && isSummarizeDocumentTool(name)) {
-    return <SummarizeDocumentDetail text={toolResultContent(entry.result)} />;
+  let ragResult = asRagSearchResult(data);
+  const slug = detailToolName(name);
+  if (!ragResult && ["find_similar_passages", "knowledge_similarity_search", "similarity_search"].includes(slug)) {
+    ragResult = asRagSearchResult({ query: data?.anchor, hits: data?.hits });
   }
-  if (entry.result && isDocumentTreeTool(name) && toolResultOk(entry.result)) {
-    const tree = parseDocumentTreeTrace(toolResultContent(entry.result));
+  if (!ragResult && ["search_documents_using_vectorization", "similarity_search"].includes(slug)) {
+    const hits = unwrapToolResult(data, content);
+    const args = toolArgs(entry.call);
+    const query = args.question ?? args.anchor;
+    if (Array.isArray(hits) && typeof query === "string") ragResult = asRagSearchResult({ query, hits });
+  }
+  if (ragResult) return <RagToolDetail data={ragResult} />;
+  if (isDocumentTreeTool(name)) {
+    const tree = parseDocumentTreeTrace(content);
     if (tree) return <DocumentTreeDetail key={toolCallId(entry.call)} data={tree} />;
-    const historical = historicalDocumentTreeText(toolResultContent(entry.result));
+    const historical = historicalDocumentTreeText(content);
     if (historical)
       return (
         <div className={styles.detail}>
@@ -312,7 +381,7 @@ function ToolDetail({ entry, messages }: { entry: Extract<TraceEntry, { kind: "c
         </div>
       );
   }
-  return <GenericToolDetail entry={entry} />;
+  return <NamedToolDetail entry={entry} data={data} messages={messages} />;
 }
 
 /** Detail view for a turn-crash error entry: the raw error message (the same
@@ -334,13 +403,17 @@ export function TraceDetailDrawer({ entry, messages, onClose }: TraceDetailDrawe
     entry?.kind === "combo"
       ? (inactiveHitlStatus(entry) ?? (!entry.result ? "running" : toolResultOk(entry.result) ? "success" : "failure"))
       : null;
-  const toolLatency = entry?.kind === "combo" && entry.result ? formatLatencyMs(toolResultLatencyMs(entry.result)) : "";
+  const toolLatency =
+    entry?.kind === "combo" && entry.result && !isCancelledByUser(entry)
+      ? formatLatencyMs(toolResultLatencyMs(entry.result))
+      : "";
 
   return (
     <InlineDrawer
       open={entry !== null}
       tourAnchor={TOUR_ANCHORS.chatTraceDetails}
       onClose={onClose}
+      closeLabel={t("common.close")}
       title={label}
       titleAccessory={
         toolStatus ? (

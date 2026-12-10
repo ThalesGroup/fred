@@ -149,7 +149,35 @@ const SLUG_OVERRIDES: Record<string, string> = {
 
 // Group names match the MCP mounts and Fred tool sources.
 const TOOL_LABEL_GROUPS: Record<string, readonly string[]> = {
-  "mcp.text": ["search_documents_using_vectorization"],
+  "mcp.text": [
+    "search_documents_using_vectorization",
+    "knowledge_search",
+    "knowledge_similarity_search",
+    "similarity_search",
+    "get_document_chunks_ordered",
+    "get_visual_evidence_artifact",
+    "rerank_documents",
+    "test_post_success",
+  ],
+  "mcp.resources": [
+    "write_report",
+    "get_resource_creation_schema",
+    "create_resource",
+    "update_resource",
+    "get_resource",
+    "list_resources_by_kind",
+    "delete_resource",
+    "list_tags",
+    "get_tag",
+    "list_tag_members",
+    "create_tag",
+    "update_tag",
+    "delete_tag",
+    "share_tag",
+    "unshare_tag",
+    "resolve_document_scope",
+    "get_tag_corpus_type_stats",
+  ],
   "mcp.opensearchOps": [
     "os_health",
     "os_pending_tasks",
@@ -192,6 +220,8 @@ const TOOL_LABEL_GROUPS: Record<string, readonly string[]> = {
     "summarize_document",
     "extract_from_document",
     "find_similar_passages",
+    "read_image",
+    "traces_summarize_conversation",
   ],
   "capabilities.writableDocument": ["open_writable_document", "write_document"],
   "capabilities.teamWiki": [
@@ -205,6 +235,12 @@ const TOOL_LABEL_GROUPS: Record<string, readonly string[]> = {
     "wiki_propose_page",
   ],
   "capabilities.htmlArtifact": ["render_html_artifact"],
+  "capabilities.artifact": [
+    "create_spreadsheet",
+    "create_technical_diagram",
+    "inspect_technical_diagram",
+    "edit_technical_diagram",
+  ],
   "capabilities.geo": ["geo_render_points"],
   "capabilities.chart": ["chart_render"],
   "capabilities.pptFiller": [
@@ -233,6 +269,12 @@ const TOOL_LABEL_GROUPS: Record<string, readonly string[]> = {
     "concat_files",
     "task",
     "write_todos",
+    "read_file_page",
+    "delete",
+    "delete_file",
+    "upload_file",
+    "download_file",
+    "stat_file_or_directory",
   ],
 };
 
@@ -244,8 +286,7 @@ const TOOL_LABEL_KEY_BY_NAME = new Map(
 
 function knownToolLabelKey(rawName: string): string | null {
   if (rawName.startsWith("mcp__") && !rawName.startsWith("mcp__knowledge_flow__")) return null;
-  const slug =
-    rawName === "geo.render_points" || rawName === "chart.render" ? rawName.replace(".", "_") : toolSlug(rawName);
+  const slug = toolSlug(rawName).replace(/^(geo|chart|knowledge|traces)\./, "$1_");
   return TOOL_LABEL_KEY_BY_NAME.get(slug) ?? null;
 }
 
@@ -450,10 +491,7 @@ export function formatLatencyMs(ms: number | null): string {
   return `${(ms / 1000).toFixed(1)}s`;
 }
 
-// Recognized, curated tool-result content shapes. A tool result whose content
-// doesn't match one of these stays redacted in the drawer (raw content from an
-// unrecognized tool must not be shown to end users) — these two are common and
-// specifically useful enough to justify a dedicated, richer view.
+// Shared SQL and retrieval shapes used by the rich trace panels.
 export type SqlQueryResult = Pick<RawSqlResponse, "sql_query" | "error" | "message"> & {
   rows: Record<string, unknown>[];
 };
@@ -539,20 +577,6 @@ export function isDocumentTreeTool(name: string): boolean {
 /** Hide historical folder/document ids while preserving brackets in display names. */
 export function stripDocumentUids(tree: string): string {
   return tree.replace(/ \[[^\]\r\n]+\](?=\/| \((?:uploaded )?(?:\d{4}-\d{2}-\d{2}|unknown date)\))/g, "");
-}
-
-/** Curated {action, status, latency} payload for tool results with no recognized richer shape. */
-export function genericToolPayload(
-  entry: Extract<TraceEntry, { kind: "combo" }>,
-  translate?: (key: string) => string,
-): Record<string, unknown> {
-  const action = entryLabel(entry, translate);
-  if (!entry.result) return { action, status: inactiveHitlStatus(entry) ?? "running" };
-  return {
-    action,
-    status: toolResultOk(entry.result) ? "completed" : "failed",
-    latency: formatLatencyMs(toolResultLatencyMs(entry.result)),
-  };
 }
 
 /** Resolve a workbook name from authorized list/schema results before this call. */

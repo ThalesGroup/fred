@@ -533,13 +533,17 @@ While a `combo` has no result yet (`combo.result === undefined`):
 
 ### 3.3 Body
 
-Curated content is selected from the paired call/result messages. Tabular
-failures show the submitted business arguments (document selectors, SQL,
-keyword and result limits as applicable) and the safe recorded error. Invalid
-arguments remain inspectable. Credentials, injected scope fields and arbitrary
-provider error bodies are excluded. Recognized runtime error categories have
-French/English cause labels; empty or untrusted historical errors have a
-localized fallback. The drawer has no next-step section or recovery advice.
+The paired call and result supply the fields shown in the tool drawer. Supported
+tools show selected request fields and recorded outcomes with localized labels.
+Document previews are bounded. Workspace commands show an exit code when
+recorded. Tool results that contain supported deliverables show their names and
+available counts. Unrecognized payloads produce a status explanation.
+
+Failures show the approved diagnostic and any allowlisted input fields. Tabular
+failures retain the submitted SQL, document selectors, keyword and result
+limits where applicable. Invalid arguments remain inspectable. Credentials,
+injected scope fields and arbitrary provider error bodies are excluded. The
+drawer uses a localized description when the failure has no usable diagnostic.
 
 Successful SQL results show the query and row preview. Zero matching rows show
 an explicit localized success explanation; a row containing a zero or null

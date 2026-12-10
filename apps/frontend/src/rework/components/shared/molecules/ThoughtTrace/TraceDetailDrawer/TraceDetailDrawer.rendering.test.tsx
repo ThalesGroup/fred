@@ -414,3 +414,124 @@ it("does not expose full-context usage on failed or unknown tools", () => {
   act(() => root.render(<TraceDetailDrawer entry={{ ...entry, call: { ...entry.call } }} onClose={() => {}} />));
   expect(container.querySelector("aside")?.firstElementChild?.textContent).not.toMatch(/tokens|59.?260/i);
 });
+
+it.each(["inline", "stored"] as const)("shows the actual workbook in a %s tool result", (mode) => {
+  const entry = toolEntry(
+    "create_spreadsheet",
+    { sheets: [{ name: "Sales" }], access_token: "request-secret" },
+    {},
+    "xlsx",
+  );
+  const part = { type: "spreadsheet_preview", file_name: "Sales.xlsx", version: 2, xlsx_download_url: "signed-secret" };
+  if (mode === "inline") entry.result!.parts.push(part as unknown as ChatMessage["parts"][number]);
+  else {
+    entry.result!.parts = [
+      {
+        type: "tool_result",
+        call_id: "xlsx",
+        ok: true,
+        content: "The Excel file 'Sales.xlsx' has a download button in the chat; do not write a download link.",
+      },
+    ];
+  }
+
+  act(() => root.render(<TraceDetailDrawer entry={entry} onClose={() => {}} />));
+  expect(container.textContent).toContain("Sales.xlsx");
+  expect(container.textContent).toContain("Sheets requested");
+  expect(container.textContent).not.toContain("secret");
+  expect(container.querySelector("pre")).toBeNull();
+});
+
+it("shows a known document name and the recorded excerpt without model instructions", () => {
+  const entry = toolEntry("read_document", { document_uid: "internal-id", offset: 0 }, {}, "read");
+  entry.call.rank = 3;
+  entry.result!.parts = [
+    {
+      type: "tool_result",
+      call_id: "read",
+      ok: true,
+      content:
+        "The service is available Monday to Friday.\n\n[More text remains — chars 0–41 of 200 read. You may call this tool again.]",
+    },
+  ];
+  const userMessage: ChatMessage = {
+    ...entry.call,
+    rank: 1,
+    role: "user",
+    channel: "final",
+    parts: [],
+    metadata: { extras: { attachments: [{ attachment_id: "internal-id", name: "Service charter.pdf" }] } },
+  };
+  act(() =>
+    root.render(
+      <TraceDetailDrawer entry={entry} messages={[userMessage, entry.call, entry.result!]} onClose={() => {}} />,
+    ),
+  );
+  expect(container.textContent).toContain("Service charter.pdf");
+  expect(container.textContent).toContain("available Monday to Friday");
+  expect(container.textContent).not.toMatch(/internal-id|call this tool again/);
+});
+
+it("keeps a custom tool's payload private while showing a readable outcome", () => {
+  const entry = toolEntry(
+    "mcp__calendar__write_document",
+    { title: "private input" },
+    { title: "private result" },
+    "mcp",
+  );
+  const render = (entry: TraceEntry) => act(() => root.render(<TraceDetailDrawer entry={entry} onClose={() => {}} />));
+  render({ ...entry, result: undefined });
+  expect(container.textContent).toContain("The result will appear here");
+  render(entry);
+  expect(container.textContent).toContain("No displayable result details");
+  entry.result = {
+    ...entry.result!,
+    parts: [{ type: "tool_result", call_id: "mcp", ok: false, content: "private error" }],
+  };
+  render(entry);
+  expect(container.textContent).toContain("No further usable diagnostic");
+  expect(container.textContent).not.toContain("private");
+  expect(container.querySelector("pre")).toBeNull();
+});
+
+it("shows native similarity hits with an anchor and gives an explicit empty state", () => {
+  const result = {
+    anchor: "Monthly reporting",
+    hits: [{ uid: "doc-1", file_name: "Reporting.pdf", content: "The reporting team meets monthly.", score: 0.9 }],
+  };
+  const entry = toolEntry("find_similar_passages", {}, result, "similarity");
+  act(() => root.render(<TraceDetailDrawer entry={entry} onClose={() => {}} />));
+  expect(container.textContent).toContain("Monthly reporting");
+  expect(container.textContent).toContain("Reporting.pdf");
+  act(() =>
+    root.render(
+      <TraceDetailDrawer
+        entry={toolEntry("find_similar_passages", {}, { ...result, hits: [] }, "empty")}
+        onClose={() => {}}
+      />,
+    ),
+  );
+  expect(container.textContent).toContain("No passages were returned");
+});
+
+it("keeps an unrecognized result body private when its tool shares a built-in name", () => {
+  const entry = toolEntry("read_document", {}, { password: "private-token" }, "mcp");
+  act(() => root.render(<TraceDetailDrawer entry={entry} onClose={() => {}} />));
+  expect(container.textContent).not.toContain("private-token");
+  expect(container.textContent).not.toContain("Text preview");
+});
+
+it("shows the recorded presentation and slide count after a conversation reload", () => {
+  const entry = toolEntry("build_presentation", {}, {}, "ppt");
+  entry.result!.parts = [
+    {
+      type: "tool_result",
+      call_id: "ppt",
+      ok: true,
+      content: "Delivered: 'Budget.pptx', 3 slides. A preview opens beside the chat.",
+    },
+  ];
+  act(() => root.render(<TraceDetailDrawer entry={entry} onClose={() => {}} />));
+  expect(container.textContent).toContain("Budget.pptx");
+  expect(container.textContent).toContain("Slides created3");
+});

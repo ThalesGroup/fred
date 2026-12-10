@@ -175,7 +175,6 @@ describe("TraceDetailDrawer read_query failure", () => {
     expect(html).toContain("Query");
     expect(html).toContain("SELECT\n  amount_typo\nFROM\n  d_sales");
     expect(html).toContain('data-copy-text="SELECT amount_typo FROM d_sales"');
-    expect(html).toContain("Error:");
     expect(html).toContain("Referenced column &quot;amount_typo&quot; not found in FROM clause!");
     expect(html).not.toContain("Binder Error");
     expect(html).not.toContain("Candidate bindings");
@@ -287,7 +286,8 @@ describe("TraceDetailDrawer safe tabular diagnostics", () => {
   it.each([42, null])("keeps invalid SQL arguments inspectable: %s", (sql) => {
     const entry = webEntry("read_query", { sql }, "", false);
     const html = renderToStaticMarkup(<TraceDetailDrawer entry={entry} onClose={() => undefined} />);
-    expect(html).toContain(`&quot;sql&quot;: ${String(sql)}`);
+    expect(html).toContain("rework.chatTrace.toolDetail.fields.sql");
+    expect(html).toContain(sql === null ? "rework.chatTrace.toolDetail.emptyValue" : ">42<");
   });
 
   it.each([
@@ -332,9 +332,9 @@ describe("TraceDetailDrawer safe tabular diagnostics", () => {
         },
       ];
     const html = renderToStaticMarkup(<TraceDetailDrawer entry={entry} onClose={() => undefined} />);
-    expect(html).toContain("Call arguments:");
+    expect(html).toContain("rework.chatTrace.toolDetail.request");
     expect(html).toContain("invalid-workbook.xlsx");
-    expect(html).toContain("table_names");
+    expect(html).toContain("rework.chatTrace.toolDetail.fields.table_names");
     expect(html).toContain("Commandes");
     expect(html).toContain("Authentication was refused (HTTP 401).");
     for (const hidden of [
@@ -357,7 +357,7 @@ describe("TraceDetailDrawer safe tabular diagnostics", () => {
       const entry = tabularEntry("list_tabular_documents", content, false);
       const html = renderToStaticMarkup(<TraceDetailDrawer entry={entry} onClose={() => undefined} />);
       expect(html).toContain("No further usable diagnostic");
-      expect(html).toContain("{}");
+      expect(html).not.toContain("<pre");
       expect(html).not.toContain("private exception");
       expect(html).not.toContain("internal.example");
     },
@@ -758,7 +758,7 @@ describe("TraceDetailDrawer tabular tools", () => {
       expect(html).toContain(
         entry.result?.parts.some((part) => part.type === "tool_result" && !part.ok)
           ? "No further usable diagnostic"
-          : "action",
+          : "rework.chatTrace.toolDetail.messages.noResultDetails",
       );
     }
     const failed = renderToStaticMarkup(
