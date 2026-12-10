@@ -17,7 +17,7 @@ and labelled connectors.
 
 - The first result opens the existing right-hand capability drawer. Each
   diagram has its own tab and revision history. The viewer supports zoom,
-  pan and native `.drawio` download. Changes are requested in chat.
+  pan and download as PNG or editable `.drawio`. Changes are requested in chat.
 - A reply card opens its exact revision in that diagram's tab. The tab
   identifies a historical revision and offers a return to the latest one.
   To edit from that historical revision, fork from the reply that delivered it.
@@ -50,9 +50,9 @@ when the creation assistant proposes other tools.
 
 | Operation | Model-facing input and result |
 | --- | --- |
-| Create | Title, stable IDs for groups and nodes, shape kinds, plain-text labels and edges referencing their endpoints. In a conversation with a diagram, creating a separate tab requires `new_tab`. Return the diagram ID and a short result. |
+| Create | Title, stable IDs for groups and nodes, shape kinds, plain-text labels and edges referencing their endpoints. A separate tab requires `new_tab` and a distinct revision. Return the diagram ID and a short result. |
 | Inspect | List scoped diagram titles and current revisions or read selected elements from a revision. Bound and page results so a local edit can load only the relevant subgraph. |
-| Edit | Resolved diagram ID, base revision and typed operations on stable element IDs. A color-only patch applies validated hex colors to nodes and groups at their existing positions. Return the new revision or a focused validation or conflict error. |
+| Edit | Resolved diagram ID, base revision and typed operations on stable element IDs. Recoloring retains positions. `set_spacing` reflows the diagram with the specified gap and retains its graph. Return the new revision or a focused validation or conflict error. |
 
 Transmit the selected diagram through
 `turn_options.technical_diagram`. Resolve diagram and revision IDs within the

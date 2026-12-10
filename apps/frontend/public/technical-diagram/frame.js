@@ -12,9 +12,59 @@ window.onDrawioViewerLoad = () => {
 
 const diagram = document.getElementById("diagram");
 let graph;
+
+async function exportPng() {
+  const bounds = graph.getGraphBounds();
+  const padding = 24;
+  const maxDimension = 4096;
+  const scale = Math.min(
+    2,
+    ((maxDimension - 2 * padding) * graph.view.scale) / Math.max(bounds.width, bounds.height, 1),
+  );
+  const exporter = graph.createSvgImageExport();
+  const drawText = exporter.drawText.bind(exporter);
+  exporter.drawText = (state, canvas) => {
+    if (!state.text) return;
+    // Export wrapped labels as SVG text so the browser can read back the canvas.
+    const previous = state.text.convertToSvg;
+    state.text.convertToSvg = true;
+    try {
+      drawText(state, canvas);
+    } finally {
+      state.text.convertToSvg = previous;
+    }
+  };
+  const svg = graph.getSvg("#ffffff", scale, padding, null, null, null, null, exporter);
+  const source = new Blob([new XMLSerializer().serializeToString(svg)], { type: "image/svg+xml;charset=utf-8" });
+  const url = URL.createObjectURL(source);
+  try {
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = image.naturalWidth;
+    canvas.height = image.naturalHeight;
+    const context = canvas.getContext("2d");
+    context.drawImage(image, 0, 0);
+    return await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
 window.addEventListener("message", (event) => {
   if (event.source !== window.parent || !event.data) return;
   const { type, value } = event.data;
+  if (type === "fred-diagram-png" && event.ports[0]) {
+    const port = event.ports[0];
+    void (graph ? exportPng() : Promise.resolve(null))
+      .then(
+        (png) => port.postMessage(png),
+        () => port.postMessage(null),
+      )
+      .finally(() => port.close());
+    return;
+  }
   if (type === "fred-diagram-load" && typeof value === "string" && !graph) {
     diagram.style.width = "100%";
     diagram.style.height = "100%";

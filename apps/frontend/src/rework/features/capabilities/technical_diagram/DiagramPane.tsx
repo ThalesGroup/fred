@@ -1,10 +1,12 @@
 // Copyright Thales 2026
 // SPDX-License-Identifier: Apache-2.0
-import { useContext, useEffect, useId, useRef } from "react";
+import { useContext, useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useDispatch, useSelector } from "react-redux";
 import IconButton from "@shared/atoms/IconButton/IconButton";
 import { Tooltip } from "@shared/atoms/Tooltip/Tooltip";
+import IconButtonMenu from "@shared/molecules/IconButtonMenu/IconButtonMenu";
+import { useToast } from "@shared/molecules/Toast/ToastProvider";
 import type { CapabilityFetchArgs } from "../../../../common/capabilityBaseQuery";
 import { downloadFile } from "../../../../utils/downloadUtils";
 import { useOpenSessionId } from "../useOpenSessionId";
@@ -42,10 +44,31 @@ const VIEW_ACTIONS = [
   ["fit", "fullscreen"],
 ] as const;
 
+async function requestPng(frame: Window): Promise<Blob> {
+  const { port1, port2 } = new MessageChannel();
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await new Promise<Blob>((resolve, reject) => {
+      timeout = setTimeout(() => reject(new Error("Diagram export timed out")), 10000);
+      port1.onmessage = ({ data }) => {
+        if (data instanceof Blob && data.type === "image/png" && data.size) resolve(data);
+        else reject(new Error("Diagram export failed"));
+      };
+      // The sandboxed viewer has an opaque origin. A dedicated port scopes the reply to this request.
+      frame.postMessage({ type: "fred-diagram-png" }, "*", [port2]);
+    });
+  } finally {
+    clearTimeout(timeout);
+    port1.close();
+  }
+}
+
 export function DiagramPane() {
   const sessionId = useOpenSessionId();
   const dispatch = useDispatch();
   const { t } = useTranslation();
+  const { showError } = useToast();
+  const [exporting, setExporting] = useState(false);
   const state = useSelector((root: Parameters<typeof selectDiagramSession>[0]) =>
     selectDiagramSession(root, sessionId),
   );
@@ -78,7 +101,9 @@ export function DiagramPane() {
   }, [dispatch, sessionId, selection, shown, head]);
 
   const xmlKey = shown ? `${capabilityBaseUrl}:${sessionId}:${shown.diagram_id}:${shown.revision_id}` : null;
-  const frame = useRef<HTMLIFrameElement>(null);
+  const [frame, setFrame] = useState<HTMLIFrameElement | null>(null);
+  const [loadedFrame, setLoadedFrame] = useState<HTMLIFrameElement | null>(null);
+  const viewer = frame && loadedFrame === frame ? frame.contentWindow : null;
   const revisionArgs = {
     sessionId,
     diagramId: shown?.diagram_id ?? "",
@@ -89,7 +114,23 @@ export function DiagramPane() {
     skip: !capabilityBaseUrl || !shown || !sessionId,
     refetchOnMountOrArgChange: true,
   });
-  const message = (type: string, value: string) => frame.current?.contentWindow?.postMessage({ type, value }, "*");
+  const download = async (format: "drawio" | "png") => {
+    if (!shown || !xml) return;
+    const filename = `${shown.title.replace(/[\\/:*?"<>|]/g, "_")}.${format}`;
+    if (format === "drawio") {
+      downloadFile(new Blob([xml], { type: "application/vnd.jgraph.mxfile" }), filename);
+      return;
+    }
+    if (!viewer || exporting) return;
+    setExporting(true);
+    try {
+      downloadFile(await requestPng(viewer), filename);
+    } catch {
+      showError({ summary: t("capability.technical_diagram.downloadError") });
+    } finally {
+      setExporting(false);
+    }
+  };
   return (
     <div className={styles.pane}>
       {tabs.length > 0 && (
@@ -139,8 +180,8 @@ export function DiagramPane() {
                     size="small"
                     icon={{ category: "outlined", type: icon }}
                     aria-label={label}
-                    disabled={!xml}
-                    onClick={() => message("fred-diagram-view", action)}
+                    disabled={!viewer}
+                    onClick={() => viewer?.postMessage({ type: "fred-diagram-view", value: action }, "*")}
                   />
                 </Tooltip>
               );
@@ -161,19 +202,25 @@ export function DiagramPane() {
                 </>
               )}
               <Tooltip text={t("capability.technical_diagram.download")}>
-                <IconButton
-                  variant="icon"
-                  size="small"
-                  icon={{ category: "outlined", type: "download" }}
-                  aria-label={t("capability.technical_diagram.download")}
-                  disabled={!xml}
-                  onClick={() => {
-                    if (xml)
-                      downloadFile(
-                        new Blob([xml], { type: "application/vnd.jgraph.mxfile" }),
-                        `${shown.title.replace(/[\\/:*?"<>|]/g, "_")}.drawio`,
-                      );
+                <IconButtonMenu<"drawio" | "png">
+                  iconButton={{
+                    variant: "icon",
+                    size: "small",
+                    icon: { category: "outlined", type: "download" },
+                    "aria-label": t("capability.technical_diagram.download"),
+                    disabled: !xml,
+                    "aria-busy": exporting,
                   }}
+                  options={[
+                    { key: "drawio", value: "drawio", label: t("capability.technical_diagram.formatDrawio") },
+                    {
+                      key: "png",
+                      value: "png",
+                      label: t("capability.technical_diagram.formatPng"),
+                      disabled: !viewer || exporting,
+                    },
+                  ]}
+                  onSelect={(format) => void download(format)}
                 />
               </Tooltip>
             </div>
@@ -182,12 +229,15 @@ export function DiagramPane() {
         {xml && shown ? (
           <iframe
             key={xmlKey}
-            ref={frame}
+            ref={setFrame}
             className={styles.preview}
             sandbox="allow-scripts"
             src={`${import.meta.env.BASE_URL}technical-diagram/frame.html`}
             title={shown.title}
-            onLoad={() => message("fred-diagram-load", xml)}
+            onLoad={({ currentTarget }) => {
+              currentTarget.contentWindow?.postMessage({ type: "fred-diagram-load", value: xml }, "*");
+              setLoadedFrame(currentTarget);
+            }}
           />
         ) : (
           <p role="status" className={styles.status}>

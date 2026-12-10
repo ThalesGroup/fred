@@ -4383,7 +4383,7 @@ _(none yet)_
 
 ### Technical diagram drawer
 
-A native diagram reply opens the right-hand drawer on its first live delivery.
+The first published diagram in a live conversation opens the right-hand drawer.
 The tab strip selects diagrams and reply cards select exact revisions. The
 icon toolbar below the tabs provides zoom, fit and download controls with
 tooltips. Opening an earlier revision exposes a return to the latest one.
@@ -4394,8 +4394,9 @@ to the conversation.
 The selected tab and revision are the default target for chat edits.
 A clear reference to a different diagram in the request takes priority.
 Recoloring updates that diagram's revision and retains its placement.
-The read-only preview can be panned and downloads use the native .drawio file.
-Its renderer and supported shapes are served locally.
+Spacing edits reflow the existing diagram with its updated gap. The read-only
+preview can be panned and exports the displayed revision as PNG or native
+`.drawio`. Its renderer and supported shapes are served locally.
 
 ### `WritableDocumentPane` (writable_document capability)
 

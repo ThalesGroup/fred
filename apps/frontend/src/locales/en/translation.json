@@ -383,7 +383,10 @@
       "zoomIn": "Zoom in",
       "zoomOut": "Zoom out",
       "fit": "Fit diagram",
-      "download": "Download .drawio",
+      "download": "Download diagram",
+      "formatDrawio": "Draw.io (.drawio)",
+      "formatPng": "PNG image (.png)",
+      "downloadError": "The diagram could not be downloaded.",
       "loading": "Loading diagram...",
       "unavailable": "This diagram revision is unavailable."
     },
