@@ -37,6 +37,7 @@ erDiagram
 "control_plane.capability_source" |o--o| "control_plane.runtime_catalog" : "runtime_id"
 "control_plane.capability_source" |o--o| "control_plane.kb_service" : "kb_service_id"
 "control_plane.mcp_connection" }o--|| "control_plane.space" : "space_id"
+"control_plane.mcp_connection_observation" |o--|| "control_plane.mcp_connection" : "connection_id"
 "control_plane.capability_offer" }o--|| "control_plane.capability_source" : "source_id"
 "control_plane.capability_offer" |o--o| "control_plane.mcp_connection" : "connection_id"
 "control_plane.capability_offer" |o--o| "control_plane.application" : "application_id"
@@ -502,18 +503,20 @@ erDiagram
   bigint revision
   jsonb configuration
   boolean enabled
-  uuid refresh_token
-  bigint observation_revision
-  text observation_state
-  text error_code
-  timestamp_with_time_zone checked_at
-  timestamp_with_time_zone last_success_at
-  jsonb observed_tools
   jsonb published_tools
   bigint published_revision
   text updated_by
   timestamp_with_time_zone updated_at
   uuid space_id FK
+}
+"control_plane.mcp_connection_observation" {
+  uuid connection_id FK
+  uuid refresh_token
+  text state
+  text error_code
+  timestamp_with_time_zone checked_at
+  timestamp_with_time_zone last_success_at
+  jsonb observed_tools
 }
 "control_plane.capability_offer" {
   text source_id FK

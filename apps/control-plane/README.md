@@ -1755,8 +1755,10 @@ Configuration edits use `expected_revision`. Discovery claims a unique token
 and publishes only if both token and revision still match; it holds no SQL
 transaction over network I/O. Publication also pins the reviewed `checked_at`.
 Failed discovery preserves the last inventory but makes new execution unavailable.
-A destination/authentication change requires another test and publication.
-Metadata/activation edits carry the unchanged technical contract forward.
+A destination/authentication change discards the observation
+(`mcp_connection_observation`) and requires another test and publication.
+Metadata/activation edits carry the observation and the unchanged technical
+contract forward.
 Disabling retains the offer, selections and affected-agent diagnosis; no delete
 endpoint is exposed, and the offer's FK prevents deleting its connection.
 

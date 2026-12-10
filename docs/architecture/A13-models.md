@@ -38,8 +38,8 @@ identify the catalogue/admission bridge without copying its implementation.
 <!-- generated: source-map apps/control-plane/src/mcp_connections/store.rs::available_offers apps/control-plane/src/mcp_connections/store.rs::bindings -->
 | Implementation anchor | Responsibility declared in source |
 | --- | --- |
-| [`store.rs::available_offers`](../../apps/control-plane/src/mcp_connections/store.rs#L50) | Read the offer projection maintained in the same transaction as each connection mutation. Template pickers never need observed/published tool contracts. |
-| [`store.rs::bindings`](../../apps/control-plane/src/mcp_connections/store.rs#L73) | Resolve in the admission snapshot. Caller has checked the same selection's organization/local policy. Network discovery never occurs in this transaction. |
+| [`store.rs::available_offers`](../../apps/control-plane/src/mcp_connections/store.rs#L58) | Read the offer projection maintained in the same transaction as each connection mutation. Template pickers never need observed/published tool contracts. |
+| [`store.rs::bindings`](../../apps/control-plane/src/mcp_connections/store.rs#L81) | Resolve in the admission snapshot. Caller has checked the same selection's organization/local policy. Network discovery never occurs in this transaction. |
 <!-- end generated -->
 
 Observation, reviewed publication, technical activation, permission and agent

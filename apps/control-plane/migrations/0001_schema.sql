@@ -1326,21 +1326,12 @@ create table mcp_connection (
     revision bigint not null default 1 check (revision > 0),
     configuration jsonb not null check (jsonb_typeof(configuration) = 'object'),
     enabled boolean not null default false,
-    refresh_token uuid,
-    observation_revision bigint,
-    observation_state text not null default 'not_observed'
-        check (observation_state in ('not_observed', 'available', 'unavailable')),
-    error_code text,
-    checked_at timestamptz,
-    last_success_at timestamptz,
-    observed_tools jsonb not null default '[]' check (jsonb_typeof(observed_tools) = 'array'),
     published_tools jsonb not null default '[]' check (jsonb_typeof(published_tools) = 'array'),
     published_revision bigint,
     updated_by text not null,
     updated_at timestamptz not null default clock_timestamp(),
     -- Purging the owner also removes its projection and all offer permissions.
     space_id uuid not null references space(id) on delete cascade,
-    check (observation_revision is null or observation_revision <= revision),
     check (published_revision is null or published_revision <= revision),
     unique (space_id, logical_name),
     constraint mcp_external_authentication check (
@@ -1359,6 +1350,22 @@ create trigger mcp_owner before update of space_id on mcp_connection
     for each row execute function protect_mcp_owner();
 comment on trigger mcp_owner on mcp_connection is
     'assertion: immutability - MCP connection owner';
+
+-- The remote server's answer to the last test of the connection's configuration. The
+-- update handler deletes it when the configuration changes; metadata, activation and
+-- publication keep it. A row created by a test claim is `not_observed` until that test
+-- completes; `refresh_token` fences the latest claim.
+create table mcp_connection_observation (
+    connection_id uuid primary key references mcp_connection(id) on delete cascade,
+    refresh_token uuid,
+    state text not null default 'not_observed'
+        check (state in ('not_observed', 'available', 'unavailable')),
+    error_code text,
+    checked_at timestamptz,
+    last_success_at timestamptz,
+    observed_tools jsonb not null default '[]' check (jsonb_typeof(observed_tools) = 'array'),
+    check ((state = 'not_observed') = (checked_at is null))
+);
 
 -- Presentation/version and availability are owned only by the offer.
 create table capability_offer (

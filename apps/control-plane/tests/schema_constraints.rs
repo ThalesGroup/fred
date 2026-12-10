@@ -1044,3 +1044,33 @@ async fn wiki_parent_detaches_only_on_acceptance_without_mutating_content_or_pro
             .unwrap_err(),
     );
 }
+
+#[tokio::test]
+#[ignore = "needs disposable Postgres: CONTROL_PLANE_IT_POSTGRES"]
+async fn mcp_observation_is_checked_or_pending_and_dies_with_its_connection() {
+    let pool = database().await;
+    let org = organization(&pool, "A").await;
+    let id = Uuid::new_v4();
+    sqlx::query("insert into mcp_connection(id,logical_name,display_name,description,configuration,updated_by,space_id) values ($1,'tools','Tools','',$2,'alice',$3)")
+        .bind(id).bind(json!({"url":"https://tools.invalid/mcp","authentication":{"kind":"none"}})).bind(org)
+        .execute(&pool).await.unwrap();
+    check_violation(
+        sqlx::query("insert into mcp_connection_observation(connection_id,checked_at) values ($1,clock_timestamp())")
+            .bind(id).execute(&pool).await.unwrap_err(),
+    );
+    sqlx::query("insert into mcp_connection_observation(connection_id,state,checked_at) values ($1,'available',clock_timestamp())")
+        .bind(id).execute(&pool).await.unwrap();
+    sqlx::query("delete from mcp_connection where id=$1")
+        .bind(id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let remaining: i64 = sqlx::query_scalar(
+        "select count(*) from mcp_connection_observation where connection_id=$1",
+    )
+    .bind(id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(remaining, 0);
+}
