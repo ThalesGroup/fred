@@ -43,8 +43,8 @@ The host stores Rig's opaque log in `embedded_agent_conversation`, keyed by the
 existing private session. Successful turns restore and append that log; the title
 call stays memoryless. `GET /agents/sessions/{session_id}/messages` projects it
 into the shared chat history contract under the same configured base URL.
-No additional server or deployment is required. Apply migrations 0009 and 0010
-before startup; the latter indexes sessions awaiting retirement receipts.
+No additional server or deployment is required. Initialize the schema before
+startup; `session_metadata_retirement_queue` indexes sessions awaiting retirement receipts.
 
 ## Knowledge Base admission
 
@@ -190,7 +190,7 @@ poll runtimes. This command does not enroll or execute agents.
 
 ## Space skills
 
-`0017_space_skills.sql` stores each package in its owning space. The shared
+The `skill` table stores each package in its owning space. The shared
 `authorization::readable_path` determines conversation scope: current space and
 parents with a direct reading role, with the existing personal-space boundary.
 Management reads the exact owning space. `spaces::authorized_mutation` applies
@@ -894,8 +894,8 @@ checks do not establish k3d, provider or selector availability for Ralph.
 ## Automatic conversation titles
 
 Newly registered conversations keep their initial title until one cosmetic title
-attempt succeeds. Migration `0004_conversation_titles.sql` leaves every existing
-session ineligible; it does not rewrite titles or histories. Registration replays
+attempt succeeds. A session is eligible only when its registration opts in
+(`session_metadata.title_pending`). Registration replays
 retain the original row and its eligibility. Run `control-plane init-schema` before
 starting this version, using the normal schema-owner deployment procedure.
 
@@ -1107,7 +1107,7 @@ content and disappears from current reads as soon as that primary is replaced.
 
 Source processing freezes `content_id`, `expected_content_id` and the nullable
 `expected_generation_id`; callbacks read those exact bytes and publication swaps
-content and generation together. Migration `0036_document_processing_content.sql`
+content and generation together. The schema
 prepares replacement/reprocessing persistence and quota handling, but public
 processing admission still refuses a previous success. See the
 [storage/processing contract](../../docs/architecture/A9-documents.md#processing-behavior)
@@ -1364,10 +1364,10 @@ frontend `target/` directory.
 The architecture dossier contains the [SQL table catalogue](../../docs/architecture/A2-manager-contracts.md#control-plane-sql-catalogue)
 and [SQLx operations](../../docs/architecture/A3-manager-operations.md#sqlx-schema-initialization).
 
-`migrations/0001_schema.sql` creates the baseline tables; `0002_cp_read.sql` creates
-the consumer views and grants. `0003_cp_read_document_tree.sql` appends display
-columns to three views without replacing their grants or changing stored data.
-All pushed migration files are immutable. SQLx records their fingerprints in
+`migrations/0001_schema.sql` is the Weaver baseline: tables, triggers, the `cp_read`
+consumer views and their grants. It was squashed before production, while no
+upgrade was supported. Once pushed, a migration is immutable: change the
+schema with a new numbered transactional migration. SQLx records their fingerprints in
 `control_plane._sqlx_migrations`, serializes initialization and runs each migration
 transactionally. `control-plane initialize-schema` creates a fresh schema or applies
 pending migrations from a matching history. Repeating it preserves data. API startup
@@ -1470,8 +1470,7 @@ The manager index remains isolated from legacy search/chat.
 
 ## Wiki editorial storage
 
-The Wiki uses migrations `0015_team_wiki.sql` and
-`0041_wiki_files_and_arbitration.sql` and `src/wiki/`: one tree of pages and files
+The Wiki uses the `wiki_page` and `wiki_revision` tables and `src/wiki/`: one tree of pages and files
 per space of any kind. Projects do not inherit their parent team's Wiki. Entries
 are `page`, `rules` or `file`; a file is a leaf whose title keeps its extension.
 Page text and its full history live in `wiki_revision`; a file keeps only its
@@ -1502,7 +1501,7 @@ conversation for deletion deletes its drafts (`session_drafts_retirement`).
 `POST /wiki/proposals/file` (`Idempotency-Key`) copies the current content of an
 output of the caller's own conversation, and its live PDF preview if any, through
 the upload journal: a replay, checked against the immutable request fingerprint
-stored at reservation (`0042_wiki_file_request_identity.sql`) and answered only
+stored at reservation (`document_upload.request_fingerprint`) and answered only
 while the conversation lives, then a reservation in the space quota, a
 verified copy outside SQL, then one transaction that stores the journal rows,
 creates the `purpose='wiki'` document (id = revision id, no folder, no session)
@@ -1524,7 +1523,7 @@ its fixed authenticated source endpoint, with no redirects or arbitrary URLs.
 A bounded anonymous spool checks the selected bytes before reservation; Word
 exports check the saved Markdown digest at the capability before conversion.
 The source owner retains editing/export responsibility. No intermediate
-conversation deliverable is created. Migrations 0044/0045 retain immutable source
+conversation deliverable is created. Wiki revisions retain immutable source
 identities and require a verified completed receipt without a foreign key to
 capability storage. Catalogue copies still match the checked conversation's bytes.
 
@@ -1705,17 +1704,15 @@ and admission require the included set to match the template and still enforce
 availability and organization/local policy. The embedded Rust agent does not
 advertise this support.
 
-Migration `0021_managed_mcp.sql` preserves native offer identities while renaming
-`runtime_capability` to `capability_offer`, and governance keys to `source_id`.
+`capability_offer` keeps native offer identities under the governance key `source_id`.
 `capability_source` records `pod` or `managed_mcp` provenance. The central `$mcp`
 source has no runtime, ingress or template. Each connection has one linked offer
 `managed-mcp:<UUID>`; this namespace is reserved in native inventories/catalogs.
 The same offer and business permission serve every compatible pod. There is no
 second permission store and no local YAML fallback for managed selections.
 
-Migration `0023_mcp_space_ownership.sql` adds mandatory space ownership and per-space
-logical-name uniqueness. It requires an empty MCP table; existing unowned
-connections require a fresh installation, without backfill. Space purge cascades
+Each MCP connection has mandatory space ownership and per-space logical-name
+uniqueness. Space purge cascades
 through connections, offers and permissions. `$mcp` is technical provenance only.
 
 Template choices read only advertised descriptors from `capability_offer`, once
@@ -1892,9 +1889,8 @@ templates retain their usual capability selection rules.
 
 No organization connection, technical activation, availability probe or published
 inventory is needed. The MCP administration API accepts only external authentication
-modes (`none`, `bearer`, `api_key`). Migration `0024_native_tabular.sql` removes the
-obsolete service index and enforces that boundary for fresh installations. It does
-not convert existing data or grant permissions.
+modes (`none`, `bearer`, `api_key`); the `mcp_external_authentication` constraint
+enforces that boundary. It grants no permissions.
 
 When Tabular is selected, Control Plane emits an internal MCP binding containing
 only `kind: knowledge_flow_tabular` and the trusted `url`, derived from
@@ -1961,7 +1957,7 @@ The UI shares requests by space and subject and falls back to initials on absenc
 or refusal. Wiki summaries distinguish the revision's author and agent identity
 from the last metadata editor; profile photos never stand in for an agent author.
 
-Migration `0025_user_avatar.sql` records one active photo and at most one pending
+The `avatar` table records one active photo and at most one pending
 upload per subject. S3 retains the normalized 192 x 192 PNG in the existing content
 namespace; no organization document or quota is created. Inputs are JPEG, PNG or
 WebP, at most 5 MiB and 4096 x 4096 pixels. Decoding is bounded and off the async
@@ -1994,7 +1990,7 @@ revocation uses the same checks. Last-owner and dependent-project refusals leave
 all roles intact, including during concurrent departures. Resources remain owned
 by the space.
 
-Migration `0028_team_join_link.sql` stores one revocable token per team. The owner
+The `team_join_link` table stores one revocable token per team. The owner
 creates or rotates it through `/spaces/{id}/join-link`; rotation invalidates the
 previous token. Dimi confirmed **7 days** in the lot 1 chat. `/team-join-links/{token}`
 previews or redeems it after ordinary authentication, admission and consent. The
@@ -2006,15 +2002,14 @@ a former owner's link cannot continue granting access. SQL governance guards ord
 redemption, rotation, revocation and retirement. Application HTTP logs redact the
 token. Account provisioning is not part of enrollment.
 
-Migration `0029_team_avatar.sql` extends the existing avatar table (renamed from
-`user_avatar` to `avatar`) with a team owner. `/spaces/{id}/avatar` uses the personal
+The same `avatar` table also has a team owner. `/spaces/{id}/avatar` uses the personal
 photo's exact multipart parser, crop/normalization, content storage, transfer limits
 and durable sweeper. Team discovery (described below) allows reading; Manage allows upload/removal.
 Publication rechecks current authority after S3 I/O. Space purge retires both active
 and pending photos while preserving their cleanup journal and pending-write deadline.
 There is no second bucket, worker or quota account. The shared frontend crop card
 and authenticated binary client feed settings and sidebar photos; personal photos
-retain their existing endpoints. Published migrations 0001-0027 are unchanged.
+retain their existing endpoints.
 
 Reception scenarios for Dimi, after the normal migration/deployment process:
 
@@ -2063,15 +2058,13 @@ make -C docs/architecture check-models
 ### Team discovery and optional enrollment (implementation; reception pending)
 
 The lot 2 increment extends `space` with `visibility` (`hidden`/`visible`) and
-`joining_mode` (`invite_only`/`open`), through schema step
-`0032_team_discovery.sql` in the existing SQLx initialization chain. This chain
-constructs the final schema on an empty installation; it does not define support
-for upgrading an existing Swift or Weaver. This increment includes no data
-conversion, backfill, compatibility path or upgrade tests. Hidden and invite-only
+`joining_mode` (`invite_only`/`open`) in the SQLx baseline, which constructs the
+final schema on an empty installation; it does not define support for upgrading an
+existing Swift or Weaver. This increment includes no data conversion, backfill,
+compatibility path or upgrade tests. Hidden and invite-only
 are the defaults for newly created teams and projects. These are settings of the space's own
 lifecycle, removed with it, not publication or role facts. Organizations and personal
-spaces must retain the neutral defaults. Migration `0059_project_parameters.sql`
-gives projects the team parameters (description, avatar, retention, discovery);
+spaces must retain the neutral defaults. Projects have the team parameters (description, avatar, retention, discovery);
 a project never enters the organization directory. Its audience is the members
 of its parent team: `GET /spaces/{team_id}/projects`
 lists visible projects and those where the caller holds a direct role (at most 200),
@@ -2830,9 +2823,9 @@ files are not archived by this MVP; changed or unavailable evidence must be
 examined again. Space retirement deletes the associated stored records.
 
 The existing PostgreSQL database stores the organization and project register
-introduced in migration `0071`; `0072` adds reset-safe instance identity and confirmed edits. The immutable historical migration `0070` remains
-in the migration chain, but its superseded review tables have no runtime API, MCP
-tools or UI consumers. Existing historical records are not erased by this cleanup.
+(`business_process_workspace`) with reset-safe instance identity and confirmed edits. The superseded
+review tables (`business_process_case`, `business_process_review`, `business_process_decision`) remain
+in the schema, but have no runtime API, MCP tools or UI consumers.
 There is no database per project and no new Temporal workflow for this capability. Use the supported
 `initialize-schema` command; never rewrite applied migration fingerprints or
 reset shared data as a trial step. The REST contract generates the frontend

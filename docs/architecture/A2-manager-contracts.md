@@ -30,9 +30,8 @@ identifier format or lookup API.
 | Skill | `skill_id` UUID; package `name` unique within `space_id` | No separate display/logical-name pair. [`save` and `resolve`](../../apps/control-plane/src/skills/mod.rs) preserve identity on package replacement and distinguish cross-space homonyms by UUID and owning space. |
 | Model offer | [`ModelOfferKey`](../../libs/fred-rust-sdk/src/inference.rs): `source_id` + `upstream_model_id` | The source distinguishes identical upstream names. Selection and policy use the complete key; a provider-reported name is not [admission evidence](A13-models.md#responsibility-and-implementation). |
 
-The [base schema](../../apps/control-plane/migrations/0001_schema.sql) and
-[skill schema](../../apps/control-plane/migrations/0017_space_skills.sql) enforce
-the stored keys and uniqueness. Conversation metadata retains the agent UUID,
+The [base schema](../../apps/control-plane/migrations/0001_schema.sql), its
+`skill` table included, enforces the stored keys and uniqueness. Conversation metadata retains the agent UUID,
 configuration revision and display label without cascading deletion of provenance;
 [`usage/read.sql`](../../apps/control-plane/src/sessions/usage/read.sql) prefers the
 current label and falls back to the retained label. This is not a universal
@@ -95,9 +94,8 @@ kinds of rule. This catalogue serves diagnosis and maintenance.
 | Effect | None | Related rows change in the same transaction |
 
 Declarative CHECK constraints raise the same assertion signal.
-[Migration 0035](../../apps/control-plane/migrations/0035_trigger_diagnostics.sql)
-adds missing constraint/table diagnostics to existing triggers without changing
-their invariants or SQLSTATE. Every trigger needs
+Assertion triggers in the [baseline schema](../../apps/control-plane/migrations/0001_schema.sql)
+report constraint/table diagnostics with their SQLSTATE. Every trigger needs
 a comment starting with `assertion: immutability - `, `assertion: consistency - `
 or `effect: `. `make -C docs/architecture check-models` rejects a missing or
 malformed comment and a stale table. `document_move` is schema preparation: no
@@ -240,7 +238,7 @@ write authorization, departure and deletion to existing common mechanisms.
 
 The generator checks anchor existence, adjacent comments and link freshness;
 it does not prove the function's behavior. Test presence is not an execution result
-or deployed acceptance. [SQL publication constraints](../../apps/control-plane/migrations/0018_marketplace.sql)
+or deployed acceptance. [SQL publication constraints](../../apps/control-plane/migrations/0001_schema.sql)
 remain separate from the source prompt's ownership. The
 [marketplace transactions](../../apps/control-plane/src/marketplaces/store.rs)
 implement snapshot approval, withdrawal and installation receipts; the
@@ -276,7 +274,7 @@ acceptance of an application's business operations.
 
 | Source | Responsibility |
 | --- | --- |
-| [Migration 0034](../../apps/control-plane/migrations/0034_hosted_applications.sql) and [0056](../../apps/control-plane/migrations/0056_organization_applications.sql) | Organization-owned registry and one linked `capability_offer` under `$applications`; no runtime entry. Logical names are unique within an organization; purge cascades to its registry and offers. |
+| [`application`](../../apps/control-plane/migrations/0001_schema.sql) | Organization-owned registry and one linked `capability_offer` under `$applications`; no runtime entry. Logical names are unique within an organization; purge cascades to its registry and offers. |
 | [Registry handlers](../../apps/control-plane/src/applications/http.rs) | Organization Owner registration, unauthorized initially; revision-checked updates; authorized collective-space catalogue without internal URLs. |
 | [Admission](../../apps/control-plane/src/applications/mod.rs) and [capability policy](../../apps/control-plane/src/agents/enablement.rs) | Existing entry permission and organization ceiling, narrowed by team/project policy; personal spaces excluded. |
 | [Proxy](../../apps/control-plane/src/applications/proxy.rs) | Approved destination, bounded transport and credential separation; see the [root transport inventory](A12-control-plane-api.md#root-application-transport). |

@@ -18,7 +18,7 @@ not imply identical provisioning, defaults or transport.
 
 | Boundary | Canonical reference |
 | --- | --- |
-| Ownership and identity | [SQL migration 0023](../../apps/control-plane/migrations/0023_mcp_space_ownership.sql): required owning space, stable UUID and logical name unique per space |
+| Ownership and identity | [SQL schema](../../apps/control-plane/migrations/0001_schema.sql): required owning space, stable UUID and logical name unique per space |
 | Connection management and validation | [MCP HTTP contract](../../apps/control-plane/src/mcp_connections/http.rs), [organization-scoped REST inventory](A12-control-plane-api.md#spaces-routes) |
 | Permission | [Existing offer governance](../../apps/control-plane/src/agents/enablement.rs) and [role matrix](A7-action-role-matrix.md#model-administration-and-the-first-managed-chat) |
 | Execution | [Managed MCP runtime](../../libs/fred-runtime/fred_runtime/common/managed_mcp.py) and [tool integration](../../libs/fred-runtime/fred_runtime/common/mcp_runtime.py) |
@@ -29,7 +29,7 @@ an external connection with a reviewed inventory from an internal Knowledge Flow
 [Admission](../../apps/control-plane/src/mcp_connections/store.rs) constructs the latter
 without discovery or a connection row; the runtime checks its destination and uses
 turn delegation. The [capability README](../../libs/capabilities/fred-capability-mcp/README.md)
-explains configuration and the [fresh-install constraint](../../apps/control-plane/migrations/0024_native_tabular.sql)
+explains configuration and the [schema constraint](../../apps/control-plane/migrations/0001_schema.sql)
 excludes internal authentication from administrable connections.
 
 The following fragments are generated from existing responsibility anchors; they
@@ -79,7 +79,7 @@ it does not certify every deletion, replacement or in-flight execution scenario.
 | Python execution | [`TurnAuthority`](../../libs/fred-runtime/fred_runtime/model_routing/turn.py), [`RoutedChatModelFactory`](../../libs/fred-runtime/fred_runtime/model_routing/provider.py) | [`checked_clients`](../../libs/fred-runtime/fred_runtime/model_routing/guard.py) checks destination/authentication before transport |
 | Client translation | `InferenceAdmission.chat_settings` in [`contracts.weaver`](../../libs/fred-sdk/fred_sdk/contracts/weaver.py) | Agent Pod and Knowledge Flow build chat clients from the admitted protocol, destination and options alone |
 | Embedded Rust execution | [`InferenceTurn`](../../libs/fred-rust-agent/src/turn.rs) | [`Ralph`](../../libs/fred-rust-agent/README.md), hosted by Control Plane; local binding or encrypted credential checked before inference |
-| Document models | Policy `embedding`, `vision` and `default`; source `embedding_models` attestation; [migration 0020](../../apps/control-plane/migrations/0020_document_models.sql) lock trigger | Stage claim [`stage_models`](../../apps/control-plane/src/processing/store.rs) / [`admit_document`](../../apps/control-plane/src/model_catalog/instance.rs) for the worker; [`cp_read.organization_model`](../../apps/control-plane/migrations/0020_document_models.sql), with the same availability criteria, for search and document tools |
+| Document models | Policy `embedding`, `vision` and `default`; source `embedding_models` attestation; [schema](../../apps/control-plane/migrations/0001_schema.sql) lock trigger | Stage claim [`stage_models`](../../apps/control-plane/src/processing/store.rs) / [`admit_document`](../../apps/control-plane/src/model_catalog/instance.rs) for the worker; [`cp_read.organization_model`](../../apps/control-plane/migrations/0001_schema.sql), with the same availability criteria, for search and document tools |
 | Knowledge Flow execution | [`DocumentModels`](../../libs/fred-knowledge/fred_knowledge/models.py) | Worker [`admit_models`](../../apps/knowledge-flow-worker/knowledge_flow_worker/application_context.py), backend [`organization_models`](../../apps/knowledge-flow-backend/knowledge_flow_backend/common/organization_models.py); local binding or destination-bound encrypted credential checked before inference; corpus stores cached by `DocumentModels.identity` |
 
 Selection is shared; transport support is not identical. The
@@ -178,7 +178,7 @@ generation is admitted before the claim records anything. The first indexing cla
 then locks the corpus on exactly the admitted model, in the claim's transaction and
 serialized with policy writes on the policy row; a policy changed in between is
 retried, never locked on another model. A trigger refuses ordinary changes or deletion of the lock while the organization
-exists. Migration 0054 permits changing the active model once the recorded corpus
+exists. It permits changing the active model once the recorded corpus
 reconstruction succeeds in the same transaction. A committed stage replays its
 result with no admission, so a source disabled afterwards cannot block the replay.
 
