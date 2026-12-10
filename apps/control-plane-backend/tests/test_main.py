@@ -1823,6 +1823,7 @@ async def test_team_agent_templates_aggregates_runtime_catalog(
             "default_tuning_fields": [],
             "available_capabilities": [],
             "supports_capabilities": True,
+            "inherited_capability_ids": [],
             "default_capability_ids": [],
         }
     ]
@@ -1856,9 +1857,11 @@ async def test_team_agent_instances_returns_managed_identity(
             "status": "enabled",
             "created_by": "internal-admin",
             "tuning_field_values": {},
+            "excluded_inherited_capability_ids": [],
+            "inherited_capability_ids": [],
+            "capability_config": {},
             "runtime_status": "unavailable",
             "catalog_warnings": [],
-            "capability_config": {},
         }
     ]
 
