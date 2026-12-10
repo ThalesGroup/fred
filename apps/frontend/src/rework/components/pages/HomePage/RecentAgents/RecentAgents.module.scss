@@ -51,27 +51,44 @@
   font: var(--font-body-medium);
 }
 
-/* Horizontal launcher row; wraps rather than overflowing on narrow viewports.
- * 12px gap between tiles, per spec. */
-.row {
-  --cols: 3;
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 12px;
+$tile-width: 220px;
+$tile-gap: 12px;
+$two-tiles: 2 * $tile-width + $tile-gap;
+$three-tiles: 3 * $tile-width + 2 * $tile-gap;
 
-  /* Explicit width from the column count (2 → 2, 4 → 2 + 2, 5 → 3 + 2): a
-   * fit-content row would shrink to its tiles' text and stack them. */
-  width: calc(var(--cols) * 220px + (var(--cols) - 1) * 12px);
-  max-width: 100%;
+/* The heading and the first row share an edge at each column count. */
+.section[data-variant="compact"] {
+  --row-width: #{$three-tiles};
+  --row-width-limit: #{$three-tiles};
+  max-width: min(var(--row-width), var(--row-width-limit));
 
   &[data-count="1"] {
-    --cols: 1;
+    --row-width: #{$tile-width};
   }
 
   &[data-count="2"],
   &[data-count="4"] {
-    --cols: 2;
+    --row-width: #{$two-tiles};
+  }
+
+  @container home-scroller (width < #{$three-tiles}) {
+    --row-width-limit: #{$two-tiles};
+  }
+
+  @container home-scroller (width < #{$two-tiles}) {
+    --row-width-limit: #{$tile-width};
+  }
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: $tile-gap;
+  width: 100%;
+
+  > * {
+    flex: 0 0 min(100%, #{$tile-width});
   }
 }
 
