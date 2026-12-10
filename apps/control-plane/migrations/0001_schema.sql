@@ -537,19 +537,25 @@ comment on table user_context is
 
 -- Uploads, processing and storage quota -----------------------------------------------
 
--- Namespace and inventory progress have a different lifetime from any upload.
+-- The installation's storage namespace has a different lifetime from any upload.
 create table document_storage (
     singleton boolean primary key default true check(singleton),
     namespace uuid not null,
     endpoint text not null,
     bucket text not null,
     prefix text not null,
+    derived_endpoint text,
+    derived_bucket text,
+    derived_prefix text
+);
+
+-- Progress and lease of the sweep over that namespace's originals; Storage::new creates the row at startup.
+create table document_storage_inventory (
+    singleton boolean primary key default true check(singleton)
+        references document_storage(singleton) on delete cascade,
     inventory_cursor text,
     inventory_bytes bigint not null default 0,
     orphan_bytes bigint not null default 0,
-    derived_endpoint text,
-    derived_bucket text,
-    derived_prefix text,
     inventory_completed_at timestamptz,
     lease_owner uuid,
     lease_until timestamptz

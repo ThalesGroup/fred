@@ -2290,7 +2290,7 @@ async fn retired_folders_and_documents_are_absent_from_reads_and_producers() {
 
     d.storage.cleanup_tick().await.unwrap();
     let completed: bool = sqlx::query_scalar(
-        "select inventory_completed_at is not null from document_storage where singleton",
+        "select inventory_completed_at is not null from document_storage_inventory where singleton",
     )
     .fetch_one(&d.e.pool)
     .await

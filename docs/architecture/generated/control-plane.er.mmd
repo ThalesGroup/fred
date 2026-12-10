@@ -17,6 +17,7 @@ erDiagram
 "control_plane.document_content" }o--|| "control_plane.document" : "document_id"
 "control_plane.document_content" }o--|| "control_plane.document_content" : "source_content_id, document_id"
 "control_plane.avatar" }o--o| "control_plane.space" : "space_id"
+"control_plane.document_storage_inventory" |o--|| "control_plane.document_storage" : "singleton"
 "control_plane.document_upload" }o--o| "control_plane.document" : "target_document_id"
 "control_plane.document_upload" }o--o| "control_plane.document_content" : "content_id"
 "control_plane.document_upload" }o--o| "control_plane.document_content" : "content_id, target_document_id"
@@ -329,12 +330,15 @@ erDiagram
   text endpoint
   text bucket
   text prefix
-  text inventory_cursor
-  bigint inventory_bytes
-  bigint orphan_bytes
   text derived_endpoint
   text derived_bucket
   text derived_prefix
+}
+"control_plane.document_storage_inventory" {
+  boolean singleton FK
+  text inventory_cursor
+  bigint inventory_bytes
+  bigint orphan_bytes
   timestamp_with_time_zone inventory_completed_at
   uuid lease_owner
   timestamp_with_time_zone lease_until

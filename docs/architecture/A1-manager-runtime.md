@@ -361,8 +361,9 @@ The lock remains held through SQL commit; the authority remains transaction-loca
 
 `documents::Storage` shares one configured S3 client and bounded transfer permits.
 The SQL `document_upload` journal records attempts; `document` contains published
-originals only. `document_storage` records one namespace binding, inventory cursor
-and maintenance lease, independently of individual request retention.
+originals only. `document_storage` records one namespace binding and
+`document_storage_inventory` its inventory cursor and maintenance lease,
+independently of individual request retention.
 
 Authority is evaluated from SQL grants at each admission/publication boundary,
 using the transaction holding the relevant organization lock.

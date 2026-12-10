@@ -63,19 +63,19 @@ impl Storage {
             return Ok(());
         }
         let owner = Uuid::new_v4();
-        let claimed = sqlx::query("update document_storage set lease_owner=$1,lease_until=clock_timestamp()+make_interval(secs=>$2) where singleton and (lease_until is null or lease_until<clock_timestamp())")
+        let claimed = sqlx::query("update document_storage_inventory set lease_owner=$1,lease_until=clock_timestamp()+make_interval(secs=>$2) where singleton and (lease_until is null or lease_until<clock_timestamp())")
             .bind(owner).bind((self.config.limits.s3_seconds+30) as f64).execute(&self.pool).await?.rows_affected();
         if claimed == 0 {
             return Ok(());
         }
         let result = self.cleanup_page(owner).await;
-        sqlx::query("update document_storage set lease_owner=null,lease_until=null where singleton and lease_owner=$1")
+        sqlx::query("update document_storage_inventory set lease_owner=null,lease_until=null where singleton and lease_owner=$1")
             .bind(owner).execute(&self.pool).await?;
         result
     }
 
     async fn renew(&self, owner: Uuid) -> Result<()> {
-        let updated=sqlx::query("update document_storage set lease_until=clock_timestamp()+make_interval(secs=>$2) where singleton and lease_owner=$1 and lease_until>clock_timestamp()")
+        let updated=sqlx::query("update document_storage_inventory set lease_until=clock_timestamp()+make_interval(secs=>$2) where singleton and lease_owner=$1 and lease_until>clock_timestamp()")
             .bind(owner).bind((self.config.limits.s3_seconds+30) as f64).execute(&self.pool).await?.rows_affected();
         ensure!(updated == 1, "document cleanup lease lost");
         Ok(())
@@ -168,7 +168,7 @@ impl Storage {
             .bind(batch).execute(&self.pool).await?;
         self.renew(owner).await?;
         let cursor: Option<String> = sqlx::query_scalar(
-            "select inventory_cursor from document_storage where singleton and lease_owner=$1",
+            "select inventory_cursor from document_storage_inventory where singleton and lease_owner=$1",
         )
         .bind(owner)
         .fetch_one(&self.pool)
@@ -211,7 +211,7 @@ impl Storage {
         }
         self.renew(owner).await?;
         // A complete rescan is essential: a timed-out Put can finish after Delete.
-        sqlx::query("update document_storage set inventory_cursor=$2,inventory_bytes=case when $2::text is null then 0 else inventory_bytes+$3 end,orphan_bytes=case when $2::text is null then inventory_bytes+$3 else greatest(orphan_bytes,inventory_bytes+$3) end,inventory_completed_at=case when $2::text is null then clock_timestamp() else inventory_completed_at end where singleton and lease_owner=$1")
+        sqlx::query("update document_storage_inventory set inventory_cursor=$2,inventory_bytes=case when $2::text is null then 0 else inventory_bytes+$3 end,orphan_bytes=case when $2::text is null then inventory_bytes+$3 else greatest(orphan_bytes,inventory_bytes+$3) end,inventory_completed_at=case when $2::text is null then clock_timestamp() else inventory_completed_at end where singleton and lease_owner=$1")
             .bind(owner).bind(page.next).bind(retained_orphans).execute(&self.pool).await?;
         // The database runs local and organization reservation accounting.
         sqlx::query("delete from document_upload where id in (select id from document_upload where status='failed' and not put_pending and session_id is null and cleaned_at is not null and completed_at<clock_timestamp()-make_interval(days=>$1) order by completed_at,id limit $2)")

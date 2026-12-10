@@ -689,7 +689,7 @@ The API sweeps every 30 s with batches of 100 by default. Its upload lease is
 therefore leaves durable pending work until expiry; no stale token can publish it.
 Journal delete attempts back off exponentially up to one hour; inventory retries
 independently on periodic scans. Contended organization expiration is deferred 30 s. Inventory cursor, incomplete orphan bytes and last
-completion are durable in `document_storage`. The persisted journal and inventory
+completion are durable in `document_storage_inventory`. The persisted journal and inventory
 row expose cleanup backlog for SQL inspection;
 journal HEAD/Delete failures emit INFO with `outcome=retry`, inventory HEAD/Delete failures
 conservatively accumulate `orphan_bytes` without blocking subsequent keys, and interrupted sweeps emit WARN before later retries.
