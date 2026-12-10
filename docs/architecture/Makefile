@@ -11,7 +11,7 @@ ROOT            := $(realpath ../..)
 ER_COMPONENTS   ?= control-plane
 ER_MODE         ?= write
 MODEL_REFERENCE := docs/architecture/A13-models.md
-MODEL_CONTRACTS := $(MODEL_REFERENCE) docs/architecture/A12-control-plane-api.md docs/architecture/A2-manager-contracts.md
+MODEL_CONTRACTS := $(MODEL_REFERENCE) docs/architecture/A12-control-plane-api.md docs/architecture/A2-manager-contracts.md docs/architecture/A15-configuration-and-data.md
 MODEL_PAGES     := docs/architecture/06-resources.md docs/architecture/01-system-overview.md docs/architecture/02.3-agent-administration.md docs/architecture/08-operations.md $(MODEL_REFERENCE)
 RENDER_PAGES    ?= $(wildcard *.md)
 
@@ -38,6 +38,11 @@ er: ## Regenerate generated/<component>.er.mmd from each component's migrations
 		if [ "$(ER_MODE)" = check ]; then \
 			cmp "$$tmp" generated/$$c.triggers.json || { echo "Stale trigger catalogue: run make er" >&2; exit 1; }; \
 		else cp "$$tmp" generated/$$c.triggers.json; fi; \
+		docker exec -i $$pg psql -X -U postgres -qAt -v ON_ERROR_STOP=1 < tools/classes.sql > "$$tmp"; \
+		$(PYTHON) tools/docs.py tidy-classes "$$tmp"; \
+		if [ "$(ER_MODE)" = check ]; then \
+			cmp "$$tmp" generated/$$c.classes.json || { echo "Stale class catalogue: run make er" >&2; exit 1; }; \
+		else cp "$$tmp" generated/$$c.classes.json; fi; \
 		addr=$$(docker port $$pg 5432/tcp | head -n1); \
 		docker run --rm --network host $(TBLS_IMAGE) out -t mermaid \
 			"postgres://postgres:docs@$$addr/postgres?sslmode=disable" > "$$tmp"; \

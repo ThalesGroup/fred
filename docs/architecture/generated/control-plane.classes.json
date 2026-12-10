@@ -1,0 +1,924 @@
+{
+  "columns": [
+    {
+      "column": "tuning",
+      "comment": "anchor: a capability's configuration in tuning names document libraries (data), without a foreign key",
+      "table": "agent_instance"
+    },
+    {
+      "column": "folder_id",
+      "comment": "anchor: the managed mirror's dedicated root folder (data)",
+      "table": "kb_instance"
+    },
+    {
+      "column": "file_id",
+      "comment": "anchor: the organization's PowerPoint template original (data)",
+      "table": "organization_powerpoint_settings"
+    }
+  ],
+  "foreign_keys": [
+    {
+      "columns": [
+        "space_id"
+      ],
+      "comment": null,
+      "references": "space",
+      "table": "agent_instance"
+    },
+    {
+      "columns": [
+        "organization_id"
+      ],
+      "comment": null,
+      "references": "space",
+      "table": "agent_template_policy"
+    },
+    {
+      "columns": [
+        "api_origin",
+        "organization_id"
+      ],
+      "comment": null,
+      "references": "application_service",
+      "table": "application"
+    },
+    {
+      "columns": [
+        "organization_id"
+      ],
+      "comment": null,
+      "references": "space",
+      "table": "application"
+    },
+    {
+      "columns": [
+        "source_id",
+        "capability_id"
+      ],
+      "comment": null,
+      "references": "capability_offer",
+      "table": "application"
+    },
+    {
+      "columns": [
+        "ui_origin",
+        "organization_id"
+      ],
+      "comment": null,
+      "references": "application_service",
+      "table": "application"
+    },
+    {
+      "columns": [
+        "organization_id"
+      ],
+      "comment": null,
+      "references": "space",
+      "table": "application_service"
+    },
+    {
+      "columns": [
+        "organization_id"
+      ],
+      "comment": null,
+      "references": "space",
+      "table": "conversation_trace_settings"
+    },
+    {
+      "columns": [
+        "definition_id"
+      ],
+      "comment": null,
+      "references": "kb_definition",
+      "table": "kb_instance"
+    },
+    {
+      "columns": [
+        "folder_id",
+        "space_id"
+      ],
+      "comment": "anchor: the managed mirror's dedicated root folder (data)",
+      "references": "folder",
+      "table": "kb_instance"
+    },
+    {
+      "columns": [
+        "space_id"
+      ],
+      "comment": null,
+      "references": "space",
+      "table": "kb_instance"
+    },
+    {
+      "columns": [
+        "organization_id"
+      ],
+      "comment": null,
+      "references": "space",
+      "table": "kb_service"
+    },
+    {
+      "columns": [
+        "space_id"
+      ],
+      "comment": null,
+      "references": "space",
+      "table": "mcp_connection"
+    },
+    {
+      "columns": [
+        "organization_id"
+      ],
+      "comment": null,
+      "references": "space",
+      "table": "organization_capability"
+    },
+    {
+      "columns": [
+        "source_id",
+        "capability_id"
+      ],
+      "comment": null,
+      "references": "capability_offer",
+      "table": "organization_capability"
+    },
+    {
+      "columns": [
+        "agent_instance_id"
+      ],
+      "comment": null,
+      "references": "agent_instance",
+      "table": "organization_home_agent"
+    },
+    {
+      "columns": [
+        "organization_id"
+      ],
+      "comment": null,
+      "references": "organization_home_settings",
+      "table": "organization_home_agent"
+    },
+    {
+      "columns": [
+        "organization_id"
+      ],
+      "comment": null,
+      "references": "space",
+      "table": "organization_home_settings"
+    },
+    {
+      "columns": [
+        "organization_id"
+      ],
+      "comment": null,
+      "references": "space",
+      "table": "organization_model_catalog"
+    },
+    {
+      "columns": [
+        "source_id"
+      ],
+      "comment": null,
+      "references": "model_source",
+      "table": "organization_model_catalog"
+    },
+    {
+      "columns": [
+        "organization_id"
+      ],
+      "comment": null,
+      "references": "space",
+      "table": "organization_model_metadata"
+    },
+    {
+      "columns": [
+        "organization_id",
+        "source_id"
+      ],
+      "comment": null,
+      "references": "organization_model_source",
+      "table": "organization_model_metadata"
+    },
+    {
+      "columns": [
+        "source_id",
+        "upstream_model_id"
+      ],
+      "comment": null,
+      "references": "model_offer",
+      "table": "organization_model_metadata"
+    },
+    {
+      "columns": [
+        "organization_id"
+      ],
+      "comment": null,
+      "references": "organization_model_policy",
+      "table": "organization_model_permission"
+    },
+    {
+      "columns": [
+        "organization_id",
+        "source_id"
+      ],
+      "comment": null,
+      "references": "organization_model_source",
+      "table": "organization_model_permission"
+    },
+    {
+      "columns": [
+        "source_id",
+        "upstream_model_id"
+      ],
+      "comment": null,
+      "references": "model_offer",
+      "table": "organization_model_permission"
+    },
+    {
+      "columns": [
+        "organization_id"
+      ],
+      "comment": null,
+      "references": "space",
+      "table": "organization_model_policy"
+    },
+    {
+      "columns": [
+        "organization_id",
+        "corpus_generation"
+      ],
+      "comment": null,
+      "references": "organization_vector_reindex",
+      "table": "organization_model_policy"
+    },
+    {
+      "columns": [
+        "organization_id",
+        "creation_assistant_source_id",
+        "creation_assistant_upstream_model_id"
+      ],
+      "comment": null,
+      "references": "organization_model_permission",
+      "table": "organization_model_policy"
+    },
+    {
+      "columns": [
+        "organization_id",
+        "default_source_id",
+        "default_upstream_model_id"
+      ],
+      "comment": null,
+      "references": "organization_model_permission",
+      "table": "organization_model_policy"
+    },
+    {
+      "columns": [
+        "organization_id",
+        "embedding_source_id",
+        "embedding_upstream_model_id"
+      ],
+      "comment": null,
+      "references": "organization_model_permission",
+      "table": "organization_model_policy"
+    },
+    {
+      "columns": [
+        "organization_id",
+        "fallback_source_id",
+        "fallback_upstream_model_id"
+      ],
+      "comment": null,
+      "references": "organization_model_permission",
+      "table": "organization_model_policy"
+    },
+    {
+      "columns": [
+        "organization_id",
+        "reranker_source_id",
+        "reranker_upstream_model_id"
+      ],
+      "comment": null,
+      "references": "organization_model_permission",
+      "table": "organization_model_policy"
+    },
+    {
+      "columns": [
+        "organization_id",
+        "title_source_id",
+        "title_upstream_model_id"
+      ],
+      "comment": null,
+      "references": "organization_model_permission",
+      "table": "organization_model_policy"
+    },
+    {
+      "columns": [
+        "organization_id",
+        "transcription_source_id",
+        "transcription_upstream_model_id"
+      ],
+      "comment": null,
+      "references": "organization_model_permission",
+      "table": "organization_model_policy"
+    },
+    {
+      "columns": [
+        "organization_id",
+        "vision_source_id",
+        "vision_upstream_model_id"
+      ],
+      "comment": null,
+      "references": "organization_model_permission",
+      "table": "organization_model_policy"
+    },
+    {
+      "columns": [
+        "organization_id",
+        "source_id"
+      ],
+      "comment": null,
+      "references": "organization_model_source",
+      "table": "organization_model_scope"
+    },
+    {
+      "columns": [
+        "source_id",
+        "upstream_model_id"
+      ],
+      "comment": null,
+      "references": "model_offer",
+      "table": "organization_model_scope"
+    },
+    {
+      "columns": [
+        "team_id",
+        "organization_id"
+      ],
+      "comment": null,
+      "references": "space",
+      "table": "organization_model_scope"
+    },
+    {
+      "columns": [
+        "organization_id"
+      ],
+      "comment": null,
+      "references": "space",
+      "table": "organization_model_source"
+    },
+    {
+      "columns": [
+        "source_id"
+      ],
+      "comment": null,
+      "references": "model_source",
+      "table": "organization_model_source"
+    },
+    {
+      "columns": [
+        "file_id"
+      ],
+      "comment": "anchor: the organization's PowerPoint template original (data)",
+      "references": "powerpoint_file",
+      "table": "organization_powerpoint_settings"
+    },
+    {
+      "columns": [
+        "organization_id"
+      ],
+      "comment": null,
+      "references": "space",
+      "table": "organization_powerpoint_settings"
+    },
+    {
+      "columns": [
+        "runtime_id",
+        "capability_id"
+      ],
+      "comment": null,
+      "references": "capability_offer",
+      "table": "organization_powerpoint_settings"
+    },
+    {
+      "columns": [
+        "creation_model_source_id",
+        "creation_model_upstream_id"
+      ],
+      "comment": null,
+      "references": "model_offer",
+      "table": "organization_prompt_settings"
+    },
+    {
+      "columns": [
+        "organization_id"
+      ],
+      "comment": null,
+      "references": "space",
+      "table": "organization_prompt_settings"
+    },
+    {
+      "columns": [
+        "space_id"
+      ],
+      "comment": null,
+      "references": "space",
+      "table": "prompt"
+    },
+    {
+      "columns": [
+        "space_id",
+        "category_id"
+      ],
+      "comment": null,
+      "references": "prompt_category",
+      "table": "prompt"
+    },
+    {
+      "columns": [
+        "space_id"
+      ],
+      "comment": null,
+      "references": "space",
+      "table": "prompt_category"
+    },
+    {
+      "columns": [
+        "space_id"
+      ],
+      "comment": null,
+      "references": "space",
+      "table": "skill"
+    },
+    {
+      "columns": [
+        "deletion_id"
+      ],
+      "comment": null,
+      "references": "deletion",
+      "table": "space"
+    },
+    {
+      "columns": [
+        "organization_id"
+      ],
+      "comment": null,
+      "references": "space",
+      "table": "space"
+    },
+    {
+      "columns": [
+        "parent_id"
+      ],
+      "comment": null,
+      "references": "space",
+      "table": "space"
+    },
+    {
+      "columns": [
+        "parent_id",
+        "organization_id"
+      ],
+      "comment": null,
+      "references": "space",
+      "table": "space"
+    },
+    {
+      "columns": [
+        "source_id",
+        "capability_id"
+      ],
+      "comment": null,
+      "references": "capability_offer",
+      "table": "space_capability_permission"
+    },
+    {
+      "columns": [
+        "space_id",
+        "source_id"
+      ],
+      "comment": null,
+      "references": "space_capability_policy",
+      "table": "space_capability_permission"
+    },
+    {
+      "columns": [
+        "source_id"
+      ],
+      "comment": null,
+      "references": "capability_source",
+      "table": "space_capability_policy"
+    },
+    {
+      "columns": [
+        "space_id"
+      ],
+      "comment": null,
+      "references": "space",
+      "table": "space_capability_policy"
+    },
+    {
+      "columns": [
+        "space_id"
+      ],
+      "comment": null,
+      "references": "space",
+      "table": "space_context"
+    },
+    {
+      "columns": [
+        "default_source_id",
+        "default_upstream_model_id"
+      ],
+      "comment": null,
+      "references": "model_offer",
+      "table": "space_model_policy"
+    },
+    {
+      "columns": [
+        "space_id"
+      ],
+      "comment": null,
+      "references": "space",
+      "table": "space_model_policy"
+    },
+    {
+      "columns": [
+        "source_id",
+        "upstream_model_id"
+      ],
+      "comment": null,
+      "references": "model_offer",
+      "table": "space_model_setting"
+    },
+    {
+      "columns": [
+        "space_id"
+      ],
+      "comment": null,
+      "references": "space_model_policy",
+      "table": "space_model_setting"
+    },
+    {
+      "columns": [
+        "space_id"
+      ],
+      "comment": null,
+      "references": "space",
+      "table": "space_role_grant"
+    }
+  ],
+  "tables": [
+    {
+      "comment": "configuration",
+      "table": "agent_instance"
+    },
+    {
+      "comment": "data",
+      "table": "agent_memory_note"
+    },
+    {
+      "comment": "data",
+      "table": "agent_memory_proposal"
+    },
+    {
+      "comment": "configuration",
+      "table": "agent_template_policy"
+    },
+    {
+      "comment": "configuration",
+      "table": "application"
+    },
+    {
+      "comment": "configuration: Exclusive organization ownership of canonical HTTP origins; deployment isolation and DNS aliases remain operator responsibilities.",
+      "table": "application_service"
+    },
+    {
+      "comment": "data",
+      "table": "artifact"
+    },
+    {
+      "comment": "data",
+      "table": "avatar"
+    },
+    {
+      "comment": "data",
+      "table": "business_process_workspace"
+    },
+    {
+      "comment": "data",
+      "table": "business_process_workspace_decision"
+    },
+    {
+      "comment": "platform",
+      "table": "capability_offer"
+    },
+    {
+      "comment": "state",
+      "table": "capability_preparation"
+    },
+    {
+      "comment": "platform",
+      "table": "capability_source"
+    },
+    {
+      "comment": "data",
+      "table": "conversation_trace"
+    },
+    {
+      "comment": "personal",
+      "table": "conversation_trace_consent"
+    },
+    {
+      "comment": "data",
+      "table": "conversation_trace_model_origin"
+    },
+    {
+      "comment": "state",
+      "table": "conversation_trace_object"
+    },
+    {
+      "comment": "data",
+      "table": "conversation_trace_segment"
+    },
+    {
+      "comment": "configuration",
+      "table": "conversation_trace_settings"
+    },
+    {
+      "comment": "state",
+      "table": "deletion"
+    },
+    {
+      "comment": "data",
+      "table": "document"
+    },
+    {
+      "comment": "data",
+      "table": "document_content"
+    },
+    {
+      "comment": "state",
+      "table": "document_move"
+    },
+    {
+      "comment": "state",
+      "table": "document_processing"
+    },
+    {
+      "comment": "platform",
+      "table": "document_storage"
+    },
+    {
+      "comment": "state",
+      "table": "document_storage_inventory"
+    },
+    {
+      "comment": "state",
+      "table": "document_upload"
+    },
+    {
+      "comment": "data",
+      "table": "embedded_agent_conversation"
+    },
+    {
+      "comment": "data",
+      "table": "folder"
+    },
+    {
+      "comment": "data",
+      "table": "generation"
+    },
+    {
+      "comment": "platform",
+      "table": "kb_definition"
+    },
+    {
+      "comment": "configuration",
+      "table": "kb_instance"
+    },
+    {
+      "comment": "state",
+      "table": "kb_run"
+    },
+    {
+      "comment": "state",
+      "table": "kb_schedule"
+    },
+    {
+      "comment": "configuration",
+      "table": "kb_service"
+    },
+    {
+      "comment": "state",
+      "table": "kb_source_document"
+    },
+    {
+      "comment": "state",
+      "table": "marketplace_entry"
+    },
+    {
+      "comment": "state",
+      "table": "marketplace_installation"
+    },
+    {
+      "comment": "state",
+      "table": "marketplace_proposal"
+    },
+    {
+      "comment": "state",
+      "table": "marketplace_proposal_original"
+    },
+    {
+      "comment": "configuration",
+      "table": "mcp_connection"
+    },
+    {
+      "comment": "state",
+      "table": "mcp_connection_observation"
+    },
+    {
+      "comment": "platform",
+      "table": "model_offer"
+    },
+    {
+      "comment": "platform",
+      "table": "model_source"
+    },
+    {
+      "comment": "state",
+      "table": "model_source_observation"
+    },
+    {
+      "comment": "data: Consumption fact per offer in a report (one run); reports are atomic and idempotent by report_id (Idempotency-Key). A turn consumes the sum of its reports. Future aggregates derive from this table.",
+      "table": "model_usage"
+    },
+    {
+      "comment": "configuration",
+      "table": "organization_capability"
+    },
+    {
+      "comment": "configuration",
+      "table": "organization_home_agent"
+    },
+    {
+      "comment": "configuration",
+      "table": "organization_home_settings"
+    },
+    {
+      "comment": "configuration",
+      "table": "organization_model_catalog"
+    },
+    {
+      "comment": "secret",
+      "table": "organization_model_credential"
+    },
+    {
+      "comment": "state",
+      "table": "organization_model_initialization"
+    },
+    {
+      "comment": "configuration",
+      "table": "organization_model_metadata"
+    },
+    {
+      "comment": "configuration",
+      "table": "organization_model_permission"
+    },
+    {
+      "comment": "configuration",
+      "table": "organization_model_policy"
+    },
+    {
+      "comment": "configuration",
+      "table": "organization_model_scope"
+    },
+    {
+      "comment": "configuration",
+      "table": "organization_model_source"
+    },
+    {
+      "comment": "configuration",
+      "table": "organization_powerpoint_settings"
+    },
+    {
+      "comment": "configuration",
+      "table": "organization_prompt_settings"
+    },
+    {
+      "comment": "state",
+      "table": "organization_vector_reindex"
+    },
+    {
+      "comment": "platform",
+      "table": "platform_bootstrap"
+    },
+    {
+      "comment": "platform",
+      "table": "platform_role_grant"
+    },
+    {
+      "comment": "platform",
+      "table": "platform_ui_settings"
+    },
+    {
+      "comment": "data",
+      "table": "powerpoint_file"
+    },
+    {
+      "comment": "configuration",
+      "table": "prompt"
+    },
+    {
+      "comment": "configuration",
+      "table": "prompt_category"
+    },
+    {
+      "comment": "personal",
+      "table": "prompt_favorite"
+    },
+    {
+      "comment": "platform",
+      "table": "runtime_catalog"
+    },
+    {
+      "comment": "platform",
+      "table": "runtime_template_capability"
+    },
+    {
+      "comment": "data",
+      "table": "session_metadata"
+    },
+    {
+      "comment": "configuration",
+      "table": "skill"
+    },
+    {
+      "comment": "configuration",
+      "table": "space"
+    },
+    {
+      "comment": "configuration",
+      "table": "space_capability_permission"
+    },
+    {
+      "comment": "configuration",
+      "table": "space_capability_policy"
+    },
+    {
+      "comment": "configuration: Business context of a space, injected into agent prompts for turns in that space and its descendants",
+      "table": "space_context"
+    },
+    {
+      "comment": "configuration",
+      "table": "space_model_policy"
+    },
+    {
+      "comment": "configuration",
+      "table": "space_model_setting"
+    },
+    {
+      "comment": "configuration",
+      "table": "space_role_grant"
+    },
+    {
+      "comment": "state: Current primary file bytes and pending positive growth reservations, including PowerPoint configuration files. Previews and superseded contents are cleanup inventory, not user quota. Local and organization_total accounts overlap.",
+      "table": "storage_budget"
+    },
+    {
+      "comment": "secret",
+      "table": "team_join_link"
+    },
+    {
+      "comment": "personal",
+      "table": "terms_acceptance"
+    },
+    {
+      "comment": "personal: Private context a person gives every agent, injected as turn context of their conversations",
+      "table": "user_context"
+    },
+    {
+      "comment": "personal",
+      "table": "user_identity"
+    },
+    {
+      "comment": "personal",
+      "table": "users_preferences"
+    },
+    {
+      "comment": "state",
+      "table": "vector_corpus_retirement"
+    },
+    {
+      "comment": "data",
+      "table": "wiki_page"
+    },
+    {
+      "comment": "data",
+      "table": "wiki_page_index"
+    },
+    {
+      "comment": "data",
+      "table": "wiki_revision"
+    }
+  ]
+}

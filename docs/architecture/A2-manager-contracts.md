@@ -72,6 +72,7 @@ are outside this catalogue.
 | `user_identity`, `terms_acceptance` | Observed directory profile and personal consent; neither grants content access. |
 
 The ER diagram lists all tables, columns and keys; this table groups responsibilities.
+[Configuration and data classes](A15-configuration-and-data.md) gives each table its class.
 The [document storage reference](A9-documents.md#processing-behavior) distinguishes
 the shared replacement and reprocessing foundation from human admission, which
 still refuses processing after success, and the run-scoped managed-mirror boundary.

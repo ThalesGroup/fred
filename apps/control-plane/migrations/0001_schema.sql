@@ -51,6 +51,7 @@ create table deletion (
     constraint deletion_document_session_kind
         check (document_session_id is null or target_kind = 'document')
 );
+comment on table deletion is 'state';
 create index deletion_due on deletion (last_visit nulls first, due_at, id) where status <> 'completed';
 create index deletion_overlap on deletion (organization_id, target_parent_id) where status <> 'completed';
 -- Activity reads include acknowledged and terminal receipts, unlike the worker
@@ -109,6 +110,7 @@ create table space (
         (kind in ('team', 'project') and conversation_retention_seconds >= 0)
     )
 );
+comment on table space is 'configuration';
 comment on column space.personal_owner is 'Owner identity of a personal space; null for other space kinds';
 create unique index space_organization_name on space (name) where kind = 'organization';
 create index space_deletion_manifest on space (deletion_id, kind, id) where deletion_id is not null;
@@ -133,6 +135,7 @@ create table folder (
     unique (id, space_id),
     foreign key (parent_id, space_id) references folder (id, space_id)
 );
+comment on table folder is 'data';
 create index folder_deletion_manifest on folder (deletion_id) where deletion_id is not null;
 create unique index folder_space_id_parent_id_name_key on folder (space_id, parent_id, name)
     nulls not distinct where deletion_id is null;
@@ -193,6 +196,7 @@ create table document (
     constraint output_not_indexed check
         (purpose='source' or (not retrievable and published_generation is null and retrieval_id is null))
 );
+comment on table document is 'data';
 create index document_quota_owner on document(quota_owner);
 create index document_deletion_manifest on document (deletion_id) where deletion_id is not null;
 create index document_purge on document (purge_after, id) where deletion_id is not null and purged_at is null;
@@ -227,6 +231,7 @@ create table document_content (
     check((kind='preview') = (source_content_id is not null)),
     check(source_content_id is distinct from id)
 );
+comment on table document_content is 'data';
 create index document_content_owner on document_content(document_id);
 create index document_content_preview on document_content(source_content_id)
     where source_content_id is not null;
@@ -414,6 +419,7 @@ create table platform_bootstrap (
     completed_at timestamptz not null default now(),
     granted_at   timestamptz not null default now()
 );
+comment on table platform_bootstrap is 'platform';
 
 -- Platform-wide presentation settings have an independent lifecycle from bootstrap evidence.
 create table platform_ui_settings (
@@ -424,6 +430,7 @@ create table platform_ui_settings (
     updated_by text,
     updated_at timestamptz not null default now()
 );
+comment on table platform_ui_settings is 'platform';
 insert into platform_ui_settings (singleton) values (true);
 
 -- Consent belongs to an authenticated subject, independently of directory or space membership.
@@ -432,6 +439,7 @@ create table terms_acceptance (
     version text not null check (length(version) between 1 and 128),
     accepted_at timestamptz not null default now()
 );
+comment on table terms_acceptance is 'personal';
 
 -- Profiles observed after authentication. No grants or membership live here.
 -- Usernames are not unique at the provider.
@@ -443,6 +451,7 @@ create table user_identity (
     last_name text,
     last_seen_at timestamptz not null default now()
 );
+comment on table user_identity is 'personal';
 create index user_identity_username on user_identity (username, id);
 -- Candidate search matches a case-insensitive prefix of each profile field.
 create index user_identity_username_prefix on user_identity (lower(username) text_pattern_ops);
@@ -470,6 +479,7 @@ create table avatar (
         (user_id is null and space_id is null and status = 'retired')
     )
 );
+comment on table avatar is 'data';
 create unique index user_avatar_active on avatar(user_id) where status = 'active';
 create unique index user_avatar_pending on avatar(user_id) where status = 'pending';
 create index user_avatar_owner on avatar(user_id) where status <> 'retired';
@@ -522,6 +532,7 @@ create table users_preferences (
     onboarding_state text check (onboarding_state in ('seen', 'starter', 'done')),
     announced_discover_tours text[] not null default '{}' check (cardinality(announced_discover_tours) <= 51)
 );
+comment on table users_preferences is 'personal';
 
 -- What a person tells agents about themselves: role, expertise, preferences. Private
 -- to that person, global to the account and given to every agent turn the person
@@ -533,7 +544,7 @@ create table user_context (
     updated_at timestamptz not null
 );
 comment on table user_context is
-    'Private context a person gives every agent, injected as turn context of their conversations';
+    'personal: Private context a person gives every agent, injected as turn context of their conversations';
 
 -- Uploads, processing and storage quota -----------------------------------------------
 
@@ -548,6 +559,7 @@ create table document_storage (
     derived_bucket text,
     derived_prefix text
 );
+comment on table document_storage is 'platform';
 
 -- Progress and lease of the sweep over that namespace's originals; Storage::new creates the row at startup.
 create table document_storage_inventory (
@@ -560,6 +572,7 @@ create table document_storage_inventory (
     lease_owner uuid,
     lease_until timestamptz
 );
+comment on table document_storage_inventory is 'state';
 
 -- Historical target IDs deliberately survive failed uploads and target deletion.
 -- A stored upload's id is its document's id. A Drive or attachment source names one
@@ -623,6 +636,7 @@ create table document_upload (
         (purpose in ('wiki','marketplace')) = (request_fingerprint is not null)
         and (request_fingerprint is null or request_fingerprint ~ '^[0-9a-f]{64}$'))
 );
+comment on table document_upload is 'state';
 create unique index document_upload_active_name on document_upload (space_id, folder_id, session_id, purpose, parent_path, name)
     nulls not distinct where status = 'pending' and (folder_id is not null or session_id is not null);
 create index document_upload_active_quota on document_upload(quota_owner) include(size) where status = 'pending';
@@ -713,6 +727,7 @@ create table document_processing (
     constraint processing_expected_content_owner
         foreign key(expected_content_id,document_id) references document_content(id,document_id)
 );
+comment on table document_processing is 'state';
 create unique index document_processing_active on document_processing(document_id) where status in ('pending','running');
 create index document_processing_history on document_processing(document_id,created_at desc,id desc);
 create index document_processing_delivery on document_processing(delivery_due_at,id) where status in ('pending','running');
@@ -801,6 +816,7 @@ create table generation (
     constraint generation_pending_writes_known
         check (pending_writes <@ write_ids and pending_workspaces <@ write_ids)
 );
+comment on table generation is 'data';
 create index generation_processing on generation(processing_id,created_at,id);
 create index generation_cleanup on generation(cleanup_after,id) where cleaned_at is null;
 create unique index generation_committed_stage on generation(processing_id,stage)
@@ -814,6 +830,7 @@ create table artifact (
     sha256 text not null check(sha256 ~ '^[0-9a-f]{64}$'),
     primary key (generation_id, path)
 );
+comment on table artifact is 'data';
 
 -- Deferred: a purge deletes the document together with its processing and generations.
 alter table document add constraint document_published_generation_fkey
@@ -854,7 +871,7 @@ create table storage_budget (
 -- A limit can fall below existing usage; admission must then refuse new bytes.
 -- No zero defaults: initialization must account for existing originals/uploads.
 comment on table storage_budget is
-    'Current primary file bytes and pending positive growth reservations, including PowerPoint configuration files. Previews and superseded contents are cleanup inventory, not user quota. Local and organization_total accounts overlap.';
+    'state: Current primary file bytes and pending positive growth reservations, including PowerPoint configuration files. Previews and superseded contents are cleanup inventory, not user quota. Local and organization_total accounts overlap.';
 
 create function require_storage_budget_scope() returns trigger language plpgsql as $$
 declare
@@ -1051,6 +1068,7 @@ create table document_move (
     check ((source_space_id, source_folder_id)
         is distinct from (destination_space_id, destination_folder_id))
 );
+comment on table document_move is 'state';
 create unique index document_move_active on document_move(document_id)
     where phase in ('requested', 'projecting');
 create index document_move_history on document_move(document_id, created_at desc, id);
@@ -1203,6 +1221,8 @@ create table agent_instance (
     constraint agent_instance_space_logical_name_key unique (space_id, logical_name),
     constraint agent_instance_id_space_unique unique (agent_instance_id, space_id)
 );
+comment on table agent_instance is 'configuration';
+comment on column agent_instance.tuning is 'anchor: a capability''s configuration in tuning names document libraries (data), without a foreign key';
 -- Names are trimmed on write; the index arbitrates concurrent creates.
 create unique index uq_agent_instance_space_name on agent_instance (space_id, lower(display_name));
 -- Organization discovery first selects spaces, then their opted-in definitions.
@@ -1261,6 +1281,7 @@ create table runtime_catalog (
     check (runtime_id <> '$mcp'),
     check (runtime_id <> '$applications')
 );
+comment on table runtime_catalog is 'platform';
 
 -- Dedicated knowledge-base collectors are organization-owned services, not Agent Pods.
 create table kb_service (
@@ -1273,6 +1294,7 @@ create table kb_service (
     revision bigint not null default 1 check(revision>0),
     unique(issuer,client_id)
 );
+comment on table kb_service is 'configuration';
 create index kb_service_organization on kb_service(organization_id);
 create trigger kb_service_organization before insert or update of organization_id on kb_service
     for each row execute function require_model_policy_organization();
@@ -1307,6 +1329,7 @@ create table capability_source (
         or (origin='knowledge_base' and runtime_id is null and source_id=kb_service_id)
     )
 );
+comment on table capability_source is 'platform';
 insert into capability_source values ('$mcp', 'managed_mcp', null);
 insert into capability_source values ('$applications', 'application', null);
 
@@ -1344,6 +1367,7 @@ create table mcp_connection (
         coalesce(configuration #>> '{authentication,kind}', '') in ('none', 'bearer', 'api_key')
     )
 );
+comment on table mcp_connection is 'configuration';
 
 create function protect_mcp_owner() returns trigger language plpgsql as $$
 begin
@@ -1372,6 +1396,7 @@ create table mcp_connection_observation (
     observed_tools jsonb not null default '[]' check (jsonb_typeof(observed_tools) = 'array'),
     check ((state = 'not_observed') = (checked_at is null))
 );
+comment on table mcp_connection_observation is 'state';
 
 -- Presentation/version and availability are owned only by the offer.
 create table capability_offer (
@@ -1396,6 +1421,7 @@ create table capability_offer (
         or (source_id <> '$applications' and application_id is null and capability_id not like 'application:%')
     )
 );
+comment on table capability_offer is 'platform';
 
 -- A single runtime key binds both the template and its capability offering.
 -- Templates remain pod-owned even though their offers have a common owner table.
@@ -1408,6 +1434,7 @@ create table runtime_template_capability (
     foreign key (runtime_id, capability_id)
         references capability_offer (source_id, capability_id)
 );
+comment on table runtime_template_capability is 'platform';
 
 -- An HTTP service origin is owned by one organization, including across UI/API roles.
 create table application_service (
@@ -1417,7 +1444,7 @@ create table application_service (
 );
 create index application_service_organization on application_service(organization_id);
 comment on table application_service is
-    'Exclusive organization ownership of canonical HTTP origins; deployment isolation and DNS aliases remain operator responsibilities.';
+    'configuration: Exclusive organization ownership of canonical HTTP origins; deployment isolation and DNS aliases remain operator responsibilities.';
 
 -- Hosted applications share offer governance, never pod/template execution.
 create table application (
@@ -1442,6 +1469,7 @@ create table application (
     foreign key(ui_origin, organization_id) references application_service(origin, organization_id) deferrable initially deferred,
     foreign key(api_origin, organization_id) references application_service(origin, organization_id) deferrable initially deferred
 );
+comment on table application is 'configuration';
 alter table capability_offer add foreign key (application_id) references application(id)
     on delete cascade deferrable initially deferred;
 
@@ -1472,6 +1500,7 @@ create table organization_capability (
     foreign key (source_id, capability_id)
         references capability_offer(source_id, capability_id) on delete cascade
 );
+comment on table organization_capability is 'configuration';
 create trigger organization_capability_organization before insert or update of organization_id
     on organization_capability for each row execute function require_organization_space();
 comment on trigger organization_capability_organization on organization_capability is
@@ -1489,6 +1518,7 @@ create table space_capability_policy (
     updated_at timestamptz not null default clock_timestamp(),
     primary key (space_id, source_id)
 );
+comment on table space_capability_policy is 'configuration';
 create table space_capability_permission (
     space_id uuid not null,
     source_id text not null,
@@ -1499,6 +1529,7 @@ create table space_capability_permission (
     foreign key (source_id, capability_id)
         references capability_offer(source_id, capability_id) on delete cascade
 );
+comment on table space_capability_permission is 'configuration';
 create function require_local_capability_space() returns trigger language plpgsql as $$
 begin
     if not exists (select 1 from space where id = new.space_id and kind in ('team', 'project')) then
@@ -1549,6 +1580,7 @@ create table platform_role_grant (
  role text not null check (role in ('platform_admin','platform_observer','feature_manager','prompt_editor')),
  primary key(subject, role)
 );
+comment on table platform_role_grant is 'platform';
 -- Organization diagnostics are delegated by the organization admin: the observer role
 -- grants neither business content access nor technical settings writes.
 create table space_role_grant (
@@ -1557,12 +1589,14 @@ create table space_role_grant (
  role text not null check (role in ('member', 'editor', 'owner', 'analyst', 'organization_admin', 'organization_observer')),
  primary key(space_id, subject, role)
 );
+comment on table space_role_grant is 'configuration';
 create index space_role_subject on space_role_grant(subject, space_id);
 create table agent_template_policy (
  organization_id uuid not null references space(id) on delete cascade,
  template_id uuid not null,
  primary key(organization_id, template_id)
 );
+comment on table agent_template_policy is 'configuration';
 
 -- Referenced kinds and placement are immutable; only creation needs this check.
 create function require_space_hierarchy() returns trigger language plpgsql as $$
@@ -1653,6 +1687,7 @@ create table team_join_link (
     expires_at timestamptz not null,
     check (expires_at > created_at)
 );
+comment on table team_join_link is 'secret';
 create function require_team_join_link() returns trigger language plpgsql as $$
 begin
     if not exists (select 1 from space where id = new.space_id and kind = 'team') then
@@ -1678,7 +1713,7 @@ create table space_context (
     updated_at timestamptz not null
 );
 comment on table space_context is
-    'Business context of a space, injected into agent prompts for turns in that space and its descendants';
+    'configuration: Business context of a space, injected into agent prompts for turns in that space and its descendants';
 
 -- Models ------------------------------------------------------------------------------
 
@@ -1698,6 +1733,7 @@ create table model_source (
         configuration->>'source_id' is not null and configuration->>'revision' is not null
     )
 );
+comment on table model_source is 'platform';
 
 -- Discovery's observation of a source, created with it and never deleted before it:
 -- snapshot_revision only grows, so offers and admissions compare it without ABA. A
@@ -1714,6 +1750,7 @@ create table model_source_observation (
     snapshot_revision bigint not null default 0 check (snapshot_revision >= 0),
     snapshot_source_revision bigint
 );
+comment on table model_source_observation is 'state';
 
 create table model_offer (
     source_id text collate "C" not null references model_source (source_id),
@@ -1728,6 +1765,7 @@ create table model_offer (
     primary key (source_id, upstream_model_id),
     check (advertised = (withdrawn_at is null))
 );
+comment on table model_offer is 'platform';
 
 -- Organization decisions are separate from platform observations and platform authority.
 -- The organization's document models are decided with its chat models. Knowledge Flow
@@ -1769,6 +1807,7 @@ create table organization_model_policy (
     check ((transcription_source_id is null) = (transcription_upstream_model_id is null)),
     check ((reranker_source_id is null) = (reranker_upstream_model_id is null))
 );
+comment on table organization_model_policy is 'configuration';
 
 create table organization_model_permission (
     organization_id uuid not null references organization_model_policy (organization_id) on delete cascade,
@@ -1778,6 +1817,7 @@ create table organization_model_permission (
     primary key (organization_id, source_id, upstream_model_id),
     foreign key (source_id, upstream_model_id) references model_offer (source_id, upstream_model_id)
 );
+comment on table organization_model_permission is 'configuration';
 
 -- Defer membership checks until the atomic replacement is complete. A revocation must
 -- explicitly clear or replace its selected models in that same transaction.
@@ -1818,6 +1858,7 @@ create table organization_model_source (
     source_id text collate "C" not null references model_source (source_id),
     primary key (organization_id, source_id)
 );
+comment on table organization_model_source is 'configuration';
 create trigger model_source_organization before insert or update of organization_id
     on organization_model_source for each row execute function require_model_policy_organization();
 comment on trigger model_source_organization on organization_model_source is
@@ -1830,6 +1871,7 @@ create table organization_model_initialization (
     organization_id uuid primary key references space (id) on delete cascade,
     completed_at timestamptz
 );
+comment on table organization_model_initialization is 'state';
 create trigger model_initialization_organization before insert or update of organization_id
     on organization_model_initialization for each row execute function require_model_policy_organization();
 comment on trigger model_initialization_organization on organization_model_initialization is
@@ -1858,6 +1900,7 @@ create table space_model_policy (
     foreign key (default_source_id, default_upstream_model_id)
         references model_offer(source_id, upstream_model_id)
 );
+comment on table space_model_policy is 'configuration';
 create table space_model_setting (
     space_id uuid not null references space_model_policy(space_id) on delete cascade,
     source_id text collate "C" not null,
@@ -1869,6 +1912,7 @@ create table space_model_setting (
     check (disabled or reasoning_default_on),
     check (not (disabled and reasoning_default_on))
 );
+comment on table space_model_setting is 'configuration';
 create function require_local_model_policy() returns trigger language plpgsql as $$
 begin
     if not exists (select 1 from space where id=new.space_id and kind in ('team','project')) then
@@ -1896,6 +1940,7 @@ create table organization_model_catalog (
     name text not null check (length(btrim(name)) between 1 and 128),
     deleted_at timestamptz
 );
+comment on table organization_model_catalog is 'configuration';
 create index organization_model_catalog_owner on organization_model_catalog(organization_id);
 create trigger model_catalog_organization before insert or update of organization_id
     on organization_model_catalog for each row execute function require_model_policy_organization();
@@ -1909,6 +1954,7 @@ create table organization_model_credential (
         references organization_model_catalog(source_id) on delete cascade,
     encrypted_token bytea not null
 );
+comment on table organization_model_credential is 'secret';
 
 -- An active connection holds its credential and a deleted one none, checked at commit
 -- on the old and new keys of a changed row.
@@ -1963,6 +2009,7 @@ create table organization_model_metadata (
     foreign key(source_id,upstream_model_id) references model_offer(source_id,upstream_model_id),
     foreign key(organization_id,source_id) references organization_model_source(organization_id,source_id) on delete cascade
 );
+comment on table organization_model_metadata is 'configuration';
 
 create function effective_model_metadata(org uuid,source text,model text) returns jsonb
     language sql stable security definer set search_path=control_plane,pg_temp as $$
@@ -2038,6 +2085,7 @@ create table organization_model_scope (
     foreign key (team_id, organization_id)
         references space (id, organization_id) on delete cascade
 );
+comment on table organization_model_scope is 'configuration';
 create index organization_model_scope_restrictions
     on organization_model_scope (organization_id, team_id, source_id, upstream_model_id)
     where not enabled;
@@ -2080,6 +2128,7 @@ create table organization_vector_reindex (
     dispatch_after timestamptz not null default clock_timestamp(),
     unique(organization_id,id)
 );
+comment on table organization_vector_reindex is 'state';
 create index vector_reindex_due on organization_vector_reindex(dispatch_after,id)
     where status in ('pending','running');
 create unique index vector_reindex_active on organization_vector_reindex(organization_id)
@@ -2096,6 +2145,7 @@ create table vector_corpus_retirement (
     cleaned_at timestamptz,
     unique nulls not distinct(organization_id,corpus_generation)
 );
+comment on table vector_corpus_retirement is 'state';
 create index vector_corpus_retirement_due on vector_corpus_retirement(due_at);
 create unique index vector_corpus_replacement on vector_corpus_retirement(replaced_by)
     where replaced_by is not null;
@@ -2188,6 +2238,7 @@ create table session_metadata (
         and parent_session_id is distinct from session_id
     )
 );
+comment on table session_metadata is 'data';
 -- The sidebar listing uses this index: it reads all of the
 -- person's conversations in the space, so a partial copy without children would
 -- only double the index writes of each turn's updated_at.
@@ -2287,6 +2338,7 @@ create table embedded_agent_conversation (
     session_id uuid primary key references session_metadata (session_id) on delete cascade,
     log bytea not null
 );
+comment on table embedded_agent_conversation is 'data';
 
 -- No foreign keys: consumption provenance survives session, agent and space purge.
 create table model_usage (
@@ -2312,7 +2364,7 @@ create table model_usage (
 create index model_usage_space_occurred_at on model_usage (space_id, occurred_at);
 create index model_usage_user_occurred_at on model_usage (user_id, occurred_at);
 comment on table model_usage is
-    'Consumption fact per offer in a report (one run); reports are atomic and idempotent by report_id (Idempotency-Key). A turn consumes the sum of its reports. Future aggregates derive from this table.';
+    'data: Consumption fact per offer in a report (one run); reports are atomic and idempotent by report_id (Idempotency-Key). A turn consumes the sum of its reports. Future aggregates derive from this table.';
 
 -- CP owns diagnostic policy, capture inventory and revocable owner consent.
 -- Runtime owns the opaque evidence objects and erases them via leased inventory work.
@@ -2323,6 +2375,7 @@ create table conversation_trace_settings (
     retention_days integer not null default 30 check (retention_days between 1 and 3650),
     storage_cap_bytes bigint not null default 20000000000 check (storage_cap_bytes between 1 and 10000000000000)
 );
+comment on table conversation_trace_settings is 'configuration';
 create table conversation_trace (
     id uuid primary key,
     session_id uuid not null references session_metadata(session_id) on delete cascade,
@@ -2335,6 +2388,7 @@ create table conversation_trace (
     retired boolean not null default false,
     unique(session_id,exchange_id)
 );
+comment on table conversation_trace is 'data';
 create index conversation_trace_catalog on conversation_trace(organization_id,started_at desc,id) where not retired;
 create index conversation_trace_expiry on conversation_trace(runtime_id,expires_at);
 create table conversation_trace_segment (
@@ -2344,6 +2398,7 @@ create table conversation_trace_segment (
     facts jsonb not null default '{}',
     complete boolean not null default false
 );
+comment on table conversation_trace_segment is 'data';
 create index conversation_trace_segment_capture on conversation_trace_segment(capture_id,started_at,id);
 -- A small indexed projection links malformed tool fragments back to their first
 -- observed model call without expanding every saved JSON call on each read.
@@ -2355,6 +2410,7 @@ create table conversation_trace_model_origin (
     observed_through_rank integer not null check(observed_through_rank>=0),
     primary key(segment_id,call_order,fingerprint)
 );
+comment on table conversation_trace_model_origin is 'data';
 create index conversation_trace_model_origin_fingerprint on conversation_trace_model_origin(fingerprint,segment_id,call_order);
 create table conversation_trace_consent (
     session_id uuid primary key references session_metadata(session_id) on delete cascade,
@@ -2365,6 +2421,7 @@ create table conversation_trace_consent (
     updated_at timestamptz not null default clock_timestamp(),
     expires_at timestamptz not null default clock_timestamp()+interval '30 days'
 );
+comment on table conversation_trace_consent is 'personal';
 create index conversation_trace_consent_expiry on conversation_trace_consent(expires_at) where cutoff is not null;
 -- Kept after catalogue deletion until the owning runtime confirms physical erasure.
 -- Quota includes uncertain and pending PUTs until that confirmation.
@@ -2383,6 +2440,7 @@ create table conversation_trace_object (
     lease uuid,
     leased_until timestamptz
 );
+comment on table conversation_trace_object is 'state';
 create index conversation_trace_object_session on conversation_trace_object(session_id);
 create index conversation_trace_object_capture on conversation_trace_object(capture_id);
 create index conversation_trace_object_quota on conversation_trace_object(organization_id);
@@ -2421,6 +2479,7 @@ create table prompt_category (
     constraint prompt_category_space_name_key unique (space_id, name),
     constraint prompt_category_space_id_key unique (space_id, id)
 );
+comment on table prompt_category is 'configuration';
 
 -- One canonical ASCII name per type and space. The prompt command is '/' || logical_name.
 -- Reject noncanonical input instead of silently renaming resources or promotions.
@@ -2448,6 +2507,7 @@ create table prompt (
         references prompt_category (space_id, id),
     unique (prompt_id, space_id)
 );
+comment on table prompt is 'configuration';
 
 -- NO ACTION protects used categories while allowing the owning space's atomic purge.
 create index prompt_space_category_idx on prompt (space_id, category_id);
@@ -2489,6 +2549,7 @@ create table prompt_favorite (
     prompt_id uuid not null references prompt(prompt_id) on delete cascade,
     primary key (user_id, prompt_id)
 );
+comment on table prompt_favorite is 'personal';
 create index prompt_favorite_prompt_idx on prompt_favorite(prompt_id);
 
 -- Space-owned instruction packages. A replacement commits all files together;
@@ -2509,6 +2570,7 @@ create table skill (
     check (summary->>'name' = name),
     unique (skill_id, space_id)
 );
+comment on table skill is 'configuration';
 create index skill_discoverable_space on skill(space_id, skill_id) where discoverable;
 
 -- Placement is already immutable. This structural rule keeps every writer,
@@ -2556,6 +2618,7 @@ create table organization_prompt_settings (
     check ((creation_text_updated_by is null) = (creation_text_updated_at is null)),
     check ((creation_updated_by is null) = (creation_updated_at is null))
 );
+comment on table organization_prompt_settings is 'configuration';
 create trigger organization_prompt_settings_organization before insert or update of organization_id
     on organization_prompt_settings for each row execute function require_organization_space();
 comment on trigger organization_prompt_settings_organization on organization_prompt_settings is
@@ -2568,6 +2631,7 @@ create table organization_home_settings (
     updated_by text not null,
     updated_at timestamptz not null default now()
 );
+comment on table organization_home_settings is 'configuration';
 create trigger home_settings_organization before insert or update of organization_id
     on organization_home_settings for each row execute function require_organization_space();
 comment on trigger home_settings_organization on organization_home_settings is
@@ -2584,6 +2648,7 @@ create table organization_home_agent (
     primary key (organization_id, position),
     check (position >= 0 or (badge is null and cardinality(highlights) = 0))
 );
+comment on table organization_home_agent is 'configuration';
 create unique index organization_home_featured_once
     on organization_home_agent(organization_id, agent_instance_id) where position >= 0;
 create index organization_home_agent_instance on organization_home_agent(agent_instance_id);
@@ -2655,6 +2720,7 @@ create table powerpoint_file (
     constraint template_slot check
         ((capability_id='ppt_builder' and slot=0) or (capability_id='word_template' and slot between 0 and 7))
 );
+comment on table powerpoint_file is 'data';
 create unique index powerpoint_agent_current on powerpoint_file(agent_instance_id,capability_id,slot)
     where status='stored' and agent_instance_id is not null;
 create unique index powerpoint_organization_effective on powerpoint_file(space_id,runtime_id,capability_id,slot)
@@ -2781,6 +2847,7 @@ create table capability_preparation (
     check (state <> 'ready' or reference is not null),
     check (length(reference) <= 256 and length(error) <= 2000)
 );
+comment on table capability_preparation is 'state';
 create index capability_preparation_due on capability_preparation(delivery_due_at, id) where state = 'pending';
 create index capability_preparation_cleanup on capability_preparation(runtime_id, id) where state = 'obsolete' and cleaned_at is null;
 create index capability_preparation_file on capability_preparation(file_id);
@@ -2833,6 +2900,8 @@ create table organization_powerpoint_settings (
     primary key (organization_id, runtime_id),
     foreign key (runtime_id, capability_id) references capability_offer(source_id, capability_id)
 );
+comment on table organization_powerpoint_settings is 'configuration';
+comment on column organization_powerpoint_settings.file_id is 'anchor: the organization''s PowerPoint template original (data)';
 create trigger powerpoint_settings_organization before insert or update on organization_powerpoint_settings
     for each row execute function require_organization_space();
 comment on trigger powerpoint_settings_organization on organization_powerpoint_settings is
@@ -2891,6 +2960,7 @@ create table marketplace_entry (
     check ((published_proposal_id is null) = (published_at is null)),
     check (published_proposal_id is null or withdrawn_at is null)
 );
+comment on table marketplace_entry is 'state';
 create index marketplace_catalogue on marketplace_entry(marketplace_space_id, entry_id)
     where published_proposal_id is not null;
 
@@ -2934,6 +3004,7 @@ create table marketplace_proposal (
         (package is not null and length(display_name) between 1 and 255 and state in ('pending','approved'))
         or (package is null and state <> 'pending' and display_name = '' and description = '' and origin_name = ''))
 );
+comment on table marketplace_proposal is 'state';
 alter table marketplace_entry add foreign key (entry_id, published_proposal_id, published_state)
     references marketplace_proposal(entry_id, proposal_id, state) deferrable initially deferred;
 create index marketplace_proposal_queue on marketplace_proposal(marketplace_space_id, state, proposal_id);
@@ -3048,6 +3119,7 @@ create table marketplace_proposal_original (
     document_id uuid not null unique references document(id) on delete cascade,
     primary key(proposal_id,document_id)
 );
+comment on table marketplace_proposal_original is 'state';
 
 -- No document authority is hidden in JSON. The FK remains until physical cleanup,
 -- which detaches its terminal receipt; a live package can never lose its original.
@@ -3144,6 +3216,7 @@ create table marketplace_installation (
     check (skill_id is null or (kind = 'skill' and skill_id = resource_id)),
     check (agent_instance_id is null or (kind = 'agent' and agent_instance_id = resource_id))
 );
+comment on table marketplace_installation is 'state';
 create index marketplace_installation_space on marketplace_installation(live_space_id);
 create index marketplace_installation_prompt on marketplace_installation(prompt_id, live_space_id) where prompt_id is not null;
 create index marketplace_installation_skill on marketplace_installation(skill_id, live_space_id) where skill_id is not null;
@@ -3203,6 +3276,7 @@ create table kb_definition (
         on delete cascade deferrable initially deferred,
     unique(runtime_id,logical_name)
 );
+comment on table kb_definition is 'platform';
 create index kb_definition_runtime on kb_definition(runtime_id);
 create table kb_instance (
     id uuid primary key,
@@ -3219,6 +3293,8 @@ create table kb_instance (
     foreign key(folder_id,space_id) references folder(id,space_id) on delete cascade,
     unique(id,space_id,folder_id,definition_id)
 );
+comment on table kb_instance is 'configuration';
+comment on column kb_instance.folder_id is 'anchor: the managed mirror''s dedicated root folder (data)';
 create index kb_instance_space on kb_instance(space_id);
 -- The scheduler's cursor: a row exists while the instance is unpaused with an interval.
 -- Its writers hold the organization lock and the instance row lock; the dispatcher still checks the instance.
@@ -3226,6 +3302,7 @@ create table kb_schedule (
     instance_id uuid primary key references kb_instance(id) on delete cascade,
     next_run_at timestamptz not null
 );
+comment on table kb_schedule is 'state';
 create index kb_schedule_due on kb_schedule(next_run_at,instance_id);
 create table kb_run (
     id uuid primary key,
@@ -3257,6 +3334,7 @@ create table kb_run (
     unique(instance_id,request_key),
     check ((state in ('succeeded','failed'))=(completed_at is not null))
 );
+comment on table kb_run is 'state';
 create unique index kb_run_active on kb_run(instance_id) where state in ('pending','running');
 create index kb_run_dispatch on kb_run(delivery_due_at,id) where state in ('pending','running');
 create index kb_run_definition on kb_run(definition_id);
@@ -3333,6 +3411,7 @@ create table kb_source_document (
     last_seen_run_id uuid references kb_run(id),
     primary key(instance_id,source_key)
 );
+comment on table kb_source_document is 'state';
 create index kb_source_upload on kb_source_document(pending_upload_id);
 create index kb_source_processing on kb_source_document(pending_processing_id);
 create function protect_kb_document_scope() returns trigger language plpgsql as $$
@@ -3458,6 +3537,7 @@ create table wiki_page (
     constraint wiki_page_parent foreign key (parent_page_id, space_id, parent_kind)
         references wiki_page (page_id, space_id, kind)
 );
+comment on table wiki_page is 'data';
 create unique index wiki_sibling_title on wiki_page (space_id, parent_page_id, wiki_title_key(title)) nulls not distinct;
 create index wiki_parent on wiki_page(parent_page_id);
 
@@ -3534,6 +3614,7 @@ create table wiki_revision (
         source_workspace_path is null or (entry_kind = 'file' and source_writable_document_id is null
         and length(source_workspace_path) between 1 and 4096))
 );
+comment on table wiki_revision is 'data';
 alter table wiki_page add constraint wiki_current_revision
     foreign key(current_revision_id,page_id,space_id)
     references wiki_revision(revision_id,page_id,space_id) deferrable initially deferred;
@@ -3673,6 +3754,7 @@ create table wiki_page_index (
     search_vector tsvector not null,
     foreign key(page_id,space_id,kind) references wiki_page(page_id,space_id,kind) on delete cascade
 );
+comment on table wiki_page_index is 'data';
 create index wiki_search_vector on wiki_page_index using gin(search_vector);
 create index wiki_search_tags on wiki_page_index using gin(tags);
 create index wiki_search_space_type on wiki_page_index(space_id,page_type);
@@ -3716,6 +3798,7 @@ create table agent_memory_note (
     check ((forgotten_by is null) = (forgotten_at is null)),
     check (forgotten_session_id is null or forgotten_at is not null)
 );
+comment on table agent_memory_note is 'data';
 -- Serves the active list in its displayed order, recent history and the cascade.
 create index agent_memory_note_instance
     on agent_memory_note (agent_instance_id, forgotten_at, origin_created_at, created_at);
@@ -3753,6 +3836,7 @@ create table agent_memory_proposal (
         and (decision is null) = (decided_at is null)),
     check (result_note_id is null or decision = 'approved')
 );
+comment on table agent_memory_proposal is 'data';
 -- Serves the pending list, recent decisions and the cascade.
 create index agent_memory_proposal_instance
     on agent_memory_proposal (agent_instance_id, decided_at, proposed_at);
@@ -3777,6 +3861,7 @@ create table business_process_workspace (
     updated_at timestamptz not null default clock_timestamp(),
     instance_id uuid not null default gen_random_uuid()
 );
+comment on table business_process_workspace is 'data';
 create table business_process_workspace_decision (
     id uuid primary key,
     space_id uuid not null references business_process_workspace(space_id) on delete cascade,
@@ -3793,6 +3878,7 @@ create table business_process_workspace_decision (
     snapshot jsonb not null check(jsonb_typeof(snapshot)='object'),
     unique(space_id,request_id)
 );
+comment on table business_process_workspace_decision is 'data';
 create index business_process_workspace_decisions on business_process_workspace_decision(space_id,decided_at,id);
 create function protect_business_process_workspace() returns trigger language plpgsql as $$
 begin

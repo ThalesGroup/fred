@@ -30,6 +30,7 @@ stays next to the code.
 | [Storage responsibilities and evidence](A2-manager-contracts.md) | Ownership, SQL catalogue, three prompt anchors and links to checks |
 | [Model and MCP governance](A13-models.md) | Source offers, organization policy and trusted admission contracts |
 | [Footprint estimation](A14-footprint.md) | Formula, constants and sources, hosting declaration, catalogue maintenance |
+| [Configuration and data classes](A15-configuration-and-data.md) | One class per table, column rules, named exceptions and anchors from configuration to data |
 
 Start with the diagrams and comparisons above. For a client architecture dossier,
 follow the component responsibilities; for an SSI review, continue with security

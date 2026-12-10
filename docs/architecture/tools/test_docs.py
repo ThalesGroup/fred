@@ -94,6 +94,62 @@ class ReferenceChecks(unittest.TestCase):
             self.assertEqual(docs.check(["reference.md"]), 1)
         self.assertEqual(chapter.read_bytes(), original)
 
+    def catalogue(self, tables=None, keys=None, columns=None):
+        self.write(
+            "classes.json",
+            json.dumps({
+                "tables": tables if tables is not None else [
+                    {"table": "agent", "comment": "configuration"},
+                    {"table": "space", "comment": "configuration: a work perimeter"},
+                    {"table": "folder", "comment": "data"},
+                    {"table": "deletion", "comment": "state"},
+                ],
+                "foreign_keys": keys if keys is not None else [
+                    {"table": "agent", "columns": ["folder_id", "space_id"],
+                     "references": "folder", "comment": "anchor: library | root"},
+                    {"table": "space", "columns": ["deletion_id"],
+                     "references": "deletion", "comment": None},
+                ],
+                "columns": columns if columns is not None else [
+                    {"table": "agent", "column": "folder_id", "comment": "anchor: library | root"},
+                    {"table": "agent", "column": "tuning", "comment": "anchor: JSON libraries"},
+                ],
+            }),
+        )
+
+    def test_class_catalogue_renders_classes_anchors_and_state_references(self):
+        self.catalogue()
+        rendered = docs.render("classes classes.json")
+        self.assertIn("| `configuration` (2) | `agent`, `space` |", rendered)
+        self.assertIn("| `secret` (0) |  |", rendered)
+        self.assertIn(r"| `agent(folder_id, space_id)` | `folder` | library \| root |", rendered)
+        self.assertIn("| `agent.tuning` | JSON, no foreign key | JSON libraries |", rendered)
+        self.assertIn("| `space.deletion_id` | `deletion` |", rendered)
+
+    def test_class_catalogue_rejects_missing_unknown_class_and_undeclared_anchor(self):
+        for comment, message in [
+            (None, "agent: missing table class"),
+            ("", "agent: missing table class"),
+            ("configuration:", "agent: missing table class"),
+            ("settings", "agent: unknown table class settings"),
+            ("settings: legacy text", "agent: unknown table class settings"),
+        ]:
+            with self.subTest(comment=comment):
+                self.catalogue(tables=[
+                    {"table": "agent", "comment": comment},
+                    {"table": "folder", "comment": "data"},
+                ], keys=[], columns=[])
+                with self.assertRaisesRegex(ValueError, message):
+                    docs.render("classes classes.json")
+        for comment in [None, "the library root", "Anchor: capitalized"]:
+            with self.subTest(anchor=comment):
+                self.catalogue(keys=[{"table": "agent", "columns": ["folder_id"],
+                                      "references": "folder", "comment": comment}], columns=[])
+                with self.assertRaisesRegex(ValueError, "agent.folder_id: configuration-to-data"):
+                    docs.render("classes classes.json")
+        with self.assertRaises(ValueError):
+            docs.tidy_classes("classes.json")
+
     def test_schema_closure_includes_nested_and_recursive_references_once(self):
         self.schema(
             {
