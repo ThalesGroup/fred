@@ -315,6 +315,7 @@ describe("AgentFormModal + creation assistant (real body and dialog)", () => {
     async (checked) => {
       const onSubmit = renderModal(undefined, {
         ...TEMPLATE,
+        inherited_capability_ids: ["technical_diagram"],
         available_capabilities: [
           ...(TEMPLATE.available_capabilities ?? []),
           {
@@ -322,7 +323,7 @@ describe("AgentFormModal + creation assistant (real body and dialog)", () => {
             version: "1",
             name: "Technical diagrams",
             description: "Editable draw.io diagrams",
-            icon: "hub",
+            icon: "schema",
           },
         ],
       });
@@ -347,7 +348,8 @@ describe("AgentFormModal + creation assistant (real body and dialog)", () => {
       await click("rework.create");
       expect(onSubmit).toHaveBeenCalledWith(
         expect.objectContaining({
-          selectedCapabilityIds: checked ? ["team_wiki", "technical_diagram"] : ["team_wiki"],
+          selectedCapabilityIds: ["team_wiki"],
+          excludedInheritedCapabilityIds: checked ? undefined : ["technical_diagram"],
         }),
       );
     },

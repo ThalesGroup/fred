@@ -73,13 +73,14 @@ describe("defaultCapabilitySelection", () => {
     expect(defaultCapabilitySelection(undefined)).toEqual([]);
   });
 
-  it("adds technical diagrams to the template defaults when available", () => {
+  it("preserves inheritance when a new agent saves the template defaults", () => {
     const template = {
       ...makeCapabilityTemplate(["team_wiki", "technical_diagram"]),
       default_capability_ids: ["team_wiki"],
+      inherited_capability_ids: ["technical_diagram"],
     };
 
-    expect(defaultCapabilitySelection(template)).toEqual(["team_wiki", "technical_diagram"]);
+    expect(defaultCapabilitySelection(template)).toEqual(["team_wiki"]);
   });
 });
 

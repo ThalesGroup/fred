@@ -234,6 +234,7 @@ class _FakeAgentInstanceStore:
         updated_by: str | None = None,
         recommended_capability_id: str | None = None,
         keep_stored_recommendation: bool = False,
+        keep_stored_inherited_exclusions: bool = False,
     ) -> AgentInstanceRecord | None:
         record = next(
             (
@@ -258,6 +259,12 @@ class _FakeAgentInstanceStore:
                         "recommended_chat_profile_id": (
                             record.tuning.recommended_chat_profile_id
                         )
+                    }
+                )
+            if keep_stored_inherited_exclusions:
+                tuning = tuning.model_copy(
+                    update={
+                        "excluded_inherited_capability_ids": record.tuning.excluded_inherited_capability_ids
                     }
                 )
             record.tuning = tuning

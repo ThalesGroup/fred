@@ -1922,6 +1922,7 @@ class _ResolvedAgentInstance(BaseModel):
     owner_team_id: str | None = None
     enabled: bool = True
     tuning: AgentTuning
+    inherited_capability_ids: list[str] = Field(default_factory=list)
     preparation_results: dict[str, str] = Field(default_factory=dict)
     platform_preparation_settings: dict[str, dict[str, Any]] = Field(
         default_factory=dict
@@ -2172,6 +2173,7 @@ async def _resolve_agent_instance(
     owner_session_id: str | None = None,
     trace_session_id: str | None = None,
     trace_client: ConversationTraceClient | None = None,
+    capability_registry: CapabilityRegistry | None = None,
 ) -> _ResolvedExecutionTarget:
     """
     Resolve a direct or managed execution target into a concrete definition.
@@ -2364,12 +2366,38 @@ async def _resolve_agent_instance(
                 f"Resolved template_agent_id '{resolution.template_agent_id}' is not registered in this pod."
             ),
         )
+    tuning = resolution.tuning
+    if definition.supports_capabilities and capability_registry is not None:
+        execution_model = (
+            "graph" if isinstance(definition, GraphAgentDefinition) else "react"
+        )
+        inherited = [
+            cap_id
+            for cap_id in resolution.inherited_capability_ids
+            if cap_id in capability_registry
+            and capability_registry.capability(
+                cap_id
+            ).manifest.supports_default_activation
+            and execution_model
+            in capability_registry.capability(cap_id).manifest.execution_models
+        ]
+        if inherited:
+            selected = _effective_capability_ids(
+                tuning, definition, capability_registry
+            )
+            tuning = tuning.model_copy(
+                update={
+                    "selected_capability_ids": list(
+                        dict.fromkeys([*selected, *inherited])
+                    ),
+                }
+            )
     return _ResolvedExecutionTarget(
-        definition=_apply_runtime_tuning(definition, resolution.tuning),
+        definition=_apply_runtime_tuning(definition, tuning),
         effective_agent_id=resolution.agent_instance_id,
         team_id=resolution.owner_team_id,
         agent_instance_name=resolution.display_name or None,
-        tuning=resolution.tuning,
+        tuning=tuning,
         preparation_results=resolution.preparation_results,
         platform_preparation_settings=resolution.platform_preparation_settings,
         team_settings=resolution.team_capability_settings,
@@ -2983,6 +3011,7 @@ async def _authorize_and_resolve(
     registry: Mapping[str, ReActAgentDefinition | GraphAgentDefinition],
     access_token: str | None,
     trace_binding: bool = False,
+    capability_registry: CapabilityRegistry | None = None,
 ) -> tuple["_AgentExecuteRequest", _ResolvedExecutionTarget]:
     """
     Shared pre-execution gate for execute / execute-stream / evaluate (and HITL
@@ -3090,6 +3119,7 @@ async def _authorize_and_resolve(
                 trace_client=container.conversation_trace_client
                 if trace_binding and container.configuration.security.m2m.enabled
                 else None,
+                capability_registry=capability_registry,
             )
         _validate_resolved_team(request, target.team_id, container)
         selections = (
@@ -8841,6 +8871,7 @@ def _build_agent_router(
             registry=registry,
             access_token=access_token,
             trace_binding=True,
+            capability_registry=_capability_registry_of(http_request),
         )
         try:
             exchange_id = await _resolve_exchange_id(
@@ -9054,6 +9085,7 @@ def _build_agent_router(
             container=container,
             registry=registry,
             access_token=access_token,
+            capability_registry=_capability_registry_of(http_request),
         )
         try:
             exchange_id = await _resolve_exchange_id(
@@ -9309,6 +9341,7 @@ def _build_agent_router(
             registry=registry,
             access_token=access_token,
             trace_binding=True,
+            capability_registry=_capability_registry_of(http_request),
         )
         try:
             _enforce_turn_options(

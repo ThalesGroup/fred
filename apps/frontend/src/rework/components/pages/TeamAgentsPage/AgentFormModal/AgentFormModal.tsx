@@ -60,8 +60,9 @@ export type AgentFormPayload = {
   /** Chat profile new conversations start on; null follows the team default. */
   recommendedChatProfileId: string | null;
   tuningFieldValues: Record<string, unknown>;
-  /** Explicit list of active capability ids ([] = none active). */
+  /** Capabilities selected directly in this form. */
   selectedCapabilityIds: string[];
+  excludedInheritedCapabilityIds?: string[];
   /** Per-capability config values: outer key = capability id, inner key = config_fields[].key. */
   capabilityConfigValues: Record<string, Record<string, unknown>>;
   /**
@@ -104,6 +105,7 @@ type FormState = {
   recommendedChatProfileId: string | null;
   tuningValues: Record<string, unknown>;
   selectedCapabilityIds: string[];
+  excludedInheritedCapabilityIds?: string[];
   capabilityConfigValues: Record<string, Record<string, unknown>>;
   /** Pending capability asset files (capability id -> AssetSlot.key -> File(s)). */
   capabilityAssetFiles: Record<string, Record<string, StagedAssetFile | undefined>>;
@@ -130,6 +132,14 @@ function advertisedCapabilityIds(template: AgentTemplateSummary | undefined): Se
   return new Set((template?.available_capabilities ?? []).map((cap) => cap.id));
 }
 
+function inheritedToolIds(template: AgentTemplateSummary | undefined): Set<string> {
+  return new Set(
+    (template?.available_capabilities ?? [])
+      .filter((cap) => cap.supports_default_activation || cap.id === DIAGRAM_CAPABILITY)
+      .map((cap) => cap.id),
+  );
+}
+
 /**
  * The capabilities a save activates: the ticked ones the template advertises,
  * or, for a template without free selection, every capability included with
@@ -143,7 +153,7 @@ function activeCapabilityIds(selectedIds: string[], template: AgentTemplateSumma
 
 /**
  * The capabilities a NEW instance of `template` starts with ticked: its
- * declared defaults and technical diagrams, narrowed to what it advertises.
+ * declared defaults, narrowed to what it advertises.
  *
  * Because `advertisedCapabilityIds` is already `can_use`-filtered, a default
  * the team is not enabled for is neither seeded nor rendered — there is no
@@ -157,7 +167,7 @@ function activeCapabilityIds(selectedIds: string[], template: AgentTemplateSumma
  */
 export function defaultCapabilitySelection(template: AgentTemplateSummary | undefined): string[] {
   const advertised = advertisedCapabilityIds(template);
-  const defaults = new Set([...(template?.default_capability_ids ?? []), DIAGRAM_CAPABILITY]);
+  const defaults = new Set(template?.default_capability_ids ?? []);
   return [...defaults].filter((id) => advertised.has(id));
 }
 
@@ -189,11 +199,9 @@ export function draftTargets(
     mode === "create" && value.trim() === (seed ?? "").trim() ? "" : value;
   const seedPrompt = promptKey ? defaultTuningValues(template, lang)[promptKey] : undefined;
   const prompt = promptKey ? String(form.tuningValues[promptKey] ?? "") : "";
-  const capabilityIds =
-    mode === "create"
-      ? form.selectedCapabilityIds.filter((id) => id !== DIAGRAM_CAPABILITY)
-      : form.selectedCapabilityIds;
-  const seedCapabilities = defaultCapabilitySelection(template).filter((id) => id !== DIAGRAM_CAPABILITY);
+  const protectedTools = inheritedToolIds(template);
+  const capabilityIds = form.selectedCapabilityIds.filter((id) => !protectedTools.has(id));
+  const seedCapabilities = defaultCapabilitySelection(template).filter((id) => !protectedTools.has(id));
   const sameAsSeed =
     mode === "create" &&
     capabilityIds.length === seedCapabilities.length &&
@@ -248,6 +256,7 @@ export function buildAgentFormSubmitPayload(
     recommendedChatProfileId: form.recommendedChatProfileId,
     tuningFieldValues: form.tuningValues,
     selectedCapabilityIds: effectiveCapabilityIds,
+    excludedInheritedCapabilityIds: form.excludedInheritedCapabilityIds,
     capabilityConfigValues: effectiveCapabilityConfig,
     capabilityAssetFiles: effectiveAssetFiles,
     templateHasCapabilities: availableCapabilityIds.size > 0,
@@ -460,6 +469,8 @@ export default function AgentFormModal({
   };
 
   const selectedTemplate = templates.find((tpl) => tpl.template_id === form.templateId);
+  const originalExclusions = editInstance?.excluded_inherited_capability_ids ?? [];
+  const protectedTools = inheritedToolIds(selectedTemplate);
   const missingRequiredTeamDocuments =
     isRagCreation &&
     !isDocumentSourceSelected(
@@ -550,9 +561,7 @@ export default function AgentFormModal({
   const templateCapabilities =
     selectedTemplate?.supports_capabilities === false
       ? []
-      : (selectedTemplate?.available_capabilities ?? []).filter(
-          (capability) => mode === "edit" || capability.id !== DIAGRAM_CAPABILITY,
-        );
+      : (selectedTemplate?.available_capabilities ?? []).filter((capability) => !protectedTools.has(capability.id));
   const assistantReady = !!selectedTemplate && !!teamId;
 
   const applyDraft = (draft: AppliedDraft) => {
@@ -566,15 +575,14 @@ export default function AgentFormModal({
         next.tuningValues = { ...prev.tuningValues, [promptField.key]: draft.systemPrompt };
       }
       if (draft.capabilityIds && selectedTemplate?.supports_capabilities !== false) {
-        const recommended = new Set(draft.capabilityIds);
-        // The Advanced switch owns the diagram choice during creation.
-        if (mode === "create" && prev.selectedCapabilityIds.includes(DIAGRAM_CAPABILITY)) {
-          recommended.add(DIAGRAM_CAPABILITY);
-        }
+        const recommended = [
+          ...draft.capabilityIds.filter((id) => !protectedTools.has(id)),
+          ...prev.selectedCapabilityIds.filter((id) => protectedTools.has(id)),
+        ];
         Object.assign(
           next,
           applyRecommendedCapabilities(
-            [...recommended],
+            recommended,
             {
               selectedCapabilityIds: prev.selectedCapabilityIds,
               capabilityConfigValues: prev.capabilityConfigValues,
@@ -683,6 +691,7 @@ export default function AgentFormModal({
           recommendedChatProfileId={recommendedChatProfileId}
           tuningFieldValues={form.tuningValues}
           selectedCapabilityIds={form.selectedCapabilityIds}
+          excludedInheritedCapabilityIds={form.excludedInheritedCapabilityIds ?? originalExclusions}
           capabilityConfigValues={form.capabilityConfigValues}
           capabilityAssetFiles={form.capabilityAssetFiles}
           isSubmitting={isSubmitting}
@@ -704,6 +713,21 @@ export default function AgentFormModal({
           onRecommendedChatProfileIdChange={(v) => setForm((prev) => ({ ...prev, recommendedChatProfileId: v }))}
           onTuningChange={handleTuningChange}
           onCapabilitySelectionChange={(ids) => setForm((prev) => ({ ...prev, selectedCapabilityIds: ids }))}
+          onInheritedCapabilityToggle={(id, enabled) =>
+            setForm((prev) => {
+              const excluded = new Set(prev.excludedInheritedCapabilityIds ?? originalExclusions);
+              if (enabled) excluded.delete(id);
+              else excluded.add(id);
+              return {
+                ...prev,
+                selectedCapabilityIds: prev.selectedCapabilityIds.filter((selected) => selected !== id),
+                excludedInheritedCapabilityIds:
+                  excluded.size === originalExclusions.length && originalExclusions.every((item) => excluded.has(item))
+                    ? undefined
+                    : [...excluded],
+              };
+            })
+          }
           onCapabilitySelectionReplace={(next) =>
             setForm((prev) => ({
               ...prev,

@@ -978,6 +978,7 @@
       "runErrorTooMany": "Un message peut contenir au plus {{limit}} commandes de prompt. Retirez-en quelques-unes, puis envoyez à nouveau."
     },
     "composerPlaceholder": "Posez votre question, ou tapez / pour une commande",
+    "diagramTargetUnavailable": "L'édition du diagramme n'est plus disponible dans cette conversation. Votre message est conservé.",
     "steering": {
       "pending": "En attente de l'agent",
       "retry": "Réessayer le message en attente",
@@ -2547,11 +2548,15 @@
           "capability": "Fonctionnalité",
           "enabledTeams": "Accès",
           "defaultOn": "Activé pour tous",
+          "agentDefault": "Inclusion automatique",
           "health": "État",
           "reasoning": "Raisonnement",
           "actions": "Actions",
           "settings": "Réglages"
         },
+        "agentDefaultLabel": "Inclure automatiquement {{name}}",
+        "agentDefaultHint": "Inclure cet outil dans les espaces autorisés. Les éditeurs peuvent le désactiver dans les réglages avancés.",
+        "agentDefaultError": "Impossible de modifier l'inclusion automatique",
         "enabledTeams": {
           "teams_one": "{{count}} équipe",
           "teams_other": "{{count}} équipes",
@@ -5233,6 +5238,7 @@
         "advancedSettings": "Paramètres avancés",
         "capabilities": {
           "header": "Activer des capacités pour votre agent",
+          "inheritedHint": "Cette capacité suit le réglage de la plateforme. Vous pouvez la désactiver ici.",
           "learnMore": "En savoir plus",
           "viewToggle": {
             "advanced": "Avancé",

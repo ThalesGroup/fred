@@ -1436,6 +1436,11 @@ operations:
     required_permission: can_manage # Capability rows use capability#can_manage (can_manage_capabilities from organization); app__ rows use the equivalent organization#can_manage_capabilities gate before exact configured-app resolution; kb__ rows use the organization#can_manage_platform gate before published-definition resolution. app__ and kb__ grants are written on their own ReBAC type.
   - service: control-plane
     method: PUT
+    path: /control-plane/v1/admin/capabilities/{capability_id}/agent-default
+    review_status: pending_review
+    required_permission: can_manage # Automatic inclusion for eligible agents still requires each space's can_use grant.
+  - service: control-plane
+    method: PUT
     path: /control-plane/v1/admin/capabilities/{capability_id}/personal-scope
     review_status: approved
     required_permission: can_manage # Capability rows use capability#can_manage (can_manage_capabilities from organization); app__ rows pass organization#can_manage_capabilities and then fail because applications have no personal scope.

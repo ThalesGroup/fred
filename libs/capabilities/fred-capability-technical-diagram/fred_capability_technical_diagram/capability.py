@@ -442,6 +442,7 @@ class TechnicalDiagramCapability(
         description="capability.technical_diagram.description",
         icon="schema",
         available_to_subagents=False,
+        supports_default_activation=True,
         tables=[Head, Revision],
         chat_parts=[DiagramPart],
         side_panels=[SidePanelSpec(widget=CAPABILITY)],

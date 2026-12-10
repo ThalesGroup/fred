@@ -1439,6 +1439,15 @@ feedback. Frontend consumes the generated hooks via the friendly aliases
 `useDisableTeamCapabilityMutation` / `useSetCapabilityDefaultOnMutation` in
 `controlPlaneApiEnhancements.ts`; the dashboard lives at `/admin/capabilities`.
 
+`PUT /admin/capabilities/{capability_id}/agent-default` stores automatic
+inclusion for an eligible native tool under `capability#can_manage`. The
+`agent_default` catalog field reports this setting. Eligibility requires the
+pod's `supports_default_activation` declaration. Teams and personal spaces
+still need `can_use`. Agent saves store explicit selections in `capability_ids`
+and exclusions in `excluded_inherited_capability_ids`, which an omitted
+update field preserves. Template and agent list responses expose inherited
+tools in `inherited_capability_ids` separately.
+
 **2026-07-16 — personal-space class scope (CAPAB-01 / #1961 amendment).** The personal-space capability class
 is now pure FGA runtime state, admin-toggleable like `default_on` — replacing the
 withdrawn config-only `platform.capabilities.personal_defaults` first-touch

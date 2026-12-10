@@ -99,6 +99,7 @@ vi.mock("../../../../../slices/controlPlane/controlPlaneApiEnhancements", () => 
     return h.allTeams;
   },
   useSetCapabilityDefaultOnMutation: () => [vi.fn(), { isLoading: false }],
+  useSetCapabilityAgentDefaultMutation: () => [vi.fn(), { isLoading: false }],
   useSetModelReasoningMutation: () => [vi.fn(), { isLoading: false }],
   useLazyCapabilityRevokeImpactQuery: () => [vi.fn(), { data: undefined, isFetching: false }],
   // The always-mounted PlatformModelBindingsPanel child calls this

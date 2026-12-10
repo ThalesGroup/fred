@@ -40,6 +40,7 @@ import {
   useAdminCapabilitiesQuery,
   useLazyCapabilityRevokeImpactQuery,
   useListAllTeamsQuery,
+  useSetCapabilityAgentDefaultMutation,
   useSetCapabilityDefaultOnMutation,
   useSetModelReasoningMutation,
   useModelDiscoveryQuery,
@@ -102,6 +103,7 @@ export default function FeaturesPage() {
     isError: isTeamsError,
   } = useListAllTeamsQuery({ includeMembership: false });
   const [setDefaultOn, { isLoading: isTogglingDefault }] = useSetCapabilityDefaultOnMutation();
+  const [setAgentDefault, { isLoading: isTogglingAgentDefault }] = useSetCapabilityAgentDefaultMutation();
   // Per-model reasoning activation (REASON-01, MODEL-REASONING-ENABLEMENT-RFC.md §5).
   const [setModelReasoning, { isLoading: isTogglingReasoning }] = useSetModelReasoningMutation();
 
@@ -235,6 +237,8 @@ export default function FeaturesPage() {
   // undisabled just-clicked row here would blur+scrollIntoView identically.
   const [togglingReasoningId, setTogglingReasoningId] = useState<string | null>(null);
   const inFlightReasoningIdRef = useRef<string | null>(null);
+  const [togglingAgentDefaultId, setTogglingAgentDefaultId] = useState<string | null>(null);
+  const inFlightAgentDefaultRef = useRef(false);
 
   // Keep stale cached app rows unreachable if the deployment switch is turned
   // off while this page is mounted. The backend applies the same gate.
@@ -562,6 +566,46 @@ export default function FeaturesPage() {
         );
       },
     },
+    ...(activeTab === "tool" && capabilities.some((cap) => cap.agent_default != null)
+      ? [
+          {
+            label: t("rework.admin.capabilities.col.agentDefault"),
+            size: "1fr",
+            cellRenderer: (cap: CapabilityEnablementItem) =>
+              cap.agent_default == null ? null : (
+                <div className={styles.centered}>
+                  <Tooltip text={t("rework.admin.capabilities.agentDefaultHint")}>
+                    <Switch
+                      size="small"
+                      checked={cap.agent_default}
+                      disabled={isTogglingAgentDefault && togglingAgentDefaultId !== cap.id}
+                      aria-label={t("rework.admin.capabilities.agentDefaultLabel", { name: capabilityLabel(t, cap) })}
+                      onChange={async () => {
+                        if (inFlightAgentDefaultRef.current) return;
+                        inFlightAgentDefaultRef.current = true;
+                        setTogglingAgentDefaultId(cap.id);
+                        try {
+                          await setAgentDefault({
+                            capabilityId: cap.id,
+                            setCapabilityAgentDefaultRequest: { enabled: !cap.agent_default },
+                          }).unwrap();
+                        } catch (error) {
+                          showError({
+                            summary: t("rework.admin.capabilities.agentDefaultError"),
+                            detail: normalizeApiError(error).detail,
+                          });
+                        } finally {
+                          inFlightAgentDefaultRef.current = false;
+                          setTogglingAgentDefaultId(null);
+                        }
+                      }}
+                    />
+                  </Tooltip>
+                </div>
+              ),
+          },
+        ]
+      : []),
     {
       label: t("rework.admin.capabilities.col.capability"),
       size: "3fr",

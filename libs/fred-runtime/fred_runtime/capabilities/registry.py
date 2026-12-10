@@ -125,6 +125,12 @@ class CapabilityRegistry:
             getattr(capability, "__name__", str(capability)), capability
         )
         cap_id = instance.manifest.id
+        if instance.manifest.supports_default_activation and (
+            instance.ConfigModel.model_fields or instance.StoredConfigModel.model_fields
+        ):
+            raise CapabilityRegistrationError(
+                f"Capability '{cap_id}' must use empty config models to support inheritance."
+            )
         existing = self._capabilities.get(cap_id)
         if existing is not None:
             raise DuplicateCapabilityIdError(

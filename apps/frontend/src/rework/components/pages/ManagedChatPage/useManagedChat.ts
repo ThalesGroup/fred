@@ -281,13 +281,23 @@ export function useManagedChat({
     [],
   );
 
-  const { currentData: agentInstances, error: agentListError } =
-    useGetTeamAgentInstancesControlPlaneV1TeamsTeamIdAgentInstancesGetQuery({ teamId }, { skip: !teamId });
+  const {
+    currentData: agentInstances,
+    error: agentListError,
+    fulfilledTimeStamp: agentListUpdatedAt,
+  } = useGetTeamAgentInstancesControlPlaneV1TeamsTeamIdAgentInstancesGetQuery({ teamId }, { skip: !teamId });
   const agentInstance = agentInstances?.find((i) => i.agent_instance_id === agentInstanceId);
   // Capabilities active in this session — drives the capability side-panel slot
   // (#1979, RFC §9 item 3). The host resolves each id against the plugin index.
-  const capabilityIds = agentInstance?.selected_capability_ids ?? [];
-  const diagramTarget = capabilityIds.includes(DIAGRAM_CAPABILITY) ? diagramSelection : undefined;
+  const listedCapabilityIds = useMemo(
+    () => [
+      ...new Set([
+        ...(agentInstance?.selected_capability_ids ?? []),
+        ...(agentInstance?.inherited_capability_ids ?? []),
+      ]),
+    ],
+    [agentInstance],
+  );
 
   useEffect(() => {
     const attempt = sendAttemptRef.current;
@@ -310,7 +320,7 @@ export function useManagedChat({
   const attachments = useChatAttachments({
     teamId,
     sessionId: sessionNotFound ? null : sessionId,
-    capabilityIds,
+    capabilityIds: listedCapabilityIds,
     skipInventory: !sessionData || sessionData.fork_status === "preparing",
     refreshInventory: sessionData?.fork_status === "ready",
   });
@@ -509,6 +519,7 @@ export function useManagedChat({
     waitResponse,
     waitingForContentExplanation,
     chatControls,
+    capabilityPreparation,
     maxChatInputChars,
     prepareChatControls,
     steerActiveTurn,
@@ -534,6 +545,11 @@ export function useManagedChat({
     isTurnCurrent,
     isExecutionAllowed,
   });
+  const capabilityIds =
+    capabilityPreparation && capabilityPreparation.preparedAt >= (agentListUpdatedAt ?? 0)
+      ? capabilityPreparation.ids
+      : listedCapabilityIds;
+  const diagramTarget = capabilityIds.includes(DIAGRAM_CAPABILITY) ? diagramSelection : undefined;
   // The URL changes before the previous thread resets. Its cards must never mount in the new session.
   const messages = sessionMessages[0]?.session_id === sessionId ? sessionMessages : EMPTY_MESSAGES;
   waitResponseRef.current = waitResponse;

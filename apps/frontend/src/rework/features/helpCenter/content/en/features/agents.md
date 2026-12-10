@@ -80,6 +80,9 @@ Two ways to choose, via the **Advanced** switch at the top of the tab:
 Simple mode covers ordinary needs. Advanced mode remains available at any
 time.
 
+In **Advanced**, you can turn off a tool that the platform includes by default
+for this agent. Other agents in the space continue to follow the platform setting.
+
 > Expand a pack (**Included capabilities**) to see its detail. What each
 > capability does, its limits and an example of use are on the
 > [Capabilities](/help/en/features/capabilities) page. **The list the interface

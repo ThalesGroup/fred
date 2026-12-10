@@ -351,6 +351,11 @@ control-plane — it stays the proxy/registry/team-policy authority (RFC §7).
 
 ## Registration, boot invariants, tables
 
+Declare `supports_default_activation=True` for a native tool that can run with
+empty agent configuration models. Administrators can then include it for
+managed agents whose space can use it. Editors can exclude it on an agent.
+Keep the flag off for tools that require agent fields, assets or preparation.
+
 Declare a `fred.capabilities` entry point pointing at the subclass — see any
 `libs/capabilities/*/pyproject.toml`. `fred-runtime` declares none: it ships the
 capability framework, never a capability. The registry

@@ -426,6 +426,12 @@ export function useChatSse(
   // resolves each descriptor's `widget` id against the chat-turn-control
   // registry (plugin first, then the capability-agnostic stock kit).
   const [chatControls, setChatControls] = useState<ChatControlDescriptor[]>([]);
+  const [capabilityPreparation, setCapabilityPreparation] = useState<{
+    teamId: typeof teamId;
+    agentInstanceId: typeof agentInstanceId;
+    ids: string[];
+    preparedAt: number;
+  }>();
   const [maxChatInputChars, setMaxChatInputChars] = useState<number | undefined>();
 
   useEffect(() => releaseCurrentTurn, [releaseCurrentTurn]);
@@ -449,9 +455,15 @@ export function useChatSse(
       // capability's generated RTK slice can reach its pod routes directly.
       if (prep.capability_base_urls) {
         dispatch(setCapabilityBaseUrls(prep.capability_base_urls));
+        setCapabilityPreparation({
+          teamId,
+          agentInstanceId,
+          ids: Object.keys(prep.capability_base_urls),
+          preparedAt: Date.now(),
+        });
       }
     },
-    [dispatch],
+    [agentInstanceId, dispatch, teamId],
   );
 
   const reset = useCallback(() => {
@@ -1276,6 +1288,15 @@ export function useChatSse(
           `[useChatSse][${sendId}] prepareExecution done — aborted=${ac.signal.aborted} execute_stream_url=${prep.execute_stream_url}`,
         );
         applyPreparation(prep);
+        if (
+          turnOptions?.[DIAGRAM_CAPABILITY] &&
+          prep.capability_base_urls &&
+          !prep.capability_base_urls[DIAGRAM_CAPABILITY]
+        ) {
+          releasePreflightLock();
+          onError?.(i18n.t("chatbot.diagramTargetUnavailable"));
+          return false;
+        }
 
         // RUNTIME-07 rev. 2: the pod authorizes the user against OpenFGA on the
         // team carried in runtime_context (no signed grant). Always include team_id.
@@ -1966,6 +1987,10 @@ export function useChatSse(
     waitResponse,
     waitingForContentExplanation: waitResponse && Boolean(liveTurnRef.current?.waitingForContentExplanation),
     chatControls,
+    capabilityPreparation:
+      capabilityPreparation?.teamId === teamId && capabilityPreparation?.agentInstanceId === agentInstanceId
+        ? capabilityPreparation
+        : undefined,
     maxChatInputChars,
     prepareChatControls,
     steerActiveTurn,
