@@ -105,7 +105,7 @@ export function useSpaceContentItems({
         },
       ]
     : [];
-  // Business processes (Beta): a team owns its processes, a project shows its own in its overview.
+  // Business processes: a team owns its processes, a project shows its own in its overview.
   if (canReadContent && space?.kind === "team") {
     items.splice(hasAgentWorkspace ? 1 : 0, 0, {
       type: "link",
@@ -118,7 +118,6 @@ export function useSpaceContentItems({
     items.unshift({
       type: "link",
       label: t("rework.processes.nav.overview"),
-      trailingBadge: <BetaBadge />,
       icon: { category: "outlined", type: "account_tree", filled: true },
       linkProps: { to: `/team/${teamId}/overview` },
     });
