@@ -21,9 +21,11 @@ from mcp.client.auth.utils import (
 from mcp.types import LATEST_PROTOCOL_VERSION
 from pydantic import BaseModel, Field, ValidationError
 
+# Public protocol identifiers.
 ID_JAG_TYPE = "urn:ietf:params:oauth:token-type:id-jag"
 ID_JAG_PROFILE = "urn:ietf:params:oauth:grant-profile:id-jag"
-TOKEN_EXCHANGE = "urn:ietf:params:oauth:grant-type:token-exchange"
+ID_TOKEN_TYPE = "urn:ietf:params:oauth:token-type:id_token"  # nosec B105
+TOKEN_EXCHANGE = "urn:ietf:params:oauth:grant-type:token-exchange"  # nosec B105
 JWT_BEARER = "urn:ietf:params:oauth:grant-type:jwt-bearer"
 
 

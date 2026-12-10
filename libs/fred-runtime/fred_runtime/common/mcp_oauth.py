@@ -22,6 +22,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from .mcp_oauth_protocol import (
     ID_JAG_PROFILE,
     ID_JAG_TYPE,
+    ID_TOKEN_TYPE,
     JWT_BEARER,
     TOKEN_EXCHANGE,
     MCPOAuthProtocol,
@@ -482,7 +483,7 @@ class MCPOAuthService:
             {
                 "grant_type": TOKEN_EXCHANGE,
                 "requested_token_type": ID_JAG_TYPE,
-                "subject_token_type": "urn:ietf:params:oauth:token-type:id_token",
+                "subject_token_type": ID_TOKEN_TYPE,
                 "subject_token": sso.id_token,
                 "audience": target.issuer,
                 "resource": server.url,
