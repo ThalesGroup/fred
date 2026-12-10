@@ -32,21 +32,11 @@ metadata:
    when possible; use bounded samples for inspection rather than retrieving a
    whole large dataset into the conversation.
 
-4. If `manipulate_data` is available, call it whenever the analysis needs a
-   calculation or a transformation on a small set of values. This includes
-   simple arithmetic, percentages, grouping, filtering, comparisons and unit
-   conversions. Pass the required values as `data_json`, group related
-   operations into one call and use the returned result in the answer. If the
-   tool is unavailable, use another declared computation tool when possible.
-   With no computation tool available, show the arithmetic for small,
-   complete inputs.
-
-   Calculate the requested metric at the stated grain. Distinguish counts of
-   rows from counts of observed values. For an overall rate, divide the sum of
-   its numerators by the sum of its matching denominators. Average subgroup
-   percentages only when that weighting is the requested metric. Treat a zero
-   denominator as undefined. Check period lengths, coverage and units before
-   comparing groups or dates. Label estimates and partial results.
+4. Use `manipulate_data` when available for calculations and small data
+   transformations. Pass the needed values as `data_json` and use its result.
+   Otherwise use another declared computation tool or show the arithmetic for
+   small, complete inputs. For overall rates, sum matching numerators and
+   denominators before dividing. Treat a zero denominator as undefined.
 
 5. Validate the result against independent checks useful for this question:
    reconcile subgroup totals, inspect unexpected ranges, and spot-check a
