@@ -42,7 +42,7 @@
   margin: calc(-1 * var(--spacing-s)) 0 calc(-1 * var(--spacing-s)) var(--spacing-xl);
   background-color: var(--outline-variant);
   width: 1px;
-  height: var(--spacing-m);
+  height: var(--spacing-xl);
 }
 
 .parallel {
@@ -67,7 +67,7 @@
 }
 
 .phase {
-  border: 1px solid var(--outline-muted);
+  border: 1px solid var(--outline-variant);
   border-radius: var(--radius-l);
   background-color: var(--surface-container);
   min-width: 0;
@@ -77,10 +77,31 @@
 .phaseHead {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
+  align-items: center;
   gap: var(--spacing-2xs) var(--spacing-s);
-  border-bottom: 1px solid var(--outline-muted);
+  border-bottom: 1px solid var(--outline-variant);
+  background-color: var(--surface-container-highest);
   padding: var(--spacing-s) var(--spacing-m);
+}
+
+/* Numbered badge: makes each phase start easy to spot while scrolling. */
+.phaseNumber {
+  display: flex;
+  flex: none;
+  justify-content: center;
+  align-items: center;
+  border-radius: var(--radius-full);
+  background-color: var(--primary);
+  width: var(--spacing-xl);
+  height: var(--spacing-xl);
+  color: var(--on-primary);
+  font: var(--font-label-large-emphasized);
+}
+
+.phaseTitle {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
 }
 
 .phaseName {

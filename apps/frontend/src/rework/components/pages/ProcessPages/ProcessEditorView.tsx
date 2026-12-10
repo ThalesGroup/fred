@@ -135,11 +135,16 @@ export function ProcessEditorView({ definition, agents, readOnly = false, onEdit
   const renderPhase = (phase: ProcessPhase) => (
     <section key={phase.key} className={styles.phase} aria-label={phase.name}>
       <div className={styles.phaseHead}>
-        <span className={`${styles.kicker} ${styles.levelKicker}`}>
-          {t("rework.processes.editor.phase", { number: number.get(phase.key) })}
-          {phase.optional && ` · ${t("rework.processes.editor.optional")}`}
+        <span className={styles.phaseNumber} aria-hidden="true">
+          {number.get(phase.key)}
         </span>
-        <span className={styles.phaseName}>{phase.name}</span>
+        <span className={styles.phaseTitle}>
+          <span className={`${styles.kicker} ${styles.levelKicker}`}>
+            {t("rework.processes.editor.phase", { number: number.get(phase.key) })}
+            {phase.optional && ` · ${t("rework.processes.editor.optional")}`}
+          </span>
+          <span className={styles.phaseName}>{phase.name}</span>
+        </span>
         <span className={styles.after}>
           {phase.needs.length === 0
             ? t("rework.processes.editor.noNeeds")
