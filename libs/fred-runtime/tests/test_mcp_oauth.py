@@ -13,6 +13,7 @@ import pytest
 import pytest_asyncio
 from cryptography.fernet import Fernet
 from cryptography.hazmat.primitives.asymmetric import rsa
+from fred_runtime.app.mcp_oauth_api import _new_oauth_client
 from fred_runtime.common.mcp_http_auth import MCPOAuthHTTPAuth
 from fred_runtime.common.mcp_oauth import (
     MCPOAuthService,
@@ -46,7 +47,16 @@ def _server(server_id: str, flow: str) -> MCPServerConfiguration:
             "transport": "streamable_http",
             "auth_mode": "oauth",
             "settings": {
-                "oauth": {"flow": flow, "issuer": ISSUER, "client_id": "fred-mcp"}
+                "oauth": {
+                    "flow": flow,
+                    "issuer": ISSUER,
+                    "client_id": "fred-mcp",
+                    **(
+                        {"client_secret_env": "TEST_GATEWAY_SECRET"}
+                        if flow == "id_jag"
+                        else {}
+                    ),
+                }
             },
         }
     )
@@ -65,6 +75,7 @@ class OAuthEndpoints:
         )
 
     async def __call__(self, request: httpx2.Request) -> httpx2.Response:
+        assert "cookie" not in request.headers
         path = request.url.path
         host = request.url.host
         if path.startswith("/.well-known/oauth-protected-resource/"):
@@ -77,8 +88,14 @@ class OAuthEndpoints:
                     "scopes_supported": self.resource_scopes,
                 },
             )
-        if path.endswith("/mcp") and request.method == "GET":
-            return httpx2.Response(401)
+        if path.endswith("/mcp"):
+            assert request.method == "POST"
+            assert json.loads(request.content)["method"] == "initialize"
+            metadata = f"{GATEWAY}/.well-known/oauth-protected-resource{path}"
+            return httpx2.Response(
+                401,
+                headers={"WWW-Authenticate": f'Bearer resource_metadata="{metadata}"'},
+            )
         if path == "/.well-known/oauth-authorization-server":
             issuer = WORKFORCE if host == "enterprise.example" else ISSUER
             return httpx2.Response(
@@ -162,12 +179,14 @@ class OAuthEndpoints:
                 token_type="N_A",
             )
         assert grant == JWT_BEARER
+        assert request.headers["authorization"].startswith("Basic ")
         return _token(fields["assertion"])
 
 
 def _token(value: str, **fields: str) -> httpx2.Response:
     return httpx2.Response(
         200,
+        headers={"Set-Cookie": "mcp-test-session=fixture; Path=/; Secure"},
         json={
             "access_token": value,
             "token_type": "Bearer",
@@ -180,6 +199,7 @@ def _token(value: str, **fields: str) -> httpx2.Response:
 @pytest_asyncio.fixture
 async def oauth_pods(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("TEST_ENTERPRISE_SECRET", "test-client")
+    monkeypatch.setenv("TEST_GATEWAY_SECRET", "gateway-test-client")
     settings = MCPOAuthSettings.model_validate(
         {
             "public_runtime_url": "https://fred.example/runtime",
@@ -202,7 +222,7 @@ async def oauth_pods(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         _server("files", "id_jag"),
     ]
     endpoints = OAuthEndpoints()
-    async with httpx2.AsyncClient(transport=httpx2.MockTransport(endpoints)) as client:
+    async with _new_oauth_client(httpx2.MockTransport(endpoints)) as client:
         pods = [
             MCPOAuthService(
                 settings,

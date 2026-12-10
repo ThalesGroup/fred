@@ -18,6 +18,7 @@ from mcp.client.auth.utils import (
     extract_resource_metadata_from_www_auth,
     extract_scope_from_www_auth,
 )
+from mcp.types import LATEST_PROTOCOL_VERSION
 from pydantic import BaseModel, Field, ValidationError
 
 ID_JAG_TYPE = "urn:ietf:params:oauth:token-type:id-jag"
@@ -208,9 +209,19 @@ class MCPOAuthProtocol:
         target = https_url(server.url)
         try:
             async with self.client.stream(
-                "GET",
+                "POST",
                 target,
                 headers={"Accept": "text/event-stream, application/json"},
+                json={
+                    "jsonrpc": "2.0",
+                    "id": 0,
+                    "method": "initialize",
+                    "params": {
+                        "protocolVersion": LATEST_PROTOCOL_VERSION,
+                        "capabilities": {},
+                        "clientInfo": {"name": "Fred", "version": "1"},
+                    },
+                },
                 follow_redirects=False,
             ) as response:
                 challenge = extract_resource_metadata_from_www_auth(response)
@@ -236,7 +247,7 @@ class MCPOAuthProtocol:
                 for issuer in resource.authorization_servers
             }
             if (
-                https_url(resource.resource) != target
+                resource.resource != server.url
                 or _issuer_discovery_url(oauth.issuer) not in advertised
             ):
                 raise OAuthUnavailable(

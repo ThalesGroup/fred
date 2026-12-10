@@ -43,6 +43,7 @@ from fred_runtime.common.mcp_http_auth import (
     MCPOAuthHTTPAuth,
     mcp_tool_discovery,
 )
+from fred_runtime.common.mcp_oauth import TOKEN_RESOLUTION_TIMEOUT
 from fred_runtime.common.outbound_credentials import (
     OutboundCredentialProvider,
     OutboundCredentials,
@@ -69,6 +70,7 @@ AUTH_MODE_DELEGATED: Final[str] = "delegated"
 GRANT_CARRYING_TRANSPORTS: Final[tuple[str, ...]] = ("streamable_http",)
 MCP_SERVER_ID_METADATA_KEY: Final[str] = "mcp_server_id"
 MCP_DELEGATED_METADATA_KEY: Final[str] = "mcp_delegated"
+MCP_OAUTH_METADATA_KEY: Final[str] = "mcp_oauth"
 MCP_KNOWLEDGE_FLOW_TABULAR_METADATA_KEY: Final[str] = "mcp_knowledge_flow_tabular"
 CONNECT_TIMEOUT_SECS = 5.0
 SSE_READ_TIMEOUT_SECS = 30.0
@@ -299,7 +301,9 @@ async def get_connected_mcp_client_for_agent(
             adapter = MCPAdapter(
                 Client(
                     mcp_transport,
-                    init_timeout=CONNECT_TIMEOUT_SECS,
+                    # The first MCP request may perform discovery and token exchange.
+                    init_timeout=CONNECT_TIMEOUT_SECS
+                    + (TOKEN_RESOLUTION_TIMEOUT if oauth else 0),
                     timeout=SSE_READ_TIMEOUT_SECS,
                     cache=None
                     if oauth
@@ -322,6 +326,7 @@ async def get_connected_mcp_client_for_agent(
                         "metadata": {
                             **(tool.metadata or {}),
                             MCP_SERVER_ID_METADATA_KEY: server.id,
+                            MCP_OAUTH_METADATA_KEY: oauth,
                             MCP_KNOWLEDGE_FLOW_TABULAR_METADATA_KEY: knowledge_flow_tabular,
                             MCP_DELEGATED_METADATA_KEY: bool(
                                 call_credentials.delegated

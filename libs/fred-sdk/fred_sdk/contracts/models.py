@@ -261,6 +261,12 @@ class MCPOAuthConfiguration(BaseModel):
         """Validate the operator-pinned issuer and preserve its exact spelling."""
         return _validate_oauth_url(value)
 
+    @model_validator(mode="after")
+    def require_id_jag_client_authentication(self) -> "MCPOAuthConfiguration":
+        if self.flow == "id_jag" and self.client_secret_env is None:
+            raise ValueError("An ID-JAG MCP client requires client_secret_env")
+        return self
+
 
 class MCPServerSettings(BaseModel):
     """Transport and authentication settings for a catalog entry."""

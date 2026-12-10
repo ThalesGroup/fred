@@ -33,6 +33,9 @@ def test_oauth_catalog_accepts_both_grants(tmp_path: Path, flow: str) -> None:
                 "flow": flow,
                 "issuer": "https://login.example",
                 "client_id": "fred",
+                **(
+                    {"client_secret_env": "MCP_TEST_SECRET"} if flow == "id_jag" else {}
+                ),
             }
         },
     )
@@ -49,6 +52,15 @@ def test_oauth_catalog_accepts_both_grants(tmp_path: Path, flow: str) -> None:
         {"auth_mode": "user_token"},
         {"settings": {}},
         {"url": "http://gateway.example/mcp/tickets"},
+        {
+            "settings": {
+                "oauth": {
+                    "flow": "id_jag",
+                    "issuer": "https://login.example",
+                    "client_id": "fred",
+                }
+            }
+        },
     ],
 )
 def test_oauth_catalog_rejects_unbound_credentials(

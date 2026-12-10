@@ -36,6 +36,7 @@ from .mcp_oauth_protocol import (
 from .mcp_oauth_store import MCPOAuthStore, OAuthRecord
 
 STATE_LIFETIME = 600
+TOKEN_RESOLUTION_TIMEOUT = 25
 
 
 class OAuthConnectionRequired(OAuthUnavailable):
@@ -392,7 +393,8 @@ class MCPOAuthService:
         reserve: bool = False,
         invalidate_on_denial: bool = True,
     ) -> tuple[OAuthRecord, _Grant]:
-        for _ in range(24):
+        delay = 0.25
+        while True:
             record = await self.store.get(key)
             if record is None and reserve:
                 record = await self.store.reserve(key)
@@ -403,9 +405,16 @@ class MCPOAuthService:
                 raise OAuthConnectionRequired(
                     "Connect your account to use this MCP server."
                 )
-            lease = await self.store.claim(key, record.revision)
+            lease = (
+                await self.store.claim(
+                    key, record.revision, TOKEN_RESOLUTION_TIMEOUT + 5
+                )
+                if record.lease_until is None or record.lease_until <= time.time()
+                else None
+            )
             if lease is None:
-                await asyncio.sleep(0.25)
+                await asyncio.sleep(delay + secrets.randbelow(100) / 1000)
+                delay = min(delay * 2, 1.0)
                 continue
             try:
                 updated = await exchange(grant)
@@ -427,7 +436,6 @@ class MCPOAuthService:
                 raise
             finally:
                 await self.store.release(key, lease)
-        raise OAuthUnavailable("The MCP OAuth connection is busy.")
 
     async def _sso(self, person: str) -> tuple[OAuthRecord, _Grant]:
         client = self._enterprise()
@@ -507,7 +515,7 @@ class MCPOAuthService:
         resource = server.url
         assert oauth is not None and resource is not None
         try:
-            async with asyncio.timeout(25):
+            async with asyncio.timeout(TOKEN_RESOLUTION_TIMEOUT):
                 sso_record, sso = (
                     await self._sso(person) if oauth.flow == "id_jag" else (None, None)
                 )
@@ -533,6 +541,12 @@ class MCPOAuthService:
                                 "resource": resource,
                             },
                         )
+                    elif (
+                        grant
+                        and rejected is not None
+                        and grant.access_token == rejected
+                    ):
+                        raise OAuthInvalidGrant("The MCP access token was rejected.")
                     else:
                         raise OAuthConnectionRequired(
                             "Connect your account to use this MCP server."

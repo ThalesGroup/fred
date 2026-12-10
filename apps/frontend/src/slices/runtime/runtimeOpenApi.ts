@@ -156,6 +156,39 @@ const injectedRtkApi = api.injectEndpoints({
     >({
       query: () => ({ url: `/pod/v1/agents/mcp-catalog` }),
     }),
+    listMcpOauthConnections: build.query<ListMcpOauthConnectionsApiResponse, ListMcpOauthConnectionsApiArg>({
+      query: (queryArg) => ({
+        url: `/pod/v1/agents/mcp-oauth/connections`,
+        params: {
+          team_id: queryArg.teamId,
+          agent_instance_id: queryArg.agentInstanceId,
+        },
+      }),
+    }),
+    disconnectMcpOauthConnection: build.mutation<
+      DisconnectMcpOauthConnectionApiResponse,
+      DisconnectMcpOauthConnectionApiArg
+    >({
+      query: (queryArg) => ({
+        url: `/pod/v1/agents/mcp-oauth/connections/${queryArg.serverId}`,
+        method: "DELETE",
+        params: {
+          team_id: queryArg.teamId,
+          agent_instance_id: queryArg.agentInstanceId,
+        },
+      }),
+    }),
+    startMcpOauthConnection: build.mutation<StartMcpOauthConnectionApiResponse, StartMcpOauthConnectionApiArg>({
+      query: (queryArg) => ({
+        url: `/pod/v1/agents/mcp-oauth/connections/${queryArg.serverId}`,
+        method: "POST",
+        body: queryArg.mcpoAuthStart,
+        params: {
+          team_id: queryArg.teamId,
+          agent_instance_id: queryArg.agentInstanceId,
+        },
+      }),
+    }),
     getModelsCatalogPodV1AgentsModelsCatalogGet: build.query<
       GetModelsCatalogPodV1AgentsModelsCatalogGetApiResponse,
       GetModelsCatalogPodV1AgentsModelsCatalogGetApiArg
@@ -515,6 +548,24 @@ export type GetKpiTurnsPodV1AgentsKpiTurnsGetApiArg = {
 };
 export type GetMcpCatalogPodV1AgentsMcpCatalogGetApiResponse = /** status 200 Successful Response */ McpCatalogResponse;
 export type GetMcpCatalogPodV1AgentsMcpCatalogGetApiArg = void;
+export type ListMcpOauthConnectionsApiResponse = /** status 200 Successful Response */ McpoAuthConnection[];
+export type ListMcpOauthConnectionsApiArg = {
+  teamId: string;
+  agentInstanceId: string;
+};
+export type DisconnectMcpOauthConnectionApiResponse = unknown;
+export type DisconnectMcpOauthConnectionApiArg = {
+  serverId: string;
+  teamId: string;
+  agentInstanceId: string;
+};
+export type StartMcpOauthConnectionApiResponse = /** status 200 Successful Response */ McpoAuthRedirect;
+export type StartMcpOauthConnectionApiArg = {
+  serverId: string;
+  teamId: string;
+  agentInstanceId: string;
+  mcpoAuthStart: McpoAuthStart;
+};
 export type GetModelsCatalogPodV1AgentsModelsCatalogGetApiResponse =
   /** status 200 Successful Response */ ModelCatalogResponse;
 export type GetModelsCatalogPodV1AgentsModelsCatalogGetApiArg = void;
@@ -1419,6 +1470,18 @@ export type McpCatalogEntry = {
 export type McpCatalogResponse = {
   servers: McpCatalogEntry[];
 };
+export type McpoAuthConnection = {
+  connected: boolean;
+  flow: "authorization_code" | "id_jag";
+  name: string;
+  server_id: string;
+};
+export type McpoAuthRedirect = {
+  authorization_url: string;
+};
+export type McpoAuthStart = {
+  return_path: string;
+};
 export type ModelDiscoveryAdvertisement = {
   discovered_model_ids?: string[];
   effective_url: string;
@@ -1956,7 +2019,17 @@ export type CapabilityCatalogEntry = {
   team_settings_fields?: FieldSpec[];
   version: string;
 };
-export type ClientAuthMode = "user_token" | "no_token" | "delegated";
+export type ClientAuthMode = "user_token" | "no_token" | "delegated" | "oauth";
+export type McpoAuthConfiguration = {
+  client_id: string;
+  client_secret_env?: string | null;
+  flow?: "authorization_code" | "id_jag";
+  issuer: string;
+  scopes?: string[];
+};
+export type McpServerSettings = {
+  oauth?: McpoAuthConfiguration | null;
+};
 export type McpServerConfiguration = {
   /** Non-negotiable behavioral instructions enforced whenever this server is active. The runtime appends them to the effective system prompt after any operator override. */
   agent_instructions?: string | null;
@@ -1981,6 +2054,7 @@ export type McpServerConfiguration = {
   name: string;
   /** Short, plain-English phrase completing 'Tools for {title}:' in the ReAct system prompt's grouped tool list (e.g. 'tabular action', 'document search'). Unlike `name`/`description`, this is NOT an i18n key — it is rendered directly into the model-facing system prompt, never through the frontend. Falls back to the raw catalog `id` when unset. */
   prompt_group_title?: string | null;
+  settings?: McpServerSettings;
   /** How long (in seconds) the client will wait for a new event before disconnecting */
   sse_read_timeout?: number | null;
   /** Team scoping of the capability this server becomes (#1988): admin_gated (default) requires a platform admin to enable the server per team; default_on makes it usable by every team. */
@@ -2077,6 +2151,10 @@ export const {
   useLazyGetKpiTurnsPodV1AgentsKpiTurnsGetQuery,
   useGetMcpCatalogPodV1AgentsMcpCatalogGetQuery,
   useLazyGetMcpCatalogPodV1AgentsMcpCatalogGetQuery,
+  useListMcpOauthConnectionsQuery,
+  useLazyListMcpOauthConnectionsQuery,
+  useDisconnectMcpOauthConnectionMutation,
+  useStartMcpOauthConnectionMutation,
   useGetModelsCatalogPodV1AgentsModelsCatalogGetQuery,
   useLazyGetModelsCatalogPodV1AgentsModelsCatalogGetQuery,
   useGetDiscoveredModelDetailPodV1AgentsModelsCatalogDetailGetQuery,

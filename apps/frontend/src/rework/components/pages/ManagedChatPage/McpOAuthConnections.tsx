@@ -31,10 +31,11 @@ interface McpOAuthMenuProps {
   connections: readonly McpoAuthConnection[];
   disabled?: boolean;
   pending?: boolean;
+  onOpen: () => void;
   onConnection: (connection: McpoAuthConnection) => void;
 }
 
-export function McpOAuthMenu({ connections, disabled, pending, onConnection }: McpOAuthMenuProps) {
+export function McpOAuthMenu({ connections, disabled, pending, onOpen, onConnection }: McpOAuthMenuProps) {
   const { t } = useTranslation();
   const interactive = connections.filter((connection) => connection.flow === "authorization_code");
   const enterprise = connections.filter((connection) => connection.flow === "id_jag");
@@ -72,6 +73,7 @@ export function McpOAuthMenu({ connections, disabled, pending, onConnection }: M
       dialogAriaLabel={title}
       tourAnchor={TOUR_ANCHORS.chatMcpOAuth}
       disabled={disabled}
+      onOpen={onOpen}
     >
       <MenuPopover
         role="group"
@@ -114,7 +116,7 @@ export function McpOAuthConnections({
   const dispatch = useDispatch();
   const routed = useCapabilityRouted(mcpOAuthRuntimeKey(teamId, agentInstanceId));
   const instance = { teamId, agentInstanceId };
-  const { currentData, refetch } = useListMcpOauthConnectionsQuery(instance, { skip: !routed });
+  const { currentData, isFetching, refetch } = useListMcpOauthConnectionsQuery(instance, { skip: !routed });
   const [start, starting] = useStartMcpOauthConnectionMutation();
   const [disconnect, disconnecting] = useDisconnectMcpOauthConnectionMutation();
 
@@ -160,7 +162,8 @@ export function McpOAuthConnections({
     <McpOAuthMenu
       connections={currentData ?? []}
       disabled={disabled}
-      pending={starting.isLoading || disconnecting.isLoading}
+      pending={isFetching || starting.isLoading || disconnecting.isLoading}
+      onOpen={() => void refetch()}
       onConnection={(connection) => void change(connection)}
     />
   );

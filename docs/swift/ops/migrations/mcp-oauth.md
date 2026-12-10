@@ -27,7 +27,7 @@ Set `applications.fred-agents.configuration.mcp_oauth` in the chart. The
 standalone agent-pod chart accepts the same runtime configuration fields.
 
 ```yaml
-public_runtime_url: https://fred.example.org/fred-agents/v1
+public_runtime_url: https://fred.example.org/fred/agents/v2
 encryption_key_env: FRED_MCP_OAUTH_ENCRYPTION_KEY
 enterprise:
   issuer: https://workforce.example.org
@@ -43,8 +43,9 @@ the MCP entries using `id_jag`.
 In `applications.fred-agents.mcp_catalog_external.servers`, set
 `auth_mode: oauth` and provide an issuer and client registration for the URL.
 Use `settings.oauth.flow: authorization_code` for personal consent, or
-`settings.oauth.flow: id_jag` for enterprise SSO. A confidential registration
-sets `settings.oauth.client_secret_env`. An explicit `settings.oauth.scopes`
+`settings.oauth.flow: id_jag` for enterprise SSO. Set `settings.oauth.client_secret_env`
+for ID-JAG and for confidential clients in the personal flow. Use the exact
+resource URL advertised by the MCP server. An explicit `settings.oauth.scopes`
 list selects the resource scopes requested for that entry. With
 `authorization_code`, Fred adds `offline_access` to known resource scopes when
 the issuer advertises it in `scopes_supported`. The authorization request sends
@@ -84,3 +85,11 @@ application and ingress logs redact its query string.
 Remove OAuth entries from the external catalog before rolling back the runtime.
 Back up the runtime database before downgrading the OAuth migration because a
 downgrade removes stored connections.
+
+## Limitations
+
+OAuth connections use Streamable HTTP over HTTPS. Enterprise SSO requires an
+operator-provided gateway and authorization servers that support the ID-JAG
+grants. An issuer can require renewed consent when a personal grant has no
+refresh token. Enterprise connections also require renewed sign-in when the
+workforce assertion expires and the issuer supplies no refresh token.

@@ -2830,6 +2830,70 @@
                       "type": "null"
                     }
                   ]
+                },
+                "mcp_oauth": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": false,
+                      "description": "Deployment settings shared across a runtime's MCP catalog entries.",
+                      "properties": {
+                        "public_runtime_url": {
+                          "title": "Public Runtime Url",
+                          "type": "string"
+                        },
+                        "encryption_key_env": {
+                          "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+                          "title": "Encryption Key Env",
+                          "type": "string"
+                        },
+                        "enterprise": {
+                          "anyOf": [
+                            {
+                              "additionalProperties": false,
+                              "description": "Confidential OIDC client that owns the workforce assertion.",
+                              "properties": {
+                                "issuer": {
+                                  "title": "Issuer",
+                                  "type": "string"
+                                },
+                                "client_id": {
+                                  "minLength": 1,
+                                  "title": "Client Id",
+                                  "type": "string"
+                                },
+                                "client_secret_env": {
+                                  "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+                                  "title": "Client Secret Env",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "issuer",
+                                "client_id",
+                                "client_secret_env"
+                              ],
+                              "title": "MCPOAuthEnterpriseClient",
+                              "type": "object"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "default": null
+                        }
+                      },
+                      "required": [
+                        "public_runtime_url",
+                        "encryption_key_env"
+                      ],
+                      "title": "MCPOAuthSettings",
+                      "type": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null
                 }
               },
               "required": [
@@ -2903,8 +2967,46 @@
                         "enum": [
                           "user_token",
                           "no_token",
-                          "delegated"
+                          "delegated",
+                          "oauth"
                         ]
+                      },
+                      "settings": {
+                        "type": "object",
+                        "properties": {
+                          "oauth": {
+                            "type": "object",
+                            "properties": {
+                              "flow": {
+                                "enum": [
+                                  "authorization_code",
+                                  "id_jag"
+                                ]
+                              },
+                              "issuer": {
+                                "type": "string"
+                              },
+                              "client_id": {
+                                "type": "string"
+                              },
+                              "client_secret_env": {
+                                "type": "string"
+                              },
+                              "scopes": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              }
+                            },
+                            "additionalProperties": false,
+                            "required": [
+                              "issuer",
+                              "client_id"
+                            ]
+                          }
+                        },
+                        "additionalProperties": false
                       },
                       "sse_read_timeout": {
                         "anyOf": [
@@ -5684,6 +5786,70 @@
                       "type": "null"
                     }
                   ]
+                },
+                "mcp_oauth": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": false,
+                      "description": "Deployment settings shared across a runtime's MCP catalog entries.",
+                      "properties": {
+                        "public_runtime_url": {
+                          "title": "Public Runtime Url",
+                          "type": "string"
+                        },
+                        "encryption_key_env": {
+                          "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+                          "title": "Encryption Key Env",
+                          "type": "string"
+                        },
+                        "enterprise": {
+                          "anyOf": [
+                            {
+                              "additionalProperties": false,
+                              "description": "Confidential OIDC client that owns the workforce assertion.",
+                              "properties": {
+                                "issuer": {
+                                  "title": "Issuer",
+                                  "type": "string"
+                                },
+                                "client_id": {
+                                  "minLength": 1,
+                                  "title": "Client Id",
+                                  "type": "string"
+                                },
+                                "client_secret_env": {
+                                  "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+                                  "title": "Client Secret Env",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "issuer",
+                                "client_id",
+                                "client_secret_env"
+                              ],
+                              "title": "MCPOAuthEnterpriseClient",
+                              "type": "object"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "default": null
+                        }
+                      },
+                      "required": [
+                        "public_runtime_url",
+                        "encryption_key_env"
+                      ],
+                      "title": "MCPOAuthSettings",
+                      "type": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null
                 }
               },
               "required": [
@@ -5757,8 +5923,46 @@
                         "enum": [
                           "user_token",
                           "no_token",
-                          "delegated"
+                          "delegated",
+                          "oauth"
                         ]
+                      },
+                      "settings": {
+                        "type": "object",
+                        "properties": {
+                          "oauth": {
+                            "type": "object",
+                            "properties": {
+                              "flow": {
+                                "enum": [
+                                  "authorization_code",
+                                  "id_jag"
+                                ]
+                              },
+                              "issuer": {
+                                "type": "string"
+                              },
+                              "client_id": {
+                                "type": "string"
+                              },
+                              "client_secret_env": {
+                                "type": "string"
+                              },
+                              "scopes": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              }
+                            },
+                            "additionalProperties": false,
+                            "required": [
+                              "issuer",
+                              "client_id"
+                            ]
+                          }
+                        },
+                        "additionalProperties": false
                       },
                       "sse_read_timeout": {
                         "anyOf": [

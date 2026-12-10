@@ -518,6 +518,65 @@
       "title": "M2MSecurity",
       "type": "object"
     },
+    "MCPOAuthEnterpriseClient": {
+      "additionalProperties": false,
+      "description": "Confidential OIDC client that owns the workforce assertion.",
+      "properties": {
+        "issuer": {
+          "title": "Issuer",
+          "type": "string"
+        },
+        "client_id": {
+          "minLength": 1,
+          "title": "Client Id",
+          "type": "string"
+        },
+        "client_secret_env": {
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+          "title": "Client Secret Env",
+          "type": "string"
+        }
+      },
+      "required": [
+        "issuer",
+        "client_id",
+        "client_secret_env"
+      ],
+      "title": "MCPOAuthEnterpriseClient",
+      "type": "object"
+    },
+    "MCPOAuthSettings": {
+      "additionalProperties": false,
+      "description": "Deployment settings shared across a runtime's MCP catalog entries.",
+      "properties": {
+        "public_runtime_url": {
+          "title": "Public Runtime Url",
+          "type": "string"
+        },
+        "encryption_key_env": {
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+          "title": "Encryption Key Env",
+          "type": "string"
+        },
+        "enterprise": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MCPOAuthEnterpriseClient"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "public_runtime_url",
+        "encryption_key_env"
+      ],
+      "title": "MCPOAuthSettings",
+      "type": "object"
+    },
     "MinioRuntimeFilesystemConfig": {
       "description": "MinIO or S3-compatible object storage for Fred Runtime files.",
       "properties": {
@@ -1805,6 +1864,17 @@
           "type": "null"
         }
       ]
+    },
+    "mcp_oauth": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/MCPOAuthSettings"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
     }
   },
   "required": [

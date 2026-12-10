@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Mapping
+from http.cookiejar import CookieJar, DefaultCookiePolicy
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
@@ -40,6 +41,19 @@ from fred_runtime.common.outbound_credentials import static_person_provider
 from fred_runtime.runtime_context import McpConfigurationLike, get_runtime_context
 
 _NO_STORE = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
+
+
+def _new_oauth_client(
+    transport: httpx2.AsyncBaseTransport | None = None,
+) -> httpx2.AsyncClient:
+    # A pooled back-channel client serves multiple people and needs no cookies.
+    return httpx2.AsyncClient(
+        timeout=5,
+        limits=httpx2.Limits(max_connections=32, max_keepalive_connections=8),
+        cookies=CookieJar(policy=DefaultCookiePolicy(allowed_domains=())),
+        follow_redirects=False,
+        transport=transport,
+    )
 
 
 class MCPOAuthConnection(BaseModel):
@@ -103,7 +117,7 @@ async def initialize_mcp_oauth(
     store = MCPOAuthStore(
         engine, Fernet(environment_secret(settings.encryption_key_env))
     )
-    client = httpx2.AsyncClient(timeout=5, follow_redirects=False)
+    client = _new_oauth_client()
     try:
         return MCPOAuthService(
             settings,

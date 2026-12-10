@@ -30,6 +30,7 @@ records = sa.Table(
 class OAuthRecord:
     revision: str
     payload: bytes | None
+    lease_until: float | None = None
 
 
 class MCPOAuthStore:
@@ -48,7 +49,9 @@ class MCPOAuthStore:
         if row is None:
             return None
         return OAuthRecord(
-            row.revision, self._cipher.decrypt(row.payload) if row.payload else None
+            row.revision,
+            self._cipher.decrypt(row.payload) if row.payload else None,
+            row.lease_until,
         )
 
     async def reserve(self, key: str) -> OAuthRecord:
@@ -71,6 +74,7 @@ class MCPOAuthStore:
         return OAuthRecord(
             current.revision,
             self._cipher.decrypt(current.payload) if current.payload else None,
+            current.lease_until,
         )
 
     async def save_state(self, key: str, payload: bytes, expires_at: float) -> None:
@@ -105,7 +109,7 @@ class MCPOAuthStore:
             payload = result.scalar_one_or_none()
         return self._cipher.decrypt(payload) if payload else None
 
-    async def claim(self, key: str, revision: str) -> str | None:
+    async def claim(self, key: str, revision: str, lease_seconds: float) -> str | None:
         """Claim a bounded refresh lease without holding a database connection during HTTP."""
         lease = uuid4().hex
         now = time.time()
@@ -119,7 +123,7 @@ class MCPOAuthStore:
                         records.c.lease_until.is_(None), records.c.lease_until <= now
                     ),
                 )
-                .values(lease=lease, lease_until=now + 45)
+                .values(lease=lease, lease_until=now + lease_seconds)
                 .returning(records.c.lease)
             )
             return result.scalar_one_or_none()
