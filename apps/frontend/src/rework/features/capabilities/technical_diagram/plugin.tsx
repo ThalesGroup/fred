@@ -3,7 +3,7 @@
 import { lazy, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { useDispatch, useSelector } from "react-redux";
-import Button from "@shared/atoms/Button/Button";
+import ArtifactCard from "@shared/molecules/ArtifactCard/ArtifactCard";
 import { requestSidePanelOpen } from "../sidePanelOpenRequestSlice";
 import type { CapabilityUiPlugin, UiPartRendererProps } from "../types";
 import { useMountSessionId, useOpenSessionId } from "../useOpenSessionId";
@@ -22,17 +22,17 @@ function DiagramCard({ part }: UiPartRendererProps) {
   }, [dispatch, sessionId, valid]);
   if (!ref || !sessionId) return null;
   return (
-    <Button
-      color="primary"
-      variant="outlined"
-      size="small"
-      onClick={() => {
+    <ArtifactCard
+      title={ref.title}
+      ariaLabel={t("capability.technical_diagram.cardAria")}
+      icon="hub"
+      openLabel={t("capability.technical_diagram.openAction")}
+      openAriaLabel={t("capability.technical_diagram.open", { title: ref.title })}
+      onOpen={() => {
         dispatch(selectDiagram({ sessionId, ref, historical: true }));
         dispatch(requestSidePanelOpen({ capabilityId: DIAGRAM_CAPABILITY, widget: DIAGRAM_CAPABILITY }));
       }}
-    >
-      {t("capability.technical_diagram.open", { title: ref.title })}
-    </Button>
+    />
   );
 }
 

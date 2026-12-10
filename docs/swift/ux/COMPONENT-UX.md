@@ -4384,8 +4384,9 @@ _(none yet)_
 ### Technical diagram drawer
 
 The first published diagram in a live conversation opens the right-hand drawer.
-The tab strip selects diagrams and reply cards select exact revisions. The
-icon toolbar below the tabs provides zoom, fit and download controls with
+Draw.io, Word, PowerPoint, HTML and Excel replies share `ArtifactCard`. The
+diagram card's open action selects its exact revision. The tab strip selects
+diagrams, and the icon toolbar provides zoom, fit and download controls with
 tooltips. Opening an earlier revision exposes a return to the latest one.
 Start a fork from the historical reply to edit from that point. The drawer remembers the selected
 tab and revision in the browser when the user opens Attachments or returns

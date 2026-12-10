@@ -375,6 +375,8 @@
       "name": "Technical diagrams",
       "description": "Create and revise native draw.io diagrams in chat.",
       "panel": { "technical_diagram": { "title": "Diagrams", "launcher": "Diagrams" } },
+      "cardAria": "Technical diagram",
+      "openAction": "Open diagram",
       "open": "Open diagram: {{title}}",
       "tabs": "Diagrams in this conversation",
       "tools": "Diagram controls",

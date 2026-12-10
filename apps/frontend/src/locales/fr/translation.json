@@ -375,6 +375,8 @@
       "name": "Diagrammes techniques",
       "description": "Créez et retouchez des diagrammes draw.io natifs dans le chat.",
       "panel": { "technical_diagram": { "title": "Diagrammes", "launcher": "Diagrammes" } },
+      "cardAria": "Diagramme technique",
+      "openAction": "Ouvrir le diagramme",
       "open": "Ouvrir le diagramme : {{title}}",
       "tabs": "Diagrammes de cette conversation",
       "tools": "Commandes du diagramme",
