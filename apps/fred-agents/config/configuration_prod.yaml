@@ -23,6 +23,29 @@ app:
 skills:
   directory: package
 
+# Local HTTPS callback for the optional external OAuth mock catalog.
+mcp_oauth:
+  public_runtime_url: https://localhost:8443/fred/agents/v2
+  encryption_key_env: FRED_MCP_OAUTH_ENCRYPTION_KEY
+
+mcp_catalog_external:
+  version: v1
+  servers:
+    - id: oauth-ping
+      name: OAuth Ping
+      description: Verify a personal OAuth connection against the local mock MCP server.
+      enabled: false
+      team_scope: default_on
+      transport: streamable_http
+      url: https://localhost:8445/mcp
+      auth_mode: oauth
+      settings:
+        oauth:
+          flow: authorization_code
+          issuer: https://localhost:8445/
+          client_id: fred-mock-mcp-oauth
+          scopes: [read]
+
 security:
   profile: c3
   m2m:

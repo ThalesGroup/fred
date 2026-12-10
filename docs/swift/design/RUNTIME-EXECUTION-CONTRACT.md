@@ -6823,8 +6823,10 @@ future kinds of scope. `FieldSpec` gains the optional `scope_private`. Authoring
 `fred_sdk.contracts.capability.mcp`; runtime imports remain compatibility aliases.
 `fred_sdk.resources.mcp` owns YAML validation and instruction resource loading.
 Pods discover installed `fred.mcp_catalogs` providers when no whole-catalog
-replacement is selected. An optional `mcp_catalog_external.yaml` adds
-deployment-owned servers to those providers; duplicate IDs fail startup.
+replacement is selected. An explicit `FRED_MCP_EXTERNAL_CATALOG_FILE` supplies
+the external servers. Otherwise, the inline `mcp_catalog_external` block and
+the default `config/mcp_catalog_external.yaml` both contribute entries.
+Duplicate IDs fail startup.
 `fred-capability-mcp` supplies only Fred's internal servers and prompt files;
 transport and capability registration consume the same resolved server list.
 Server IDs, team policies, composer controls, prompt rendering and API payloads

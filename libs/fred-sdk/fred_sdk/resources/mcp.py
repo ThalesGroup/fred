@@ -49,7 +49,7 @@ class McpCatalog(BaseModel):
 
 
 class _McpCatalogServer(MCPServerConfiguration):
-    """File-only references are resolved before exposing server metadata."""
+    """Resolve deployment references before exposing server metadata."""
 
     prompt_file: str | None = Field(
         default=None, min_length=1, pattern=r"\S", exclude=True
@@ -94,11 +94,54 @@ class _McpCatalogServer(MCPServerConfiguration):
         return self
 
 
-class _McpCatalogFile(BaseModel):
+class McpCatalogConfig(BaseModel):
+    """Deployment MCP catalog before resolving service and prompt references."""
+
     model_config = ConfigDict(extra="forbid")
 
     version: Literal["v1"] = "v1"
     servers: list[_McpCatalogServer] = Field(default_factory=list)
+
+    def resolve(
+        self,
+        *,
+        instructions_dir: Traversable,
+        services: ServiceEndpointsPort | None,
+    ) -> McpCatalog:
+        catalog = McpCatalog(
+            servers=[
+                MCPServerConfiguration.model_validate(server.model_dump())
+                for server in self.servers
+            ]
+        )
+        for entry, server in zip(self.servers, catalog.servers, strict=True):
+            if entry.service is not None and entry.path is not None:
+                if services is None:
+                    raise ValueError(
+                        f"MCP '{entry.id}': service '{entry.service}' needs a service endpoint provider"
+                    )
+                base_url = services.get_base_url(entry.service)
+                server.url = f"{base_url.rstrip('/')}/{entry.path.lstrip('/')}"
+            reference = entry.prompt_file
+            if reference is None:
+                continue
+            if reference.startswith("pkg://"):
+                package, _, resource = reference.removeprefix("pkg://").partition("/")
+                if not package or not resource:
+                    raise ValueError(
+                        "prompt_file package references require pkg://package/path"
+                    )
+                server.agent_instructions = load_packaged_markdown(
+                    package=package, path_parts=resource.split("/")
+                )
+            else:
+                resource_path = (
+                    Path(reference)
+                    if Path(reference).is_absolute()
+                    else instructions_dir.joinpath(reference)
+                )
+                server.agent_instructions = resource_path.read_text(encoding="utf-8")
+        return catalog
 
 
 def _load_catalog(
@@ -112,41 +155,10 @@ def _load_catalog(
         raise ValueError(f"Catalog file is empty: {source}")
     if not isinstance(payload, dict):
         raise ValueError(f"Catalog file must be a YAML mapping object: {source}")
-    raw = _McpCatalogFile.model_validate(payload)
-    catalog = McpCatalog(
-        servers=[
-            MCPServerConfiguration.model_validate(server.model_dump())
-            for server in raw.servers
-        ]
+    return McpCatalogConfig.model_validate(payload).resolve(
+        instructions_dir=instructions_dir,
+        services=services,
     )
-    for entry, server in zip(raw.servers, catalog.servers, strict=True):
-        if entry.service is not None and entry.path is not None:
-            if services is None:
-                raise ValueError(
-                    f"MCP '{entry.id}': service '{entry.service}' needs a service endpoint provider"
-                )
-            base_url = services.get_base_url(entry.service)
-            server.url = f"{base_url.rstrip('/')}/{entry.path.lstrip('/')}"
-        reference = entry.prompt_file
-        if reference is None:
-            continue
-        if reference.startswith("pkg://"):
-            package, _, resource = reference.removeprefix("pkg://").partition("/")
-            if not package or not resource:
-                raise ValueError(
-                    "prompt_file package references require pkg://package/path"
-                )
-            server.agent_instructions = load_packaged_markdown(
-                package=package, path_parts=resource.split("/")
-            )
-        else:
-            resource_path = (
-                Path(reference)
-                if Path(reference).is_absolute()
-                else instructions_dir.joinpath(reference)
-            )
-            server.agent_instructions = resource_path.read_text(encoding="utf-8")
-    return catalog
 
 
 def load_mcp_catalog(

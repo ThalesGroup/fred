@@ -85,6 +85,7 @@ from fred_core.security.structure import SecurityConfiguration
 from fred_pod.common import RUNTIME_ID_PATTERN, PodAppIdentity
 from fred_pod.common.structures import LogOutputFormat
 from fred_sdk.contracts.web_research import WebResearchDeploymentConfig
+from fred_sdk.resources.mcp import McpCatalogConfig
 from pydantic import BaseModel, Field, PrivateAttr, model_validator
 
 from ..runtime_context import RuntimeTimeouts
@@ -466,8 +467,8 @@ class AgentPodConfig(BaseModel):
     — no new types invented here.
 
     How to use it:
-    - write a `config/configuration.yaml` alongside `config/models_catalog.yaml`
-      and, optionally, `config/mcp_catalog_external.yaml`
+    - write a `config/configuration.yaml` alongside `config/models_catalog.yaml`.
+      The external MCP catalog can be inline or in `config/mcp_catalog_external.yaml`.
     - call `load_agent_pod_config()` at startup
     - pass the result to `create_agent_app(config=...)`
 
@@ -496,6 +497,7 @@ class AgentPodConfig(BaseModel):
         default_factory=WebResearchDeploymentConfig
     )
     skills: PodSkillsConfig | None = Field(default_factory=PodSkillsConfig)
+    mcp_catalog_external: McpCatalogConfig | None = None
     mcp_oauth: MCPOAuthSettings | None = None
 
     def set_platform_prompt_file(self, file: Any) -> None:
@@ -577,8 +579,8 @@ class AgentPodConfig(BaseModel):
         Attach the resolved MCP catalog to this config as internal runtime data.
 
         Why this exists:
-        - pod startup should combine capability and external MCP catalogs in one
-          resolved source without exposing an `mcp` section in the public config schema
+        - pod startup combines capability and external MCP catalogs in one
+          resolved source for transport and capability registration
 
         How to use it:
         - call only from internal config bootstrap helpers after loading the
@@ -595,8 +597,7 @@ class AgentPodConfig(BaseModel):
         Return the resolved MCP catalog attached during pod bootstrap.
 
         Why this exists:
-        - `create_agent_app()` needs access to the loaded MCP configuration
-          while `AgentPodConfig` keeps that catalog out of the public YAML model
+        - `create_agent_app()` needs the combined and resolved MCP configuration
 
         How to use it:
         - call from internal runtime wiring only; pod code should normally just

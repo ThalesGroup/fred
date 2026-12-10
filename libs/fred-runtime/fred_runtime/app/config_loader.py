@@ -37,6 +37,7 @@ Example:
 from __future__ import annotations
 
 import logging
+from pathlib import Path
 
 from fred_core.common import ConfigFiles, load_configuration_with_config_files
 
@@ -68,15 +69,14 @@ def _parse_agent_pod_config(config_file: str) -> AgentPodConfig:
 
     payload = parse_yaml_mapping_file(config_file)
     configuration = AgentPodConfig.model_validate(payload)
+    config_directory = Path(config_file).resolve().parent
     if configuration.skills is not None and configuration.skills.directory != "package":
-        from pathlib import Path
-
         directory = Path(configuration.skills.directory)
         if not directory.is_absolute():
-            configuration.skills.directory = str(
-                Path(config_file).resolve().parent / directory
-            )
-    return apply_external_catalog_overrides(configuration)
+            configuration.skills.directory = str(config_directory / directory)
+    return apply_external_catalog_overrides(
+        configuration, config_directory=config_directory
+    )
 
 
 def load_agent_pod_config() -> AgentPodConfig:
@@ -90,8 +90,9 @@ def load_agent_pod_config() -> AgentPodConfig:
        `./config/models_catalog.yaml`
     4. `FRED_MCP_CATALOG_FILE` optionally replaces installed MCP catalogs with
        `./config/mcp_catalog.yaml`
-    5. Otherwise, `FRED_MCP_EXTERNAL_CATALOG_FILE` optionally adds servers from
-       `./config/mcp_catalog_external.yaml` to installed MCP catalogs
+    5. An explicit `FRED_MCP_EXTERNAL_CATALOG_FILE` selects the external catalog.
+       Otherwise, combine `./config/mcp_catalog_external.yaml` and inline
+       `mcp_catalog_external`.
 
     Raises:
     - FileNotFoundError if the YAML config file is not found.

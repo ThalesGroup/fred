@@ -42,6 +42,9 @@ the MCP entries using `id_jag`.
 
 In `applications.fred-agents.mcp_catalog_external.servers`, set
 `auth_mode: oauth` and provide an issuer and client registration for the URL.
+For a directly launched runtime, use the same `mcp_catalog_external` block in
+the runtime YAML. The default `config/mcp_catalog_external.yaml` also contributes
+entries. An explicit `FRED_MCP_EXTERNAL_CATALOG_FILE` selects a single file.
 Use `settings.oauth.flow: authorization_code` for personal consent, or
 `settings.oauth.flow: id_jag` for enterprise SSO. Set `settings.oauth.client_secret_env`
 for ID-JAG and for confidential clients in the personal flow. Use the exact

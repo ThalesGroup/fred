@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Package discovery and external overrides must feed one MCP server list."""
 
+import json
 import sys
 from collections.abc import Callable
 from importlib.metadata import EntryPoint
@@ -11,6 +12,7 @@ from types import ModuleType
 import pytest
 from fred_runtime.app import _catalogs
 from fred_runtime.app.config import AgentPodConfig
+from fred_runtime.app.config_loader import _parse_agent_pod_config
 from fred_runtime.app.service_endpoints import ConfiguredServiceEndpoints
 from fred_runtime.capabilities.registry import boot_capability_registry
 from fred_sdk.contracts.models import MCPServerConfiguration
@@ -193,6 +195,75 @@ def test_external_file_adds_to_installed_catalog(
     assert catalog.servers[1].url == "https://example.com/mcp"
     registry = boot_capability_registry(mcp_servers=catalog.servers, env={})
     assert {"packaged", "third-party"}.issubset(registry.ids())
+
+
+@pytest.mark.parametrize("file_override", [False, True])
+def test_inline_catalog_uses_config_directory_and_respects_override(
+    file_override: bool,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    minimal_config: AgentPodConfig,
+    providers: Callable[..., None],
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("FRED_MCP_CATALOG_FILE", raising=False)
+    monkeypatch.delenv("FRED_MCP_EXTERNAL_CATALOG_FILE", raising=False)
+    (tmp_path / "models.yaml").write_text("models: []", encoding="utf-8")
+    monkeypatch.setenv("FRED_MODELS_CATALOG_FILE", str(tmp_path / "models.yaml"))
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config/mcp_catalog_external.yaml").write_text(
+        "servers: [{id: fallback, name: Fallback}]", encoding="utf-8"
+    )
+    (tmp_path / "override.yaml").write_text(
+        "servers: [{id: override, name: Override}]", encoding="utf-8"
+    )
+    if file_override:
+        monkeypatch.setenv(
+            "FRED_MCP_EXTERNAL_CATALOG_FILE", str(tmp_path / "override.yaml")
+        )
+    providers(
+        packaged=lambda _: McpCatalog(
+            servers=[
+                MCPServerConfiguration.model_validate(
+                    {"id": "packaged", "name": "Packaged"}
+                )
+            ]
+        )
+    )
+    directory = tmp_path / "instance"
+    directory.mkdir()
+    (directory / "prompt.md").write_text("Inline instructions", encoding="utf-8")
+    config_path = directory / "configuration.yaml"
+    minimal_config.platform.control_plane_url = "https://cp.example/control-plane/v2/"
+    config_path.write_text(
+        json.dumps(
+            {
+                **minimal_config.model_dump(mode="json"),
+                "mcp_catalog_external": {
+                    "version": "v1",
+                    "servers": [
+                        {
+                            "id": "inline",
+                            "name": "Inline",
+                            "service": "control_plane",
+                            "path": "tools",
+                            "prompt_file": "prompt.md",
+                        }
+                    ],
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    catalog = _parse_agent_pod_config(str(config_path)).get_mcp_configuration()
+
+    assert catalog is not None
+    expected_external = ["override"] if file_override else ["fallback", "inline"]
+    assert [server.id for server in catalog.servers] == ["packaged", *expected_external]
+    if not file_override:
+        assert catalog.servers[-1].url == "https://cp.example/control-plane/v2/tools"
+        assert catalog.servers[-1].agent_instructions == "Inline instructions"
 
 
 def test_empty_external_file_keeps_installed_catalog(
