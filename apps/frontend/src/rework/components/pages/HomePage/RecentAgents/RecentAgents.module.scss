@@ -56,11 +56,18 @@ $tile-gap: 12px;
 $two-tiles: 2 * $tile-width + $tile-gap;
 $three-tiles: 3 * $tile-width + 2 * $tile-gap;
 
-/* The heading and the first row share an edge at each column count. */
-.section[data-variant="compact"] {
+.section[data-variant="compact"] .head {
+  justify-content: center;
+  text-align: center;
+}
+
+.row {
   --row-width: #{$three-tiles};
-  --row-width-limit: #{$three-tiles};
-  max-width: min(var(--row-width), var(--row-width-limit));
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: $tile-gap;
+  width: min(100%, var(--row-width));
 
   &[data-count="1"] {
     --row-width: #{$tile-width};
@@ -70,22 +77,6 @@ $three-tiles: 3 * $tile-width + 2 * $tile-gap;
   &[data-count="4"] {
     --row-width: #{$two-tiles};
   }
-
-  @container home-scroller (width < #{$three-tiles}) {
-    --row-width-limit: #{$two-tiles};
-  }
-
-  @container home-scroller (width < #{$two-tiles}) {
-    --row-width-limit: #{$tile-width};
-  }
-}
-
-.row {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: $tile-gap;
-  width: 100%;
 
   > * {
     flex: 0 0 min(100%, #{$tile-width});

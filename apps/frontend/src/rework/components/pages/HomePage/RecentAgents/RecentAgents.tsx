@@ -49,13 +49,7 @@ export default function RecentAgents({ variant = "compact" }: RecentAgentsProps)
       : availableTeams.find((team) => team.id === teamId)?.name;
 
   return (
-    <section
-      className={styles.section}
-      data-variant={variant}
-      data-count={data?.agents.length ?? 0}
-      aria-label={title}
-      aria-busy={isLoading}
-    >
+    <section className={styles.section} data-variant={variant} aria-label={title} aria-busy={isLoading}>
       <div className={styles.head}>
         <div className={styles.heading}>
           {variant === "detailed" ? <SectionMarker /> : <Icon category="outlined" type="history" />}
@@ -80,7 +74,7 @@ export default function RecentAgents({ variant = "compact" }: RecentAgentsProps)
         <>
           {data?.history_unavailable && <p role="status">{t("rework.home.recentAgents.historyUnavailable")}</p>}
           {data?.agents.length === 0 && <p>{t("rework.home.recentAgents.empty")}</p>}
-          <div className={variant === "detailed" ? styles.grid : styles.row}>
+          <div className={variant === "detailed" ? styles.grid : styles.row} data-count={data?.agents.length ?? 0}>
             {data?.agents.map((instance) =>
               variant === "detailed" ? (
                 <AgentCard

@@ -166,8 +166,8 @@ successful empty state and partial history failure have separate messages. A
 partial failure preserves suggestions. Reopening home refreshes permissions
 and ranking. Legacy conversations have no inferred activity date.
 
-On the classic home, the agent heading aligns with the left edge of the first
-row of cards as the launcher wraps from three columns to two or one.
+On the classic home, the agent heading and its icon are centered above the
+cards as the launcher wraps from three columns to two or one.
 
 The classic home shows a short salutation. Two thirds of draws name the browser's local weekday.
 Other draws use a morning, afternoon or evening greeting, a neutral welcome, or a short
