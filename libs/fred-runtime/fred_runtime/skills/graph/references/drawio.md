@@ -15,7 +15,7 @@ writes plain `mxfile` XML with editable vertices and connectors.
 
 Pass this shape to `create_technical_diagram` under `diagram`.
 When the conversation already has a diagram, pass `new_tab: true` only for an
-explicit request for an additional diagram or copy.
+explicit request for an additional diagram with distinct content or title.
 
 ```json
 {
@@ -61,6 +61,12 @@ color. Omitted colors and positions are retained.
   {"op": "set_node_colors", "node_ids": ["api", "worker"], "fill_color": "#cccccc", "stroke_color": "#555555"}
 ]
 ```
+
+For requests to give blocks or their labels more room, use
+`{"op":"set_spacing","pixels":80}` in `edit_technical_diagram`. The usual gap
+is 32 pixels. Inspect the current gap before increasing it again. This
+operation reflows the same diagram and retains its blocks, connectors and
+colors.
 
 Put operations set the complete node or connector, including its existing
 properties. Preserve stable IDs. Include all link changes in the same call

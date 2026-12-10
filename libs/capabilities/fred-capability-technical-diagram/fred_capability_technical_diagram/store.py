@@ -46,6 +46,10 @@ MAX_DIAGRAMS = 100
 _DRAFT_AGE = timedelta(days=1)
 _MAX_PAYLOAD = 512 * 1024
 _MAX_DRAFT_BYTES = 16 * 1024 * 1024
+_DUPLICATE_REVISION = (
+    "This revision is already in this conversation. Use edit_technical_diagram "
+    "to change its layout or colors."
+)
 
 
 class DiagramBase(DeclarativeBase):
@@ -306,17 +310,25 @@ class DiagramStore:
                 )
 
             if current is None:
-                count = await session.scalar(
-                    select(func.count(func.distinct(Head.diagram_id))).where(
-                        *_owner(identity), Head.exchange_id.in_((LIVE, exchange_id))
+                count, matches = (
+                    await session.execute(
+                        select(
+                            func.count(func.distinct(Head.diagram_id)),
+                            func.count().filter(Head.revision_id == revision_id),
+                        ).where(
+                            *_owner(identity),
+                            Head.exchange_id.in_((LIVE, exchange_id)),
+                        )
                     )
-                )
+                ).one()
                 if count and require_empty_conversation:
                     raise DiagramConflict(
                         "This conversation already has a diagram. Use edit_technical_diagram to change it. "
                         "Set new_tab=true only when the user asks for a separate diagram."
                     )
-                if (count or 0) >= MAX_DIAGRAMS:
+                if matches:
+                    raise DiagramConflict(_DUPLICATE_REVISION)
+                if count >= MAX_DIAGRAMS:
                     raise DiagramConflict(
                         "This conversation has reached the diagram limit."
                     )
@@ -430,6 +442,13 @@ async def publish(
         raise DiagramConflict(
             "The draft expired. Ask the user to start the diagram edit again."
         )
+    new_revisions = [
+        draft["revision_id"]
+        for draft in drafts.values()
+        if draft["base_revision_id"] is None
+    ]
+    if len(new_revisions) != len(set(new_revisions)):
+        raise DiagramConflict(_DUPLICATE_REVISION)
     current_heads = (
         (
             await conn.execute(
@@ -437,7 +456,8 @@ async def publish(
                 .where(
                     *_owner(identity),
                     Head.exchange_id == LIVE,
-                    Head.diagram_id.in_(tuple(drafts)),
+                    Head.diagram_id.in_(tuple(drafts))
+                    | Head.revision_id.in_(new_revisions),
                 )
                 .with_for_update()
             )
@@ -446,6 +466,8 @@ async def publish(
         .all()
     )
     live = {row["diagram_id"]: row for row in current_heads}
+    if any(row["revision_id"] in new_revisions for row in current_heads):
+        raise DiagramConflict(_DUPLICATE_REVISION)
     for diagram_id, draft in drafts.items():
         head = live.get(diagram_id)
         if (head["revision_id"] if head else None) != draft["base_revision_id"]:

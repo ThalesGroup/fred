@@ -121,9 +121,9 @@ def _tools(ctx: CapabilityContext[EmptyModel, DiagramTurnOptions]) -> list[BaseT
     ) -> tuple[str, ToolInvocationResult]:
         """Create a separate native draw.io diagram in a new tab.
 
-        When the conversation already has a diagram, set new_tab only if the user requests a
-        separate diagram or copy. Use edit_technical_diagram to change an
-        existing diagram, including its colors.
+        Set new_tab only if the user requests an additional diagram with distinct
+        content or title. Use edit_technical_diagram for changes to an existing
+        diagram, including colors and spacing.
         """
         try:
             session_id, _, exchange_id = _scope(ctx.identity)
@@ -202,9 +202,10 @@ def _tools(ctx: CapabilityContext[EmptyModel, DiagramTurnOptions]) -> list[BaseT
             )
             if data is None:
                 raise DiagramConflict("That revision is unavailable.")
-            graph = (
-                await asyncio.to_thread(PositionedDiagram.model_validate_json, data)
-            ).diagram
+            positioned = await asyncio.to_thread(
+                PositionedDiagram.model_validate_json, data
+            )
+            graph = positioned.diagram
             ids = set(element_ids or ())
             elements: list[BaseModel] = [
                 node for node in graph.nodes if not ids or node.id in ids
@@ -222,7 +223,7 @@ def _tools(ctx: CapabilityContext[EmptyModel, DiagramTurnOptions]) -> list[BaseT
                 else ""
             )
             return (
-                f"{graph.title} revision_id={version}\n{body}{page}",
+                f"{graph.title} revision_id={version} spacing={positioned.spacing}px\n{body}{page}",
                 ToolInvocationResult(tool_ref=CAPABILITY),
             )
         except _ERRORS as exc:
@@ -241,6 +242,8 @@ def _tools(ctx: CapabilityContext[EmptyModel, DiagramTurnOptions]) -> list[BaseT
         For a generic request, omit diagram_id to target the displayed diagram.
         Use set_node_colors to change node or group colors by stable node ID.
         Supply #RRGGBB values for fill_color, stroke_color or font_color.
+        For more space between blocks, use {"op":"set_spacing","pixels":80}.
+        Default spacing is 32px. set_spacing reflows the current diagram.
         For a second edit in the same response, use the revision returned by the first.
         Only set relayout when the user requests or agrees to a global re-layout.
         """
@@ -303,9 +306,10 @@ def _tools(ctx: CapabilityContext[EmptyModel, DiagramTurnOptions]) -> list[BaseT
 
 def _apply(graph: PositionedDiagram, operations: Operations, relayout: bool):
     changed = patch(graph, operations, relayout=relayout)
-    if changed == graph:
+    if changed.diagram == graph.diagram and changed.boxes == graph.boxes:
         raise DiagramError(
-            "The diagram is unchanged. For recoloring, use set_node_colors with explicit hex colors."
+            "The diagram is unchanged. Use set_spacing with a different value for spacing "
+            "or set_node_colors with explicit hex colors for recoloring."
         )
     return changed, payload(changed)
 

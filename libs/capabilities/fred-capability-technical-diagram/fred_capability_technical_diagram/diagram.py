@@ -22,6 +22,7 @@ ElementId = Annotated[str, StringConstraints(pattern=r"^[a-zA-Z][a-zA-Z0-9_-]{0,
 HexColor = Annotated[
     str, StringConstraints(pattern=r"^#[0-9a-fA-F]{6}$", to_lower=True)
 ]
+Spacing = Annotated[int, Field(ge=16, le=192)]
 _NODE_COLOR_FIELDS = {"fill_color", "stroke_color", "font_color"}
 Label = Annotated[
     str,
@@ -137,8 +138,16 @@ class Rename(BaseModel):
     title: Title
 
 
+class SetSpacing(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    op: Literal["set_spacing"]
+    pixels: Spacing
+
+
 Operation = Annotated[
-    PutNode | SetNodeColors | PutEdge | Remove | Rename, Field(discriminator="op")
+    PutNode | SetNodeColors | PutEdge | Remove | Rename | SetSpacing,
+    Field(discriminator="op"),
 ]
 Operations = Annotated[list[Operation], Field(max_length=MAX_NODES + MAX_EDGES)]
 
@@ -161,6 +170,7 @@ class Box(BaseModel):
 class PositionedDiagram(BaseModel):
     diagram: Diagram
     boxes: dict[ElementId, Box]
+    spacing: Spacing = Field(default=_GAP, exclude_if=lambda value: value == _GAP)
 
 
 def _leaf_size(node: Node) -> tuple[int, int]:
@@ -203,7 +213,7 @@ def _order(nodes: list[Node], edges: list[Edge]) -> list[Node]:
     return ordered
 
 
-def position(diagram: Diagram) -> PositionedDiagram:
+def position(diagram: Diagram, *, spacing: Spacing = _GAP) -> PositionedDiagram:
     children = _children(diagram)
     boxes: dict[str, Box] = {}
 
@@ -227,20 +237,20 @@ def position(diagram: Diagram) -> PositionedDiagram:
             slots.append((node.id, row, column, width, height))
         top = _HEADER if parent else _MARGIN
         for node_id, row, column, width, height in slots:
-            x = _MARGIN + sum(widths[:column]) + column * _GAP
-            y = top + sum(rows[number] for number in range(row)) + row * _GAP
+            x = _MARGIN + sum(widths[:column]) + column * spacing
+            y = top + sum(rows[number] for number in range(row)) + row * spacing
             boxes[node_id] = Box(x=x, y=y, width=width, height=height)
         padding = _MARGIN * 2 if parent else _MARGIN
-        width = max(224, _MARGIN + sum(widths) + _GAP * (columns - 1) + padding)
+        width = max(224, _MARGIN + sum(widths) + spacing * (columns - 1) + padding)
         height = max(
-            108, top + sum(rows.values()) + _GAP * max(0, len(rows) - 1) + padding
+            108, top + sum(rows.values()) + spacing * max(0, len(rows) - 1) + padding
         )
         if width > _MAX_EXTENT or height > _MAX_EXTENT:
             raise DiagramError("The diagram exceeds the supported canvas size.")
         return width, height
 
     place(None)
-    return PositionedDiagram(diagram=diagram, boxes=boxes)
+    return PositionedDiagram(diagram=diagram, boxes=boxes, spacing=spacing)
 
 
 def patch(
@@ -249,6 +259,7 @@ def patch(
     nodes = {node.id: node for node in current.diagram.nodes}
     edges = {edge.id: edge for edge in current.diagram.edges}
     title = current.diagram.title
+    spacing = current.spacing
     for operation in operations:
         match operation:
             case PutNode(node=node):
@@ -286,15 +297,17 @@ def patch(
                     )
             case Rename(title=new_title):
                 title = new_title
+            case SetSpacing(pixels=pixels):
+                spacing = pixels
     diagram = Diagram(
         title=title, nodes=list(nodes.values()), edges=list(edges.values())
     )
-    if relayout:
-        return position(diagram)
+    if relayout or spacing != current.spacing:
+        return position(diagram, spacing=spacing)
     if diagram == current.diagram or all(
         isinstance(operation, SetNodeColors) for operation in operations
     ):
-        return PositionedDiagram(diagram=diagram, boxes=current.boxes)
+        return PositionedDiagram(diagram=diagram, boxes=current.boxes, spacing=spacing)
 
     previous = {node.id: node for node in current.diagram.nodes}
     children = _children(diagram)
@@ -352,12 +365,13 @@ def patch(
                 occupied,
                 neighbours,
                 boxes.get(parent) if parent else None,
+                spacing,
             )
             boxes[node.id] = box
             occupied.append(box)
 
     place_changed(None)
-    return PositionedDiagram(diagram=diagram, boxes=boxes)
+    return PositionedDiagram(diagram=diagram, boxes=boxes, spacing=spacing)
 
 
 def _minimum_group_size(nodes: list[Node], boxes: dict[str, Box]) -> tuple[int, int]:
@@ -376,6 +390,7 @@ def _find_slot(
     occupied: list[Box],
     neighbours: list[Box],
     parent: Box | None,
+    spacing: Spacing,
 ) -> Box:
     width, height = size
     top = _HEADER if parent else _MARGIN
@@ -385,8 +400,8 @@ def _find_slot(
         else max(900, max((box.right for box in occupied), default=0) + _MARGIN)
     )
     bottom = parent.height if parent else _MAX_EXTENT
-    xs = sorted({_MARGIN, *(box.right + _GAP for box in occupied)})
-    ys = sorted({top, *(box.bottom + _GAP for box in occupied)})
+    xs = sorted({_MARGIN, *(box.right + spacing for box in occupied)})
+    ys = sorted({top, *(box.bottom + spacing for box in occupied)})
     if neighbours:
         center_x = sum(box.x + box.width // 2 for box in neighbours) // len(neighbours)
         center_y = sum(box.y + box.height // 2 for box in neighbours) // len(neighbours)
@@ -409,12 +424,12 @@ def _find_slot(
             return candidate
     if (
         parent is not None
-        and max((box.bottom for box in occupied), default=top) + height + _GAP
+        and max((box.bottom for box in occupied), default=top) + height + spacing
         < _MAX_EXTENT
     ):
         return Box(
             x=_MARGIN,
-            y=max((box.bottom + _GAP for box in occupied), default=top),
+            y=max((box.bottom + spacing for box in occupied), default=top),
             width=width,
             height=height,
         )
@@ -495,9 +510,52 @@ def _route(source: Box, target: Box, obstacles: list[Box]) -> tuple[str, list[Po
                     best = (
                         cost,
                         f"exitX={exit_port};entryX={entry_port.replace('exitY', 'entryY')};",
-                        points[1:-1],
+                        points,
                     )
     return (best[1], best[2]) if best else ("", [])
+
+
+LabelBounds = tuple[float, float, float, float]
+
+
+def _label_position(
+    path: list[Point], label: str, occupied: list[LabelBounds]
+) -> float:
+    segments = [
+        (a, b, abs(b[0] - a[0]) + abs(b[1] - a[1])) for a, b in zip(path, path[1:])
+    ]
+    length = sum(size for _, _, size in segments)
+    lines = label.splitlines() or [label]
+    half_width = 3.5 * max(map(len, lines)) + 3
+    half_height = 7 * len(lines) + 3
+    default: LabelBounds | None = None
+    # Draw.io measures the relative x coordinate along the connector from -1 to 1.
+    for relative_x in (0.0, -0.25, 0.25, -0.5, 0.5, -0.75, 0.75):
+        distance = (relative_x + 1) * length / 2
+        x, y = path[-1]
+        for (start_x, start_y), (end_x, end_y), size in segments:
+            if distance <= size:
+                ratio = distance / size
+                x = start_x + ratio * (end_x - start_x)
+                y = start_y + ratio * (end_y - start_y)
+                break
+            distance -= size
+        bounds = (x - half_width, y - half_height, x + half_width, y + half_height)
+        if default is None:
+            default = bounds
+        left, top, right, bottom = bounds
+        if not any(
+            left < other_right
+            and right > other_left
+            and top < other_bottom
+            and bottom > other_top
+            for other_left, other_top, other_right, other_bottom in occupied
+        ):
+            occupied.append(bounds)
+            return relative_x
+    if default is not None:
+        occupied.append(default)
+    return 0
 
 
 def to_drawio(positioned: PositionedDiagram) -> bytes:
@@ -561,12 +619,14 @@ def to_drawio(positioned: PositionedDiagram) -> bytes:
         str(max(827, max(box.bottom for box in absolute.values()) + _MARGIN)),
     )
     obstacles = [absolute[node.id] for node in diagram.nodes if node.kind != "group"]
+    labels: list[LabelBounds] = []
     for edge in diagram.edges:
-        ports, points = (
+        ports, path = (
             _route(absolute[edge.source], absolute[edge.target], obstacles)
             if edge.source != edge.target
             else ("", [])
         )
+        points = path[1:-1]
         style = "segmentEdgeStyle" if points else "orthogonalEdgeStyle"
         cell = SubElement(
             root,
@@ -582,6 +642,10 @@ def to_drawio(positioned: PositionedDiagram) -> bytes:
             },
         )
         geometry = SubElement(cell, "mxGeometry", {"relative": "1", "as": "geometry"})
+        if positioned.spacing != _GAP and path and edge.label.strip():
+            relative_x = _label_position(path, edge.label, labels)
+            if relative_x:
+                geometry.set("x", str(relative_x))
         if points:
             waypoints = SubElement(geometry, "Array", {"as": "points"})
             for x, y in points:

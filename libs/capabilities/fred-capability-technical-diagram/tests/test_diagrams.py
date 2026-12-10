@@ -16,6 +16,7 @@ from fred_capability_technical_diagram.diagram import (
     PutNode,
     Remove,
     SetNodeColors,
+    SetSpacing,
     patch,
     position,
     to_drawio,
@@ -172,6 +173,34 @@ def test_recolor_existing_nodes_preserves_layout_and_connectors():
         _apply(edited, [operation], False)
 
 
+def test_spacing_reflows_existing_blocks_and_survives_later_edits():
+    original = position(
+        Diagram(
+            title="Architecture",
+            nodes=[Node(id="api", label="API"), Node(id="worker", label="Worker")],
+            edges=[Edge(id="jobs", source="api", target="worker", label="Jobs")],
+        )
+    )
+    wider, (revision, persisted, _, _) = _apply(
+        original, [SetSpacing(op="set_spacing", pixels=96)], False
+    )
+    assert wider.diagram == original.diagram
+    assert wider.boxes["worker"].x - wider.boxes["api"].right == 96
+    assert revision != payload(original)[0]
+    restored = type(wider).model_validate_json(persisted)
+    recolored = patch(
+        restored,
+        [SetNodeColors(op="set_node_colors", node_ids=["api"], fill_color="#e5e5e5")],
+    )
+    assert recolored.spacing == 96
+    assert recolored.boxes == restored.boxes
+    assert "spacing" not in original.model_dump()
+
+    single = position(Diagram(title="Single", nodes=[Node(id="api", label="API")]))
+    with pytest.raises(DiagramError, match="unchanged"):
+        _apply(single, [SetSpacing(op="set_spacing", pixels=96)], False)
+
+
 @pytest.mark.asyncio
 async def test_publication_keeps_exact_revisions_and_fences_erasure(tmp_path):
     engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'diagrams.sqlite'}")
@@ -215,6 +244,8 @@ async def test_publication_keeps_exact_revisions_and_fences_erasure(tmp_path):
                 payload(initial),
                 require_empty_conversation=True,
             )
+        with pytest.raises(DiagramConflict, match="already in this conversation"):
+            await writer.stage(identity, "duplicate", None, "Draft", payload(initial))
         assert (
             await writer.stage(
                 identity, "diagram", None, "Draft", payload(initial), "same"
@@ -228,6 +259,10 @@ async def test_publication_keeps_exact_revisions_and_fences_erasure(tmp_path):
             "Delivered",
             payload(changed),
             "edit",
+        )
+        concurrent = identity.model_copy(update={"exchange_id": "concurrent"})
+        duplicate = await writer.stage(
+            concurrent, "duplicate", None, "Delivered", payload(changed)
         )
         assert await reader.receipt(identity, "edit") == latest
         assert await reader.receipt(identity, "same") == draft
@@ -243,6 +278,9 @@ async def test_publication_keeps_exact_revisions_and_fences_erasure(tmp_path):
                 conn, identity, [draft.model_dump(), latest.model_dump()]
             )
         assert [card["revision_id"] for card in cards] == [latest.revision_id]
+        with pytest.raises(DiagramConflict, match="already in this conversation"):
+            async with engine.begin() as conn:
+                await publish(conn, concurrent, [duplicate.model_dump()])
         assert await reader.list("session", "owner") == [latest]
         assert (
             await reader.read(
@@ -262,6 +300,10 @@ async def test_publication_keeps_exact_revisions_and_fences_erasure(tmp_path):
         ) == to_drawio(changed)
 
         interrupted = identity.model_copy(update={"exchange_id": "turn-2"})
+        with pytest.raises(DiagramConflict, match="already in this conversation"):
+            await writer.stage(
+                interrupted, "duplicate", None, "Delivered", payload(changed)
+            )
         with pytest.raises(DiagramConflict, match="already has a diagram"):
             await writer.stage(
                 interrupted,
