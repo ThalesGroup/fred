@@ -857,18 +857,29 @@ impl Checker<'_> {
                         && let Some((producer, producing)) = def.producer(key)
                         && (producer.optional || !producing.required)
                     {
-                        optional_inputs
-                            .insert(format!("phases[{p}].activities[{a}].inputs[{i}]"), key);
+                        let deliverable = producing
+                            .deliverables
+                            .iter()
+                            .find(|d| d.key == key)
+                            .map_or(key, |d| d.name.as_str());
+                        let source = if producer.optional {
+                            format!("it is produced in optional phase \"{}\"", producer.name)
+                        } else {
+                            format!("activity \"{}\" is optional", producing.name)
+                        };
+                        optional_inputs.insert(
+                            format!("phases[{p}].activities[{a}].inputs[{i}]"),
+                            format!(
+                                "Activity \"{}\" uses deliverable \"{deliverable}\", but {source}: this input may be missing.",
+                                activity.name
+                            ),
+                        );
                     }
                 }
             }
         }
-        for (path, key) in optional_inputs {
-            self.warn(
-                path,
-                "optional_input",
-                format!("`{key}` comes from an optional phase or activity and may never exist."),
-            );
+        for (path, message) in optional_inputs {
+            self.warn(path, "optional_input", message);
         }
     }
 }

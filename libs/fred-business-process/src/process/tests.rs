@@ -350,6 +350,12 @@ fn warnings() {
     ] {
         assert_eq!(find(&report, rule).severity, Severity::Warning);
     }
+    let message = &find(&report, "optional_input").message;
+    assert!(message.contains("uses deliverable \"Opt\""), "{message}");
+    assert!(
+        message.ends_with("is optional: this input may be missing."),
+        "{message}"
+    );
     let unconsumed = SMALL.replace("        inputs: [deliverable:note]\n", "");
     let unconsumed = unconsumed.replace("requires: [note]", "") + "completion: { by: lead }\n";
     let report = parse_process(&unconsumed, ProcessScope::Team);
