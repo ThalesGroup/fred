@@ -141,8 +141,6 @@ export function WebResearchPlatformPanel({ baseUrl, canManage }: CapabilityPlatf
         <Spinner size={16} /> {t(`${K}.loading`)}
       </p>
     );
-  if ((query.error as { status?: unknown } | undefined)?.status === 409)
-    return <p className={styles.hint}>{t(`${K}.disabled`)}</p>;
   if (query.isError || !view) return <p role="alert">{t(`${K}.loadError`)}</p>;
 
   const defaultLabel = (field: Field): string => {

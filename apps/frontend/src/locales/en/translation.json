@@ -140,7 +140,6 @@
         "intro": "Values come from the deployment configuration. A filled field replaces it for the whole platform; an empty field uses the deployment value. The provider URL, key and proxy stay in the deployment configuration.",
         "loading": "Loading web research settings...",
         "loadError": "Web research settings could not be loaded.",
-        "disabled": "Web research is disabled in the deployment configuration (web_research.enabled).",
         "default": "Deployment value: {{value}}",
         "useDefault": "Deployment value ({{value}})",
         "none": "none",

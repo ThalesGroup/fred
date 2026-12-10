@@ -219,7 +219,6 @@ class WebResearchDeploymentConfig(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    enabled: bool = False
     # duckduckgo: keyless (local); fixture: offline results; brave: keyed API with SLA.
     provider: SearchProviderName = "duckduckgo"
     provider_key_env: str | None = Field(default=None, pattern=r"^[A-Z][A-Z0-9_]+$")

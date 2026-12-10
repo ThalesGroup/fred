@@ -17,9 +17,9 @@ from fred_sdk.contracts.web_research import (
 )
 
 
-def _enabled(port: WebResearchSettingsPort | None) -> WebResearchSettingsPort:
+def _available(port: WebResearchSettingsPort | None) -> WebResearchSettingsPort:
     if port is None:
-        raise HTTPException(status_code=409, detail="web_research_disabled")
+        raise HTTPException(status_code=503, detail="web_research_unavailable")
     return port
 
 
@@ -40,7 +40,7 @@ def build_router() -> APIRouter:
     ) -> WebResearchSettingsView:
         """Deployment defaults, Admin > Features overrides and the effective policy."""
         await authorizer.require_capability_manager()
-        return await _enabled(port).read()
+        return await _available(port).read()
 
     @router.put(
         "/platform/settings",
@@ -58,7 +58,7 @@ def build_router() -> APIRouter:
         """Replace the overrides; an absent field falls back to the deployment value."""
         await authorizer.require_capability_manager()
         try:
-            return await _enabled(port).write(body)
+            return await _available(port).write(body)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from None
 

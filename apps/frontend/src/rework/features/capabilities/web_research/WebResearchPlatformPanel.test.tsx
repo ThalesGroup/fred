@@ -115,10 +115,10 @@ describe("web research settings", () => {
     expect([...container.querySelectorAll("input")].every((input) => input.disabled)).toBe(true);
   });
 
-  it("explains when web research is disabled at deployment", async () => {
-    h.query = { isError: true, error: { status: 409 } };
+  it("reports when web research settings are unavailable", async () => {
+    h.query = { isError: true, error: { status: 503 } };
     await render();
-    expect(container.textContent).toContain("capability.web_research.platform.disabled");
+    expect(container.textContent).toContain("capability.web_research.platform.loadError");
   });
 
   it("reports an error when the pod publishes no route for the capability", async () => {

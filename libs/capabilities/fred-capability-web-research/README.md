@@ -6,8 +6,9 @@ capability it calls the typed SDK port (`ctx.services.web_research`). The engine
 and search providers are runtime services in `fred_runtime/app/web_research_*.py`.
 Deployment configuration and user identity stay outside model arguments.
 
-Enable `web_research.enabled` and start Fred normally: no extra process, MCP
-server, local certificate or service token. Without `proxy_url`, outbound access
+Select the capability on an agent to use it. Fred starts its engine automatically:
+no deployment activation flag, extra process, MCP server, local certificate or
+service token is required. Without `proxy_url`, outbound access
 is direct. An explicitly configured HTTP(S) forward proxy routes all research
 traffic; its operator enforces the final DNS/destination policy.
 

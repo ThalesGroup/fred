@@ -88,9 +88,7 @@ async def test_safesearch_floor_in_internal_engine(monkeypatch):
     monkeypatch.setattr("fred_runtime.app.web_research_engine.resolve_public", resolve)
     provider = Provider()
     async with httpx.AsyncClient() as client:
-        engine = ResearchEngine(
-            WebResearchDeploymentConfig(enabled=True), provider, client
-        )
+        engine = ResearchEngine(WebResearchDeploymentConfig(), provider, client)
         result = await engine.execute(
             WebSearchRequest(query="PRIVATE-QUERY", safesearch="off")
         )
@@ -112,9 +110,7 @@ async def test_redirects_are_checked_and_binary_responses_rejected(monkeypatch):
         raise AssertionError("unsafe redirect connected")
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
-        egress = ResearchEngine(
-            WebResearchDeploymentConfig(enabled=True), Provider(), client
-        )
+        egress = ResearchEngine(WebResearchDeploymentConfig(), Provider(), client)
         with pytest.raises(WebResearchError, match="unsafe_destination"):
             await egress.fetch(FetchRequest(url="https://example.com"))
     assert len(calls) == 1
@@ -135,7 +131,7 @@ async def test_text_fetch_is_bounded_and_focus_selects_passages():
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
         page = await ResearchEngine(
-            WebResearchDeploymentConfig(enabled=True), Provider(), client
+            WebResearchDeploymentConfig(), Provider(), client
         ).fetch(
             FetchRequest(url="https://example.com", focus="evidence", max_passages=1)
         )
@@ -157,9 +153,7 @@ async def test_long_page_continues_from_next_offset():
         )
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
-        engine = ResearchEngine(
-            WebResearchDeploymentConfig(enabled=True), Provider(), client
-        )
+        engine = ResearchEngine(WebResearchDeploymentConfig(), Provider(), client)
         first = await engine.fetch(
             FetchRequest(url="https://example.com", max_chars=500)
         )
@@ -209,9 +203,7 @@ async def test_provider_uses_guarded_client_and_actual_safesearch_parameter():
         )
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
-        egress = ResearchEngine(
-            WebResearchDeploymentConfig(enabled=True), Provider(), client
-        )
+        egress = ResearchEngine(WebResearchDeploymentConfig(), Provider(), client)
         provider = DuckDuckGoProvider(client, 5000)
         pages = await provider.search(WebSearchRequest(query="query"), egress.in_thread)
         assert pages[0].url == "https://example.com"
@@ -243,9 +235,7 @@ async def test_cookies_not_forwarded_across_users_or_redirects():
         )
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
-        egress = ResearchEngine(
-            WebResearchDeploymentConfig(enabled=True), Provider(), client
-        )
+        egress = ResearchEngine(WebResearchDeploymentConfig(), Provider(), client)
         await egress.fetch(FetchRequest(url="https://first.example.com"))
         await egress.fetch(FetchRequest(url="https://second.example.com"))
     assert calls == ["first.example.com", "second.example.com", "second.example.com"]
@@ -267,9 +257,7 @@ async def test_binary_and_encoded_responses_fail_closed():
                 )
             )
         ) as client:
-            egress = ResearchEngine(
-                WebResearchDeploymentConfig(enabled=True), Provider(), client
-            )
+            egress = ResearchEngine(WebResearchDeploymentConfig(), Provider(), client)
             with pytest.raises(WebResearchError, match="unsupported_content"):
                 await egress.fetch(FetchRequest(url="https://example.com"))
 
@@ -288,9 +276,7 @@ async def test_valid_unicode_arguments_need_no_wire_serialization():
             )
         )
     ) as client:
-        engine = ResearchEngine(
-            WebResearchDeploymentConfig(enabled=True), Provider(), client
-        )
+        engine = ResearchEngine(WebResearchDeploymentConfig(), Provider(), client)
         result = await engine.execute(
             FetchRequest(url="https://example.com/" + "😀" * 4000, focus="😀" * 2048)
         )
@@ -304,9 +290,7 @@ def test_deployment_ceilings_bound_every_operation():
         WebSearchRequest,
     )
 
-    config = WebResearchDeploymentConfig(
-        enabled=True, max_results=2, max_chars_per_page=1000
-    )
+    config = WebResearchDeploymentConfig(max_results=2, max_chars_per_page=1000)
     engine = ResearchEngine(config, Provider(), httpx.AsyncClient())
     search = engine.capped(WebSearchRequest(query="q", max_results=30))
     fetch = engine.capped(FetchRequest(url="https://example.com", max_chars=50_000))

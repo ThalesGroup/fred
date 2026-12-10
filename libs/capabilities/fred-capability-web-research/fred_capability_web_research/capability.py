@@ -78,9 +78,7 @@ _FAILURE_CODES = {
 
 def _port(port: WebResearchPort | None) -> WebResearchPort:
     if port is None:
-        raise RuntimeError(
-            "Web research requires an enabled internal engine and activity sink."
-        )
+        raise ValueError("Web research service is unavailable.")
     return port
 
 
@@ -103,7 +101,10 @@ class WebResearchCapability(AgentCapability[EmptyModel, EmptyModel, EmptyModel])
         ctx: SaveContext,
     ) -> EmptyModel:
         del uploads
-        await _port(ctx.services.web_research).check_ready()
+        try:
+            await _port(ctx.services.web_research).check_ready()
+        except WebResearchError as exc:
+            raise ValueError(ERROR_GUIDANCE[exc.code]) from exc
         return config
 
     def tools(

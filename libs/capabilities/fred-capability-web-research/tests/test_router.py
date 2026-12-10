@@ -92,11 +92,11 @@ def test_other_callers_are_refused():
     )
 
 
-def test_a_pod_without_web_research_answers_409():
+def test_a_pod_without_web_research_answers_503():
     response = client().get("/platform/settings")
     assert (response.status_code, response.json()["detail"]) == (
-        409,
-        "web_research_disabled",
+        503,
+        "web_research_unavailable",
     )
 
 

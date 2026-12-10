@@ -118,7 +118,7 @@ async def test_brave_maps_filters_and_strips_highlighting():
 def test_selection_follows_configuration_and_requires_the_key(monkeypatch, tmp_path):
     client = httpx.AsyncClient()
     assert isinstance(
-        build_provider(WebResearchDeploymentConfig(enabled=True), client),
+        build_provider(WebResearchDeploymentConfig(), client),
         DuckDuckGoProvider,
     )
     fixture = tmp_path / "results.json"
@@ -126,16 +126,14 @@ def test_selection_follows_configuration_and_requires_the_key(monkeypatch, tmp_p
         json.dumps([{"url": "https://intranet.example/doc", "title": "Doc"}])
     )
     offline = build_provider(
-        WebResearchDeploymentConfig(
-            enabled=True, provider="fixture", fixture_file=str(fixture)
-        ),
+        WebResearchDeploymentConfig(provider="fixture", fixture_file=str(fixture)),
         client,
     )
     assert isinstance(offline, FixtureProvider)
     assert offline.pages[0].title == "Doc"
 
     brave = WebResearchDeploymentConfig(
-        enabled=True, provider="brave", provider_key_env="WEB_RESEARCH_PROVIDER_KEY"
+        provider="brave", provider_key_env="WEB_RESEARCH_PROVIDER_KEY"
     )
     monkeypatch.delenv("WEB_RESEARCH_PROVIDER_KEY", raising=False)
     with pytest.raises(RuntimeError, match="provider key is missing"):
@@ -144,9 +142,9 @@ def test_selection_follows_configuration_and_requires_the_key(monkeypatch, tmp_p
     assert isinstance(build_provider(brave, client), BraveProvider)
 
     with pytest.raises(ValueError, match="provider_key_env"):
-        WebResearchDeploymentConfig(enabled=True, provider="brave")
+        WebResearchDeploymentConfig(provider="brave")
     with pytest.raises(ValueError, match="fixture provider"):
-        WebResearchDeploymentConfig(enabled=True, fixture_file="x.json")
+        WebResearchDeploymentConfig(fixture_file="x.json")
 
 
 @pytest.mark.asyncio
@@ -155,7 +153,7 @@ async def test_fixture_search_needs_no_network(monkeypatch):
         raise AssertionError("fixture results must not trigger DNS")
 
     monkeypatch.setattr("fred_runtime.app.web_research_engine.resolve_public", no_dns)
-    config = WebResearchDeploymentConfig(enabled=True, provider="fixture")
+    config = WebResearchDeploymentConfig(provider="fixture")
     engine = ResearchEngine(config, FixtureProvider.load(None), httpx.AsyncClient())
     result = await engine.execute(WebSearchRequest(query="anything", max_results=2))
     assert [page.url for page in result.results] == [

@@ -88,7 +88,6 @@ async def test_actual_https_proxy_trust_routing_and_credentials(tmp_path, monkey
     server = await asyncio.start_server(proxy, "127.0.0.1", 0, ssl=tls)
     port = server.sockets[0].getsockname()[1]
     config = WebResearchDeploymentConfig(
-        enabled=True,
         proxy_url=f"https://localhost:{port}",
         proxy_auth_env="TEST_PROXY_AUTH",
         proxy_ca_file=str(cert),
@@ -169,9 +168,7 @@ def connections(monkeypatch):
 
 
 async def fetch(url: str, proxy_url: str | None = PROXY) -> None:
-    engine = create_engine(
-        WebResearchDeploymentConfig(enabled=True, proxy_url=proxy_url)
-    )
+    engine = create_engine(WebResearchDeploymentConfig(proxy_url=proxy_url))
     try:
         await engine.execute(FetchRequest(url=url))
     finally:
@@ -230,9 +227,7 @@ class Results:
 
 
 async def search(proxy_url: str | None) -> list[str]:
-    engine = create_engine(
-        WebResearchDeploymentConfig(enabled=True, proxy_url=proxy_url)
-    )
+    engine = create_engine(WebResearchDeploymentConfig(proxy_url=proxy_url))
     engine.provider = Results()
     try:
         result = await engine.execute(WebSearchRequest(query="fred"))

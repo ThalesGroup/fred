@@ -52,10 +52,9 @@ configuration:
   # or configure an existing read-only mounted directory relative to this file.
   # skills:
   #   directory: package
-  # Native web research is off by default; the fred chart lists every field.
+  # Native web research is available when selected on an agent; no activation flag.
   # Capability managers can override them in Admin > Features.
   # web_research:
-  #   enabled: true
   #   quota_period: month # day or month (UTC); month needs activity_retention_days >= 31
   #   activity_retention_days: 31
   #   max_searches_per_user: 500 # per user and quota_period; null = no quota
