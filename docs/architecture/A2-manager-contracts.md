@@ -152,7 +152,9 @@ application path writes it yet.
 | 2. Cross-row consistency | `organization_capability` | `organization_owned_offer_scope` / `require_owned_offer_permission_scope` | BEFORE INSERT OR UPDATE / ROW | owned offer authorization stays in its organization |
 | 2. Cross-row consistency | `organization_home_agent` | `organization_home_agent_placement` / `protect_organization_home_agent` | BEFORE INSERT OR UPDATE / ROW | home agents belong to teams or projects of the same organization |
 | 2. Cross-row consistency | `organization_home_settings` | `home_settings_organization` / `require_organization_space` | BEFORE INSERT OR UPDATE / ROW | home settings belong to an organization |
+| 2. Cross-row consistency | `organization_model_catalog` | `model_catalog_credential` / `require_model_credential` | AFTER INSERT OR UPDATE / ROW | an active catalogue has its credential, a deleted one none |
 | 2. Cross-row consistency | `organization_model_catalog` | `model_catalog_organization` / `require_model_policy_organization` | BEFORE INSERT OR UPDATE / ROW | a catalogue belongs to an organization |
+| 2. Cross-row consistency | `organization_model_credential` | `model_credential_catalog` / `require_model_credential` | AFTER INSERT OR UPDATE OR DELETE / ROW | a credential belongs to an active catalogue, which keeps it |
 | 2. Cross-row consistency | `organization_model_initialization` | `model_initialization_organization` / `require_model_policy_organization` | BEFORE INSERT OR UPDATE / ROW | model initialization belongs to an organization |
 | 2. Cross-row consistency | `organization_model_policy` | `model_policy_organization` / `require_model_policy_organization` | BEFORE INSERT OR UPDATE / ROW | model policy belongs to an organization |
 | 2. Cross-row consistency | `organization_model_policy` | `organization_embedding_locked` / `keep_locked_embedding` | BEFORE UPDATE OR DELETE / ROW | an indexed corpus changes models only after successful reconstruction |

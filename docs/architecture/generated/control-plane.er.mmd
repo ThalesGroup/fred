@@ -81,6 +81,7 @@ erDiagram
 "control_plane.space_model_setting" }o--|| "control_plane.space_model_policy" : "space_id"
 "control_plane.organization_model_catalog" }o--|| "control_plane.space" : "organization_id"
 "control_plane.organization_model_catalog" |o--|| "control_plane.model_source" : "source_id"
+"control_plane.organization_model_credential" |o--|| "control_plane.organization_model_catalog" : "source_id"
 "control_plane.organization_model_metadata" }o--|| "control_plane.space" : "organization_id"
 "control_plane.organization_model_metadata" }o--|| "control_plane.model_offer" : "source_id, upstream_model_id"
 "control_plane.organization_model_metadata" }o--|| "control_plane.organization_model_source" : "organization_id, source_id"
@@ -678,8 +679,11 @@ erDiagram
   text source_id FK
   uuid organization_id FK
   text name
-  bytea encrypted_token
   timestamp_with_time_zone deleted_at
+}
+"control_plane.organization_model_credential" {
+  text source_id FK
+  bytea encrypted_token
 }
 "control_plane.organization_model_metadata" {
   uuid organization_id FK

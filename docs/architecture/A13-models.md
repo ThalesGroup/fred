@@ -234,7 +234,7 @@ in `agent_instance.tuning`. These external relationships remain in the
 The ER format shows columns and foreign keys, not every check, index or transaction:
 consult the [migrations](../../apps/control-plane/migrations) for exact constraints.
 
-<!-- generated: mermaid docs/architecture/generated/control-plane.er.mmd control_plane.model_source control_plane.model_offer control_plane.organization_model_source control_plane.organization_model_policy control_plane.organization_model_permission control_plane.organization_model_scope control_plane.organization_model_initialization control_plane.space_model_policy control_plane.space_model_setting control_plane.organization_model_catalog control_plane.organization_model_metadata control_plane.organization_vector_reindex control_plane.vector_corpus_retirement -->
+<!-- generated: mermaid docs/architecture/generated/control-plane.er.mmd control_plane.model_source control_plane.model_offer control_plane.organization_model_source control_plane.organization_model_policy control_plane.organization_model_permission control_plane.organization_model_scope control_plane.organization_model_initialization control_plane.space_model_policy control_plane.space_model_setting control_plane.organization_model_catalog control_plane.organization_model_credential control_plane.organization_model_metadata control_plane.organization_vector_reindex control_plane.vector_corpus_retirement -->
 ```mermaid
 erDiagram
 
@@ -256,6 +256,7 @@ erDiagram
 "control_plane.space_model_setting" }o--|| "control_plane.model_offer" : "source_id, upstream_model_id"
 "control_plane.space_model_setting" }o--|| "control_plane.space_model_policy" : "space_id"
 "control_plane.organization_model_catalog" |o--|| "control_plane.model_source" : "source_id"
+"control_plane.organization_model_credential" |o--|| "control_plane.organization_model_catalog" : "source_id"
 "control_plane.organization_model_metadata" }o--|| "control_plane.model_offer" : "source_id, upstream_model_id"
 "control_plane.organization_model_metadata" }o--|| "control_plane.organization_model_source" : "organization_id, source_id"
 "control_plane.organization_model_scope" }o--|| "control_plane.model_offer" : "source_id, upstream_model_id"
@@ -359,8 +360,12 @@ erDiagram
   text source_id FK
   uuid organization_id FK
   text name
-  bytea encrypted_token
   timestamp_with_time_zone deleted_at
+}
+
+"control_plane.organization_model_credential" {
+  text source_id FK
+  bytea encrypted_token
 }
 
 "control_plane.organization_model_metadata" {
@@ -401,7 +406,7 @@ erDiagram
 }
 
 classDef fred fill:#DBEAFE,stroke:#2563EB,color:#172554
-class control_plane.model_source,control_plane.model_offer,control_plane.organization_model_source,control_plane.organization_model_policy,control_plane.organization_model_permission,control_plane.organization_model_scope,control_plane.organization_model_initialization,control_plane.space_model_policy,control_plane.space_model_setting,control_plane.organization_model_catalog,control_plane.organization_model_metadata,control_plane.organization_vector_reindex,control_plane.vector_corpus_retirement fred
+class control_plane.model_source,control_plane.model_offer,control_plane.organization_model_source,control_plane.organization_model_policy,control_plane.organization_model_permission,control_plane.organization_model_scope,control_plane.organization_model_initialization,control_plane.space_model_policy,control_plane.space_model_setting,control_plane.organization_model_catalog,control_plane.organization_model_credential,control_plane.organization_model_metadata,control_plane.organization_vector_reindex,control_plane.vector_corpus_retirement fred
 ```
 <!-- end generated -->
 

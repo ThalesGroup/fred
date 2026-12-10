@@ -385,11 +385,25 @@
     "when": "BEFORE INSERT OR UPDATE / ROW"
   },
   {
+    "comment": "assertion: consistency - an active catalogue has its credential, a deleted one none",
+    "function": "require_model_credential",
+    "table": "organization_model_catalog",
+    "trigger": "model_catalog_credential",
+    "when": "AFTER INSERT OR UPDATE / ROW"
+  },
+  {
     "comment": "assertion: consistency - a catalogue belongs to an organization",
     "function": "require_model_policy_organization",
     "table": "organization_model_catalog",
     "trigger": "model_catalog_organization",
     "when": "BEFORE INSERT OR UPDATE / ROW"
+  },
+  {
+    "comment": "assertion: consistency - a credential belongs to an active catalogue, which keeps it",
+    "function": "require_model_credential",
+    "table": "organization_model_credential",
+    "trigger": "model_credential_catalog",
+    "when": "AFTER INSERT OR UPDATE OR DELETE / ROW"
   },
   {
     "comment": "assertion: consistency - model initialization belongs to an organization",

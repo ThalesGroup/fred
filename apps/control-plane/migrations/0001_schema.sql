@@ -1673,8 +1673,8 @@ comment on table space_context is
 
 -- Platform sources are independent of pods. Configuration contains secret references only.
 -- Deployment sources and organization-owned connections publish through the same
--- inventory. The owning row contains the encrypted credential, never configuration
--- JSON or a public projection.
+-- inventory. Their encrypted credential lives in organization_model_credential, never
+-- configuration JSON or a public projection.
 create table model_source (
     source_id text collate "C" primary key check (source_id ~ '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$'),
     configuration jsonb not null check (
@@ -1875,15 +1875,48 @@ create table organization_model_catalog (
     source_id text collate "C" primary key references model_source(source_id),
     organization_id uuid not null references space(id) on delete cascade,
     name text not null check (length(btrim(name)) between 1 and 128),
-    encrypted_token bytea,
-    deleted_at timestamptz,
-    check ((deleted_at is null) = (encrypted_token is not null))
+    deleted_at timestamptz
 );
 create index organization_model_catalog_owner on organization_model_catalog(organization_id);
 create trigger model_catalog_organization before insert or update of organization_id
     on organization_model_catalog for each row execute function require_model_policy_organization();
 comment on trigger model_catalog_organization on organization_model_catalog is
     'assertion: consistency - a catalogue belongs to an organization';
+
+-- The provider token of an organization-owned connection, sealed by Control Plane.
+-- Kept apart from configuration; the soft delete removes it; the catalogue row stays.
+create table organization_model_credential (
+    source_id text collate "C" primary key
+        references organization_model_catalog(source_id) on delete cascade,
+    encrypted_token bytea not null
+);
+
+-- An active connection holds its credential and a deleted one none, checked at commit
+-- on the old and new keys of a changed row.
+create function require_model_credential() returns trigger language plpgsql as $$
+begin
+    if exists (
+        select 1 from organization_model_catalog c
+        where c.source_id in (old.source_id, new.source_id)
+            and (c.deleted_at is null) <> exists (
+                select 1 from organization_model_credential k where k.source_id = c.source_id)
+    ) then
+        raise exception 'a model catalogue holds its credential exactly while active' using errcode = '23514',
+            constraint = TG_NAME, table = TG_TABLE_NAME;
+    end if;
+    return null;
+end $$;
+-- Deferred, so a transaction may write the connection before its credential.
+create constraint trigger model_catalog_credential after insert or update of source_id, deleted_at
+    on organization_model_catalog deferrable initially deferred
+    for each row execute function require_model_credential();
+comment on trigger model_catalog_credential on organization_model_catalog is
+    'assertion: consistency - an active catalogue has its credential, a deleted one none';
+create constraint trigger model_credential_catalog after insert or update of source_id or delete
+    on organization_model_credential deferrable initially deferred
+    for each row execute function require_model_credential();
+comment on trigger model_credential_catalog on organization_model_credential is
+    'assertion: consistency - a credential belongs to an active catalogue, which keeps it';
 
 create function require_owned_model_source() returns trigger language plpgsql as $$
 begin
@@ -3829,7 +3862,7 @@ select s.id as space_id, p.organization_id, u.use, u.source_id, u.upstream_model
            and coalesce(o.advertised, false)
            and coalesce(model_use_options(effective_model_metadata(p.organization_id,o.source_id,o.upstream_model_id)) -> u.use = 'true'::jsonb, false)
            and (u.use<>'embedding' or not exists(select 1 from organization_vector_reindex r where r.id=p.corpus_generation and r.status<>'succeeded')) as available,
-       encode(c.encrypted_token,'base64') as encrypted_credential, p.corpus_generation
+       encode(k.encrypted_token,'base64') as encrypted_credential, p.corpus_generation
 from space s
 join organization_model_policy p on p.organization_id = s.organization_id
 cross join lateral (values
@@ -3839,6 +3872,7 @@ cross join lateral (values
 ) as u(use, source_id, upstream_model_id, applies)
 join model_source m on m.source_id = u.source_id
 left join organization_model_catalog c on c.source_id=m.source_id and c.organization_id=p.organization_id and c.deleted_at is null
+left join organization_model_credential k on k.source_id=c.source_id
 left join model_offer o on o.source_id = u.source_id and o.upstream_model_id = u.upstream_model_id
 where u.applies;
 -- space_id/use select the row; use also names the aptitude in the offer metadata.
