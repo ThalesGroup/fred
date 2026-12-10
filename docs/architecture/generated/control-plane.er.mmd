@@ -33,7 +33,6 @@ erDiagram
 "control_plane.storage_budget" }o--|| "control_plane.space" : "space_id"
 "control_plane.document_move" }o--|| "control_plane.document" : "document_id"
 "control_plane.agent_instance" }o--|| "control_plane.space" : "space_id"
-"control_plane.agent_instance" }o--o| "control_plane.capability_preparation" : "preparation_id"
 "control_plane.kb_service" }o--|| "control_plane.space" : "organization_id"
 "control_plane.capability_source" |o--o| "control_plane.runtime_catalog" : "runtime_id"
 "control_plane.capability_source" |o--o| "control_plane.kb_service" : "kb_service_id"
@@ -472,9 +471,6 @@ erDiagram
   timestamp_with_time_zone updated_at
   bigint configuration_revision
   text logical_name
-  uuid preparation_id FK
-  text preparation_state
-  text preparation_error
   boolean discoverable
 }
 "control_plane.runtime_catalog" {

@@ -178,7 +178,6 @@ application path writes it yet.
 | 2. Cross-row consistency | `team_join_link` | `team_join_link_space` / `require_team_join_link` | BEFORE INSERT OR UPDATE / ROW | shareable membership links belong only to teams |
 | 3. Effects | `agent_instance` | `capability_agent_retirement` / `invalidate_capability_preparation` | BEFORE DELETE / ROW | mark agent capability preparations obsolete |
 | 3. Effects | `agent_instance` | `powerpoint_agent_retirement` / `retire_powerpoint_owner` | BEFORE DELETE / ROW | retire the agent PowerPoint files and schedule cleanup |
-| 3. Effects | `capability_preparation` | `template_readiness` / `refresh_template_readiness` | AFTER INSERT OR UPDATE / ROW | recompute agent readiness from every current capability preparation |
 | 3. Effects | `conversation_trace` | `conversation_trace_erasure` / `retire_trace_objects` | BEFORE DELETE / ROW | deleting capture metadata preserves durable evidence cleanup inventory |
 | 3. Effects | `document` | `document_account` / `account_document` | BEFORE INSERT OR DELETE / ROW | adjust local and organization used storage bytes |
 | 3. Effects | `document` | `document_contents_retirement` / `retire_document_contents` | AFTER UPDATE / ROW | schedule retired contents and superseded generation cleanup |

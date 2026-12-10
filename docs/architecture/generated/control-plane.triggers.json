@@ -70,13 +70,6 @@
     "when": "BEFORE UPDATE / ROW"
   },
   {
-    "comment": "effect: recompute agent readiness from every current capability preparation",
-    "function": "refresh_template_readiness",
-    "table": "capability_preparation",
-    "trigger": "template_readiness",
-    "when": "AFTER INSERT OR UPDATE / ROW"
-  },
-  {
     "comment": "effect: deleting capture metadata preserves durable evidence cleanup inventory",
     "function": "retire_trace_objects",
     "table": "conversation_trace",

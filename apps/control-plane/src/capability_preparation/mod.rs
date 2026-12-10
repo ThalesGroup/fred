@@ -98,10 +98,6 @@ pub(crate) async fn enqueue(
     sqlx::query("insert into capability_preparation(id,file_id,runtime_id,capability_id,space_id,agent_instance_id,configuration_revision,config,workflow_id,task_queue) select $1,id,$3,capability_id,space_id,$4,$5,$6,$7,$8 from powerpoint_file where id=$2 and status='stored' and runtime_id=$3")
         .bind(id).bind(file).bind(runtime).bind(instance.map(|v|v.0)).bind(instance.map(|v|v.1)).bind(config)
         .bind(format!("capability-{installation}-{id}")).bind(queue(installation,runtime)).execute(&mut **tx).await?;
-    if let Some((agent, revision)) = instance {
-        sqlx::query("update agent_instance set preparation_id=$2,preparation_state='pending',preparation_error=null where agent_instance_id=$1 and configuration_revision=$3 and exists(select 1 from capability_preparation p where p.id=$2 and p.capability_id='ppt_builder')")
-            .bind(agent).bind(id).bind(revision).execute(&mut **tx).await?;
-    }
     Ok(id)
 }
 
@@ -151,8 +147,8 @@ pub(crate) async fn confirm(s: &AppState, id: Uuid, input: ResultConfirmation) -
         }
         return Err(AppError::Conflict("Preparation already settled".into()));
     }
-    let applicable: bool = sqlx::query_scalar("select exists(select 1 from powerpoint_file f join space s on s.id=f.space_id where f.id=$1 and f.status='stored' and s.deletion_id is null and (f.agent_instance_id is null or exists(select 1 from agent_instance a where a.agent_instance_id=$2 and a.configuration_revision=$3 and (a.preparation_id=$4 or f.capability_id='word_template'))))")
-        .bind(row.file_id).bind(row.agent_instance_id).bind(row.configuration_revision).bind(id).fetch_one(&mut *tx).await?;
+    let applicable: bool = sqlx::query_scalar("select exists(select 1 from powerpoint_file f join space s on s.id=f.space_id where f.id=$1 and f.status='stored' and s.deletion_id is null and (f.agent_instance_id is null or exists(select 1 from agent_instance a where a.agent_instance_id=$2 and a.configuration_revision=$3)))")
+        .bind(row.file_id).bind(row.agent_instance_id).bind(row.configuration_revision).fetch_one(&mut *tx).await?;
     if !applicable {
         sqlx::query("update capability_preparation set state='obsolete' where id=$1")
             .bind(id)
@@ -171,10 +167,7 @@ pub(crate) async fn confirm(s: &AppState, id: Uuid, input: ResultConfirmation) -
             .bind(&input.error)
             .execute(&mut *tx)
             .await?;
-        if let Some(agent) = row.agent_instance_id {
-            sqlx::query("update agent_instance set preparation_state=$2,preparation_error=$3 where agent_instance_id=$1 and preparation_id=$4 and configuration_revision=$5")
-                .bind(agent).bind(state).bind(&input.error).bind(id).bind(row.configuration_revision).execute(&mut *tx).await?;
-        } else if state == "ready" {
+        if row.agent_instance_id.is_none() && state == "ready" {
             // A re-read of the same file supersedes only earlier acknowledged attempts.
             sqlx::query("update capability_preparation set state='obsolete' where file_id=$1 and id<>$2 and state='ready'")
                 .bind(row.file_id).bind(id).execute(&mut *tx).await?;
@@ -188,9 +181,6 @@ pub(crate) async fn confirm(s: &AppState, id: Uuid, input: ResultConfirmation) -
                 .execute(&mut *tx)
                 .await?;
         }
-    }
-    if let Some(agent) = row.agent_instance_id {
-        crate::documents::powerpoint::word::refresh(&mut tx, agent).await?;
     }
     tx.commit().await?;
     Ok(())

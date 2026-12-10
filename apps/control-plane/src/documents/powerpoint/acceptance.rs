@@ -179,7 +179,6 @@ pub(crate) async fn saved_agent(
     .await?;
     if !selected || row.is_none() {
         sqlx::query("update capability_preparation set state='obsolete' where agent_instance_id=$1 and capability_id='ppt_builder' and state<>'obsolete'").bind(record.agent_instance_id).execute(&mut **tx).await?;
-        sqlx::query("update agent_instance set preparation_id=null,preparation_state='ready',preparation_error=null where agent_instance_id=$1").bind(record.agent_instance_id).execute(&mut **tx).await?;
         return Ok(());
     }
     let row = row.ok_or(AppError::NotFound)?;
@@ -187,7 +186,7 @@ pub(crate) async fn saved_agent(
     // Presentation settings and overrides apply at runtime; vision is refused by the pod.
     // Rebind the current preparation to the new admission revision under the save lock,
     // preserving both in-flight work and the confirmation/result revision fences.
-    let reused = sqlx::query("update capability_preparation p set configuration_revision=$2 from agent_instance a where a.agent_instance_id=$1 and a.preparation_id=p.id and p.agent_instance_id=a.agent_instance_id and p.file_id=$3 and (p.state in ('pending','ready') or (p.state='failed' and not $4))")
+    let reused = sqlx::query("update capability_preparation set configuration_revision=$2 where agent_instance_id=$1 and capability_id='ppt_builder' and file_id=$3 and (state in ('pending','ready') or (state='failed' and not $4))")
         .bind(record.agent_instance_id).bind(record.configuration_revision).bind(row.file.id).bind(retry_failed).execute(&mut **tx).await?.rows_affected() > 0;
     if reused {
         return Ok(());

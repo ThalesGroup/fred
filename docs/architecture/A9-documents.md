@@ -584,7 +584,7 @@ configuration. A shared database or object store does not transfer ownership.
 | Data | Owner and SQL record | Binary location |
 | --- | --- | --- |
 | Uploaded original | Control Plane: `powerpoint_file`, attached to a space, logical pod and optional agent | S3: `<content.prefix>/<file_id>/input/<filename>` |
-| Preparation identity, state and result reference | Control Plane: `capability_preparation`; agent link in `agent_instance.preparation_id` | None |
+| Preparation identity, state and result reference | Control Plane: `capability_preparation`; agent readiness derived by `agent_readiness` | None |
 | Common-template settings | Control Plane: `organization_powerpoint_settings`, per organization and logical pod | References the original; no additional file |
 | Prepared template and template preview | Pod capability: `cap_ppt_builder_analysis`, identified by `prep:<preparation_id>`; its `job_id` names the published attempt, `template_digest` and `patterns_digest` identify the content | Pod object store: `capabilities/ppt_builder/<preparation_id>/<job_id>/template.pptx` and `patterns.pdf` |
 | Template inventory | Pod capability: `inventory_json` in the same row | None |

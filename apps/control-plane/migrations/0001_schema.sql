@@ -1193,10 +1193,6 @@ create table agent_instance (
     updated_at timestamptz not null default now(),
     configuration_revision bigint not null default 1 check (configuration_revision > 0),
     logical_name text collate "C" not null check (logical_name ~ '^[a-z0-9_-]{1,64}$'),
-    -- Capability preparation readiness; foreign key in the PowerPoint section.
-    preparation_id uuid,
-    preparation_state text not null default 'ready' check (preparation_state in ('ready','pending','failed')),
-    preparation_error text,
     discoverable boolean not null default false,
     constraint agent_instance_space_logical_name_key unique (space_id, logical_name),
     constraint agent_instance_id_space_unique unique (agent_instance_id, space_id)
@@ -2765,7 +2761,9 @@ create index capability_preparation_due on capability_preparation(delivery_due_a
 create index capability_preparation_cleanup on capability_preparation(runtime_id, id) where state = 'obsolete' and cleaned_at is null;
 create index capability_preparation_file on capability_preparation(file_id);
 create index capability_preparation_agent on capability_preparation(agent_instance_id);
-alter table agent_instance add foreign key (preparation_id) references capability_preparation(id);
+-- An agent's current PowerPoint preparation: saves obsolete the previous one first.
+create unique index capability_preparation_agent_ppt on capability_preparation(agent_instance_id)
+    where capability_id = 'ppt_builder' and state <> 'obsolete';
 
 create function invalidate_capability_preparation() returns trigger language plpgsql as $$
 begin
@@ -2788,26 +2786,17 @@ create trigger capability_agent_retirement before delete on agent_instance
 comment on trigger capability_agent_retirement on agent_instance is
     'effect: mark agent capability preparations obsolete';
 
--- One visible readiness state covers every selected preparation. Per-file results
--- remain independent, and retries/cleanup never replace the admitted revision.
-create function refresh_template_readiness() returns trigger language plpgsql as $$
-declare agent uuid;
-begin
-    agent := new.agent_instance_id;
-    if agent is not null then
-        update agent_instance a set preparation_state = case
-            when exists(select 1 from capability_preparation p where p.agent_instance_id=agent and p.configuration_revision=a.configuration_revision and p.state='failed') then 'failed'
-            when exists(select 1 from capability_preparation p where p.agent_instance_id=agent and p.configuration_revision=a.configuration_revision and p.state='pending') then 'pending'
+-- One visible readiness state covers every preparation of the agent's current revision,
+-- derived when read. Per-file results remain independent, and retries/cleanup never
+-- replace the admitted revision.
+create function agent_readiness(agent uuid, revision bigint)
+returns table (preparation_state text, preparation_error text) language sql stable as $$
+    select case
+            when exists(select 1 from capability_preparation p where p.agent_instance_id=agent and p.configuration_revision=revision and p.state='failed') then 'failed'
+            when exists(select 1 from capability_preparation p where p.agent_instance_id=agent and p.configuration_revision=revision and p.state='pending') then 'pending'
             else 'ready' end,
-            preparation_error=(select error from capability_preparation p where p.agent_instance_id=agent and p.configuration_revision=a.configuration_revision and p.state='failed' order by created_at limit 1)
-        where a.agent_instance_id=agent;
-    end if;
-    return new;
-end $$;
-create trigger template_readiness after insert or update of state,configuration_revision on capability_preparation
-    for each row execute function refresh_template_readiness();
-comment on trigger template_readiness on capability_preparation is
-    'effect: recompute agent readiness from every current capability preparation';
+        (select error from capability_preparation p where p.agent_instance_id=agent and p.configuration_revision=revision and p.state='failed' order by created_at limit 1)
+$$;
 
 -- Corrections belong to the organization's ppt_builder offer, including when
 -- it uses the built-in deck (no uploaded file). File/preparation ownership is unchanged.

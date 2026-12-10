@@ -29,8 +29,6 @@ async fn fail(pool: &PgPool, id: Option<Uuid>, error: &str) -> Result<()> {
         crate::spaces::lock_organization_id(&mut tx, organization).await?;
         let failed = sqlx::query("update capability_preparation set state='failed',error=$2 where id=$1 and state='pending'")
             .bind(preparation).bind(error).execute(&mut *tx).await?.rows_affected() > 0;
-        sqlx::query("update agent_instance a set preparation_state='failed',preparation_error=p.error from capability_preparation p where p.id=$1 and a.preparation_id=p.id and a.configuration_revision=p.configuration_revision and p.state='failed' and a.preparation_state='pending'")
-            .bind(preparation).execute(&mut *tx).await?;
         tx.commit().await?;
         if failed {
             tracing::warn!(

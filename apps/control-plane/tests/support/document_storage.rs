@@ -2669,7 +2669,7 @@ async fn powerpoint_creation_commits_file_configuration_and_intention_together()
     ));
     for _ in 0..50 {
         let state: String = sqlx::query_scalar(
-            "select preparation_state from agent_instance where agent_instance_id=$1",
+            "select preparation_state from agent_instance, agent_readiness(agent_instance_id, configuration_revision) where agent_instance_id=$1",
         )
         .bind(draft)
         .fetch_one(&d.e.pool)
@@ -2683,7 +2683,7 @@ async fn powerpoint_creation_commits_file_configuration_and_intention_together()
     task.abort();
     let _ = task.await;
     let state: String = sqlx::query_scalar(
-        "select preparation_state from agent_instance where agent_instance_id=$1",
+        "select preparation_state from agent_instance, agent_readiness(agent_instance_id, configuration_revision) where agent_instance_id=$1",
     )
     .bind(draft)
     .fetch_one(&d.e.pool)
@@ -2770,7 +2770,7 @@ async fn powerpoint_dispatch_replays_one_workflow_and_reconciles_disappeared_wor
         .unwrap();
     dispatch::tick(&d.e.pool, &config, &client).await.unwrap();
     let state: (String, Option<String>) = sqlx::query_as(
-        "select preparation_state,preparation_error from agent_instance where agent_instance_id=$1",
+        "select preparation_state,preparation_error from agent_instance, agent_readiness(agent_instance_id, configuration_revision) where agent_instance_id=$1",
     )
     .bind(agent)
     .fetch_one(&d.e.pool)
