@@ -2,14 +2,19 @@
 schema: 1
 title: "KPI events can be stored in PostgreSQL instead of OpenSearch"
 impact: minor
+after:
+  - ppt-builder-checkpoint-references
+  - spreadsheet-checkpoint-specs
+  - word-template-checkpoint-assets
+  - writable-document-checkpoint-references
 configuration: production
 configuration_reason: "New optional observability.kpi.postgres block in every backend and chart schema; it defaults to disabled, so OpenSearch stays the KPI event store."
 ---
 ## Applicability
 
-Existing Fred deployments upgrading to this release. Nothing changes unless an
-operator enables the new PostgreSQL KPI store; the upgrade itself is ordinary
-apart from a new Control Plane Alembic revision.
+Enabling the PostgreSQL KPI store is optional after the shared upgrade.
+The Control Plane upgrade applies the new schema revision even when the
+PostgreSQL store stays disabled.
 
 ## Prerequisites
 
@@ -49,9 +54,11 @@ Grant every writer `INSERT` on `kpi_events` and `USAGE` on
 
 ## Upgrade
 
-1. Run the Control Plane migration and deploy the upgraded Control Plane API
-   and erasure workers with the PostgreSQL connection configured and disabled.
-   Wait for their rollout to finish before enabling any PostgreSQL writers.
+1. Complete the shared upgrade and Control Plane migrations while the
+   PostgreSQL KPI store is disabled. To switch stores, configure the
+   PostgreSQL connection on the upgraded Control Plane API and erasure workers
+   with the KPI store still disabled. Wait for their rollout before enabling
+   any PostgreSQL writers.
 2. Switch the KPI writers using the configuration above. Keep the OpenSearch
    connection and index settings on the Control Plane API and erasure workers
    for as long as that history retains identifiers.

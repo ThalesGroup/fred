@@ -2,6 +2,7 @@
 schema: 1
 title: "Store Word document checkpoint references"
 impact: minor
+after: [conversation-fork-file-inheritance]
 configuration: none
 configuration_reason: "Document content uses the existing Runtime database connection."
 ---
@@ -21,10 +22,10 @@ Use the existing Runtime database connection.
 
 ## Upgrade
 
-Pause document editing and fork preparation and drain Runtime replicas. Run
-the Runtime migration, then start the updated replicas. Revision
-`d4c807f6ab21` moves active Markdown documents into the capability's content
-table and preserves their metadata.
+Include the writable document capability in the Runtime migration job during
+the shared conversation maintenance window. Revision `d4c807f6ab21` moves
+active Markdown documents into the capability's content table and preserves
+their metadata.
 
 ## Validation
 

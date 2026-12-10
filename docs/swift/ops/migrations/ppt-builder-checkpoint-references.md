@@ -2,6 +2,7 @@
 schema: 1
 title: "Store PowerPoint Builder checkpoint references"
 impact: minor
+after: [conversation-fork-file-inheritance]
 configuration: none
 configuration_reason: "Plan payloads use the existing Runtime database connection."
 ---
@@ -20,9 +21,9 @@ Use the existing Runtime database connection.
 
 ## Upgrade
 
-Pause presentation editing and fork preparation and drain Runtime replicas. Run
-the Runtime migration, then start the updated replicas. Revision
-`2a2fcfdc91db` moves active Builder plans into the capability's payload table.
+Include PowerPoint Builder in the Runtime migration job during the shared
+conversation maintenance window. Revision `2a2fcfdc91db` moves active Builder
+plans into the capability's payload table.
 
 ## Validation
 

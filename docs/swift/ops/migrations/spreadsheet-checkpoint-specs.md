@@ -2,6 +2,7 @@
 schema: 1
 title: "Deduplicate Excel workbook specs used by conversation forks"
 impact: minor
+after: [conversation-fork-file-inheritance]
 configuration: none
 configuration_reason: "The workbook spec table uses the existing Runtime PostgreSQL connection."
 ---
@@ -21,11 +22,10 @@ Use the existing Runtime PostgreSQL connection.
 
 ## Upgrade
 
-Pause spreadsheet editing and conversation fork preparation, then drain the
-running Runtime replicas. Run the Runtime migration job. Spreadsheet revision
-`9c62fb13ae70` moves the existing workbook specs into
-`cap_spreadsheet_workbook_specs`, preserving the content and revision metadata
-of each live workbook. Start updated Runtime replicas before resuming activity.
+Include the spreadsheet capability in the Runtime migration job during the
+shared conversation maintenance window. Revision `9c62fb13ae70` moves existing
+workbook specs into `cap_spreadsheet_workbook_specs`, preserving the content and
+revision metadata of each live workbook.
 
 ## Validation
 
