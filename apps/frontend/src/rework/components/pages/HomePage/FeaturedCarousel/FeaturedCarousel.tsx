@@ -20,7 +20,6 @@ import IconButton from "@shared/atoms/IconButton/IconButton.tsx";
 import { resolveAgentIcon } from "@shared/utils/agentIcon.ts";
 import { useFrontendProperties } from "../../../../../hooks/useFrontendProperties.ts";
 import type { FeaturedHomeAgent } from "../../../../../slices/controlPlane/controlPlaneOpenApi.ts";
-import AgentChatButton from "@shared/organisms/AgentCard/AgentChatButton.tsx";
 import SectionMarker from "../SectionMarker/SectionMarker.tsx";
 import styles from "./FeaturedCarousel.module.scss";
 
@@ -99,21 +98,21 @@ export default function FeaturedCarousel({ featured, teamName }: FeaturedCarouse
               {position + 1} / {count}
             </span>
             <IconButton
-              variant="outlined"
+              variant="icon"
               size="small"
               icon={{ category: "outlined", type: playing ? "pause" : "play_arrow" }}
               onClick={() => setPlaying((value) => !value)}
               aria-label={t(playing ? "rework.home.advanced.pause" : "rework.home.advanced.play")}
             />
             <IconButton
-              variant="outlined"
+              variant="icon"
               size="small"
               icon={{ category: "outlined", type: "chevron_left" }}
               onClick={() => goTo(settle(trackPos) - 1)}
               aria-label={t("rework.home.advanced.previous")}
             />
             <IconButton
-              variant="outlined"
+              variant="icon"
               size="small"
               icon={{ category: "outlined", type: "chevron_right" }}
               onClick={() => goTo(settle(trackPos) + 1)}
@@ -203,10 +202,14 @@ export default function FeaturedCarousel({ featured, teamName }: FeaturedCarouse
                 )}
                 <div className={styles.foot}>
                   <div className={styles.launch}>
-                    <AgentChatButton
+                    <Link
+                      className={styles.chat}
                       to={`/team/${agent.team_id}/managed-chat/${agent.agent_instance_id}`}
                       aria-label={t("rework.home.advanced.chatWith", { name: agent.display_name })}
-                    />
+                    >
+                      <Icon category="outlined" type="reviews" />
+                      {t("rework.home.advanced.chat")}
+                    </Link>
                   </div>
                   {count > 1 ? (
                     <div className={styles.dots}>

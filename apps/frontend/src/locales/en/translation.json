@@ -3987,6 +3987,10 @@
       },
       "prompts": {
         "title": "Community prompts",
+        "popularTitle": "Most used prompts",
+        "popularEmpty": "No prompt has been used yet.",
+        "popularUses_one": "{{count}} use",
+        "popularUses_other": "{{count}} uses",
         "searchPlaceholder": "Search a prompt...",
         "clearSearch": "Clear search",
         "loading": "Loading prompts...",
@@ -4160,6 +4164,11 @@
         "trending": "Trending"
       },
       "responsible": {
+        "inactiveConversations_one": "{{count}} inactive conversation",
+        "inactiveConversations_other": "{{count}} inactive conversations",
+        "inactiveCaption": "for more than {{count}} days",
+        "tokensCaption": "used in the last {{count}} days",
+        "footprintCaption": "estimated footprint of your conversations",
         "title": "Responsible AI",
         "footprintInfo": {
           "aria": "How is this estimate calculated?",
@@ -4201,6 +4210,8 @@
       },
       "search": {
         "placeholder": "Search agents, teams, prompts…",
+        "placeholderShort": "Search agents, prompts...",
+        "placeholderSmall": "Search...",
         "empty": "No results.",
         "groups": {
           "agents": "Agents",
@@ -4211,6 +4222,7 @@
       "recentAgents": {
         "title": "Recently used agents",
         "suggestedTitle": "Agents available to you",
+        "yourAgents": "Your {{agentsNicknamePlural}}",
         "loading": "Loading agents...",
         "error": "Agents could not be loaded.",
         "retry": "Retry",
@@ -4243,9 +4255,15 @@
         "deltaDown": "▼ {{pct}}% ({{abs}})",
         "deltaFlat": "flat",
         "vsPrevious": "vs previous period",
-        "periodCaption": "over the last {{count}} days"
+        "periodCaption": "over the last {{count}} days",
+        "usageTitle": "Usage",
+        "usageLegend": "Tokens used per day",
+        "consumptionTitle": "Consumption",
+        "tokens": "Tokens"
       },
       "advanced": {
+        "welcome": "Welcome to {{siteDisplayName}}",
+        "welcomeNamed": "{{name}}, welcome to {{siteDisplayName}}",
         "featuredTitle": "Featured",
         "pause": "Pause the rotation",
         "play": "Resume the rotation",
@@ -4258,8 +4276,8 @@
         "chatWith": "Chat with {{name}}",
         "highlightsTitle": "What it does for you",
         "allAgents": "All agents",
-        "askTitle": "A question? Ask the agent: {{name}}",
-        "askPlaceholder": "Ask {{name}} anything…",
+        "askTitle": "Get started with {{name}}",
+        "askPlaceholder": "Ask your question...",
         "askLabel": "Your question to {{name}}",
         "askHint": "Your question opens a new conversation with {{name}}, who answers it right away."
       }
@@ -5555,6 +5573,10 @@
       "home": {
         "title": "Home page",
         "layoutLabel": "Home page offered to users",
+        "showTrends": "Show most used prompts on the home page",
+        "showTrendsHint": "Adds the \"Trends\" tab, which ranks the most used published prompts. Turned off, the tab and its shortcut disappear.",
+        "showResponsibleAi": "Show the responsible AI section on the home page",
+        "showResponsibleAiHint": "Shows each user their inactive conversations to clean up, the tokens they used and the estimated footprint of their exchanges. Turned off, the section disappears from both home pages.",
         "layouts": {
           "classic": "Simple home",
           "advanced": "Advanced home"
@@ -5594,7 +5616,13 @@
         "loadFailed": "Could not load the home page settings. Reload the page.",
         "subtitle": "Choose the home page offered to every user and the agents it features. Saved for the whole platform.",
         "unavailableHint": "Hidden from users: agent disabled, suspended or outside the default teams.",
-        "unsaved": "Unsaved changes"
+        "unsaved": "Unsaved changes",
+        "leaveDialog": {
+          "title": "Leave without saving?",
+          "message": "Your home page changes are not saved. If you leave this page, they will be lost.",
+          "confirm": "Leave",
+          "cancel": "Stay"
+        }
       },
       "tutorial": {
         "title": "Offer the platform guide automatically",
@@ -6498,11 +6526,11 @@
         },
         "home": {
           "title": "Home",
-          "body": "Your starting point: the agents you used recently and a search to quickly find an agent or a team."
+          "body": "Find your {{agentsNicknamePlural}}, search, and, when available, a field to ask a question directly."
         },
         "marketplace": {
           "title": "Marketplace",
-          "body": "The platform's catalog. Browse open teams to join them, and discover the agents and prompts other teams have published so you can reuse them in yours."
+          "body": "Browse open teams, published {{agentsNicknamePlural}} and prompts. Find the most used prompts in the prompt catalog."
         },
         "help": {
           "title": "Help Center",

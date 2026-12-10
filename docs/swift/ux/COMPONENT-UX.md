@@ -159,14 +159,14 @@ for diagnosis.
 
 ### Home agent launchers
 
-Home displays up to five distinct usable agents: recent conversation activity
+Home displays up to six distinct usable agents: recent conversation activity
 first, then accessible default-team/personal suggestions. One SQL-backed product
 query replaces KPI and per-team catalog requests. Loading, retryable failure,
 successful empty state and partial history failure have separate messages. A
 partial failure preserves suggestions. Reopening home refreshes permissions
 and ranking. Legacy conversations have no inferred activity date.
 
-Both home layouts show a short salutation. Two thirds of draws name the browser's local weekday.
+The classic home shows a short salutation. Two thirds of draws name the browser's local weekday.
 Other draws use a morning, afternoon or evening greeting, a neutral welcome, or a short
 salutation for Monday morning, Friday afternoon or the weekend.
 The selection stays fixed while home is open. Themes can customize the heading with the existing
@@ -180,23 +180,51 @@ home greeting translation keys.
 **Status:** Functional; visual review pending.
 
 Chosen in Administration > Interface (simple or advanced home, platform-wide).
-Only the "Quick access" tab changes: theme logo greeting (no subtitle), a
-"Featured" banner (7 s rotation, paused on hover/focus and under reduced
-motion, pause/previous/next/dots), a text-only question field for the agent the
-admin picks (hidden when none, the chat composer's send button), then the
-unchanged home agent selection as team agents page cards (`AgentCard`,
-read-only) in rows of three with a centered last row. The content and the bar
-(tabs left, search right) are 828 px wide. The greeting logo is 80 CSS px wide
-and retains its aspect ratio. The banner is a large agent card
-(shared `AgentChatButton`) on a sliding track: off-screen slides are inert and
+The admin card keeps Cancel and Save in its header. With the simple home selected, it hides
+the question agent and featured agents fields, which only the advanced home uses; their saved
+values are kept. Each visibility switch (trends, responsible AI) has a one-line description.
+Leaving the page with unsaved changes asks for confirmation (router blocker, as in the wiki);
+reload or tab close falls back to the browser's own prompt.
+The advanced home starts with a theme logo and welcome, followed by the question
+field for the agent the admin picks (hidden when none), then a "Featured"
+banner (7 s rotation, paused on hover/focus and under reduced motion,
+pause/previous/next/dots). Search sits next to the home agent selection,
+displayed as read-only `AgentCard` cards in two columns, followed by the
+responsible AI cleanup panel and an activity button when analytics are available.
+The activity view (`HomeActivity`) opens in place: a Home back button on its own
+line, then the title and the 7/30/90-day period, four indicators (conversations,
+messages, agents used, tokens), daily token usage, most-used agents and token
+consumption with its footprint. No personal quota or generated-document count is
+exposed, so neither is shown. The content is at most 828 px wide; the Trends, Your activity and Home buttons span the whole home card, past the 1160 px page, to sit at its edges. The greeting logo is
+120 CSS px wide and retains its aspect ratio. Compact home search shortens its
+placeholder with available width while keeping its full accessible name. The
+banner is a large agent card
+on a sliding track: off-screen slides are inert and
 shrink/fade, edge copies keep the wrap going the same way, no motion under
 reduced motion. Chat, dots and "all agents" share the slide's foot row. Agent
 icons use `--secondary-container`; section marks are hidden by default. Themes restyle it with `--home-greeting-color`,
-`--home-marker-*` and color tokens scoped to the slide (frontend README). The admin draft survives refetches: only
+`--home-marker-*`, `--home-section-title-color`, `--home-chart-bar`,
+`--home-chart-current-bar` and color tokens scoped to the slide (frontend README). The admin draft survives refetches: only
 agent names and visibility refresh while an edit is in progress.
 Truncated agent names in home search, rankings, and featured-agent settings, plus
 the featured banner's name, role, and description, reveal the full text on hover.
 The compact recent-agent tiles do the same for name and role.
+
+Administrators can hide the most-used prompts on both home layouts using the
+platform home setting. The advanced home provides a Trends button next to Your
+activity, opening a dedicated view with a Home button. The default is visible;
+the marketplace ranking remains available. Rankings show recorded total uses
+without an invented time trend.
+
+Administrators can likewise hide the responsible AI section (cleanup panel and
+indicators) on both home layouts. It is shown only when `/me/home` returns
+`show_responsible_ai: true`.
+
+Advanced home headings use `rework.home.advanced.welcome` and `welcomeNamed`
+with `siteDisplayName` and `name`. Themes that customized the previous shared
+`rework.home.greeting` keys must override these new keys to customize the advanced
+heading; the classic home retains the old keys. The marketplace prompt catalog
+shows the eight most-used prompts by recorded use count without an estimated trend.
 
 
 ### Platform skills presentation and administration

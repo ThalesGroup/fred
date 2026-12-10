@@ -57,6 +57,8 @@ class StoredPlatformHome:
     ask_agent_instance_id: str | None
     updated_by: str | None
     updated_at: datetime | None
+    show_trends: bool = True
+    show_responsible_ai: bool = True
 
 
 class PlatformUiSettingsStore:
@@ -146,6 +148,10 @@ class PlatformUiSettingsStore:
             )
             return StoredPlatformHome(
                 layout=settings.home_layout if settings is not None else "classic",
+                show_trends=settings.home_show_trends if settings is not None else True,
+                show_responsible_ai=(
+                    settings.home_show_responsible_ai if settings is not None else True
+                ),
                 featured=[
                     StoredFeaturedAgent(
                         agent_instance_id=row.agent_instance_id,
@@ -170,6 +176,8 @@ class PlatformUiSettingsStore:
         featured: list[StoredFeaturedAgent],
         ask_agent_instance_id: str | None,
         updated_by: str | None,
+        show_trends: bool | None = None,
+        show_responsible_ai: bool | None = None,
         session: AsyncSession | None = None,
     ) -> StoredPlatformHome:
         """Replace the home mode, featured list and question agent in one transaction."""
@@ -181,6 +189,10 @@ class PlatformUiSettingsStore:
                 settings = PlatformUiSettingsRow(id=PLATFORM_UI_SETTINGS_SINGLETON_ID)
                 s.add(settings)
             settings.home_layout = layout
+            if show_trends is not None:
+                settings.home_show_trends = show_trends
+            if show_responsible_ai is not None:
+                settings.home_show_responsible_ai = show_responsible_ai
             settings.home_ask_agent_instance_id = ask_agent_instance_id
             settings.updated_by = updated_by
             settings.updated_at = utcnow()
@@ -197,10 +209,14 @@ class PlatformUiSettingsStore:
             )
             await s.flush()
             updated_at = settings.updated_at
+            actual_show_trends = settings.home_show_trends
+            actual_show_responsible_ai = settings.home_show_responsible_ai
         return StoredPlatformHome(
             layout=layout,
             featured=list(featured),
             ask_agent_instance_id=ask_agent_instance_id,
             updated_by=updated_by,
             updated_at=updated_at,
+            show_trends=actual_show_trends,
+            show_responsible_ai=actual_show_responsible_ai,
         )

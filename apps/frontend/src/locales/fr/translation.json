@@ -3987,6 +3987,10 @@
       },
       "prompts": {
         "title": "Prompts de la communauté",
+        "popularTitle": "Prompts les plus utilisés",
+        "popularEmpty": "Aucun prompt n'a encore été utilisé.",
+        "popularUses_one": "{{count}} utilisation",
+        "popularUses_other": "{{count}} utilisations",
         "searchPlaceholder": "Rechercher un prompt...",
         "clearSearch": "Effacer la recherche",
         "loading": "Chargement des prompts...",
@@ -4160,6 +4164,11 @@
         "trending": "Tendances"
       },
       "responsible": {
+        "inactiveConversations_one": "{{count}} conversation inactive",
+        "inactiveConversations_other": "{{count}} conversations inactives",
+        "inactiveCaption": "depuis plus de {{count}} jours",
+        "tokensCaption": "consommés sur les {{count}} derniers jours",
+        "footprintCaption": "empreinte estimée de vos échanges",
         "title": "IA responsable",
         "footprintInfo": {
           "aria": "Comment est calculée cette estimation ?",
@@ -4201,6 +4210,8 @@
       },
       "search": {
         "placeholder": "Rechercher un agent, une équipe, un prompt…",
+        "placeholderShort": "Rechercher un agent, un prompt...",
+        "placeholderSmall": "Rechercher...",
         "empty": "Aucun résultat.",
         "groups": {
           "agents": "Agents",
@@ -4211,6 +4222,7 @@
       "recentAgents": {
         "title": "Derniers agents consultés",
         "suggestedTitle": "Agents disponibles pour vous",
+        "yourAgents": "Vos {{agentsNicknamePlural}}",
         "loading": "Chargement des agents...",
         "error": "Impossible de charger les agents.",
         "retry": "Réessayer",
@@ -4243,9 +4255,15 @@
         "deltaDown": "▼ {{pct}} % ({{abs}})",
         "deltaFlat": "stable",
         "vsPrevious": "vs période précédente",
-        "periodCaption": "sur les {{count}} derniers jours"
+        "periodCaption": "sur les {{count}} derniers jours",
+        "usageTitle": "Utilisation",
+        "usageLegend": "Tokens consommés par jour",
+        "consumptionTitle": "Consommation",
+        "tokens": "Tokens"
       },
       "advanced": {
+        "welcome": "Bienvenue sur {{siteDisplayName}}",
+        "welcomeNamed": "{{name}}, bienvenue sur {{siteDisplayName}}",
         "featuredTitle": "À la une",
         "pause": "Mettre en pause le défilement",
         "play": "Reprendre le défilement",
@@ -4258,8 +4276,8 @@
         "chatWith": "Discuter avec {{name}}",
         "highlightsTitle": "Ce qu'il fait pour vous",
         "allAgents": "Tous les agents",
-        "askTitle": "Une question ? Demandez à l'agent : {{name}}",
-        "askPlaceholder": "Posez votre question à {{name}}…",
+        "askTitle": "Commencez avec {{name}}",
+        "askPlaceholder": "Posez votre question...",
         "askLabel": "Votre question à {{name}}",
         "askHint": "Votre question ouvre une nouvelle conversation avec {{name}}, qui y répond directement."
       }
@@ -5555,6 +5573,10 @@
       "home": {
         "title": "Page d'accueil",
         "layoutLabel": "Accueil proposé aux utilisateurs",
+        "showTrends": "Afficher les prompts les plus utilisés sur l'accueil",
+        "showTrendsHint": "Ajoute l'onglet \"Tendances\", qui classe les prompts publiés les plus utilisés. Désactivé, l'onglet et son raccourci disparaissent.",
+        "showResponsibleAi": "Afficher la section IA responsable sur l'accueil",
+        "showResponsibleAiHint": "Montre à chacun ses conversations inactives à nettoyer, ses tokens consommés et l'empreinte estimée de ses échanges. Désactivé, la section disparaît des deux accueils.",
         "layouts": {
           "classic": "Accueil simple",
           "advanced": "Accueil avancé"
@@ -5594,7 +5616,13 @@
         "loadFailed": "Impossible de charger les réglages de la page d'accueil. Rechargez la page.",
         "subtitle": "Choisissez l'accueil proposé à tous les utilisateurs et les agents mis en avant. Enregistré pour toute la plateforme.",
         "unavailableHint": "Masqué pour les utilisateurs : agent désactivé, suspendu ou hors des équipes par défaut.",
-        "unsaved": "Modifications non enregistrées"
+        "unsaved": "Modifications non enregistrées",
+        "leaveDialog": {
+          "title": "Quitter sans enregistrer ?",
+          "message": "Vos modifications de la page d'accueil ne sont pas enregistrées. Si vous quittez cette page, elles seront perdues.",
+          "confirm": "Quitter",
+          "cancel": "Rester"
+        }
       },
       "tutorial": {
         "title": "Proposer automatiquement la prise en main",
@@ -6498,11 +6526,11 @@
         },
         "home": {
           "title": "Accueil",
-          "body": "Votre point de départ : les agents que vous avez utilisés récemment et une recherche pour retrouver rapidement un agent ou une équipe."
+          "body": "Retrouvez ici vos {{agentsNicknamePlural}}, une recherche et, si elle est disponible, une barre pour poser directement une question."
         },
         "marketplace": {
           "title": "Marketplace",
-          "body": "Le catalogue de la plateforme. Parcourez les équipes ouvertes pour les rejoindre, et découvrez les agents et les prompts que d'autres équipes ont publiés pour les réutiliser dans les vôtres."
+          "body": "Parcourez les équipes ouvertes, les {{agentsNicknamePlural}} et les prompts publiés. Dans les prompts, découvrez aussi les plus utilisés."
         },
         "help": {
           "title": "Centre d'aide",
