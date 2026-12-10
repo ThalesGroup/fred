@@ -434,6 +434,8 @@ class HomeShowcaseResponse(BaseModel):
     """Platform home mode plus the featured and question agents usable by the current user."""
 
     layout: HomeLayout = "classic"
+    show_trends: bool = True
+    show_responsible_ai: bool = True
     featured: list[FeaturedHomeAgent] = Field(default_factory=list)
     ask_agent: ManagedAgentInstanceSummary | None = None
     ask_max_chat_input_chars: int | None = Field(

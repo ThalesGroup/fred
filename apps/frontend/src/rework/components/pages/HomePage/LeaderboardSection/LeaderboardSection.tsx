@@ -15,21 +15,24 @@
 import type { ReactNode } from "react";
 import Icon from "@shared/atoms/Icon/Icon.tsx";
 import type { IconType } from "@shared/utils/Type.ts";
+import SectionMarker from "../SectionMarker/SectionMarker.tsx";
 import styles from "./LeaderboardSection.module.scss";
 
 interface LeaderboardSectionProps {
   icon: IconType;
   title: string;
   children: ReactNode;
+  /** `advanced`: section marker and flat card, as on the advanced home. */
+  variant?: "default" | "advanced";
 }
 
 /** Shared section shell for the home-page leaderboards (most-used agents,
  * most-active teams): an icon + title header over a single card. */
-export default function LeaderboardSection({ icon, title, children }: LeaderboardSectionProps) {
+export default function LeaderboardSection({ icon, title, children, variant = "default" }: LeaderboardSectionProps) {
   return (
-    <section className={styles.section} aria-label={title}>
+    <section className={styles.section} data-variant={variant} aria-label={title}>
       <div className={styles.head}>
-        <Icon category="outlined" type={icon} />
+        {variant === "advanced" ? <SectionMarker /> : <Icon category="outlined" type={icon} />}
         <h2 className={styles.title}>{title}</h2>
       </div>
       <div className={styles.card}>{children}</div>
