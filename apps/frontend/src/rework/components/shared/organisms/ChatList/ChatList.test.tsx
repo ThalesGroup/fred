@@ -13,7 +13,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { act } from "react";
+import { act, type ComponentProps } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
@@ -35,6 +35,7 @@ let agents: { agent_instance_id: string; display_name: string }[] | undefined;
 let success = true;
 let error = false;
 const removeSession = vi.fn();
+const searchConversations = vi.fn();
 const refreshConsent = vi.fn();
 let consent: { grant_id: string; cutoff: { turn_number: number } } | undefined;
 vi.mock("../../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
@@ -48,7 +49,10 @@ vi.mock("../../../../../hooks/useFrontendProperties", () => ({
   useFrontendProperties: () => ({ agentsNicknameSingular: "" }),
 }));
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
-vi.mock("react-router-dom", () => ({ useNavigate: () => vi.fn() }));
+vi.mock("react-router-dom", () => ({
+  useNavigate: () => vi.fn(),
+  Link: ({ to, ...props }: ComponentProps<"a"> & { to: string }) => <a href={to} {...props} />,
+}));
 vi.mock("@shared/molecules/ConfirmationDialog/ConfirmationDialogProvider", () => ({
   useConfirmationDialog: () => ({ showConfirmationDialog: vi.fn() }),
 }));
@@ -64,6 +68,7 @@ vi.mock("../../../../../slices/controlPlane/controlPlaneOpenApi", () => ({
     refetch: vi.fn(),
   }),
   useDeleteTeamSessionControlPlaneV1TeamsTeamIdSessionsSessionIdDeleteMutation: () => [removeSession, {}],
+  useSearchConversationsMutation: () => [searchConversations, {}],
 }));
 vi.mock("./ChatListItem/ChatListItem.tsx", () => ({
   ChatListItem: (props: {
@@ -86,7 +91,7 @@ describe("ChatList deleted agents", () => {
     agents = [];
     success = true;
     error = false;
-    const html = renderToStaticMarkup(<ChatList teamId="team-1" />);
+    const html = renderToStaticMarkup(<ChatList teamId="team-1" canSearch />);
     expect(html).toContain("Preserved conversation");
     expect(html).toContain("Preserved assistant");
     expect(html).toContain('data-agent-deleted="true"');
@@ -99,7 +104,7 @@ describe("ChatList deleted agents", () => {
     agents = data;
     success = resolved;
     error = failed;
-    const html = renderToStaticMarkup(<ChatList teamId="team-1" />);
+    const html = renderToStaticMarkup(<ChatList teamId="team-1" canSearch />);
     expect(html).toContain("Preserved assistant");
     expect(html).not.toContain('data-agent-deleted="true"');
   });
@@ -107,7 +112,7 @@ describe("ChatList deleted agents", () => {
     agents = [{ agent_instance_id: "agent-1", display_name: "Assistant" }];
     success = true;
     error = false;
-    const html = renderToStaticMarkup(<ChatList teamId="team-2" />);
+    const html = renderToStaticMarkup(<ChatList teamId="team-2" canSearch />);
     expect(html).toContain("Assistant");
     expect(html).not.toContain('data-agent-deleted="true"');
   });
@@ -130,7 +135,7 @@ it("groups by agent identity while preserving distinct live and deleted names", 
   document.body.appendChild(container);
   const root = createRoot(container);
   try {
-    act(() => root.render(<ChatList teamId="team-1" />));
+    act(() => root.render(<ChatList teamId="team-1" canSearch />));
     act(() =>
       container.querySelector<HTMLButtonElement>('button[aria-label="rework.sidebar.chatList.groupByAgent"]')!.click(),
     );
@@ -150,6 +155,70 @@ it("groups by agent identity while preserving distinct live and deleted names", 
     act(() => root.unmount());
     container.remove();
     sessions = defaultSessions;
+  }
+});
+
+it("searches the active space, opens matching chats, and drops results on space change", async () => {
+  vi.useFakeTimers();
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  const resultPage = {
+    results: [
+      { session_id: "match-1", agent_instance_id: "agent-1", title: "Found chat", role: "user", excerpt: "Keyword" },
+    ],
+  };
+  const abort = vi.fn();
+  searchConversations.mockReset().mockReturnValueOnce({ unwrap: () => Promise.resolve(resultPage), abort });
+  let finishLateSearch: (page: typeof resultPage) => void = () => undefined;
+  searchConversations.mockReturnValueOnce({
+    unwrap: () =>
+      new Promise<typeof resultPage>((resolve) => {
+        finishLateSearch = resolve;
+      }),
+    abort,
+  });
+  const button = () => container.querySelector<HTMLButtonElement>('[data-tour="conversation-search"]')!;
+  const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]');
+  const enterSearch = async (value: string) => {
+    const input = dialog()!.querySelector<HTMLInputElement>("input")!;
+    expect(document.activeElement).toBe(input);
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => vi.runOnlyPendingTimersAsync());
+  };
+  try {
+    act(() => root.render(<ChatList teamId="personal-alice" canSearch />));
+    act(() => button().click());
+    await enterSearch("Keyword");
+    expect(searchConversations).toHaveBeenLastCalledWith({
+      teamId: "personal-alice",
+      conversationSearchRequest: { query: "Keyword" },
+    });
+    const target = dialog()!.querySelector("a");
+    expect(target?.getAttribute("href")).toBe("/team/personal-alice/managed-chat/agent-1?session=match-1");
+    expect(target?.textContent).toContain("Keyword");
+    act(() => target?.click());
+    expect(dialog()).toBeNull();
+
+    act(() => button().click());
+    await enterSearch("Second");
+    act(() => root.render(<ChatList teamId="team-2" canSearch />));
+    expect(abort).toHaveBeenCalledOnce();
+    await act(async () => finishLateSearch(resultPage));
+    expect(dialog()).toBeNull();
+    act(() => button().click());
+    expect(dialog()?.textContent).not.toContain("Found chat");
+    act(() => root.render(<ChatList teamId="team-2" canSearch={false} />));
+    expect(dialog()).toBeNull();
+    expect(button()).toBeNull();
+  } finally {
+    act(() => root.unmount());
+    container.remove();
+    document.getElementById("modal-portal")?.remove();
+    vi.useRealTimers();
   }
 });
 

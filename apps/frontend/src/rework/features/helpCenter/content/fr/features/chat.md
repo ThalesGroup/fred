@@ -20,6 +20,11 @@ La liste de gauche garde vos conversations. Un interrupteur **Grouper par
 agent** bascule l'affichage (désactivé par défaut). Vous pouvez en **reprendre**
 une, en **démarrer** une nouvelle, ou en **supprimer** une.
 
+Cliquez sur la loupe dans **Conversations** pour retrouver un passage de vos
+messages ou des réponses finales dans l'espace personnel ou d'équipe ouvert.
+Cliquez sur un résultat pour ouvrir sa conversation, ou choisissez **Chercher
+dans les conversations plus anciennes** pour poursuivre la recherche.
+
 Pour renommer une conversation, cliquez sur son titre et modifiez-le
 directement. Appuyez sur Entrée ou quittez le champ pour enregistrer, ou sur
 Échap pour annuler.
