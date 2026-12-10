@@ -99,7 +99,7 @@ pub async fn configure_sources(pool: &PgPool, sources: &[ModelSource]) -> Result
         .execute(&mut *tx)
         .await?;
     let stored: Vec<SourceRow> = sqlx::query_as(
-        "select configuration, refresh_token from model_source where not managed order by source_id for update",
+        "select s.configuration, o.refresh_token from model_source s join model_source_observation o using(source_id) where not s.managed order by source_id for update of s",
     )
     .fetch_all(&mut *tx)
     .await?;
@@ -133,10 +133,12 @@ pub async fn configure_sources(pool: &PgPool, sources: &[ModelSource]) -> Result
             }
         }
         let changed = sqlx::query(
-            "insert into model_source (source_id, configuration) values ($1, $2)
-             on conflict (source_id) do update set configuration = excluded.configuration,
-                 refresh_token = null, state = 'not_observed', checked_at = null, error_code = null
-             where not model_source.managed",
+            "with upserted as (insert into model_source (source_id, configuration) values ($1, $2)
+                 on conflict (source_id) do update set configuration = excluded.configuration
+                 where not model_source.managed returning source_id)
+             insert into model_source_observation (source_id) select source_id from upserted
+             on conflict (source_id) do update set
+                 refresh_token = null, state = 'not_observed', checked_at = null, error_code = null",
         )
         .bind(&source.source_id)
         .bind(Json(source))
@@ -172,7 +174,7 @@ pub(super) async fn claim(conn: &mut PgConnection, source: &ModelSource) -> Resu
     source.validate()?;
     ensure!(source.enabled, "model source disabled");
     let row: Option<SourceRow> = sqlx::query_as(
-        "select configuration, refresh_token from model_source where source_id = $1 for update",
+        "select s.configuration, o.refresh_token from model_source s join model_source_observation o using(source_id) where source_id = $1 for update of s",
     )
     .bind(&source.source_id)
     .fetch_optional(&mut *conn)
@@ -181,7 +183,7 @@ pub(super) async fn claim(conn: &mut PgConnection, source: &ModelSource) -> Resu
         return Ok(None);
     }
     let token = Uuid::new_v4();
-    sqlx::query("update model_source set refresh_token = $2 where source_id = $1")
+    sqlx::query("update model_source_observation set refresh_token = $2 where source_id = $1")
         .bind(&source.source_id)
         .bind(token)
         .execute(conn)
@@ -197,7 +199,8 @@ pub(super) async fn publish(
     result: Result<DiscoveredInventory, DiscoveryFailure>,
 ) -> Result<RefreshResult> {
     let row: SourceRow = sqlx::query_as(
-        "select configuration, refresh_token from model_source where source_id = $1 for update",
+        // The source row, then its observation: a newer claim's token is read after it commits.
+        "select s.configuration, o.refresh_token from model_source s join model_source_observation o using(source_id) where source_id = $1 for update of s, o",
     )
     .bind(&source.source_id)
     .fetch_one(&mut *conn)
@@ -251,7 +254,7 @@ pub(super) async fn publish(
             .execute(&mut *conn)
             .await?;
             sqlx::query(
-                "update model_source set state = 'ok', error_code = $4, checked_at = $2,
+                "update model_source_observation set state = 'ok', error_code = $4, checked_at = $2,
                      last_success_at = $2, snapshot_revision = snapshot_revision + 1,
                      snapshot_source_revision = $3, refresh_token = null where source_id = $1",
             )
@@ -268,7 +271,7 @@ pub(super) async fn publish(
         }
         Err(error) => {
             sqlx::query(
-                "update model_source set state = $2, error_code = $3, checked_at = $4,
+                "update model_source_observation set state = $2, error_code = $3, checked_at = $4,
                      refresh_token = null where source_id = $1",
             )
             .bind(&source.source_id)
@@ -302,8 +305,8 @@ pub(super) async fn read_inventory(
 ) -> Result<Vec<ModelInventory>> {
     let observations: Vec<ModelInventory> = sqlx::query_as(
         "select source_id, (configuration->>'revision')::bigint as source_revision,
-             (configuration->>'enabled')::boolean as enabled, state, error_code, checked_at,
-             last_success_at, snapshot_revision, snapshot_source_revision,
+             (configuration->>'enabled')::boolean as enabled, b.state, b.error_code, b.checked_at,
+             b.last_success_at, b.snapshot_revision, b.snapshot_source_revision,
              coalesce(c.name,s.source_id) as name, s.configuration->'inventory'->>'url' as url,
              s.configuration->>'metadata_provider' as metadata_provider,
              coalesce((s.configuration->>'models_dev_enabled')::boolean, true) as models_dev_enabled,
@@ -312,7 +315,8 @@ pub(super) async fn read_inventory(
              s.configuration->'inference'->'dialect' as dialect,
              s.configuration->'inference'->'wire' as wire, s.managed,
              s.configuration->'inference' as connection
-         from model_source s left join organization_model_catalog c using(source_id)
+         from model_source s join model_source_observation b using(source_id)
+             left join organization_model_catalog c using(source_id)
          where (not s.managed or c.deleted_at is null and c.source_id is not null)
              and ($1::text is null or s.source_id = $1)
              and ($2::uuid is null or exists (select 1 from organization_model_source a

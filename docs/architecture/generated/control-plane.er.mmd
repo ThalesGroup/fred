@@ -59,6 +59,7 @@ erDiagram
 "control_plane.agent_template_policy" }o--|| "control_plane.space" : "organization_id"
 "control_plane.team_join_link" |o--|| "control_plane.space" : "space_id"
 "control_plane.space_context" |o--|| "control_plane.space" : "space_id"
+"control_plane.model_source_observation" |o--|| "control_plane.model_source" : "source_id"
 "control_plane.model_offer" }o--|| "control_plane.model_source" : "source_id"
 "control_plane.organization_model_policy" |o--|| "control_plane.space" : "organization_id"
 "control_plane.organization_model_policy" }o--|| "control_plane.organization_model_permission" : "organization_id, creation_assistant_source_id, creation_assistant_upstream_model_id"
@@ -607,6 +608,10 @@ erDiagram
 "control_plane.model_source" {
   text source_id
   jsonb configuration
+  boolean managed
+}
+"control_plane.model_source_observation" {
+  text source_id FK
   uuid refresh_token
   text state
   text error_code
@@ -614,7 +619,6 @@ erDiagram
   timestamp_with_time_zone last_success_at
   bigint snapshot_revision
   bigint snapshot_source_revision
-  boolean managed
 }
 "control_plane.model_offer" {
   text source_id FK

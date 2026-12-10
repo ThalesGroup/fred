@@ -1693,6 +1693,18 @@ create table model_source (
         and configuration->>'source_id' = source_id
         and (configuration->>'revision')::bigint > 0
     ),
+    managed boolean not null default false,
+    constraint model_source_required_configuration_fields check (
+        configuration->>'source_id' is not null and configuration->>'revision' is not null
+    )
+);
+
+-- Discovery's observation of a source, created with it and never deleted before it:
+-- snapshot_revision only grows, so offers and admissions compare it without ABA. A
+-- configuration change resets the attempt, not the snapshot. Writers lock the source
+-- row first; `refresh_token` fences the latest discovery claim.
+create table model_source_observation (
+    source_id text collate "C" primary key references model_source (source_id) on delete cascade,
     refresh_token uuid,
     state text not null default 'not_observed'
         check (state in ('not_observed', 'ok', 'unavailable', 'invalid', 'incomplete')),
@@ -1700,11 +1712,7 @@ create table model_source (
     checked_at timestamptz,
     last_success_at timestamptz,
     snapshot_revision bigint not null default 0 check (snapshot_revision >= 0),
-    snapshot_source_revision bigint,
-    managed boolean not null default false,
-    constraint model_source_required_configuration_fields check (
-        configuration->>'source_id' is not null and configuration->>'revision' is not null
-    )
+    snapshot_source_revision bigint
 );
 
 create table model_offer (
@@ -3866,9 +3874,9 @@ create view cp_read.organization_model as
 select s.id as space_id, p.organization_id, u.use, u.source_id, u.upstream_model_id,
        m.configuration->'inference' as connection,
        (m.configuration->>'revision')::bigint as source_revision,
-       m.snapshot_revision, p.revision as policy_revision,
+       b.snapshot_revision, p.revision as policy_revision,
        coalesce((m.configuration->>'enabled')::boolean, false)
-           and m.snapshot_source_revision is not distinct from (m.configuration->>'revision')::bigint
+           and b.snapshot_source_revision is not distinct from (m.configuration->>'revision')::bigint
            and coalesce(o.advertised, false)
            and coalesce(model_use_options(effective_model_metadata(p.organization_id,o.source_id,o.upstream_model_id)) -> u.use = 'true'::jsonb, false)
            and (u.use<>'embedding' or not exists(select 1 from organization_vector_reindex r where r.id=p.corpus_generation and r.status<>'succeeded')) as available,
@@ -3881,6 +3889,7 @@ cross join lateral (values
     ('rerank', p.reranker_source_id, p.reranker_upstream_model_id, true)
 ) as u(use, source_id, upstream_model_id, applies)
 join model_source m on m.source_id = u.source_id
+join model_source_observation b on b.source_id = m.source_id
 left join organization_model_catalog c on c.source_id=m.source_id and c.organization_id=p.organization_id and c.deleted_at is null
 left join organization_model_credential k on k.source_id=c.source_id
 left join model_offer o on o.source_id = u.source_id and o.upstream_model_id = u.upstream_model_id

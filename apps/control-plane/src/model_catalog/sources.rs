@@ -171,15 +171,17 @@ async fn update_model_catalog(
         .execute(&mut *tx)
         .await?;
     }
+    // Both statements read the previous configuration revision from one snapshot.
     sqlx::query(
-        "update model_source set configuration=$2,
+        "with observation as (update model_source_observation o set
            snapshot_source_revision=case
-               when not $3 and snapshot_source_revision=(configuration->>'revision')::bigint
-               then snapshot_source_revision+1 else snapshot_source_revision end,
-           state=case when $3 then 'not_observed' else state end,
-           checked_at=case when $3 then null else checked_at end,
-           error_code=case when $3 then null else error_code end,
-           refresh_token=null where source_id=$1",
+               when not $3 and o.snapshot_source_revision=(s.configuration->>'revision')::bigint
+               then o.snapshot_source_revision+1 else o.snapshot_source_revision end,
+           state=case when $3 then 'not_observed' else o.state end,
+           checked_at=case when $3 then null else o.checked_at end,
+           error_code=case when $3 then null else o.error_code end,
+           refresh_token=null from model_source s where s.source_id=o.source_id and o.source_id=$1)
+         update model_source set configuration=$2 where source_id=$1",
     )
     .bind(&source_id)
     .bind(SqlJson(&source))
@@ -395,7 +397,7 @@ async fn create_model_catalog(
             "An organization can connect at most 64 active model catalogues.".into(),
         ));
     }
-    sqlx::query("insert into model_source(source_id,configuration,managed) values($1,$2,true)")
+    sqlx::query("with created as (insert into model_source(source_id,configuration,managed) values($1,$2,true) returning source_id) insert into model_source_observation(source_id) select source_id from created")
         .bind(&source_id)
         .bind(SqlJson(&source))
         .execute(&mut *tx)
@@ -445,7 +447,7 @@ async fn delete_model_catalog(
         .await?;
     // Preserve referenced identities, including a locked embedding model. They are
     // unavailable and absent from the catalogue, never silently substituted.
-    sqlx::query("update model_source set configuration=jsonb_set(jsonb_set(configuration,'{enabled}','false'),'{revision}',to_jsonb((configuration->>'revision')::bigint+1)),refresh_token=null,state='unavailable',error_code='catalogue_deleted' where source_id=$1")
+    sqlx::query("with disabled as (update model_source set configuration=jsonb_set(jsonb_set(configuration,'{enabled}','false'),'{revision}',to_jsonb((configuration->>'revision')::bigint+1)) where source_id=$1 returning source_id) update model_source_observation o set refresh_token=null,state='unavailable',error_code='catalogue_deleted' from disabled d where o.source_id=d.source_id")
         .bind(&source_id).execute(&mut *tx).await?;
     sqlx::query("update model_offer set advertised=false,withdrawn_at=coalesce(withdrawn_at,clock_timestamp()) where source_id=$1").bind(&source_id).execute(&mut *tx).await?;
     sqlx::query("update organization_vector_reindex set status=case when status in ('pending','running') then 'failed' else status end,error_code=case when status in ('pending','running') then 'catalogue_deleted' else error_code end,lease=null,lease_until=null where organization_id=$1 and admission->'selection'->'key'->>'source_id'=$2")
