@@ -435,7 +435,7 @@ class TechnicalDiagramCapability(
         version="1.0.0",
         name="capability.technical_diagram.name",
         description="capability.technical_diagram.description",
-        icon="hub",
+        icon="schema",
         available_to_subagents=False,
         tables=[Head, Revision],
         chat_parts=[DiagramPart],

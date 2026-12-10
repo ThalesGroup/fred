@@ -25,7 +25,7 @@ function DiagramCard({ part }: UiPartRendererProps) {
     <ArtifactCard
       title={ref.title}
       ariaLabel={t("capability.technical_diagram.cardAria")}
-      icon="hub"
+      icon="schema"
       openLabel={t("capability.technical_diagram.openAction")}
       openAriaLabel={t("capability.technical_diagram.open", { title: ref.title })}
       onOpen={() => {
@@ -53,6 +53,6 @@ export const technicalDiagramCapability: CapabilityUiPlugin = {
     },
   },
   sidePanels: {
-    technical_diagram: { Component: DiagramPane, icon: "hub", useHasContent: useHasDiagrams },
+    technical_diagram: { Component: DiagramPane, icon: "schema", useHasContent: useHasDiagrams },
   },
 };
