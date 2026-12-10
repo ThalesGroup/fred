@@ -50,15 +50,30 @@ the connector `orders` with two connectors through a queue in the same group.
 ]
 ```
 
-For a color change, use `set_node_colors` on the existing node and group IDs.
-Specify at least one of `fill_color`, `stroke_color` or `font_color` with a
-`#RRGGBB` value. An explicit `null` restores the shape's default for that
-color. Omitted colors and positions are retained.
+Use `update_nodes` with `node_ids` to change labels, kinds, parents or colors.
+Set `parent` to a group ID to move blocks into it, or to `null` to ungroup.
+Use `update_edges` with `edge_ids` for endpoints, labels, colors, `dashed` or
+`arrow` (`forward`, `backward`, `both`, `none`). Include only the
+properties requested. Use `#RRGGBB` colors and `null` to restore a default color.
 
 ```json
 [
-  {"op": "set_node_colors", "node_ids": ["platform"], "fill_color": "#eeeeee"},
-  {"op": "set_node_colors", "node_ids": ["api", "worker"], "fill_color": "#cccccc", "stroke_color": "#555555"}
+  {"op": "update_nodes", "node_ids": ["api"], "label": "Gateway", "fill_color": "#eeeeee"},
+  {"op": "update_edges", "edge_ids": ["enqueue"], "label": "Retry", "stroke_color": "#be123c", "dashed": true}
+]
+```
+
+Use `move_node` for placement beside a named block in the same group.
+Use `set_node_geometry` for exact `x`, `y`, `width` or `height`. Inspect the
+current geometry first. Coordinates are relative to the parent for grouped
+blocks. Use `arrange_nodes` for `left`, `center`, `right`, `top`, `middle` or
+`bottom` alignment, or for a `row` or `column` in the given ID order.
+Set `gap` for the spacing in a row or column. Placement runs after structural edits.
+
+```json
+[
+  {"op": "set_node_geometry", "node_id": "platform", "width": 620},
+  {"op": "move_node", "node_id": "queue", "relative_to": "worker", "side": "right", "gap": 48}
 ]
 ```
 
@@ -68,12 +83,16 @@ is 32 pixels. Inspect the current gap before increasing it again. This
 operation reflows the same diagram and retains its blocks, connectors and
 colors.
 
-Put operations set the complete node or connector, including its existing
-properties. Preserve stable IDs. Include all link changes in the same call
-as a node removal. Use the returned revision ID as the base for a second
-edit in the same response. If validation fails, correct the edit on the same
-diagram. Reserve creation for a requested new diagram.
+Use `put_node` and `put_edge` for additions. Preserve stable IDs. Include all
+link changes in the same call as a node removal. Combine related changes in
+one edit. Use the returned revision ID as the base for a later edit in the same
+response. If validation fails, correct the edit on the same diagram. Reserve
+creation for a requested new diagram.
 Ask before global re-layout or when restarting work from an old revision.
+
+For "undo the last edit", send `[{"op":"undo"}]` by itself against the current
+published revision. Each undo publishes the previous state in the same tab.
+Repeated undo steps back through earlier states.
 
 The completed reply publishes the final revision of each changed diagram.
 Summarize the changes confirmed by the tool. The revision card and native

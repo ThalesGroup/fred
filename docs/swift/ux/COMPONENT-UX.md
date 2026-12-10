@@ -4393,10 +4393,12 @@ to the conversation.
 
 The selected tab and revision are the default target for chat edits.
 A clear reference to a different diagram in the request takes priority.
-Recoloring updates that diagram's revision and retains its placement.
-Spacing edits reflow the existing diagram with its updated gap. The read-only
-preview can be panned and exports the displayed revision as PNG or native
-`.drawio`. Its renderer and supported shapes are served locally.
+Chat edits can change block and connector properties, move or resize blocks,
+align them and set the gap. A request to undo restores the previous published
+state in a new revision of the same tab. Earlier reply cards still open the
+revisions they delivered. The read-only preview can be panned and exports the
+displayed revision as PNG or native `.drawio`. Its renderer and supported
+shapes are served locally.
 
 ### `WritableDocumentPane` (writable_document capability)
 

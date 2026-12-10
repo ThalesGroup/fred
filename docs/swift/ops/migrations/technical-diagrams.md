@@ -30,9 +30,10 @@ rows.
 
 Grant Technical diagrams to a test space from the Capabilities tab of
 platform administration. Create an agent and check that its diagram switch starts on
-under Tools > Advanced. Create a diagram, revise it, and fork from the first
-reply. Check both downloads and edit the fork after erasing the source. The
-preview loads with external network access blocked.
+under Tools > Advanced. Create a diagram, edit its blocks and connectors, and
+undo the latest change. Check that the restored version has its own reply
+card. Fork from an earlier reply, check both downloads and edit the fork after
+erasing the source. The preview loads with external network access blocked.
 
 ## Rollback
 

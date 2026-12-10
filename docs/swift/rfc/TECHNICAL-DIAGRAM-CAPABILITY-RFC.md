@@ -52,7 +52,7 @@ when the creation assistant proposes other tools.
 | --- | --- |
 | Create | Title, stable IDs for groups and nodes, shape kinds, plain-text labels and edges referencing their endpoints. A separate tab requires `new_tab` and a distinct revision. Return the diagram ID and a short result. |
 | Inspect | List scoped diagram titles and current revisions or read selected elements from a revision. Bound and page results so a local edit can load only the relevant subgraph. |
-| Edit | Resolved diagram ID, base revision and typed operations on stable element IDs. Recoloring retains positions. `set_spacing` reflows the diagram with the specified gap and retains its graph. Return the new revision or a focused validation or conflict error. |
+| Edit | Resolved diagram ID, base revision and typed operations on stable element IDs. Patch block and connector properties, move and size blocks, align groups of siblings or reflow spacing. An undo restores the prior published state of the targeted tab. Return the new revision or a focused validation or conflict error. |
 
 Transmit the selected diagram through
 `turn_options.technical_diagram`. Resolve diagram and revision IDs within the
@@ -71,6 +71,10 @@ the architecture fixture, including nested groups, before adding a runtime
 dependency. The [draw.io file format](https://www.drawio.com/docs/reference/file-format/)
 defines the output and structural checks.
 
+Edits apply structural changes before requested placement. Local placement
+checks sibling overlaps and group bounds. A reflow uses the stored block sizes.
+Inspection includes parent-relative coordinates for each block.
+
 ## Revisions, publication and fork
 
 Use the Runtime PostgreSQL pool. The capability owns a live head table
@@ -83,6 +87,10 @@ reference revisions at a checkpoint. The capability owns the payloads and
 their lifecycle.
 
 Fence writes against the base revision and make retried tool calls idempotent.
+Undo reads the delivery order for the selected diagram from saved assistant
+replies. Each undo saves the original XML in a new revision. A cursor in the
+stored graph lets repeated undo step back and survives conversation forks.
+
 A displayed card contains the title and stable IDs. Fetch its bytes under the
 session currently being viewed. Use session-scoped capability read routes for
 the bounded list of heads and for an exact revision. Apply ordinary

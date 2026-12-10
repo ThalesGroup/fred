@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from math import ceil, sqrt
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 from xml.etree.ElementTree import Element, SubElement, tostring  # nosec B405  # XML generation only.
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
@@ -17,13 +17,20 @@ _HEADER = 40
 _GAP = 32
 _MAX_DEPTH = 8
 _MAX_EXTENT = 20_000
+_SQUARE_SHAPES = {"circle", "square"}
 
 ElementId = Annotated[str, StringConstraints(pattern=r"^[a-zA-Z][a-zA-Z0-9_-]{0,47}$")]
 HexColor = Annotated[
     str, StringConstraints(pattern=r"^#[0-9a-fA-F]{6}$", to_lower=True)
 ]
 Spacing = Annotated[int, Field(ge=16, le=192)]
+NodeKind = Literal[
+    "service", "database", "queue", "external", "decision", "circle", "square", "group"
+]
+Arrow = Literal["forward", "backward", "both", "none"]
+NodeIds = Annotated[list[ElementId], Field(min_length=1, max_length=MAX_NODES)]
 _NODE_COLOR_FIELDS = {"fill_color", "stroke_color", "font_color"}
+_EDGE_STYLE_FIELDS = {"stroke_color", "font_color", "dashed", "arrow"}
 Label = Annotated[
     str,
     StringConstraints(
@@ -44,16 +51,7 @@ class Node(BaseModel):
 
     id: ElementId
     label: Label
-    kind: Literal[
-        "service",
-        "database",
-        "queue",
-        "external",
-        "decision",
-        "circle",
-        "square",
-        "group",
-    ] = "service"
+    kind: NodeKind = "service"
     parent: ElementId | None = None
     fill_color: HexColor | None = Field(
         default=None, exclude_if=lambda value: value is None
@@ -73,6 +71,14 @@ class Edge(BaseModel):
     source: ElementId
     target: ElementId
     label: Label = ""
+    stroke_color: HexColor | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    font_color: HexColor | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    dashed: bool = Field(default=False, exclude_if=lambda value: not value)
+    arrow: Arrow = Field(default="forward", exclude_if=lambda value: value == "forward")
 
 
 class Diagram(BaseModel):
@@ -117,7 +123,20 @@ class SetNodeColors(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     op: Literal["set_node_colors"]
-    node_ids: list[ElementId] = Field(min_length=1, max_length=MAX_NODES)
+    node_ids: NodeIds
+    fill_color: HexColor | None = None
+    stroke_color: HexColor | None = None
+    font_color: HexColor | None = None
+
+
+class UpdateNodes(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    op: Literal["update_nodes"]
+    node_ids: NodeIds
+    label: Label | None = None
+    kind: NodeKind | None = None
+    parent: ElementId | None = None
     fill_color: HexColor | None = None
     stroke_color: HexColor | None = None
     font_color: HexColor | None = None
@@ -126,6 +145,20 @@ class SetNodeColors(BaseModel):
 class PutEdge(BaseModel):
     op: Literal["put_edge"]
     edge: Edge
+
+
+class UpdateEdges(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    op: Literal["update_edges"]
+    edge_ids: list[ElementId] = Field(min_length=1, max_length=MAX_EDGES)
+    source: ElementId | None = None
+    target: ElementId | None = None
+    label: Label | None = None
+    stroke_color: HexColor | None = None
+    font_color: HexColor | None = None
+    dashed: bool | None = None
+    arrow: Arrow | None = None
 
 
 class Remove(BaseModel):
@@ -145,8 +178,58 @@ class SetSpacing(BaseModel):
     pixels: Spacing
 
 
+class SetNodeGeometry(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    op: Literal["set_node_geometry"]
+    node_id: ElementId
+    x: Annotated[int, Field(ge=0, le=_MAX_EXTENT)] | None = None
+    y: Annotated[int, Field(ge=0, le=_MAX_EXTENT)] | None = None
+    width: Annotated[int, Field(ge=48, le=_MAX_EXTENT)] | None = None
+    height: Annotated[int, Field(ge=48, le=_MAX_EXTENT)] | None = None
+
+
+class MoveNode(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    op: Literal["move_node"]
+    node_id: ElementId
+    relative_to: ElementId
+    side: Literal["left", "right", "above", "below"]
+    gap: Spacing | None = None
+
+
+class ArrangeNodes(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    op: Literal["arrange_nodes"]
+    node_ids: list[ElementId] = Field(min_length=2, max_length=MAX_NODES)
+    alignment: Literal[
+        "left", "center", "right", "top", "middle", "bottom", "row", "column"
+    ] = Field(description="Use row or column for an ordered line with equal gaps.")
+    gap: Spacing | None = Field(
+        default=None, description="Spacing for row or column only."
+    )
+
+
+class Undo(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    op: Literal["undo"]
+
+
+Placement = SetNodeGeometry | MoveNode | ArrangeNodes
 Operation = Annotated[
-    PutNode | SetNodeColors | PutEdge | Remove | Rename | SetSpacing,
+    PutNode
+    | SetNodeColors
+    | UpdateNodes
+    | PutEdge
+    | UpdateEdges
+    | Remove
+    | Rename
+    | SetSpacing
+    | Placement
+    | Undo,
     Field(discriminator="op"),
 ]
 Operations = Annotated[list[Operation], Field(max_length=MAX_NODES + MAX_EDGES)]
@@ -167,14 +250,22 @@ class Box(BaseModel):
         return self.y + self.height
 
 
+class UndoCursor(BaseModel):
+    rank: Annotated[int, Field(ge=0)]
+    exchange_id: Annotated[str, StringConstraints(max_length=128)]
+
+
 class PositionedDiagram(BaseModel):
     diagram: Diagram
     boxes: dict[ElementId, Box]
     spacing: Spacing = Field(default=_GAP, exclude_if=lambda value: value == _GAP)
+    undo_cursor: UndoCursor | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
 
 def _leaf_size(node: Node) -> tuple[int, int]:
-    if node.kind in {"circle", "square"}:
+    if node.kind in _SQUARE_SHAPES:
         side = max(
             112,
             42
@@ -213,17 +304,30 @@ def _order(nodes: list[Node], edges: list[Edge]) -> list[Node]:
     return ordered
 
 
-def position(diagram: Diagram, *, spacing: Spacing = _GAP) -> PositionedDiagram:
+def position(
+    diagram: Diagram,
+    *,
+    spacing: Spacing = _GAP,
+    sizes: dict[str, tuple[int, int]] | None = None,
+) -> PositionedDiagram:
     children = _children(diagram)
     boxes: dict[str, Box] = {}
+    preferred = sizes or {}
+
+    def size(node: Node) -> tuple[int, int]:
+        existing = preferred.get(node.id)
+        if node.kind != "group":
+            return existing or _leaf_size(node)
+        width, height = place(node.id)
+        return (
+            (max(width, existing[0]), max(height, existing[1]))
+            if existing
+            else (width, height)
+        )
 
     def place(parent: str | None) -> tuple[int, int]:
         nodes = _order(children[parent], diagram.edges)
         columns = min(4, ceil(sqrt(len(nodes)))) or 1
-        sizes = [
-            place(node.id) if node.kind == "group" else _leaf_size(node)
-            for node in nodes
-        ]
         widths = [0] * columns
         rows: dict[int, int] = {}
         slots = []
@@ -231,7 +335,7 @@ def position(diagram: Diagram, *, spacing: Spacing = _GAP) -> PositionedDiagram:
             row, column = divmod(index, columns)
             if row % 2:
                 column = columns - 1 - column
-            width, height = sizes[index]
+            width, height = size(node)
             widths[column] = max(widths[column], width)
             rows[row] = max(rows.get(row, 0), height)
             slots.append((node.id, row, column, width, height))
@@ -253,6 +357,21 @@ def position(diagram: Diagram, *, spacing: Spacing = _GAP) -> PositionedDiagram:
     return PositionedDiagram(diagram=diagram, boxes=boxes, spacing=spacing)
 
 
+def _update_elements[T: BaseModel](
+    elements: dict[str, T], ids: list[str], changes: dict[str, Any]
+) -> None:
+    if not changes:
+        raise DiagramError("Specify the properties to change.")
+    for element_id in ids:
+        if (element := elements.get(element_id)) is None:
+            raise DiagramError(
+                f"Unknown element {element_id}. Inspect the current revision."
+            )
+        elements[element_id] = type(element).model_validate(
+            {**element.model_dump(), **changes}
+        )
+
+
 def patch(
     current: PositionedDiagram, operations: Operations, *, relayout: bool = False
 ) -> PositionedDiagram:
@@ -260,6 +379,7 @@ def patch(
     edges = {edge.id: edge for edge in current.diagram.edges}
     title = current.diagram.title
     spacing = current.spacing
+    placement: list[Placement] = []
     for operation in operations:
         match operation:
             case PutNode(node=node):
@@ -277,14 +397,32 @@ def patch(
                 )
                 if not colors:
                     raise DiagramError("Specify at least one node color to change.")
-                for node_id in node_ids:
-                    if (node := nodes.get(node_id)) is None:
-                        raise DiagramError(
-                            f"Unknown node {node_id}. Inspect the current revision."
-                        )
-                    nodes[node_id] = node.model_copy(update=colors)
+                _update_elements(nodes, node_ids, colors)
+            case UpdateNodes(node_ids=node_ids):
+                _update_elements(
+                    nodes,
+                    node_ids,
+                    operation.model_dump(
+                        exclude={"op", "node_ids"}, exclude_unset=True
+                    ),
+                )
             case PutEdge(edge=edge):
+                if before := edges.get(edge.id):
+                    edge = edge.model_copy(
+                        update={
+                            field: getattr(before, field)
+                            for field in _EDGE_STYLE_FIELDS - edge.model_fields_set
+                        }
+                    )
                 edges[edge.id] = edge
+            case UpdateEdges(edge_ids=edge_ids):
+                _update_elements(
+                    edges,
+                    edge_ids,
+                    operation.model_dump(
+                        exclude={"op", "edge_ids"}, exclude_unset=True
+                    ),
+                )
             case Remove(op=kind, id=element_id):
                 removed = (
                     nodes.pop(element_id, None)
@@ -299,28 +437,49 @@ def patch(
                 title = new_title
             case SetSpacing(pixels=pixels):
                 spacing = pixels
+            case SetNodeGeometry() | MoveNode() | ArrangeNodes():
+                placement.append(operation)
+            case Undo():
+                raise DiagramError("Undo must be the only operation in its edit.")
     diagram = Diagram(
         title=title, nodes=list(nodes.values()), edges=list(edges.values())
     )
-    if relayout or spacing != current.spacing:
-        return position(diagram, spacing=spacing)
-    if diagram == current.diagram or all(
-        isinstance(operation, SetNodeColors) for operation in operations
+    needs_reflow = relayout or spacing != current.spacing
+    if not needs_reflow and (
+        diagram == current.diagram
+        or all(isinstance(operation, SetNodeColors) for operation in operations)
     ):
-        return PositionedDiagram(diagram=diagram, boxes=current.boxes, spacing=spacing)
+        return _place_nodes(
+            PositionedDiagram(diagram=diagram, boxes=current.boxes, spacing=spacing),
+            placement,
+        )
 
     previous = {node.id: node for node in current.diagram.nodes}
-    children = _children(diagram)
-    boxes: dict[str, Box] = {}
+    sizes: dict[str, tuple[int, int]] = {}
     for node in diagram.nodes:
         before = previous.get(node.id)
-        if (
-            before is not None
-            and before.parent == node.parent
-            and before.kind == node.kind
-        ):
-            boxes[node.id] = current.boxes[node.id]
-    sizes: dict[str, tuple[int, int]] = {}
+        if before is None:
+            continue
+        if (before.kind == "group") != (node.kind == "group") or (
+            before.kind in _SQUARE_SHAPES
+        ) != (node.kind in _SQUARE_SHAPES):
+            continue
+        box = current.boxes[node.id]
+        width, height = box.width, box.height
+        if before.label != node.label and node.kind != "group":
+            height = max(height, _label_height(node.label, width))
+            if node.kind in _SQUARE_SHAPES:
+                width = height
+        sizes[node.id] = width, height
+    if needs_reflow:
+        return _place_nodes(position(diagram, spacing=spacing, sizes=sizes), placement)
+
+    children = _children(diagram)
+    boxes = {
+        node.id: current.boxes[node.id]
+        for node in diagram.nodes
+        if node.id in sizes and node.parent == previous[node.id].parent
+    }
 
     def place_changed(parent: str | None) -> None:
         nodes = children[parent]
@@ -328,8 +487,13 @@ def patch(
         for node in nodes:
             if node.kind == "group":
                 place_changed(node.id)
-                sizes[node.id] = _minimum_group_size(children[node.id], boxes)
-            else:
+                width, height = _minimum_group_size(children[node.id], boxes)
+                previous_width, previous_height = sizes.get(node.id, (0, 0))
+                sizes[node.id] = (
+                    max(width, previous_width),
+                    max(height, previous_height),
+                )
+            elif node.id not in sizes:
                 sizes[node.id] = _leaf_size(node)
         for node in nodes:
             box = boxes.get(node.id)
@@ -342,7 +506,9 @@ def patch(
                 width=max(width, box.width),
                 height=max(height, box.height),
             )
-            if any(_overlaps(grown, other) for other in occupied):
+            if not placement and max(grown.right, grown.bottom) > _MAX_EXTENT:
+                raise DiagramError("The edit exceeds the supported drawing area.")
+            if not placement and any(_overlaps(grown, other) for other in occupied):
                 raise DiagramError(
                     "The edit needs more space. Ask before re-laying out the diagram."
                 )
@@ -371,7 +537,9 @@ def patch(
             occupied.append(box)
 
     place_changed(None)
-    return PositionedDiagram(diagram=diagram, boxes=boxes, spacing=spacing)
+    return _place_nodes(
+        PositionedDiagram(diagram=diagram, boxes=boxes, spacing=spacing), placement
+    )
 
 
 def _minimum_group_size(nodes: list[Node], boxes: dict[str, Box]) -> tuple[int, int]:
@@ -383,6 +551,202 @@ def _minimum_group_size(nodes: list[Node], boxes: dict[str, Box]) -> tuple[int, 
 
 def _overlaps(a: Box, b: Box) -> bool:
     return a.x < b.right and b.x < a.right and a.y < b.bottom and b.y < a.bottom
+
+
+def _label_height(label: str, width: int) -> int:
+    columns = max(1, (width - 16) // 7)
+    lines = sum(max(1, ceil(len(line) / columns)) for line in label.split("\n"))
+    return max(48, 24 + 16 * lines)
+
+
+def _move_box(
+    box: Box, anchor: Box, side: str, gap: int, occupied: list[Box], *, top: int
+) -> Box:
+    horizontal = side in {"left", "right"}
+    forward = side in {"right", "below"}
+    axis = "x" if horizontal else "y"
+    x = max(0, anchor.x + (anchor.width - box.width) // 2)
+    y = max(top, anchor.y + (anchor.height - box.height) // 2)
+    if horizontal:
+        x = anchor.right + gap if forward else anchor.x - box.width - gap
+    else:
+        y = anchor.bottom + gap if forward else anchor.y - box.height - gap
+    candidate = box.model_copy(update={"x": x, "y": y})
+    for _ in range(len(occupied) + 1):
+        hits = [other for other in occupied if _overlaps(candidate, other)]
+        if not hits:
+            return candidate
+        if horizontal:
+            position = (
+                max(other.right for other in hits) + gap
+                if forward
+                else min(other.x for other in hits) - box.width - gap
+            )
+        else:
+            position = (
+                max(other.bottom for other in hits) + gap
+                if forward
+                else min(other.y for other in hits) - box.height - gap
+            )
+        candidate = candidate.model_copy(update={axis: position})
+    raise DiagramError("There is no room on the requested side.")
+
+
+def _arrange_boxes(boxes: list[Box], alignment: str, gap: int) -> list[Box]:
+    left = min(box.x for box in boxes)
+    top = min(box.y for box in boxes)
+    right = max(box.right for box in boxes)
+    bottom = max(box.bottom for box in boxes)
+    result: list[Box] = []
+    for box in boxes:
+        match alignment:
+            case "left":
+                update = {"x": left}
+            case "center":
+                update = {"x": (left + right - box.width) // 2}
+            case "right":
+                update = {"x": right - box.width}
+            case "top":
+                update = {"y": top}
+            case "middle":
+                update = {"y": (top + bottom - box.height) // 2}
+            case "bottom":
+                update = {"y": bottom - box.height}
+            case "row":
+                update = {"x": left, "y": top}
+                left += box.width + gap
+            case "column":
+                update = {"x": left, "y": top}
+                top += box.height + gap
+            case _:
+                raise DiagramError("Choose a supported alignment.")
+        result.append(box.model_copy(update=update))
+    return result
+
+
+def _place_nodes(
+    positioned: PositionedDiagram, operations: list[Placement]
+) -> PositionedDiagram:
+    if not operations:
+        return positioned
+    nodes = {node.id: node for node in positioned.diagram.nodes}
+    children = _children(positioned.diagram)
+    boxes = dict(positioned.boxes)
+    sized: dict[str, set[str]] = defaultdict(set)
+
+    def siblings(ids: list[str]) -> str | None:
+        if any(node_id not in nodes for node_id in ids):
+            raise DiagramError(
+                "A placement target is missing. Inspect the current revision."
+            )
+        parents = {nodes[node_id].parent for node_id in ids}
+        if len(set(ids)) != len(ids) or len(parents) != 1:
+            raise DiagramError(
+                "Choose different blocks in the same group for this placement."
+            )
+        return parents.pop()
+
+    def grow_ancestors(parent: str | None) -> None:
+        while parent is not None:
+            box = boxes[parent]
+            width, height = _minimum_group_size(children[parent], boxes)
+            boxes[parent] = box.model_copy(
+                update={
+                    "width": box.width
+                    if "width" in sized[parent]
+                    else max(box.width, width),
+                    "height": box.height
+                    if "height" in sized[parent]
+                    else max(box.height, height),
+                }
+            )
+            parent = nodes[parent].parent
+
+    for operation in operations:
+        match operation:
+            case SetNodeGeometry(node_id=node_id):
+                parent = siblings([node_id])
+                fields = operation.model_dump(
+                    exclude={"op", "node_id"}, exclude_none=True
+                )
+                if not fields:
+                    raise DiagramError("Specify a position or a block size.")
+                if nodes[node_id].kind in _SQUARE_SHAPES and (
+                    "width" in fields or "height" in fields
+                ):
+                    side = fields.get("width", fields.get("height"))
+                    if fields.get("height", side) != side:
+                        raise DiagramError(
+                            "Choose equal width and height for circles and squares."
+                        )
+                    fields.update(width=side, height=side)
+                boxes[node_id] = boxes[node_id].model_copy(update=fields)
+                sized[node_id].update(fields.keys() & {"width", "height"})
+                grow_ancestors(parent)
+            case MoveNode(node_id=node_id, relative_to=anchor_id, side=side, gap=gap):
+                parent = siblings([node_id, anchor_id])
+                boxes[node_id] = _move_box(
+                    boxes[node_id],
+                    boxes[anchor_id],
+                    side,
+                    gap or positioned.spacing,
+                    [
+                        boxes[other.id]
+                        for other in children[parent]
+                        if other.id != node_id
+                    ],
+                    top=_HEADER if parent else 0,
+                )
+                grow_ancestors(parent)
+            case ArrangeNodes(node_ids=ids, alignment=alignment, gap=gap):
+                parent = siblings(ids)
+                aligned = _arrange_boxes(
+                    [boxes[node_id] for node_id in ids],
+                    alignment,
+                    gap or positioned.spacing,
+                )
+                boxes.update(zip(ids, aligned, strict=True))
+                grow_ancestors(parent)
+
+    def fit(parent: str | None) -> None:
+        occupied: list[Box] = []
+        for node in children[parent]:
+            box = boxes[node.id]
+            if node.kind == "group":
+                fit(node.id)
+                width, height = _minimum_group_size(children[node.id], boxes)
+                required = {"width": width, "height": height}
+                if any(
+                    getattr(box, field) < required[field] for field in sized[node.id]
+                ):
+                    raise DiagramError(
+                        f"Group {node.id} needs more room for its blocks."
+                    )
+                box = box.model_copy(
+                    update={
+                        "width": max(box.width, width),
+                        "height": max(box.height, height),
+                    }
+                )
+                boxes[node.id] = box
+            elif sized[node.id] and box.height < _label_height(node.label, box.width):
+                raise DiagramError(f"Block {node.id} needs more room for its label.")
+            if (
+                box.x < 0
+                or box.y < (_HEADER if parent else 0)
+                or max(box.right, box.bottom) > _MAX_EXTENT
+            ):
+                raise DiagramError(
+                    f"Block {node.id} is outside the available drawing area."
+                )
+            if any(_overlaps(box, other) for other in occupied):
+                raise DiagramError(
+                    f"Placement near {node.id} overlaps another block. Try a row, column, or different position."
+                )
+            occupied.append(box)
+
+    fit(None)
+    return positioned.model_copy(update={"boxes": boxes})
 
 
 def _find_slot(
@@ -628,6 +992,9 @@ def to_drawio(positioned: PositionedDiagram) -> bytes:
         )
         points = path[1:-1]
         style = "segmentEdgeStyle" if points else "orthogonalEdgeStyle"
+        start_arrow = "startArrow=block;" if edge.arrow in {"backward", "both"} else ""
+        end_arrow = "block" if edge.arrow in {"forward", "both"} else "none"
+        dash = "dashed=1;" if edge.dashed else ""
         cell = SubElement(
             root,
             "mxCell",
@@ -638,7 +1005,12 @@ def to_drawio(positioned: PositionedDiagram) -> bytes:
                 "parent": "1",
                 "source": f"n-{edge.source}",
                 "target": f"n-{edge.target}",
-                "style": f"edgeStyle={style};{ports}rounded=1;html=0;endArrow=block;strokeColor=#526884;fontColor=#14263a;labelBackgroundColor=#ffffff;",
+                "style": (
+                    f"edgeStyle={style};{ports}rounded=1;html=0;"
+                    f"{start_arrow}endArrow={end_arrow};{dash}"
+                    f"strokeColor={edge.stroke_color or '#526884'};"
+                    f"fontColor={edge.font_color or '#14263a'};labelBackgroundColor=#ffffff;"
+                ),
             },
         )
         geometry = SubElement(cell, "mxGeometry", {"relative": "1", "as": "geometry"})

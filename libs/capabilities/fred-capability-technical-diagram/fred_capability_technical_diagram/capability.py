@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from pathlib import Path
 from typing import Annotated, Any, Literal, cast
 from uuid import NAMESPACE_URL, uuid5
@@ -41,8 +42,11 @@ from .diagram import (
     Diagram,
     DiagramError,
     ElementId,
+    Node,
     Operations,
     PositionedDiagram,
+    Undo,
+    UndoCursor,
     patch,
     position,
 )
@@ -208,7 +212,9 @@ def _tools(ctx: CapabilityContext[EmptyModel, DiagramTurnOptions]) -> list[BaseT
             graph = positioned.diagram
             ids = set(element_ids or ())
             elements: list[BaseModel] = [
-                node for node in graph.nodes if not ids or node.id in ids
+                node
+                for node in graph.nodes
+                if not ids or node.id in ids or node.parent in ids
             ]
             elements.extend(
                 edge
@@ -216,7 +222,18 @@ def _tools(ctx: CapabilityContext[EmptyModel, DiagramTurnOptions]) -> list[BaseT
                 if not ids or ids.intersection((edge.id, edge.source, edge.target))
             )
             window = elements[offset : offset + 30]
-            body = "\n".join(element.model_dump_json() for element in window)
+            body = "\n".join(
+                json.dumps(
+                    {
+                        **element.model_dump(),
+                        "geometry": positioned.boxes[element.id].model_dump(),
+                    },
+                    ensure_ascii=False,
+                )
+                if isinstance(element, Node)
+                else element.model_dump_json()
+                for element in window
+            )
             page = (
                 f"\nMore elements at offset={offset + 30}."
                 if offset + 30 < len(elements)
@@ -240,10 +257,13 @@ def _tools(ctx: CapabilityContext[EmptyModel, DiagramTurnOptions]) -> list[BaseT
         """Apply changes by element ID. Supply another diagram ID when the user identifies it.
 
         For a generic request, omit diagram_id to target the displayed diagram.
-        Use set_node_colors to change node or group colors by stable node ID.
-        Supply #RRGGBB values for fill_color, stroke_color or font_color.
-        For more space between blocks, use {"op":"set_spacing","pixels":80}.
-        Default spacing is 32px. set_spacing reflows the current diagram.
+        Use update_nodes for labels, shapes, group membership and colors.
+        Use update_edges for endpoints, labels, colors, dashes and arrow direction.
+        Use move_node for placement relative to a sibling, set_node_geometry for
+        exact coordinates or sizes, and arrange_nodes for alignment, rows or columns.
+        For a horizontal line with gaps, use arrange_nodes with alignment="row".
+        Use set_spacing for a new gap across the diagram, or undo alone to restore
+        the previous published state in the same tab.
         For a second edit in the same response, use the revision returned by the first.
         Only set relayout when the user requests or agrees to a global re-layout.
         """
@@ -281,7 +301,29 @@ def _tools(ctx: CapabilityContext[EmptyModel, DiagramTurnOptions]) -> list[BaseT
             graph = await asyncio.to_thread(
                 PositionedDiagram.model_validate_json, current
             )
-            changed, data = await asyncio.to_thread(_apply, graph, operations, relayout)
+            undo = len(operations) == 1 and isinstance(operations[0], Undo)
+            if undo:
+                if relayout:
+                    raise DiagramError(
+                        "Undo restores the previous layout as published."
+                    )
+                previous = await store.previous_revision(
+                    ctx.identity,
+                    target,
+                    version,
+                    graph.undo_cursor.rank if graph.undo_cursor else None,
+                )
+                if previous is None:
+                    raise DiagramError(
+                        "There is no earlier published revision of this diagram to restore."
+                    )
+                changed, data = await asyncio.to_thread(
+                    _restore, *previous, exchange_id
+                )
+            else:
+                changed, data = await asyncio.to_thread(
+                    _apply, graph, operations, relayout
+                )
             return _result(
                 await store.stage(
                     ctx.identity,
@@ -290,6 +332,7 @@ def _tools(ctx: CapabilityContext[EmptyModel, DiagramTurnOptions]) -> list[BaseT
                     changed.diagram.title,
                     data,
                     tool_call_id,
+                    require_published_base=undo,
                 )
             )
         except _ERRORS as exc:
@@ -308,10 +351,22 @@ def _apply(graph: PositionedDiagram, operations: Operations, relayout: bool):
     changed = patch(graph, operations, relayout=relayout)
     if changed.diagram == graph.diagram and changed.boxes == graph.boxes:
         raise DiagramError(
-            "The diagram is unchanged. Use set_spacing with a different value for spacing "
-            "or set_node_colors with explicit hex colors for recoloring."
+            "The diagram is unchanged. Inspect the current values and specify the desired change."
         )
     return changed, payload(changed)
+
+
+def _restore(rank: int, graph: str, xml: bytes, exchange_id: str):
+    previous = PositionedDiagram.model_validate_json(graph)
+    restored = previous.model_copy(
+        update={
+            "undo_cursor": UndoCursor(
+                rank=previous.undo_cursor.rank if previous.undo_cursor else rank,
+                exchange_id=exchange_id,
+            )
+        }
+    )
+    return restored, payload(restored, xml=xml)
 
 
 def _router() -> APIRouter:

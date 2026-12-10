@@ -6,17 +6,22 @@ from typing import cast
 from xml.etree import ElementTree
 
 import pytest
-from fred_capability_technical_diagram.capability import _apply
+from fred_capability_technical_diagram.capability import _apply, _restore
 from fred_capability_technical_diagram.diagram import (
+    ArrangeNodes,
     Diagram,
     DiagramError,
     Edge,
+    MoveNode,
     Node,
     PutEdge,
     PutNode,
     Remove,
     SetNodeColors,
+    SetNodeGeometry,
     SetSpacing,
+    UpdateEdges,
+    UpdateNodes,
     patch,
     position,
     to_drawio,
@@ -199,6 +204,117 @@ def test_spacing_reflows_existing_blocks_and_survives_later_edits():
     single = position(Diagram(title="Single", nodes=[Node(id="api", label="API")]))
     with pytest.raises(DiagramError, match="unchanged"):
         _apply(single, [SetSpacing(op="set_spacing", pixels=96)], False)
+
+
+def test_targeted_updates_keep_element_ids_and_emit_native_connector_styles():
+    original = position(
+        Diagram(
+            title="Architecture",
+            nodes=[
+                Node(id="backend", label="Backend", kind="group"),
+                Node(id="api", label="API", fill_color="#ebf8ff"),
+                Node(id="cache", label="Cache", parent="backend"),
+                Node(id="queue", label="Queue", kind="queue", parent="backend"),
+            ],
+            edges=[Edge(id="requests", source="api", target="cache", label="Read")],
+        )
+    )
+    edited = patch(
+        original,
+        [
+            UpdateNodes(
+                op="update_nodes", node_ids=["api"], label="Gateway", parent="backend"
+            ),
+            UpdateNodes(op="update_nodes", node_ids=["cache"], kind="database"),
+            UpdateEdges(
+                op="update_edges",
+                edge_ids=["requests"],
+                target="queue",
+                label="Enqueue",
+                stroke_color="#be123c",
+                dashed=True,
+                arrow="both",
+            ),
+            PutEdge(
+                op="put_edge", edge=Edge(id="consume", source="queue", target="cache")
+            ),
+        ],
+    )
+    nodes = {node.id: node for node in edited.diagram.nodes}
+    assert nodes["api"].label == "Gateway" and nodes["api"].parent == "backend"
+    assert nodes["api"].fill_color == "#ebf8ff"
+    assert nodes["cache"].kind == "database"
+    assert edited.boxes["cache"] == original.boxes["cache"]
+    root = ElementTree.fromstring(to_drawio(edited))  # nosec B314
+    connector = root.find(".//mxCell[@id='e-requests']")
+    assert connector is not None
+    assert (connector.get("target"), connector.get("value")) == ("n-queue", "Enqueue")
+    style = connector.get("style", "")
+    assert "startArrow=block;endArrow=block;dashed=1;strokeColor=#be123c;" in style
+
+
+def test_placement_is_local_and_preserves_sizes_in_later_reflows():
+    original = position(
+        Diagram(
+            title="Architecture",
+            nodes=[
+                Node(id="backend", label="Backend", kind="group"),
+                Node(id="api", label="API", parent="backend"),
+                Node(id="db", label="DB", kind="database", parent="backend"),
+                Node(id="cache", label="Cache", parent="backend"),
+                Node(id="notes", label="Notes"),
+            ],
+        )
+    )
+    edited = patch(
+        original,
+        [
+            SetNodeGeometry(op="set_node_geometry", node_id="api", width=120),
+            ArrangeNodes(
+                op="arrange_nodes", node_ids=["api", "db"], alignment="column", gap=48
+            ),
+            MoveNode(
+                op="move_node", node_id="cache", relative_to="db", side="right", gap=64
+            ),
+            SetNodeGeometry(op="set_node_geometry", node_id="backend", height=370),
+        ],
+    )
+    api, db, cache = (edited.boxes[node_id] for node_id in ("api", "db", "cache"))
+    assert api.width == 120
+    assert api.x == db.x and db.y - api.bottom == 48
+    assert cache.x - db.right == 64 and cache.y == db.y
+    assert cache.right < edited.boxes["backend"].width
+    assert edited.boxes["backend"].height == 370
+    assert edited.boxes["notes"] == original.boxes["notes"]
+
+    reflow = patch(edited, [SetSpacing(op="set_spacing", pixels=80)])
+    assert reflow.boxes["api"].width == 120
+    assert reflow.boxes["backend"].height == 370
+    with pytest.raises(DiagramError, match="overlaps"):
+        patch(
+            edited, [SetNodeGeometry(op="set_node_geometry", node_id="cache", x=db.x)]
+        )
+    assert edited.boxes["cache"] == cache
+
+
+def test_undo_keeps_the_exact_snapshot_and_its_original_history_position():
+    original = position(
+        Diagram(title="Architecture", nodes=[Node(id="api", label="API")])
+    )
+    revision, graph, xml, _ = payload(original)
+    restored, (restored_id, restored_graph, restored_xml, _) = _restore(
+        3, graph, xml, "undo-one"
+    )
+    assert restored_id != revision
+    assert restored_xml == xml
+    assert restored.boxes == original.boxes
+    again, (again_id, _, again_xml, _) = _restore(
+        9, restored_graph, restored_xml, "undo-two"
+    )
+    assert again_id != restored_id
+    assert again_xml == xml
+    assert again.undo_cursor is not None
+    assert again.undo_cursor.rank == 3
 
 
 @pytest.mark.asyncio
