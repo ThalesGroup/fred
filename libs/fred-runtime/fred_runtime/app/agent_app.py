@@ -9735,27 +9735,30 @@ def create_agent_app(
             yield
         finally:
             turn_messages.configure(None)
-            if mcp_oauth is not None:
-                await mcp_oauth.protocol.client.aclose()
             # Shutdown must RUN and must COMPLETE.
             # - `finally`: a plain sequence after `yield` is skipped entirely
             #   when an exception propagates out of the app through the
             #   generator, which is exactly the case where releasing sockets
             #   and stopping tasks matters most.
-            # - per-step guard: these three release INDEPENDENT resources, so a
+            # - per-step guard: these steps release independent resources, so a
             #   raising `container.shutdown()` must not strand the Keycloak
             #   refresh pool behind it. The pod is going away either way;
             #   losing a connection pool because an unrelated subsystem failed
             #   is strictly worse than logging both failures.
             # `except Exception` deliberately lets `CancelledError` through —
             # a shutdown being cancelled is not a step failing.
-            for label, close in (
+            cleanup_steps = [
                 ("gc diagnostics", gc_diagnostics.stop),
                 ("pod container", container.shutdown),
                 # Release the Keycloak refresh pool deterministically rather
                 # than leaving it to GC, as the control-plane client above is.
                 ("keycloak refresh pool", aclose_token_refresh_client),
-            ):
+            ]
+            if mcp_oauth is not None:
+                cleanup_steps.append(
+                    ("MCP OAuth pool", mcp_oauth.protocol.client.aclose)
+                )
+            for label, close in cleanup_steps:
                 try:
                     await close()
                 except Exception:

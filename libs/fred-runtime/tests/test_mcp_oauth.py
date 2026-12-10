@@ -31,11 +31,14 @@ from fred_runtime.common.mcp_oauth_protocol import (
 from fred_runtime.common.mcp_oauth_store import MCPOAuthStore, records
 from fred_runtime.common.outbound_credentials import static_person_provider
 from fred_sdk.contracts.models import MCPServerConfiguration
+from jwt.algorithms import RSAAlgorithm
 from sqlalchemy.ext.asyncio import create_async_engine
 
 GATEWAY = "https://gateway.example"
 ISSUER = "https://auth.example"
 WORKFORCE = "https://enterprise.example"
+GATEWAY_SECRET_VAR = "TEST_GATEWAY_SECRET"  # pragma: allowlist secret
+WORKFORCE_SECRET_VAR = "TEST_ENTERPRISE_SECRET"  # pragma: allowlist secret
 
 
 def _server(server_id: str, flow: str) -> MCPServerConfiguration:
@@ -52,7 +55,7 @@ def _server(server_id: str, flow: str) -> MCPServerConfiguration:
                     "issuer": ISSUER,
                     "client_id": "fred-mcp",
                     **(
-                        {"client_secret_env": "TEST_GATEWAY_SECRET"}
+                        {"client_secret_env": GATEWAY_SECRET_VAR}
                         if flow == "id_jag"
                         else {}
                     ),
@@ -115,9 +118,7 @@ class OAuthEndpoints:
                 },
             )
         if path == "/jwks":
-            pub = json.loads(
-                jwt.algorithms.RSAAlgorithm.to_jwk(self.signing_key.public_key())
-            )
+            pub = json.loads(RSAAlgorithm.to_jwk(self.signing_key.public_key()))
             pub["kid"] = "test-key"
             return httpx2.Response(200, json={"keys": [pub]})
         assert path == "/token"
@@ -198,8 +199,8 @@ def _token(value: str, **fields: str) -> httpx2.Response:
 
 @pytest_asyncio.fixture
 async def oauth_pods(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setenv("TEST_ENTERPRISE_SECRET", "test-client")
-    monkeypatch.setenv("TEST_GATEWAY_SECRET", "gateway-test-client")
+    monkeypatch.setenv(WORKFORCE_SECRET_VAR, "test-client")
+    monkeypatch.setenv(GATEWAY_SECRET_VAR, "gateway-test-client")
     settings = MCPOAuthSettings.model_validate(
         {
             "public_runtime_url": "https://fred.example/runtime",
@@ -207,7 +208,7 @@ async def oauth_pods(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
             "enterprise": {
                 "issuer": WORKFORCE,
                 "client_id": "fred-sso",
-                "client_secret_env": "TEST_ENTERPRISE_SECRET",
+                "client_secret_env": WORKFORCE_SECRET_VAR,
             },
         }
     )

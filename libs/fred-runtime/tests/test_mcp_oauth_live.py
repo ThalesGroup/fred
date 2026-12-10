@@ -172,10 +172,13 @@ class PingModel(BaseChatModel):
     def _llm_type(self) -> str:
         return "ping-test"
 
-    def bind_tools(self, tools: Sequence[BaseTool], **kwargs: object) -> Self:
+    def bind_tools(self, tools: Sequence[object], **kwargs: object) -> Self:
         return self.model_copy(
             update={
-                "ping_available": any(tool.name == "oauth_ping" for tool in tools),
+                "ping_available": any(
+                    isinstance(tool, BaseTool) and tool.name == "oauth_ping"
+                    for tool in tools
+                ),
             }
         )
 

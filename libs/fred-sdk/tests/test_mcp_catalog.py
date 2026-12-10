@@ -23,6 +23,7 @@ class ServiceEndpoints:
 @pytest.mark.parametrize("flow", ["authorization_code", "id_jag"])
 def test_oauth_catalog_accepts_both_grants(tmp_path: Path, flow: str) -> None:
     catalog_path = tmp_path / "mcp.yaml"
+    secret_variable = "MCP_TEST_SECRET"  # pragma: allowlist secret
     _write_instructions_catalog(
         catalog_path,
         url="https://gateway.example/mcp/tickets",
@@ -33,9 +34,7 @@ def test_oauth_catalog_accepts_both_grants(tmp_path: Path, flow: str) -> None:
                 "flow": flow,
                 "issuer": "https://login.example",
                 "client_id": "fred",
-                **(
-                    {"client_secret_env": "MCP_TEST_SECRET"} if flow == "id_jag" else {}
-                ),
+                **({"client_secret_env": secret_variable} if flow == "id_jag" else {}),
             }
         },
     )
