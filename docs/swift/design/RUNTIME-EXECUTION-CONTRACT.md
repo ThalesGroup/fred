@@ -7987,3 +7987,19 @@ finishes the reply.
 Conversation forks copy the immutable revision payloads referenced by
 retained checkpoints and give the branch its own heads. The model
 receives diagram summaries, selected elements and edit results on demand.
+
+### 8.128 External MCP OAuth (2026-12-09)
+
+An external Streamable HTTP entry can use `auth_mode: oauth` with
+`settings.oauth.flow` set to `authorization_code` or `id_jag`. The chat shows
+the personal connection controls for the MCP servers selected by the managed
+agent. The same agent admission rules govern connection setup and execution.
+
+The runtime owns the HTTPS callback and stores encrypted credentials in the
+runtime database. A connection binds the verified person to the catalog entry,
+issuer, client and resource URL. Enterprise routes share a workforce assertion
+per person and client, then exchange ID-JAG for a distinct bearer for each
+resource. Tool discovery and calls use the same resource-bound HTTP auth.
+Unavailable OAuth servers are omitted from discovery while independently
+authorized tools stay available. First-party delegation remains the authority
+for the run lifetime.

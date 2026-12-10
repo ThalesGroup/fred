@@ -1146,6 +1146,7 @@ applications:
 
     # ── mcp_catalog_external.yaml — additional deployment MCP servers ─────────
     # Add third-party servers here without replacing capability-provided MCPs.
+    # OAuth entries use auth_mode: oauth and settings.oauth. See the MCP OAuth migration note.
     mcp_catalog_external:
       version: v1
       servers: []

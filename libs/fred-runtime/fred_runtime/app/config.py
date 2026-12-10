@@ -67,6 +67,8 @@ import os
 from enum import Enum
 from typing import TYPE_CHECKING, Annotated, Any, Literal, Optional
 
+from fred_runtime.common.mcp_oauth import MCPOAuthSettings
+
 if TYPE_CHECKING:
     from fred_runtime.runtime_context import McpConfigurationLike
 
@@ -494,6 +496,7 @@ class AgentPodConfig(BaseModel):
         default_factory=WebResearchDeploymentConfig
     )
     skills: PodSkillsConfig | None = Field(default_factory=PodSkillsConfig)
+    mcp_oauth: MCPOAuthSettings | None = None
 
     def set_platform_prompt_file(self, file: Any) -> None:
         """

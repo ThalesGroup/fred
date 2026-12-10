@@ -387,6 +387,7 @@ from .dependencies import (
     get_pod_container,
     get_pod_container_from_app,
 )
+from .mcp_oauth_api import build_mcp_oauth_router, initialize_mcp_oauth
 from .observability_factory import bootstrap_observability
 from .session_title import propose_session_title
 from .session_visibility import hidden_managed_sessions, owner_hidden_sessions
@@ -9584,6 +9585,7 @@ def create_agent_app(
         )
         gc_diagnostics = install_gc_diagnostics()
         container = build_pod_container(config)
+        mcp_oauth = None
         try:
             container.initialize_kpi_writer()
             container.initialize_control_plane_client()
@@ -9618,6 +9620,15 @@ def create_agent_app(
                 chat_factory = chat_factory.with_provider(model_provider)
             await container.initialize_filesystem()
             await container.initialize_sql()
+            mcp_oauth = await initialize_mcp_oauth(
+                config.mcp_oauth,
+                _boot_mcp_config,
+                container.get_sql_engine(),
+                security_enabled=security_enabled,
+                uid_claim=user_security.claims.uid if user_security else "sub",
+                generic_oidc=user_security is not None
+                and user_security.provider == "oidc",
+            )
             turn_messages.configure(
                 cast(PostgresHistoryStore | None, container.get_history_store())
             )
@@ -9674,6 +9685,7 @@ def create_agent_app(
                             config.storage.conversation_filesystem
                         ),
                         mcp_configuration=config.get_mcp_configuration(),
+                        mcp_oauth=mcp_oauth,
                         models_catalog_path=config.get_models_catalog_path(),
                         model_catalog_snapshot=(
                             chat_factory.catalog
@@ -9723,6 +9735,8 @@ def create_agent_app(
             yield
         finally:
             turn_messages.configure(None)
+            if mcp_oauth is not None:
+                await mcp_oauth.protocol.client.aclose()
             # Shutdown must RUN and must COMPLETE.
             # - `finally`: a plain sequence after `yield` is skipped entirely
             #   when an exception propagates out of the app through the
@@ -9795,6 +9809,7 @@ def create_agent_app(
         )
     )
     api_router.include_router(conversation_trace_history_router)
+    api_router.include_router(build_mcp_oauth_router(registry))
 
     # Capability routers (#1979, RFC §9.1): each capability that ships a
     # `manifest.router` is auto-mounted under `/capabilities/{id}` with the

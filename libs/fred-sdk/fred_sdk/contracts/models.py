@@ -56,8 +56,17 @@ from typing import (
     TypeAlias,
     Union,
 )
+from urllib.parse import urlsplit
 
-from pydantic import AliasChoices, AnyUrl, BaseModel, ConfigDict, Field, model_validator
+from pydantic import (
+    AliasChoices,
+    AnyUrl,
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_validator,
+    model_validator,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -215,6 +224,50 @@ class ClientAuthMode(str, Enum):
     # The workload's own bearer plus the delegation grant, carried outside tool
     # arguments — the person's token is never forwarded to the server.
     DELEGATED = "delegated"
+    OAUTH = "oauth"
+
+
+def _validate_oauth_url(value: str) -> str:
+    parts = urlsplit(value)
+    if (
+        parts.scheme != "https"
+        or not parts.hostname
+        or parts.username is not None
+        or "?" in value
+        or "#" in value
+        or "\\" in value
+        or any(ord(char) <= 32 or ord(char) == 127 for char in value)
+    ):
+        raise ValueError("An MCP OAuth URL must be an HTTPS resource or issuer URL")
+    return value
+
+
+class MCPOAuthConfiguration(BaseModel):
+    """The grant policy and pre-registered client for one MCP resource."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    flow: Literal["authorization_code", "id_jag"] = "authorization_code"
+    issuer: str
+    client_id: str = Field(min_length=1, max_length=1024, pattern=r"\S")
+    client_secret_env: str | None = Field(
+        default=None, pattern=r"^[A-Za-z_][A-Za-z0-9_]*$"
+    )
+    scopes: list[str] = Field(default_factory=list)
+
+    @field_validator("issuer")
+    @classmethod
+    def validate_issuer(cls, value: str) -> str:
+        """Validate the operator-pinned issuer and preserve its exact spelling."""
+        return _validate_oauth_url(value)
+
+
+class MCPServerSettings(BaseModel):
+    """Transport and authentication settings for a catalog entry."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    oauth: MCPOAuthConfiguration | None = None
 
 
 class TeamScopePolicy(str, Enum):
@@ -263,6 +316,7 @@ class MCPServerConfiguration(BaseModel):
     auth_mode: ClientAuthMode = Field(
         ClientAuthMode.USER_TOKEN, description="Client authentication mode."
     )
+    settings: MCPServerSettings = Field(default_factory=MCPServerSettings)
     agent_instructions: str | None = Field(
         default=None,
         description=(
@@ -298,6 +352,23 @@ class MCPServerConfiguration(BaseModel):
             "server per team; default_on makes it usable by every team."
         ),
     )
+
+    @model_validator(mode="after")
+    def validate_oauth_mode(self) -> MCPServerConfiguration:
+        """Bind external OAuth policy to one explicit Streamable HTTP resource."""
+        if self.auth_mode is ClientAuthMode.OAUTH:
+            if (
+                self.settings.oauth is None
+                or self.url is None
+                or self.transport != "streamable_http"
+            ):
+                raise ValueError(
+                    "MCP OAuth requires oauth settings and a Streamable HTTP URL"
+                )
+            _validate_oauth_url(self.url)
+        elif self.settings.oauth is not None:
+            raise ValueError("MCP oauth settings require auth_mode: oauth")
+        return self
 
 
 class MCPServerRef(BaseModel):

@@ -654,6 +654,7 @@ def test_client_auth_modes_are_exactly_the_three_declared_ones() -> None:
         "user_token",
         "no_token",
         "delegated",
+        "oauth",
     }
 
 

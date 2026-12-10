@@ -10,6 +10,7 @@ dependencies = [
   "fred-core>=4.6.13",
   "fred-sdk[agents]>=4.6.13",
   "alembic>=1.18.4",
+  "cryptography>=43",
   "deepagents>=0.7.19",
   "httpx>=0.28.1",
   "httpx2>=2.13.1",
@@ -21,6 +22,7 @@ dependencies = [
   "langfuse>=3.0.0",
   "requests>=2.32,<3",
   "PyYAML>=6.0",
+  "PyJWT>=2.10",
   # multipart form parsing for /agents/capabilities/{id}/validate-config (#1974)
   "python-multipart>=0.0.9",
 ]
