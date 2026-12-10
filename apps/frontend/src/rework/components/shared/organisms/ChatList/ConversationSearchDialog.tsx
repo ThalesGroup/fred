@@ -61,9 +61,9 @@ export function ConversationSearchDialog({ teamId, onClose }: ConversationSearch
           type="search"
           aria-label={t(`${label}.field`)}
           placeholder={t(`${label}.placeholder`)}
-          maxLength={MAX_QUERY_LENGTH}
+          maxLength={MAX_QUERY_LENGTH * 2}
           value={input}
-          onChange={(event) => setInput(event.target.value)}
+          onChange={(event) => setInput([...event.target.value].slice(0, MAX_QUERY_LENGTH).join(""))}
           onKeyDown={(event) => {
             if (event.key === "ArrowDown" && !event.nativeEvent.isComposing && firstResult.current) {
               event.preventDefault();
@@ -72,7 +72,7 @@ export function ConversationSearchDialog({ teamId, onClose }: ConversationSearch
           }}
         />
       </div>
-      {query.length >= 2 ? (
+      {[...query].length >= 2 ? (
         <SearchResults key={query} teamId={teamId} query={query} firstResult={firstResult} onClose={onClose} />
       ) : (
         <p className={styles.status}>{t(`${label}.hint`)}</p>
