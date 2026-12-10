@@ -1,6 +1,31 @@
 import { pptBuilderCapabilityApi as api } from "./pptBuilderCapabilityApi";
 const injectedRtkApi = api.injectEndpoints({
   endpoints: (build) => ({
+    getPptBuilderPlatformImages: build.query<GetPptBuilderPlatformImagesApiResponse, GetPptBuilderPlatformImagesApiArg>(
+      {
+        query: () => ({ url: `/platform/images` }),
+      },
+    ),
+    putPptBuilderPlatformImages: build.mutation<
+      PutPptBuilderPlatformImagesApiResponse,
+      PutPptBuilderPlatformImagesApiArg
+    >({
+      query: (queryArg) => ({ url: `/platform/images`, method: "PUT", body: queryArg.bodyPutPptBuilderPlatformImages }),
+    }),
+    deletePptBuilderPlatformImages: build.mutation<
+      DeletePptBuilderPlatformImagesApiResponse,
+      DeletePptBuilderPlatformImagesApiArg
+    >({
+      query: () => ({ url: `/platform/images`, method: "DELETE" }),
+    }),
+    getPptBuilderAgentImages: build.query<GetPptBuilderAgentImagesApiResponse, GetPptBuilderAgentImagesApiArg>({
+      query: (queryArg) => ({
+        url: `/analysis/${queryArg.instanceId}/images`,
+        params: {
+          team_id: queryArg.teamId,
+        },
+      }),
+    }),
     getPptBuilderPlatform: build.query<GetPptBuilderPlatformApiResponse, GetPptBuilderPlatformApiArg>({
       query: () => ({ url: `/platform` }),
     }),
@@ -70,6 +95,19 @@ const injectedRtkApi = api.injectEndpoints({
   overrideExisting: false,
 });
 export { injectedRtkApi as pptBuilderCapabilityApi };
+export type GetPptBuilderPlatformImagesApiResponse = /** status 200 Successful Response */ ImageLibraryResponse;
+export type GetPptBuilderPlatformImagesApiArg = void;
+export type PutPptBuilderPlatformImagesApiResponse = /** status 200 Successful Response */ ImageLibraryResponse;
+export type PutPptBuilderPlatformImagesApiArg = {
+  bodyPutPptBuilderPlatformImages: BodyPutPptBuilderPlatformImages;
+};
+export type DeletePptBuilderPlatformImagesApiResponse = /** status 200 Successful Response */ ImageLibraryResponse;
+export type DeletePptBuilderPlatformImagesApiArg = void;
+export type GetPptBuilderAgentImagesApiResponse = /** status 200 Successful Response */ ImageLibraryResponse;
+export type GetPptBuilderAgentImagesApiArg = {
+  instanceId: string;
+  teamId: string;
+};
 export type GetPptBuilderPlatformApiResponse = /** status 200 Successful Response */ PlatformTemplateResponse;
 export type GetPptBuilderPlatformApiArg = void;
 export type GetPptBuilderPlatformPatternsApiResponse = /** status 200 Successful Response */ any;
@@ -102,6 +140,43 @@ export type GetPptBuilderAnalysisPatternsApiResponse = /** status 200 Successful
 export type GetPptBuilderAnalysisPatternsApiArg = {
   instanceId: string;
   teamId?: string | null;
+};
+export type LibraryImage = {
+  /** Readable path without extension, e.g. pictos/securite. */
+  path: string;
+  /** Folder of the image. */
+  category?: string | null;
+  /** Name of the image in the pack. */
+  member: string;
+  /** The sanitised SVG in the pack, when rasterised. */
+  source?: string | null;
+  width: number;
+  height: number;
+};
+export type RejectedImage = {
+  name: string;
+  reason: string;
+};
+export type ImageLibraryResponse = {
+  images?: LibraryImage[];
+  rejected?: RejectedImage[];
+  rejected_count?: number;
+  state?: string | null;
+  error?: string | null;
+  filename?: string | null;
+};
+export type ValidationError = {
+  loc: (string | number)[];
+  msg: string;
+  type: string;
+  input?: any;
+  ctx?: object;
+};
+export type HttpValidationError = {
+  detail?: ValidationError[];
+};
+export type BodyPutPptBuilderPlatformImages = {
+  file: string;
 };
 export type AnalysisSummary = {
   patterns: number;
@@ -265,16 +340,6 @@ export type PlatformTemplateResponse = {
   replacement_filename?: string | null;
   use_vision?: boolean;
 };
-export type ValidationError = {
-  loc: (string | number)[];
-  msg: string;
-  type: string;
-  input?: any;
-  ctx?: object;
-};
-export type HttpValidationError = {
-  detail?: ValidationError[];
-};
 export type BodyPutPptBuilderPlatformTemplate = {
   file: string;
   use_vision?: boolean;
@@ -296,6 +361,12 @@ export type AnalyzeResult = {
   dropped_overrides?: string[];
 };
 export const {
+  useGetPptBuilderPlatformImagesQuery,
+  useLazyGetPptBuilderPlatformImagesQuery,
+  usePutPptBuilderPlatformImagesMutation,
+  useDeletePptBuilderPlatformImagesMutation,
+  useGetPptBuilderAgentImagesQuery,
+  useLazyGetPptBuilderAgentImagesQuery,
   useGetPptBuilderPlatformQuery,
   useLazyGetPptBuilderPlatformQuery,
   useGetPptBuilderPlatformPatternsQuery,

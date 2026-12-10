@@ -93,6 +93,11 @@ from fred_capability_ppt_filler.builder.changes import (
 from fred_capability_ppt_filler.builder.charts import left_out_series, over_cap
 from fred_capability_ppt_filler.builder.checks import SlideReport
 from fred_capability_ppt_filler.builder.deck_plans import get_deck_plan_store
+from fred_capability_ppt_filler.builder.image_library import (
+    IMAGES_SLOT,
+    ImageLibrary,
+    image_library,
+)
 from fred_capability_ppt_filler.builder.models import (
     SLIDE_KINDS,
     SlideKind,
@@ -121,6 +126,7 @@ from fred_capability_ppt_filler.concurrency import (
     in_slot_thread,
 )
 from fred_capability_ppt_filler.fill import (
+    MAX_PREFETCHED_IMAGES,
     BuildNote,
     BuiltSlide,
     ImageBudgetError,
@@ -147,6 +153,7 @@ logger = logging.getLogger(__name__)
 PPT_BUILDER_CAPABILITY_ID = "ppt_builder"
 BUILD_TOOL_NAME = "build_presentation"
 LIST_IMAGES_TOOL_NAME = "list_images_in_folder"
+PLATFORM_IMAGES_KEY = f"{PPT_BUILDER_CAPABILITY_ID}:platform:{IMAGES_SLOT}"
 _TOOL_REF = "ppt_builder_build"
 _PPTX_CONTENT_TYPE = (
     "application/vnd.openxmlformats-officedocument.presentationml.presentation"
@@ -765,7 +772,7 @@ def _unusable(raw: object) -> Optional[str]:
 
 
 _NOT_AN_IMAGE = (
-    "is not a usable image document and was left out: use a document_id from "
+    "is not a usable image and was left out: use a path or a document_id from "
     "list_images_in_folder"
 )
 
@@ -1450,13 +1457,75 @@ class _BasePlans:
 # --- tools ------------------------------------------------------------------------------------
 
 
+def company_image_library(
+    ctx: "CapabilityContext[PptBuilderConfig, EmptyModel]",
+) -> Optional[ImageLibrary]:
+    """The agent's own library, else the platform's unless it has its own template."""
+    artifacts = ctx.services.preparation_artifacts
+    if ctx.config.images_sha256:
+        return image_library(artifacts, PPT_BUILDER_CAPABILITY_ID)
+    if ctx.config.template_sha256 is not None:
+        return None
+    return image_library(artifacts, PLATFORM_IMAGES_KEY)
+
+
+# Above this many paths the catalogue costs the model more than a second call.
+MAX_LISTED_IMAGES = 200
+_ROOT_CATEGORY = "."
+
+
+async def _library_catalog(
+    library: Optional[ImageLibrary], category: Optional[str] = None
+) -> str:
+    if library is not None:
+        try:
+            images = (await library.catalog()).images
+        except Exception:  # noqa: BLE001 - the turn goes on without the library
+            logger.warning("[PPTBUILD][TOOL] image library unreadable", exc_info=True)
+            images = []
+        wanted = (category or "").strip().strip("/").lower()
+        if wanted:
+            images = [
+                i for i in images if (i.category or _ROOT_CATEGORY).lower() == wanted
+            ]
+            if not images:
+                return f"No image in the category '{category}'."
+        if len(images) > MAX_LISTED_IMAGES:
+            counts = Counter(i.category or _ROOT_CATEGORY for i in images)
+            return json.dumps(
+                {
+                    "note": f"{len(images)} images: call again with one category.",
+                    "categories": dict(sorted(counts.items())),
+                },
+                ensure_ascii=False,
+            )
+        if images:
+            return json.dumps(
+                [
+                    {"path": i.path, **({"category": i.category} if i.category else {})}
+                    for i in images
+                ],
+                ensure_ascii=False,
+            )
+    return (
+        "No company image library is available. Pass a folder of the team's resources, "
+        "or build the deck without images."
+    )
+
+
 def build_list_images_tool(
     ctx: "CapabilityContext[PptBuilderConfig, EmptyModel]",
 ) -> BaseTool:
-    """List the image documents of one team folder, resolved at call time."""
+    """The company image library without a folder, else the image documents of
+    one team folder, resolved at call time."""
     services = ctx.services
+    library = company_image_library(ctx)
 
-    async def _list_images(folder: str) -> str:
+    async def _list_images(
+        folder: Optional[str] = None, category: Optional[str] = None
+    ) -> str:
+        if folder is None or not folder.strip().strip("/"):
+            return await _library_catalog(library, category)
         port = services.document_folders
         if port is None:
             raise RuntimeError(
@@ -1483,11 +1552,35 @@ def build_list_images_tool(
         coroutine=_list_images,
         name=LIST_IMAGES_TOOL_NAME,
         description=(
-            "List the image documents in one folder of the team's resources (pass the folder path, "
-            "e.g. 'Images/Sites'). Returns a JSON list of {document_id, name}; pass a document_id as an "
-            "image value in build_presentation. Only needed when the plan uses images."
+            "Without a folder: the company image library (pictograms, photos), a JSON list of "
+            "{path, category}; pass a path (e.g. 'pictos/securite') as an image value in "
+            "build_presentation; a large library returns its categories instead: call again "
+            "with `category` ('.' for images outside any folder). With a folder of the team's resources (e.g. 'Images/Sites'): "
+            "a JSON list of {document_id, name}; pass a document_id as an image value. Only "
+            "needed when the plan uses images."
         ),
     )
+
+
+async def _library_images(
+    library: Optional[ImageLibrary], image_ids: set[str]
+) -> Dict[str, object]:
+    """The bytes of the plan's images that name a library path, read from the pack."""
+    if library is None or not image_ids:
+        return {}
+    try:
+        found = await library.lookup(image_ids)
+    except Exception:  # noqa: BLE001 - its images are then reported as unusable
+        logger.warning("[PPTBUILD][TOOL] image library unreadable", exc_info=True)
+        return {}
+    ordered = sorted(found)
+    kept = {value: found[value] for value in ordered[:MAX_PREFETCHED_IMAGES]}
+    images = await library.read(kept)
+    for value in ordered[MAX_PREFETCHED_IMAGES:]:
+        images[value] = ImageBudgetError(
+            f"a deck holds at most {MAX_PREFETCHED_IMAGES} pictures"
+        )
+    return images
 
 
 def _guide(
@@ -1576,7 +1669,7 @@ def _description(
         "'- ' prefix for a sub-bullet, **bold** allowed), columns [{heading, bullets}], items [{number, "
         "heading, text, label, image"
         + (", trend (up, down or flat: an arrow before the number)" if trends else "")
-        + "}], image/images (document_ids from list_images_in_folder), "
+        + "}], image/images (paths or document_ids from list_images_in_folder), "
         + (
             "table {header, rows} for tabular data (total_row: true when the last row "
             "is a total; highlight_row, highlight_column: the first cell or header of "
@@ -1646,6 +1739,7 @@ def build_builder_tools(
     called = False
     variety = ctx.config.variety_check
     max_uses = ctx.config.variety_max_uses
+    library = company_image_library(ctx)
 
     # One build at a time: parallel calls of a round are refused by the
     # middleware, this guards the turn's state when the tool is called directly.
@@ -1797,15 +1891,18 @@ def build_builder_tools(
                 "content (title, bullets, items…) and call build_presentation again."
             )
         image_ids = _image_ids(plan)
-        if image_ids and services.document_content is None:
+        from_library = await _library_images(library, image_ids)
+        document_ids = image_ids - from_library.keys()
+        if document_ids and services.document_content is None:
             raise RuntimeError(
                 "ppt_builder: RuntimeServices.document_content is not available on this execution path."
             )
         # Pictures before the assignment, the template only after it: a plan
         # that needs revision costs no template fetch.
         prefetched = (
-            await _prefetch_image_bytes(image_ids, services) if image_ids else {}
+            await _prefetch_image_bytes(document_ids, services) if document_ids else {}
         )
+        prefetched.update(from_library)
         # The user validated the plan: its slides stay as they agreed.
         answered = validate_plan and plan_approved(history())
         proposing = (

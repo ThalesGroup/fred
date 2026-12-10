@@ -21,6 +21,7 @@ dependencies = [
   "pypdfium2>=4.30",
   # ppt_builder owns its analysis table (cap_ppt_builder_analysis).
   "sqlalchemy>=2.0",
+  "resvg-py>=0.2",
 ]
 classifiers = [
   "License :: OSI Approved :: Apache Software License",
