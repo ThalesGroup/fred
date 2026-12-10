@@ -349,8 +349,9 @@ publishes its definitions; a space Owner configures an instance and admits a run
 `kb_service` binds one organization and workload identity; a definition key is
 unique within that service, so separate deployments can publish the same software.
 `kb_definition` binds source ownership and its field declaration, `kb_instance`
-binds immutable configuration and placement, and `kb_run` records admitted scope
-and durable delivery. `kb_source_document` relates a source key to the existing
+binds immutable configuration and placement, `kb_schedule` holds the next scheduled
+admission of an unpaused instance with an interval, and `kb_run` records admitted
+scope and durable delivery. `kb_source_document` relates a source key to the existing
 document identity. These tables carry collection facts, not another document store
 or permission graph.
 

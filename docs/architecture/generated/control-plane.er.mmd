@@ -129,6 +129,7 @@ erDiagram
 "control_plane.kb_instance" }o--|| "control_plane.space" : "space_id"
 "control_plane.kb_instance" }o--|| "control_plane.folder" : "folder_id, space_id"
 "control_plane.kb_instance" }o--|| "control_plane.kb_definition" : "definition_id"
+"control_plane.kb_schedule" |o--|| "control_plane.kb_instance" : "instance_id"
 "control_plane.kb_run" }o--|| "control_plane.kb_service" : "runtime_id"
 "control_plane.kb_run" }o--|| "control_plane.kb_definition" : "definition_id"
 "control_plane.kb_run" }o--|| "control_plane.kb_definition" : "definition_id, runtime_id"
@@ -1016,9 +1017,12 @@ erDiagram
   text profile
   boolean paused
   integer interval_seconds
-  timestamp_with_time_zone next_run_at
   text created_by
   timestamp_with_time_zone created_at
+}
+"control_plane.kb_schedule" {
+  uuid instance_id FK
+  timestamp_with_time_zone next_run_at
 }
 "control_plane.kb_run" {
   uuid id

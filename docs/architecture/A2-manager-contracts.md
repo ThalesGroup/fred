@@ -64,7 +64,7 @@ are outside this catalogue.
 | Model source, offer and policy tables | [Organization model governance](A13-models.md). |
 | `folder`, `document`, `document_content`, `document_current` | Document placement, stored-content references and current content; bytes live in object storage. |
 | `document_upload`, `document_processing`, `generation`, `artifact`, `document_storage` | Upload receipts, exact-content processing attempts, derived output inventories and installation storage binding. |
-| `kb_definition`, `kb_instance`, `kb_run`, `kb_source_document` | [Managed-mirror admission](A9-documents.md#managed-mirror-admission), durable collection runs and source-to-document identity; document storage and policy remain shared. |
+| `kb_definition`, `kb_instance`, `kb_schedule`, `kb_run`, `kb_source_document` | [Managed-mirror admission](A9-documents.md#managed-mirror-admission), the scheduler's next admission, durable collection runs and source-to-document identity; document storage and policy remain shared. |
 | `powerpoint_file`, `capability_preparation` | [Managed PowerPoint originals and prepared data](A9-documents.md#powerpoint-builder-data). |
 | `wiki_page`, `wiki_revision` | Space-owned Wiki tree of pages and files and every proposal; a draft is bound to its conversation, accepted provenance survives it. That conversation is the Wiki's space's, or its agent belongs to that space (a team agent run in a project proposes to the team's Wiki on request). A file revision owns one `purpose='wiki'` document copy of an output of that conversation. |
 | `deletion` | Durable cleanup receipt, deliberately surviving removal of its target. `document_session_id` retains attachment provenance so team activity excludes private documents even after purge. |

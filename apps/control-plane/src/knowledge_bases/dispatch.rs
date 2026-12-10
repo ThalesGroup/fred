@@ -31,11 +31,11 @@ async fn expire(s: &AppState, id: Option<Uuid>, code: &str) -> Result<()> {
     Ok(())
 }
 async fn admit_scheduled(s: &AppState) -> Result<()> {
-    let candidates:Vec<(Uuid,Uuid)>=sqlx::query_as("select i.id,s.organization_id from kb_instance i join space s on s.id=i.space_id join space o on o.id=s.organization_id left join space p on p.id=s.parent_id join folder f on f.id=i.folder_id where not i.paused and i.interval_seconds is not null and i.next_run_at<=clock_timestamp() and s.deletion_id is null and o.deletion_id is null and (p.id is null or p.deletion_id is null) and f.deletion_id is null order by i.next_run_at,i.id limit 20").fetch_all(&s.pool).await?;
+    let candidates:Vec<(Uuid,Uuid)>=sqlx::query_as("select i.id,s.organization_id from kb_schedule k join kb_instance i on i.id=k.instance_id join space s on s.id=i.space_id join space o on o.id=s.organization_id left join space p on p.id=s.parent_id join folder f on f.id=i.folder_id where not i.paused and i.interval_seconds is not null and k.next_run_at<=clock_timestamp() and s.deletion_id is null and o.deletion_id is null and (p.id is null or p.deletion_id is null) and f.deletion_id is null order by k.next_run_at,k.instance_id limit 20").fetch_all(&s.pool).await?;
     for (instance, organization) in candidates {
         let mut tx = s.pool.begin().await?;
         crate::spaces::lock_organization_id(&mut tx, organization).await?;
-        let due:Option<DateTime<Utc>>=sqlx::query_scalar("select next_run_at from kb_instance where id=$1 and not paused and next_run_at<=clock_timestamp() for update").bind(instance).fetch_optional(&mut *tx).await?.flatten();
+        let due:Option<DateTime<Utc>>=sqlx::query_scalar("select k.next_run_at from kb_schedule k join kb_instance i on i.id=k.instance_id where k.instance_id=$1 and not i.paused and k.next_run_at<=clock_timestamp() for update of i").bind(instance).fetch_optional(&mut *tx).await?;
         let Some(due) = due else { continue };
         // If unavailable or already running, reconsider at the next configured interval.
         // A savepoint keeps expected admission refusal separate from SQL failures.
@@ -60,7 +60,7 @@ async fn admit_scheduled(s: &AppState) -> Result<()> {
             sqlx::query("rollback to savepoint kb_schedule")
                 .execute(&mut *tx)
                 .await?;
-            sqlx::query("update kb_instance set next_run_at=clock_timestamp()+make_interval(secs=>interval_seconds) where id=$1").bind(instance).execute(&mut *tx).await?;
+            sqlx::query("update kb_schedule k set next_run_at=clock_timestamp()+make_interval(secs=>i.interval_seconds) from kb_instance i where i.id=k.instance_id and k.instance_id=$1").bind(instance).execute(&mut *tx).await?;
         }
         tx.commit().await?;
     }

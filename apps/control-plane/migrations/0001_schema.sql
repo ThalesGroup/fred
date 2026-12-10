@@ -3197,14 +3197,19 @@ create table kb_instance (
     profile text not null,
     paused boolean not null default false,
     interval_seconds integer check (interval_seconds between 60 and 31536000),
-    next_run_at timestamptz,
     created_by text not null,
     created_at timestamptz not null default clock_timestamp(),
     foreign key(folder_id,space_id) references folder(id,space_id) on delete cascade,
     unique(id,space_id,folder_id,definition_id)
 );
 create index kb_instance_space on kb_instance(space_id);
-create index kb_instance_due on kb_instance(next_run_at,id) where not paused and interval_seconds is not null;
+-- The scheduler's cursor: a row exists while the instance is unpaused with an interval.
+-- Its writers hold the organization lock and the instance row lock; the dispatcher still checks the instance.
+create table kb_schedule (
+    instance_id uuid primary key references kb_instance(id) on delete cascade,
+    next_run_at timestamptz not null
+);
+create index kb_schedule_due on kb_schedule(next_run_at,instance_id);
 create table kb_run (
     id uuid primary key,
     instance_id uuid not null,

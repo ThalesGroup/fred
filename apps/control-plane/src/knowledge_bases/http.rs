@@ -320,7 +320,15 @@ async fn create_knowledge_base(
         .bind(format!("/{folder}/"))
         .execute(&mut *tx)
         .await?;
-    sqlx::query("insert into kb_instance(id,definition_id,space_id,folder_id,config,credential_refs,profile,interval_seconds,next_run_at,created_by,paused) values($1,$2,$3,$4,$5,$6,$7,$8,case when $8::integer is null or $10 then null else clock_timestamp() end,$9,$10)").bind(id).bind(input.definition_id).bind(space_id).bind(folder).bind(config).bind(serde_json::to_value(input.credential_refs).map_err(anyhow::Error::from)?).bind(input.profile).bind(input.interval_seconds).bind(&user.uid).bind(input.paused).execute(&mut *tx).await?;
+    sqlx::query("insert into kb_instance(id,definition_id,space_id,folder_id,config,credential_refs,profile,interval_seconds,created_by,paused) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)").bind(id).bind(input.definition_id).bind(space_id).bind(folder).bind(config).bind(serde_json::to_value(input.credential_refs).map_err(anyhow::Error::from)?).bind(input.profile).bind(input.interval_seconds).bind(&user.uid).bind(input.paused).execute(&mut *tx).await?;
+    if !input.paused && input.interval_seconds.is_some() {
+        sqlx::query(
+            "insert into kb_schedule(instance_id,next_run_at) values($1,clock_timestamp())",
+        )
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    }
     let result = instance(&mut tx, id).await?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, ResponseJson(result)))
@@ -343,7 +351,18 @@ async fn update_knowledge_base(
     let (mut tx, _) =
         crate::spaces::authorized_mutation(&s.pool, &user.uid, row.space_id, Permission::Manage)
             .await?;
-    sqlx::query("update kb_instance set paused=$2,interval_seconds=$3,next_run_at=case when $2 or $3::integer is null then null else clock_timestamp()+make_interval(secs=>$3) end where id=$1").bind(id).bind(input.paused).bind(input.interval_seconds).execute(&mut *tx).await?;
+    sqlx::query("update kb_instance set paused=$2,interval_seconds=$3 where id=$1")
+        .bind(id)
+        .bind(input.paused)
+        .bind(input.interval_seconds)
+        .execute(&mut *tx)
+        .await?;
+    match (input.paused, input.interval_seconds) {
+        (false, Some(seconds)) => sqlx::query("insert into kb_schedule(instance_id,next_run_at) select id,clock_timestamp()+make_interval(secs=>$2) from kb_instance where id=$1 on conflict(instance_id) do update set next_run_at=excluded.next_run_at").bind(id).bind(seconds),
+        _ => sqlx::query("delete from kb_schedule where instance_id=$1").bind(id),
+    }
+    .execute(&mut *tx)
+    .await?;
     let result = instance(&mut tx, id).await?;
     tx.commit().await?;
     Ok(ResponseJson(result))
