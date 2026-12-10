@@ -3877,6 +3877,9 @@
           "htmlArtifact": {
             "render_html_artifact": "Création d'un contenu interactif"
           },
+          "dataManipulation": {
+            "manipulate_data": "Exécution d'un script"
+          },
           "geo": {
             "geo_render_points": "Affichage de la carte"
           },

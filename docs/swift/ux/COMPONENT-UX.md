@@ -993,9 +993,10 @@ how `ThoughtTrace` trims the rail when a reasoning row opens or closes the seque
 
 - **Close affordance** — `InlineDrawer` already uses the `Icon`-atom close button.
 
-- **Scripted operations (2026-12-09)** - The drawer displays the recorded `code`
-  field of `manipulate_data` in a copyable Python block. The header shows the call
-  status and execution time.
+- **Scripted operations (2026-12-09)** - The trace row and drawer label the call
+  "Running a script". The drawer displays the recorded `code` field of
+  `manipulate_data` in a copyable Python block. The header shows the call status
+  and execution time.
 
 - **Native web research view (2026-10-06)** — `web_search` and `fetch_url`
   get their own label, show the query or public URL on the row with

@@ -205,6 +205,7 @@ const TOOL_LABEL_GROUPS: Record<string, readonly string[]> = {
     "wiki_propose_page",
   ],
   "capabilities.htmlArtifact": ["render_html_artifact"],
+  "capabilities.dataManipulation": ["manipulate_data"],
   "capabilities.geo": ["geo_render_points"],
   "capabilities.chart": ["chart_render"],
   "capabilities.pptFiller": ["list_images_in_folder", "fill_ppt_template", "build_presentation"],
