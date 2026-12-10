@@ -106,8 +106,6 @@ application path writes it yet.
 | --- | --- | --- | --- | --- |
 | 1. Immutability | `agent_instance` | `agent_definition` / `protect_agent_definition` | BEFORE INSERT OR UPDATE / ROW | agent identity, placement and creation provenance; edit attribution |
 | 1. Immutability | `application` | `application_identity` / `preserve_application_identity` | BEFORE UPDATE / ROW | application UUID, logical name and owning organization |
-| 1. Immutability | `business_process_case` | `business_process_case_immutable` / `protect_business_process` | BEFORE UPDATE / ROW | adopted method and creation request remain unchanged |
-| 1. Immutability | `business_process_review` | `business_process_review_immutable` / `protect_business_process` | BEFORE UPDATE / ROW | submitted input and terminal reviews remain unchanged |
 | 1. Immutability | `business_process_workspace` | `business_process_workspace_immutable` / `protect_business_process_workspace` | BEFORE UPDATE / ROW | workspace identity remains unchanged; every update advances revision |
 | 1. Immutability | `business_process_workspace_decision` | `business_process_workspace_decision_immutable` / `protect_business_process_workspace` | BEFORE UPDATE / ROW | authenticated workspace decisions cannot be rewritten |
 | 1. Immutability | `document` | `document_copy_frozen` / `forbid_document_copy_change` | BEFORE UPDATE / ROW | published Wiki and marketplace copies keep their bytes until retirement |
@@ -134,7 +132,6 @@ application path writes it yet.
 | 2. Cross-row consistency | `agent_template_policy` | `agent_template_policy_organization` / `require_organization_space` | BEFORE INSERT OR UPDATE / ROW | template policy belongs to an organization |
 | 2. Cross-row consistency | `application` | `application_organization` / `require_model_policy_organization` | BEFORE INSERT OR UPDATE / ROW | application owner is an organization |
 | 2. Cross-row consistency | `avatar` | `avatar_space_kind` / `require_team_avatar` | BEFORE INSERT OR UPDATE / ROW | collective avatars belong only to teams and projects; personal avatars belong to subjects |
-| 2. Cross-row consistency | `business_process_decision` | `business_process_decision_immutable` / `protect_business_process` | BEFORE INSERT OR UPDATE / ROW | only the nominated reviewer owns an immutable decision |
 | 2. Cross-row consistency | `document` | `document_current_valid` / `protect_document_current` | BEFORE INSERT OR UPDATE / ROW | live owned content and atomic exact-content source publication |
 | 2. Cross-row consistency | `document` | `kb_source_placement` / `protect_kb_source_placement` | BEFORE UPDATE / ROW | managed source placement and name are immutable |
 | 2. Cross-row consistency | `document_content` | `document_preview_valid` / `protect_document_preview` | BEFORE INSERT / ROW | preview belongs to its primary content |

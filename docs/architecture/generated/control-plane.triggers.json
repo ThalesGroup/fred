@@ -56,27 +56,6 @@
     "when": "BEFORE INSERT OR UPDATE / ROW"
   },
   {
-    "comment": "assertion: immutability - adopted method and creation request remain unchanged",
-    "function": "protect_business_process",
-    "table": "business_process_case",
-    "trigger": "business_process_case_immutable",
-    "when": "BEFORE UPDATE / ROW"
-  },
-  {
-    "comment": "assertion: consistency - only the nominated reviewer owns an immutable decision",
-    "function": "protect_business_process",
-    "table": "business_process_decision",
-    "trigger": "business_process_decision_immutable",
-    "when": "BEFORE INSERT OR UPDATE / ROW"
-  },
-  {
-    "comment": "assertion: immutability - submitted input and terminal reviews remain unchanged",
-    "function": "protect_business_process",
-    "table": "business_process_review",
-    "trigger": "business_process_review_immutable",
-    "when": "BEFORE UPDATE / ROW"
-  },
-  {
     "comment": "assertion: immutability - workspace identity remains unchanged; every update advances revision",
     "function": "protect_business_process_workspace",
     "table": "business_process_workspace",

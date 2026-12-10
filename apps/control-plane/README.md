@@ -2823,9 +2823,7 @@ files are not archived by this MVP; changed or unavailable evidence must be
 examined again. Space retirement deletes the associated stored records.
 
 The existing PostgreSQL database stores the organization and project register
-(`business_process_workspace`) with reset-safe instance identity and confirmed edits. The superseded
-review tables (`business_process_case`, `business_process_review`, `business_process_decision`) remain
-in the schema, but have no runtime API, MCP tools or UI consumers.
+(`business_process_workspace`) with reset-safe instance identity and confirmed edits.
 There is no database per project and no new Temporal workflow for this capability. Use the supported
 `initialize-schema` command; never rewrite applied migration fingerprints or
 reset shared data as a trial step. The REST contract generates the frontend

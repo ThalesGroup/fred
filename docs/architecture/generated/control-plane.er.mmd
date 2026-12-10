@@ -151,10 +151,6 @@ erDiagram
 "control_plane.agent_memory_proposal" }o--|| "control_plane.agent_instance" : "agent_instance_id, space_id"
 "control_plane.agent_memory_proposal" }o--|| "control_plane.agent_memory_note" : "result_note_id, agent_instance_id"
 "control_plane.agent_memory_proposal" }o--|| "control_plane.agent_memory_note" : "note_id, agent_instance_id"
-"control_plane.business_process_case" }o--|| "control_plane.space" : "space_id"
-"control_plane.business_process_case" }o--|| "control_plane.business_process_review" : "current_review_id, id"
-"control_plane.business_process_review" }o--|| "control_plane.business_process_case" : "case_id"
-"control_plane.business_process_decision" |o--|| "control_plane.business_process_review" : "review_id"
 "control_plane.business_process_workspace" |o--|| "control_plane.space" : "space_id"
 "control_plane.business_process_workspace_decision" }o--|| "control_plane.business_process_workspace" : "space_id"
 
@@ -1135,40 +1131,6 @@ erDiagram
   text decided_by
   timestamp_with_time_zone decided_at
   uuid result_note_id FK
-}
-"control_plane.business_process_case" {
-  uuid id FK
-  uuid space_id FK
-  uuid request_id
-  jsonb request
-  text name
-  jsonb method
-  jsonb method_source
-  uuid current_review_id FK
-  text created_by
-  timestamp_with_time_zone created_at
-  timestamp_with_time_zone updated_at
-}
-"control_plane.business_process_review" {
-  uuid id
-  uuid case_id FK
-  integer number
-  text status
-  integer revision
-  jsonb input
-  jsonb preview
-  text reviewer_user_id
-  timestamp_with_time_zone submitted_at
-  text created_by
-  timestamp_with_time_zone created_at
-}
-"control_plane.business_process_decision" {
-  uuid review_id FK
-  text actor_user_id
-  timestamp_with_time_zone decided_at
-  text outcome
-  text comment
-  jsonb snapshot
 }
 "control_plane.business_process_workspace" {
   uuid space_id FK
