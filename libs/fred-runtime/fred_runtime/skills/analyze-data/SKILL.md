@@ -35,8 +35,7 @@ metadata:
 4. Use `manipulate_data` when available for calculations and small data
    transformations. Pass the needed values as `data_json` and use its result.
    Otherwise use another declared computation tool or show the arithmetic for
-   small, complete inputs. For overall rates, sum matching numerators and
-   denominators before dividing. Treat a zero denominator as undefined.
+   small, complete inputs.
 
 5. Validate the result against independent checks useful for this question:
    reconcile subgroup totals, inspect unexpected ranges, and spot-check a
