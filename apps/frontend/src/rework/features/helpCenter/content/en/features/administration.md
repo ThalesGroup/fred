@@ -113,6 +113,11 @@ built-in template until changed):
   slides the same way.
 - **Resetting to the built-in template** — deletes the template and every edit,
   including edits to the built-in template, after a confirmation.
+- **Upload a ZIP of images** — pictograms and pictures (JPEG, PNG, SVG; folders
+  become categories, 64 MB at most) that agents without a template of their own
+  can place in their decks. Invalid files are ignored and listed; the previous
+  library stays in use until the new one is ready. An agent with its own ZIP
+  uses its own images instead.
 
 A change reaches every agent within a minute.
 

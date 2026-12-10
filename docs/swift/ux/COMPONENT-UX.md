@@ -1449,6 +1449,14 @@ built-in template.
 - **Guide link.** Last line of the template card: "How to prepare your
   template?", a Body Small `primary` link (underlined on hover) opening the
   Help Center guide `guides/prepare-powerpoint-template` in a new tab.
+- **Image library** (`PptBuilderAgentImages`). A setting card under the
+  template card: outlined "Upload a ZIP of images" button (`.zip`) and a
+  `Chip` (`image`) naming the agent's ZIP, else "Platform images: {n}", else,
+  with an own template, "No images (own template without a ZIP)". A staged ZIP
+  is prepared after the save; its catalogue (`GET /analysis/{instance_id}/images`,
+  polled every 3 s while preparing) shows the image count and the ignored files
+  with their reason, each folded in a `<details>`. Removing the chip clears
+  `images_sha256`.
 - **Plan approval** (`PptBuilderPlanSettings`). A setting card right under
   the template card, outside the advanced settings: the switch row "Validate
   the plan before building" (default off) with its Body Small description.
@@ -1516,6 +1524,10 @@ settings".
   Fred) template until it ends", polled every 3 s; a failed replacement is an
   `error` line saying agents keep the previous template, plus the backend's
   reason.
+- **Image library card** (`PptBuilderPlatformImages`): the agent form's image
+  card on `GET/PUT/DELETE /platform/images`; the current library stays in use
+  while a replacement is prepared, and a failed one shows the backend's reason.
+  Hidden when the runtime has no shared preparation.
 - **Vision settings**: the agent form's `PptBuilderVisionSettings`, its first
   option "The platform's default AI model", then the catalogue's vision
   profiles; applied at the next upload or re-run.
