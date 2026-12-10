@@ -8,15 +8,15 @@ configuration_reason: "Fork preparation uses a dedicated Temporal task queue and
 
 ## Applicability
 
-Deployments enabling the branch action on completed assistant replies and
-inheriting files available at the selected checkpoint.
+Deployments upgrading the Control Plane, Runtime and Knowledge Flow. The
+branch action additionally requires the Temporal configuration below.
 
 ## Prerequisites
 
-Enable the existing `control-plane-worker` deployment and the Temporal
-scheduler backend. The API and worker use the authenticated Control Plane
-workload credentials. Mirror the API's Runtime catalog in the worker when
-overriding the chart defaults.
+To enable conversation branching, run the existing `control-plane-worker`
+deployment with the Temporal scheduler backend. The API and worker use the
+authenticated Control Plane workload credentials. Mirror the API's Runtime
+catalog in the worker when overriding the chart defaults.
 
 ## Configuration
 
@@ -45,19 +45,25 @@ require no OpenFGA platform administrator grant.
 
 ## Upgrade
 
-Schedule a maintenance window for file inheritance. Drain the fork activity
-queue and pause attachment uploads, deletions and conversation erasure for the
-upgrade. Run the Runtime and Control Plane migration jobs before rolling out
-the new pods. Runtime revision `af7b400b6b16` adds nullable checkpoint and
-receipt fields, plus the editing version store. Control Plane revision
-`d3f00e8d8291` adds fork preparation and attachment cleanup state. Existing
-history requires no backfill.
+Plan the Runtime, Control Plane and installed Office capability migrations
+in the same maintenance window.
 
-Update every Control Plane, Knowledge Flow and Runtime replica before
-resuming traffic and restarting fork activities. A Knowledge Flow
-replica from the previous release can physically delete a document shared by
-several conversations. The new fork worker requires the Runtime file receipt
-before making a branch ready.
+1. Back up the Runtime and Control Plane databases. Pause Office editing,
+   attachment uploads and deletions, and conversation erasure. Drain Runtime
+   replicas and any fork preparation activity before running the migration jobs.
+2. Run the Runtime and Control Plane migration jobs before starting the updated
+   pods. Run each job through its head, with the installed Office capabilities
+   present in the Runtime migration image. The Office procedures below describe
+   revisions applied in this same Runtime migration run. Runtime revision
+   `af7b400b6b16` adds nullable checkpoint and receipt fields and the editing
+   version store. Control Plane revision `d3f00e8d8291` adds fork preparation
+   and attachment cleanup state. Existing conversation history requires no
+   backfill.
+3. Update every Control Plane, Knowledge Flow and Runtime replica before resuming
+   the paused traffic and fork activities. A Knowledge Flow replica from the
+   previous release can physically delete a document shared by several
+   conversations. The new fork worker requires the Runtime file receipt before
+   making a branch ready.
 
 When replacing an earlier draft build, also pause automatic attachment cleanup
 by stopping the Control Plane workers that retry it, and stop any old API

@@ -622,7 +622,7 @@ class SpreadsheetCapability(AgentCapability[EmptyModel, EmptyModel, EmptyModel])
 
     manifest = CapabilityManifest(
         id=SPREADSHEET_CAPABILITY_ID,
-        version="0.1.1",
+        version="0.1.2",
         name="capability.spreadsheet.name",
         description="capability.spreadsheet.description",
         icon="table_chart",
