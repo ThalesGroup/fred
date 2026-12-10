@@ -925,6 +925,19 @@
     }
   },
   "chatbot": {
+    "mcpOAuth": {
+      "title": "External tool connections",
+      "enterprise": "Enterprise SSO",
+      "enterpriseConnected": "SSO session active",
+      "connected": "Account connected",
+      "connectionRequired": "Connection required",
+      "connect": "Connect",
+      "disconnect": "Disconnect",
+      "action": "{{action}} {{name}}",
+      "popupBlocked": "Your browser blocked the sign-in window. Allow pop-ups for this site and try again.",
+      "completed": "Authorization complete. You can close this window.",
+      "error": "The connection could not be updated. Try again."
+    },
     "sourceDetails": {
       "title": "Title",
       "folder_one": "Folder",
@@ -6624,6 +6637,10 @@
         "todo": "To do"
       },
       "advanced-chat": {
+        "mcpOAuth": {
+          "title": "Connect an external tool",
+          "body": "Select Connect to authorize the external tool in a separate window. Once your account is connected, the tool becomes available in this conversation."
+        },
         "label": "Advanced chat",
         "summary": "Use a skill with /, files, tool settings, reasoning and the agent's trace.",
         "attachments": {

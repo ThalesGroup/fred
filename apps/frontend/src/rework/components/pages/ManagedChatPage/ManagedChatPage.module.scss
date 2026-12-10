@@ -507,3 +507,25 @@
   color: var(--on-surface);
   font: var(--font-body-medium);
 }
+.mcpOAuthMenu {
+  width: min(20rem, calc(100vw - 5rem));
+}
+
+.mcpOAuthConnection {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  align-items: center;
+  gap: var(--spacing-s);
+  padding: var(--spacing-xs) var(--spacing-s);
+}
+
+.mcpOAuthService {
+  color: var(--on-surface);
+  font: var(--font-label-large);
+  overflow-wrap: anywhere;
+}
+
+.mcpOAuthStatus {
+  color: var(--on-surface-retreat);
+  font: var(--font-body-small);
+}

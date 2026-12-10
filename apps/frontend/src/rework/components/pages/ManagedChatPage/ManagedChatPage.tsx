@@ -18,6 +18,7 @@ import { useDispatch, useSelector } from "react-redux";
 import { useTranslation } from "react-i18next";
 import { ConversationThread } from "./ConversationThread/ConversationThread";
 import { ManagedChatWelcome } from "./ManagedChatWelcome";
+import { McpOAuthConnections } from "./McpOAuthConnections";
 import { ConversationOutlineRail } from "@shared/molecules/ConversationOutlineRail/ConversationOutlineRail";
 import { sameTurnIds, toOutlinePreview, toTurnIds } from "@shared/molecules/ConversationOutlineRail/outlineItems";
 import { RichInputField } from "@shared/molecules/RichInputField/RichInputField";
@@ -896,6 +897,13 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
                 />
               )}
             </ComposerActionsMenu>
+          )}
+          {!chat.executionDisabled && (
+            <McpOAuthConnections
+              teamId={teamId}
+              agentInstanceId={agentInstanceId}
+              disabled={composerControlsDisabled}
+            />
           )}
         </>
       }
