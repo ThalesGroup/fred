@@ -6,8 +6,10 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 
-const state = vi.hoisted(() => ({ available: null as boolean | null, failed: false }));
-vi.mock("./usePptBuilderAnalysis", () => ({ usePptBuilderAnalysis: () => ({}) }));
+const state = vi.hoisted(() => ({ available: null as boolean | null, failed: false, hasPersistedTemplate: true }));
+vi.mock("./usePptBuilderAnalysis", () => ({
+  usePptBuilderAnalysis: () => ({ hasPersistedTemplate: state.hasPersistedTemplate }),
+}));
 vi.mock("./useVisionAvailability", () => ({ useVisionAvailability: () => state }));
 vi.mock("./PptBuilderTemplatePanel", () => ({ PptBuilderTemplatePanel: () => null }));
 
@@ -21,7 +23,8 @@ afterEach(() => {
   cleanup = undefined;
 });
 
-function renderForm(onConfigChange: (key: string, value: unknown) => void) {
+function renderForm(onConfigChange: (key: string, value: unknown) => void, hasPersistedTemplate = true) {
+  state.hasPersistedTemplate = hasPersistedTemplate;
   const container = document.createElement("div");
   document.body.appendChild(container);
   const root = createRoot(container);
@@ -49,6 +52,14 @@ it("preserves a saved vision choice when the availability request fails", () => 
   state.failed = true;
   const onConfigChange = vi.fn();
   renderForm(onConfigChange);
+  expect(onConfigChange).not.toHaveBeenCalled();
+});
+
+it("keeps the built-in template configuration untouched when vision is unavailable", () => {
+  state.available = false;
+  state.failed = false;
+  const onConfigChange = vi.fn();
+  renderForm(onConfigChange, false);
   expect(onConfigChange).not.toHaveBeenCalled();
 });
 

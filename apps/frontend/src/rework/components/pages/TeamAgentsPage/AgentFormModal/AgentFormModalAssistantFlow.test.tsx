@@ -310,11 +310,68 @@ describe("AgentFormModal + creation assistant (real body and dialog)", () => {
     });
   });
 
+  it("saves a pack exclusion and an inherited tool's custom settings", async () => {
+    const onSubmit = renderModal(undefined, {
+      ...TEMPLATE,
+      inherited_capability_ids: ["spreadsheet", "document_extract"],
+      available_capabilities: [
+        {
+          id: "spreadsheet",
+          version: "1",
+          name: "Spreadsheet",
+          description: "Generate spreadsheets",
+          icon: "table_chart",
+        },
+        {
+          id: "document_extract",
+          version: "1",
+          name: "Extract information",
+          description: "Read a document",
+          icon: "find_in_page",
+          config_fields: [{ key: "require_confirmation", type: "boolean", title: "Confirm extraction", default: true }],
+        },
+      ],
+    });
+
+    await click("rework.teams.formAgent.sections.tools");
+    const spreadsheet = buttonWith("rework.teams.formAgent.capabilities.packs.spreadsheet.title");
+    expect(spreadsheet.getAttribute("aria-checked")).toBe("true");
+    act(() => spreadsheet.click());
+    expect(spreadsheet.getAttribute("aria-checked")).toBe("false");
+
+    act(() =>
+      document
+        .querySelector<HTMLInputElement>('input[aria-label="rework.teams.formAgent.capabilities.viewToggle.aria"]')!
+        .click(),
+    );
+    expect(document.querySelector<HTMLInputElement>('input[aria-label="Spreadsheet"]')!.checked).toBe(false);
+    const confirmation = [...document.querySelectorAll("label")]
+      .find((label) => label.textContent?.includes("Confirm extraction"))!
+      .querySelector<HTMLInputElement>("input")!;
+    expect(confirmation.checked).toBe(true);
+    act(() => confirmation.click());
+
+    await click("rework.teams.formAgent.sections.commitments");
+    typeInto(
+      inputLabelled("rework.teams.formAgent.fields.usageStatement.label") as HTMLTextAreaElement,
+      "Internal use.",
+    );
+    await click("rework.create");
+    expect(onSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        selectedCapabilityIds: ["document_extract"],
+        excludedInheritedCapabilityIds: ["spreadsheet"],
+        capabilityConfigValues: { document_extract: { require_confirmation: false } },
+      }),
+    );
+  });
+
   it.each([true, false])(
     "preserves the Advanced diagram choice (%s) when applying suggested tools",
     async (checked) => {
       const onSubmit = renderModal(undefined, {
         ...TEMPLATE,
+        inherited_capability_ids: ["technical_diagram"],
         available_capabilities: [
           ...(TEMPLATE.available_capabilities ?? []),
           {
@@ -322,7 +379,7 @@ describe("AgentFormModal + creation assistant (real body and dialog)", () => {
             version: "1",
             name: "Technical diagrams",
             description: "Editable draw.io diagrams",
-            icon: "hub",
+            icon: "schema",
           },
         ],
       });
@@ -347,7 +404,8 @@ describe("AgentFormModal + creation assistant (real body and dialog)", () => {
       await click("rework.create");
       expect(onSubmit).toHaveBeenCalledWith(
         expect.objectContaining({
-          selectedCapabilityIds: checked ? ["team_wiki", "technical_diagram"] : ["team_wiki"],
+          selectedCapabilityIds: ["team_wiki"],
+          excludedInheritedCapabilityIds: checked ? undefined : ["technical_diagram"],
         }),
       );
     },

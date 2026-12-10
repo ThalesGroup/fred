@@ -73,13 +73,14 @@ describe("defaultCapabilitySelection", () => {
     expect(defaultCapabilitySelection(undefined)).toEqual([]);
   });
 
-  it("adds technical diagrams to the template defaults when available", () => {
+  it("preserves inheritance when a new agent saves the template defaults", () => {
     const template = {
       ...makeCapabilityTemplate(["team_wiki", "technical_diagram"]),
       default_capability_ids: ["team_wiki"],
+      inherited_capability_ids: ["technical_diagram"],
     };
 
-    expect(defaultCapabilitySelection(template)).toEqual(["team_wiki", "technical_diagram"]);
+    expect(defaultCapabilitySelection(template)).toEqual(["team_wiki"]);
   });
 });
 
@@ -184,6 +185,38 @@ describe("buildAgentFormSubmitPayload", () => {
     expect(payload.templateHasCapabilities).toBe(true);
     expect(payload.selectedCapabilityIds).toEqual(["ppt-filler"]);
     expect(payload.capabilityConfigValues).toEqual({ "ppt-filler": { tone: "formal" } });
+  });
+
+  it("pins an inherited presentation builder only when its custom template is saved", () => {
+    const template = {
+      ...makeCapabilityTemplate(["ppt_builder"]),
+      inherited_capability_ids: ["ppt_builder"],
+    };
+    const file = new File(["template"], "template.pptx");
+    const form = {
+      templateId: template.template_id,
+      displayName: "Agent",
+      role: "",
+      description: "",
+      usageStatement: "",
+      recommendedChatProfileId: null,
+      tuningValues: {},
+      ...EMPTY_CAPABILITY_STATE,
+      capabilityAssetFiles: { ppt_builder: { template: file } },
+    };
+
+    expect(buildAgentFormSubmitPayload(form, template)).toMatchObject({
+      selectedCapabilityIds: ["ppt_builder"],
+      capabilityAssetFiles: { ppt_builder: { template: file } },
+    });
+    expect(buildAgentFormSubmitPayload({ ...form, capabilityAssetFiles: {} }, template)).toMatchObject({
+      selectedCapabilityIds: [],
+      capabilityAssetFiles: {},
+    });
+    expect(buildAgentFormSubmitPayload(form, template, ["ppt_builder"])).toMatchObject({
+      selectedCapabilityIds: [],
+      capabilityAssetFiles: {},
+    });
   });
 
   it("preserves partial document access selections on an unrelated edit", () => {

@@ -146,7 +146,7 @@ logger = logging.getLogger(__name__)
 
 PPT_BUILDER_CAPABILITY_ID = "ppt_builder"
 BUILD_TOOL_NAME = "build_presentation"
-LIST_IMAGES_TOOL_NAME = "list_images_in_folder"
+LIST_IMAGES_TOOL_NAME = "list_presentation_images"
 _TOOL_REF = "ppt_builder_build"
 _PPTX_CONTENT_TYPE = (
     "application/vnd.openxmlformats-officedocument.presentationml.presentation"
@@ -766,7 +766,7 @@ def _unusable(raw: object) -> Optional[str]:
 
 _NOT_AN_IMAGE = (
     "is not a usable image document and was left out: use a document_id from "
-    "list_images_in_folder"
+    "list_presentation_images"
 )
 
 
@@ -1576,7 +1576,7 @@ def _description(
         "'- ' prefix for a sub-bullet, **bold** allowed), columns [{heading, bullets}], items [{number, "
         "heading, text, label, image"
         + (", trend (up, down or flat: an arrow before the number)" if trends else "")
-        + "}], image/images (document_ids from list_images_in_folder), "
+        + "}], image/images (document_ids from list_presentation_images), "
         + (
             "table {header, rows} for tabular data (total_row: true when the last row "
             "is a total; highlight_row, highlight_column: the first cell or header of "

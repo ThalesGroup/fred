@@ -898,6 +898,22 @@ describe("useChatSse — send() ordering barrier and prepare-execution failure h
     fetchSpy.mockRestore();
   });
 
+  it("keeps the draft when fresh preparation removes its selected diagram tool", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    mount();
+    await act(async () => {
+      expect(
+        await latest.send("Edit this diagram", "session-1", undefined, {
+          technical_diagram: { diagram_id: "9f32801b-45d0-41c5-829d-a04d07757379", revision_id: "a".repeat(64) },
+        }),
+      ).toBe(false);
+    });
+    expect(onTurnStartedMock).not.toHaveBeenCalled();
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(onErrorMock).toHaveBeenCalledWith(expect.stringContaining("chatbot.diagramTargetUnavailable"));
+    fetchSpy.mockRestore();
+  });
+
   it("opens the diagram drawer on the first published reply even after a draft tool result", async () => {
     const diagram = {
       type: "technical_diagram",

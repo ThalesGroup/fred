@@ -234,6 +234,7 @@ class _FakeAgentInstanceStore:
         updated_by: str | None = None,
         recommended_capability_id: str | None = None,
         keep_stored_recommendation: bool = False,
+        keep_stored_inherited_exclusions: bool = False,
     ) -> AgentInstanceRecord | None:
         record = next(
             (
@@ -258,6 +259,12 @@ class _FakeAgentInstanceStore:
                         "recommended_chat_profile_id": (
                             record.tuning.recommended_chat_profile_id
                         )
+                    }
+                )
+            if keep_stored_inherited_exclusions:
+                tuning = tuning.model_copy(
+                    update={
+                        "excluded_inherited_capability_ids": record.tuning.excluded_inherited_capability_ids
                     }
                 )
             record.tuning = tuning
@@ -1816,6 +1823,7 @@ async def test_team_agent_templates_aggregates_runtime_catalog(
             "default_tuning_fields": [],
             "available_capabilities": [],
             "supports_capabilities": True,
+            "inherited_capability_ids": [],
             "default_capability_ids": [],
         }
     ]
@@ -1849,9 +1857,11 @@ async def test_team_agent_instances_returns_managed_identity(
             "status": "enabled",
             "created_by": "internal-admin",
             "tuning_field_values": {},
+            "excluded_inherited_capability_ids": [],
+            "inherited_capability_ids": [],
+            "capability_config": {},
             "runtime_status": "unavailable",
             "catalog_warnings": [],
-            "capability_config": {},
         }
     ]
 

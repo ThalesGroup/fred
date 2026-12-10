@@ -85,6 +85,10 @@ Deux façons de choisir, via l'interrupteur **Avancé** en haut de l'onglet :
 Le mode Simple couvre les usages courants. Le mode Avancé reste accessible à
 tout moment.
 
+Vous pouvez désactiver un outil inclus par la plateforme pour cet agent dans
+**Avancé**. Si vous modifiez les réglages d'un outil hérité, l'agent conserve
+sa propre sélection.
+
 > Dépliez un pack (**Capacités incluses**) pour voir son détail. Ce que fait
 > chaque capacité, ses limites et un exemple d'emploi figurent sur la page
 > [Les capacités](/help/fr/features/capabilities). **La liste affichée par

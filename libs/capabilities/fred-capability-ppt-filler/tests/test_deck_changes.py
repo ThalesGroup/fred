@@ -1274,7 +1274,7 @@ async def test_a_picture_design_asked_for_a_slide_without_picture_is_refused(
     (problem,) = _payload(text)["slides"]
     assert "its picture area would stay empty" in problem["problem"]
     assert any(
-        "give a picture from list_images_in_folder" in o for o in problem["options"]
+        "give a picture from list_presentation_images" in o for o in problem["options"]
     )
     assert len(workspace.writes) == 1
 

@@ -2410,6 +2410,11 @@ round trip rather than a new one. `_iterate_runtime_event_payloads` now takes
 `reasoning_enabled_model_ids` as a parameter sourced from this resolved
 target instead of reading it off the caller-supplied context.
 
+Managed bindings also carry `inherited_capability_ids` computed from current
+space grants and the agent's exclusions. The runtime includes an inherited
+tool when the current pod declares it eligible and supports the agent's
+execution model. Preparation reports the matching routes to managed chat.
+
 **Left alone, on purpose:** `chat_default_profile_id`/`agent_profile_overrides`
 keep riding the client-forwarded context unchanged. The per-turn model
 `can_use` check already stops a request from reaching a model the team isn't

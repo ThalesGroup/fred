@@ -22,6 +22,12 @@ from sqlalchemy.orm import Mapped, mapped_column
 from control_plane_backend.models.base import Base, utcnow
 
 
+class CapabilityAgentDefaultRow(Base):
+    __tablename__ = "capability_agent_default"
+
+    capability_id: Mapped[str] = mapped_column(String(255), primary_key=True)
+
+
 class TeamCapabilitySettingsRow(Base):
     """ORM model for the ``team_capability_settings`` table (CAPAB-01 / #1980).
 
