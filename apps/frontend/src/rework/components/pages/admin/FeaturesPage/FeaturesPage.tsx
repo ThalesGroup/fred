@@ -585,10 +585,18 @@ export default function FeaturesPage() {
                         inFlightAgentDefaultRef.current = true;
                         setTogglingAgentDefaultId(cap.id);
                         try {
-                          await setAgentDefault({
+                          const { enabled } = await setAgentDefault({
                             capabilityId: cap.id,
                             setCapabilityAgentDefaultRequest: { enabled: !cap.agent_default },
                           }).unwrap();
+                          showSuccess({
+                            summary: t(
+                              enabled
+                                ? "rework.admin.capabilities.agentDefaultEnabled"
+                                : "rework.admin.capabilities.agentDefaultDisabled",
+                              { name: capabilityLabel(t, cap) },
+                            ),
+                          });
                         } catch (error) {
                           showError({
                             summary: t("rework.admin.capabilities.agentDefaultError"),

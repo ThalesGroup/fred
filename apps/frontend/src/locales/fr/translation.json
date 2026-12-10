@@ -2548,7 +2548,7 @@
           "capability": "Fonctionnalité",
           "enabledTeams": "Accès",
           "defaultOn": "Activé pour tous",
-          "agentDefault": "Inclusion automatique",
+          "agentDefault": "Ajout auto",
           "health": "État",
           "reasoning": "Raisonnement",
           "actions": "Actions",
@@ -2556,7 +2556,9 @@
         },
         "agentDefaultLabel": "Inclure automatiquement {{name}}",
         "agentDefaultHint": "Inclure cet outil dans les espaces autorisés. Les éditeurs peuvent le désactiver dans les réglages avancés.",
-        "agentDefaultError": "Impossible de modifier l'inclusion automatique",
+        "agentDefaultEnabled": "Ajout auto activé pour {{name}}",
+        "agentDefaultDisabled": "Ajout auto désactivé pour {{name}}",
+        "agentDefaultError": "Impossible de modifier l'ajout auto",
         "enabledTeams": {
           "teams_one": "{{count}} équipe",
           "teams_other": "{{count}} équipes",
@@ -3899,6 +3901,7 @@
           },
           "pptFiller": {
             "list_images_in_folder": "Recherche d'images pour une présentation PowerPoint",
+            "list_presentation_images": "Recherche d'images pour une présentation PowerPoint",
             "fill_ppt_template": "Création d'une présentation PowerPoint",
             "build_presentation": "Création d'une présentation PowerPoint"
           },
@@ -5360,7 +5363,7 @@
             "description": "Description"
           },
           "capabilitiesHeading": "Capacités recommandées",
-          "noCapabilities": "Aucune capacité recommandée : l'agent répondra avec ses seules instructions.",
+          "noCapabilities": "Aucun outil supplémentaire recommandé.",
           "selectHint": "Sélectionnez les propositions de l'assistant que vous souhaitez appliquer.",
           "applyHint": "Appliquer remplit uniquement les éléments cochés ; les capacités cochées remplacent la sélection actuelle. Rien n'est enregistré tant que vous n'enregistrez pas l'agent.",
           "overwrite": {

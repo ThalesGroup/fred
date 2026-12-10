@@ -351,10 +351,13 @@ control-plane — it stays the proxy/registry/team-policy authority (RFC §7).
 
 ## Registration, boot invariants, tables
 
-Declare `supports_default_activation=True` for a native tool that can run with
-empty agent configuration models. Administrators can then include it for
-managed agents whose space can use it. Editors can exclude it on an agent.
-Keep the flag off for tools that require agent fields, assets or preparation.
+Declare `supports_default_activation=True` for a native tool that runs with
+its built-in defaults. Both agent configuration models must accept `{}`.
+Inherited tools skip the agent save hook. Optional uploads and preparation
+remain available when the defaults leave the preparation activation field
+empty. Declare prerequisites on the pod under `default_activation_services`.
+Editors can exclude an inherited tool or save custom settings as an explicit
+selection on one agent.
 
 Declare a `fred.capabilities` entry point pointing at the subclass — see any
 `libs/capabilities/*/pyproject.toml`. `fred-runtime` declares none: it ships the

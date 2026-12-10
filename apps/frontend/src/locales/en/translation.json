@@ -2548,7 +2548,7 @@
           "capability": "Feature",
           "enabledTeams": "Access",
           "defaultOn": "Enabled for all",
-          "agentDefault": "Automatic inclusion",
+          "agentDefault": "Auto-add",
           "health": "Health",
           "reasoning": "Reasoning",
           "actions": "Actions",
@@ -2556,7 +2556,9 @@
         },
         "agentDefaultLabel": "Automatically include {{name}}",
         "agentDefaultHint": "Include this tool in eligible spaces. Editors can turn it off in advanced settings.",
-        "agentDefaultError": "Could not update automatic inclusion",
+        "agentDefaultEnabled": "Auto-add enabled for {{name}}",
+        "agentDefaultDisabled": "Auto-add disabled for {{name}}",
+        "agentDefaultError": "Could not update auto-add",
         "enabledTeams": {
           "teams_one": "{{count}} team",
           "teams_other": "{{count}} teams",
@@ -3899,6 +3901,7 @@
           },
           "pptFiller": {
             "list_images_in_folder": "Finding images for a PowerPoint presentation",
+            "list_presentation_images": "Finding images for a PowerPoint presentation",
             "fill_ppt_template": "Creating a PowerPoint presentation",
             "build_presentation": "Creating a PowerPoint presentation"
           },
@@ -5360,7 +5363,7 @@
             "description": "Description"
           },
           "capabilitiesHeading": "Recommended capabilities",
-          "noCapabilities": "No capability recommended: the agent will answer from its instructions alone.",
+          "noCapabilities": "No additional tools recommended.",
           "selectHint": "Select the assistant's proposals you want to apply.",
           "applyHint": "Apply fills in only the ticked items; ticked capabilities replace the current selection. Nothing is saved until you save the agent.",
           "overwrite": {

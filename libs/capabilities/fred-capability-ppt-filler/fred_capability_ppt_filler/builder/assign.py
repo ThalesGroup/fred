@@ -666,7 +666,7 @@ def _weigh(
             Misfit(
                 "images: this design shows a picture the slide does not have, so its "
                 "picture area would stay empty",
-                f"give a picture from list_images_in_folder for each{_OR_OTHER_KIND}",
+                f"give a picture from list_presentation_images for each{_OR_OTHER_KIND}",
             )
         )
     if reasons:

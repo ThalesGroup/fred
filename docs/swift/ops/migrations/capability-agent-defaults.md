@@ -16,9 +16,10 @@ Use the Control Plane migration image containing revision `eb5a03c8df42`.
 
 ## Configuration
 
-In Admin > Capabilities, use Automatic inclusion on eligible tools. Access
+In Admin > Features > Capabilities, use **Auto-add** on eligible tools. Access
 still follows the current team or personal-space grants. Editors can turn an
-inherited tool off under Tools > Advanced on an agent.
+inherited tool off under Tools > Advanced on an agent. Saving custom settings
+for an inherited tool makes it an explicit selection on that agent.
 
 ## Upgrade
 
@@ -30,19 +31,23 @@ eligible spaces inherit the tool unless they have an exclusion.
 
 ## Validation
 
-Grant Draw.io to a test space and enable Automatic inclusion. Use an existing
+Grant Draw.io to a test space and turn on **Auto-add**. Use an existing
 agent that has no explicit Draw.io selection, then turn the tool off and back
 on in its advanced settings. Check another agent in the same space and a
 space without a grant. For an eligible agent, create and edit a diagram in
-chat. Confirm PPT Filler still needs a template and has no inheritance switch.
+chat. Check spreadsheet generation and PPT Builder with its stock template.
+PPT Filler and Word Template still require a template on the agent.
 
 ## Rollback
 
-Turn Automatic inclusion off before rolling back the services. The migration
+Turn **Auto-add** off before rolling back the services. The migration
 downgrade removes the platform policies. Explicit tool selections keep using
 their existing storage.
 
 ## Limitations
 
-The setting applies to selectable managed-agent templates. A tool must opt in
-and require no per-agent configuration, assets or preparation.
+The setting applies to selectable managed-agent templates. Eligible tools run
+with their built-in settings. Optional templates and their preparation apply
+when an editor customizes the tool. Open writable document is selected with the
+document editor it depends on. Web Research and Platform Postgres require their
+respective runtime services on the pod.

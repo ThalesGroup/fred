@@ -316,16 +316,26 @@ class CapabilityManifest(BaseModel):
     available_to_subagents: bool = True
     supports_default_activation: bool = Field(
         default=False,
-        description="Allows platform-wide agent inheritance for a tool without per-agent configuration.",
+        description="Allows platform-wide agent inheritance with the tool's built-in defaults.",
     )
+    default_activation_services: tuple[
+        Literal["platform_sql", "web_research"], ...
+    ] = ()
 
     @model_validator(mode="after")
     def _check_execution_models(self) -> "CapabilityManifest":
         if self.supports_default_activation and (
-            self.kind != "tool" or self.config_fields or self.assets or self.preparation
+            self.kind != "tool"
+            or any(field.required for field in self.config_fields)
+            or any(slot.min_count > 0 for slot in self.assets)
+            or (
+                self.preparation is not None
+                and self.preparation.activation_field is None
+            )
         ):
             raise ValueError(
-                f"Capability '{self.id}' cannot be inherited with per-agent configuration."
+                f"Capability '{self.id}': only tools without required agent settings, "
+                "assets or unconditional preparation can be inherited."
             )
         if self.preparation is not None:
             declared = {slot.key for slot in self.assets}

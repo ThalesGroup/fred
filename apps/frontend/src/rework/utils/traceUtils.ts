@@ -207,7 +207,12 @@ const TOOL_LABEL_GROUPS: Record<string, readonly string[]> = {
   "capabilities.htmlArtifact": ["render_html_artifact"],
   "capabilities.geo": ["geo_render_points"],
   "capabilities.chart": ["chart_render"],
-  "capabilities.pptFiller": ["list_images_in_folder", "fill_ppt_template", "build_presentation"],
+  "capabilities.pptFiller": [
+    "list_images_in_folder",
+    "list_presentation_images",
+    "fill_ppt_template",
+    "build_presentation",
+  ],
   "capabilities.wordTemplate": [
     "select_template",
     "read_template",

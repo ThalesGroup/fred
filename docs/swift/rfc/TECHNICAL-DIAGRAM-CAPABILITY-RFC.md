@@ -46,8 +46,8 @@ for local execution in supported ReAct, Deep and Graph agents. Keep writes
 and delivery at the parent agent boundary, as for Spreadsheet.
 
 When a team or personal space can use Technical diagrams, an eligible agent
-shows its switch under Tools > Advanced. The platform's Automatic inclusion
-setting applies to new and existing agents. The agent's editor can turn the
+shows its switch under Tools > Advanced. The platform's **Auto-add** switch
+applies to new and existing agents. The agent's editor can turn the
 tool off for that agent or select it individually.
 
 | Operation | Model-facing input and result |

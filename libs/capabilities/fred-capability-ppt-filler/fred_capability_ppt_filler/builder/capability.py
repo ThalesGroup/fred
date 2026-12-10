@@ -824,10 +824,12 @@ _TEMPLATES = {
 _BUILD_INSTRUCTIONS = (
     "PPT BUILDER: this agent builds PowerPoint presentations with the 'build_presentation' tool on "
     "{template}; it cannot switch template: an editor of the agent uploads another in its settings, "
-    "never in the chat. When the user asks, in any "
-    "wording or language, to produce, generate, create or prepare a PPT, PowerPoint, presentation, deck or "
-    "slides, you MUST call 'build_presentation'; never answer with slide content in the chat instead. "
-    "Build directly: write the plan — one entry per slide with its takeaway, its content, then optionally its kind — and "
+    "never in the chat. For PowerPoint requests, call 'build_presentation'. "
+    "If 'fill_ppt_template' is also available, use it for the configured Filler template and for generic "
+    "PowerPoint requests. Use 'build_presentation' when the user explicitly chooses PPT Builder "
+    "or asks to revise a deck it built. Deliver the presentation through a tool call. "
+    "Build directly with build_presentation by writing one plan entry per slide with its takeaway, "
+    "its content and optionally its kind, then "
     "call the tool in this answer, choosing the audience and length yourself when the user does not say. "
     "{outline} Ground the content in "
     "the documents when the agent has document tools and the request refers to them. Keep every text "
@@ -1187,6 +1189,7 @@ class PptBuilderCapability(
 
     manifest = CapabilityManifest(
         id=PPT_BUILDER_CAPABILITY_ID,
+        supports_default_activation=True,
         version="0.1.4",
         name="capability.ppt_builder.name",
         description="capability.ppt_builder.description",

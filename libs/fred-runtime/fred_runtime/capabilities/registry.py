@@ -53,7 +53,7 @@ from fred_sdk.contracts.capability.mcp import McpCapability, register_mcp_capabi
 from fred_sdk.contracts.models import MCPServerConfiguration
 from fred_sdk.contracts.ui_part_union import BASE_UI_PARTS, rebuild_ui_part_union
 from fred_sdk.support.builtins import list_builtin_tool_specs
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from .errors import (
     CapabilityRegistrationError,
@@ -125,12 +125,25 @@ class CapabilityRegistry:
             getattr(capability, "__name__", str(capability)), capability
         )
         cap_id = instance.manifest.id
-        if instance.manifest.supports_default_activation and (
-            instance.ConfigModel.model_fields or instance.StoredConfigModel.model_fields
-        ):
-            raise CapabilityRegistrationError(
-                f"Capability '{cap_id}' must use empty config models to support inheritance."
-            )
+        if instance.manifest.supports_default_activation:
+            try:
+                instance.ConfigModel.model_validate({})
+                default_config = instance.StoredConfigModel.model_validate({})
+            except ValidationError as exc:
+                raise CapabilityRegistrationError(
+                    f"Capability '{cap_id}' must accept empty agent and stored config to support inheritance."
+                ) from exc
+            preparation = instance.manifest.preparation
+            if (
+                preparation is not None
+                and preparation.activation_field is not None
+                and default_config.model_dump(mode="json").get(
+                    preparation.activation_field
+                )
+            ):
+                raise CapabilityRegistrationError(
+                    f"Capability '{cap_id}' requires preparation with its default config."
+                )
         existing = self._capabilities.get(cap_id)
         if existing is not None:
             raise DuplicateCapabilityIdError(

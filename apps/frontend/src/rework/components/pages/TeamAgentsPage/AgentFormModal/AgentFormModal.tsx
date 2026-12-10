@@ -39,13 +39,13 @@ import styles from "./AgentFormModal.module.css";
 import { TemplateBrowser } from "./TemplateBrowser/TemplateBrowser.tsx";
 import {
   applyDocumentAccessConfigChange,
+  type CapabilitySelectionState,
   isDocumentSourceSelected,
   normalizeDocumentAccessConfig,
 } from "./toolPackLogic.ts";
 import { CAP_DOCUMENT_ACCESS, DOC_ACCESS_TEAM_DOCUMENTS } from "./toolPacks.ts";
 import { reservedTagInPromptField } from "@rework/utils/promptValidation";
 import { isAgentNameTaken } from "../agentNames.ts";
-import { DIAGRAM_CAPABILITY } from "@rework/features/capabilities/technical_diagram/diagramState";
 import type { StagedAssetFile } from "../../../../features/capabilities/types.ts";
 import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
 import { useTourIsRunning } from "@rework/features/onboarding/runTour";
@@ -132,14 +132,6 @@ function advertisedCapabilityIds(template: AgentTemplateSummary | undefined): Se
   return new Set((template?.available_capabilities ?? []).map((cap) => cap.id));
 }
 
-function inheritedToolIds(template: AgentTemplateSummary | undefined): Set<string> {
-  return new Set(
-    (template?.available_capabilities ?? [])
-      .filter((cap) => cap.supports_default_activation || cap.id === DIAGRAM_CAPABILITY)
-      .map((cap) => cap.id),
-  );
-}
-
 /**
  * The capabilities a save activates: the ticked ones the template advertises,
  * or, for a template without free selection, every capability included with
@@ -149,6 +141,50 @@ function activeCapabilityIds(selectedIds: string[], template: AgentTemplateSumma
   const advertised = advertisedCapabilityIds(template);
   if (template?.supports_capabilities === false) return [...advertised];
   return selectedIds.filter((id) => advertised.has(id));
+}
+
+function effectiveCapabilitySelection(
+  form: FormState,
+  inheritedIds: readonly string[],
+  originalExclusions: readonly string[],
+): CapabilitySelectionState {
+  const excluded = new Set(form.excludedInheritedCapabilityIds ?? originalExclusions);
+  return {
+    selectedCapabilityIds: [
+      ...new Set([...form.selectedCapabilityIds, ...inheritedIds.filter((id) => !excluded.has(id))]),
+    ],
+    capabilityConfigValues: form.capabilityConfigValues,
+  };
+}
+
+function applyCapabilitySelection(
+  form: FormState,
+  selection: CapabilitySelectionState,
+  inheritedIds: readonly string[],
+  originalExclusions: readonly string[],
+): FormState {
+  const selected = new Set(selection.selectedCapabilityIds);
+  const excluded = new Set(form.excludedInheritedCapabilityIds ?? originalExclusions);
+  for (const id of inheritedIds) {
+    if (!selected.has(id)) {
+      excluded.add(id);
+      continue;
+    }
+    excluded.delete(id);
+    // Saving custom settings makes an inherited tool an explicit selection.
+    if (!form.selectedCapabilityIds.includes(id) && !Object.keys(selection.capabilityConfigValues[id] ?? {}).length) {
+      selected.delete(id);
+    }
+  }
+  return {
+    ...form,
+    ...selection,
+    selectedCapabilityIds: [...selected],
+    excludedInheritedCapabilityIds:
+      excluded.size === originalExclusions.length && originalExclusions.every((id) => excluded.has(id))
+        ? undefined
+        : [...excluded],
+  };
 }
 
 /**
@@ -199,7 +235,7 @@ export function draftTargets(
     mode === "create" && value.trim() === (seed ?? "").trim() ? "" : value;
   const seedPrompt = promptKey ? defaultTuningValues(template, lang)[promptKey] : undefined;
   const prompt = promptKey ? String(form.tuningValues[promptKey] ?? "") : "";
-  const protectedTools = inheritedToolIds(template);
+  const protectedTools = new Set(template?.inherited_capability_ids);
   const capabilityIds = form.selectedCapabilityIds.filter((id) => !protectedTools.has(id));
   const seedCapabilities = defaultCapabilitySelection(template).filter((id) => !protectedTools.has(id));
   const sameAsSeed =
@@ -224,27 +260,38 @@ export function draftTargets(
 export function buildAgentFormSubmitPayload(
   form: FormState,
   selectedTemplate: AgentTemplateSummary | undefined,
+  originalExclusions: readonly string[] = [],
 ): AgentFormPayload {
-  // Drop selections and config slices for ids the template no longer exposes,
-  // and for capabilities that are not active, so deselected config never
-  // reaches the pod.
   const availableCapabilityIds = advertisedCapabilityIds(selectedTemplate);
-  const effectiveCapabilityIds = activeCapabilityIds(form.selectedCapabilityIds, selectedTemplate);
+  const stagedAssetFiles = new Map(
+    Object.entries(form.capabilityAssetFiles)
+      .map(
+        ([id, slots]) =>
+          [
+            id,
+            Object.fromEntries(
+              Object.entries(slots).filter(
+                ([, file]) => file instanceof File || (Array.isArray(file) && file.length > 0),
+              ),
+            ) as Record<string, StagedAssetFile>,
+          ] as const,
+      )
+      .filter(([, slots]) => Object.keys(slots).length > 0),
+  );
+  // A pending upload pins the inherited capability only when it is saved.
+  const excluded = new Set(form.excludedInheritedCapabilityIds ?? originalExclusions);
+  const inheritedWithAssets = (selectedTemplate?.inherited_capability_ids ?? []).filter(
+    (id) => !excluded.has(id) && stagedAssetFiles.has(id),
+  );
+  const effectiveCapabilityIds = activeCapabilityIds(
+    [...new Set([...form.selectedCapabilityIds, ...inheritedWithAssets])],
+    selectedTemplate,
+  );
   const effectiveCapabilityConfig = Object.fromEntries(
     Object.entries(form.capabilityConfigValues).filter(([id]) => effectiveCapabilityIds.includes(id)),
   );
-  // Asset files only travel for ACTIVE capabilities, with undefined and empty
-  // slots dropped, so a deselected capability's staged upload never reaches the pod.
   const effectiveAssetFiles = Object.fromEntries(
-    Object.entries(form.capabilityAssetFiles)
-      .filter(([id]) => effectiveCapabilityIds.includes(id))
-      .map(([id, slots]) => [
-        id,
-        Object.fromEntries(
-          Object.entries(slots).filter(([, file]) => file instanceof File || (Array.isArray(file) && file.length > 0)),
-        ) as Record<string, StagedAssetFile>,
-      ])
-      .filter(([, slots]) => Object.keys(slots).length > 0),
+    [...stagedAssetFiles].filter(([id]) => effectiveCapabilityIds.includes(id)),
   );
 
   return {
@@ -278,14 +325,6 @@ export function extractCapabilityConfigValues(
       return [id, id === CAP_DOCUMENT_ACCESS ? normalizeDocumentAccessConfig(config) : config];
     }),
   );
-}
-
-/** Save-blocking problems reported by config widgets. Only ACTIVE capabilities count. */
-function isCapabilityBlocked(
-  form: Pick<FormState, "selectedCapabilityIds" | "capabilityBlockingErrors">,
-  template: AgentTemplateSummary | undefined,
-): boolean {
-  return activeCapabilityIds(form.selectedCapabilityIds, template).some((id) => !!form.capabilityBlockingErrors[id]);
 }
 
 const NO_NAMES: ReadonlySet<string> = new Set();
@@ -433,18 +472,25 @@ export default function AgentFormModal({
     setForm((prev) => ({ ...prev, tuningValues: { ...prev.tuningValues, [key]: value } }));
   };
 
+  const selectedTemplate = templates.find((tpl) => tpl.template_id === form.templateId);
+  const inheritedIds = selectedTemplate?.inherited_capability_ids ?? [];
+  const originalExclusions = editInstance?.excluded_inherited_capability_ids ?? [];
+
   const handleCapabilityConfigChange = (capabilityId: string, key: string, value: unknown) => {
-    if (capabilityId === CAP_DOCUMENT_ACCESS) {
-      setForm((prev) => ({ ...prev, ...applyDocumentAccessConfigChange(prev, key, value) }));
-      return;
-    }
-    setForm((prev) => ({
-      ...prev,
-      capabilityConfigValues: {
-        ...prev.capabilityConfigValues,
-        [capabilityId]: { ...prev.capabilityConfigValues[capabilityId], [key]: value },
-      },
-    }));
+    setForm((prev) => {
+      const current = effectiveCapabilitySelection(prev, inheritedIds, originalExclusions);
+      const updated =
+        capabilityId === CAP_DOCUMENT_ACCESS
+          ? applyDocumentAccessConfigChange(current, key, value)
+          : {
+              ...current,
+              capabilityConfigValues: {
+                ...current.capabilityConfigValues,
+                [capabilityId]: { ...current.capabilityConfigValues[capabilityId], [key]: value },
+              },
+            };
+      return applyCapabilitySelection(prev, updated, inheritedIds, originalExclusions);
+    });
   };
 
   const handleCapabilityAssetFileChange = (capabilityId: string, slotKey: string, file: StagedAssetFile | null) => {
@@ -468,14 +514,14 @@ export default function AgentFormModal({
     );
   };
 
-  const selectedTemplate = templates.find((tpl) => tpl.template_id === form.templateId);
-  const originalExclusions = editInstance?.excluded_inherited_capability_ids ?? [];
-  const protectedTools = inheritedToolIds(selectedTemplate);
+  const protectedTools = new Set(inheritedIds);
+  const effectiveSelection = effectiveCapabilitySelection(form, inheritedIds, originalExclusions);
+  const effectiveCapabilityIds = activeCapabilityIds(effectiveSelection.selectedCapabilityIds, selectedTemplate);
   const missingRequiredTeamDocuments =
     isRagCreation &&
     !isDocumentSourceSelected(
       {
-        selectedCapabilityIds: activeCapabilityIds(form.selectedCapabilityIds, selectedTemplate),
+        selectedCapabilityIds: effectiveCapabilityIds,
         capabilityConfigValues: form.capabilityConfigValues,
       },
       DOC_ACCESS_TEAM_DOCUMENTS,
@@ -489,7 +535,7 @@ export default function AgentFormModal({
   );
   // A capability config widget may block the save (e.g. ppt_filler while its
   // mandatory template is missing, #1903) — only ACTIVE capabilities count.
-  const capabilityBlocked = isCapabilityBlocked(form, selectedTemplate);
+  const capabilityBlocked = effectiveCapabilityIds.some((id) => !!form.capabilityBlockingErrors[id]);
   const nameTaken = nameChecked && isAgentNameTaken(form.displayName, takenNames);
   const recommendedProfile = availableModels?.profiles?.find(
     (profile) => profile.profile_id === form.recommendedChatProfileId,
@@ -542,7 +588,9 @@ export default function AgentFormModal({
     submittingRef.current = true;
     setSubmissionInFlight(true);
     try {
-      await onSubmit(buildAgentFormSubmitPayload({ ...form, recommendedChatProfileId }, selectedTemplate));
+      await onSubmit(
+        buildAgentFormSubmitPayload({ ...form, recommendedChatProfileId }, selectedTemplate, originalExclusions),
+      );
     } finally {
       submittingRef.current = false;
       setSubmissionInFlight(false);
@@ -575,21 +623,16 @@ export default function AgentFormModal({
         next.tuningValues = { ...prev.tuningValues, [promptField.key]: draft.systemPrompt };
       }
       if (draft.capabilityIds && selectedTemplate?.supports_capabilities !== false) {
-        const recommended = [
-          ...draft.capabilityIds.filter((id) => !protectedTools.has(id)),
+        const proposed = applyRecommendedCapabilities(
+          draft.capabilityIds,
+          prev,
+          new Set(templateCapabilities.map((cap) => cap.id)),
+        );
+        next.selectedCapabilityIds = [
+          ...proposed.selectedCapabilityIds,
           ...prev.selectedCapabilityIds.filter((id) => protectedTools.has(id)),
         ];
-        Object.assign(
-          next,
-          applyRecommendedCapabilities(
-            recommended,
-            {
-              selectedCapabilityIds: prev.selectedCapabilityIds,
-              capabilityConfigValues: prev.capabilityConfigValues,
-            },
-            advertisedCapabilityIds(selectedTemplate),
-          ),
-        );
+        next.capabilityConfigValues = proposed.capabilityConfigValues;
       }
       return next;
     });
@@ -691,7 +734,7 @@ export default function AgentFormModal({
           recommendedChatProfileId={recommendedChatProfileId}
           tuningFieldValues={form.tuningValues}
           selectedCapabilityIds={form.selectedCapabilityIds}
-          excludedInheritedCapabilityIds={form.excludedInheritedCapabilityIds ?? originalExclusions}
+          effectiveCapabilityIds={effectiveCapabilityIds}
           capabilityConfigValues={form.capabilityConfigValues}
           capabilityAssetFiles={form.capabilityAssetFiles}
           isSubmitting={isSubmitting}
@@ -712,28 +755,8 @@ export default function AgentFormModal({
           onUsageStatementChange={(v) => setForm((prev) => ({ ...prev, usageStatement: v }))}
           onRecommendedChatProfileIdChange={(v) => setForm((prev) => ({ ...prev, recommendedChatProfileId: v }))}
           onTuningChange={handleTuningChange}
-          onCapabilitySelectionChange={(ids) => setForm((prev) => ({ ...prev, selectedCapabilityIds: ids }))}
-          onInheritedCapabilityToggle={(id, enabled) =>
-            setForm((prev) => {
-              const excluded = new Set(prev.excludedInheritedCapabilityIds ?? originalExclusions);
-              if (enabled) excluded.delete(id);
-              else excluded.add(id);
-              return {
-                ...prev,
-                selectedCapabilityIds: prev.selectedCapabilityIds.filter((selected) => selected !== id),
-                excludedInheritedCapabilityIds:
-                  excluded.size === originalExclusions.length && originalExclusions.every((item) => excluded.has(item))
-                    ? undefined
-                    : [...excluded],
-              };
-            })
-          }
           onCapabilitySelectionReplace={(next) =>
-            setForm((prev) => ({
-              ...prev,
-              selectedCapabilityIds: next.selectedCapabilityIds,
-              capabilityConfigValues: next.capabilityConfigValues,
-            }))
+            setForm((prev) => applyCapabilitySelection(prev, next, inheritedIds, originalExclusions))
           }
           onCapabilityConfigChange={handleCapabilityConfigChange}
           onCapabilityAssetFileChange={handleCapabilityAssetFileChange}

@@ -129,7 +129,7 @@ type AgentFormBodyProps = {
   tuningFieldValues: Record<string, unknown>;
   /** Capabilities selected directly in this form. */
   selectedCapabilityIds: string[];
-  excludedInheritedCapabilityIds?: string[];
+  effectiveCapabilityIds: string[];
   /** Per-capability config values: outer key = capability id, inner key = config_fields[].key. */
   capabilityConfigValues: Record<string, Record<string, unknown>>;
   /** Pending capability asset files: outer key = capability id, inner key = AssetSlot.key (#1903). */
@@ -150,8 +150,6 @@ type AgentFormBodyProps = {
   onUsageStatementChange: (v: string) => void;
   onRecommendedChatProfileIdChange: (v: string | null) => void;
   onTuningChange: (key: string, value: unknown) => void;
-  onCapabilitySelectionChange: (ids: string[]) => void;
-  onInheritedCapabilityToggle: (id: string, enabled: boolean) => void;
   /** Atomic replacement of the whole capability selection (ids + config) —
    *  used by the Simple "packs" view, which flips several at once. */
   onCapabilitySelectionReplace: (next: CapabilitySelectionState) => void;
@@ -173,7 +171,7 @@ export function AgentFormBody({
   recommendedChatProfileId,
   tuningFieldValues,
   selectedCapabilityIds,
-  excludedInheritedCapabilityIds = [],
+  effectiveCapabilityIds,
   capabilityConfigValues,
   capabilityAssetFiles,
   isSubmitting,
@@ -191,8 +189,6 @@ export function AgentFormBody({
   onUsageStatementChange,
   onRecommendedChatProfileIdChange,
   onTuningChange,
-  onCapabilitySelectionChange,
-  onInheritedCapabilityToggle,
   onCapabilitySelectionReplace,
   onCapabilityConfigChange,
   onCapabilityAssetFileChange,
@@ -570,7 +566,7 @@ export function AgentFormBody({
                     supportsCapabilities={supportsCapabilities}
                     includedCapabilities={capabilities}
                     renderIncludedOptions={renderIncludedOptions}
-                    selection={{ selectedCapabilityIds, capabilityConfigValues }}
+                    selection={{ selectedCapabilityIds: effectiveCapabilityIds, capabilityConfigValues }}
                     disabled={isSubmitting}
                     onSelectionChange={onCapabilitySelectionReplace}
                     renderPackOptions={renderPackOptions}
@@ -593,17 +589,14 @@ export function AgentFormBody({
                       }
                       const inherited = selectedTemplate?.inherited_capability_ids?.includes(capability.id);
                       const explicitlySelected = selectedCapabilityIds.includes(capability.id);
-                      const checked =
-                        explicitlySelected || !!(inherited && !excludedInheritedCapabilityIds.includes(capability.id));
+                      const checked = effectiveCapabilityIds.includes(capability.id);
                       const toggle = () => {
-                        if (inherited) {
-                          onInheritedCapabilityToggle(capability.id, !checked);
-                          return;
-                        }
-                        const next = checked
-                          ? selectedCapabilityIds.filter((id) => id !== capability.id)
-                          : [...selectedCapabilityIds, capability.id];
-                        onCapabilitySelectionChange(next);
+                        onCapabilitySelectionReplace({
+                          selectedCapabilityIds: checked
+                            ? effectiveCapabilityIds.filter((id) => id !== capability.id)
+                            : [...effectiveCapabilityIds, capability.id],
+                          capabilityConfigValues,
+                        });
                       };
                       return (
                         <CapabilityCard

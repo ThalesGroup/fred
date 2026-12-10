@@ -150,6 +150,7 @@ from fred_sdk.contracts.capability import (
     CapabilityConfigExportRequest,
     CapabilityConfigExportResult,
     CapabilityIdentity,
+    CapabilityManifest,
     CapabilityReadiness,
     ChatControlsRequest,
     ChatControlsResponse,
@@ -2106,6 +2107,18 @@ def _apply_runtime_tuning(
     return definition.model_copy(update=update)
 
 
+def _supports_default_activation(
+    manifest: CapabilityManifest, config: RuntimeConfig
+) -> bool:
+    services = {
+        "platform_sql": config.platform_sql,
+        "web_research": config.web_research_factory,
+    }
+    return manifest.supports_default_activation and all(
+        services[name] is not None for name in manifest.default_activation_services
+    )
+
+
 def _template_capability_entries(
     definition: ReActAgentDefinition | GraphAgentDefinition,
     entries: Sequence[CapabilityCatalogEntry],
@@ -2367,17 +2380,22 @@ async def _resolve_agent_instance(
             ),
         )
     tuning = resolution.tuning
-    if definition.supports_capabilities and capability_registry is not None:
+    if (
+        definition.supports_capabilities
+        and capability_registry is not None
+        and resolution.inherited_capability_ids
+    ):
         execution_model = (
             "graph" if isinstance(definition, GraphAgentDefinition) else "react"
         )
+        runtime_config = get_runtime_context().config
         inherited = [
             cap_id
             for cap_id in resolution.inherited_capability_ids
             if cap_id in capability_registry
-            and capability_registry.capability(
-                cap_id
-            ).manifest.supports_default_activation
+            and _supports_default_activation(
+                capability_registry.capability(cap_id).manifest, runtime_config
+            )
             and execution_model
             in capability_registry.capability(cap_id).manifest.execution_models
         ]
@@ -7153,17 +7171,19 @@ def _build_agent_router(
         """
 
         capability_registry = _capability_registry_of(http_request)
-        all_capability_entries = (
-            [
-                CapabilityCatalogEntry.from_manifest(
-                    capability_registry.capability(cap_id).manifest,
+        all_capability_entries: list[CapabilityCatalogEntry] = []
+        if capability_registry is not None:
+            runtime_config = get_runtime_context().config
+            for cap_id in capability_registry.ids():
+                manifest = capability_registry.capability(cap_id).manifest
+                entry = CapabilityCatalogEntry.from_manifest(
+                    manifest,
                     route_base_url=_capability_route_base_url(base_url, cap_id),
                 )
-                for cap_id in capability_registry.ids()
-            ]
-            if capability_registry is not None
-            else []
-        )
+                entry.supports_default_activation = _supports_default_activation(
+                    manifest, runtime_config
+                )
+                all_capability_entries.append(entry)
         return [
             _AgentTemplateSummary(
                 template_agent_id=definition.agent_id,
