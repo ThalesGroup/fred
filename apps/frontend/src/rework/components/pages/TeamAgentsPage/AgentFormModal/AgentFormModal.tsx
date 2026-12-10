@@ -45,6 +45,7 @@ import {
 import { CAP_DOCUMENT_ACCESS, DOC_ACCESS_TEAM_DOCUMENTS } from "./toolPacks.ts";
 import { reservedTagInPromptField } from "@rework/utils/promptValidation";
 import { isAgentNameTaken } from "../agentNames.ts";
+import { DIAGRAM_CAPABILITY } from "@rework/features/capabilities/technical_diagram/diagramState";
 import type { StagedAssetFile } from "../../../../features/capabilities/types.ts";
 import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
 import { useTourIsRunning } from "@rework/features/onboarding/runTour";
@@ -142,7 +143,7 @@ function activeCapabilityIds(selectedIds: string[], template: AgentTemplateSumma
 
 /**
  * The capabilities a NEW instance of `template` starts with ticked: its
- * declared defaults, narrowed to what it advertises to this team.
+ * declared defaults and technical diagrams, narrowed to what it advertises.
  *
  * Because `advertisedCapabilityIds` is already `can_use`-filtered, a default
  * the team is not enabled for is neither seeded nor rendered — there is no
@@ -156,7 +157,8 @@ function activeCapabilityIds(selectedIds: string[], template: AgentTemplateSumma
  */
 export function defaultCapabilitySelection(template: AgentTemplateSummary | undefined): string[] {
   const advertised = advertisedCapabilityIds(template);
-  return (template?.default_capability_ids ?? []).filter((capabilityId) => advertised.has(capabilityId));
+  const defaults = new Set([...(template?.default_capability_ids ?? []), DIAGRAM_CAPABILITY]);
+  return [...defaults].filter((id) => advertised.has(id));
 }
 
 /** Tuning values a NEW instance of `template` starts with, in the UI language. */
@@ -187,17 +189,21 @@ export function draftTargets(
     mode === "create" && value.trim() === (seed ?? "").trim() ? "" : value;
   const seedPrompt = promptKey ? defaultTuningValues(template, lang)[promptKey] : undefined;
   const prompt = promptKey ? String(form.tuningValues[promptKey] ?? "") : "";
-  const seedCapabilities = defaultCapabilitySelection(template);
+  const capabilityIds =
+    mode === "create"
+      ? form.selectedCapabilityIds.filter((id) => id !== DIAGRAM_CAPABILITY)
+      : form.selectedCapabilityIds;
+  const seedCapabilities = defaultCapabilitySelection(template).filter((id) => id !== DIAGRAM_CAPABILITY);
   const sameAsSeed =
     mode === "create" &&
-    form.selectedCapabilityIds.length === seedCapabilities.length &&
-    seedCapabilities.every((id) => form.selectedCapabilityIds.includes(id));
+    capabilityIds.length === seedCapabilities.length &&
+    seedCapabilities.every((id) => capabilityIds.includes(id));
   return {
     name: unlessSeed(form.displayName, template?.display_name),
     role: form.role,
     description: unlessSeed(form.description, template?.description_by_lang?.[lang] ?? template?.description ?? ""),
     systemPrompt: unlessSeed(prompt, seedPrompt === undefined || seedPrompt === null ? "" : String(seedPrompt)),
-    capabilityIds: sameAsSeed ? [] : form.selectedCapabilityIds,
+    capabilityIds: sameAsSeed ? [] : capabilityIds,
     capabilityConfigValues: form.capabilityConfigValues,
   };
 }
@@ -542,7 +548,11 @@ export default function AgentFormModal({
   const lang = i18n.language.split("-")[0];
   const promptField = findSystemPromptField((selectedTemplate?.default_tuning_fields ?? []).filter((f) => !f.ui?.hide));
   const templateCapabilities =
-    selectedTemplate?.supports_capabilities === false ? [] : (selectedTemplate?.available_capabilities ?? []);
+    selectedTemplate?.supports_capabilities === false
+      ? []
+      : (selectedTemplate?.available_capabilities ?? []).filter(
+          (capability) => mode === "edit" || capability.id !== DIAGRAM_CAPABILITY,
+        );
   const assistantReady = !!selectedTemplate && !!teamId;
 
   const applyDraft = (draft: AppliedDraft) => {
@@ -556,10 +566,15 @@ export default function AgentFormModal({
         next.tuningValues = { ...prev.tuningValues, [promptField.key]: draft.systemPrompt };
       }
       if (draft.capabilityIds && selectedTemplate?.supports_capabilities !== false) {
+        const recommended = new Set(draft.capabilityIds);
+        // The Advanced switch owns the diagram choice during creation.
+        if (mode === "create" && prev.selectedCapabilityIds.includes(DIAGRAM_CAPABILITY)) {
+          recommended.add(DIAGRAM_CAPABILITY);
+        }
         Object.assign(
           next,
           applyRecommendedCapabilities(
-            draft.capabilityIds,
+            [...recommended],
             {
               selectedCapabilityIds: prev.selectedCapabilityIds,
               capabilityConfigValues: prev.capabilityConfigValues,

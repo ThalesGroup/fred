@@ -42,6 +42,14 @@ class EditingState:
 EditingTables = Mapping[str, EditingState]
 
 
+def conversation_publishers(active: EditingTables | None) -> dict[str, AgentCapability]:
+    return {
+        kind: state.capability
+        for state in (active or {}).values()
+        if (kind := state.capability.conversation_publication_kind) is not None
+    }
+
+
 def editing_tables(
     registry: CapabilityRegistry | None, capabilities: Sequence[str]
 ) -> dict[str, EditingState]:

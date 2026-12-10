@@ -24,6 +24,7 @@ dependencies = [
   "fred-capability-mcp>=4.5.1",
   "fred-capability-web-research>=4.5.1",
   "fred-capability-spreadsheet>=4.5.1",
+  "fred-capability-technical-diagram>=0.1.0",
   "uvicorn>=0.35",
 ]
 
@@ -73,6 +74,7 @@ fred-capability-document-access = { path = "../../libs/capabilities/fred-capabil
 fred-capability-mcp = { path = "../../libs/capabilities/fred-capability-mcp", editable = true }
 fred-capability-web-research = { path = "../../libs/capabilities/fred-capability-web-research", editable = true }
 fred-capability-spreadsheet = { path = "../../libs/capabilities/fred-capability-spreadsheet", editable = true }
+fred-capability-technical-diagram = { path = "../../libs/capabilities/fred-capability-technical-diagram", editable = true }
 
 [dependency-groups]
 dev = [

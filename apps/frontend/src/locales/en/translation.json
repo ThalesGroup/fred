@@ -371,6 +371,27 @@
         "plainText": "Plain text"
       }
     },
+    "technical_diagram": {
+      "name": "Technical diagrams",
+      "description": "Create and revise native draw.io diagrams in chat.",
+      "panel": { "technical_diagram": { "title": "Diagrams", "launcher": "Diagrams" } },
+      "cardAria": "Technical diagram",
+      "openAction": "Open diagram",
+      "open": "Open diagram: {{title}}",
+      "tabs": "Diagrams in this conversation",
+      "tools": "Diagram controls",
+      "historical": "Earlier revision",
+      "latest": "Latest revision",
+      "zoomIn": "Zoom in",
+      "zoomOut": "Zoom out",
+      "fit": "Fit diagram",
+      "download": "Download diagram",
+      "formatDrawio": "Draw.io (.drawio)",
+      "formatPng": "PNG image (.png)",
+      "downloadError": "The diagram could not be downloaded.",
+      "loading": "Loading diagram...",
+      "unavailable": "This diagram revision is unavailable."
+    },
     "spreadsheet": {
       "name": "Generate an Excel file",
       "description": "Ability to create a downloadable Excel workbook with typed columns and totals.",
@@ -961,6 +982,7 @@
       "pending": "Waiting for the agent",
       "retry": "Retry pending message",
       "textOnly": "Only plain text can be sent during an active turn",
+      "waitForDiagram": "Wait for the current reply to finish before sending a message targeting this diagram.",
       "unavailable": "Could not send this message. Please try again.",
       "waiting": "Your previous message is starting its turn. Please wait."
     },

@@ -371,6 +371,27 @@
         "plainText": "Texte brut"
       }
     },
+    "technical_diagram": {
+      "name": "Diagrammes techniques",
+      "description": "Créez et retouchez des diagrammes draw.io natifs dans le chat.",
+      "panel": { "technical_diagram": { "title": "Diagrammes", "launcher": "Diagrammes" } },
+      "cardAria": "Diagramme technique",
+      "openAction": "Ouvrir le diagramme",
+      "open": "Ouvrir le diagramme : {{title}}",
+      "tabs": "Diagrammes de cette conversation",
+      "tools": "Commandes du diagramme",
+      "historical": "Ancienne révision",
+      "latest": "Dernière révision",
+      "zoomIn": "Agrandir",
+      "zoomOut": "Réduire",
+      "fit": "Ajuster le diagramme",
+      "download": "Télécharger le diagramme",
+      "formatDrawio": "Draw.io (.drawio)",
+      "formatPng": "Image PNG (.png)",
+      "downloadError": "Impossible de télécharger le diagramme.",
+      "loading": "Chargement du diagramme...",
+      "unavailable": "Cette révision du diagramme est indisponible."
+    },
     "spreadsheet": {
       "name": "Générer un fichier Excel",
       "description": "Capacité de créer un classeur Excel téléchargeable, avec des colonnes typées et des totaux.",
@@ -961,6 +982,7 @@
       "pending": "En attente de l'agent",
       "retry": "Réessayer le message en attente",
       "textOnly": "Seul un message texte simple peut être envoyé pendant ce tour",
+      "waitForDiagram": "Attendez la fin de la réponse avant d'envoyer un message ciblant ce diagramme.",
       "unavailable": "Impossible d'envoyer ce message. Réessayez.",
       "waiting": "Votre message précédent démarre son tour. Patientez."
     },

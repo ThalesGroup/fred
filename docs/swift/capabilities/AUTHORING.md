@@ -423,6 +423,13 @@ hooks in `fred_sdk/contracts/capability/base.py`:
   the target to be ready.
 
 `spreadsheet` is the reference for a versioned workbook spec.
+
+For staged chat output, declare `conversation_publication_kind` and
+implement `publish_conversation_parts`. The Runtime calls it in the same
+managed transaction as history and editing snapshots. Use
+`CapabilityIdentity.exchange_id` for drafts that must survive a resume.
+`technical_diagram` shows how to publish a final revision per object and
+copy immutable payloads when forking.
 `word_template` shows how to retain templates, images, and edit batches for
 historical rendering. Validate the checkpoint path on PostgreSQL using
 `apps/fred-agents/tests/test_fork_editing_state.py` as a starting point.

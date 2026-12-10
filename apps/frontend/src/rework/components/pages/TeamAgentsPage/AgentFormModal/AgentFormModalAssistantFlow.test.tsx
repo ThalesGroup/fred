@@ -18,6 +18,7 @@
 
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   AgentTemplateSummary,
@@ -152,20 +153,22 @@ const inputLabelled = (label: string) => {
   return document.getElementById(node!.htmlFor) as HTMLInputElement | HTMLTextAreaElement;
 };
 
-function renderModal(takenNames: ReadonlySet<string> = new Set()) {
+function renderModal(takenNames: ReadonlySet<string> = new Set(), template = TEMPLATE) {
   const onSubmit = vi.fn().mockResolvedValue(undefined);
   act(() => {
     root.render(
-      <AgentFormModal
-        isOpen
-        isSubmitting={false}
-        mode="create"
-        teamId="team-1"
-        takenNames={takenNames}
-        templates={[TEMPLATE]}
-        onClose={vi.fn()}
-        onSubmit={onSubmit}
-      />,
+      <MemoryRouter>
+        <AgentFormModal
+          isOpen
+          isSubmitting={false}
+          mode="create"
+          teamId="team-1"
+          takenNames={takenNames}
+          templates={[template]}
+          onClose={vi.fn()}
+          onSubmit={onSubmit}
+        />
+      </MemoryRouter>,
     );
   });
   return onSubmit;
@@ -306,4 +309,47 @@ describe("AgentFormModal + creation assistant (real body and dialog)", () => {
       selectedCapabilityIds: ["team_wiki"],
     });
   });
+
+  it.each([true, false])(
+    "preserves the Advanced diagram choice (%s) when applying suggested tools",
+    async (checked) => {
+      const onSubmit = renderModal(undefined, {
+        ...TEMPLATE,
+        available_capabilities: [
+          ...(TEMPLATE.available_capabilities ?? []),
+          {
+            id: "technical_diagram",
+            version: "1",
+            name: "Technical diagrams",
+            description: "Editable draw.io diagrams",
+            icon: "hub",
+          },
+        ],
+      });
+
+      await click("rework.teams.formAgent.sections.tools");
+      const advanced = document.querySelector<HTMLInputElement>(
+        'input[aria-label="rework.teams.formAgent.capabilities.viewToggle.aria"]',
+      )!;
+      act(() => advanced.click());
+      const diagram = () => document.querySelector<HTMLInputElement>('input[aria-label="Technical diagrams"]')!;
+      expect(diagram().checked).toBe(true);
+      if (!checked) act(() => diagram().click());
+
+      await applyDraftThroughDialog();
+      expect(diagram().checked).toBe(checked);
+
+      await click("rework.teams.formAgent.sections.commitments");
+      typeInto(
+        inputLabelled("rework.teams.formAgent.fields.usageStatement.label") as HTMLTextAreaElement,
+        "Internal use.",
+      );
+      await click("rework.create");
+      expect(onSubmit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          selectedCapabilityIds: checked ? ["team_wiki", "technical_diagram"] : ["team_wiki"],
+        }),
+      );
+    },
+  );
 });

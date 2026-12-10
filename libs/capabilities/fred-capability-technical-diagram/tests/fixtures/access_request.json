@@ -1,0 +1,29 @@
+{
+  "title": "Gestion d'une demande d'accès",
+  "nodes": [
+    { "id": "request", "label": "Réception", "kind": "group" },
+    { "id": "approval", "label": "Instruction et suite", "kind": "group" },
+    { "id": "start", "label": "Début", "kind": "circle", "parent": "request" },
+    { "id": "record", "label": "Créer le ticket", "kind": "square", "parent": "request" },
+    { "id": "complete", "label": "Dossier complet ?", "kind": "decision", "parent": "request" },
+    { "id": "missing", "label": "Demander un complément", "parent": "request" },
+    { "id": "review", "label": "File de validation", "kind": "queue", "parent": "approval" },
+    { "id": "allowed", "label": "Accès autorisé ?", "kind": "decision", "parent": "approval" },
+    { "id": "grant", "label": "Accorder l'accès", "kind": "square", "parent": "approval" },
+    { "id": "refuse", "label": "Notifier le refus", "kind": "external", "parent": "approval" },
+    { "id": "archive", "label": "Journal des accès", "kind": "database", "parent": "approval" },
+    { "id": "end", "label": "Fin", "kind": "circle", "parent": "approval" }
+  ],
+  "edges": [
+    { "id": "received", "source": "start", "target": "record" },
+    { "id": "recorded", "source": "record", "target": "complete" },
+    { "id": "incomplete", "source": "complete", "target": "missing", "label": "Non" },
+    { "id": "validated", "source": "complete", "target": "review", "label": "Oui" },
+    { "id": "reviewed", "source": "review", "target": "allowed" },
+    { "id": "approved", "source": "allowed", "target": "grant", "label": "Oui" },
+    { "id": "denied", "source": "allowed", "target": "refuse", "label": "Non" },
+    { "id": "active", "source": "grant", "target": "archive" },
+    { "id": "informed", "source": "refuse", "target": "archive" },
+    { "id": "done", "source": "archive", "target": "end" }
+  ]
+}

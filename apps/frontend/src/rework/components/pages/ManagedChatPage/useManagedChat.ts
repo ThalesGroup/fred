@@ -17,6 +17,7 @@ import { useTranslation } from "react-i18next";
 import { useFrontendProperties } from "../../../../hooks/useFrontendProperties";
 import { useComposerSettings } from "./useComposerSettings";
 import { useSearchParams } from "react-router-dom";
+import { DIAGRAM_CAPABILITY, type DiagramRef } from "../../../features/capabilities/technical_diagram/diagramState";
 import { v4 as uuidv4 } from "uuid";
 import { useToast } from "@shared/molecules/Toast/ToastProvider";
 import { useApiErrorToast } from "@core/hooks/useApiErrorToast.ts";
@@ -100,11 +101,18 @@ interface UseManagedChatParams {
   /** The agent's resolved model and the models a member may pick for it. */
   effectiveChatModel?: EffectiveChatModel;
   modelReadFailed?: boolean;
+  diagramSelection?: DiagramRef;
 }
 
 const EMPTY_MESSAGES: ChatMessage[] = [];
 
-export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel, modelReadFailed }: UseManagedChatParams) {
+export function useManagedChat({
+  teamId,
+  agentInstanceId,
+  effectiveChatModel,
+  modelReadFailed,
+  diagramSelection,
+}: UseManagedChatParams) {
   const [searchParams, setSearchParams] = useSearchParams();
   const { showError, showWarn } = useToast();
   const { notifyApiError } = useApiErrorToast();
@@ -121,6 +129,7 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel, mo
   const failedContextWriteIdsRef = useRef<Set<string>>(new Set());
   // `text`/`command`/`attachments` are what went on the wire, so a Restart re-sends the same turn.
   const submittedDraftRef = useRef<{
+    diagramTarget?: DiagramRef;
     sessionId: string;
     draft: string;
     text: string;
@@ -278,6 +287,7 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel, mo
   // Capabilities active in this session — drives the capability side-panel slot
   // (#1979, RFC §9 item 3). The host resolves each id against the plugin index.
   const capabilityIds = agentInstance?.selected_capability_ids ?? [];
+  const diagramTarget = capabilityIds.includes(DIAGRAM_CAPABILITY) ? diagramSelection : undefined;
 
   useEffect(() => {
     const attempt = sendAttemptRef.current;
@@ -814,7 +824,7 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel, mo
   // The composer's context for one turn, shared by send and HITL resume so a
   // resumed turn keeps the user's search scope, attachments and reasoning choice.
   const buildTurnContext = useCallback(
-    (resumedExchangeId?: string) => {
+    (resumedExchangeId?: string, selection: DiagramRef | null | undefined = diagramTarget) => {
       // `document_scope`'s params carry the same `bound_library_ids` the retired
       // `EffectiveChatOptions.bound_library_ids` did (CAPAB-01 #1976) — an
       // MCP-server-bound library scope the picker cannot override.
@@ -828,7 +838,7 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel, mo
       // capability's document_scope widget reads RuntimeContext (built below)
       // and validates turn_options against EmptyModel, so sending it a slice
       // is a typed 422.
-      const turnOptions =
+      const documentOptions =
         documentScopeControl && documentScopeControl.capability_id === "document_access"
           ? {
               [documentScopeControl.capability_id]: {
@@ -848,6 +858,25 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel, mo
             (message) => message.exchange_id === resumedExchangeId && message.role === "user",
           )?.metadata?.extras
         : null;
+      const savedOptions = extras?.conversation_target_options;
+      const savedTarget =
+        savedOptions && typeof savedOptions === "object" && DIAGRAM_CAPABILITY in savedOptions
+          ? savedOptions[DIAGRAM_CAPABILITY]
+          : undefined;
+      const selectedTarget = resumedExchangeId ? savedTarget : selection;
+      const turnOptions = {
+        ...documentOptions,
+        ...(selectedTarget &&
+        typeof selectedTarget === "object" &&
+        "diagram_id" in selectedTarget &&
+        typeof selectedTarget.diagram_id === "string" &&
+        "revision_id" in selectedTarget &&
+        typeof selectedTarget.revision_id === "string"
+          ? {
+              [DIAGRAM_CAPABILITY]: { diagram_id: selectedTarget.diagram_id, revision_id: selectedTarget.revision_id },
+            }
+          : {}),
+      };
       const selections: unknown =
         extras?.skill_invocations ?? (extras?.skill_invocation ? [extras.skill_invocation] : []);
       const skills = Array.isArray(selections)
@@ -884,7 +913,7 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel, mo
           ...(skills?.length ? { skills } : {}),
           ...(resumedAttachments.length ? { attachments: resumedAttachments } : {}),
         },
-        turnOptions,
+        turnOptions: Object.keys(turnOptions).length ? turnOptions : undefined,
       };
     },
     [
@@ -901,6 +930,7 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel, mo
       inheritedModelUnverified,
       inheritedScopeUnavailable,
       composerModel,
+      diagramTarget,
     ],
   );
 
@@ -1031,7 +1061,12 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel, mo
         replaceStagedHitlAnswers(new Map());
         setSelectedHitlKey(null);
         console.debug(`[useManagedChat] sendTurn() — calling send() with sid=${sid}`);
-        const { runtimeContext, turnOptions } = buildTurnContext();
+        const selectedDiagram = resumingPending
+          ? undefined
+          : interrupted?.action === "restart"
+            ? submittedDraftRef.current?.diagramTarget
+            : diagramTarget;
+        const { runtimeContext, turnOptions } = buildTurnContext(undefined, selectedDiagram ?? null);
         if (resumingPending && historyUnavailable) delete runtimeContext.attachments_markdown;
         if (!resumingPending && interrupted?.action !== "restart" && composerTurnAttachmentsMarkdown != null) {
           runtimeContext.attachments_markdown = composerTurnAttachmentsMarkdown;
@@ -1060,6 +1095,7 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel, mo
           skills,
           attachments: turnAttachments,
           preserveComposer: interrupted?.action === "restart",
+          diagramTarget: selectedDiagram,
         };
         const result = send(
           text,
@@ -1108,6 +1144,7 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel, mo
       replaceStagedHitlAnswers,
       sessionId,
       buildTurnContext,
+      diagramTarget,
       composer.bindSession,
       bindSessionId,
       createSessionRow,
@@ -1126,6 +1163,10 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel, mo
     const text = input.trim();
     if (!text || inputTooLong) return;
     if (waitResponse) {
+      if (diagramTarget) {
+        showWarn({ summary: t("chatbot.steering.waitForDiagram") });
+        return;
+      }
       if (composerAttachments.length > 0) {
         showWarn({ summary: t("chatbot.steering.textOnly") });
         return;
@@ -1151,6 +1192,7 @@ export function useManagedChat({ teamId, agentInstanceId, effectiveChatModel, mo
     isHistorySettled,
     attachments.isHydratingAttachments,
     steerActiveTurn,
+    diagramTarget,
     composerAttachments.length,
     inputTooLong,
     showWarn,
