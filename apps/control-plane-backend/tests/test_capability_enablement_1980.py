@@ -51,6 +51,10 @@ from control_plane_backend.capabilities.enablement import (
     validate_team_settings,
 )
 from control_plane_backend.capabilities.settings_store import TeamCapabilitySettings
+from control_plane_backend.config.models import RuntimeCatalogSourceConfig
+from control_plane_backend.models.capability_preparation_models import (
+    CapabilityPlatformSelectionRow,
+)
 from control_plane_backend.product import service as product_service
 from control_plane_backend.product.service import PodModelCatalog
 from fred_core import (
@@ -68,7 +72,9 @@ from fred_core.security.rebac.rebac_engine import (
 )
 from fred_sdk.contracts.capability import CapabilityCatalogEntry
 from fred_sdk.contracts.capability.manifest import TeamScopePolicy
+from fred_sdk.contracts.capability.preparation import PLATFORM_SETTINGS_SLOT
 from fred_sdk.contracts.models import FieldSpec
+from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 from test_main import _FakeAgentInstanceStore, _FakeRoutingPolicyStore, _make_record
 
 _EXAMPLE_APPLICATION = ApplicationSourceConfig(
@@ -2820,15 +2826,47 @@ class _FakeEmptyPodChatDefaultStore:
 
 
 @pytest.mark.asyncio
-async def test_runtime_binding_carries_selected_team_settings() -> None:
-    from types import SimpleNamespace
-
-    import control_plane_backend.product.service as service
-
+@pytest.mark.parametrize("preparation_enabled", [False, True])
+@pytest.mark.parametrize(
+    ("selected_capabilities", "expected_team_settings"),
+    [
+        pytest.param(
+            ["corp_drive", "data_manipulation"],
+            {"corp_drive": {"root_folder": "f-1"}},
+            id="explicit-tools",
+        ),
+        pytest.param([], {}, id="no-explicit-tools"),
+    ],
+)
+async def test_runtime_binding_carries_platform_and_selected_team_settings(
+    control_plane_sql_engine: AsyncEngine,
+    preparation_enabled: bool,
+    selected_capabilities: list[str],
+    expected_team_settings: dict[str, dict[str, str]],
+) -> None:
     record = _make_record(agent_instance_id="inst", team_id="team-a")
     record.tuning = record.tuning.model_copy(
-        update={"selected_capability_ids": ["corp_drive"]}
+        update={"selected_capability_ids": selected_capabilities}
     )
+    asset_slot = f"source:platform:{PLATFORM_SETTINGS_SLOT}"
+    sessions = async_sessionmaker(control_plane_sql_engine)
+    async with sessions.begin() as session:
+        session.add_all(
+            [
+                CapabilityPlatformSelectionRow(
+                    runtime_id=record.source_runtime_id,
+                    capability_id="data_manipulation",
+                    slot_key=PLATFORM_SETTINGS_SLOT,
+                    settings_json={"execution_budget_ms": 300},
+                ),
+                CapabilityPlatformSelectionRow(
+                    runtime_id=record.source_runtime_id,
+                    capability_id="word_template",
+                    slot_key=asset_slot,
+                    settings_json={"profile": "draft"},
+                ),
+            ]
+        )
     instance_store = _FakeAgentInstanceStore([record])
     settings = _FakeSettingsStore()
     # One selected capability's settings + one UNselected capability's settings.
@@ -2845,6 +2883,17 @@ async def test_runtime_binding_carries_selected_team_settings() -> None:
         updated_by="admin",
     )
     deps = SimpleNamespace(
+        configuration=SimpleNamespace(
+            platform=SimpleNamespace(
+                runtime_catalog_sources=[
+                    RuntimeCatalogSourceConfig(
+                        runtime_id=record.source_runtime_id,
+                        base_url="http://runtime-a",
+                        preparation_enabled=preparation_enabled,
+                    )
+                ]
+            )
+        ),
         get_agent_instance_store=lambda: instance_store,
         get_team_capability_settings_store=lambda: settings,
         get_model_reasoning_store=_FakeReasoningStore,
@@ -2856,15 +2905,26 @@ async def test_runtime_binding_carries_selected_team_settings() -> None:
         get_platform_prompt_store=_FakeNoPlatformPromptStore,
         get_platform_skill_policy_store=_FakeSkillPolicyStore,
         get_creation_assistant_settings_store=_FakeNoPlatformPromptStore,
-        get_sql_session_factory=None,
+        get_sql_session_factory=lambda: sessions,
         get_team_routing_policy_store=_FakeRoutingPolicyStore,
     )
 
-    binding = await service.get_runtime_binding_for_team("inst", "team-a", deps)  # type: ignore[arg-type]
+    binding = await product_service.get_runtime_binding_for_team("inst", "team-a", deps)
 
     assert binding is not None
-    # Only the SELECTED capability's settings are shipped to the pod.
-    assert binding.team_capability_settings == {"corp_drive": {"root_folder": "f-1"}}
+    assert binding.team_capability_settings == expected_team_settings
+    expected_platform_settings: dict[str, dict[str, object]] = {}
+    if selected_capabilities:
+        expected_platform_settings[
+            f"data_manipulation:platform:{PLATFORM_SETTINGS_SLOT}"
+        ] = {
+            "execution_budget_ms": 300,
+        }
+    if preparation_enabled:
+        expected_platform_settings[f"word_template:platform:{asset_slot}"] = {
+            "profile": "draft",
+        }
+    assert binding.platform_preparation_settings == expected_platform_settings
     assert binding.pod_chat_default_profile_id == "chat.admin"
 
 

@@ -5,7 +5,6 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Sequence
 from datetime import timedelta
 from typing import Literal, cast
 from uuid import UUID, uuid4
@@ -274,17 +273,14 @@ async def current_platform_results(
     *,
     runtime_id: str,
     include_preparations: bool = True,
-    capability_ids: Sequence[str] = (),
 ) -> tuple[dict[str, str], dict[str, dict[str, object]]]:
+    """Load runtime settings and optionally the active preparation slots."""
     statement = select(CapabilityPlatformSelectionRow).where(
         CapabilityPlatformSelectionRow.runtime_id == runtime_id
     )
     if not include_preparations:
-        if not capability_ids:
-            return {}, {}
         statement = statement.where(
-            CapabilityPlatformSelectionRow.slot_key == PLATFORM_SETTINGS_SLOT,
-            CapabilityPlatformSelectionRow.capability_id.in_(capability_ids),
+            CapabilityPlatformSelectionRow.slot_key == PLATFORM_SETTINGS_SLOT
         )
     selections = (await session.scalars(statement)).all()
     active_ids = [

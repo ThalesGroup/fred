@@ -70,6 +70,7 @@ class DataManipulationCapability(AgentCapability[EmptyModel, EmptyModel, EmptyMo
         description="capability.data_manipulation.description",
         icon="analytics",
         team_scope=TeamScopePolicy.ADMIN_GATED,
+        supports_default_activation=True,
         platform_settings_fields=[
             FieldSpec(
                 key="execution_budget_ms",

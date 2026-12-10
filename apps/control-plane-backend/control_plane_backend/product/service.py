@@ -69,6 +69,7 @@ from fred_sdk.contracts.capability.manifest import (
     REASONING_EFFORT_LEVELS,
     ReasoningEffortLevel,
 )
+from fred_sdk.contracts.capability.preparation import PLATFORM_SETTINGS_SLOT
 from fred_sdk.contracts.execution import is_managed_fork_session_id
 from fred_sdk.contracts.models import TeamScopePolicy
 from fred_sdk.contracts.prompt_utils import find_reserved_prompt_tag
@@ -4239,13 +4240,15 @@ async def get_runtime_binding_for_team(
             "runtime_catalog_sources",
             (),
         )
-        platform_preparation_enabled = any(
-            source.runtime_id == instance.source_runtime_id
-            and source.enabled
-            and source.preparation_enabled
-            for source in runtime_sources
+        runtime_source = next(
+            (
+                source
+                for source in runtime_sources
+                if source.runtime_id == instance.source_runtime_id and source.enabled
+            ),
+            None,
         )
-        selected_capabilities = instance.tuning.selected_capability_ids or []
+        # Inherited tools are resolved after this read.
         session_factory_provider = getattr(deps, "get_sql_session_factory", None)
         if session_factory_provider is not None:
             if session is None:
@@ -4255,15 +4258,14 @@ async def get_runtime_binding_for_team(
                         agent_instance_id=agent_instance_id,
                         team_id=str(team_id),
                     )
-                    if platform_preparation_enabled or selected_capabilities:
+                    if runtime_source is not None:
                         (
                             platform_results,
                             platform_settings,
                         ) = await current_platform_results(
                             results_session,
                             runtime_id=instance.source_runtime_id,
-                            include_preparations=platform_preparation_enabled,
-                            capability_ids=selected_capabilities,
+                            include_preparations=runtime_source.preparation_enabled,
                         )
                         results.update(platform_results)
             else:
@@ -4272,15 +4274,14 @@ async def get_runtime_binding_for_team(
                     agent_instance_id=agent_instance_id,
                     team_id=str(team_id),
                 )
-                if platform_preparation_enabled or selected_capabilities:
+                if runtime_source is not None:
                     (
                         platform_results,
                         platform_settings,
                     ) = await current_platform_results(
                         session,
                         runtime_id=instance.source_runtime_id,
-                        include_preparations=platform_preparation_enabled,
-                        capability_ids=selected_capabilities,
+                        include_preparations=runtime_source.preparation_enabled,
                     )
                     results.update(platform_results)
         return (
@@ -4395,7 +4396,7 @@ async def get_runtime_binding_for_team(
         for cap_id, settings in all_team_settings.items()
         if cap_id in selected
     }
-    return ManagedAgentRuntimeBinding(
+    binding = ManagedAgentRuntimeBinding(
         agent_instance_id=instance.agent_instance_id,
         template_agent_id=instance.source_agent_id,
         display_name=instance.display_name,
@@ -4430,6 +4431,17 @@ async def get_runtime_binding_for_team(
         title_model_profile_id=title_model_profile_id,
         trace_eligible=trace_eligible,
     )
+    if platform_preparation_settings:
+        active_capabilities = selected.union(
+            getattr(binding, "inherited_capability_ids", ())
+        )
+        visible_settings = {}
+        for key, settings in platform_preparation_settings.items():
+            capability_id, _, slot_key = key.partition(":platform:")
+            if slot_key != PLATFORM_SETTINGS_SLOT or capability_id in active_capabilities:
+                visible_settings[key] = settings
+        binding.platform_preparation_settings = visible_settings
+    return binding
 
 
 # ---------------------------------------------------------------------------

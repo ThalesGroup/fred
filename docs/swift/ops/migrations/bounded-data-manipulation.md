@@ -15,7 +15,7 @@ Deploy the updated frontend, Control Plane, and `fred-agents` images. The agent 
 
 ## Configuration
 
-After the rollout completes, grant feature access to the intended teams, then select Scripted operations under Tools > Advanced in the target agent's settings.
+After the rollout completes, grant feature access to the intended teams. Select Scripted operations under Tools > Advanced for specific agents, or enable Auto-add in Admin > Features to include the tool by default for eligible agents.
 
 To change the execution budget for all agents using Scripted operations, open its settings in Admin > Features. The capability manager can set an integer from 1 to 500 ms. The default is 100 ms. The bundled `fred-agents` runtime shares the setting across its teams and replicas. A change applies on the next managed chat turn.
 
@@ -29,7 +29,7 @@ Ask an enabled agent to group supplier totals from a few rows pasted in the chat
 
 ## Rollback
 
-Remove the capability from the agents using it before reverting the image.
+Turn off Auto-add and remove the capability from agents that select it explicitly before reverting the image.
 
 ## Limitations
 

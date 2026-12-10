@@ -349,7 +349,6 @@ async def test_platform_candidate_promotion_and_reset_are_fenced() -> None:
                 session,
                 runtime_id="r",
                 include_preparations=False,
-                capability_ids=["example"],
             ) == (
                 {},
                 {f"example:platform:{PLATFORM_SETTINGS_SLOT}": {"budget_ms": 125}},
