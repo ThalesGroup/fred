@@ -270,13 +270,7 @@ const projections: Record<string, Projection> = {
   unshare_tag: { summary: "shareRemoved" },
   resolve_document_scope: { result: [["documents", "document_uids", "count"]], summary: "scopeResolved" },
   get_tag_corpus_type_stats: { result: [["fileTypes", "entries", "count"]], summary: "tagStatsRead" },
-  prometheus_query: {
-    request: ["query", "time"],
-    result: [
-      ["series", "data.result", "count"],
-      ["resultType", "data.resultType"],
-    ],
-  },
+  prometheus_query: { request: ["query", "time"], result: [["resultType", "data.resultType"]] },
   prometheus_query_range: {
     request: ["query", "start", "end", "step"],
     result: [["series", "data.result", "count"]],
@@ -511,7 +505,15 @@ function countedLines(content: string, re: RegExp): string[] {
   return Array.from(content.slice(0, RESULT_LIMIT).matchAll(re), (match) => match[1]);
 }
 
-function additionalFacts(name: string, args: Record<string, unknown>, content: string): DetailFact[] {
+function additionalFacts(name: string, args: Record<string, unknown>, content: string, result: unknown): DetailFact[] {
+  if (name === "prometheus_query") {
+    const type = get(result, "data.resultType");
+    if (type === "vector" || type === "matrix") return facts(result, [["series", "data.result", "count"]]);
+    const sample = get(result, "data.result");
+    if ((type === "scalar" || type === "string") && Array.isArray(sample)) {
+      return facts({ returnedValue: sample[1] }, ["returnedValue"]);
+    }
+  }
   if (name === "list_documents_by_label" || name === "wiki_list_pages") {
     const total = /^(?:label="[^\n]*" )?total=(\d+)\b/.exec(content.slice(0, 500))?.[1];
     const empty = /^(No documents found with label |This wiki has no pages yet\.)/.test(content);
@@ -648,7 +650,7 @@ export function projectToolDetail(
   const result = projection.part
     ? (recordedPart(entry.result, projection.part) ?? historicalArtifact(name, content))
     : unwrapToolResult(data, content);
-  const output = [...facts(result, projection.result), ...additionalFacts(name, args, content)];
+  const output = [...facts(result, projection.result), ...additionalFacts(name, args, content, result)];
   let summary = projection.summary;
   if (
     name === "traces_summarize_conversation" &&

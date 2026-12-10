@@ -3903,6 +3903,7 @@
           "resource_kind": "Type de ressource",
           "resources": "Ressources",
           "resultType": "Type de résultat",
+          "returnedValue": "Valeur renvoyée",
           "row_limit_hit": "Limite de lignes atteinte",
           "rows": "Lignes",
           "rows_dropped": "Lignes omises",

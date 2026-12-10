@@ -535,3 +535,16 @@ it("shows the recorded presentation and slide count after a conversation reload"
   expect(container.textContent).toContain("Budget.pptx");
   expect(container.textContent).toContain("Slides created3");
 });
+
+it("shows the value of a scalar Prometheus result without counting its timestamp as a series", () => {
+  const entry = toolEntry(
+    "prometheus_query",
+    { query: "1" },
+    { status: "success", data: { resultType: "scalar", result: [1765357200, "1"] } },
+    "scalar",
+  );
+  act(() => root.render(<TraceDetailDrawer entry={entry} onClose={() => {}} />));
+  expect(container.textContent).toContain("Returned value1");
+  expect(container.textContent).not.toContain("Series returned");
+  expect(container.textContent).not.toContain("1765357200");
+});
