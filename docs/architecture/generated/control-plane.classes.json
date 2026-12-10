@@ -2,7 +2,7 @@
   "columns": [
     {
       "column": "tuning",
-      "comment": "anchor: a capability's configuration in tuning names document libraries (data), without a foreign key",
+      "comment": "anchor: capability configuration in tuning references folder rows through library_tag_ids or chat_options.bound_library_ids, and document rows through document_uids, without foreign keys",
       "table": "agent_instance"
     },
     {

@@ -1222,7 +1222,7 @@ create table agent_instance (
     constraint agent_instance_id_space_unique unique (agent_instance_id, space_id)
 );
 comment on table agent_instance is 'configuration';
-comment on column agent_instance.tuning is 'anchor: a capability''s configuration in tuning names document libraries (data), without a foreign key';
+comment on column agent_instance.tuning is 'anchor: capability configuration in tuning references folder rows through library_tag_ids or chat_options.bound_library_ids, and document rows through document_uids, without foreign keys';
 -- Names are trimmed on write; the index arbitrates concurrent creates.
 create unique index uq_agent_instance_space_name on agent_instance (space_id, lower(display_name));
 -- Organization discovery first selects spaces, then their opted-in definitions.

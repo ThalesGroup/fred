@@ -59,10 +59,12 @@ comment starting with `anchor:`, and the catalogue check refuses a foreign key f
 `configuration` table to a `data` table without one. A reference from configuration
 to `state` is allowed and listed: it names a retirement or a generation, not content.
 
-Two references to data are invisible to foreign keys. In `agent_instance.tuning`, a
-capability's configuration (`capability_config.<id>.config`) names document libraries
-in JSON: `library_tag_ids` for document access, `chat_options.bound_library_ids` for an
-MCP capability; the column comment declares the anchor. A business-process framework's workspace definition is configuration, but it
+Some references to data are invisible to foreign keys. In `agent_instance.tuning`,
+capability configuration (`capability_config.<id>.config`) references `folder` rows
+through `library_tag_ids` for document access or `chat_options.bound_library_ids` for
+an MCP capability, and `document` rows through document access's `document_uids`.
+The column comment declares these JSON anchors. A business-process framework's
+workspace definition is configuration, but it
 is stored under `x-fred-workspace` in the frontmatter of a Wiki procedure, so in a
 `data` table; where it should live is still open. Its sources are documents, Drive
 documents or published Wiki file copies, which the definition references by identity
@@ -85,7 +87,7 @@ catalogue.
 
 | Anchor | Data | Declared as |
 | --- | --- | --- |
-| `agent_instance.tuning` | JSON, no foreign key | a capability's configuration in tuning names document libraries (data), without a foreign key |
+| `agent_instance.tuning` | JSON, no foreign key | capability configuration in tuning references folder rows through library_tag_ids or chat_options.bound_library_ids, and document rows through document_uids, without foreign keys |
 | `kb_instance(folder_id, space_id)` | `folder` | the managed mirror's dedicated root folder (data) |
 | `organization_powerpoint_settings.file_id` | `powerpoint_file` | the organization's PowerPoint template original (data) |
 
