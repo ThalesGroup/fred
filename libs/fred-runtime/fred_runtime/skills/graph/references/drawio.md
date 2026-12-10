@@ -95,5 +95,7 @@ published revision. Each undo publishes the previous state in the same tab.
 Repeated undo steps back through earlier states.
 
 The completed reply publishes the final revision of each changed diagram.
-Summarize the changes confirmed by the tool. The revision card and native
-download come from the tool. Further changes are requested in chat.
+Summarize the changes confirmed by the tool and refer to the **Open diagram**
+button in plain text. Use diagram and revision IDs only in tool calls and omit
+links to the diagram from your reply. For downloads, point to the drawer's
+download control. Further changes are requested in chat.

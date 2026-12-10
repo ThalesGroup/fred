@@ -107,7 +107,9 @@ def _scope(identity: CapabilityIdentity) -> tuple[str, str, str]:
 def _result(ref: DiagramRef) -> tuple[str, ToolInvocationResult]:
     part = DiagramPart(**ref.model_dump())
     return (
-        f"Prepared {ref.title}. diagram_id={ref.diagram_id}, revision_id={ref.revision_id}.",
+        f"Prepared {ref.title}. diagram_id={ref.diagram_id}, revision_id={ref.revision_id}. "
+        "The completed reply provides an Open diagram button for the published revision. "
+        "Refer to that button in plain text and omit links to this diagram.",
         ToolInvocationResult(tool_ref=CAPABILITY, ui_parts=(cast(UiPart, part),)),
     )
 
