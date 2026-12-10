@@ -448,7 +448,7 @@ async fn delete_model_catalog(
     sqlx::query("update model_source set configuration=jsonb_set(jsonb_set(configuration,'{enabled}','false'),'{revision}',to_jsonb((configuration->>'revision')::bigint+1)),refresh_token=null,state='unavailable',error_code='catalogue_deleted' where source_id=$1")
         .bind(&source_id).execute(&mut *tx).await?;
     sqlx::query("update model_offer set advertised=false,withdrawn_at=coalesce(withdrawn_at,clock_timestamp()) where source_id=$1").bind(&source_id).execute(&mut *tx).await?;
-    sqlx::query("update organization_vector_reindex set admission=admission-'encrypted_credential',status=case when status in ('pending','running') then 'failed' else status end,error_code=case when status in ('pending','running') then 'catalogue_deleted' else error_code end,lease=null,lease_until=null where organization_id=$1 and admission->'selection'->'key'->>'source_id'=$2")
+    sqlx::query("update organization_vector_reindex set status=case when status in ('pending','running') then 'failed' else status end,error_code=case when status in ('pending','running') then 'catalogue_deleted' else error_code end,lease=null,lease_until=null where organization_id=$1 and admission->'selection'->'key'->>'source_id'=$2")
         .bind(organization).bind(&source_id).execute(&mut *tx).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)

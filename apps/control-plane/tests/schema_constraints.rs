@@ -1074,3 +1074,27 @@ async fn mcp_observation_is_checked_or_pending_and_dies_with_its_connection() {
     .unwrap();
     assert_eq!(remaining, 0);
 }
+
+#[tokio::test]
+#[ignore = "needs disposable Postgres: CONTROL_PLANE_IT_POSTGRES"]
+async fn vector_reindex_admission_never_stores_the_model_credential() {
+    let pool = database().await;
+    let org = organization(&pool, "A").await;
+    let insert = "insert into organization_vector_reindex(id,organization_id,requested_by,status,admission,total) values ($1,$2,'alice','pending',$3,0)";
+    check_violation(
+        sqlx::query(insert)
+            .bind(Uuid::new_v4())
+            .bind(org)
+            .bind(json!({"encrypted_credential":"envelope"}))
+            .execute(&pool)
+            .await
+            .unwrap_err(),
+    );
+    sqlx::query(insert)
+        .bind(Uuid::new_v4())
+        .bind(org)
+        .bind(json!({"corpus_generation":"generation"}))
+        .execute(&pool)
+        .await
+        .unwrap();
+}

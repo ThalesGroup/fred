@@ -2053,7 +2053,8 @@ create table organization_vector_reindex (
     organization_id uuid not null references space(id) on delete cascade,
     requested_by text not null,
     status text not null check(status in ('pending','running','failed','succeeded')),
-    admission jsonb not null,
+    -- The model credential stays in organization_model_credential; claims re-read it.
+    admission jsonb not null check(not admission ? 'encrypted_credential'),
     cursor uuid,
     completed bigint not null default 0 check(completed>=0),
     total bigint not null check(total>=0),

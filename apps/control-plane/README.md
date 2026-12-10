@@ -415,7 +415,9 @@ ongoing indexing or visibility change must finish before starting.
 Control Plane dispatches a `ReindexCorpus` workflow on the common Temporal queue.
 The worker re-embeds integrity-checked published `chunks.jsonl`, including
 conversation attachments. It preserves originals, permissions and chunk IDs.
-**Resume** starts a new Temporal execution from the saved checkpoint.
+**Resume** starts a new Temporal execution from the saved checkpoint. The saved
+operation holds no model credential: each worker claim reads the organization's
+current one, so a rotated token applies from the next document.
 
 Search uses the current model and namespace until Control Plane atomically
 activates the finished replacement. The cleanup worker then removes the retired

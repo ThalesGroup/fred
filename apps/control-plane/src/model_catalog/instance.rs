@@ -702,18 +702,28 @@ pub(crate) async fn admit(
             )
         })?
         .0;
-    let encrypted: Option<Vec<u8>> = sqlx::query_scalar("select k.encrypted_token from organization_model_catalog c join organization_model_credential k using(source_id) where c.organization_id=$1 and c.source_id=$2 and c.deleted_at is null")
-        .bind(organization).bind(&selection.key.source_id).fetch_optional(&mut *conn).await?;
+    let encrypted_credential =
+        catalogue_credential(&mut *conn, organization, &selection.key.source_id).await?;
     let corpus:Option<Uuid>=sqlx::query_scalar("select corpus_generation from organization_model_policy where organization_id=$1 and embedding_source_id=$2 and embedding_upstream_model_id=$3")
         .bind(organization).bind(&selection.key.source_id).bind(&selection.key.upstream_model_id).fetch_optional(conn).await?.flatten();
-    use base64::Engine;
     Ok(InferenceAdmission {
         selection,
         connection,
-        encrypted_credential: encrypted
-            .map(|bytes| base64::engine::general_purpose::STANDARD.encode(bytes)),
+        encrypted_credential,
         corpus_generation: corpus.map(|id| id.to_string()),
     })
+}
+
+/// The organization's current catalogue credential envelope for a source, if any.
+pub(crate) async fn catalogue_credential(
+    conn: &mut PgConnection,
+    organization: Uuid,
+    source_id: &str,
+) -> sqlx::Result<Option<String>> {
+    let encrypted: Option<Vec<u8>> = sqlx::query_scalar("select k.encrypted_token from organization_model_catalog c join organization_model_credential k using(source_id) where c.organization_id=$1 and c.source_id=$2 and c.deleted_at is null")
+        .bind(organization).bind(source_id).fetch_optional(conn).await?;
+    use base64::Engine;
+    Ok(encrypted.map(|bytes| base64::engine::general_purpose::STANDARD.encode(bytes)))
 }
 
 #[cfg(test)]
