@@ -44,12 +44,14 @@ struct InstanceRow {
     role_assignments: SqlJson<RoleAssignments>,
     state: SqlJson<ProcessState>,
     state_revision: i32,
+    folders: SqlJson<ProcessFolders>,
+    wiki_pages: SqlJson<ProcessWikiPages>,
 }
 
 macro_rules! select_instance {
     () => {
         "select source_definition_id, source_version, applied_yaml, applied_revision,
-    draft_yaml, draft_revision, role_assignments, state, state_revision
+    draft_yaml, draft_revision, role_assignments, state, state_revision, folders, wiki_pages
     from process_instance where space_id = $1"
     };
 }
@@ -125,6 +127,8 @@ async fn view(s: &AppState, user: &CurrentUser, space: &Space) -> AppResult<Proj
     .bind(space.id)
     .fetch_all(&mut *conn)
     .await?;
+    let (folders, wiki_pages) =
+        corpus::live(&mut conn, space.id, &row.folders, &row.wiki_pages).await?;
     drop(conn);
     let resolved = agents::resolve(&s.pool, &user.uid, space, &def).await?;
     let mut draft_diagnostics = report.diagnostics.clone();
@@ -161,6 +165,8 @@ async fn view(s: &AppState, user: &CurrentUser, space: &Space) -> AppResult<Proj
         agents: resolved.into_iter().map(|(_, agent)| agent).collect(),
         journal,
         linked_documents,
+        folders,
+        wiki_pages,
     })
 }
 
@@ -422,6 +428,17 @@ pub(super) async fn associate_process(
             "This project already has a process.".into(),
         ));
     }
+    let folders = corpus::folders(&mut tx, space.id, final_def, &Default::default()).await?;
+    let pages = corpus::pages(
+        &mut tx,
+        space.id,
+        &user.uid,
+        final_def,
+        &Default::default(),
+        &[],
+    )
+    .await?;
+    corpus::store(&mut tx, space.id, Some(&folders), &pages).await?;
     journal(
         &mut tx,
         Event {
@@ -605,6 +622,17 @@ pub(super) async fn apply_project_process(
     .bind(status.as_str())
     .execute(&mut *tx)
     .await?;
+    let folders = corpus::folders(&mut tx, space.id, final_def, &current.folders).await?;
+    let pages = corpus::pages(
+        &mut tx,
+        space.id,
+        &user.uid,
+        final_def,
+        &current.wiki_pages,
+        &[],
+    )
+    .await?;
+    corpus::store(&mut tx, space.id, Some(&folders), &pages).await?;
     journal(
         &mut tx,
         Event {
@@ -780,6 +808,18 @@ pub(super) async fn act_on_project_process(
     .bind(status.as_str())
     .execute(&mut *tx)
     .await?;
+    if let (ActionKind::StartActivity, Some(activity)) = (body.action, body.target.as_deref()) {
+        let pages = corpus::pages(
+            &mut tx,
+            space.id,
+            &user.uid,
+            &def,
+            &row.wiki_pages,
+            &[activity],
+        )
+        .await?;
+        corpus::store(&mut tx, space.id, None, &pages).await?;
+    }
     let target = body.target.as_deref().map(|t| truncate(t, 64));
     journal(
         &mut tx,
@@ -798,6 +838,46 @@ pub(super) async fn act_on_project_process(
         }),
     )
     .await?;
+    tx.commit().await?;
+    Ok(Json(view(&s, &user, &space).await?))
+}
+
+#[utoipa::path(operation_id = "process_open_activity_page", post,
+    path = "/spaces/{space_id}/process/activities/{activity_key}/page",
+    params(("space_id" = Uuid, Path), ("activity_key" = String, Path)), responses(
+    (status = 200, body = ProjectProcess), (status = 400, body = crate::error::ErrorBody),
+    (status = 401, body = crate::error::ErrorBody), (status = 403, body = crate::error::ErrorBody),
+    (status = 404, body = crate::error::ErrorBody), (status = 409, body = crate::error::ErrorBody),
+    (status = 422, body = crate::error::ErrorBody), (status = 500, body = crate::error::ErrorBody)))]
+/// Creates the activity's Wiki page under its phase page, once; it is also created
+/// when the activity starts.
+pub(super) async fn open_activity_page(
+    State(s): State<AppState>,
+    AdmittedUser(user): AdmittedUser,
+    ApiPath((space_id, activity_key)): ApiPath<(Uuid, String)>,
+) -> AppResult<Json<ProjectProcess>> {
+    require_human(&user)?;
+    let (mut tx, space) = mutation(&s, &user, space_id).await?;
+    let row = load(&mut tx, space.id, true).await?;
+    let def = applied(&row)?;
+    if !def
+        .phases
+        .iter()
+        .flat_map(|p| &p.activities)
+        .any(|a| a.key == activity_key)
+    {
+        return Err(AppError::NotFound);
+    }
+    let pages = corpus::pages(
+        &mut tx,
+        space.id,
+        &user.uid,
+        &def,
+        &row.wiki_pages,
+        &[activity_key.as_str()],
+    )
+    .await?;
+    corpus::store(&mut tx, space.id, None, &pages).await?;
     tx.commit().await?;
     Ok(Json(view(&s, &user, &space).await?))
 }

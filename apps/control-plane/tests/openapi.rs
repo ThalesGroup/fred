@@ -439,6 +439,7 @@ fn all_registered_routes_have_a_unique_operation_and_auth_contract() {
         "post /spaces/{space_id}/process/apply",
         "put /spaces/{space_id}/process/roles",
         "post /spaces/{space_id}/process/actions",
+        "post /spaces/{space_id}/process/activities/{activity_key}/page",
         "get /spaces/{space_id}/wiki/availability",
         "get /spaces/{space_id}/wiki/search",
         "post /spaces/{space_id}/wiki/format",

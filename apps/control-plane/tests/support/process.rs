@@ -244,6 +244,71 @@ async fn process_team_publication_project_instance_and_decisions() {
     assert_eq!(associated.1["status"], "running");
     assert_eq!(associated.1["view"]["current_phase"], "qualification");
     assert_eq!(associated.1["journal"][0]["kind"], "associated");
+    // The process is laid out in the project's Resources and Wiki, numbered.
+    let folder = |id: &Value| {
+        let pool = pool.clone();
+        let id = Uuid::parse_str(id.as_str().unwrap()).unwrap();
+        async move {
+            sqlx::query_as::<_, (String, Option<Uuid>)>(
+                "select name, parent_id from folder where id = $1 and space_id = $2 and deletion_id is null",
+            )
+            .bind(id)
+            .bind(project)
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+        }
+    };
+    let wiki = |id: &Value| {
+        let pool = pool.clone();
+        let id = Uuid::parse_str(id.as_str().unwrap()).unwrap();
+        async move {
+            sqlx::query_as::<_, (String, Option<Uuid>)>(
+                "select title, parent_page_id from wiki_page where page_id = $1 and space_id = $2",
+            )
+            .bind(id)
+            .bind(project)
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+        }
+    };
+    let as_uuid = |value: &Value| Uuid::parse_str(value.as_str().unwrap()).unwrap();
+    let folders = associated.1["folders"].clone();
+    let qualification = &folders["phases"]["qualification"];
+    assert_eq!(
+        folder(qualification).await,
+        ("1 Qualification Go - No-Go".into(), None)
+    );
+    let analyser = &folders["activities"]["analyser_dce"];
+    assert_eq!(
+        folder(&analyser["folder_id"]).await,
+        ("1.1 Analyser le DCE".into(), Some(as_uuid(qualification)))
+    );
+    for (field, name) in [
+        ("inputs_folder_id", "Entrants"),
+        ("deliverables_folder_id", "Livrables"),
+    ] {
+        assert_eq!(
+            folder(&analyser[field]).await,
+            (name.into(), Some(as_uuid(&analyser["folder_id"])))
+        );
+    }
+    assert_eq!(
+        folder(&folders["activities"]["deposer"]["folder_id"])
+            .await
+            .0,
+        "4.3 Déposer sur la plateforme acheteur"
+    );
+    let pages = associated.1["wiki_pages"].clone();
+    let root = &pages["root_page_id"];
+    assert_eq!(wiki(root).await, ("Réponse à appel d'offres".into(), None));
+    assert_eq!(
+        wiki(&pages["phases"]["qualification"]).await,
+        ("1 Qualification Go / No-Go".into(), Some(as_uuid(root)))
+    );
+    assert_eq!(pages["phases"].as_object().unwrap().len(), 4);
+    assert_eq!(pages["activities"], json!({}));
     assert!(
         associated.1["agents"]
             .as_array()
@@ -291,6 +356,50 @@ async fn process_team_publication_project_instance_and_decisions() {
     let retried = act("editor", start.clone()).await;
     assert_eq!(retried.0, 200, "{retried:?}");
     assert_eq!(retried.1["state_revision"], 2);
+    // Starting an activity creates its page under its phase page, once.
+    let analyser_page = started.1["wiki_pages"]["activities"]["analyser_dce"].clone();
+    assert_eq!(
+        wiki(&analyser_page).await,
+        (
+            "1.1 Analyser le DCE".into(),
+            Some(as_uuid(&pages["phases"]["qualification"]))
+        )
+    );
+    assert_eq!(
+        retried.1["wiki_pages"]["activities"]["analyser_dce"],
+        analyser_page
+    );
+    let page_route = |key: &str| format!("{instance}/activities/{key}/page");
+    let opened = call("editor", "POST", page_route("analyser_dce"), Value::Null).await;
+    assert_eq!(opened.0, 200, "{opened:?}");
+    assert_eq!(
+        opened.1["wiki_pages"]["activities"]["analyser_dce"],
+        analyser_page
+    );
+    let opened = call("editor", "POST", page_route("rediger"), Value::Null).await;
+    assert_eq!(opened.0, 200, "{opened:?}");
+    let rediger_page = opened.1["wiki_pages"]["activities"]["rediger"].clone();
+    assert_eq!(
+        wiki(&rediger_page).await,
+        (
+            "2.1 Rédiger le mémoire".into(),
+            Some(as_uuid(&pages["phases"]["memoire"]))
+        )
+    );
+    let again = call("editor", "POST", page_route("rediger"), Value::Null).await;
+    assert_eq!(again.1["wiki_pages"]["activities"]["rediger"], rediger_page);
+    assert_eq!(
+        call("editor", "POST", page_route("unknown"), Value::Null)
+            .await
+            .0,
+        404
+    );
+    assert_eq!(
+        call("reader", "POST", page_route("rediger"), Value::Null)
+            .await
+            .0,
+        403
+    );
     let mut reused = start.clone();
     reused["action"] = json!("finish_activity");
     assert_eq!(act("editor", reused).await.0, 409);
@@ -339,11 +448,29 @@ async fn process_team_publication_project_instance_and_decisions() {
     .await;
     assert_eq!(unknown_document.0, 422, "{unknown_document:?}");
 
+    // A document filed in an activity's deliverables stays there across renames.
+    let filed = Uuid::new_v4();
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query("insert into storage_budget(space_id,scope,limit_bytes,used_bytes,reserved_bytes) values($1,'organization_total',100,0,0),($2,'local',100,0,0) on conflict do nothing")
+        .bind(org).bind(team).execute(&mut *tx).await.unwrap();
+    sqlx::query("insert into document(id,space_id,folder_id,name,created_by,quota_owner,purpose) values($1,$2,$3,'synthese.pdf','editor',$4,'source')")
+        .bind(filed).bind(project).bind(as_uuid(&analyser["deliverables_folder_id"])).bind(team).execute(&mut *tx).await.unwrap();
+    sqlx::query("insert into document_content(id,document_id,kind,object_key,mime,size,sha256,published_at) values($1,$1,'primary',$2,'application/pdf',1,repeat('a',64),now())")
+        .bind(filed).bind(format!("fixture/{filed}")).execute(&mut *tx).await.unwrap();
+    sqlx::query("update document set current_content_id=$1 where id=$1")
+        .bind(filed)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
     // Adjustment: the project draft changes, the preview classifies, apply bumps revisions.
-    let draft = applied.replace(
-        "ton factuel, en citant nos références.",
-        "ton factuel, en citant nos références récentes.",
-    );
+    let draft = applied
+        .replace(
+            "ton factuel, en citant nos références.",
+            "ton factuel, en citant nos références récentes.",
+        )
+        .replace("name: Analyser le DCE", "name: Analyser le dossier");
     let saved = call(
         "editor",
         "PUT",
@@ -413,6 +540,26 @@ async fn process_team_publication_project_instance_and_decisions() {
     assert_eq!(
         done.1["view"]["phases"][0]["activities"][0]["status"],
         "done"
+    );
+    // A renamed activity keeps its folders and page, renamed in place.
+    assert_eq!(done.1["folders"], folders);
+    assert_eq!(
+        folder(&analyser["folder_id"]).await.0,
+        "1.1 Analyser le dossier"
+    );
+    assert_eq!(wiki(&analyser_page).await.0, "1.1 Analyser le dossier");
+    let kept: bool = sqlx::query_scalar(
+        "select exists(select 1 from document where id = $1 and folder_id = $2 and deletion_id is null)",
+    )
+    .bind(filed)
+    .bind(as_uuid(&analyser["deliverables_folder_id"]))
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(kept);
+    assert_eq!(
+        done.1["wiki_pages"]["activities"]["analyser_dce"],
+        analyser_page
     );
 
     // Roles reassigned while an application runs: the application is refused.

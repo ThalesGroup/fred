@@ -8,6 +8,7 @@
 //! Process roles grant no space right: every action also requires Write now.
 
 mod agents;
+mod corpus;
 mod project;
 mod team;
 
@@ -47,6 +48,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(project::apply_project_process))
         .routes(routes!(project::assign_project_process_roles))
         .routes(routes!(project::act_on_project_process))
+        .routes(routes!(project::open_activity_page))
 }
 
 /// Role key -> subjects of project members who hold it.
@@ -259,6 +261,45 @@ pub struct ProjectProcess {
     pub journal: Vec<ProcessEventEntry>,
     /// Names of the documents linked to deliverables that still exist here.
     pub linked_documents: Vec<LinkedDocument>,
+    /// The process's Resources folders that still exist, by phase and activity key.
+    pub folders: ProcessFolders,
+    /// The process's Wiki pages that still exist, by phase and activity key.
+    pub wiki_pages: ProcessWikiPages,
+}
+
+/// Resources folders laid out for the process: `1 Phase/1.1 Activity/{Entrants,Livrables}`.
+#[derive(Clone, Default, Serialize, Deserialize, ToSchema)]
+pub struct ProcessFolders {
+    /// Phase key -> its folder.
+    #[serde(default)]
+    pub phases: BTreeMap<String, Uuid>,
+    /// Activity key -> its folders.
+    #[serde(default)]
+    pub activities: BTreeMap<String, ActivityFolders>,
+}
+
+#[derive(Clone, Serialize, Deserialize, ToSchema)]
+pub struct ActivityFolders {
+    pub folder_id: Uuid,
+    /// `Entrants`.
+    pub inputs_folder_id: Uuid,
+    /// `Livrables`.
+    pub deliverables_folder_id: Uuid,
+}
+
+/// Wiki pages laid out for the process: a page named after it, a child page per
+/// phase, and under it a page per activity once started or opened.
+#[derive(Clone, Default, Serialize, Deserialize, ToSchema)]
+pub struct ProcessWikiPages {
+    #[serde(default)]
+    #[schema(required = true)]
+    pub root_page_id: Option<Uuid>,
+    /// Phase key -> its page.
+    #[serde(default)]
+    pub phases: BTreeMap<String, Uuid>,
+    /// Activity key -> its page.
+    #[serde(default)]
+    pub activities: BTreeMap<String, Uuid>,
 }
 
 #[derive(Serialize, ToSchema, sqlx::FromRow)]

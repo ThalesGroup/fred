@@ -1,0 +1,397 @@
+// Copyright Thales 2026
+// SPDX-License-Identifier: Apache-2.0
+
+//! The process laid out in the project's own content: a Resources folder per
+//! phase and activity (with `Entrants` and `Livrables`), and Wiki pages under a
+//! page named after the process. Activities are numbered `phase.activity` in YAML
+//! order. Keys are stable across renames, so the maps stored on the instance find
+//! the same folder or page again to rename it. Nothing is ever deleted: a removed
+//! phase or activity leaves its folder and page, documents included.
+//!
+//! Folders cannot move (`forbid_folder_move`): an activity moved to another phase
+//! gets a new folder under that phase, the old one stays where it is. A mapped
+//! folder or page the person deleted is created again. A live sibling with the
+//! planned name is reused, never overwritten.
+//!
+//! Wiki pages are created whether or not the project enables the Wiki capability:
+//! enablement is an application check of the Wiki routes, not a storage rule, and
+//! the pages become visible once the Wiki is enabled.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use fred_business_process::process::ProcessDefinition;
+use sqlx::{PgConnection, types::Json as SqlJson};
+use uuid::Uuid;
+
+use super::*;
+use crate::{knowledge_bases::documents::require_manual_folder, spaces};
+
+const INPUTS: &str = "Entrants";
+const DELIVERABLES: &str = "Livrables";
+
+/// Folder names keep the numbering and replace the slashes a folder refuses.
+fn folder_name(name: &str) -> AppResult<String> {
+    spaces::folder_name(
+        &name
+            .replace(['/', '\\'], "-")
+            .chars()
+            .take(255)
+            .collect::<String>(),
+    )
+}
+
+fn phase_name(def: &ProcessDefinition, phase: usize) -> String {
+    format!("{} {}", phase + 1, def.phases[phase].name)
+}
+
+fn activity_name(def: &ProcessDefinition, phase: usize, activity: usize) -> String {
+    format!(
+        "{}.{} {}",
+        phase + 1,
+        activity + 1,
+        def.phases[phase].activities[activity].name
+    )
+}
+
+/// Ensure the folder tree; returns the map to store.
+pub(super) async fn folders(
+    conn: &mut PgConnection,
+    space: Uuid,
+    def: &ProcessDefinition,
+    mapped: &ProcessFolders,
+) -> AppResult<ProcessFolders> {
+    let mut next = mapped.clone();
+    for (p, phase) in def.phases.iter().enumerate() {
+        let phase_id = folder(
+            conn,
+            space,
+            None,
+            mapped.phases.get(&phase.key).copied(),
+            &phase_name(def, p),
+        )
+        .await?;
+        next.phases.insert(phase.key.clone(), phase_id);
+        for (a, activity) in phase.activities.iter().enumerate() {
+            let old = mapped.activities.get(&activity.key);
+            let folder_id = folder(
+                conn,
+                space,
+                Some(phase_id),
+                old.map(|f| f.folder_id),
+                &activity_name(def, p, a),
+            )
+            .await?;
+            let inputs_folder_id = folder(
+                conn,
+                space,
+                Some(folder_id),
+                old.map(|f| f.inputs_folder_id),
+                INPUTS,
+            )
+            .await?;
+            let deliverables_folder_id = folder(
+                conn,
+                space,
+                Some(folder_id),
+                old.map(|f| f.deliverables_folder_id),
+                DELIVERABLES,
+            )
+            .await?;
+            next.activities.insert(
+                activity.key.clone(),
+                ActivityFolders {
+                    folder_id,
+                    inputs_folder_id,
+                    deliverables_folder_id,
+                },
+            );
+        }
+    }
+    Ok(next)
+}
+
+/// A mapped live folder still under `parent` is kept and renamed when its name is
+/// free; otherwise a live sibling of that name is reused, else one is created.
+async fn folder(
+    conn: &mut PgConnection,
+    space: Uuid,
+    parent: Option<Uuid>,
+    mapped: Option<Uuid>,
+    name: &str,
+) -> AppResult<Uuid> {
+    let name = folder_name(name)?;
+    if let Some(id) = mapped {
+        let current: Option<String> = sqlx::query_scalar(
+            "select name from folder where id = $1 and space_id = $2
+                and parent_id is not distinct from $3 and deletion_id is null for update",
+        )
+        .bind(id)
+        .bind(space)
+        .bind(parent)
+        .fetch_optional(&mut *conn)
+        .await?;
+        if let Some(current) = current {
+            if current != name && sibling_folder(conn, space, parent, &name).await?.is_none() {
+                require_manual_folder(&mut *conn, id).await?;
+                crate::db::rename_folder(&mut *conn, id, &name).await?;
+            }
+            return Ok(id);
+        }
+    }
+    if let Some(id) = sibling_folder(conn, space, parent, &name).await? {
+        require_manual_folder(&mut *conn, id).await?;
+        return Ok(id);
+    }
+    Ok(
+        spaces::create_folder_in_transaction(conn, space, parent, name)
+            .await?
+            .id,
+    )
+}
+
+async fn sibling_folder(
+    conn: &mut PgConnection,
+    space: Uuid,
+    parent: Option<Uuid>,
+    name: &str,
+) -> AppResult<Option<Uuid>> {
+    Ok(sqlx::query_scalar(
+        "select id from folder where space_id = $1 and parent_id is not distinct from $2
+            and name = $3 and deletion_id is null for update",
+    )
+    .bind(space)
+    .bind(parent)
+    .bind(name)
+    .fetch_optional(&mut *conn)
+    .await?)
+}
+
+/// Ensure the process page, the phase pages, the activity pages already created
+/// (renamed when needed) and those of `open`; returns the map to store.
+pub(super) async fn pages(
+    conn: &mut PgConnection,
+    space: Uuid,
+    person: &str,
+    def: &ProcessDefinition,
+    mapped: &ProcessWikiPages,
+    open: &[&str],
+) -> AppResult<ProcessWikiPages> {
+    // The ordinary Wiki writer lock of this space, as Wiki routes take it.
+    sqlx::query("select id from space where id = $1 for no key update")
+        .bind(space)
+        .execute(&mut *conn)
+        .await?;
+    let mut next = mapped.clone();
+    let Some(root) = page(conn, space, person, None, mapped.root_page_id, &def.name, 0).await?
+    else {
+        return Ok(next);
+    };
+    next.root_page_id = Some(root);
+    for (p, phase) in def.phases.iter().enumerate() {
+        let Some(phase_id) = page(
+            conn,
+            space,
+            person,
+            Some(root),
+            mapped.phases.get(&phase.key).copied(),
+            &phase_name(def, p),
+            p as i32,
+        )
+        .await?
+        else {
+            continue;
+        };
+        next.phases.insert(phase.key.clone(), phase_id);
+        for (a, activity) in phase.activities.iter().enumerate() {
+            let old = mapped.activities.get(&activity.key).copied();
+            let live = match old {
+                Some(id) => live_page(conn, space, id).await?.is_some(),
+                None => false,
+            };
+            if !live && !open.contains(&activity.key.as_str()) {
+                next.activities.remove(&activity.key);
+                continue;
+            }
+            match page(
+                conn,
+                space,
+                person,
+                Some(phase_id),
+                old,
+                &activity_name(def, p, a),
+                a as i32,
+            )
+            .await?
+            {
+                Some(id) => next.activities.insert(activity.key.clone(), id),
+                None => next.activities.remove(&activity.key),
+            };
+        }
+    }
+    Ok(next)
+}
+
+/// A mapped live page is kept wherever the person placed it, and renamed when its
+/// title is free there; otherwise a sibling page of that title is reused, else one
+/// is created. `None` when a Wiki file holds the title: the page is skipped.
+async fn page(
+    conn: &mut PgConnection,
+    space: Uuid,
+    person: &str,
+    parent: Option<Uuid>,
+    mapped: Option<Uuid>,
+    title: &str,
+    position: i32,
+) -> AppResult<Option<Uuid>> {
+    let title: String = title.chars().take(300).collect();
+    if let Some(id) = mapped
+        && let Some((current, current_parent)) = live_page(conn, space, id).await?
+    {
+        if current != title
+            && sibling_page(conn, space, current_parent, &title)
+                .await?
+                .is_none()
+        {
+            crate::wiki::rename_page_in_transaction(conn, space, person, id, &title).await?;
+        }
+        return Ok(Some(id));
+    }
+    if let Some((id, kind)) = sibling_page(conn, space, parent, &title).await? {
+        return Ok((kind == "page").then_some(id));
+    }
+    let id = crate::wiki::create_page_in_transaction(
+        conn,
+        space,
+        person,
+        crate::wiki::CreateWikiPageRequest {
+            title: title.clone(),
+            content_md: format!("# {title}\n"),
+            parent_page_id: parent,
+            position,
+        },
+    )
+    .await?;
+    Ok(Some(id))
+}
+
+async fn live_page(
+    conn: &mut PgConnection,
+    space: Uuid,
+    id: Uuid,
+) -> AppResult<Option<(String, Option<Uuid>)>> {
+    Ok(sqlx::query_as(
+        "select title, parent_page_id from wiki_page
+         where page_id = $1 and space_id = $2 and kind = 'page' for update",
+    )
+    .bind(id)
+    .bind(space)
+    .fetch_optional(&mut *conn)
+    .await?)
+}
+
+async fn sibling_page(
+    conn: &mut PgConnection,
+    space: Uuid,
+    parent: Option<Uuid>,
+    title: &str,
+) -> AppResult<Option<(Uuid, String)>> {
+    Ok(sqlx::query_as(
+        "select page_id, kind::text from wiki_page where space_id = $1
+            and parent_page_id is not distinct from $2 and wiki_title_key(title) = wiki_title_key($3)
+         for update",
+    )
+    .bind(space)
+    .bind(parent)
+    .bind(title)
+    .fetch_optional(&mut *conn)
+    .await?)
+}
+
+pub(super) async fn store(
+    conn: &mut PgConnection,
+    space: Uuid,
+    folders: Option<&ProcessFolders>,
+    pages: &ProcessWikiPages,
+) -> AppResult<()> {
+    sqlx::query(
+        "update process_instance set folders = coalesce($2, folders), wiki_pages = $3
+         where space_id = $1",
+    )
+    .bind(space)
+    .bind(folders.map(SqlJson))
+    .bind(SqlJson(pages))
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// Only what still exists is shown: a folder deleted with its activity's
+/// subfolders drops the activity until the next application recreates it.
+pub(super) async fn live(
+    conn: &mut PgConnection,
+    space: Uuid,
+    folders: &ProcessFolders,
+    pages: &ProcessWikiPages,
+) -> AppResult<(ProcessFolders, ProcessWikiPages)> {
+    let folder_ids: Vec<Uuid> = folders
+        .phases
+        .values()
+        .copied()
+        .chain(
+            folders
+                .activities
+                .values()
+                .flat_map(|f| [f.folder_id, f.inputs_folder_id, f.deliverables_folder_id]),
+        )
+        .collect();
+    let live_folders: BTreeSet<Uuid> = sqlx::query_scalar(
+        "select id from folder where id = any($1) and space_id = $2 and deletion_id is null",
+    )
+    .bind(&folder_ids)
+    .bind(space)
+    .fetch_all(&mut *conn)
+    .await?
+    .into_iter()
+    .collect();
+    let page_ids: Vec<Uuid> = pages
+        .root_page_id
+        .into_iter()
+        .chain(pages.phases.values().copied())
+        .chain(pages.activities.values().copied())
+        .collect();
+    let live_pages: BTreeSet<Uuid> = sqlx::query_scalar(
+        "select page_id from wiki_page where page_id = any($1) and space_id = $2",
+    )
+    .bind(&page_ids)
+    .bind(space)
+    .fetch_all(&mut *conn)
+    .await?
+    .into_iter()
+    .collect();
+    let folders = ProcessFolders {
+        phases: keep(&folders.phases, &live_folders),
+        activities: folders
+            .activities
+            .iter()
+            .filter(|(_, f)| {
+                [f.folder_id, f.inputs_folder_id, f.deliverables_folder_id]
+                    .iter()
+                    .all(|id| live_folders.contains(id))
+            })
+            .map(|(key, f)| (key.clone(), f.clone()))
+            .collect(),
+    };
+    let pages = ProcessWikiPages {
+        root_page_id: pages.root_page_id.filter(|id| live_pages.contains(id)),
+        phases: keep(&pages.phases, &live_pages),
+        activities: keep(&pages.activities, &live_pages),
+    };
+    Ok((folders, pages))
+}
+
+fn keep(map: &BTreeMap<String, Uuid>, live: &BTreeSet<Uuid>) -> BTreeMap<String, Uuid> {
+    map.iter()
+        .filter(|(_, id)| live.contains(id))
+        .map(|(key, id)| (key.clone(), *id))
+        .collect()
+}

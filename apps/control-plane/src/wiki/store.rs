@@ -962,10 +962,41 @@ pub(crate) async fn create_page_in_transaction(
     create_page(conn, &super::index_pg::PostgresIndex, space, person, body)
         .await
         .map(|page| page.page.page_id)
-        .map_err(|error| match error {
-            Error::App(error) => error,
-            Error::Stale(_) => AppError::Conflict("The Wiki page changed.".into()),
-        })
+        .map_err(app_error)
+}
+
+/// Title-only rename of an ordinary page, same contract as `create_page_in_transaction`.
+/// The caller checked that no sibling holds the title.
+pub(crate) async fn rename_page_in_transaction(
+    conn: &mut PgConnection,
+    space: Uuid,
+    person: &str,
+    id: Uuid,
+    new_title: &str,
+) -> crate::error::AppResult<()> {
+    let new_title = title(new_title).map_err(app_error)?;
+    sqlx::query(
+        "update wiki_page set title=$3,updated_by=$4,updated_at=clock_timestamp()
+         where page_id=$1 and space_id=$2 and kind='page'",
+    )
+    .bind(id)
+    .bind(space)
+    .bind(new_title)
+    .bind(person)
+    .execute(&mut *conn)
+    .await?;
+    let current = page(conn, space, id).await.map_err(app_error)?;
+    super::index_pg::PostgresIndex
+        .project(conn, space, &current)
+        .await
+        .map_err(app_error)
+}
+
+fn app_error(error: Error) -> AppError {
+    match error {
+        Error::App(error) => error,
+        Error::Stale(_) => AppError::Conflict("The Wiki page changed.".into()),
+    }
 }
 
 /// Current published file copies are shared Wiki sources, never private proposals.

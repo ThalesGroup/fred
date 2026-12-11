@@ -11,7 +11,9 @@ pub mod http;
 mod index_pg;
 pub(crate) mod lifecycle;
 mod store;
-pub(crate) use store::{create_page_in_transaction, published_file_sources};
+pub(crate) use store::{
+    create_page_in_transaction, published_file_sources, rename_page_in_transaction,
+};
 
 #[cfg(test)]
 use crate::test_database;
