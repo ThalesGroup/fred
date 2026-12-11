@@ -28,6 +28,7 @@ export const TOUR_ANCHORS = {
   chatTools: "chat-tools",
   chatReasoning: "chat-reasoning",
   chatTrace: "chat-trace",
+  chatTraceActivity: "chat-trace-activity",
   chatFork: "chat-fork",
   chatTitle: "chat-title",
   chatTitleEditor: "chat-title-editor",

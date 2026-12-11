@@ -171,7 +171,7 @@ export const ADVANCED_CHAT_TOUR: TourDefinition = {
     { key: "reasoning", anchor: TOUR_ANCHORS.chatReasoning, side: "top" },
     {
       key: "trace",
-      anchor: TOUR_ANCHORS.chatTrace,
+      anchor: TOUR_ANCHORS.chatTraceActivity,
       side: "bottom",
       allowedAnchors: [TOUR_ANCHORS.chatTraceDetails],
       helpPage: "features/chat",

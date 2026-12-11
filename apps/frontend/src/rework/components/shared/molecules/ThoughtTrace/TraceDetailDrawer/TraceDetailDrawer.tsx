@@ -240,7 +240,7 @@ function ToolFacts({ section, facts }: { section: "request" | "result"; facts: D
   if (!facts.length) return null;
   const next = Math.min(FIELD_PAGE_SIZE, facts.length - count);
   return (
-    <section className={styles.toolSection}>
+    <section className={styles.toolSection} aria-label={t(`${detailsKey}.${section}`)} tabIndex={-1}>
       <h3 className={styles.sectionLabel}>{t(`${detailsKey}.${section}`)}</h3>
       <dl className={styles.toolFacts}>
         {facts.slice(0, count).map(({ label, value }) => {
@@ -259,7 +259,11 @@ function ToolFacts({ section, facts }: { section: "request" | "result"; facts: D
           variant="text"
           size="2xs"
           type="button"
-          onClick={() => setCount((visible) => visible + FIELD_PAGE_SIZE)}
+          onClick={(event) => {
+            if (count + FIELD_PAGE_SIZE >= facts.length)
+              event.currentTarget.closest("section")?.focus({ preventScroll: true });
+            setCount((visible) => visible + FIELD_PAGE_SIZE);
+          }}
         >
           {t("rework.chatTrace.showMore", { count: next })}
         </Button>
@@ -372,11 +376,20 @@ function RecordedToolDetail({
           )}
           {projection.table && <ToolTable table={projection.table} />}
           {slides && (
-            <section className={styles.toolSection}>
+            <section className={styles.toolSection} aria-label={t(`${detailsKey}.preview`)} tabIndex={-1}>
               <h3 className={styles.sectionLabel}>{t(`${detailsKey}.preview`)}</h3>
               <DeckSlideList slides={showAllSlides ? slides : slides.slice(0, INITIAL_SLIDE_COUNT)} />
               {!showAllSlides && remainingSlides > 0 && (
-                <Button color="primary" variant="text" size="2xs" type="button" onClick={() => setShowAllSlides(true)}>
+                <Button
+                  color="primary"
+                  variant="text"
+                  size="2xs"
+                  type="button"
+                  onClick={(event) => {
+                    event.currentTarget.closest("section")?.focus({ preventScroll: true });
+                    setShowAllSlides(true);
+                  }}
+                >
                   {t("rework.chatTrace.showMore", { count: remainingSlides })}
                 </Button>
               )}

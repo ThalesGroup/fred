@@ -476,6 +476,38 @@ it("shows a known document name and the recorded excerpt without model instructi
   expect(container.textContent).not.toMatch(/internal-id|call this tool again/);
 });
 
+it("resolves a document name from an earlier Graph search result", () => {
+  const search = toolEntry(
+    "find_similar_passages",
+    {},
+    {
+      tool_ref: "find_similar_passages",
+      is_error: false,
+      blocks: [{ kind: "json", data: { hits: [{ uid: "doc-1", file_name: "Reporting.pdf" }] } }],
+    },
+    "search",
+  );
+  const entry = toolEntry(
+    "read_document",
+    { document_uid: "doc-1" },
+    "Monthly totals\n\n[End of document (14 chars total).]",
+    "read",
+  );
+  entry.call.rank = 3;
+  entry.result!.rank = 4;
+  act(() =>
+    root.render(
+      <TraceDetailDrawer
+        entry={entry}
+        messages={[search.call, search.result!, entry.call, entry.result!]}
+        onClose={() => {}}
+      />,
+    ),
+  );
+  expect(container.textContent).toContain("Reporting.pdf");
+  expect(container.textContent).not.toContain("doc-1");
+});
+
 it("reports the end of a read without a continuation position, including an exhausted offset", () => {
   const render = (offset: number | string, page: string) => {
     const entry = toolEntry("read_document", { offset }, page + "\n\n[End of document (30 chars total).]", "read");
@@ -637,6 +669,7 @@ it.each(["en", "fr"])(
         secret: "private result",
         http_body: '{"access_token":"private JSON credential","status":"accepted"}',
         artifact_href: "/fs/download/private-test-href",
+        artifact_url: "/knowledge-flow/v1/markdown/doc-123/artifact/page.png",
         ok: false,
         status: "success",
       },
@@ -655,6 +688,7 @@ it.each(["en", "fr"])(
     expect(container.querySelector("details")).toBeNull();
     expect(container.textContent).not.toMatch(/appointment_rules|calendars|Monday|Business calendar/);
     expect(container.textContent).not.toMatch(/private|accessToken|credentials|statussuccess/);
+    expect(container.textContent).not.toMatch(/artifact_url|artifact_href|doc-123/);
     entry.result = {
       ...entry.result!,
       parts: [{ type: "tool_result", call_id: "mcp", ok: false, content: "private error" }],
@@ -679,6 +713,7 @@ it("reveals more fields on demand in a wide tool result", () => {
   act(() => more!.click());
   expect(container.querySelectorAll("dt")).toHaveLength(20);
   expect(container.textContent).toContain("field_1919");
+  expect(document.activeElement).toBe(container.querySelector('section[aria-label="Result"]'));
 });
 
 it.each(["react", "graph"])("shows native similarity hits and the empty state in a %s trace", (runtime) => {
@@ -775,6 +810,7 @@ it("shows ten recorded slides and reveals the rest after a conversation reload",
   expect(container.querySelectorAll("ol > li")).toHaveLength(12);
   expect(container.textContent).toContain("Appendix 9");
   expect(container.textContent).not.toContain("Show 2 more items");
+  expect(document.activeElement).toBe(container.querySelector('section[aria-label="Preview"]'));
 
   const second = toolEntry(
     "build_presentation",

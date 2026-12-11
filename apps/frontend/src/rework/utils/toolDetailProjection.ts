@@ -17,7 +17,6 @@ import type { BuildNote, BuiltSlide } from "@rework/features/capabilities/ppt_fi
 import { parseDocumentTreeTrace } from "./documentTreeTrace";
 import {
   isToolResult,
-  parseToolResultContent,
   toolArgs,
   toolName,
   toolResultContent,
@@ -81,7 +80,7 @@ function hiddenField(key: string): boolean {
     /^(?:private_|internal_|context$|headers?$|environment$|env$|auth$|token$|command$|(?:team|user|session|exchange|tool_call)_id$)/.test(
       field,
     ) ||
-    /(?:^|_)(?:passwords?|passwd|passphrase|secrets?|credentials?|authorization|cookies?|api_key|private_key|(?:access|refresh|session|bearer|auth)_token|(?:download|signed)_(?:url|href))(?:$|_)/.test(
+    /(?:^|_)(?:passwords?|passwd|passphrase|secrets?|credentials?|authorization|cookies?|api_key|private_key|(?:access|refresh|session|bearer|auth)_token|(?:artifact|download|signed)_(?:url|href))(?:$|_)/.test(
       field,
     )
   );
@@ -129,10 +128,10 @@ function sourceDocumentName(call: ChatMessage, messages: ChatMessage[], uid: str
     const source = message.metadata?.sources?.find((item) => item.uid === uid);
     if (source?.file_name) return source.file_name;
     if (!isToolResult(message) || !toolResultOk(message) || message.exchange_id !== call.exchange_id) continue;
-    const content = toolResultContent(message);
-    if (content.length > TOOL_PREVIEW_LIMIT || !content.includes(uid)) continue;
-    const result = parseToolResultContent(message);
-    const hits = result?.hits;
+    const raw = toolResultContent(message);
+    if (raw.length > TOOL_PREVIEW_LIMIT || !raw.includes(uid)) continue;
+    const { content, payload } = decodeToolResult(raw);
+    const hits = Array.isArray(payload) ? payload : get(payload, "hits");
     const hit = Array.isArray(hits)
       ? hits.find((item) => (get(item, "document_uid") ?? get(item, "uid")) === uid)
       : null;
