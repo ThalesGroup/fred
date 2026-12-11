@@ -16,6 +16,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import type { FeatureCollection } from "geojson";
 import type * as L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import offlineWorldRaw from "./offlineBasemap/offlineWorld.json?raw";
@@ -59,7 +60,50 @@ type StyledLayers = {
   features: L.GeoJSON;
 };
 const MERCATOR_LATITUDE_LIMIT = 85.05112878;
+const MAX_ZONE_RING_LENGTH = 101; // 100 tool vertices plus the closing coordinate.
 let cachedBasemap: Basemap | undefined;
+
+type MapPoint = Pick<L.Point, "x" | "y">;
+
+function orientation(a: MapPoint, b: MapPoint, c: MapPoint) {
+  return Math.sign((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x));
+}
+
+function hasCrossing(ring: MapPoint[]) {
+  for (let i = 0; i < ring.length - 1; i++) {
+    const [a, b] = [ring[i], ring[i + 1]];
+    for (let j = i + 2; j < ring.length - 1; j++) {
+      if (i === 0 && j === ring.length - 2) continue;
+      const [c, d] = [ring[j], ring[j + 1]];
+      if (
+        Math.max(a.x, b.x) >= Math.min(c.x, d.x) &&
+        Math.max(c.x, d.x) >= Math.min(a.x, b.x) &&
+        Math.max(a.y, b.y) >= Math.min(c.y, d.y) &&
+        Math.max(c.y, d.y) >= Math.min(a.y, b.y) &&
+        orientation(a, b, c) * orientation(a, b, d) <= 0 &&
+        orientation(c, d, a) * orientation(c, d, b) <= 0
+      ) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function needsGeographicProjection(geojson: Parameters<typeof L.geoJSON>[0], leaflet: typeof L) {
+  if (!geojson || Array.isArray(geojson) || geojson.type !== "FeatureCollection") return false;
+  const { features } = geojson as FeatureCollection;
+  // The tool appends its zone after the point markers.
+  const geometry = features[features.length - 1]?.geometry;
+  if (geometry?.type !== "Polygon" || geometry.coordinates.length !== 1) return false;
+  const ring = geometry.coordinates[0];
+  if (ring.length < 4 || ring.length > MAX_ZONE_RING_LENGTH) return false;
+  // Leaflet joins projected vertices with straight lines, which can cross in Mercator.
+  return (
+    hasCrossing(ring.map(([lon, lat]) => leaflet.CRS.EPSG3857.project(leaflet.latLng(lat, lon)))) &&
+    !hasCrossing(ring.map(([x, y]) => ({ x, y })))
+  );
+}
 
 function readMapPalette() {
   const style = getComputedStyle(document.documentElement);
@@ -232,11 +276,13 @@ export function GeoPartRenderer({ part }: UiPartRendererProps) {
         try {
           const basemap = getBasemap();
           const palette = paletteRef.current ?? readMapPalette();
-          const featureBounds = L.geoJSON(geo.geojson as Parameters<typeof L.geoJSON>[0]).getBounds();
+          const geojson = geo.geojson as Parameters<typeof L.geoJSON>[0];
+          const featureBounds = L.geoJSON(geojson).getBounds();
           const useMercator =
             !featureBounds.isValid() ||
             (featureBounds.getSouth() >= -MERCATOR_LATITUDE_LIMIT &&
-              featureBounds.getNorth() <= MERCATOR_LATITUDE_LIMIT);
+              featureBounds.getNorth() <= MERCATOR_LATITUDE_LIMIT &&
+              !needsGeographicProjection(geojson, L));
           map = L.map(container, {
             crs: useMercator ? L.CRS.EPSG3857 : L.CRS.EPSG4326,
             scrollWheelZoom: true,
@@ -298,7 +344,7 @@ export function GeoPartRenderer({ part }: UiPartRendererProps) {
           const userPointRenderer = L.canvas({ pane: "geoUserPoints" });
           let pointIndex = 0;
           const labelledCoordinates = new Set<string>();
-          const layer = L.geoJSON(geo.geojson as Parameters<typeof L.geoJSON>[0], {
+          const layer = L.geoJSON(geojson, {
             pointToLayer: (_feature, latlng) => L.circleMarker(latlng, { radius: 7, renderer: userPointRenderer }),
             style: (feature) => featureStyle(feature, paletteRef.current ?? palette),
             onEachFeature: (feature, featureLayer) => {
