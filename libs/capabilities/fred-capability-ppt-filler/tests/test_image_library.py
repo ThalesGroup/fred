@@ -175,9 +175,11 @@ async def test_a_library_without_any_usable_image_fails_its_preparation():
 class _Bound:
     """The turn's ``PreparationArtifactsPort`` with the platform library published."""
 
-    def __init__(self, key: str = PLATFORM_IMAGES_KEY) -> None:
+    def __init__(
+        self, key: str = PLATFORM_IMAGES_KEY, library: bytes = LIBRARY
+    ) -> None:
         self.key = key
-        catalog, pack = prepare_image_library(LIBRARY)
+        catalog, pack = prepare_image_library(library)
         self.files = {CATALOG_FILE: catalog.model_dump_json().encode(), PACK_FILE: pack}
         self.reads: list[str] = []
 
@@ -359,3 +361,53 @@ async def test_a_large_library_lists_a_page_and_is_searched_by_keyword(monkeypat
     )
     assert await tool.coroutine(category=".") == '[{"path": "logo"}]'
     assert "No image matches" in await tool.coroutine(query="cadenas")
+
+
+def _rgba_square() -> bytes:
+    from PIL import Image
+
+    buffer = io.BytesIO()
+    Image.new("RGBA", (40, 40), (0, 0, 0, 0)).save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+@pytest.mark.parametrize(
+    ("picture", "whole"), [(_rgba_square(), True), (_jpeg(), False)]
+)
+@pytest.mark.asyncio
+async def test_a_pictogram_is_fitted_whole_and_a_photo_fills_its_frame(
+    monkeypatch, picture: bytes, whole: bool
+):
+    async def _no_pdf(_bytes: bytes, *, suffix: str, **_options):
+        return None
+
+    monkeypatch.setattr(tools_mod, "convert_office_bytes_to_pdf", _no_pdf)
+    template = build_showcase_template()
+    inventory = analyze_template(template).inventory
+    assert inventory is not None
+    workspace = FakeWorkspace()
+    bound = _Bound(library=_zip({"picto.png" if whole else "photo.jpg": picture}))
+
+    async def load() -> bytes:
+        return template
+
+    tools = {
+        t.name: cast(Any, t)
+        for t in build_builder_tools(_ctx(bound, workspace=workspace), load, inventory)
+    }
+    name = "picto" if whole else "photo"
+    text, result = await tools[BUILD_TOOL_NAME].coroutine(
+        slides=[
+            {"title": "Kick-off", "subtitle": "Team"},
+            {"title": "Safe", "image": name},
+        ]
+    )
+    assert not result.is_error, text
+    deck = Presentation(io.BytesIO(workspace.writes[-1]["content"]))
+    (shape,) = [s for sl in deck.slides for s in sl.shapes if s.shape_type == 13]
+    cropped = any(
+        (shape.crop_left, shape.crop_right, shape.crop_top, shape.crop_bottom)
+    )
+    assert cropped is not whole
+    if whole:
+        assert abs(shape.width - shape.height) <= 1

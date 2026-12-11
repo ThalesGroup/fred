@@ -80,6 +80,15 @@ def prepare_picture(image_bytes: bytes) -> Tuple[bytes, int, int]:
     return image_bytes, width, height
 
 
+def has_transparency(image_bytes: bytes) -> bool:
+    """Pictograms and logos carry an alpha channel, photos do not (header only)."""
+    try:
+        with open_picture(image_bytes) as image:
+            return image.mode in ("RGBA", "LA", "PA") or "transparency" in image.info
+    except NotAnImageError:
+        return False
+
+
 def fit_inside_box(
     img_w: int, img_h: int, box_left: int, box_top: int, box_w: int, box_h: int
 ) -> Tuple[int, int, int, int]:

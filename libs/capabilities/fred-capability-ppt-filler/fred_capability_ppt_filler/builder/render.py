@@ -82,6 +82,7 @@ from fred_capability_ppt_filler.builder.plan import (
     takeaway_aside,
 )
 from fred_capability_ppt_filler.fill import BuildNoteCode, BuiltSlide
+from fred_capability_ppt_filler.images import fit_inside_box, has_transparency
 from fred_capability_ppt_filler.inline_markdown import parse_inline_markdown
 from fred_capability_ppt_filler.pptx_archive import open_presentation
 from fred_capability_ppt_filler.traversal import PlacedShape, walk_shapes
@@ -2428,16 +2429,20 @@ class _Renderer:
         return zones
 
     def _place_image(self, slide, placed: PlacedShape, prepared: PreparedImage) -> None:
-        """Crop the picture to fill its frame, centred, keeping the frame's shape
-        (a round photo stays round) and, for an example picture, its alt text."""
+        """Crop a photo to fill its frame, centred, keeping the frame's shape
+        (a round photo stays round) and, for an example picture, its alt text.
+        A transparent picture (pictogram, logo) is fitted whole instead."""
         image_bytes, img_w, img_h = prepared
         shape = cast(Any, placed.shape)
+        whole = has_transparency(image_bytes)
         if shape.is_placeholder and hasattr(shape, "insert_picture"):
             own = shape._element.spPr.find(qn("a:xfrm"))
             picture = shape.insert_picture(io.BytesIO(image_bytes))  # cropped to fill
             if own is not None:
                 # The new picture drops the slot's own position for its layout idx's.
                 picture._element.spPr.insert(0, copy.deepcopy(own))
+            if whole:
+                _fit_whole(picture, (img_w, img_h))
             return
         frame = (placed.width, placed.height)
         if isinstance(shape, Picture):
@@ -2447,7 +2452,10 @@ class _Renderer:
             old, blip.rEmbed = blip.rEmbed, r_id
             if old and old != r_id:
                 slide.part.drop_rel(old)
-            _crop_to_fill(shape._element, (img_w, img_h), frame)
+            if whole:
+                _fit_whole(shape, (img_w, img_h))
+            else:
+                _crop_to_fill(shape._element, (img_w, img_h), frame)
             return
         picture = slide.shapes.add_picture(
             io.BytesIO(image_bytes),
@@ -2456,7 +2464,10 @@ class _Renderer:
             Emu(placed.width),
             Emu(placed.height),
         )
-        _crop_to_fill(picture._element, (img_w, img_h), frame)
+        if whole:
+            _fit_whole(picture, (img_w, img_h))
+        else:
+            _crop_to_fill(picture._element, (img_w, img_h), frame)
         geometry = shape._element.find(f"{qn('p:spPr')}/{qn('a:prstGeom')}")
         if geometry is not None:
             own = picture._element.spPr.find(qn("a:prstGeom"))
@@ -2477,6 +2488,18 @@ class _Renderer:
             new_element.getparent().remove(new_element)
             tree.insert(list(tree).index(anchor), new_element)
         _remove(placed)
+
+
+def _fit_whole(picture: Any, image: Tuple[int, int]) -> None:
+    """The whole picture inside its own frame, centred, uncropped."""
+    fill = picture._element.blipFill
+    for old in fill.findall(qn("a:srcRect")):
+        fill.remove(old)
+    frame = (picture.left, picture.top, picture.width, picture.height)
+    if None in frame:  # no frame to fit in: the picture stays as placed
+        return
+    box = fit_inside_box(*image, *frame)
+    picture.left, picture.top, picture.width, picture.height = (Emu(v) for v in box)
 
 
 def _crop_to_fill(pic: Any, image: Tuple[int, int], frame: Tuple[int, int]) -> None:
