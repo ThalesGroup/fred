@@ -29,8 +29,6 @@ interface DocumentLibraryScopePickerProps {
   foldersOnly?: boolean;
   /** Conversation browsing stays in its own space. */
   currentSpaceOnly?: boolean;
-  /** A folder of this space to open on: its path is expanded and it is scrolled into view. */
-  initialFolderId?: string;
 }
 
 const ROOT = "";
@@ -92,7 +90,6 @@ function SpacePicker({
   disableLibrarySelection = false,
   showDocuments = true,
   foldersOnly = false,
-  initialFolderId,
 }: DocumentLibraryScopePickerProps) {
   const { t } = useTranslation();
   const [browse] = useLazyEntriesQuery();
@@ -201,29 +198,6 @@ function SpacePicker({
   useEffect(() => {
     if (spaceId) void load(ROOT);
   }, [load, spaceId]);
-
-  // Open on the initial folder, once: its directory lists its ancestors (itself
-  // last), whose own directories place it in the tree.
-  const [revealing, setRevealing] = useState<string | null>(null);
-  const revealRequested = useRef(false);
-  useEffect(() => {
-    if (!initialFolderId || !spaceId || revealRequested.current) return;
-    revealRequested.current = true;
-    void (async () => {
-      const directory = await load(initialFolderId);
-      if (!directory) return;
-      const path = directory.ancestors.map((folder) => folder.id);
-      await Promise.all(path.filter((id) => id !== initialFolderId).map((id) => load(id)));
-      if (!mounted.current) return;
-      setExpanded((prev) => [...new Set([...prev, ...path])]);
-      setRevealing(initialFolderId);
-    })();
-  }, [initialFolderId, spaceId, load]);
-  const reveal = useCallback((row: HTMLDivElement | null) => {
-    if (!row) return;
-    row.scrollIntoView?.({ block: "nearest" });
-    setRevealing(null);
-  }, []);
 
   // Load every page of each selected folder, once, so a restored selection shows its
   // real state without expanding anything. Bounded to the selection: a selected
@@ -412,7 +386,7 @@ function SpacePicker({
                   content={state.unknown ? `${name}: ${t("rework.weaverAgents.documentSelectionUnknown")}` : name}
                   asChild
                 >
-                  <div tabIndex={0} className={styles.nodeRow} ref={revealing === id ? reveal : undefined}>
+                  <div tabIndex={0} className={styles.nodeRow}>
                     <button
                       type="button"
                       className={styles.nodeTrigger}

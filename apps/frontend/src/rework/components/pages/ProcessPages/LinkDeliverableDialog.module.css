@@ -1,0 +1,183 @@
+/*
+ * Copyright Thales 2026
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/* Fluid: the Dialog sets the width; the panes scroll on their own. */
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-s);
+  width: 100%;
+  min-height: 0;
+}
+
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--spacing-xs) var(--spacing-m);
+}
+
+.subtitle {
+  min-width: 0;
+  color: var(--on-surface-retreat);
+  font: var(--font-body-medium);
+}
+
+.search {
+  flex: 0 1 280px;
+  min-width: 200px;
+}
+
+.panes {
+  display: grid;
+  grid-template-columns: minmax(180px, 260px) minmax(0, 1fr);
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--radius-s);
+  height: min(420px, 60dvh);
+  overflow: hidden;
+}
+
+.tree,
+.documents {
+  display: flex;
+  flex-direction: column;
+  padding: var(--spacing-2xs) 0;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.tree {
+  border-right: 1px solid var(--outline-variant);
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.folderRow {
+  display: flex;
+  align-items: center;
+  padding-right: var(--spacing-xs);
+  min-height: 32px;
+  color: var(--on-surface);
+}
+
+.chevronSpace {
+  flex-shrink: 0;
+  width: 24px;
+}
+
+.folderButton,
+.documentRow {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--spacing-xs);
+  cursor: pointer;
+  border: 0;
+  background: transparent;
+  min-width: 0;
+  color: inherit;
+  font: var(--font-body-medium);
+  text-align: left;
+}
+
+.folderButton {
+  padding: var(--spacing-2xs) var(--spacing-xs);
+  height: 32px;
+}
+
+.documentRow {
+  box-sizing: border-box;
+  padding: var(--spacing-2xs) var(--spacing-s);
+  width: 100%;
+  min-height: 40px;
+}
+
+.folderRow:hover:not(.selected),
+.documentRow:hover:not(.selected) {
+  background: var(--surface-container-high);
+}
+
+.selected {
+  background: var(--secondary-container);
+  color: var(--on-secondary-container);
+}
+
+.documentRow:disabled {
+  cursor: default;
+}
+
+.folderButton:focus-visible,
+.documentRow:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+
+.icon {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  font-size: 18px;
+}
+
+.documentText {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.meta {
+  flex-shrink: 0;
+  overflow: hidden;
+  color: var(--on-surface-retreat);
+  font: var(--font-body-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.selected .meta {
+  color: inherit;
+}
+
+.paneHeader {
+  display: block;
+  padding: var(--spacing-xs) var(--spacing-s);
+  color: var(--on-surface-retreat);
+  font: var(--font-label-medium);
+}
+
+.state {
+  display: block;
+  padding: var(--spacing-xs) var(--spacing-s);
+  color: var(--on-surface-retreat);
+  font: var(--font-body-medium);
+}
+
+@media (max-width: 640px) {
+  .panes {
+    grid-template-rows: minmax(0, 2fr) minmax(0, 3fr);
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .tree {
+    border-right: 0;
+    border-bottom: 1px solid var(--outline-variant);
+  }
+}
