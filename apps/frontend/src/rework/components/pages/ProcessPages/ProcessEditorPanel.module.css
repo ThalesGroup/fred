@@ -7,7 +7,7 @@
   display: flex;
   flex: 2 1 560px;
   flex-direction: column;
-  border-radius: var(--radius-l);
+  border-radius: var(--radius-m);
   background-color: var(--surface-container);
   min-width: 0;
   min-height: 0;
