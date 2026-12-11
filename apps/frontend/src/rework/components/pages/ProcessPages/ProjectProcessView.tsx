@@ -11,7 +11,6 @@ import { Fragment, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import Button from "@shared/atoms/Button/Button";
 import Icon from "@shared/atoms/Icon/Icon";
-import Chip from "@shared/atoms/Chip/Chip";
 import IconButton from "@shared/atoms/IconButton/IconButton";
 import ProgressBar from "@shared/atoms/ProgressBar/ProgressBar";
 import StatusBadge, { type StatusBadgeTone } from "@shared/atoms/StatusBadge/StatusBadge";
@@ -302,33 +301,29 @@ export function ProjectProcessView({
           )}
         </div>
         {activity.inputs.length > 0 && (
-          <div className={styles.block}>
-            <span className={styles.kicker}>{t("rework.processes.project.inputs")}</span>
-            <span className={styles.inputs}>
-              {activity.inputs.map((input) => {
-                const { name, documentId, fileName } = resolveInput(input);
-                return documentId ? (
-                  <Chip
-                    key={input}
-                    fullWidth
-                    label={name}
-                    title={t("rework.processes.project.openDocument")}
-                    leading={<Icon category="outlined" type="description" />}
-                    onClick={onOpenDocument ? () => onOpenDocument(documentId, fileName) : undefined}
-                  />
-                ) : (
-                  <Chip
-                    key={input}
-                    fullWidth
-                    label={name}
-                    title={t("rework.processes.project.inputMissing")}
-                    secondary={t("rework.processes.project.notYet")}
-                    leading={<Icon category="outlined" type="schedule" />}
-                  />
-                );
-              })}
-            </span>
-          </div>
+          // The same tiles as the deliverables: an input is a document the activity works from.
+          <ProcessItemGroup label={t("rework.processes.project.inputs")} empty="">
+            {activity.inputs.map((input) => {
+              const { name, documentId, fileName } = resolveInput(input);
+              return (
+                <ProcessItem key={input} icon="description" name={name} pending={!documentId}>
+                  {!documentId && <span className={styles.meta}>{t("rework.processes.project.inputMissing")}</span>}
+                  {documentId && fileName && (
+                    <span className={styles.meta}>{t("rework.processes.project.linked", { name: fileName })}</span>
+                  )}
+                  {documentId && onOpenDocument && (
+                    <button
+                      type="button"
+                      className={styles.textAction}
+                      onClick={() => onOpenDocument(documentId, fileName)}
+                    >
+                      {t("rework.processes.project.openDocument")}
+                    </button>
+                  )}
+                </ProcessItem>
+              );
+            })}
+          </ProcessItemGroup>
         )}
         <div className={styles.resources}>
           <ProcessItemGroup

@@ -49,8 +49,6 @@ export interface ChipProps {
   appearance?: "outlined" | "tonal";
   /** Fills the chip with a container role, e.g. to tell categories apart. */
   color?: "primary" | "secondary" | "tertiary" | "success";
-  /** Takes its container's whole width, e.g. a document tile in a narrow card. */
-  fullWidth?: boolean;
 }
 
 /**
@@ -74,7 +72,6 @@ export default function Chip({
   size = "medium",
   appearance = "outlined",
   color,
-  fullWidth,
 }: ChipProps) {
   const hint = title ?? label;
   const labelContent = onClick ? (
@@ -88,14 +85,7 @@ export default function Chip({
   );
 
   return (
-    <span
-      className={styles.chip}
-      data-tone={tone}
-      data-size={size}
-      data-appearance={appearance}
-      data-color={color}
-      data-full-width={fullWidth || undefined}
-    >
+    <span className={styles.chip} data-tone={tone} data-size={size} data-appearance={appearance} data-color={color}>
       {leading && (
         <span className={styles.leading} aria-hidden>
           {leading}

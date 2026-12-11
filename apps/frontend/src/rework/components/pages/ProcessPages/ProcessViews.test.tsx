@@ -98,11 +98,14 @@ it("skips an activity with a reason and opens a linked input", () => {
       />,
     ),
   );
-  // The linked upstream deliverable opens; the DCE, not linked yet, is not a button.
-  const synthese = [...container.querySelectorAll("button")].find((button) => button.textContent === "Synthèse du DCE");
-  act(() => synthese?.click());
+  // The linked upstream deliverable opens; the DCE, not linked yet, has no open action.
+  const open = [...container.querySelectorAll("button")].filter(
+    (button) => button.textContent === "rework.processes.project.openDocument",
+  );
+  expect(open).toHaveLength(1);
+  act(() => open[0].click());
   expect(onOpenDocument).toHaveBeenCalledWith("doc-1", "Synthese_DCE.docx");
-  expect(container.textContent).toContain("rework.processes.project.notYet");
+  expect(container.textContent).toContain("rework.processes.project.inputMissing");
 
   const skip = [...container.querySelectorAll("button")].find(
     (button) => button.textContent === "rework.processes.actions.skip_activity",

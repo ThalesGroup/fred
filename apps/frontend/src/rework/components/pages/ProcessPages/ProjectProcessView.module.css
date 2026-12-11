@@ -416,12 +416,6 @@
 }
 
 /* An activity's inputs: a document opens on click, a missing one says so. */
-.inputs {
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-xs);
-}
-
 .activities {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
