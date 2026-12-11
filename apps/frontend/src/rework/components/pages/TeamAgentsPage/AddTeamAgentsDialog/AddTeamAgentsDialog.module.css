@@ -39,6 +39,19 @@
   background: var(--state-on-surface-hover);
 }
 
+.icon {
+  display: flex;
+  flex-shrink: 0;
+  justify-content: center;
+  align-items: center;
+  border-radius: var(--radius-s);
+  background-color: var(--primary-container);
+  width: 2rem;
+  height: 2rem;
+  color: var(--on-primary-container);
+  font-size: 1.125rem;
+}
+
 .text {
   display: flex;
   flex: 1;

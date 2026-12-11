@@ -4,6 +4,9 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import Checkbox from "@shared/atoms/Checkbox/Checkbox";
+import Icon from "@shared/atoms/Icon/Icon";
+import { resolveAgentIcon } from "@shared/utils/agentIcon.ts";
+import { useFrontendProperties } from "../../../../../hooks/useFrontendProperties.ts";
 import { Spinner } from "@shared/atoms/Spinner/Spinner";
 import { Dialog } from "@shared/molecules/Dialog/Dialog";
 import SearchInput from "@shared/molecules/SearchInput/SearchInput";
@@ -24,6 +27,7 @@ interface AddTeamAgentsDialogProps {
 /** Picks the team agents a project starts using; the team keeps managing them. */
 export default function AddTeamAgentsDialog({ projectId, onAdded, onError, onClose }: AddTeamAgentsDialogProps) {
   const { t } = useTranslation();
+  const { agentIconName } = useFrontendProperties();
   const candidates = useListTeamAgentCandidatesQuery({ spaceId: projectId }, { refetchOnMountOrArgChange: true });
   const [add, adding] = useAddTeamAgentMutation();
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
@@ -53,6 +57,7 @@ export default function AddTeamAgentsDialog({ projectId, onAdded, onError, onClo
   return (
     <Dialog
       open
+      maxWidth={520}
       title={t("rework.teams.agents.addTeamAgentDialog.title")}
       confirmLabel={t("rework.teams.agents.addTeamAgentDialog.confirm")}
       confirmDisabled={selected.size === 0}
@@ -88,6 +93,9 @@ export default function AddTeamAgentsDialog({ projectId, onAdded, onError, onClo
                       checked={selected.has(agent.agent_instance_id)}
                       onChange={() => toggle(agent.agent_instance_id)}
                     />
+                    <span className={styles.icon} aria-hidden>
+                      <Icon category="outlined" type={resolveAgentIcon(agent, agentIconName)} />
+                    </span>
                     <span className={styles.text}>
                       <span className={styles.name}>{agent.display_name}</span>
                       {agent.description && <span className={styles.description}>{agent.description}</span>}
