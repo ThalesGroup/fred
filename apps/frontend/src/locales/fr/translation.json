@@ -3566,7 +3566,7 @@
       },
       "activate": "Activer",
       "catalogWarning": "Dérive de configuration MCP — recréer pour résoudre",
-      "engagementPending": "Engagement à valider",
+      "engagementPending": "Engagement à valider avant activation",
       "engagementPendingToggle": "Validez d'abord l'onglet Engagement de l'agent",
       "chat": "Discuter",
       "deactivate": "Désactiver",

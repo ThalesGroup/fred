@@ -3566,7 +3566,7 @@
       },
       "activate": "Activate",
       "catalogWarning": "MCP configuration drift — recreate to resolve",
-      "engagementPending": "Commitments to validate",
+      "engagementPending": "Validate the Commitments before enabling",
       "engagementPendingToggle": "Validate the agent's Commitments tab first",
       "chat": "Chat",
       "deactivate": "Deactivate",

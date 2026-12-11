@@ -302,6 +302,9 @@ export default function AgentCard({
           </div>
         )}
         {isSuspended && <div className={styles.suspensionWarning}>{t("rework.agentCard.suspended")}</div>}
+        {awaitingReview && !preparing && !preparationFailed && !isSuspended && (
+          <div className={styles.suspensionWarning}>{t("rework.agentCard.engagementPending")}</div>
+        )}
         <div className={styles.actions}>
           <div className={styles.meta}>
             <Tooltip content={infoTooltipContent}>
@@ -310,7 +313,6 @@ export default function AgentCard({
               </span>
             </Tooltip>
             {origin && <Chip label={origin.label} title={origin.hint} color={origin.color} />}
-            {awaitingReview && <Chip label={t("rework.agentCard.engagementPending")} />}
           </div>
           {isEnabled && teamId && (!unavailableActionsReason || chatAvailable) ? (
             <Link to={`/team/${teamId}/managed-chat/${instance.agent_instance_id}`} className={styles.chatLink}>
