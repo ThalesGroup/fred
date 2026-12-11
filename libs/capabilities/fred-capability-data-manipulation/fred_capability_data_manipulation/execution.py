@@ -24,7 +24,8 @@ from tempfile import TemporaryFile
 from threading import Lock
 from typing import BinaryIO, Never
 
-MAX_CODE_BYTES = 4 * 1024
+MAX_CODE_KIB = 16
+MAX_CODE_BYTES = MAX_CODE_KIB * 1024
 MAX_DATA_BYTES = 16 * 1024
 MAX_RESULT_BYTES = 8 * 1024
 DEFAULT_EXECUTION_BUDGET_MS = 100
@@ -98,8 +99,8 @@ def _prepare_program(code: str, data_json: str) -> bytes:
     try:
         if len(code) > MAX_CODE_BYTES or len(code.encode()) > MAX_CODE_BYTES:
             raise DataManipulationError(
-                "Reduce the program to 4 KiB or less. Pass source values in data_json "
-                "and read them from data."
+                f"Reduce the program to {MAX_CODE_KIB} KiB or less. "
+                "Pass source values in data_json and read them from data."
             )
         if len(data_json) > MAX_DATA_BYTES or len(data_json.encode()) > MAX_DATA_BYTES:
             raise DataManipulationError("Reduce the input JSON to 16 KiB or less.")

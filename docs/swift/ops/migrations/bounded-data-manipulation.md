@@ -35,6 +35,6 @@ Turn off Auto-add and remove the capability from agents that select it explicitl
 
 ## Limitations
 
-Each execution receives up to 16 KiB of supplied JSON and has a 16 MiB interpreter heap limit. The worker has a one-second deadline that includes startup and output collection. File and corpus access use their own tools.
+Each call accepts up to 16 KiB of UTF-8 Python code and 16 KiB of input JSON. The interpreter heap limit is 16 MiB. The worker has a one-second deadline that includes startup and output collection. File and corpus access use their own tools.
 
 Each runtime activation allows three calls. Resuming an execution starts a new activation and renews that budget.

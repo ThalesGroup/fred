@@ -37,6 +37,7 @@ from pydantic import BaseModel, Field
 from .execution import (
     DEFAULT_CONCURRENT_SCRIPTS,
     DEFAULT_EXECUTION_BUDGET_MS,
+    MAX_CODE_KIB,
     MAX_CONCURRENT_SCRIPTS,
     MAX_EXECUTION_BUDGET_MS,
     MIN_CONCURRENT_SCRIPTS,
@@ -56,7 +57,7 @@ class ManipulateDataArgs(BaseModel):
         description="A JSON string of at most 16 KiB containing the source records and other values already available to you. The tool exposes these values in data. Use {} when the program needs no input.",
     )
     code: str = Field(
-        description="Python code of at most 4 KiB. Read inputs from data, use explicit loops for iteration, and finish with an explicit result = ... assignment of one JSON-compatible value.",
+        description=f"Python code of at most {MAX_CODE_KIB} KiB. Read inputs from data, use explicit loops for iteration, and finish with an explicit result = ... assignment of one JSON-compatible value.",
     )
 
 
@@ -136,7 +137,7 @@ class DataManipulationCapability(AgentCapability[EmptyModel, EmptyModel, EmptyMo
                 "When the inputs come from documents or attachments, retrieve "
                 "the values with the appropriate tools first. Put source records "
                 "and parameters in data_json and read them from data to keep the "
-                "script within 4 KiB. Finish with an explicit result = ... assignment. "
+                f"script within {MAX_CODE_KIB} KiB. Finish with an explicit result = ... assignment. "
                 "Base your answer on the returned value. For exact decimal arithmetic, "
                 "use Decimal with strings and return decimal values as strings."
             ),

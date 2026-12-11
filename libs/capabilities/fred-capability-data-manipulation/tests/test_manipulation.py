@@ -100,6 +100,14 @@ async def test_host_file_is_outside_the_worker_inputs(tmp_path: Path) -> None:
     assert await manipulate_data(program, json.dumps(str(file))) == '"blocked"'
 
 
+async def test_program_limit_counts_utf8_bytes() -> None:
+    code = "result = sum(data)  #".ljust(16 * 1024 - 2) + "é"
+    assert await manipulate_data(code, "[1,2,3]") == "6"
+
+    with pytest.raises(DataManipulationError, match="Reduce the program to 16 KiB"):
+        await manipulate_data(code + "x", "[1,2,3]")
+
+
 async def test_accepts_a_json_result_of_exactly_eight_kibibytes() -> None:
     output = await manipulate_data("result = 'x' * 8190", "null")
     assert len(output.encode()) == 8192
@@ -110,7 +118,6 @@ async def test_accepts_a_json_result_of_exactly_eight_kibibytes() -> None:
     ("code", "data", "message"),
     [
         ("result = data", "[", "valid JSON"),
-        (" " * 4097, "null", "Pass source values in data_json"),
         ("sum(data)", "[1,2,3]", "explicit result ="),
         ("result = next(x for x in data)", "[1,2,3]", "Use a for loop"),
         ("result = data", json.dumps("é" * 8192, ensure_ascii=False), "16 KiB"),
