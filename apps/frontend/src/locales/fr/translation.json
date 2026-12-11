@@ -8516,7 +8516,8 @@
         "ownTitle": "Créer le processus du projet",
         "noMemberValidating": "Sans membre · ses validations attendront",
         "unassignedWarning": "Sans membre : {{roles}}. Leurs validations attendront qu’un membre soit assigné.",
-        "external": "Sans membre · rôle externe"
+        "external": "Sans membre · rôle externe",
+        "corpusHelp": "Crée un dossier par phase et par activité dans les documents du projet, et une page wiki par phase."
       },
       "apply": {
         "title": "Appliquer au projet",
@@ -8535,7 +8536,18 @@
         "noAgent": "Aucun agent ne sera créé.",
         "onlyProject": "Seule la copie du projet change. Les changements sont notés dans le journal du projet.",
         "onlyProjectFrom": "Seule la copie du projet change : le processus {{source}} de l'équipe reste inchangé. Les changements sont notés dans le journal du projet.",
-        "done": "Changements appliqués au projet"
+        "done": "Changements appliqués au projet",
+        "create": "Crée {{items}}.",
+        "createFolders_one": "{{count}} dossier dans les documents du projet",
+        "createFolders_other": "{{count}} dossiers dans les documents du projet",
+        "createPages_one": "{{count}} page dans le wiki du projet",
+        "createPages_other": "{{count}} pages dans le wiki du projet",
+        "rename": "Renomme {{items}}.",
+        "renameFolders_one": "{{count}} dossier",
+        "renameFolders_other": "{{count}} dossiers",
+        "renamePages_one": "{{count}} page",
+        "renamePages_other": "{{count}} pages",
+        "and": " et "
       },
       "project": {
         "title": "Vue d'ensemble",

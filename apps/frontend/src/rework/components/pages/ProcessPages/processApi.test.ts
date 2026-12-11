@@ -103,6 +103,7 @@ it("turns process agents into to-create chips and names plan targets", () => {
       refused: [{ rule: "validated_phase_modified", target: "p1", message: "" }],
       agents_to_create: [],
     },
+    { folders_created: 3, folders_renamed: 0, pages_created: 1, pages_renamed: 0 },
     new Map([
       ["a1", "Activity"],
       ["p1", "Phase"],

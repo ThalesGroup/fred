@@ -19,6 +19,7 @@ vi.mock("@shared/molecules/DocumentLibraryScopePicker/DocumentLibraryScopePicker
     return null;
   },
 }));
+import { ApplyToProjectDialog } from "./ApplyToProjectDialog";
 import { AssociateProcessDialog } from "./AssociateProcessDialog";
 import { LinkDeliverableDialog } from "./LinkDeliverableDialog";
 import { ownProcessOption, toRoleHolders } from "./processApi";
@@ -75,6 +76,7 @@ it("confirms the project's own process with its roles and the agents kept", () =
   expect(document.body.textContent).not.toContain("rework.processes.associate.processes");
   expect(document.body.textContent).toContain("rework.processes.associate.ownTitle");
   expect(button("rework.processes.associate.confirm")?.disabled).toBe(false);
+  expect(document.body.textContent).toContain("rework.processes.associate.corpusHelp");
   expect(document.body.querySelector('[role="status"]')?.textContent).toContain(
     "rework.processes.associate.unassignedWarning",
   );
@@ -103,6 +105,48 @@ it("confirms the project's own process with its roles and the agents kept", () =
   );
   act(() => button("rework.processes.associate.confirm")?.click());
   expect(onAssociate).toHaveBeenCalledWith(expect.objectContaining({ create_agents: kept.map((agent) => agent.key) }));
+});
+
+it("tells which project folders and wiki pages an application lays out", () => {
+  const plan = {
+    direct: [],
+    to_confirm: [],
+    refused: [],
+    agents_to_create: [],
+    corpus: { folders_created: 43, folders_renamed: 0, pages_created: 8, pages_renamed: 0 },
+  };
+  const render = (corpus: typeof plan.corpus) =>
+    act(() =>
+      root.render(
+        <ApplyToProjectDialog
+          open
+          projectName="Projet"
+          plan={{ ...plan, corpus }}
+          onCancel={vi.fn()}
+          onApply={vi.fn()}
+        />,
+      ),
+    );
+  // Only corpus work: the line replaces "0 changes".
+  render(plan.corpus);
+  let text = document.body.textContent ?? "";
+  expect(text).toContain("apply.createFolders:43");
+  expect(text).toContain("apply.createPages:8");
+  expect(text).not.toContain("apply.changes");
+  expect(text).not.toContain("apply.rename:");
+
+  // Zero parts are left out.
+  render({ folders_created: 0, folders_renamed: 1, pages_created: 0, pages_renamed: 0 });
+  text = document.body.textContent ?? "";
+  expect(text).toContain("apply.rename:rework.processes.apply.renameFolders:1");
+  expect(text).not.toContain("renamePages");
+  expect(text).not.toContain("apply.create:");
+
+  // Nothing to lay out: no line, the change count stays.
+  render({ folders_created: 0, folders_renamed: 0, pages_created: 0, pages_renamed: 0 });
+  text = document.body.textContent ?? "";
+  expect(text).toContain("apply.changes:0");
+  expect(text).not.toContain("Folders");
 });
 
 it("opens the document picker on the activity's Livrables folder", () => {

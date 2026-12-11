@@ -8516,7 +8516,8 @@
         "ownTitle": "Create the project's process",
         "noMemberValidating": "No member · its validations will wait",
         "unassignedWarning": "No member: {{roles}}. Their validations wait until someone is assigned.",
-        "external": "No member · external role"
+        "external": "No member · external role",
+        "corpusHelp": "Creates a folder per phase and per activity in the project documents, and a wiki page per phase."
       },
       "apply": {
         "title": "Apply to the project",
@@ -8535,7 +8536,18 @@
         "noAgent": "No agent will be created.",
         "onlyProject": "Only the project's copy changes. The changes are written in the project log.",
         "onlyProjectFrom": "Only the project's copy changes: the team process {{source}} stays unchanged. The changes are written in the project log.",
-        "done": "Changes applied to the project"
+        "done": "Changes applied to the project",
+        "create": "Creates {{items}}.",
+        "createFolders_one": "{{count}} folder in the project documents",
+        "createFolders_other": "{{count}} folders in the project documents",
+        "createPages_one": "{{count}} page in the project wiki",
+        "createPages_other": "{{count}} pages in the project wiki",
+        "rename": "Renames {{items}}.",
+        "renameFolders_one": "{{count}} folder",
+        "renameFolders_other": "{{count}} folders",
+        "renamePages_one": "{{count}} page",
+        "renamePages_other": "{{count}} pages",
+        "and": " and "
       },
       "project": {
         "title": "Overview",

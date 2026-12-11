@@ -309,6 +309,19 @@ async fn process_team_publication_project_instance_and_decisions() {
     );
     assert_eq!(pages["phases"].as_object().unwrap().len(), 4);
     assert_eq!(pages["activities"], json!({}));
+    // Right after the association the preview has nothing left to lay out.
+    let laid_out = call(
+        "editor",
+        "POST",
+        format!("{instance}/apply/preview"),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(laid_out.0, 200, "{laid_out:?}");
+    assert_eq!(
+        laid_out.1["corpus"],
+        json!({"folders_created": 0, "folders_renamed": 0, "pages_created": 0, "pages_renamed": 0})
+    );
     assert!(
         associated.1["agents"]
             .as_array()
@@ -526,6 +539,11 @@ async fn process_team_publication_project_instance_and_decisions() {
     .await;
     assert_eq!(preview.0, 200, "{preview:?}");
     assert_eq!(preview.1["plan"]["direct"][0]["rule"], "activity_changed");
+    // The renamed activity's folder and started page are renamed in place.
+    assert_eq!(
+        preview.1["corpus"],
+        json!({"folders_created": 0, "folders_renamed": 1, "pages_created": 0, "pages_renamed": 1})
+    );
     assert!(preview.1["plan"]["refused"].as_array().unwrap().is_empty());
     let done = call(
         "editor",
@@ -601,6 +619,59 @@ async fn process_team_publication_project_instance_and_decisions() {
     };
     let (raced, ()) = tokio::join!(racing, reassign);
     assert_eq!(raced.0, 409, "{raced:?}");
+
+    // A project associated before the layout existed: the preview counts the
+    // whole tree to create, and writes nothing.
+    sqlx::query(
+        "update process_instance set folders = '{}', wiki_pages = '{}' where space_id = $1",
+    )
+    .bind(project)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "update folder set name = name || ' (ancien)' where space_id = $1 and parent_id is null",
+    )
+    .bind(project)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "update wiki_page set title = title || ' (ancien)' where space_id = $1 and parent_page_id is null",
+    )
+    .bind(project)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let count = || {
+        let pool = pool.clone();
+        async move {
+            sqlx::query_scalar::<_, i64>(
+                "select (select count(*) from folder where space_id = $1)
+                    + (select count(*) from wiki_page where space_id = $1)",
+            )
+            .bind(project)
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+        }
+    };
+    let before = count().await;
+    let legacy = call(
+        "editor",
+        "POST",
+        format!("{instance}/apply/preview"),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(legacy.0, 200, "{legacy:?}");
+    let tree = folders["phases"].as_object().unwrap().len()
+        + 3 * folders["activities"].as_object().unwrap().len();
+    assert_eq!(
+        legacy.1["corpus"],
+        json!({"folders_created": tree, "folders_renamed": 0, "pages_created": 5, "pages_renamed": 0})
+    );
+    assert_eq!(count().await, before);
 
     // The journal and published versions are immutable in SQL.
     for statement in [

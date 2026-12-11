@@ -546,9 +546,19 @@ pub(super) async fn preview_project_process_apply(
     let row = load(&mut conn, space.id, false).await?;
     let report = parse(&row.draft_yaml, ProcessScope::Project)?;
     let draft = report.valid_definition().ok_or_else(|| invalid(&report))?;
+    let corpus = corpus::preview(
+        &mut conn,
+        space.id,
+        &user.uid,
+        draft,
+        &row.folders,
+        &row.wiki_pages,
+    )
+    .await?;
     Ok(Json(ProcessApplyPreview {
         draft_revision: row.draft_revision,
         plan: plan(&applied(&row)?, draft, &row),
+        corpus,
     }))
 }
 

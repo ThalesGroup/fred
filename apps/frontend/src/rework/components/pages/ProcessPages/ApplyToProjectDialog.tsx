@@ -6,7 +6,7 @@ import { useTranslation } from "react-i18next";
 import { Dialog } from "@shared/molecules/Dialog/Dialog";
 import { ProcessItem } from "./ProcessItem";
 import { ProcessChangeList } from "./ProcessChangeList";
-import type { ProcessApplyPlan } from "./processTypes";
+import type { ProcessApplyPlan, ProcessCorpusEffect } from "./processTypes";
 import styles from "./ProcessDialogs.module.css";
 
 export interface ApplyToProjectDialogProps {
@@ -20,6 +20,25 @@ export interface ApplyToProjectDialogProps {
   onCancel: () => void;
   /** Keys of the `process/` agents still listed: the server creates them in the project. */
   onApply: (createAgents: string[]) => void;
+}
+
+/** "Crée 3 dossiers … et 1 page …" then "Renomme …", leaving out what is zero. */
+function corpusLine(corpus: ProcessCorpusEffect, t: (key: string, options?: Record<string, unknown>) => string) {
+  const sentence = (verb: string, folders: number, pages: number) => {
+    const parts = [
+      folders > 0 && t(`rework.processes.apply.${verb}Folders`, { count: folders }),
+      pages > 0 && t(`rework.processes.apply.${verb}Pages`, { count: pages }),
+    ].filter(Boolean);
+    return parts.length > 0
+      ? t(`rework.processes.apply.${verb}`, { items: parts.join(t("rework.processes.apply.and")) })
+      : null;
+  };
+  return [
+    sentence("create", corpus.folders_created, corpus.pages_created),
+    sentence("rename", corpus.folders_renamed, corpus.pages_renamed),
+  ]
+    .filter(Boolean)
+    .join(" ");
 }
 
 /** F4: the draft's changes for a running project, and the project agents to create. */
@@ -38,6 +57,7 @@ export function ApplyToProjectDialog({
   const agents = plan.agents_to_create.filter((agent) => !removed.has(agent.key));
   const count = plan.direct.length + plan.to_confirm.length;
   const blocked = plan.refused.length > 0;
+  const corpus = corpusLine(plan.corpus, t);
   return (
     <Dialog
       open={open}
@@ -55,7 +75,8 @@ export function ApplyToProjectDialog({
         <span className={styles.muted}>
           {[
             projectName,
-            t("rework.processes.apply.changes", { count }),
+            // Only the project's folders and pages to lay out: no "0 changes".
+            (count > 0 || !corpus) && t("rework.processes.apply.changes", { count }),
             plan.to_confirm.length > 0 && t("rework.processes.apply.toConfirmCount", { count: plan.to_confirm.length }),
             plan.agents_to_create.length > 0 &&
               t("rework.processes.apply.agentsCount", { count: plan.agents_to_create.length }),
@@ -63,6 +84,7 @@ export function ApplyToProjectDialog({
             .filter(Boolean)
             .join(" · ")}
         </span>
+        {corpus && <span className={styles.muted}>{corpus}</span>}
         <ProcessChangeList title={t("rework.processes.apply.refused")} changes={plan.refused} />
         <ProcessChangeList title={t("rework.processes.apply.toConfirm")} changes={plan.to_confirm} />
         {plan.agents_to_create.length > 0 && (

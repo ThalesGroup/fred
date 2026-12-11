@@ -8465,6 +8465,12 @@ export type ApplyProcessRequest = {
   /** Keys of `agents` to create as project agents; the others are dropped. */
   create_agents?: string[];
 };
+export type ProcessCorpusPlan = {
+  folders_created: number;
+  folders_renamed: number;
+  pages_created: number;
+  pages_renamed: number;
+};
 export type AgentSpec = {
   instructions?: string | null;
   key: string;
@@ -8492,6 +8498,8 @@ export type ApplyPlan = {
   to_confirm: ApplyChange[];
 };
 export type ProcessApplyPreview = {
+  /** What the application does to the project's Resources folders and Wiki pages. */
+  corpus: ProcessCorpusPlan;
   draft_revision: number;
   plan: ApplyPlan;
 };

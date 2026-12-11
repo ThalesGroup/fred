@@ -312,6 +312,18 @@ pub struct LinkedDocument {
 pub struct ProcessApplyPreview {
     pub draft_revision: i32,
     pub plan: ApplyPlan,
+    /// What the application does to the project's Resources folders and Wiki pages.
+    pub corpus: ProcessCorpusPlan,
+}
+
+/// Folders and Wiki pages an application would create or rename; a removed phase
+/// or activity whose folder loses its number counts as a rename.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, ToSchema)]
+pub struct ProcessCorpusPlan {
+    pub folders_created: u32,
+    pub folders_renamed: u32,
+    pub pages_created: u32,
+    pub pages_renamed: u32,
 }
 
 #[derive(Deserialize, ToSchema)]

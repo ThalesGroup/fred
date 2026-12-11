@@ -16,6 +16,10 @@
 //! Wiki pages are created whether or not the project enables the Wiki capability:
 //! enablement is an application check of the Wiki routes, not a storage rule, and
 //! the pages become visible once the Wiki is enabled.
+//!
+//! The same pass previews an application: it then only reads, counts what it
+//! would create or rename, and gives anything it would create a placeholder id
+//! under which nothing lives yet.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -53,12 +57,55 @@ fn activity_name(def: &ProcessDefinition, phase: usize, activity: usize) -> Stri
     )
 }
 
+/// A pass over the project's content: `write` applies, otherwise it only counts.
+struct Pass {
+    write: bool,
+    plan: ProcessCorpusPlan,
+}
+
+impl Pass {
+    fn write() -> Self {
+        Self {
+            write: true,
+            plan: ProcessCorpusPlan::default(),
+        }
+    }
+}
+
+/// What applying `def` would create or rename, without writing anything.
+pub(super) async fn preview(
+    conn: &mut PgConnection,
+    space: Uuid,
+    person: &str,
+    def: &ProcessDefinition,
+    folders: &ProcessFolders,
+    pages: &ProcessWikiPages,
+) -> AppResult<ProcessCorpusPlan> {
+    let mut pass = Pass {
+        write: false,
+        plan: ProcessCorpusPlan::default(),
+    };
+    folder_tree(conn, space, def, folders, &mut pass).await?;
+    page_tree(conn, space, person, def, pages, &[], &mut pass).await?;
+    Ok(pass.plan)
+}
+
 /// Ensure the folder tree; returns the map to store.
 pub(super) async fn folders(
     conn: &mut PgConnection,
     space: Uuid,
     def: &ProcessDefinition,
     mapped: &ProcessFolders,
+) -> AppResult<ProcessFolders> {
+    folder_tree(conn, space, def, mapped, &mut Pass::write()).await
+}
+
+async fn folder_tree(
+    conn: &mut PgConnection,
+    space: Uuid,
+    def: &ProcessDefinition,
+    mapped: &ProcessFolders,
+    pass: &mut Pass,
 ) -> AppResult<ProcessFolders> {
     let mut next = mapped.clone();
     for (p, phase) in def.phases.iter().enumerate() {
@@ -68,6 +115,7 @@ pub(super) async fn folders(
             None,
             mapped.phases.get(&phase.key).copied(),
             &phase_name(def, p),
+            pass,
         )
         .await?;
         next.phases.insert(phase.key.clone(), phase_id);
@@ -79,6 +127,7 @@ pub(super) async fn folders(
                 Some(phase_id),
                 old.map(|f| f.folder_id),
                 &activity_name(def, p, a),
+                pass,
             )
             .await?;
             let inputs_folder_id = folder(
@@ -87,6 +136,7 @@ pub(super) async fn folders(
                 Some(folder_id),
                 old.map(|f| f.inputs_folder_id),
                 INPUTS,
+                pass,
             )
             .await?;
             let deliverables_folder_id = folder(
@@ -95,6 +145,7 @@ pub(super) async fn folders(
                 Some(folder_id),
                 old.map(|f| f.deliverables_folder_id),
                 DELIVERABLES,
+                pass,
             )
             .await?;
             next.activities.insert(
@@ -127,7 +178,7 @@ pub(super) async fn folders(
         )
         .collect::<Vec<_>>();
     for id in removed {
-        unnumber(conn, space, id).await?;
+        unnumber(conn, space, id, pass).await?;
     }
     Ok(next)
 }
@@ -140,6 +191,7 @@ async fn folder(
     parent: Option<Uuid>,
     mapped: Option<Uuid>,
     name: &str,
+    pass: &mut Pass,
 ) -> AppResult<Uuid> {
     let name = folder_name(name)?;
     if let Some(id) = mapped {
@@ -155,7 +207,10 @@ async fn folder(
         if let Some(current) = current {
             if current != name && sibling_folder(conn, space, parent, &name).await?.is_none() {
                 require_manual_folder(&mut *conn, id).await?;
-                crate::db::rename_folder(&mut *conn, id, &name).await?;
+                pass.plan.folders_renamed += 1;
+                if pass.write {
+                    crate::db::rename_folder(&mut *conn, id, &name).await?;
+                }
             }
             return Ok(id);
         }
@@ -163,6 +218,10 @@ async fn folder(
     if let Some(id) = sibling_folder(conn, space, parent, &name).await? {
         require_manual_folder(&mut *conn, id).await?;
         return Ok(id);
+    }
+    pass.plan.folders_created += 1;
+    if !pass.write {
+        return Ok(Uuid::new_v4());
     }
     Ok(
         spaces::create_folder_in_transaction(conn, space, parent, name)
@@ -173,7 +232,12 @@ async fn folder(
 
 /// Drop the "1." or "1.2 " number prefix of a live folder, when the plain
 /// name is free among its siblings.
-async fn unnumber(conn: &mut PgConnection, space: Uuid, id: Uuid) -> AppResult<()> {
+async fn unnumber(
+    conn: &mut PgConnection,
+    space: Uuid,
+    id: Uuid,
+    pass: &mut Pass,
+) -> AppResult<()> {
     let current: Option<(String, Option<Uuid>)> = sqlx::query_as(
         "select name, parent_id from folder
             where id = $1 and space_id = $2 and deletion_id is null for update",
@@ -190,7 +254,10 @@ async fn unnumber(conn: &mut PgConnection, space: Uuid, id: Uuid) -> AppResult<(
     };
     if sibling_folder(conn, space, parent, plain).await?.is_none() {
         require_manual_folder(&mut *conn, id).await?;
-        crate::db::rename_folder(&mut *conn, id, &folder_name(plain)?).await?;
+        pass.plan.folders_renamed += 1;
+        if pass.write {
+            crate::db::rename_folder(&mut *conn, id, &folder_name(plain)?).await?;
+        }
     }
     Ok(())
 }
@@ -232,29 +299,44 @@ pub(super) async fn pages(
     mapped: &ProcessWikiPages,
     open: &[&str],
 ) -> AppResult<ProcessWikiPages> {
-    // The ordinary Wiki writer lock of this space, as Wiki routes take it.
-    sqlx::query("select id from space where id = $1 for no key update")
-        .bind(space)
-        .execute(&mut *conn)
-        .await?;
+    page_tree(conn, space, person, def, mapped, open, &mut Pass::write()).await
+}
+
+async fn page_tree(
+    conn: &mut PgConnection,
+    space: Uuid,
+    person: &str,
+    def: &ProcessDefinition,
+    mapped: &ProcessWikiPages,
+    open: &[&str],
+    pass: &mut Pass,
+) -> AppResult<ProcessWikiPages> {
+    if pass.write {
+        // The ordinary Wiki writer lock of this space, as Wiki routes take it.
+        sqlx::query("select id from space where id = $1 for no key update")
+            .bind(space)
+            .execute(&mut *conn)
+            .await?;
+    }
     let mut next = mapped.clone();
-    let Some(root) = page(conn, space, person, None, mapped.root_page_id, &def.name, 0).await?
-    else {
+    let root = Target {
+        parent: None,
+        mapped: mapped.root_page_id,
+        title: &def.name,
+        position: 0,
+    };
+    let Some(root) = page(conn, space, person, root, pass).await? else {
         return Ok(next);
     };
     next.root_page_id = Some(root);
     for (p, phase) in def.phases.iter().enumerate() {
-        let Some(phase_id) = page(
-            conn,
-            space,
-            person,
-            Some(root),
-            mapped.phases.get(&phase.key).copied(),
-            &phase_name(def, p),
-            p as i32,
-        )
-        .await?
-        else {
+        let target = Target {
+            parent: Some(root),
+            mapped: mapped.phases.get(&phase.key).copied(),
+            title: &phase_name(def, p),
+            position: p as i32,
+        };
+        let Some(phase_id) = page(conn, space, person, target, pass).await? else {
             continue;
         };
         next.phases.insert(phase.key.clone(), phase_id);
@@ -268,17 +350,13 @@ pub(super) async fn pages(
                 next.activities.remove(&activity.key);
                 continue;
             }
-            match page(
-                conn,
-                space,
-                person,
-                Some(phase_id),
-                old,
-                &activity_name(def, p, a),
-                a as i32,
-            )
-            .await?
-            {
+            let target = Target {
+                parent: Some(phase_id),
+                mapped: old,
+                title: &activity_name(def, p, a),
+                position: a as i32,
+            };
+            match page(conn, space, person, target, pass).await? {
                 Some(id) => next.activities.insert(activity.key.clone(), id),
                 None => next.activities.remove(&activity.key),
             };
@@ -294,11 +372,15 @@ async fn page(
     conn: &mut PgConnection,
     space: Uuid,
     person: &str,
-    parent: Option<Uuid>,
-    mapped: Option<Uuid>,
-    title: &str,
-    position: i32,
+    target: Target<'_>,
+    pass: &mut Pass,
 ) -> AppResult<Option<Uuid>> {
+    let Target {
+        parent,
+        mapped,
+        title,
+        position,
+    } = target;
     let title: String = title.chars().take(300).collect();
     if let Some(id) = mapped
         && let Some((current, current_parent)) = live_page(conn, space, id).await?
@@ -308,11 +390,14 @@ async fn page(
                 .await?
                 .is_none()
         {
-            crate::wiki::rename_page_in_transaction(conn, space, person, id, &title).await?;
+            pass.plan.pages_renamed += 1;
+            if pass.write {
+                crate::wiki::rename_page_in_transaction(conn, space, person, id, &title).await?;
+            }
         }
         // Renumbering moves the page among its siblings; a page someone moved
         // elsewhere keeps its place.
-        if current_parent == parent {
+        if pass.write && current_parent == parent {
             sqlx::query(
                 "update wiki_page set position = $3
                  where page_id = $1 and space_id = $2 and position <> $3",
@@ -328,6 +413,10 @@ async fn page(
     if let Some((id, kind)) = sibling_page(conn, space, parent, &title).await? {
         return Ok((kind == "page").then_some(id));
     }
+    pass.plan.pages_created += 1;
+    if !pass.write {
+        return Ok(Some(Uuid::new_v4()));
+    }
     let id = crate::wiki::create_page_in_transaction(
         conn,
         space,
@@ -341,6 +430,14 @@ async fn page(
     )
     .await?;
     Ok(Some(id))
+}
+
+/// The page `page` ensures: under `parent`, the `mapped` one if still live.
+struct Target<'a> {
+    parent: Option<Uuid>,
+    mapped: Option<Uuid>,
+    title: &'a str,
+    position: i32,
 }
 
 async fn live_page(

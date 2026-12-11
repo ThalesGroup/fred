@@ -55,6 +55,15 @@ export interface ProcessApplyPlan {
   to_confirm: ProcessChange[];
   refused: ProcessChange[];
   agents_to_create: ProcessAgentToCreate[];
+  /** Project folders and wiki pages the application creates or renames. */
+  corpus: ProcessCorpusEffect;
+}
+
+export interface ProcessCorpusEffect {
+  folders_created: number;
+  folders_renamed: number;
+  pages_created: number;
+  pages_renamed: number;
 }
 
 /** A published team process a project can associate. */

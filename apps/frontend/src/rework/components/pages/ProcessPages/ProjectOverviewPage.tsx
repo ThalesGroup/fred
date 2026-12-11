@@ -530,7 +530,7 @@ export default function ProjectOverviewPage() {
           open
           projectName={projectName ?? t("rework.processes.project.title")}
           sourceName={process?.source_definition_id ? applied?.name : undefined}
-          plan={toApplyPlan(preview.plan, labels, t)}
+          plan={toApplyPlan(preview.plan, preview.corpus, labels, t)}
           busy={applying.isLoading}
           error={dialogError}
           onCancel={() => setPreview(null)}

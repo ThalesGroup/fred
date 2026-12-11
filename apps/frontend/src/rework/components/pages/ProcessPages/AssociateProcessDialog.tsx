@@ -170,6 +170,7 @@ export function AssociateProcessDialog({
             <span className={styles.muted}>{t("rework.processes.apply.agentsHelp")}</span>
           </section>
         )}
+        {chosen && <span className={styles.muted}>{t("rework.processes.associate.corpusHelp")}</span>}
         {error && (
           <span role="alert" className={styles.error}>
             {error}

@@ -13,6 +13,7 @@ import type {
   LinkedDocument,
   ManagedAgentInstanceSummary,
   ProcessEventEntry,
+  ProcessCorpusPlan,
   ProcessFolders,
   ProcessView,
   ProcessWikiPages,
@@ -193,7 +194,12 @@ export function processLabels(...definitions: (ProcessDefinition | undefined)[])
 type Translate = (key: string, options?: Record<string, unknown>) => string;
 
 /** The apply plan for the F4 dialog: a translated consequence for what needs care. */
-export function toApplyPlan(plan: ApplyPlan, labels: Map<string, string>, t: Translate): ProcessApplyPlan {
+export function toApplyPlan(
+  plan: ApplyPlan,
+  corpus: ProcessCorpusPlan,
+  labels: Map<string, string>,
+  t: Translate,
+): ProcessApplyPlan {
   const change = (item: ApplyPlan["direct"][number], withConsequence: boolean): ProcessChange => ({
     kind: item.rule,
     target: labels.get(item.target) ?? item.target,
@@ -210,6 +216,7 @@ export function toApplyPlan(plan: ApplyPlan, labels: Map<string, string>, t: Tra
       name: agent.name,
       mission: agent.mission,
     })),
+    corpus: { ...corpus },
   };
 }
 
