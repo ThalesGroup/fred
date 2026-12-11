@@ -1875,6 +1875,12 @@ const injectedRtkApi = api.injectEndpoints({
         body: queryArg.processActionRequest,
       }),
     }),
+    processOpenActivityPage: build.mutation<ProcessOpenActivityPageApiResponse, ProcessOpenActivityPageApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/spaces/${queryArg.spaceId}/process/activities/${queryArg.activityKey}/page`,
+        method: "POST",
+      }),
+    }),
     processApply: build.mutation<ProcessApplyApiResponse, ProcessApplyApiArg>({
       query: (queryArg) => ({
         url: `/control-plane/v1/spaces/${queryArg.spaceId}/process/apply`,
@@ -4029,6 +4035,11 @@ export type ProcessActApiResponse = /** status 200 undefined */ ProjectProcess;
 export type ProcessActApiArg = {
   spaceId: string;
   processActionRequest: ProcessActionRequest;
+};
+export type ProcessOpenActivityPageApiResponse = /** status 200 undefined */ ProjectProcess;
+export type ProcessOpenActivityPageApiArg = {
+  spaceId: string;
+  activityKey: string;
 };
 export type ProcessApplyApiResponse = /** status 200 undefined */ ProjectProcess;
 export type ProcessApplyApiArg = {
@@ -8299,6 +8310,23 @@ export type ProcessDiagnostic = {
   /** Closest valid values, for an unknown reference. */
   suggestions: string[];
 };
+export type ActivityFolders = {
+  /** `Livrables`. */
+  deliverables_folder_id: string;
+  folder_id: string;
+  /** `Entrants`. */
+  inputs_folder_id: string;
+};
+export type ProcessFolders = {
+  /** Activity key -> its folders. */
+  activities?: {
+    [key: string]: ActivityFolders;
+  };
+  /** Phase key -> its folder. */
+  phases?: {
+    [key: string]: string;
+  };
+};
 export type ProcessEventEntry = {
   actor: string;
   at: string;
@@ -8363,6 +8391,17 @@ export type ProcessView = {
   phases_total: number;
   status: ProcessStatus;
 };
+export type ProcessWikiPages = {
+  /** Activity key -> its page. */
+  activities?: {
+    [key: string]: string;
+  };
+  /** Phase key -> its page. */
+  phases?: {
+    [key: string]: string;
+  };
+  root_page_id: string | null;
+};
 export type ProjectProcess = {
   /** Agents advised by the applied revision. */
   agents: ResolvedAgent[];
@@ -8376,6 +8415,8 @@ export type ProjectProcess = {
   draft_revision: number;
   draft_valid: boolean;
   draft_yaml: string;
+  /** The process's Resources folders that still exist, by phase and activity key. */
+  folders: ProcessFolders;
   /** Latest 50 events, newest first. */
   journal: ProcessEventEntry[];
   /** Names of the documents linked to deliverables that still exist here. */
@@ -8389,6 +8430,8 @@ export type ProjectProcess = {
   status: ProcessStatus;
   /** Statuses derived from the applied revision and the stored facts. */
   view: ProcessView;
+  /** The process's Wiki pages that still exist, by phase and activity key. */
+  wiki_pages: ProcessWikiPages;
 };
 export type ProcessSource = {
   /** A published team version: give `definition_id` and `version`. */
@@ -9468,6 +9511,7 @@ export const {
   useLazyProcessGetProjectQuery,
   useProcessAssociateMutation,
   useProcessActMutation,
+  useProcessOpenActivityPageMutation,
   useProcessApplyMutation,
   useProcessPreviewApplyMutation,
   useProcessAvailableQuery,

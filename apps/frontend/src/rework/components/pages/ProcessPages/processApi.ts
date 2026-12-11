@@ -13,7 +13,9 @@ import type {
   LinkedDocument,
   ManagedAgentInstanceSummary,
   ProcessEventEntry,
+  ProcessFolders,
   ProcessView,
+  ProcessWikiPages,
   ResolvedAgent,
   SpaceMember,
 } from "../../../../slices/controlPlane/controlPlaneOpenApi";
@@ -107,6 +109,7 @@ export function toViewState(
   journal: ProcessEventEntry[],
   personName: (subject: string) => string,
   linkedDocuments: LinkedDocument[] = [],
+  wikiPages?: ProcessWikiPages,
 ): ProcessViewState {
   const documentNames = new Map(linkedDocuments.map((document) => [document.id, document.name]));
   const latestComment = (phase: string) =>
@@ -123,6 +126,7 @@ export function toViewState(
           total: phase.required_total,
           actions: only(PHASE_ACTIONS, phase.actions),
           comment: latestComment(phase.key),
+          wiki_page_id: wikiPages?.phases?.[phase.key] ?? null,
         },
       ]),
     ),
@@ -134,6 +138,7 @@ export function toViewState(
             status: activity.status,
             actions: only(ACTIVITY_ACTIONS, activity.actions),
             validated_by: activity.validated_by ? personName(activity.validated_by) : null,
+            wiki_page_id: wikiPages?.activities?.[activity.key] ?? null,
           },
         ]),
       ),
@@ -149,6 +154,21 @@ export function toViewState(
     ),
     completion_actions: view.actions.includes("complete_process") ? ["complete_process"] : [],
   };
+}
+
+/**
+ * The `Livrables` folder of the activity that produces a deliverable, in the
+ * project's Resources. Absent for a process associated before the folders existed.
+ */
+export function deliverableFolderId(
+  definition: ProcessDefinition,
+  folders: ProcessFolders | undefined,
+  deliverableKey: string,
+): string | undefined {
+  const activity = definition.phases
+    .flatMap((phase) => phase.activities)
+    .find((item) => item.deliverables.some((deliverable) => deliverable.key === deliverableKey));
+  return activity ? folders?.activities?.[activity.key]?.deliverables_folder_id : undefined;
 }
 
 /** Business names of a process's keys (phases, activities, deliverables, agents, roles). */

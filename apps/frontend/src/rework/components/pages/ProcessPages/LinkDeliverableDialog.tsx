@@ -13,6 +13,8 @@ export interface LinkDeliverableDialogProps {
   /** The project: only its own documents can be linked. */
   spaceId: string;
   deliverableName: string;
+  /** The producing activity's `Livrables` folder, opened first when known. */
+  folderId?: string;
   busy?: boolean;
   onCancel: () => void;
   onLink: (documentId: string) => void;
@@ -23,6 +25,7 @@ export function LinkDeliverableDialog({
   open,
   spaceId,
   deliverableName,
+  folderId,
   busy = false,
   onCancel,
   onLink,
@@ -52,6 +55,7 @@ export function LinkDeliverableDialog({
           showDocuments
           currentSpaceOnly
           disableLibrarySelection
+          initialFolderId={folderId}
           disabled={busy}
         />
       </div>

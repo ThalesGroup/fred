@@ -3,7 +3,7 @@
 
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { ProcessView } from "../../../../slices/controlPlane/controlPlaneOpenApi";
-import { diffProcesses, toAgentDirectory, toApplyPlan, toViewState } from "./processApi";
+import { deliverableFolderId, diffProcesses, toAgentDirectory, toApplyPlan, toViewState } from "./processApi";
 import { SPEC_EXAMPLE_YAML } from "./processFixture";
 import { parseProcessYaml } from "./processYaml";
 import { DraftAutosave } from "./useDraftAutosave";
@@ -50,10 +50,37 @@ it("maps the server view: phase and activity actions, validator name, decision c
       at: "2026-12-10T10:00:00Z",
     },
   ];
-  const state = toViewState(view, journal, (subject) => (subject === "u1" ? "Camille" : subject));
-  expect(state.phases.p1).toMatchObject({ done: 1, total: 2, actions: ["decide_no_go"], comment: "Missing price" });
-  expect(state.activities.a1).toMatchObject({ actions: ["reopen_activity"], validated_by: "Camille" });
+  const state = toViewState(view, journal, (subject) => (subject === "u1" ? "Camille" : subject), [], {
+    root_page_id: "root",
+    phases: { p1: "page-p1" },
+    activities: {},
+  });
+  expect(state.phases.p1).toMatchObject({
+    done: 1,
+    total: 2,
+    actions: ["decide_no_go"],
+    comment: "Missing price",
+    wiki_page_id: "page-p1",
+  });
+  expect(state.activities.a1).toMatchObject({
+    actions: ["reopen_activity"],
+    validated_by: "Camille",
+    wiki_page_id: null,
+  });
   expect(state.completion_actions).toEqual(["complete_process"]);
+});
+
+it("finds the Livrables folder of the activity producing a deliverable", () => {
+  const folders = {
+    phases: {},
+    activities: {
+      analyser_dce: { folder_id: "f-a", inputs_folder_id: "f-a-in", deliverables_folder_id: "f-a-out" },
+    },
+  };
+  expect(deliverableFolderId(definition, folders, "synthese_dce")).toBe("f-a-out");
+  // An activity without folders (older process) or an unknown deliverable: no folder.
+  expect(deliverableFolderId(definition, folders, "memoire")).toBeUndefined();
+  expect(deliverableFolderId(definition, folders, "unknown")).toBeUndefined();
 });
 
 it("turns process agents into to-create chips and names plan targets", () => {

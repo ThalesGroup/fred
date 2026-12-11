@@ -200,3 +200,72 @@ it("is read-only without role editing and hides the launch of an agent without i
   );
   expect(chats.every((button) => button.disabled)).toBe(true);
 });
+
+it("opens the wiki pages of a phase and an activity, and creates a missing activity page", () => {
+  const onOpenWikiPage = vi.fn();
+  const onCreateActivityPage = vi.fn();
+  const state = {
+    ...DEMO_VIEW_STATE,
+    phases: { ...DEMO_VIEW_STATE.phases, memoire: { ...DEMO_VIEW_STATE.phases.memoire, wiki_page_id: "page-phase" } },
+  };
+  act(() =>
+    root.render(
+      <ProjectProcessView
+        definition={definition}
+        state={state}
+        agents={DEMO_AGENTS}
+        roleAssignments={{ chef_offre: ["u1"] }}
+        onAction={vi.fn()}
+        onOpenWikiPage={onOpenWikiPage}
+        onCreateActivityPage={onCreateActivityPage}
+      />,
+    ),
+  );
+  const byText = (label: string) =>
+    [...container.querySelectorAll<HTMLButtonElement>("button")].filter((button) => button.textContent === label);
+  // The phase has its page; the activity "rediger" has none yet.
+  expect(byText("rework.processes.project.wikiPage")).toHaveLength(1);
+  act(() => byText("rework.processes.project.wikiPage")[0].click());
+  expect(onOpenWikiPage).toHaveBeenCalledWith("page-phase");
+  act(() => byText("rework.processes.project.createWikiPage")[0].click());
+  expect(onCreateActivityPage).toHaveBeenCalledWith("rediger");
+
+  const withPage = {
+    ...state,
+    activities: { ...state.activities, rediger: { ...state.activities.rediger, wiki_page_id: "page-activity" } },
+  };
+  act(() =>
+    root.render(
+      <ProjectProcessView
+        definition={definition}
+        state={withPage}
+        agents={DEMO_AGENTS}
+        roleAssignments={{ chef_offre: ["u1"] }}
+        readOnly
+        onAction={vi.fn()}
+        onOpenWikiPage={onOpenWikiPage}
+        onCreateActivityPage={onCreateActivityPage}
+      />,
+    ),
+  );
+  expect(byText("rework.processes.project.createWikiPage")).toHaveLength(0);
+  act(() => byText("rework.processes.project.wikiPage")[1].click());
+  expect(onOpenWikiPage).toHaveBeenLastCalledWith("page-activity");
+});
+
+it("hides the wiki page creation from a reader", () => {
+  act(() =>
+    root.render(
+      <ProjectProcessView
+        definition={definition}
+        state={DEMO_VIEW_STATE}
+        agents={DEMO_AGENTS}
+        roleAssignments={{}}
+        readOnly
+        onAction={vi.fn()}
+        onCreateActivityPage={vi.fn()}
+      />,
+    ),
+  );
+  expect(container.textContent).not.toContain("rework.processes.project.createWikiPage");
+});

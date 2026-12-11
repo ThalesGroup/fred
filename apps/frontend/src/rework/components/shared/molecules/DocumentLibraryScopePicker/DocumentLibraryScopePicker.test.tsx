@@ -132,6 +132,22 @@ describe("Weaver document picker", () => {
     expect(browse.mock.calls.every(([args]) => args.id === "space-1")).toBe(true);
   });
 
+  it("opens on an initial folder: its path is expanded and its documents listed", async () => {
+    pages.set("folder-1:0", directory([folder("livrables", "folder-1")], 1, [folder("folder-1").data]));
+    pages.set(
+      "livrables:0",
+      directory([doc("doc-9", "livrables")], 1, [folder("folder-1").data, folder("livrables", "folder-1").data]),
+    );
+    const onChange = await renderPicker(
+      { folderIds: [], documentIds: [] },
+      { currentSpaceOnly: true, initialFolderId: "livrables" },
+    );
+    expect(container.querySelector('button[aria-label="rework.collapse folder-1"]')).not.toBeNull();
+    expect(container.querySelector('button[aria-label="rework.collapse livrables"]')).not.toBeNull();
+    expect(checkbox("doc-9.txt")).not.toBeNull();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
   it("uses the canonical space and navigates mixed pages including root documents", async () => {
     pages.set(":0", directory([folder("folder-1"), doc("root-doc", null)]));
     await renderPicker({ folderIds: [], documentIds: ["root-doc"] });

@@ -35,10 +35,12 @@ import {
   useProcessAssociateMutation,
   useProcessAvailableQuery,
   useProcessGetProjectQuery,
+  useProcessOpenActivityPageMutation,
   useProcessPreviewApplyMutation,
   useProcessSaveProjectDraftMutation,
   useProcessValidateMutation,
   useSpaceMembersQuery,
+  useWikiPagesQuery,
 } from "../../../../slices/controlPlane/controlPlaneApiEnhancements";
 import { ApplyToProjectDialog } from "./ApplyToProjectDialog";
 import { AssociateProcessDialog, type AssociateProcessInput } from "./AssociateProcessDialog";
@@ -47,6 +49,7 @@ import { ProcessJournal } from "./ProcessJournal";
 import { LinkDeliverableDialog } from "./LinkDeliverableDialog";
 import { ProjectProcessView } from "./ProjectProcessView";
 import {
+  deliverableFolderId,
   errorStatus,
   instanceDirectory,
   ownProcessOption,
@@ -93,6 +96,9 @@ export default function ProjectOverviewPage() {
   // The deliverable a document is being linked to.
   const [linking, setLinking] = useState<string | null>(null);
   const [act, acting] = useProcessActMutation();
+  const [openActivityPage, openingPage] = useProcessOpenActivityPageMutation();
+  // The project wiki's pages: a process page is opened by its slug.
+  const wikiPages = useWikiPagesQuery({ spaceId }, { skip: !process });
   const [saveDraft] = useProcessSaveProjectDraftMutation();
   const [previewApply, previewing] = useProcessPreviewApplyMutation();
   const [apply, applying] = useProcessApplyMutation();
@@ -255,6 +261,34 @@ export default function ProjectOverviewPage() {
       .catch(failure(t("rework.processes.errors.roles")));
   };
 
+  // The Wiki page's route, by slug; a page just created is not listed yet.
+  const openWikiPage = async (pageId: string) => {
+    const find = (pages?: { page_id: string; slug: string }[]) => pages?.find((page) => page.page_id === pageId);
+    const page =
+      find(wikiPages.currentData?.pages) ??
+      find(
+        (
+          await wikiPages
+            .refetch()
+            .unwrap()
+            .catch(() => undefined)
+        )?.pages,
+      );
+    if (page) navigate(`/team/${spaceId}/wiki/${page.slug}`);
+    else showWarn({ summary: t("rework.processes.errors.wikiPage") });
+  };
+
+  const createActivityPage = (activityKey: string) => {
+    openActivityPage({ spaceId, activityKey })
+      .unwrap()
+      .then((next) => {
+        store(next);
+        const pageId = next.wiki_pages.activities?.[activityKey];
+        if (pageId) void openWikiPage(pageId);
+      })
+      .catch(failure(t("rework.processes.errors.wikiPage")));
+  };
+
   // The same route as the Agents page's chat button, in this project.
   const launchAgent = (_activity: string, agent: ResolvedProcessAgent) => {
     if (agent.agent_instance_id) navigate(`/team/${spaceId}/managed-chat/${agent.agent_instance_id}`);
@@ -399,20 +433,22 @@ export default function ProjectOverviewPage() {
       <>
         <ProjectProcessView
           definition={applied}
-          state={toViewState(process.view, process.journal, personName, process.linked_documents)}
+          state={toViewState(process.view, process.journal, personName, process.linked_documents, process.wiki_pages)}
           agents={toAgentDirectory(process.agents)}
           roleAssignments={process.role_assignments}
           personName={personName}
           spaceId={spaceId}
           roleEditing={{ members: roleHolders, onAssign: assignRole, busy: assigning.isLoading }}
           readOnly={!access.allowed}
-          busy={acting.isLoading}
+          busy={acting.isLoading || openingPage.isLoading}
           onAction={(input) => runAction(input)}
           onAdjust={() => openDraft(process)}
           onLaunchAgent={launchAgent}
           onLinkDeliverable={setLinking}
           onUnlinkDeliverable={(key) => runAction({ action: "link_deliverable", target: key })}
           onOpenDocument={(documentUid, fileName) => setReading({ documentUid, fileName })}
+          onOpenWikiPage={(pageId) => void openWikiPage(pageId)}
+          onCreateActivityPage={createActivityPage}
         />
       </>
     );
@@ -481,6 +517,7 @@ export default function ProjectOverviewPage() {
           open
           spaceId={spaceId}
           deliverableName={labels.get(linking) ?? linking}
+          folderId={applied ? deliverableFolderId(applied, process.folders, linking) : undefined}
           busy={acting.isLoading}
           onCancel={() => setLinking(null)}
           onLink={(documentId) =>

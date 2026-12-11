@@ -67,6 +67,10 @@ export interface ProjectProcessViewProps {
   onUnlinkDeliverable?: (deliverableKey: string) => void;
   /** Opens a project document for reading, from an activity's inputs. */
   onOpenDocument?: (documentId: string, fileName?: string) => void;
+  /** Opens a phase or activity page of the project wiki. */
+  onOpenWikiPage?: (pageId: string) => void;
+  /** Creates an activity's wiki page, then opens it. */
+  onCreateActivityPage?: (activityKey: string) => void;
 }
 
 const END = "__end__";
@@ -136,6 +140,8 @@ export function ProjectProcessView({
   onLinkDeliverable,
   onUnlinkDeliverable,
   onOpenDocument,
+  onOpenWikiPage,
+  onCreateActivityPage,
 }: ProjectProcessViewProps) {
   const { t } = useTranslation();
   const columns = phaseColumns(definition);
@@ -256,6 +262,7 @@ export function ProjectProcessView({
     // An agent is launched only for an activity someone can still work on.
     const canWork = !readOnly && (view.status === "todo" || view.status === "in_progress") && view.actions.length > 0;
     const validated = view.status === "done" && !!view.validated_by;
+    const wikiPage = view.wiki_page_id;
     return (
       <article key={activity.key} className={styles.activity} aria-label={activity.name}>
         <div className={styles.activityTitle}>
@@ -275,6 +282,24 @@ export function ProjectProcessView({
           </span>
           <span className={styles.activityName}>{activity.name}</span>
           {activity.description && <span className={styles.description}>{activity.description}</span>}
+          {wikiPage && onOpenWikiPage ? (
+            <button type="button" className={styles.textAction} onClick={() => onOpenWikiPage(wikiPage)}>
+              {t("rework.processes.project.wikiPage")}
+            </button>
+          ) : (
+            !wikiPage &&
+            onCreateActivityPage &&
+            !readOnly && (
+              <button
+                type="button"
+                className={styles.textAction}
+                disabled={busy}
+                onClick={() => onCreateActivityPage(activity.key)}
+              >
+                {t("rework.processes.project.createWikiPage")}
+              </button>
+            )
+          )}
         </div>
         {activity.inputs.length > 0 && (
           <div className={styles.block}>
@@ -524,6 +549,7 @@ export function ProjectProcessView({
   };
 
   const selectedPhase = definition.phases.find((phase) => phase.key === selected);
+  const phaseWikiPage = selectedPhase ? state.phases[selectedPhase.key]?.wiki_page_id : null;
   const finals = definition.completion?.deliverables.length
     ? definition.completion.deliverables
     : [...deliverables.keys()];
@@ -680,6 +706,11 @@ export function ProjectProcessView({
               </span>
               <h2 className={styles.phaseName}>{selectedPhase.name}</h2>
               {selectedPhase.description && <span className={styles.description}>{selectedPhase.description}</span>}
+              {phaseWikiPage && onOpenWikiPage && (
+                <button type="button" className={styles.textAction} onClick={() => onOpenWikiPage(phaseWikiPage)}>
+                  {t("rework.processes.project.wikiPage")}
+                </button>
+              )}
             </div>
             {renderGate(selectedPhase)}
           </div>

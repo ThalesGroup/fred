@@ -12,7 +12,15 @@ vi.mock("react-i18next", () => ({
     t: (key: string, values?: Record<string, unknown>) => (values ? `${key}:${Object.values(values).join("|")}` : key),
   }),
 }));
+const { pickerProps } = vi.hoisted(() => ({ pickerProps: vi.fn() }));
+vi.mock("@shared/molecules/DocumentLibraryScopePicker/DocumentLibraryScopePicker", () => ({
+  DocumentLibraryScopePicker: (props: Record<string, unknown>) => {
+    pickerProps(props);
+    return null;
+  },
+}));
 import { AssociateProcessDialog } from "./AssociateProcessDialog";
+import { LinkDeliverableDialog } from "./LinkDeliverableDialog";
 import { ownProcessOption, toRoleHolders } from "./processApi";
 import { SPEC_EXAMPLE_YAML } from "./processFixture";
 import { parseProcessYaml } from "./processYaml";
@@ -95,4 +103,22 @@ it("confirms the project's own process with its roles and the agents kept", () =
   );
   act(() => button("rework.processes.associate.confirm")?.click());
   expect(onAssociate).toHaveBeenCalledWith(expect.objectContaining({ create_agents: kept.map((agent) => agent.key) }));
+});
+
+it("opens the document picker on the activity's Livrables folder", () => {
+  act(() =>
+    root.render(
+      <LinkDeliverableDialog
+        open
+        spaceId="project-1"
+        deliverableName="Synthèse du DCE"
+        folderId="folder-livrables"
+        onCancel={vi.fn()}
+        onLink={vi.fn()}
+      />,
+    ),
+  );
+  expect(pickerProps).toHaveBeenLastCalledWith(
+    expect.objectContaining({ spaceId: "project-1", initialFolderId: "folder-livrables", currentSpaceOnly: true }),
+  );
 });

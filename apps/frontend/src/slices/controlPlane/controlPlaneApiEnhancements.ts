@@ -281,13 +281,19 @@ export const enhancedControlPlaneApi = controlPlaneApi.enhanceEndpoints({
       invalidatesTags: (_result, error, { spaceId }) => (error ? [] : [{ type: "Processes", id: spaceId }]),
     },
     // A project's process: associating counts in its team's list, and both
-    // associating and applying may create `process/` agents in the project.
+    // associating and applying may create `process/` agents in the project,
+    // and its Resources folders and Wiki pages.
     processAssociate: {
       invalidatesTags: (_result, error, { spaceId }) =>
-        error ? [] : ["Processes", { type: "AgentInstances", id: spaceId }],
+        error ? [] : ["Processes", { type: "AgentInstances", id: spaceId }, { type: "Wiki", id: spaceId }, "Folders"],
     },
     processApply: {
-      invalidatesTags: (_result, error, { spaceId }) => (error ? [] : [{ type: "AgentInstances", id: spaceId }]),
+      invalidatesTags: (_result, error, { spaceId }) =>
+        error ? [] : [{ type: "AgentInstances", id: spaceId }, { type: "Wiki", id: spaceId }, "Folders"],
+    },
+    // Creates the activity's page in the project wiki.
+    processOpenActivityPage: {
+      invalidatesTags: (_result, error, { spaceId }) => (error ? [] : [{ type: "Wiki", id: spaceId }]),
     },
     platformUiSettings: { providesTags: ["PlatformUiSettings"] },
     setPlatformUiSettings: { invalidatesTags: (_result, error) => (error ? [] : ["PlatformUiSettings"]) },
@@ -1404,6 +1410,7 @@ export const {
   useProcessApplyMutation,
   useProcessActMutation,
   useProcessAssignRolesMutation,
+  useProcessOpenActivityPageMutation,
 } = enhancedControlPlaneApi;
 
 // authorizeSpace as a query: the last answer stays cached through rechecks and page changes.

@@ -108,6 +108,8 @@ export interface ProcessViewState {
       actions: ProcessPhaseAction[];
       decided_by?: string | null;
       comment?: string | null;
+      /** The phase's page in the project wiki, while it exists. */
+      wiki_page_id?: string | null;
     }
   >;
   activities: Record<
@@ -116,6 +118,8 @@ export interface ProcessViewState {
       status: ProcessActivityStatus;
       actions: ProcessActivityAction[];
       validated_by?: string | null;
+      /** The activity's page in the project wiki, once created. */
+      wiki_page_id?: string | null;
     }
   >;
   deliverables: Record<string, { document_id?: string | null; document_name?: string | null }>;

@@ -8583,7 +8583,9 @@
         "skipConfirm": "Cette activité ne sera pas faite. Elle compte comme terminée pour la validation de la phase, et ses livrables ne sont plus attendus.",
         "skipReason": "Motif",
         "required": "Obligatoire",
-        "optional": "Facultative"
+        "optional": "Facultative",
+        "wikiPage": "Page wiki",
+        "createWikiPage": "Créer la page wiki"
       },
       "actions": {
         "start_activity": "Commencer",
@@ -8667,7 +8669,8 @@
         "associate": "Impossible d'associer le processus",
         "preview": "Impossible de préparer l'application au projet",
         "available": "Impossible de lister les processus publiés",
-        "roles": "Impossible d'enregistrer les rôles"
+        "roles": "Impossible d'enregistrer les rôles",
+        "wikiPage": "Impossible d'ouvrir la page wiki"
       },
       "journal": {
         "title": "Historique",

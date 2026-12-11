@@ -8583,7 +8583,9 @@
         "skipConfirm": "This activity will not be done. It counts as finished for the phase validation, and its deliverables are no longer expected.",
         "skipReason": "Reason",
         "required": "Required",
-        "optional": "Optional"
+        "optional": "Optional",
+        "wikiPage": "Wiki page",
+        "createWikiPage": "Create the wiki page"
       },
       "actions": {
         "start_activity": "Start",
@@ -8667,7 +8669,8 @@
         "associate": "Could not associate the process",
         "preview": "Could not prepare the changes for the project",
         "available": "Could not list the published processes",
-        "roles": "Could not save the roles"
+        "roles": "Could not save the roles",
+        "wikiPage": "Could not open the wiki page"
       },
       "journal": {
         "title": "History",
