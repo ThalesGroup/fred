@@ -50,23 +50,26 @@ export function resolveTraceExpanded(
  * trace sets the default for turns mounted later, but must not reach back and
  * flip every other trace already on screen.
  */
-export function useTraceExpansion(done: boolean): { expanded: boolean; toggle: () => void } {
+export function useTraceExpansion(done: boolean, revealKey?: string): { expanded: boolean; toggle: () => void } {
   const [preference, setPreference] = useLocalStorageState<boolean | null>(TRACE_EXPANDED_PREFERENCE_KEY, null);
   const mountPreference = useRef(preference).current;
-  const [override, setOverride] = useState<boolean | null>(null);
+  const [override, setOverride] = useState<{ expanded: boolean; revealKey?: string }>();
   // Captured at mount, not latched over time. `done` comes from the LAST
   // exchange's isStreaming, which briefly goes true on the previous turn during
   // the pre-flight between `waitResponse` flipping and the new user message
   // landing — a running latch would pin that history block open for good.
   const streamedHere = useRef(!done).current;
 
-  const expanded = resolveTraceExpanded(override, mountPreference, done, streamedHere);
+  const expanded =
+    revealKey !== undefined && revealKey !== override?.revealKey
+      ? true
+      : resolveTraceExpanded(override?.expanded ?? null, mountPreference, done, streamedHere);
 
   const toggle = useCallback(() => {
     const next = !expanded;
-    setOverride(next);
+    setOverride({ expanded: next, revealKey });
     setPreference(next);
-  }, [expanded, setPreference]);
+  }, [expanded, revealKey, setPreference]);
 
   return { expanded, toggle };
 }

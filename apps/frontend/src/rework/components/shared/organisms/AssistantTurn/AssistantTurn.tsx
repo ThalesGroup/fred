@@ -36,6 +36,8 @@ import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
 
 interface AssistantTurnProps {
   text: string;
+  searchMatch?: boolean;
+  searchMatchCall?: { callId: string; key: string };
   traceMessages: ChatMessage[];
   hitlAnswerSummariesByCallId?: Record<string, HitlAnswerSummary>;
   sources: VectorSearchHit[];
@@ -62,6 +64,8 @@ interface AssistantTurnProps {
 // different message) — see #2221.
 export const AssistantTurn = memo(function AssistantTurn({
   text,
+  searchMatch,
+  searchMatchCall,
   traceMessages,
   hitlAnswerSummariesByCallId,
   sources,
@@ -174,12 +178,14 @@ export const AssistantTurn = memo(function AssistantTurn({
           done={!isStreaming}
           pendingToolCallIds={pendingToolCallIds}
           hitlAnswerSummariesByCallId={hitlAnswerSummariesByCallId}
+          searchMatchCall={searchMatchCall}
         />
       )}
 
       <AssistantMessage
         ref={contentRef}
         text={text}
+        searchMatch={searchMatch}
         isStreaming={isStreaming}
         onSourceClick={uiSources.length > 0 ? setActiveSourceIndex : undefined}
         hiddenCitations={inheritedResources?.hiddenCitations}

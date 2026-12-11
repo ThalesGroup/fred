@@ -30,6 +30,7 @@ import type { HitlAnswerSummary } from "../utils/hitlAnswerSummary";
 
 export interface ThreadMessage {
   id: string;
+  historyRanks?: readonly number[];
   role: "user" | "assistant" | "hitl_request" | "hitl_response";
   text: string;
   isStreaming: boolean;
