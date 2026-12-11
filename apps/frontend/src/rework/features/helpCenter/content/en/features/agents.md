@@ -80,8 +80,11 @@ Two ways to choose, via the **Advanced** switch at the top of the tab:
 Simple mode covers ordinary needs. Advanced mode remains available at any
 time.
 
-You can turn off a tool included by the platform for this agent in **Advanced**.
-Changing an inherited tool's settings saves it as an explicit selection on this agent.
+A tool marked as required by the platform stays active in spaces where it is
+available. You can edit its settings and files. If a platform administrator
+turns off auto-add, tools added automatically become inactive. You can turn
+the tool on in **Advanced** and reuse its saved settings and files. Tools
+you had already selected manually stay active.
 
 > Expand a pack (**Included capabilities**) to see its detail. What each
 > capability does, its limits and an example of use are on the

@@ -84,20 +84,18 @@ async def allowed_agent_defaults(
     deps: ProductServiceDependencies,
     team_id: TeamId,
     defaults: set[str],
-    exclusions: Iterable[str],
 ) -> set[str]:
-    candidates = defaults.difference(exclusions)
-    if not candidates:
-        return candidates
+    if not defaults:
+        return defaults
     rebac = deps.team_dependencies.rebac
-    if len(candidates) == 1:
-        (capability_id,) = candidates
+    if len(defaults) == 1:
+        (capability_id,) = defaults
         return (
-            candidates
+            defaults
             if await can_team_use_capability(
                 rebac, team_id, capability_id=capability_id
             )
             else set()
         )
     usable = await usable_capability_ids(rebac, team_id)
-    return candidates if usable is None else candidates.intersection(usable)
+    return defaults if usable is None else defaults.intersection(usable)

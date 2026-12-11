@@ -20,10 +20,17 @@ import { ToolPackCard } from "../ToolPackCard/ToolPackCard.tsx";
 import {
   applyPackToggle,
   derivePackChecked,
+  isDocumentSourceSelected,
   isPackSelectable,
   type CapabilitySelectionState,
 } from "../toolPackLogic.ts";
-import { TOOL_PACK_SECTIONS, type ToolPack } from "../toolPacks.ts";
+import {
+  CAP_DOCUMENT_ACCESS,
+  DOC_ACCESS_ATTACHMENTS,
+  DOC_ACCESS_TEAM_DOCUMENTS,
+  TOOL_PACK_SECTIONS,
+  type ToolPack,
+} from "../toolPacks.ts";
 import styles from "./SimpleCapabilitiesView.module.css";
 
 interface SimpleCapabilitiesViewProps {
@@ -34,6 +41,7 @@ interface SimpleCapabilitiesViewProps {
   supportsCapabilities: boolean;
   /** Capabilities included with an agent that offers no free selection. */
   includedCapabilities?: readonly CapabilityCatalogEntry[];
+  requiredIds?: ReadonlySet<string>;
   /** Config UI shown inside one included capability's card. */
   renderIncludedOptions?: (capability: CapabilityCatalogEntry) => ReactNode;
   selection: CapabilitySelectionState;
@@ -58,6 +66,7 @@ export function SimpleCapabilitiesView({
   availableIds,
   supportsCapabilities,
   includedCapabilities = [],
+  requiredIds = new Set(),
   renderIncludedOptions,
   selection,
   disabled,
@@ -66,6 +75,10 @@ export function SimpleCapabilitiesView({
 }: SimpleCapabilitiesViewProps) {
   const { t } = useTranslation();
   const activeIds = new Set(selection.selectedCapabilityIds);
+  const selectableIds = new Set([...availableIds].filter((id) => !requiredIds.has(id)));
+  const included = supportsCapabilities
+    ? includedCapabilities.filter((capability) => requiredIds.has(capability.id))
+    : includedCapabilities;
 
   return (
     <div className={styles.view}>
@@ -75,7 +88,8 @@ export function SimpleCapabilitiesView({
         // and drop a section left with none rather than print a bare heading.
         // An agent still carrying a withdrawn capability is not left
         // unexplained: the form's suspension banner names it.
-        const visiblePacks = section.packs.filter((pack) => isPackSelectable(pack, availableIds));
+        const selectableFor = (pack: ToolPack) => (pack.documentSource ? availableIds : selectableIds);
+        const visiblePacks = section.packs.filter((pack) => isPackSelectable(pack, selectableFor(pack)));
         if (visiblePacks.length === 0) return null;
 
         return (
@@ -86,11 +100,24 @@ export function SimpleCapabilitiesView({
                 <ToolPackCard
                   key={pack.id}
                   pack={pack}
-                  checked={derivePackChecked(pack, selection, availableIds)}
-                  disabled={disabled}
+                  checked={derivePackChecked(pack, selection, selectableFor(pack))}
+                  disabled={
+                    disabled ||
+                    (!!pack.documentSource &&
+                      requiredIds.has(CAP_DOCUMENT_ACCESS) &&
+                      isDocumentSourceSelected(selection, pack.documentSource) &&
+                      !isDocumentSourceSelected(
+                        selection,
+                        pack.documentSource === DOC_ACCESS_ATTACHMENTS
+                          ? DOC_ACCESS_TEAM_DOCUMENTS
+                          : DOC_ACCESS_ATTACHMENTS,
+                      ))
+                  }
                   availableIds={availableIds}
                   activeIds={activeIds}
-                  onToggle={(nextOn) => onSelectionChange(applyPackToggle(pack, nextOn, selection, availableIds))}
+                  onToggle={(nextOn) =>
+                    onSelectionChange(applyPackToggle(pack, nextOn, selection, selectableFor(pack)))
+                  }
                   options={renderPackOptions?.(pack)}
                 />
               ))}
@@ -98,25 +125,34 @@ export function SimpleCapabilitiesView({
           </section>
         );
       })}
-      {!supportsCapabilities &&
-        (includedCapabilities.length > 0 ? (
-          <section className={styles.section}>
-            <h3 className={styles.sectionHeader}>{t("rework.teams.formAgent.capabilities.builtIn.section")}</h3>
-            <ul className={styles.packList}>
-              {includedCapabilities.map((capability) => (
-                <CapabilityCard
-                  key={capability.id}
-                  name={t(capability.name, { defaultValue: capability.name })}
-                  description={t(capability.description, { defaultValue: capability.description })}
-                  included
-                  subForm={renderIncludedOptions?.(capability)}
-                />
-              ))}
-            </ul>
-          </section>
-        ) : (
-          <p className={styles.emptyState}>{t("rework.teams.formAgent.capabilities.builtIn.none")}</p>
-        ))}
+      {included.length > 0 ? (
+        <section className={styles.section}>
+          <h3 className={styles.sectionHeader}>
+            {t(
+              supportsCapabilities
+                ? "rework.teams.formAgent.capabilities.requiredSection"
+                : "rework.teams.formAgent.capabilities.builtIn.section",
+            )}
+          </h3>
+          <ul className={styles.packList}>
+            {included.map((capability) => (
+              <CapabilityCard
+                key={capability.id}
+                name={t(capability.name, { defaultValue: capability.name })}
+                description={
+                  supportsCapabilities
+                    ? t("rework.teams.formAgent.capabilities.inheritedHint")
+                    : t(capability.description, { defaultValue: capability.description })
+                }
+                included
+                subForm={renderIncludedOptions?.(capability)}
+              />
+            ))}
+          </ul>
+        </section>
+      ) : !supportsCapabilities ? (
+        <p className={styles.emptyState}>{t("rework.teams.formAgent.capabilities.builtIn.none")}</p>
+      ) : null}
     </div>
   );
 }

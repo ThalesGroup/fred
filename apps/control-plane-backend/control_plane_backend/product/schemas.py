@@ -248,7 +248,7 @@ class AgentTemplateSummary(BaseModel):
     )
     inherited_capability_ids: list[str] = Field(
         default_factory=list,
-        description="Capabilities the platform automatically includes in eligible instances of this template.",
+        description="Capabilities required by platform auto-add for eligible instances of this template.",
     )
     default_capability_ids: list[str] = Field(
         default_factory=list,
@@ -381,7 +381,7 @@ class ManagedAgentInstanceSummary(BaseModel):
     excluded_inherited_capability_ids: list[str] = Field(default_factory=list)
     inherited_capability_ids: list[str] | None = Field(
         default=None,
-        description="Effective inherited capabilities in the team agent list.",
+        description="Capabilities required by platform auto-add in the team agent list.",
     )
     selected_capability_ids: list[str] | None = Field(
         default=None,
@@ -1098,23 +1098,23 @@ class CreateAgentInstanceRequest(BaseModel):
         default=None,
         description=(
             "Optional explicit capability selection. None follows the template "
-            "selection and [] clears the explicit selection. Platform inheritance "
-            "can add eligible tools separately. "
+            "selection. The platform activates required tools separately. "
             "IDs not advertised by the template's source pod are rejected "
             "with HTTP 422."
         ),
     )
     excluded_inherited_capability_ids: list[str] = Field(
-        default_factory=list, max_length=100
+        default_factory=list,
+        max_length=100,
+        description="Legacy compatibility field. It does not affect capability activation.",
     )
     capability_config_values: dict[str, dict[str, Any]] | None = Field(
         default=None,
         description=(
             "Optional per-capability configuration values keyed by capability "
-            "id (the capability's config_fields values). Each selected "
-            "capability's slice is round-tripped to the source pod for "
-            "validation; the pod-returned stored envelope is persisted "
-            "verbatim. Values for unselected capabilities are ignored."
+            "id. You can configure manually selected tools and tools required by "
+            "the platform. The source pod validates the values and returns "
+            "the stored envelope. Values for inactive tools are ignored."
         ),
     )
     recommended_chat_profile_id: str | None = Field(
@@ -1180,24 +1180,24 @@ class UpdateAgentInstanceRequest(BaseModel):
         default=None,
         description=(
             "Replaces the explicit capability selection. Omit to keep the "
-            "selection, pass null to follow the template, or pass [] to clear it. "
-            "Platform inheritance can add eligible tools separately. IDs not advertised "
+            "selection or pass null to follow the template. The selection status of tools "
+            "required by the platform is preserved while auto-add is active. IDs not advertised "
             "by the source pod are rejected with HTTP 422."
         ),
     )
     excluded_inherited_capability_ids: list[str] | None = Field(
         default=None,
         max_length=100,
-        description="Replace the agent's exclusions from platform capability inheritance.",
+        description="Legacy compatibility field. It does not affect capability activation.",
     )
     capability_config_values: dict[str, dict[str, Any]] | None = Field(
         default=None,
         description=(
             "Replaces the per-capability configuration values (keyed by "
             "capability id). Omit to keep the stored configs; pass null to "
-            "reset every selected capability to its defaults. Each selected "
-            "capability's effective config is re-validated by the source pod "
-            "and the returned stored envelope is persisted verbatim."
+            "reset active tools to defaults. Settings for inactive tools eligible "
+            "for auto-add are retained. The source pod validates submitted "
+            "settings for manually selected and required tools."
         ),
     )
     recommended_chat_profile_id: str | None = Field(
