@@ -83,16 +83,13 @@ export default function ChatList({ teamId, canSearch }: ChatListProps) {
     refetch: refetchAgents,
   } = useTeamAgentInstances(teamId, crossSessionRefreshOptions(!teamId));
   useRefetchOnWindowFocus(refetchAgents, !teamId);
-  const agentNameByInstanceId = new Map(
-    agentInstances?.map((instance) => [instance.agent_instance_id, instance.display_name]),
-  );
+  const agentsById = new Map(agentInstances?.map((instance) => [instance.agent_instance_id, instance]));
 
   const agentName = (session: Session) =>
-    agentNameByInstanceId.get(session.agent_instance_id!) ??
+    agentsById.get(session.agent_instance_id!)?.display_name ??
     session.agent_display_name ??
     t("rework.sidebar.chatList.unknownAgent", { agentsNicknameSingular });
-  const agentDeleted = (id: string) =>
-    Boolean(agentsResolved && !agentsError && agentInstances && !agentNameByInstanceId.has(id));
+  const agentDeleted = (id: string) => Boolean(agentsResolved && !agentsError && agentInstances && !agentsById.has(id));
 
   const managedSessions = (sessions ?? []).filter((session): session is Session & { agent_instance_id: string } =>
     Boolean(session.agent_instance_id),
@@ -195,7 +192,12 @@ export default function ChatList({ teamId, canSearch }: ChatListProps) {
           : managedSessions.map((session) => renderItem(session, true))}
       </div>
       {teamId && canSearch && searchTeam === teamId && (
-        <ConversationSearchDialog key={teamId} teamId={teamId} onClose={() => setSearchTeam(undefined)} />
+        <ConversationSearchDialog
+          key={teamId}
+          teamId={teamId}
+          agentsById={agentsById}
+          onClose={() => setSearchTeam(undefined)}
+        />
       )}
       {teamId && deleteTarget && (
         <DeleteChatDialog

@@ -46,9 +46,14 @@ vi.mock("../../../../../slices/controlPlane/controlPlaneApiEnhancements", () => 
   }),
 }));
 vi.mock("../../../../../hooks/useFrontendProperties", () => ({
-  useFrontendProperties: () => ({ agentsNicknameSingular: "" }),
+  useFrontendProperties: () => ({ agentsNicknameSingular: "", agentIconName: "smart_toy" }),
 }));
-vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+vi.mock("react-i18next", () => ({
+  useTranslation: () => ({
+    t: (key: string, values?: { count?: number }) => (values?.count == null ? key : `${key} ${values.count}`),
+    i18n: { language: "en" },
+  }),
+}));
 vi.mock("react-router-dom", () => ({
   useNavigate: () => vi.fn(),
   Link: ({ to, ...props }: ComponentProps<"a"> & { to: string }) => <a href={to} {...props} />,
@@ -163,13 +168,31 @@ it("searches the active space, opens matching chats, and drops results on space 
   const container = document.createElement("div");
   document.body.appendChild(container);
   const root = createRoot(container);
+  const firstCursor = { created_at: "2026-12-11T09:00:00Z", session_id: "first" };
+  const nextCursor = { created_at: "2026-12-11T08:00:00Z", session_id: "older" };
   const resultPage = {
     results: [
-      { session_id: "match-1", agent_instance_id: "agent-1", title: "Found chat", role: "user", excerpt: "Keyword" },
+      {
+        session_id: "match-1",
+        agent_instance_id: "agent-1",
+        agent_display_name: "Historical assistant",
+        title: "Found chat",
+        role: "user",
+        excerpt: "Keyword",
+        message_rank: 0,
+        message_timestamp: "2026-12-10T07:25:00Z",
+        matching_messages: 3,
+      },
     ],
+    next_page: nextCursor,
   };
   const abort = vi.fn();
-  searchConversations.mockReset().mockReturnValueOnce({ unwrap: () => Promise.resolve(resultPage), abort });
+  agents = [];
+  searchConversations
+    .mockReset()
+    .mockReturnValueOnce({ unwrap: () => Promise.resolve({ results: [], next_page: firstCursor }), abort })
+    .mockReturnValueOnce({ unwrap: () => Promise.resolve(resultPage), abort })
+    .mockReturnValueOnce({ unwrap: () => Promise.resolve({ results: [] }), abort });
   let finishLateSearch: (page: typeof resultPage) => void = () => undefined;
   searchConversations.mockReturnValueOnce({
     unwrap: () =>
@@ -193,13 +216,30 @@ it("searches the active space, opens matching chats, and drops results on space 
     act(() => root.render(<ChatList teamId="personal-alice" canSearch />));
     act(() => button().click());
     await enterSearch("Keyword");
-    expect(searchConversations).toHaveBeenLastCalledWith({
+    expect(searchConversations).toHaveBeenNthCalledWith(1, {
       teamId: "personal-alice",
       conversationSearchRequest: { query: "Keyword" },
     });
+    expect(searchConversations).toHaveBeenNthCalledWith(2, {
+      teamId: "personal-alice",
+      conversationSearchRequest: { query: "Keyword", before: firstCursor },
+    });
     const target = dialog()!.querySelector("a");
-    expect(target?.getAttribute("href")).toBe("/team/personal-alice/managed-chat/agent-1?session=match-1");
+    expect(target?.getAttribute("href")).toBe("/team/personal-alice/managed-chat/agent-1?session=match-1&message=0");
+    expect(target?.querySelector("strong")?.textContent).toBe("Historical assistant");
+    expect(target?.querySelector("time")?.dateTime).toBe("2026-12-10T07:25:00Z");
     expect(target?.textContent).toContain("Keyword");
+    const more = [...dialog()!.querySelectorAll<HTMLButtonElement>("button")].find((item) =>
+      item.textContent?.includes("rework.sidebar.chatList.search.more"),
+    );
+    await act(async () => more!.click());
+    expect(searchConversations).toHaveBeenNthCalledWith(3, {
+      teamId: "personal-alice",
+      conversationSearchRequest: { query: "Keyword", before: nextCursor },
+    });
+    expect(dialog()!.textContent).toContain("rework.sidebar.chatList.search.messageCount 3");
+    expect(dialog()!.textContent).toContain("rework.sidebar.chatList.search.end");
+    expect(more?.isConnected).toBe(false);
     act(() => target?.click());
     expect(dialog()).toBeNull();
 

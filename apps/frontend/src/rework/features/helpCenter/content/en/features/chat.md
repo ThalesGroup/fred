@@ -21,8 +21,10 @@ changes the display (off by default). You can **resume** one, **start** a new
 one, or **delete** one.
 
 Select the magnifying glass in **Conversations** to search your messages and
-final replies in the current personal or team space. Select a result to open
-its conversation, or choose **Search older conversations** to keep looking.
+final replies in the current personal or team space. Each result shows the
+agent, conversation title, and message date. Select it to open the matching
+message with a brief highlight. Choose **Show more results** to keep looking.
+The end of the search shows the total number of matching messages.
 
 To rename a conversation, click its title and edit it in place. Press Enter or
 leave the field to save, or press Escape to cancel.

@@ -18,24 +18,29 @@ import { Link } from "react-router-dom";
 import Button from "@shared/atoms/Button/Button";
 import Icon from "@shared/atoms/Icon/Icon";
 import { Dialog } from "@shared/molecules/Dialog/Dialog";
+import { resolveAgentIcon } from "@shared/utils/agentIcon";
+import { useFrontendProperties } from "../../../../../hooks/useFrontendProperties";
 import { conversationHref } from "@core/hooks/useBackgroundTurnNotifications";
 import {
   type ConversationSearchCursor,
   type ConversationSearchResponse,
+  type ManagedAgentInstanceSummary,
   useSearchConversationsMutation,
 } from "../../../../../slices/controlPlane/controlPlaneOpenApi";
 import styles from "./ConversationSearchDialog.module.css";
 
 const MAX_QUERY_LENGTH = 200;
 const SEARCH_DEBOUNCE_MS = 350;
+const MAX_SCANNED_PAGES_PER_ACTION = 4;
 const label = "rework.sidebar.chatList.search";
 
 interface ConversationSearchDialogProps {
   teamId: string;
+  agentsById: ReadonlyMap<string, ManagedAgentInstanceSummary>;
   onClose: () => void;
 }
 
-export function ConversationSearchDialog({ teamId, onClose }: ConversationSearchDialogProps) {
+export function ConversationSearchDialog({ teamId, agentsById, onClose }: ConversationSearchDialogProps) {
   const { t } = useTranslation();
   const [input, setInput] = useState("");
   const firstResult = useRef<HTMLAnchorElement>(null);
@@ -73,7 +78,14 @@ export function ConversationSearchDialog({ teamId, onClose }: ConversationSearch
         />
       </div>
       {[...query].length >= 2 ? (
-        <SearchResults key={query} teamId={teamId} query={query} firstResult={firstResult} onClose={onClose} />
+        <SearchResults
+          key={query}
+          teamId={teamId}
+          agentsById={agentsById}
+          query={query}
+          firstResult={firstResult}
+          onClose={onClose}
+        />
       ) : (
         <p className={styles.status}>{t(`${label}.hint`)}</p>
       )}
@@ -86,8 +98,9 @@ interface SearchResultsProps extends ConversationSearchDialogProps {
   firstResult: RefObject<HTMLAnchorElement | null>;
 }
 
-function SearchResults({ teamId, query, firstResult, onClose }: SearchResultsProps) {
-  const { t } = useTranslation();
+function SearchResults({ teamId, agentsById, query, firstResult, onClose }: SearchResultsProps) {
+  const { t, i18n } = useTranslation();
+  const { agentsNicknameSingular, agentIconName } = useFrontendProperties();
   const [search] = useSearchConversationsMutation({ selectFromResult: () => ({}) });
   const active = useRef<ReturnType<typeof search> | null>(null);
   const [page, setPage] = useState<ConversationSearchResponse>();
@@ -99,22 +112,29 @@ function SearchResults({ teamId, query, firstResult, onClose }: SearchResultsPro
       if (active.current) return;
       setFailure(undefined);
       setBusy(true);
-      const request = search({ teamId, conversationSearchRequest: { query, before } });
-      active.current = request;
+      let cursor = before;
+      let request: ReturnType<typeof search> | null = null;
       try {
-        const response = await request.unwrap();
-        if (active.current !== request) return;
-        setPage((previous) =>
-          before && previous
-            ? {
-                ...response,
-                results: [...previous.results, ...response.results],
-                history_unavailable: previous.history_unavailable || response.history_unavailable,
-              }
-            : response,
-        );
+        for (let scanned = 0; scanned < MAX_SCANNED_PAGES_PER_ACTION; scanned += 1) {
+          const append = cursor != null;
+          request = search({ teamId, conversationSearchRequest: { query, before: cursor } });
+          active.current = request;
+          const response = await request.unwrap();
+          if (active.current !== request) return;
+          setPage((previous) =>
+            append && previous
+              ? {
+                  ...response,
+                  results: [...previous.results, ...response.results],
+                  history_unavailable: previous.history_unavailable || response.history_unavailable,
+                }
+              : response,
+          );
+          if (response.results.length || !response.next_page || response.history_unavailable) break;
+          cursor = response.next_page;
+        }
       } catch {
-        if (active.current === request) setFailure({ before });
+        if (active.current === request) setFailure({ before: cursor });
       } finally {
         if (active.current === request) {
           active.current = null;
@@ -136,14 +156,24 @@ function SearchResults({ teamId, query, firstResult, onClose }: SearchResultsPro
 
   const next = page?.next_page ?? undefined;
   const results = page?.results ?? [];
+  const exhausted = page != null && !next && !page.history_unavailable && !failure;
+  const total = results.every((result) => result.matching_messages != null)
+    ? results.reduce((sum, result) => sum + (result.matching_messages ?? 0), 0)
+    : null;
+  const dates = new Intl.DateTimeFormat(i18n.resolvedLanguage ?? i18n.language, {
+    dateStyle: "short",
+    timeStyle: "short",
+  });
   const status = busy
-    ? t(`${label}.loading`)
+    ? t(results.length ? `${label}.loadingMore` : `${label}.loading`)
     : failure
       ? t(`${label}.error`)
       : page?.history_unavailable
         ? t(`${label}.partial`)
         : results.length > 0
-          ? t(`${label}.matchCount`, { count: results.length })
+          ? exhausted && total !== null
+            ? t(`${label}.messageCount`, { count: total })
+            : t(`${label}.matchCount`, { count: results.length })
           : t(next ? `${label}.noPageMatches` : `${label}.noMatches`);
   return (
     <div className={styles.results}>
@@ -152,27 +182,48 @@ function SearchResults({ teamId, query, firstResult, onClose }: SearchResultsPro
       </div>
       {results.length > 0 && (
         <ul className={styles.list} aria-label={t(`${label}.results`)}>
-          {results.map((result, index) => (
-            <li key={result.session_id}>
-              <Link
-                ref={index === 0 ? firstResult : undefined}
-                className={styles.result}
-                to={conversationHref(teamId, result.agent_instance_id, result.session_id)}
-                onClick={onClose}
-              >
-                <span className={styles.resultIcon}>
-                  <Icon type="chat_bubble" />
-                </span>
-                <span className={styles.resultText}>
-                  <span className={styles.title}>{result.title || t(`${label}.untitled`)}</span>
-                  <span className={styles.excerpt}>
-                    <span className={styles.author}>{t(`${label}.author.${result.role}`)} </span>
-                    {result.excerpt}
+          {results.map((result, index) => {
+            const agent = agentsById.get(result.agent_instance_id);
+            const agentName =
+              agent?.display_name ??
+              result.agent_display_name ??
+              t("rework.sidebar.chatList.unknownAgent", { agentsNicknameSingular });
+            const agentIcon = resolveAgentIcon(agent ?? { display_name: agentName, role: "" }, agentIconName);
+            return (
+              <li key={result.session_id}>
+                <Link
+                  ref={index === 0 ? firstResult : undefined}
+                  className={styles.result}
+                  to={conversationHref(teamId, result.agent_instance_id, result.session_id, result.message_rank)}
+                  onClick={onClose}
+                >
+                  <span className={styles.resultIcon}>
+                    <Icon type={agentIcon} />
                   </span>
-                </span>
-              </Link>
-            </li>
-          ))}
+                  <span className={styles.resultText}>
+                    <span className={styles.resultHeading}>
+                      <span className={styles.title}>
+                        <strong>{agentName}</strong>
+                        <span className={styles.separator}>
+                          <Icon type="chevron_right" />
+                        </span>
+                        <span>{result.title || t(`${label}.untitled`)}</span>
+                      </span>
+                      {result.message_timestamp && (
+                        <time className={styles.messageDate} dateTime={result.message_timestamp}>
+                          {dates.format(new Date(result.message_timestamp))}
+                        </time>
+                      )}
+                    </span>
+                    <span className={styles.excerpt}>
+                      <span className={styles.author}>{t(`${label}.author.${result.role}`)} </span>
+                      {result.excerpt}
+                    </span>
+                  </span>
+                </Link>
+              </li>
+            );
+          })}
         </ul>
       )}
       {(failure || page?.history_unavailable || next) && (
@@ -198,11 +249,12 @@ function SearchResults({ teamId, query, firstResult, onClose }: SearchResultsPro
               disabled={busy}
               onClick={() => void load(next)}
             >
-              {t(`${label}.more`)}
+              {t(results.length ? `${label}.more` : `${label}.continue`)}
             </Button>
           )}
         </div>
       )}
+      {!busy && exhausted && results.length > 0 && <p className={styles.status}>{t(`${label}.end`)}</p>}
     </div>
   );
 }

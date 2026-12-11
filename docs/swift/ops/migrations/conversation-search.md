@@ -24,7 +24,7 @@ Deploy Fred normally; no additional operator or user action is required.
 
 ## Validation
 
-Open a personal or team space, select the search icon beside Conversations, and search for a phrase from an existing chat. Open a result and confirm it belongs to that space.
+Open a personal or team space, select the search icon beside Conversations, and search for a phrase from an existing chat. Open a result and confirm that the matching message is highlighted. Continue through the results and check that the total is shown once the search is complete.
 
 ## Rollback
 
@@ -32,4 +32,4 @@ Use the normal rollback procedure; this change introduces no data migration.
 
 ## Limitations
 
-Search becomes available for a runtime once both it and the control plane have been updated through the normal deployment. The dialog indicates when some history is unreachable.
+Search becomes available for a runtime once both it and the control plane have been updated through the normal deployment. The dialog indicates when some history is unreachable. Results from older runtimes without message details open at the conversation level during a rolling update.
