@@ -530,7 +530,15 @@
   overflow-wrap: anywhere;
 }
 
-/* The chat inside another page's side panel: the composer takes its width. */
+/* The chat inside another page's side panel: it fills the panel, takes the
+   panel's surface and gives the composer its whole width. */
 .embedded {
   --composer-max-width: 100%;
+  flex: 1 1 0;
+  height: auto;
+  min-height: 0;
+}
+
+.embedded .leftStack {
+  background: none;
 }

@@ -27,11 +27,11 @@ vi.mock("../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
   useProcessAssistantCreateConversationMutation: () => [state.create, { isLoading: false }],
 }));
 vi.mock("../ManagedChatPage/ManagedChatPage", () => ({
-  ManagedChatContent: (props: { agentInstanceId: string; embedded: { header: React.ReactNode } }) => {
+  ManagedChatContent: (props: { agentInstanceId: string }) => {
     state.chat(props);
     return (
       <div data-testid="chat">
-        {props.embedded.header}
+        <textarea aria-label="composer" />
         {props.agentInstanceId}
       </div>
     );
@@ -61,11 +61,17 @@ afterEach(() => {
 
 const agent = { agent_instance_id: "assistant-1" };
 
-async function render(entry = "/process") {
+async function render(open = true, entry = "/process") {
   await act(async () =>
     root.render(
       <MemoryRouter initialEntries={[entry]}>
-        <ProcessAssistantPanel spaceId="team-1" processId="p-1" onClose={() => {}} onBusyChange={() => {}} />
+        <ProcessAssistantPanel
+          spaceId="team-1"
+          processId="p-1"
+          open={open}
+          onClose={() => {}}
+          onBusyChange={() => {}}
+        />
         <Location />
       </MemoryRouter>,
     ),
@@ -80,15 +86,30 @@ it("resumes the draft's latest conversation", async () => {
   expect(container.querySelector('[data-testid="chat"]')?.textContent).toContain("assistant-1");
 });
 
-it("starts a conversation when the draft has none", async () => {
+it("opens the conversation with the first message, as the chat page does", async () => {
   state.assistant = { currentData: { agent, session_id: null } };
   state.create.mockReturnValue({ unwrap: () => Promise.resolve({ session_id: "s-new" }) });
   await render();
+  // No conversation exists before a message: the chat shows its empty state.
+  expect(search).toBe("");
+  expect(state.create).not.toHaveBeenCalled();
+  const { embedded } = state.chat.mock.lastCall![0] as { embedded: { createSession: (sid: string) => unknown } };
+  await embedded.createSession("s-new");
   expect(state.create).toHaveBeenCalledWith({
     spaceId: "team-1",
-    createProcessConversationRequest: { process_id: "p-1" },
+    createProcessConversationRequest: { session_id: "s-new", process_id: "p-1" },
   });
-  expect(search).toBe("?session=s-new");
+});
+
+it("folds without losing the conversation and takes the focus when it unfolds", async () => {
+  state.assistant = { currentData: { agent, session_id: "s-latest" } };
+  await render(false);
+  const panel = container.querySelector("aside")!;
+  expect(panel.hidden).toBe(true);
+  await render(true);
+  expect(panel.hidden).toBe(false);
+  expect(state.chat).toHaveBeenCalled();
+  expect(document.activeElement).toBe(container.querySelector("textarea"));
 });
 
 it("says when the assistant is unavailable", async () => {

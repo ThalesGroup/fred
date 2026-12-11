@@ -8782,7 +8782,7 @@
         "title": "Process assistant",
         "open": "Assistant",
         "close": "Hide the assistant",
-        "newConversation": "New conversation",
+        "placeholder": "Describe what to change…",
         "welcomeTitle": "Describe how you work",
         "welcomeTeam": "The assistant writes the process with you: phases, activities, roles, deliverables and agents. Attach your reference documents; it uses them to make proposals. Each change shows at once in the view.",
         "welcomeProject": "The assistant adapts this project's process with you. Attach your documents; it uses them to make proposals. Each change shows at once in the view; applying it to the project stays your decision.",

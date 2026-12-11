@@ -297,6 +297,9 @@ pub struct ProcessAssistant {
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CreateProcessConversationRequest {
+    /// Chosen by the chat before its first turn, like any conversation; a retry
+    /// with the same identifier returns the same conversation.
+    pub session_id: Uuid,
     /// The team process; omitted in a project.
     pub process_id: Option<Uuid>,
 }
@@ -357,7 +360,8 @@ pub(super) async fn get_process_assistant(
 #[utoipa::path(operation_id = "process_assistant_create_conversation", post,
     path = "/spaces/{space_id}/process-assistant/conversations",
     params(("space_id" = Uuid, Path)), request_body = CreateProcessConversationRequest, responses(
-    (status = 201, body = ProcessConversation), (status = 400, body = crate::error::ErrorBody),
+    (status = 201, body = ProcessConversation), (status = 200, body = ProcessConversation),
+    (status = 400, body = crate::error::ErrorBody),
     (status = 401, body = crate::error::ErrorBody), (status = 403, body = crate::error::ErrorBody),
     (status = 404, body = crate::error::ErrorBody), (status = 409, body = crate::error::ErrorBody),
     (status = 422, body = crate::error::ErrorBody), (status = 500, body = crate::error::ErrorBody)))]
@@ -389,12 +393,27 @@ pub(super) async fn create_process_conversation(
         }
         Draft::Project => space.name.clone(),
     };
-    let session_id = Uuid::new_v4();
-    sqlx::query(
+    let session_id = body.session_id;
+    let (definition_id, project_space_id) = match draft {
+        Draft::Team(id) => (Some(id), None),
+        Draft::Project => (None, Some(space.id)),
+    };
+    // A retired identifier is never reused.
+    let retired: bool = sqlx::query_scalar(
+        "select exists(select 1 from deletion where target_kind='session' and target_id=$1)",
+    )
+    .bind(session_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if retired {
+        return Err(AppError::NotFound);
+    }
+    let inserted = sqlx::query(
         "insert into session_metadata (session_id, user_id, space_id, agent_instance_id,
             template_id, runtime_id, agent_display_name, title, agent_configuration_revision,
             title_pending)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, false)",
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, false)
+         on conflict (session_id) do nothing",
     )
     .bind(session_id)
     .bind(&user.uid)
@@ -407,23 +426,48 @@ pub(super) async fn create_process_conversation(
     .bind(agent.configuration_revision)
     .execute(&mut *tx)
     .await?;
-    sqlx::query(
-        "insert into process_conversation (session_id, definition_id, project_space_id)
-         values ($1, $2, $3)",
+    if inserted.rows_affected() == 1 {
+        sqlx::query(
+            "insert into process_conversation (session_id, definition_id, project_space_id)
+             values ($1, $2, $3)",
+        )
+        .bind(session_id)
+        .bind(definition_id)
+        .bind(project_space_id)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        return Ok((
+            StatusCode::CREATED,
+            Json(ProcessConversation { session_id }),
+        ));
+    }
+    // A retry returns the same conversation: the caller's, about this draft.
+    let same: bool = sqlx::query_scalar(
+        "select exists(select 1 from process_conversation c
+            join session_metadata m on m.session_id = c.session_id
+            where c.session_id = $1 and m.user_id = $2 and m.space_id = $3
+              and m.agent_instance_id = $4 and m.deletion_id is null
+              and c.definition_id is not distinct from $5
+              and c.project_space_id is not distinct from $6)",
     )
     .bind(session_id)
-    .bind(match draft {
-        Draft::Team(id) => Some(id),
-        Draft::Project => None,
-    })
-    .bind((draft == Draft::Project).then_some(space.id))
-    .execute(&mut *tx)
+    .bind(&user.uid)
+    .bind(space.id)
+    .bind(agent.agent_instance_id)
+    .bind(definition_id)
+    .bind(project_space_id)
+    .fetch_one(&mut *tx)
     .await?;
+    if !same {
+        return Err(AppError::problem(
+            StatusCode::CONFLICT,
+            "session_association_mismatch",
+            "The session is already associated with another conversation.",
+        ));
+    }
     tx.commit().await?;
-    Ok((
-        StatusCode::CREATED,
-        Json(ProcessConversation { session_id }),
-    ))
+    Ok((StatusCode::OK, Json(ProcessConversation { session_id })))
 }
 
 #[cfg(test)]

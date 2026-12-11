@@ -1,12 +1,12 @@
 // Copyright Thales 2026
 // SPDX-License-Identifier: Apache-2.0
 
-// The process assistant, on the right of the process editor: a conversation with
-// the organization's assistant, linked to this draft. Reopening the editor resumes
-// the latest conversation; "new conversation" starts another one. The assistant
-// edits the draft itself; the page reloads it after each turn.
+// The process assistant, on the right of the process editor: one conversation
+// per draft with the organization's assistant. Reopening the editor resumes it;
+// the first message opens it, as in the chat page. The assistant edits the draft
+// itself; the page reloads it after each turn. Folding keeps the conversation.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import Icon from "@shared/atoms/Icon/Icon";
@@ -21,7 +21,7 @@ import {
   useProcessAssistantCreateConversationMutation,
   useProcessAssistantGetQuery,
 } from "../../../../slices/controlPlane/controlPlaneApiEnhancements";
-import { ManagedChatContent } from "../ManagedChatPage/ManagedChatPage";
+import { ManagedChatContent, type EmbeddedChat } from "../ManagedChatPage/ManagedChatPage";
 import { resolveAgentSpace } from "../TeamAgentsPage/weaverAgents";
 import styles from "./ProcessAssistantPanel.module.css";
 
@@ -32,93 +32,65 @@ export interface ProcessAssistantPanelProps {
   spaceId: string;
   /** The team process; omitted for a project's process. */
   processId?: string;
+  /** Folded, the panel stays mounted: its conversation survives. */
+  open: boolean;
   onClose: () => void;
   /** A turn starts (true) or ends (false). */
   onBusyChange: (busy: boolean) => void;
 }
 
-export function ProcessAssistantPanel({ spaceId, processId, onClose, onBusyChange }: ProcessAssistantPanelProps) {
+export function ProcessAssistantPanel({ spaceId, processId, open, onClose, onBusyChange }: ProcessAssistantPanelProps) {
   const { t } = useTranslation();
   const [searchParams, setSearchParams] = useSearchParams();
   const sessionId = searchParams.get(SESSION_PARAM);
   const spaces = useMySpacesQuery(undefined);
   const space = resolveAgentSpace(spaces.currentData, spaceId);
   const assistant = useProcessAssistantGetQuery({ spaceId, processId }, { refetchOnMountOrArgChange: true });
-  const [createConversation, creation] = useProcessAssistantCreateConversationMutation();
-  const [failed, setFailed] = useState(false);
-  // Once a conversation was shown, its removal from the address asks for a new one.
-  const shown = useRef(false);
-
-  const bind = useCallback(
-    (sid: string) =>
-      setSearchParams(
-        (params) => {
-          const next = new URLSearchParams(params);
-          next.set(SESSION_PARAM, sid);
-          return next;
-        },
-        { replace: true },
-      ),
-    [setSearchParams],
-  );
-  const startNew = useCallback(async () => {
-    setFailed(false);
-    try {
-      const created = await createConversation({
-        spaceId,
-        createProcessConversationRequest: { process_id: processId ?? null },
-      }).unwrap();
-      bind(created.session_id);
-    } catch {
-      setFailed(true);
-    }
-  }, [bind, createConversation, processId, spaceId]);
+  const [createConversation] = useProcessAssistantCreateConversationMutation();
+  // Resumed once: a conversation the chat leaves afterwards stays left.
+  const settled = useRef(false);
+  if (sessionId) settled.current = true;
+  const resumed = settled.current ? null : assistant.currentData?.session_id;
 
   useEffect(() => {
-    if (sessionId) {
-      shown.current = true;
-      return;
+    if (sessionId || !resumed) return;
+    setSearchParams(
+      (params) => {
+        const next = new URLSearchParams(params);
+        next.set(SESSION_PARAM, resumed);
+        return next;
+      },
+      { replace: true },
+    );
+  }, [sessionId, resumed, setSearchParams]);
+
+  // Opening moves the focus into the panel: its composer when it shows one.
+  const panelRef = useRef<HTMLElement>(null);
+  const wasOpen = useRef(open);
+  useEffect(() => {
+    if (open && !wasOpen.current) {
+      const panel = panelRef.current;
+      (panel?.querySelector<HTMLElement>("textarea:not(:disabled)") ?? panel)?.focus();
     }
-    if (!assistant.currentData || creation.isLoading || failed) return;
-    if (!shown.current && assistant.currentData.session_id) bind(assistant.currentData.session_id);
-    else void startNew();
-  }, [sessionId, assistant.currentData, creation.isLoading, failed, bind, startNew]);
+    wasOpen.current = open;
+  }, [open]);
 
   // Leaving the editor ends any turn display; the draft lock goes with it.
   useEffect(() => () => onBusyChange(false), [onBusyChange]);
 
-  const embedded = useMemo(
+  const createSession = useCallback(
+    (sid: string) =>
+      createConversation({
+        spaceId,
+        createProcessConversationRequest: { session_id: sid, process_id: processId ?? null },
+      }).unwrap(),
+    [createConversation, processId, spaceId],
+  );
+  const embedded = useMemo<EmbeddedChat | undefined>(
     () =>
       assistant.currentData
         ? {
             agent: assistant.currentData.agent,
-            header: (
-              <div className={styles.header}>
-                <Icon category="outlined" type="auto_awesome" />
-                <span className={styles.title}>{t("rework.processes.assistant.title")}</span>
-                <Tooltip text={t("rework.processes.assistant.newConversation")}>
-                  <IconButton
-                    variant="icon"
-                    size="medium"
-                    color="on-surface-retreat"
-                    icon={{ category: "outlined", type: "add_comment" }}
-                    aria-label={t("rework.processes.assistant.newConversation")}
-                    disabled={creation.isLoading}
-                    onClick={() => void startNew()}
-                  />
-                </Tooltip>
-                <Tooltip text={t("rework.processes.assistant.close")}>
-                  <IconButton
-                    variant="icon"
-                    size="medium"
-                    color="on-surface-retreat"
-                    icon={{ category: "outlined", type: "close" }}
-                    aria-label={t("rework.processes.assistant.close")}
-                    onClick={onClose}
-                  />
-                </Tooltip>
-              </div>
-            ),
             welcome: (
               <div className={styles.welcome}>
                 <span className={styles.welcomeTitle}>{t("rework.processes.assistant.welcomeTitle")}</span>
@@ -129,47 +101,61 @@ export function ProcessAssistantPanel({ spaceId, processId, onClose, onBusyChang
                 </span>
               </div>
             ),
+            placeholder: t("rework.processes.assistant.placeholder"),
+            createSession,
             aboveComposer: (attachments: SessionAttachment[]) => <DocumentsRead attachments={attachments} />,
             onBusyChange,
           }
         : undefined,
-    [assistant.currentData, creation.isLoading, onBusyChange, onClose, processId, startNew, t],
+    [assistant.currentData, createSession, onBusyChange, processId, t],
   );
 
-  const unavailable = assistant.isError || failed || (!spaces.isFetching && spaces.currentData && !space);
+  const unavailable = assistant.isError || (!spaces.isFetching && spaces.currentData && !space);
   return (
-    <aside className={styles.panel} aria-label={t("rework.processes.assistant.title")}>
-      {unavailable ? (
-        <div className={styles.notice}>
-          <ServiceNotice
-            icon="error"
-            color="error"
-            title={t("rework.processes.assistant.unavailable")}
-            description={t("rework.processes.assistant.unavailableHelp")}
-            action={
-              <IconButton
-                variant="icon"
-                size="medium"
-                color="on-surface-retreat"
-                icon={{ category: "outlined", type: "close" }}
-                aria-label={t("rework.processes.assistant.close")}
-                onClick={onClose}
-              />
-            }
+    <aside
+      ref={panelRef}
+      className={styles.panel}
+      hidden={!open}
+      tabIndex={-1}
+      aria-label={t("rework.processes.assistant.title")}
+    >
+      <div className={styles.content}>
+        <div className={styles.header}>
+          <Icon category="outlined" type="auto_awesome" />
+          <span className={styles.title}>{t("rework.processes.assistant.title")}</span>
+          <Tooltip text={t("rework.processes.assistant.close")}>
+            <IconButton
+              variant="icon"
+              size="medium"
+              color="on-surface-retreat"
+              icon={{ category: "outlined", type: "close" }}
+              aria-label={t("rework.processes.assistant.close")}
+              onClick={onClose}
+            />
+          </Tooltip>
+        </div>
+        {unavailable ? (
+          <div className={styles.notice}>
+            <ServiceNotice
+              icon="error"
+              color="error"
+              title={t("rework.processes.assistant.unavailable")}
+              description={t("rework.processes.assistant.unavailableHelp")}
+            />
+          </div>
+        ) : !embedded || !space || (!sessionId && resumed) ? (
+          <div className={styles.loading}>
+            <Spinner />
+          </div>
+        ) : (
+          <ManagedChatContent
+            key={`${KeyCloakService.GetSessionIdentity()}:${space.id}:${embedded.agent.agent_instance_id}`}
+            space={space}
+            agentInstanceId={embedded.agent.agent_instance_id}
+            embedded={embedded}
           />
-        </div>
-      ) : !embedded || !space || !sessionId ? (
-        <div className={styles.loading}>
-          <Spinner />
-        </div>
-      ) : (
-        <ManagedChatContent
-          key={`${KeyCloakService.GetSessionIdentity()}:${space.id}:${sessionId}`}
-          space={space}
-          agentInstanceId={embedded.agent.agent_instance_id}
-          embedded={embedded}
-        />
-      )}
+        )}
+      </div>
     </aside>
   );
 }

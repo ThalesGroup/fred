@@ -4049,7 +4049,9 @@ export type ProcessAssistantGetApiArg = {
   /** The team process; omitted in a project. */
   processId?: string;
 };
-export type ProcessAssistantCreateConversationApiResponse = /** status 201 undefined */ ProcessConversation;
+export type ProcessAssistantCreateConversationApiResponse = /** status 200 undefined */
+  | ProcessConversation
+  | /** status 201 undefined */ ProcessConversation;
 export type ProcessAssistantCreateConversationApiArg = {
   spaceId: string;
   createProcessConversationRequest: CreateProcessConversationRequest;
@@ -8502,6 +8504,9 @@ export type ProcessConversation = {
 export type CreateProcessConversationRequest = {
   /** The team process; omitted in a project. */
   process_id?: string | null;
+  /** Chosen by the chat before its first turn, like any conversation; a retry
+    with the same identifier returns the same conversation. */
+  session_id: string;
 };
 export type ProcessActionRequest = {
   action: ActionKind;

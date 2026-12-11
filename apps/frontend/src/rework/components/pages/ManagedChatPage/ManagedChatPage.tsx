@@ -161,14 +161,17 @@ export default function ManagedChatPage() {
 }
 
 /** The chat inside another page (the process editor's assistant): its page gives
- * the agent, a header and what shows above the composer; no launcher rail. */
+ * the agent, its header and what shows above the composer. It lives in the page's
+ * card: no launcher rail, no commands, no model or tool settings. */
 export interface EmbeddedChat {
   /** An agent no list shows. */
   agent: ManagedAgentInstanceSummary;
-  /** Replaces the conversation header. */
-  header: ReactNode;
   /** Shown instead of the welcome block of an empty conversation. */
   welcome: ReactNode;
+  /** The composer's placeholder: there are no commands to announce. */
+  placeholder: string;
+  /** Registers the conversation the first message opens, linked to what the page edits. */
+  createSession: (sessionId: string) => Promise<unknown>;
   /** Shown above the composer, from the conversation's attachments. */
   aboveComposer?: (attachments: SessionAttachment[]) => ReactNode;
   /** A turn starts (true) or ends (false). */
@@ -234,7 +237,13 @@ export function ManagedChatContent({
   const team = { id: space.id, name: space.name };
   const isAdmin =
     space.kind === "personal" || space.roles.some((role) => role === "owner" || role === "organization_admin");
-  const chat = useManagedChat({ teamId, spaceId: space.id, agentInstanceId, agent: embedded?.agent });
+  const chat = useManagedChat({
+    teamId,
+    spaceId: space.id,
+    agentInstanceId,
+    agent: embedded?.agent,
+    createSession: embedded?.createSession,
+  });
   const onBusyChange = embedded?.onBusyChange;
   useEffect(() => {
     onBusyChange?.(chat.waitResponse);
@@ -850,7 +859,7 @@ export function ManagedChatContent({
   // Prompts and skills resolve on submit; conversation actions run on selection.
   const deleteConversation = useDeleteConversation(space.id);
   const commands = useComposerCommands({
-    enabled: !chat.executionDisabled,
+    enabled: !chat.executionDisabled && !embedded,
     onChatAction: (action) => {
       if (composerSendDisabled || tourBlocksSend) return;
       if (action === "fork") {
@@ -1016,12 +1025,17 @@ export function ManagedChatContent({
         placeholder={
           chat.isReadOnly
             ? t("chatbot.readOnlyComposerPlaceholder")
-            : (commands.selectedSkillArgumentHint ??
+            : (embedded?.placeholder ??
+              commands.selectedSkillArgumentHint ??
               t(commands.selectedSkills.length ? "chatbot.skills.requestPlaceholder" : "chatbot.composerPlaceholder"))
         }
-        accessibleDescription={t(chat.isReadOnly ? "chatbot.deletedAgentTooltip" : "chatbot.composerPlaceholder", {
-          agentsNicknameSingular,
-        })}
+        accessibleDescription={
+          !chat.isReadOnly && embedded
+            ? embedded.placeholder
+            : t(chat.isReadOnly ? "chatbot.deletedAgentTooltip" : "chatbot.composerPlaceholder", {
+                agentsNicknameSingular,
+              })
+        }
         commandTrigger={{
           ...mentions.trigger,
           onDraftEdit: (edits) => {
@@ -1115,7 +1129,7 @@ export function ManagedChatContent({
                 disabled={composerControlsDisabled}
               />
             )}
-            {hasToolControls && (
+            {hasToolControls && !embedded && (
               <ComposerActionsMenu
                 disabled={composerControlsDisabled}
                 tourAnchor={TOUR_ANCHORS.chatTools}
@@ -1235,8 +1249,9 @@ export function ManagedChatContent({
       <TraceDrawerProvider value={traceDrawerApi}>
         <div
           className={embedded ? `${styles.page} ${styles.embedded}` : styles.page}
-          data-shell-inset="none"
-          data-shell-card="none"
+          // The full-page chat draws its own cards; an embedded one stays in its page's card.
+          data-shell-inset={embedded ? undefined : "none"}
+          data-shell-card={embedded ? undefined : "none"}
           onDragEnter={handleDragOver}
           onDragOver={handleDragOver}
           onDragLeave={(event) => {
@@ -1260,65 +1275,67 @@ export function ManagedChatContent({
           <div className={styles.pageBody}>
             <div className={styles.leftStack} ref={chatColumnRef}>
               {/* Conversation header, inside the chat card. On a new conversation it only
-                holds the panel toggle: the welcome block names the agent. */}
-              <div className={styles.topBar}>
-                <div className={styles.topBarInner}>
-                  {embedded?.header}
-                  {!embedded && <ChatNavPanelToggle />}
-                  {!embedded && !(isInitialState && chat.sessionId == null) && (
-                    <>
-                      <div className={styles.topBarTitle}>
-                        {chat.isReadOnly ? (
-                          <Tooltip
-                            text={`${chat.agentDisplayName} - ${t("chatbot.deletedAgentTooltip", { agentsNicknameSingular })}`}
-                          >
-                            <span
-                              className={`${styles.topBarAgentName} ${styles.deletedAgent}`}
-                              data-agent-deleted="true"
-                              tabIndex={0}
-                              aria-label={`${chat.agentDisplayName} - ${t("chatbot.deletedAgentTooltip", { agentsNicknameSingular })}`}
+                holds the panel toggle: the welcome block names the agent. An embedded
+                chat sits under its page's own header. */}
+              {!embedded && (
+                <div className={styles.topBar}>
+                  <div className={styles.topBarInner}>
+                    <ChatNavPanelToggle />
+                    {!(isInitialState && chat.sessionId == null) && (
+                      <>
+                        <div className={styles.topBarTitle}>
+                          {chat.isReadOnly ? (
+                            <Tooltip
+                              text={`${chat.agentDisplayName} - ${t("chatbot.deletedAgentTooltip", { agentsNicknameSingular })}`}
                             >
-                              <Chip size="large" leading={agentChipIcon} label={chat.agentDisplayName} title="" />
-                              <span className={styles.deletedAgentSuffix}>{t("chatbot.deletedAgentSuffix")}</span>
-                            </span>
-                          </Tooltip>
-                        ) : (
-                          <div className={styles.topBarAgentName}>
-                            <Chip size="large" leading={agentChipIcon} label={chat.agentDisplayName} />
-                          </div>
-                        )}
-                        {chat.sessionId && chat.sessionTitle != null && (
-                          <SessionTitleEditor
-                            key={chat.sessionId}
-                            title={chat.sessionTitle}
-                            onCommit={chat.commitTitle}
-                          />
-                        )}
-                      </div>
-                      <div className={styles.topBarRight}>
-                        {conversationTokens.total_tokens > 0 && (
-                          <span className={styles.conversationTokens}>
-                            {t("chatbot.conversationTokenUsage.total", { count: conversationTokens.total_tokens })}
-                          </span>
-                        )}
-                        {chat.sessionId && (!chat.executionDisabled || chat.agentConfigurationChanged) && (
-                          <Tooltip text={t("chatbot.newConversation")}>
-                            <IconButton
-                              variant="icon"
-                              size="medium"
-                              color="on-surface-retreat"
-                              icon={{ category: "outlined", type: "add_comment" }}
-                              aria-label={t("chatbot.newConversation")}
-                              onClick={chat.startNewConversation}
-                              data-tour={TOUR_ANCHORS.chatNewConversation}
+                              <span
+                                className={`${styles.topBarAgentName} ${styles.deletedAgent}`}
+                                data-agent-deleted="true"
+                                tabIndex={0}
+                                aria-label={`${chat.agentDisplayName} - ${t("chatbot.deletedAgentTooltip", { agentsNicknameSingular })}`}
+                              >
+                                <Chip size="large" leading={agentChipIcon} label={chat.agentDisplayName} title="" />
+                                <span className={styles.deletedAgentSuffix}>{t("chatbot.deletedAgentSuffix")}</span>
+                              </span>
+                            </Tooltip>
+                          ) : (
+                            <div className={styles.topBarAgentName}>
+                              <Chip size="large" leading={agentChipIcon} label={chat.agentDisplayName} />
+                            </div>
+                          )}
+                          {chat.sessionId && chat.sessionTitle != null && (
+                            <SessionTitleEditor
+                              key={chat.sessionId}
+                              title={chat.sessionTitle}
+                              onCommit={chat.commitTitle}
                             />
-                          </Tooltip>
-                        )}
-                      </div>
-                    </>
-                  )}
+                          )}
+                        </div>
+                        <div className={styles.topBarRight}>
+                          {conversationTokens.total_tokens > 0 && (
+                            <span className={styles.conversationTokens}>
+                              {t("chatbot.conversationTokenUsage.total", { count: conversationTokens.total_tokens })}
+                            </span>
+                          )}
+                          {chat.sessionId && (!chat.executionDisabled || chat.agentConfigurationChanged) && (
+                            <Tooltip text={t("chatbot.newConversation")}>
+                              <IconButton
+                                variant="icon"
+                                size="medium"
+                                color="on-surface-retreat"
+                                icon={{ category: "outlined", type: "add_comment" }}
+                                aria-label={t("chatbot.newConversation")}
+                                onClick={chat.startNewConversation}
+                                data-tour={TOUR_ANCHORS.chatNewConversation}
+                              />
+                            </Tooltip>
+                          )}
+                        </div>
+                      </>
+                    )}
+                  </div>
                 </div>
-              </div>
+              )}
               {/* Conversation column — holds only the main column now. */}
               <div className={styles.contentRow}>
                 <div className={styles.mainColumn} data-chat-main>
@@ -1346,20 +1363,21 @@ export function ManagedChatContent({
                       role="region"
                       aria-label={t("chatbot.conversationAriaLabel")}
                     >
-                      {isInitialState ? (
+                      {isInitialState && embedded ? (
+                        // A narrow panel keeps its composer at the bottom from the start.
+                        <div className={styles.initialStage}>{embedded.welcome}</div>
+                      ) : isInitialState ? (
                         <div className={styles.initialStage}>
-                          {embedded ? embedded.welcome : <ManagedChatWelcome agent={chat.agentInstance} />}
+                          <ManagedChatWelcome agent={chat.agentInstance} />
                           {conversationNotice}
                           <div className={styles.initialComposer} data-tour={selectedPromptAnchor}>
                             {composerArea}
                             <div className={styles.aiDisclaimer}>{t("chatbot.aiDisclaimer")}</div>
-                            {!embedded && (
-                              <StarterPromptTiles
-                                prompts={chat.agentInstance?.starter_prompts}
-                                onPick={insertStarterPrompt}
-                                disabled={chat.executionDisabled}
-                              />
-                            )}
+                            <StarterPromptTiles
+                              prompts={chat.agentInstance?.starter_prompts}
+                              onPick={insertStarterPrompt}
+                              disabled={chat.executionDisabled}
+                            />
                           </div>
                         </div>
                       ) : (
@@ -1419,7 +1437,7 @@ export function ManagedChatContent({
                     </div>
                   )}
 
-                  {!isInitialState && (
+                  {(!isInitialState || embedded) && (
                     <div className={styles.inputOverlay} data-tour={selectedPromptAnchor}>
                       {conversationNotice}
                       {composerArea}

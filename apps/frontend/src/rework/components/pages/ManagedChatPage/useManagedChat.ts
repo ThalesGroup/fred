@@ -119,9 +119,11 @@ interface UseManagedChatParams {
   spaceId?: string;
   /** An agent no list shows (the platform's process assistant), given by its page. */
   agent?: ManagedAgentInstanceSummary;
+  /** Registers a new conversation in its page's own way (linked to what the page edits). */
+  createSession?: (sessionId: string) => Promise<unknown>;
 }
 
-export function useManagedChat({ teamId, agentInstanceId, spaceId = "", agent }: UseManagedChatParams) {
+export function useManagedChat({ teamId, agentInstanceId, spaceId = "", agent, createSession }: UseManagedChatParams) {
   const [searchParams, setSearchParams] = useSearchParams();
   const { showError, showWarn } = useToast();
   const { notifyApiError } = useApiErrorToast();
@@ -1045,15 +1047,17 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "", agent }:
       void enqueueSessionWrite(
         sid,
         () =>
-          registerSession({
-            spaceId,
-            createSessionRequest: {
-              session_id: sid,
-              agent_instance_id: agentInstanceId,
-              agent_configuration_revision: revision,
-              title,
-            },
-          }).unwrap(),
+          createSession
+            ? createSession(sid)
+            : registerSession({
+                spaceId,
+                createSessionRequest: {
+                  session_id: sid,
+                  agent_instance_id: agentInstanceId,
+                  agent_configuration_revision: revision,
+                  title,
+                },
+              }).unwrap(),
         (error) => {
           if (!confirmedSessionIdsRef.current.has(sid)) sessionCreateFailedIdRef.current.add(sid);
           if (isTurnCurrent(sid)) notifySessionSaveFailed(error);
@@ -1069,6 +1073,7 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "", agent }:
     },
     [
       agentInstanceId,
+      createSession,
       enqueueSessionWrite,
       notifySessionSaveFailed,
       registerSession,

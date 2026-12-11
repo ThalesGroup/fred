@@ -844,15 +844,26 @@ async fn process_assistant_conversations_edit_their_draft() {
     let again = call("editor", "GET", assistant.clone(), Value::Null).await;
     assert_eq!(again.1["agent"]["agent_instance_id"], json!(agent));
 
+    let chosen = Uuid::new_v4();
     let opened = call(
         "editor",
         "POST",
         format!("/spaces/{team}/process-assistant/conversations"),
-        json!({"process_id": process}),
+        json!({"session_id": chosen, "process_id": process}),
     )
     .await;
     assert_eq!(opened.0, 201, "{opened:?}");
     let session = opened.1["session_id"].as_str().unwrap().to_owned();
+    assert_eq!(session, chosen.to_string());
+    // A retry returns the same conversation; another draft cannot take it.
+    let retried = call(
+        "editor",
+        "POST",
+        format!("/spaces/{team}/process-assistant/conversations"),
+        json!({"session_id": chosen, "process_id": process}),
+    )
+    .await;
+    assert_eq!(retried, (200, json!({"session_id": session})));
     let resumed = call("editor", "GET", assistant.clone(), Value::Null).await;
     assert_eq!(resumed.1["session_id"], json!(session));
 
