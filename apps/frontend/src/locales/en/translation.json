@@ -3767,6 +3767,8 @@
       "rows_other": "{{count}} rows",
       "running": "running…",
       "show": "Show the agent's reasoning and tool calls",
+      "showMore_one": "Show {{count}} more item",
+      "showMore_other": "Show {{count}} more items",
       "copyFullResponse": "The response copy button copies the complete recorded response.",
       "sqlQuery": "Query:",
       "sqlResponse": "Response:",
@@ -3813,8 +3815,6 @@
         "categorical": "Category",
         "showCatalogPreview": "Show first 20 lines",
         "showFullCatalog": "Show all",
-        "showMore_one": "Show {{count}} more item",
-        "showMore_other": "Show {{count}} more items",
         "tableNumber": "Table {{number}}",
         "tablesHeading_one": "Table and columns",
         "tablesHeading_other": "{{count}} tables and columns",
@@ -3826,6 +3826,28 @@
         "success": "Success",
         "unavailable": "Unavailable",
         "unknown": "Unknown"
+      },
+      "toolDetail": {
+        "request": "Request",
+        "result": "Result",
+        "preview": "Preview",
+        "messages": {
+          "cancelled": "You cancelled this call before it ran.",
+          "emptyDocument": "The document contains no readable text.",
+          "emptyExtraction": "The tool found no items matching the request in the processed text.",
+          "emptyPostgresCatalog": "The catalog returned no tables.",
+          "emptyPostgresRows": "The query returned no rows.",
+          "endOfDocument": "End of document reached.",
+          "extractionLimited": "The tool processed the beginning and the end of the document. Some middle content may have been skipped.",
+          "noPassages": "No passages were returned for this search.",
+          "noResultDetails": "No displayable result details were recorded for this call.",
+          "pending": "The result will appear here when the call finishes.",
+          "presentationPending": "The presentation still needs to be built.",
+          "presentationPlan": "The tool proposed a presentation outline.",
+          "presentationUnchanged": "The presentation stayed the same.",
+          "unavailable": "This call has no result because the request could not be resumed.",
+          "unknown": "The conversation history does not say whether this call finished."
+        }
       },
       "toolLabels": {
         "platform": {
@@ -3842,7 +3864,14 @@
             "search": "Searching data"
           },
           "text": {
-            "search_documents_using_vectorization": "Searching documents"
+            "search_documents_using_vectorization": "Searching documents",
+            "knowledge_search": "Searching the document collection",
+            "knowledge_similarity_search": "Finding similar passages",
+            "similarity_search": "Finding similar passages",
+            "get_document_chunks_ordered": "Reading document passages in order",
+            "get_visual_evidence_artifact": "Retrieving a document image",
+            "rerank_documents": "Reordering search results",
+            "test_post_success": "Checking the text service response"
           },
           "opensearchOps": {
             "os_health": "Checking OpenSearch health",
@@ -3878,6 +3907,25 @@
             "prometheus_labels": "Listing Prometheus labels",
             "prometheus_label_values": "Listing values of a Prometheus label",
             "prometheus_targets": "Checking Prometheus scrape targets"
+          },
+          "resources": {
+            "write_report": "Saving a report in a library",
+            "get_resource_creation_schema": "Reading the resource creation schema",
+            "create_resource": "Creating a resource",
+            "update_resource": "Updating a resource",
+            "get_resource": "Reading resource details",
+            "list_resources_by_kind": "Listing resources",
+            "delete_resource": "Deleting a resource",
+            "list_tags": "Listing libraries",
+            "get_tag": "Reading library details",
+            "list_tag_members": "Listing library members",
+            "create_tag": "Creating a library",
+            "update_tag": "Updating a library",
+            "delete_tag": "Deleting a library",
+            "share_tag": "Granting library access",
+            "unshare_tag": "Removing library access",
+            "resolve_document_scope": "Checking document scope",
+            "get_tag_corpus_type_stats": "Counting documents in the library"
           }
         },
         "capabilities": {
@@ -3893,7 +3941,9 @@
             "read_document": "Reading a document",
             "summarize_document": "Summarizing a document",
             "extract_from_document": "Extracting information from a document",
-            "find_similar_passages": "Finding similar passages"
+            "find_similar_passages": "Finding similar passages",
+            "read_image": "Inspecting an image",
+            "traces_summarize_conversation": "Summarizing the conversation"
           },
           "writableDocument": {
             "open_writable_document": "Opening a Word document",
@@ -3936,6 +3986,12 @@
           "platformOps": {
             "postgres_list_tables": "Reviewing available data",
             "postgres_run_query": "Reading database data"
+          },
+          "artifact": {
+            "create_spreadsheet": "Creating an Excel workbook",
+            "create_technical_diagram": "Creating a technical diagram",
+            "inspect_technical_diagram": "Inspecting a technical diagram",
+            "edit_technical_diagram": "Editing a technical diagram"
           }
         },
         "deep": {
@@ -3948,7 +4004,13 @@
           "execute": "Running a command",
           "concat_files": "Combining files",
           "task": "Delegating work to an assistant",
-          "write_todos": "Updating the plan"
+          "write_todos": "Updating the plan",
+          "read_file_page": "Reading a file excerpt",
+          "delete": "Deleting a workspace item",
+          "delete_file": "Deleting a file",
+          "upload_file": "Adding a file to the workspace",
+          "download_file": "Retrieving a workspace file",
+          "stat_file_or_directory": "Reading file information"
         },
         "skills": {
           "load_skill": "Loading instructions",
@@ -6678,7 +6740,7 @@
         },
         "trace": {
           "title": "How the agent worked",
-          "body": "Under each answer, expand this summary to see the reasoning and the tools called. Click a step to see its details."
+          "body": "Under each answer, expand this summary to see the reasoning and the tools called. Select a tool call to see what the tool was asked to do and what it returned."
         },
         "title": {
           "title": "Rename the conversation",

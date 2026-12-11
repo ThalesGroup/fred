@@ -83,14 +83,14 @@ const history: ChatMessage[] = [
     rank: 6,
     role: "assistant",
     channel: "tool_call",
-    parts: [{ type: "tool_call", call_id: "second-tool", name: "write_file", args: {} }],
+    parts: [{ type: "tool_call", call_id: "second-tool", name: "build_presentation", args: {} }],
   },
   {
     ...exchange,
     rank: 7,
     role: "tool",
     channel: "tool_result",
-    parts: [{ type: "tool_result", call_id: "second-tool", ok: true, content: "Written" }],
+    parts: [{ type: "tool_result", call_id: "second-tool", ok: true, content: "Delivered: 'Budget.pptx', 1 slides." }],
   },
   {
     ...exchange,
@@ -98,6 +98,16 @@ const history: ChatMessage[] = [
     role: "assistant",
     channel: "final",
     parts: [{ type: "text", text: "A **recorded answer**." }],
+    metadata: {
+      ui_parts: [
+        {
+          type: "ppt_preview",
+          capability_id: "ppt_builder",
+          file_name: "Budget.pptx",
+          summary: [{ title: "Financial overview", number: 1, part: 1, parts: 1, kind: "title", notes: [] }],
+        },
+      ] as unknown as NonNullable<ChatMessage["metadata"]>["ui_parts"],
+    },
   },
 ];
 
@@ -175,12 +185,18 @@ it("combines cursor pages to highlight saved activity and the answer and hides r
     expect(container.querySelector("[aria-current=true]")?.textContent).toContain("read the document first");
 
     await repaint({ kind: "llm", ref: "second-requestor", requestedToolCallIds: ["second-tool"] });
-    expect(container.querySelector("[aria-current=true]")?.textContent).toContain("write_file");
+    const activeTool = container.querySelector<HTMLElement>("[aria-current=true]")!;
+    expect(activeTool.textContent).toContain("build_presentation");
+    act(() => activeTool.click());
+    const drawer = container.querySelector<HTMLElement>('[data-tour="chat-trace-details"]');
+    expect(drawer?.textContent).toContain("Budget.pptx");
 
     await repaint({ kind: "llm", ref: "final", isTerminal: true });
-    await vi.waitFor(() =>
-      expect(container.querySelector("[aria-current=true] strong")?.textContent).toBe("recorded answer"),
-    );
+    await vi.waitFor(() => {
+      expect(container.querySelector("[aria-current=true] strong")?.textContent).toBe("recorded answer");
+      expect(drawer?.textContent).toContain("Financial overview");
+    });
+    act(() => drawer?.querySelector("button")?.click());
     expect(container.textContent).toContain("Recorded question");
     expect(container.textContent).toContain("I need to read the document first.");
     const viewport = container.querySelector<HTMLElement>("[data-trace-scroll]")!;

@@ -218,7 +218,7 @@ function SavedThread({
         />
       ))}
       {drawerEntry && (
-        <TraceDetailDrawer entry={drawerEntry} messages={allTraceMessages} onClose={() => setDetailKey(undefined)} />
+        <TraceDetailDrawer entry={drawerEntry} messages={history} onClose={() => setDetailKey(undefined)} />
       )}
     </TraceDrawerProvider>
   );

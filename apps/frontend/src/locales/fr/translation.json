@@ -3767,8 +3767,10 @@
       "rows_other": "{{count}} lignes",
       "running": "en cours…",
       "show": "Afficher le raisonnement et les appels d'outils",
+      "showMore_one": "Afficher {{count}} élément supplémentaire",
+      "showMore_other": "Afficher {{count}} éléments supplémentaires",
       "copyFullResponse": "Le bouton de copie de la réponse copie la réponse enregistrée complète.",
-      "sqlQuery": "Requête :",
+      "sqlQuery": "Requête SQL",
       "sqlResponse": "Réponse :",
       "scriptResult": "Résultat du script",
       "sources_one": "{{count}} source",
@@ -3813,8 +3815,6 @@
         "categorical": "Catégorie",
         "showCatalogPreview": "Réduire à 20 lignes",
         "showFullCatalog": "Tout afficher",
-        "showMore_one": "Afficher {{count}} élément supplémentaire",
-        "showMore_other": "Afficher {{count}} éléments supplémentaires",
         "tableNumber": "Table {{number}}",
         "tablesHeading_one": "Table et colonnes",
         "tablesHeading_other": "{{count}} tables et colonnes",
@@ -3826,6 +3826,28 @@
         "success": "Succès",
         "unavailable": "Indisponible",
         "unknown": "Inconnu"
+      },
+      "toolDetail": {
+        "request": "Requête",
+        "result": "Résultat",
+        "preview": "Aperçu",
+        "messages": {
+          "cancelled": "Vous avez annulé cet appel avant son exécution.",
+          "emptyDocument": "Le document ne contient aucun texte lisible.",
+          "emptyExtraction": "L'outil n'a trouvé aucun élément correspondant à la demande dans le texte traité.",
+          "emptyPostgresCatalog": "Le catalogue n'a renvoyé aucune table.",
+          "emptyPostgresRows": "La requête n'a renvoyé aucune ligne.",
+          "endOfDocument": "Fin du document atteinte.",
+          "extractionLimited": "L'outil a traité le début et la fin du document. Une partie du milieu a pu être omise.",
+          "noPassages": "Aucun passage n'a été renvoyé pour cette recherche.",
+          "noResultDetails": "Aucun détail de résultat affichable n'a été enregistré pour cet appel.",
+          "pending": "Le résultat apparaîtra ici à la fin de l'appel.",
+          "presentationPending": "La génération de la présentation reste à terminer.",
+          "presentationPlan": "L'outil a proposé un plan de présentation.",
+          "presentationUnchanged": "La présentation est restée identique.",
+          "unavailable": "Cet appel n'a pas de résultat, car la demande n'a pas pu reprendre.",
+          "unknown": "L'historique ne précise pas si cet appel s'est terminé."
+        }
       },
       "toolLabels": {
         "platform": {
@@ -3842,7 +3864,14 @@
             "search": "Recherche dans les données"
           },
           "text": {
-            "search_documents_using_vectorization": "Recherche dans les documents"
+            "search_documents_using_vectorization": "Recherche dans les documents",
+            "knowledge_search": "Recherche dans les documents",
+            "knowledge_similarity_search": "Recherche de passages similaires",
+            "similarity_search": "Recherche de passages similaires",
+            "get_document_chunks_ordered": "Lecture des passages du document dans l'ordre",
+            "get_visual_evidence_artifact": "Récupération d'un visuel de document",
+            "rerank_documents": "Reclassement des résultats de recherche",
+            "test_post_success": "Vérification de la réponse du service de texte"
           },
           "opensearchOps": {
             "os_health": "État de santé d'OpenSearch",
@@ -3878,6 +3907,25 @@
             "prometheus_labels": "Liste des labels Prometheus",
             "prometheus_label_values": "Valeurs d'un label Prometheus",
             "prometheus_targets": "État des cibles de collecte Prometheus"
+          },
+          "resources": {
+            "write_report": "Enregistrement d'un rapport en bibliothèque",
+            "get_resource_creation_schema": "Consultation du schéma de création de ressource",
+            "create_resource": "Création d'une ressource",
+            "update_resource": "Mise à jour d'une ressource",
+            "get_resource": "Consultation d'une ressource",
+            "list_resources_by_kind": "Liste des ressources",
+            "delete_resource": "Suppression d'une ressource",
+            "list_tags": "Liste des bibliothèques",
+            "get_tag": "Consultation d'une bibliothèque",
+            "list_tag_members": "Liste des membres de la bibliothèque",
+            "create_tag": "Création d'une bibliothèque",
+            "update_tag": "Mise à jour d'une bibliothèque",
+            "delete_tag": "Suppression d'une bibliothèque",
+            "share_tag": "Partage d'une bibliothèque",
+            "unshare_tag": "Retrait d'un accès à la bibliothèque",
+            "resolve_document_scope": "Vérification du périmètre documentaire",
+            "get_tag_corpus_type_stats": "Comptage des documents de la bibliothèque"
           }
         },
         "capabilities": {
@@ -3893,7 +3941,9 @@
             "read_document": "Lecture d'un document",
             "summarize_document": "Résumé d'un document",
             "extract_from_document": "Extraction d'informations d'un document",
-            "find_similar_passages": "Recherche de passages similaires"
+            "find_similar_passages": "Recherche de passages similaires",
+            "read_image": "Examen d'une image",
+            "traces_summarize_conversation": "Résumé de la conversation"
           },
           "writableDocument": {
             "open_writable_document": "Ouverture d'un document Word",
@@ -3936,6 +3986,12 @@
           "platformOps": {
             "postgres_list_tables": "Consultation des données disponibles",
             "postgres_run_query": "Consultation de la base de données"
+          },
+          "artifact": {
+            "create_spreadsheet": "Création d'un classeur Excel",
+            "create_technical_diagram": "Création d'un diagramme technique",
+            "inspect_technical_diagram": "Inspection d'un diagramme technique",
+            "edit_technical_diagram": "Modification d'un diagramme technique"
           }
         },
         "deep": {
@@ -3948,7 +4004,13 @@
           "execute": "Exécution d'une commande",
           "concat_files": "Assemblage de fichiers",
           "task": "Travail confié à un assistant",
-          "write_todos": "Mise à jour du plan"
+          "write_todos": "Mise à jour du plan",
+          "read_file_page": "Lecture d'un extrait de fichier",
+          "delete": "Suppression dans l'espace de travail",
+          "delete_file": "Suppression d'un fichier",
+          "upload_file": "Ajout d'un fichier à l'espace de travail",
+          "download_file": "Récupération d'un fichier de l'espace de travail",
+          "stat_file_or_directory": "Consultation des informations d'un fichier"
         },
         "skills": {
           "load_skill": "Chargement des consignes",
@@ -6678,7 +6740,7 @@
         },
         "trace": {
           "title": "Comment l'agent a travaillé",
-          "body": "Sous chaque réponse, déployez ce résumé pour voir le raisonnement et les outils appelés. Cliquez sur une étape pour en afficher le détail."
+          "body": "Sous chaque réponse, déployez ce résumé pour voir le raisonnement et les outils appelés. Sélectionnez un appel d'outil pour voir ce qui lui a été demandé et ce qu'il a renvoyé."
         },
         "title": {
           "title": "Renommer la conversation",

@@ -1006,9 +1006,6 @@ how `ThoughtTrace` trims the rail when a reasoning row opens or closes the seque
   - SSE consumption) — a reasonable fast-follow, not required for the current fix since
     `content` already carries enough to render useful citations.
 
-- **Unrecognized-tool fallback** - The drawer uses the redacted
-  `{action, status, latency}` JSON view for tools without a curated detail view.
-
 #### Resolved
 
 - **Single page-level instance (2026-06-18)** — the panel state is lifted to `ManagedChatPage`
@@ -1023,6 +1020,29 @@ how `ThoughtTrace` trims the rail when a reasoning row opens or closes the seque
   render header + conclusion only — no "no reasoning text" placeholder.
 
 - **Close affordance** — `InlineDrawer` already uses the `Icon`-atom close button.
+
+- **Readable tool details (2026-12-11)** - status and duration stay in the
+  header. The drawer reads request keys and structured response values from
+  the recorded payload. It uses the shared monospace font for top-level scalar
+  fields and shows the first line of text values. Dedicated previews and
+  useful result fields are visible on open. Wider sets of fields reveal more
+  entries in batches.
+  The request heading reads `Requête` in French. Empty and unfinished calls
+  carry a localized explanation. Failures show an approved diagnostic when
+  available. The chat and trace replay use the same renderer.
+  The advanced chat tutorial points to these details.
+
+- **Document, PostgreSQL and PowerPoint results (2026-12-11)** - document reads
+  show the recorded character range, the total length and any continuation
+  position. Extractions show a short preview, the reported counts and any
+  processing limitation. PostgreSQL shows catalog entries with their estimated
+  row counts and column types, and previews query results in the returned column
+  order. The result states when PostgreSQL truncated or omitted data.
+  PowerPoint shows the requested work and the delivered file and PDF availability.
+  The slide list uses the deck preview's build notes. It shows up to ten slides
+  initially, with a button for any remaining slides. Saved tool details show the
+  list when the reply's preview identifies a single delivery with a matching
+  filename and slide count in the same exchange.
 
 - **Scripted operations (2026-12-09)** - The trace row and drawer label the call
   "Running a script". The drawer displays the recorded `code` field of
@@ -1047,9 +1067,8 @@ how `ThoughtTrace` trims the rail when a reasoning row opens or closes the seque
   #1774/CHAT-13). Two common, specifically useful content shapes are now recognized and
   rendered richly: a tabular/SQL result (`{sql_query, rows, error}`) shows the executed SQL
   plus a row-count and preview; a RAG/vector-search result (`{query, hits}`) shows the
-  search query plus retrieved sources via the existing `SourcesPanel` molecule. Any other
-  tool shape still falls back to the original redacted view - see
-  `RUNTIME-EXECUTION-CONTRACT.md` §8.21.
+  search query plus retrieved sources via the existing `SourcesPanel` molecule.
+  See `RUNTIME-EXECUTION-CONTRACT.md` §8.21 for the wire contract.
 
 - **Responsive tabular inspection (2026-11-12)** - SQL details show the query first and
   a JSON response preview with the existing syntax colors, initially limited to ten rows
@@ -1128,18 +1147,16 @@ how `ThoughtTrace` trims the rail when a reasoning row opens or closes the seque
   tabs/devices remain independent; no extra history requests are added.
   Mechanism: `core/hooks/backgroundTurns.ts`.
 
-- **Monaco replaced by `CodeBlock`, single header copy action (2026-07-22)** — manual UI
+- **SQL and row preview formatting (2026-07-22)** — manual UI
   testing found the Monaco JSON pane (forced `vs-dark`, editor chrome, imposed fixed
   heights — the theme open issue above) heavy for what's often a 3-line payload, and each
   view had its own scattered copy button. `MonacoPane` is no longer used anywhere in this
   drawer (nor anywhere else in the frontend — the atom, `@monaco-editor/react`, and
-  `monaco-editor` were removed from the codebase entirely). `InlineDrawer` gained a
-  `headerActions` slot (next to the close button) that now hosts a single copy action:
-  the SQL query text for the SQL view, the curated JSON for the generic fallback, nothing
-  for the RAG view (sources are browsed via `SourcesPanel`, not copied as text). The
-  generic fallback and the SQL row preview render through the same lightweight `CodeBlock`
-  used for the SQL query itself (Prism syntax highlighting, no editor chrome, no imposed
-  height — the drawer body scrolls naturally instead).
+  `monaco-editor` were removed from the codebase entirely).
+  SQL queries and recorded row previews have their own copy controls. Sources are
+  browsed via `SourcesPanel`. The lightweight `CodeBlock` provides syntax
+  highlighting for SQL and its recorded row preview. The drawer body scrolls
+  naturally.
 
 ---
 
