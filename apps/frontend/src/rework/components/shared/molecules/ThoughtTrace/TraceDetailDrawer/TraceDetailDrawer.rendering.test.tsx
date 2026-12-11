@@ -561,7 +561,7 @@ it("previews positional PostgreSQL rows and reports the database limits", () => 
   expect(container.textContent).toContain("row_limit_hittrue");
   expect(container.textContent).toContain("rows_dropped98");
   expect(container.textContent).toContain("truncated_cells1");
-  expect(container.textContent).toContain("10 of 12 rows shown");
+  expect(container.textContent).toContain("Preview of 10 rows out of 12.");
 });
 
 it("shows PostgreSQL table estimates and their returned column types", () => {

@@ -324,12 +324,17 @@ function ToolTable({ table }: { table: ToolResultTable }) {
       </div>
       {table.rowCount > table.rows.length && (
         <p className={styles.metaInfo}>
-          {t(`${detailsKey}.visibleRows`, { count: table.rows.length, total: table.rowCount })}
+          {t("rework.chatTrace.tabular.queryPreview", {
+            count: table.rows.length,
+            total: table.rowCount,
+            shortened: "",
+            copy: "",
+          })}
         </p>
       )}
       {table.columnCount > table.columns.length && (
         <p className={styles.metaInfo}>
-          {t(`${detailsKey}.visibleColumns`, { count: table.columns.length, total: table.columnCount })}
+          {t("rework.chatTrace.tabular.moreColumns", { count: table.columnCount - table.columns.length })}
         </p>
       )}
     </section>
@@ -385,7 +390,7 @@ function RecordedToolDetail({
               {projection.slides.items.length < projection.slides.total && (
                 <p className={styles.metaInfo}>
                   {t(`${detailsKey}.visibleSlides`, {
-                    count: projection.slides.items.length,
+                    shown: projection.slides.items.length,
                     total: projection.slides.total,
                   })}
                 </p>

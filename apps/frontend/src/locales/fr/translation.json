@@ -3813,12 +3813,7 @@
         "request": "Requête",
         "result": "Résultat",
         "preview": "Aperçu",
-        "visibleRows_one": "{{count}} ligne affichée sur {{total}}",
-        "visibleRows_other": "{{count}} lignes affichées sur {{total}}",
-        "visibleColumns_one": "{{count}} colonne affichée sur {{total}}",
-        "visibleColumns_other": "{{count}} colonnes affichées sur {{total}}",
-        "visibleSlides_one": "{{count}} diapositive affichée sur {{total}}",
-        "visibleSlides_other": "{{count}} diapositives affichées sur {{total}}",
+        "visibleSlides": "{{shown}} diapositives affichées sur {{total}}",
         "items_one": "{{count}} élément",
         "items_other": "{{count}} éléments",
         "messages": {

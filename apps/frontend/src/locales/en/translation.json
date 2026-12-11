@@ -3813,12 +3813,7 @@
         "request": "Request",
         "result": "Result",
         "preview": "Preview",
-        "visibleRows_one": "{{count}} of {{total}} row shown",
-        "visibleRows_other": "{{count}} of {{total}} rows shown",
-        "visibleColumns_one": "{{count}} of {{total}} column shown",
-        "visibleColumns_other": "{{count}} of {{total}} columns shown",
-        "visibleSlides_one": "{{count}} of {{total}} slide shown",
-        "visibleSlides_other": "{{count}} of {{total}} slides shown",
+        "visibleSlides": "{{shown}} of {{total}} slides shown",
         "items_one": "{{count}} item",
         "items_other": "{{count}} items",
         "messages": {
